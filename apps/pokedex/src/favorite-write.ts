@@ -9,21 +9,15 @@
  * value itself is a literal in each document — `true` in `SetFavoriteOn`, `false` in
  * `SetFavoriteOff` — because a document is static and the *cache list operation* has to be static
  * too: `...FavoriteSpecies_insert` adds the species to the drawer's list when it is starred and
- * `...FavoriteSpecies_remove` takes it out when it is unstarred. A single document with a
- * `$favorite` variable could only carry one of the two, and `...FavoriteSpecies_toggle` would flip
- * the cached membership for an idempotent write — which is the class of bug this whole change is
- * about.
+ * `...FavoriteSpecies_remove` takes it out when it is unstarred.
  *
- * ## The outcome is the transition event
+ * ## Per-call outcomes through `useMutation`
  *
- * The write goes through the local store's own `mutate` (`useLocalFirst`) rather than `useMutation`,
- * because the state machine's `confirm`/`queue`/`reject` transitions *are* the outcome:
- * `confirmed` carries the server's answer (which the machine adopts even when it differs from the
- * request), `queued` says the local store owns the write and the answer is still coming, and
- * `parked` carries the refusal and the queue entry to retry. `useMutation` hands back only data and
- * an errors ref, and its outcome is behind a shared ref that two calls can overwrite.
+ * Both documents use `useMutation().mutateOutcome()` and `discard()`, so concurrent favourite
+ * clicks each receive their own `confirmed` / `queued` / `parked` transition event and supersede
+ * stale parked entries without importing `@flamme-graphql/local/vue` directly.
  */
-import { useLocalFirst } from '@flamme-graphql/local/vue';
+import { useMutation } from '@flamme-graphql/vue';
 
 import SetFavoriteOff from './SetFavoriteOff.gql';
 import SetFavoriteOn from './SetFavoriteOn.gql';
@@ -55,24 +49,28 @@ function messageOf(error: unknown): string {
 }
 
 export function useFavoriteWrite(): FavoriteWrite {
-  const local = useLocalFirst();
+  const favoriteOn = useMutation(SetFavoriteOn);
+  const favoriteOff = useMutation(SetFavoriteOff);
 
   /**
-   * Sends one write through the local store and reports it to the machine. The caller has already
-   * moved the machine to `writing`, so the three outcomes map onto the three transitions.
+   * Sends one write through `useMutation().mutateOutcome()` and reports it to the machine.
    *
    * `made` is the machine's epoch at the request: a page load (a new module, or a test's reset) makes
    * the answer stale, and a stale answer is dropped rather than written into the new state.
    */
   async function send(id: number, favorite: boolean, made: number, seq: number): Promise<void> {
     const optimistic = { species: { id, favorite } };
-    const document = favorite ? SetFavoriteOn : SetFavoriteOff;
     clearDeviceMessage('mutation');
     try {
-      const write = local.mutate(document, {
-        variables: { id },
-        optimistic: { setFavorite: optimistic },
-      });
+      const write = favorite
+        ? favoriteOn.mutateOutcome({
+            variables: { id },
+            optimistic: { setFavorite: optimistic },
+          })
+        : favoriteOff.mutateOutcome({
+            variables: { id },
+            optimistic: { setFavorite: optimistic },
+          });
       void withFavoriteFeedback(id, () => write).catch(() => undefined);
       const outcome = await write;
       if (outcome.status === 'confirmed') {
@@ -82,6 +80,14 @@ export function useFavoriteWrite(): FavoriteWrite {
       }
       if (outcome.status === 'queued') {
         queueFavorite(id, made, seq);
+        return;
+      }
+      if (outcome.status === 'failed') {
+        const message = outcome.errors[0]?.message ?? 'Favorite update failed';
+        rejectFavorite(id, message, null, made, seq);
+        if (made === favoriteEpoch()) {
+          setDeviceMessage({ id: 'mutation', testid: 'mutation-error', text: message });
+        }
         return;
       }
       rejectFavorite(id, outcome.error.message, outcome.id, made, seq);
@@ -98,7 +104,7 @@ export function useFavoriteWrite(): FavoriteWrite {
   /** Drops a queue entry the request supersedes, so a retried write is not delivered twice. */
   async function drop(entryId: string | null): Promise<void> {
     if (entryId !== null) {
-      await local.discard(entryId);
+      await favoriteOn.discard(entryId);
     }
   }
 

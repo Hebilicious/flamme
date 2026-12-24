@@ -2,18 +2,20 @@
  * The teams on this device, read from the normalized cache and changed through mutations.
  *
  * One query per client backs every component that asks, so a Dex full of rows costs one
- * subscription. The mutations go to the client itself: `useMutation` would put them in the
- * local-first queue, which waits for a network that the device does not need.
+ * subscription. Each mutation uses `useMutation(..., { local: false })` so device-local team
+ * edits execute immediately against the device transport without entering the offline network
+ * queue.
  */
 import { computed, effectScope, shallowRef } from 'vue';
-import type {
-  Artifact,
-  ArtifactData,
-  ArtifactInput,
-  Client,
-  Variables,
-} from '@flamme-graphql/runtime';
-import { useFlamme, useQuery, useSubscription, type DeepPartial } from '@flamme-graphql/vue';
+import type { Client } from '@flamme-graphql/runtime';
+import {
+  useFlamme,
+  useMutation,
+  useQuery,
+  useSubscription,
+  type DeepPartial,
+  type MutationHandle,
+} from '@flamme-graphql/vue';
 
 import { loadoutLinks, memberId, TEAM_BOX_ID } from './device-teams.js';
 import ArrangeTeam from './documents/ArrangeTeam.gql';
@@ -28,9 +30,15 @@ import { MAX_PARTY_SLOTS, UNTRAINED, type Loadout } from './saved-teams.js';
 
 const shared = new WeakMap<Client, ReturnType<typeof createTeams>>();
 
-function createTeams(client: Client) {
+function createTeams() {
   const { data } = useQuery(Teams);
   useSubscription(TeamBoxChanged);
+  const arrangeTeamMutation = useMutation(ArrangeTeam, { local: false });
+  const trainMemberMutation = useMutation(TrainMember, { local: false });
+  const createTeamMutation = useMutation(CreateTeam, { local: false });
+  const selectTeamMutation = useMutation(SelectTeam, { local: false });
+  const renameTeamMutation = useMutation(RenameTeam, { local: false });
+  const deleteTeamMutation = useMutation(DeleteTeam, { local: false });
   const refused = shallowRef(false);
   const box = computed(() => data.value?.teamBox ?? null);
   const teams = computed(() => box.value?.teams ?? []);
@@ -44,13 +52,13 @@ function createTeams(client: Client) {
   const isFull = computed(() => partyIds.value.length >= MAX_PARTY_SLOTS);
 
   /** Sends one change to the device. A refused one rolls back and leaves the teams as they are. */
-  async function change<A extends Artifact<'mutation'>>(
-    mutation: A,
-    variables: ArtifactInput<A> & Variables,
-    optimistic?: DeepPartial<ArtifactData<A>> & Readonly<Record<string, unknown>>,
+  async function change<TData, TInput>(
+    handle: MutationHandle<TData, TInput>,
+    variables: TInput,
+    optimistic?: DeepPartial<TData>,
   ): Promise<void> {
     try {
-      await client.mutate(mutation, {
+      await handle.mutate({
         variables,
         ...(optimistic === undefined ? {} : { optimistic }),
       });
@@ -78,7 +86,7 @@ function createTeams(client: Client) {
       ...(present.has(species) ? {} : loadoutLinks(UNTRAINED)),
     }));
     await change(
-      ArrangeTeam,
+      arrangeTeamMutation,
       { id, species: ids, from: partyIds.value },
       { arrangeTeam: { id: TEAM_BOX_ID, teams: withTeam(id, { members: next }) } },
     );
@@ -114,7 +122,7 @@ function createTeams(client: Client) {
         member.id === id ? trained : { id: member.id },
       );
       await change(
-        TrainMember,
+        trainMemberMutation,
         { team, species, loadout },
         { trainMember: { id: TEAM_BOX_ID, teams: withTeam(team, { members: next }) } },
       );
@@ -126,7 +134,7 @@ function createTeams(client: Client) {
       const source = copy ? activeTeam.value : undefined;
       const name = source ? source.name + ' Copy' : `Team ${String(teams.value.length + 1)}`;
       await change(
-        CreateTeam,
+        createTeamMutation,
         source ? { id, name, copyOf: source.id } : { id, name },
         source
           ? undefined
@@ -141,20 +149,24 @@ function createTeams(client: Client) {
     },
 
     async selectTeam(id: string): Promise<void> {
-      await change(SelectTeam, { id }, { selectTeam: { id: TEAM_BOX_ID, activeTeam: { id } } });
+      await change(
+        selectTeamMutation,
+        { id },
+        { selectTeam: { id: TEAM_BOX_ID, activeTeam: { id } } },
+      );
     },
 
     async renameTeam(id: string, name: string): Promise<void> {
       const teamsAfter = withTeam(id, { name });
       await change(
-        RenameTeam,
+        renameTeamMutation,
         { id, name },
         { renameTeam: { id: TEAM_BOX_ID, teams: teamsAfter } },
       );
     },
 
     async deleteTeam(id: string): Promise<void> {
-      await change(DeleteTeam, { id });
+      await change(deleteTeamMutation, { id });
     },
   };
 }
@@ -165,7 +177,7 @@ export function useTeams() {
   const known = shared.get(client);
   if (known !== undefined) return known;
   const scope = effectScope(true);
-  const created = scope.run(() => createTeams(client));
+  const created = scope.run(() => createTeams());
   if (created === undefined) throw new Error('the scope of the teams was stopped before it ran');
   shared.set(client, created);
   client.retain({ dispose: () => scope.stop() });

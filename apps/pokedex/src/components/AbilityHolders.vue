@@ -1,15 +1,15 @@
 <script setup vapor lang="ts">
 import { computed } from 'vue';
-import { useFragment } from '@flamme-graphql/vue';
-import { holdersOf, useRecordSpecies } from '../record-species.js';
+import { createFragmentRef, useFragment } from '@flamme-graphql/vue';
 import AbilityHolders from './AbilityHolders.gql';
 import SpeciesRoster from './SpeciesRoster.vue';
 
 const props = defineProps<{ readonly slug: string; readonly count: number }>();
-const { data, pending } = useFragment(() => holdersOf(props.slug), AbilityHolders, {
-  fetchMissing: true,
-});
-const { retry } = useRecordSpecies('ability');
+const { data, pending, refetch } = useFragment(
+  () => createFragmentRef(AbilityHolders, props.slug),
+  AbilityHolders,
+  { fetchMissing: true },
+);
 const groups = computed(() => {
   const ability = data.value;
   if (!ability) return null;
@@ -33,6 +33,6 @@ defineExpose({ ready: computed(() => !!groups.value) });
     :groups="groups"
     :loading="pending"
     :to="(id) => '/' + id"
-    @retry="retry(slug)"
+    @retry="refetch()"
   />
 </template>

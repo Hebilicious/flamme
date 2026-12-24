@@ -15,7 +15,7 @@ import SpeciesList from '../pages/dex/+page.gql';
 import { speciesLocation } from '../species-path.js';
 import { hardwareFinishes, useHardwareTheme, type HardwareTheme } from '../theme-store.js';
 import { runViewTransition } from '../view-transition.js';
-import { recordLocalRead } from '../telemetry.js';
+import { useFlammeTelemetry } from '../telemetry.js';
 import InstrumentIcon, { type InstrumentIconName } from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 import TypeEmblem from './TypeEmblem.vue';
@@ -30,6 +30,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ readonly close: []; readonly telemetry: [] }>();
 const route = useRoute();
+const telemetry = useFlammeTelemetry();
 const navigation = useDexNavigation();
 const { setTheme } = useHardwareTheme();
 const { data: speciesData } = useQuery(SpeciesList, {}, { policy: 'CacheOnly' });
@@ -157,7 +158,7 @@ async function choose(choice: Choice): Promise<void> {
     setTheme(choice.theme);
   } else if (choice.to) {
     if (choice.id) {
-      if (index.value.length && search.value.trim()) recordLocalRead();
+      if (index.value.length && search.value.trim()) telemetry.recordLocalRead();
       await navigation.openSpecies(choice.id);
     } else await navigation.open(choice.to);
     await nextTick();

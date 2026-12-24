@@ -28,7 +28,7 @@ import App from './App.vue';
 
 import { createAppClient, transport, warmOfflineEngine } from './client.js';
 import { canWarmSpecies } from './prefetch.js';
-import { instrumentTransport } from './telemetry.js';
+import { instrumentTransport, telemetryFor } from './telemetry.js';
 import { registerServiceWorker, serviceWorkersSupported } from './pwa.js';
 import { createAppRouter } from './routes.js';
 import { initHardwareTheme } from './theme-store.js';
@@ -89,7 +89,10 @@ async function start(): Promise<void> {
               await fetch(path, { cache: 'force-cache' });
           }),
           ...tools.map((path) => loadRouteLocation(router.resolve(path))),
-          warmToolIndexes(flamme.client, instrumentTransport(transport, true)),
+          warmToolIndexes(
+            flamme.client,
+            instrumentTransport(transport, true, telemetryFor(flamme.client)),
+          ),
         ]);
       };
       const schedule = () => {

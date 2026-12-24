@@ -70,7 +70,7 @@ import { MAX_MEMBER_MOVES, MAX_PARTY_SLOTS, MAX_TEAMS } from '../../saved-teams.
 import { useSheets } from '../../sheet.js';
 import { heldItemWarning, useTeamRecords } from '../../team-records.js';
 import { useTeams } from '../../teams.js';
-import { setActiveSpecimenTypes } from '../../telemetry.js';
+import { useFlammeTelemetry } from '../../telemetry.js';
 
 const {
   box,
@@ -99,6 +99,7 @@ const route = useRoute();
 const router = useRouter();
 const sheets = useSheets();
 const client = useFlamme();
+const telemetry = useFlammeTelemetry();
 const editing = computed(() => sheets.numbered('loadout'));
 /** The slot being filled or replaced, from 0; the URL counts from 1. */
 const choosing = computed(() => {
@@ -147,7 +148,7 @@ const slots = computed(() =>
 const editor = computed(() => slots.value.find((slot) => slot.id === editing.value));
 watch(
   () => (editor.value ?? slots.value[0])?.types,
-  (types) => setActiveSpecimenTypes(types?.[0] ?? null, types?.[1] ?? null),
+  (types) => telemetry.setActiveSpecimenTypes(types?.[0] ?? null, types?.[1] ?? null),
   { immediate: true },
 );
 const teamTypes = computed(() => slots.value.flatMap(({ types }) => (types.length ? [types] : [])));

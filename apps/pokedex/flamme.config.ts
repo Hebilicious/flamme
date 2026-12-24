@@ -25,6 +25,10 @@ export default defineConfig({
     SpeciesMove: {
       keys: ['learned_at', 'method', 'generation', 'move'],
     },
+    SpeciesSprites: { merge: true },
+    SpeciesMedia: { merge: true },
+    SpeciesClassification: { merge: true },
+    SpeciesChampions: { merge: true },
   },
   routing: {
     loaders: 'background',

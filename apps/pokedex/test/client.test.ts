@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { HttpError } from '@flamme-graphql/runtime';
+import { GraphQLHttpError, HttpError } from '@flamme-graphql/runtime';
 import { Info } from '$flamme';
 
 import { ENDPOINT, createAppClient, createTransport, transport } from '../src/client.js';
@@ -63,7 +63,7 @@ describe('createTransport', () => {
     expect(response.data).not.toBeNull();
   });
 
-  it('raises an HttpError when the endpoint answers a body that is not a JSON object', async () => {
+  it('raises a GraphQLHttpError when the endpoint answers a body that is not a JSON object', async () => {
     const odd = createServer((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end('null');
@@ -77,18 +77,18 @@ describe('createTransport', () => {
     }
     try {
       const post = createTransport(`http://127.0.0.1:${address.port}/graphql`);
-      await expect(
-        post(
-          {
-            query: Info.raw,
-            operationName: 'Info',
-            hash: Info.hash,
-            variables: { id: 1 },
-            artifact: Info,
-          },
-          new AbortController().signal,
-        ),
-      ).rejects.toThrow(/non-object body/);
+      const failing = post(
+        {
+          query: Info.raw,
+          operationName: 'Info',
+          hash: Info.hash,
+          variables: { id: 1 },
+          artifact: Info,
+        },
+        new AbortController().signal,
+      );
+      await expect(failing).rejects.toBeInstanceOf(GraphQLHttpError);
+      await expect(failing).rejects.toThrow(/not an object/);
     } finally {
       await new Promise<void>((resolve, reject) => {
         odd.close((error) => {

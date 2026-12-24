@@ -12,7 +12,7 @@ export interface RosterGroup {
 import { computed, ref, shallowRef, watch } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 import { matchesDexSearch } from '../../shared/dex-search.js';
-import { recordLocalRead } from '../telemetry.js';
+import { useFlammeTelemetry } from '../telemetry.js';
 import InstrumentIcon from './InstrumentIcon.vue';
 import SpeciesTile from './SpeciesTile.vue';
 
@@ -26,6 +26,7 @@ const props = defineProps<{
   readonly to: (id: number) => RouteLocationRaw;
 }>();
 const emit = defineEmits<{ retry: [] }>();
+const telemetry = useFlammeTelemetry();
 const search = ref('');
 const shown = computed(() =>
   props.groups?.flatMap((group) => {
@@ -52,7 +53,7 @@ watch(
 );
 watch(search, () => {
   limit.value = BATCH;
-  if (props.groups) recordLocalRead();
+  if (props.groups) telemetry.recordLocalRead();
 });
 </script>
 

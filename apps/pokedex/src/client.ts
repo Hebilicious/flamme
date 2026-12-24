@@ -19,19 +19,24 @@ import {
   type OnlineSource,
 } from '@flamme-graphql/local';
 import {
+  GraphQLHttpError,
   HttpError,
-  INCREMENTAL_ACCEPT,
-  isMultipart,
-  readMultipartResponse,
+  createFetchTransport,
   type SerializedCache,
   type TransportFn,
   type TransportResponse,
 } from '@flamme-graphql/runtime';
 import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
-import { cacheKeys, defaultKeys } from '$flamme';
+import { cacheKeys, cacheMerge, defaultKeys } from '$flamme';
 import { RETIRED_MUTATION, withDeviceTeams } from './device-teams.js';
 import Teams from './documents/Teams.gql';
-import { createTelemetryPlugin, instrumentTransport, recordSyncEvent } from './telemetry.js';
+import {
+  attachTelemetry,
+  createTelemetryPlugin,
+  createTelemetryStore,
+  instrumentTransport,
+  recordSyncEvent,
+} from './telemetry.js';
 
 /** The fixture endpoint `vite.config.ts` mounts from `server/handler.ts`. */
 export const ENDPOINT = '/graphql';
@@ -59,11 +64,6 @@ export const POKEDEX_QUERY_MAX_AGE: LocalQueryMaxAge = (artifact) =>
     ? DETAIL_POKEDEX_MAX_AGE
     : undefined;
 
-/** A JSON body is a transport response when it is an object (all of its fields are optional). */
-function isTransportResponse(value: unknown): value is TransportResponse {
-  return typeof value === 'object' && value !== null;
-}
-
 /** Options for {@link createTransport}. */
 export interface TransportOptions {
   /**
@@ -89,58 +89,33 @@ async function runOfflineFallback(request: Parameters<TransportFn>[0]): Promise<
 }
 
 /**
- * Builds the POST transport for one endpoint. The integration test reuses this exact function with
- * an absolute URL, so the code under test is the app's transport, not a test double.
+ * Builds the POST transport for one endpoint on top of Flamme's built-in `createFetchTransport`.
+ * The integration test reuses this exact function with an absolute URL, so the code under test is
+ * the app's transport, not a test double.
  */
 export function createTransport(endpoint: string, options: TransportOptions = {}): TransportFn {
-  const offlineFallback = options.offlineFallback === true;
+  const http = createFetchTransport({ url: endpoint });
+  if (options.offlineFallback !== true) {
+    return http;
+  }
   return async (request, signal) => {
     const isMutation = request.artifact.kind === 'mutation';
-    if (offlineFallback && !isMutation && typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (!isMutation && typeof navigator !== 'undefined' && !navigator.onLine) {
       return runOfflineFallback(request);
     }
-    const incremental =
-      request.artifact.deferred !== undefined && request.artifact.deferred.length > 0;
-    let response: Response;
     try {
-      response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(incremental ? { accept: INCREMENTAL_ACCEPT } : {}),
-        },
-        body: JSON.stringify({
-          query: request.query,
-          variables: request.variables,
-          operationName: request.operationName,
-        }),
-        signal,
-      });
+      return await http(request, signal);
     } catch (error) {
-      if (offlineFallback && !isMutation && !signal?.aborted) {
+      if (
+        !isMutation &&
+        !signal?.aborted &&
+        !(error instanceof HttpError) &&
+        !(error instanceof GraphQLHttpError)
+      ) {
         return runOfflineFallback(request);
       }
       throw error;
     }
-    if (!response.ok) {
-      throw new HttpError(
-        `the fixture API answered ${response.status} for ${request.operationName}`,
-        response.status,
-        await response.text(),
-      );
-    }
-    if (isMultipart(response)) {
-      return readMultipartResponse(response);
-    }
-    const body: unknown = await response.json();
-    if (!isTransportResponse(body)) {
-      throw new HttpError(
-        `the fixture API answered a non-object body for ${request.operationName}`,
-        response.status,
-        JSON.stringify(body),
-      );
-    }
-    return body;
   };
 }
 
@@ -198,10 +173,15 @@ async function start({ client, ready }: FlammeApp, local: LocalFirst): Promise<v
  * before the first render.
  */
 export function createAppClient(options: AppClientOptions = {}): AppClient {
+  const telemetry = createTelemetryStore();
   const flamme = createFlamme({
-    ...withDeviceTeams(instrumentTransport(options.fetch ?? transport), options.teams),
-    plugins: [createTelemetryPlugin()],
+    ...withDeviceTeams(
+      instrumentTransport(options.fetch ?? transport, false, telemetry),
+      options.teams,
+    ),
+    plugins: [createTelemetryPlugin(telemetry)],
     keys: cacheKeys,
+    mergeTypes: cacheMerge,
     defaultKeys,
     local: {
       adapter: options.adapter ?? browserAdapter(),
@@ -213,11 +193,12 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
     },
     ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
   });
+  attachTelemetry(flamme.client, telemetry);
   const local = flamme.local;
   if (local === null) {
     throw new Error('createFlamme() built no local store although the app asked for one');
   }
-  local.subscribe(recordSyncEvent);
+  local.subscribe((event) => recordSyncEvent(event, telemetry));
   const ready = start(flamme, local);
   ready.catch(() => undefined);
   return { ...flamme, local, ready };

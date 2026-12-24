@@ -623,13 +623,13 @@ first payload, exactly as it does on its own.
 ## Layout
 
 ```
-flamme.config.ts          schemaPath server/schema.graphql, include src/**/*.{vue,ts,gql},
-                          types.SpeciesMove.keys (['learned_at', 'method', 'generation', 'move'])
+flamme.config.ts          schemaPath server/schema.graphql, include src/**/*.{gql,graphql,vue},
+                          entity keys (Move, Ability, Item, SpeciesMove), resolveQuery, and embedded merge: true
 vite.config.ts            flamme() + @vitejs/plugin-vue + the fixture API
 vite.config.vize.ts       flamme() + vize() + the fixture API
 vite.fixture-api.ts       the /graphql middleware both configs mount
 vitest.config.ts          the app suite (jsdom) + the fixture suite (node)
-src/client.ts             createTransport('/graphql'), createFlamme({ local }), createAppClient()
+src/client.ts             createFetchTransport('/graphql'), createFlamme({ mergeTypes, local }), createAppClient()
 src/device-teams.ts       the device adapter: answers team operations from localStorage
 src/saved-teams.ts        reading saved teams of any version, and what each change does
 src/teams.ts              useTeams(): the Teams query, its mutations and the other tabs

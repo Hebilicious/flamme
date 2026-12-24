@@ -19,7 +19,7 @@
  * bitmaps it paints are decoded ({@link loading}).
  *
  * Favourite writes go through `useFavoriteWrite()` (`src/favorite-write.ts`), which sends the
- * idempotent `SetFavoriteOn` / `SetFavoriteOff` `.gql` mutations via `useLocalFirst().mutate()` so
+ * idempotent `SetFavoriteOn` / `SetFavoriteOff` `.gql` mutations via `useMutation().mutateOutcome()` so
  * the per-species state machine receives the `confirmed` / `queued` / `parked` outcomes directly.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';

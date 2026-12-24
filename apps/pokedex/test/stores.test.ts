@@ -12,8 +12,10 @@ import {
   instrumentTransport,
   resetTelemetry,
   setActiveSpecimenTypes,
+  telemetryFor,
   useFlammeTelemetry,
 } from '../src/telemetry.js';
+import { createAppClient } from '../src/client.js';
 import { initHardwareTheme, setHardwareTheme, useHardwareTheme } from '../src/theme-store.js';
 
 function makeNode(overrides: Partial<DexNode> = {}): DexNode {
@@ -117,6 +119,24 @@ describe('telemetry', () => {
     await expect(wrappedFail(req, new AbortController().signal)).rejects.toThrow('offline');
     expect(hud.totalRequests.value).toBe(1);
     expect(hud.events.value[0]?.status).toBe('error');
+  });
+
+  it('isolates telemetry stores across coexisting clients', () => {
+    const first = createAppClient({ fetch: failTransport });
+    const second = createAppClient({ fetch: failTransport });
+    const firstStore = telemetryFor(first.client);
+    const secondStore = telemetryFor(second.client);
+
+    expect(firstStore).not.toBe(secondStore);
+    firstStore.recordLocalRead();
+    firstStore.setActiveSpecimenTypes('Electric', 'Steel');
+
+    expect(firstStore.localCacheReads.value).toBe(1);
+    expect(firstStore.activeType.value).toBe('electric');
+    expect(firstStore.activeSecondaryType.value).toBe('steel');
+    expect(secondStore.localCacheReads.value).toBe(0);
+    expect(secondStore.activeType.value).toBe('normal');
+    expect(secondStore.activeSecondaryType.value).toBeNull();
   });
 });
 
