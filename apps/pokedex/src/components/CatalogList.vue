@@ -107,7 +107,13 @@ defineExpose({ focus });
 </script>
 
 <template>
-  <div class="records" ref="container" :aria-label="label" role="group">
+  <div
+    class="records"
+    :class="{ 'more-below': virtual.lastVisible.value < rows.length }"
+    ref="container"
+    :aria-label="label"
+    role="group"
+  >
     <slot v-if="!rows.length" />
     <div
       v-else
@@ -156,6 +162,9 @@ defineExpose({ focus });
   border-radius: 14px;
   --ring-offset: -3px;
 }
+.records.more-below:not(:focus-within) {
+  mask-image: linear-gradient(black calc(100% - 24px), transparent);
+}
 .item {
   position: relative;
   display: block;
@@ -184,9 +193,7 @@ defineExpose({ focus });
     var(--rail) 78%
   );
   color: var(--on-rail);
-  box-shadow:
-    inset 4px 0 var(--type-color),
-    var(--seam);
+  box-shadow: var(--seam);
   border-color: var(--rail);
 }
 .item[aria-pressed='true'] :deep(:is(.line, .power small, .seal, .count, .legal)) {
@@ -195,9 +202,7 @@ defineExpose({ focus });
 @media (hover: hover) and (pointer: fine) {
   .item:hover .face {
     border-color: var(--type-fg);
-    box-shadow:
-      inset 3px 0 var(--type-fg),
-      var(--lift);
+    box-shadow: var(--lift);
   }
 }
 @container records (width < 22rem) {

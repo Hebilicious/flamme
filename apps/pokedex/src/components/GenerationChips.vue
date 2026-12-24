@@ -155,7 +155,7 @@ const unavailable = computed(() =>
   display: flex;
   gap: 4px;
 }
-@container scene (width < 40rem) {
+@container lcd (width < 41rem) or (height < 22rem) {
   .edition {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;

@@ -415,7 +415,7 @@ const current = computed(
 .filters .segments button {
   padding-inline: 6px;
 }
-@container scene (width < 40rem) {
+@container lcd (width < 41rem) or (height < 22rem) {
   .toolbar {
     grid-template-columns: minmax(8rem, 43%) minmax(0, 1fr) 44px;
     gap: 5px;
@@ -477,7 +477,7 @@ const current = computed(
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 0 4px;
-  border-radius: 12px;
+  border-radius: calc(var(--radius) + 4px);
   box-shadow: var(--lift), var(--seam);
   --ring-offset: -3px;
 }
@@ -537,7 +537,7 @@ const current = computed(
     padding-inline: 4px;
   }
 }
-@container scene (width < 44rem) {
+@container lcd (width < 45rem) or (height < 22rem) {
   .catalogue:has(.opened) {
     grid-template-rows: minmax(0, 1fr);
   }
@@ -563,7 +563,7 @@ const current = computed(
     font-size: 0.75rem;
   }
 }
-@container scene (width < 23rem) {
+@container lcd (width < 24rem) or (height < 22rem) {
   .toolbar .field svg {
     display: none;
   }
@@ -571,11 +571,25 @@ const current = computed(
     font-size: 0.6875rem;
   }
   .methods {
-    padding-inline: 2px;
-    grid-template-columns: 1fr 1.25fr 1fr 1fr 1fr 1.05fr;
+    grid-template-columns: 0.9fr 1.3fr 0.9fr 0.9fr 1fr 1.2fr;
   }
   .methods button span {
     font-size: 0.6875rem;
+  }
+}
+@container lcd (width >= 38rem) and (height < 22rem) {
+  .learnset:not(:has(.opened)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 8px;
+  }
+  .catalogue:not(:has(.opened)) {
+    display: contents;
+  }
+  .methods button {
+    height: 54px;
+  }
+  .catalog-panels :deep(.records) {
+    grid-column: 1 / -1;
   }
 }
 </style>

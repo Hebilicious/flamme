@@ -18,7 +18,8 @@ function align(slide = false): void {
   }
   pill.style.transition = slide ? '' : 'none';
   pill.style.visibility = 'visible';
-  pill.style.transform = `translate3d(${selected.offsetLeft}px, 0, 0) scaleX(${selected.offsetWidth / pill.offsetWidth})`;
+  pill.style.transform = `translate3d(${selected.offsetLeft}px, 0, 0)`;
+  pill.style.width = `${selected.offsetWidth}px`;
 }
 
 onMounted(() => {
@@ -49,8 +50,6 @@ onBeforeUnmount(() => observer?.disconnect());
   pointer-events: none;
   left: 0;
   inset-block: 4px;
-  width: 6rem;
-  transform-origin: left center;
   border-radius: var(--radius);
   border: 1px solid color-mix(in srgb, var(--signal) 74%, var(--rail));
   background: linear-gradient(
@@ -61,6 +60,8 @@ onBeforeUnmount(() => observer?.disconnect());
     inset 0 1px #ffffff38,
     inset 0 -2px #01071366,
     0 0 10px var(--glow);
-  transition: transform 170ms var(--snap);
+  transition:
+    transform 170ms var(--snap),
+    width 170ms var(--snap);
 }
 </style>

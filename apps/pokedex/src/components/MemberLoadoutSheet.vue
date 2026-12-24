@@ -562,9 +562,10 @@ const loadFailed = computed(
   .identity .legend {
     font-size: 0.6875rem;
     text-transform: none;
+    text-wrap: balance;
   }
 }
-@media (max-width: 22rem) {
+@media (max-width: 23.5rem) {
   .loadout :deep(.sheet-head) {
     gap: 4px;
     padding-inline: 6px;
@@ -572,6 +573,8 @@ const loadFailed = computed(
   .identity {
     gap: 4px;
   }
+}
+@media (max-width: 22rem) {
   .setup .legend {
     font-size: 0.6875rem;
   }

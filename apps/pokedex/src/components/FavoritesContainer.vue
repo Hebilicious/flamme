@@ -32,6 +32,7 @@ const capacity = ref(6);
 const sheets = useSheets();
 const open = computed(() => sheets.sheet.value === 'favorites');
 const search = ref('');
+const finePointer = window.matchMedia?.('(pointer: fine)');
 const entries = computed(() =>
   favorites.value.map((favorite) => {
     const preview = client.readFragment(FavoriteFragment, favorite).data;
@@ -104,12 +105,12 @@ defineExpose({ show });
     </button>
   </section>
   <InstrumentSheet v-if="open" title="Favorites" @close="sheets.close()">
-    <label class="field">
+    <label v-if="count" class="field">
       <InstrumentIcon name="search" :size="20" />
       <input
         v-model="search"
         type="search"
-        autofocus
+        :autofocus="finePointer?.matches"
         placeholder="Search favorites"
         aria-label="Search favorites"
       />
@@ -185,6 +186,12 @@ defineExpose({ show });
 .favorites-count svg {
   color: var(--queued);
 }
+p {
+  margin: 0;
+  padding-block: 0.75rem;
+  text-align: center;
+  color: var(--muted);
+}
 .favorite-row,
 .favorite-row a {
   display: flex;
@@ -193,9 +200,13 @@ defineExpose({ show });
 }
 .favorite-row {
   padding-block: 0.375rem;
-  border-bottom: 1px solid var(--divider);
+}
+.favorite-row + .favorite-row {
+  border-top: 1px solid var(--divider);
 }
 .favorite-row a {
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1;
   font-weight: 600;
 }

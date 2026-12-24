@@ -20,6 +20,7 @@ const favorite = useFavoriteWrite();
 const search = ref('');
 const favorites = ref(false);
 const input = shallowRef<HTMLInputElement | null>(null);
+const finePointer = window.matchMedia?.('(pointer: fine)');
 const container = shallowRef<HTMLElement | null>(null);
 const listId = 'roster-' + useId();
 const index = computed(() => props.species.map(indexSpecies));
@@ -82,13 +83,13 @@ watch(
   { flush: 'post' },
 );
 onMounted(() => {
-  input.value?.focus({ preventScroll: true });
+  if (finePointer?.matches) input.value?.focus({ preventScroll: true });
   reset();
 });
 function choose(id: number) {
   if (props.ids.includes(id)) return;
   emit('choose', id);
-  void nextTick(() => input.value?.focus({ preventScroll: true }));
+  if (finePointer?.matches) void nextTick(() => input.value?.focus({ preventScroll: true }));
 }
 function onKey(event: KeyboardEvent) {
   if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -123,7 +124,7 @@ function onKey(event: KeyboardEvent) {
         ref="input"
         v-model="search"
         type="search"
-        autofocus
+        :autofocus="finePointer?.matches"
         autocomplete="off"
         aria-label="Search species"
         placeholder="Name or #"
