@@ -315,6 +315,7 @@ function choose(id: number) {
   gap: 6px;
 }
 .keypad button {
+  --ring-offset: 1px;
   flex-direction: column;
   gap: 3px;
   min-height: clamp(50px, 8cqh, 72px);
@@ -609,6 +610,9 @@ function choose(id: number) {
     }
   }
   @container scene (width < 43rem) {
+    .keypad button {
+      min-height: clamp(39px, 100cqh - 33rem, 44px);
+    }
     .portrait {
       min-height: 44px;
     }

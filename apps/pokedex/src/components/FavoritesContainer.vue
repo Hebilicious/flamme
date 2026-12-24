@@ -1,5 +1,6 @@
 <script setup vapor lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { fragmentKey } from '@flamme-graphql/runtime';
 import { useFlamme, useQuery } from '@flamme-graphql/vue';
 import { useRoute } from 'vue-router';
 import { formatDexNumber, matchesDexSearch } from '../../shared/dex-search.js';
@@ -36,7 +37,7 @@ const entries = computed(() =>
   favorites.value.map((favorite) => {
     const preview = client.readFragment(
       FavoriteFragment,
-      favorite[' $fragments'].FavoritePreview,
+      favorite[fragmentKey].FavoritePreview,
     ).data;
     const name = typeof preview?.name === 'string' ? preview.name : formatDexNumber(favorite.id);
     return {

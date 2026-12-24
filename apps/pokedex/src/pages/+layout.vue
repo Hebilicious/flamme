@@ -507,8 +507,7 @@ onBeforeUnmount(() => {
     linear-gradient(105deg, transparent 10%, #ffffff09 28%, transparent 56%);
   box-shadow: inset 0 1px #ffffff25;
   z-index: 8;
-  --ring: var(--signal);
-  --ring-gap: var(--rail);
+  --ring: var(--contact);
   --lid-step: 58%;
 }
 .lid::after {
@@ -844,7 +843,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .lcd {
-  --ring: var(--type-fg);
+  --ring: var(--focus);
   --chamber:
     radial-gradient(
       ellipse 72% 74% at 0% 0%,
@@ -912,7 +911,7 @@ onBeforeUnmount(() => {
   position: relative;
   height: var(--dock);
   z-index: 7;
-  --ring: var(--signal);
+  --ring: var(--contact);
   background: linear-gradient(#ffffff0f, transparent 45%, #0002), var(--rail);
   box-shadow:
     inset 0 1px #ffffff55,
@@ -1066,7 +1065,6 @@ onBeforeUnmount(() => {
   }
   .nav-slab:hover {
     background: var(--ink-soft);
-    box-shadow: inset 0 0 0 1px var(--signal);
   }
   .nav-slab.is-current:hover {
     background: #ffffff0d;
@@ -1077,8 +1075,8 @@ onBeforeUnmount(() => {
     color: var(--signal);
     transform: translateY(-1px);
   }
-  .crown :is(.search-key, .icon-key):hover,
-  .dock .dice:hover {
+  .crown :is(.search-key, .icon-key):hover:not(:focus),
+  .dock .dice:hover:not(:focus) {
     color: var(--signal);
     border-color: var(--signal);
     box-shadow:
@@ -1087,9 +1085,9 @@ onBeforeUnmount(() => {
       0 3px 10px var(--glow);
     transform: translateY(-1px);
   }
-  .socket:hover,
-  .party-label:hover,
-  .status:hover {
+  .socket:hover:not(:focus),
+  .party-label:hover:not(:focus),
+  .status:hover:not(:focus) {
     color: var(--signal);
     background: var(--ink-soft);
     box-shadow:

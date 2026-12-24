@@ -85,11 +85,10 @@ function search(event: MouseEvent): void {
 }
 @media (max-width: 48rem), (max-width: 62rem) and (max-height: 31.24rem) {
   .tab-bar {
-    --ring: var(--signal);
+    --ring: var(--contact);
     position: relative;
     padding-inline: 4px;
     gap: 2px;
-    --ring-gap: var(--rail);
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: center;
@@ -139,7 +138,7 @@ function search(event: MouseEvent): void {
   .search:hover {
     color: var(--on-rail);
   }
-  .tab:hover {
+  .tab:hover:not(:focus) {
     background: #ffffff12;
     box-shadow: inset 0 0 0 1px var(--signal);
   }

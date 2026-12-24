@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import ItemIcon from './ItemIcon.vue';
 import ItemsIndex from '../documents/ItemsIndex.gql';
-import { useFlamme, useQuery } from '@flamme-graphql/vue';
+import { useQuery } from '@flamme-graphql/vue';
 import { useRoute, type RouteLocationRaw } from 'vue-router';
 import { TYPE_NAMES } from '../../data/compact.js';
 import { DEX_SIZE, formatDexNumber, normalizeSearchText } from '../../shared/dex-search.js';
@@ -32,9 +32,9 @@ const emit = defineEmits<{ readonly close: []; readonly telemetry: [] }>();
 const route = useRoute();
 const navigation = useDexNavigation();
 const { setTheme } = useHardwareTheme();
-const client = useFlamme();
-const list = loadedSpeciesList(client.readQuery(SpeciesList, {}).data);
-const index = list?.speciesList.map(indexSpecies) ?? [];
+const { data: speciesData } = useQuery(SpeciesList, {}, { policy: 'CacheOnly' });
+const list = computed(() => loadedSpeciesList(speciesData.value));
+const index = computed(() => list.value?.speciesList.map(indexSpecies) ?? []);
 const generation = generationFromQuery(route.query['gen']);
 const search = ref('');
 const active = ref(0);
@@ -69,10 +69,12 @@ const choices = computed(() => {
   const result: Choice[] = [];
   if (!input) {
     const recent = lastSpeciesId.value;
-    result.push(speciesChoice(recent, index.find(({ node }) => node.id === recent)?.node.name));
+    result.push(
+      speciesChoice(recent, index.value.find(({ node }) => node.id === recent)?.node.name),
+    );
   } else {
     const rank = speciesRanker(input);
-    const found = index
+    const found = index.value
       .map((entry) => ({ entry, rank: rank(entry) }))
       .filter((item) => item.rank >= 0)
       .toSorted((a, b) => a.rank - b.rank);
@@ -155,7 +157,7 @@ async function choose(choice: Choice): Promise<void> {
     setTheme(choice.theme);
   } else if (choice.to) {
     if (choice.id) {
-      if (index.length && search.value.trim()) recordLocalRead();
+      if (index.value.length && search.value.trim()) recordLocalRead();
       await navigation.openSpecies(choice.id);
     } else await navigation.open(choice.to);
     await nextTick();

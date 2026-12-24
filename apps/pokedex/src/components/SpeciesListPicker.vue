@@ -279,7 +279,7 @@ function onKey(event: KeyboardEvent) {
   box-shadow:
     inset 4px 0 var(--signal),
     var(--seam);
-  --ring: var(--signal);
+  --ring: var(--contact);
 }
 .option[aria-selected='true'] small,
 .option[aria-selected='true'] .instrument {

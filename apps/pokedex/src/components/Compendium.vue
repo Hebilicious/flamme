@@ -615,6 +615,7 @@ function highlight(slug: string) {
   gap: 5px;
 }
 .types button {
+  --ring-offset: 1px;
   display: flex;
   gap: 6px;
   align-items: center;
@@ -629,7 +630,7 @@ function highlight(slug: string) {
 .types button[aria-pressed='true'] {
   background: var(--type-color);
   color: var(--chip-ink);
-  outline: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 2px var(--chip-ink);
 }
 @container scene (width < 50rem) {
   .console {

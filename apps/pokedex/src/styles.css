@@ -136,6 +136,100 @@
 .type-label {
   color: var(--type-fg);
 }
+[data-bucket$='weak'] {
+  --damage: var(--damage-weak);
+}
+[data-bucket$='resist'] {
+  --damage: var(--damage-resist);
+}
+[data-bucket='immune'] {
+  --damage: var(--damage-immune);
+}
+.damage-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16em;
+  padding: 0.08em 0.36em;
+  white-space: nowrap;
+  border-radius: 0.45em;
+  font: 700 1em/1.12 var(--display);
+  color: var(--on-damage);
+  background: var(--damage);
+}
+:is([data-bucket='weak'], [data-bucket='resist']) .damage-badge {
+  background: color-mix(in srgb, var(--damage) 5%, var(--panel));
+  color: var(--damage);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+[data-bucket^='quad-'] .damage-badge::before {
+  content: '';
+  width: 0.6em;
+  height: 0.75em;
+  background: currentColor;
+  clip-path: polygon(
+    0 28%,
+    50% 0,
+    100% 28%,
+    100% 50%,
+    50% 22%,
+    0 50%,
+    0 78%,
+    50% 50%,
+    100% 78%,
+    100% 100%,
+    50% 72%,
+    0 100%
+  );
+}
+[data-bucket='quad-resist'] .damage-badge::before {
+  rotate: 180deg;
+}
+[data-bucket='immune'] .damage-badge::before {
+  content: '';
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  border: 0.1em solid currentColor;
+  background: linear-gradient(135deg, transparent 40%, currentColor 40% 60%, transparent 60%);
+}
+.damage-key {
+  --ring-offset: 1px;
+  --face: var(--type-color);
+  --edge-tone: var(--damage);
+  color: var(--chip-ink);
+  background: var(--glass), var(--face);
+  border: 1px solid var(--edge-tone);
+  box-shadow: var(--lift), var(--seam);
+}
+.damage-key[data-bucket='neutral'] {
+  --face: var(--glass-face);
+  --edge-tone: var(--divider);
+  color: var(--ink);
+  box-shadow: var(--seam);
+}
+.damage-key[data-bucket='neutral'] svg {
+  color: var(--type-fg);
+}
+.damage-key[data-bucket='resist'] {
+  --face: color-mix(in srgb, var(--type-color) 28%, var(--panel));
+  color: var(--ink);
+}
+.damage-key[data-bucket='resist'] svg {
+  color: color-mix(in srgb, var(--type-fg) 82%, var(--ink));
+}
+.damage-key[data-bucket^='quad-'] {
+  border: 3px double var(--damage);
+}
+.damage-key[data-bucket='quad-weak'] {
+  box-shadow:
+    var(--seam),
+    0 2px 12px color-mix(in srgb, var(--damage) 46%, transparent);
+}
+.damage-key[data-bucket='immune'] {
+  border-width: 2px;
+  background: repeating-linear-gradient(-45deg, #ffffff38 0 4px, transparent 4px 9px), var(--face);
+}
 .nav-slab,
 .device-title,
 .tab,
@@ -357,11 +451,9 @@ a {
   --light-yellow: var(--ring, var(--focus));
   outline: 3px solid var(--light-yellow);
   outline-offset: var(--ring-offset, 2px);
-  box-shadow: 0 0 0 2px var(--ring-gap, var(--deck));
 }
 .rail {
-  --ring-gap: var(--rail);
-  --ring: var(--signal, var(--contact));
+  --ring: var(--contact);
   background: var(--rail);
   color: var(--on-rail);
 }
@@ -422,8 +514,8 @@ a {
   transition: transform 120ms var(--snap);
 }
 @media (hover: hover) and (pointer: fine) {
-  .key:not(:disabled):hover,
-  .field:hover {
+  .key:not(:disabled, :focus-visible):hover,
+  .field:hover:not(:focus-within) {
     border-color: var(--accent-ink, var(--focus));
     box-shadow:
       var(--seam),
@@ -433,7 +525,7 @@ a {
   .key:not(.primary, :disabled, [aria-pressed='true']):hover {
     background: color-mix(in srgb, var(--type-color) 12%, var(--panel));
   }
-  .icon-key:enabled:hover {
+  .icon-key:enabled:hover:not(:focus-visible) {
     background: color-mix(in srgb, currentColor 12%, transparent);
     box-shadow: inset 0 0 0 1px currentColor;
   }
@@ -502,7 +594,7 @@ a {
   background: var(--panel);
   color: var(--muted);
 }
-.field:focus-within {
+.field:has(input:focus-visible) {
   outline: 3px solid var(--ring, var(--focus));
   outline-offset: 2px;
 }

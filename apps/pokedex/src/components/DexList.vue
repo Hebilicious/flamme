@@ -850,10 +850,10 @@ defineExpose({ focusSearch });
     color: var(--accent-ink);
     background: var(--inset);
   }
-  .dex :deep(.dex-chip:hover:enabled) {
+  .dex :deep(.dex-chip:hover:enabled:not(:focus)) {
     box-shadow: inset 0 0 0 1px var(--accent-ink);
   }
-  .view-switch button:hover {
+  .view-switch button:hover:not(:focus) {
     box-shadow: inset 0 0 0 1px currentColor;
   }
 }
@@ -1003,7 +1003,7 @@ th button {
   gap: 0.1875rem;
   color: var(--on-rail);
   position: relative;
-  --ring: var(--signal);
+  --ring: var(--contact);
   --ring-offset: -4px;
 }
 @media (hover: hover) and (pointer: fine) {

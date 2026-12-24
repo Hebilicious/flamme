@@ -1,7 +1,7 @@
 <script setup vapor lang="ts">
 /**
- * The dex list's page: the route's `SpeciesList` document, one `useMutation` for the stars, and the
- * one local-first status banner.
+ * The dex list's page: the route's `SpeciesList` document, `useFavoriteWrite` for the stars, and
+ * the local-first status banner.
  *
  * The page is `dex/+page.vue`, so its record is `/dex` and it is **not** a root-level page: the route
  * generator gives `/` to the layout record through a static root page when one exists, and `/` must
@@ -27,10 +27,7 @@ import { clearDeviceMessages } from '../../device-message.js';
 import { favoritePopping } from '../../favorite-feedback.js';
 import { useFavoriteWrite } from '../../favorite-write.js';
 
-/**
- * The route's read, sourced from the generated loader and therefore from the cache. `usePageQuery()`
- * takes no argument: the document is the record's own.
- */
+/** The route's read, sourced from the generated loader and therefore from the cache. */
 const { data, errors, fetching, refetch } = usePageQuery(SpeciesList);
 
 const route = useRoute();

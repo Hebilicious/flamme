@@ -98,7 +98,7 @@
   white-space: nowrap;
 }
 @media (hover: hover) and (pointer: fine) {
-  .dossier .segments button:hover:not(:disabled) {
+  .dossier .segments button:hover:not(:disabled, [aria-pressed='true']) {
     background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--rule);
   }
@@ -109,7 +109,7 @@
     background: #ffffff19;
     color: var(--contact);
   }
-  .dossier :is(th button, .guide summary, .guide a, .effect a):hover {
+  .dossier :is(th button:not([aria-pressed='true']), .guide summary, .guide a, .effect a):hover {
     color: var(--accent-ink);
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -119,6 +119,7 @@
   color: var(--on-key);
   background: var(--key);
   box-shadow: var(--seam);
+  --ring: var(--on-key);
 }
 .dossier .digits {
   font: 600 0.875rem var(--digits);
@@ -156,8 +157,7 @@
   color: var(--on-rail);
   border-radius: 16px;
   box-shadow: var(--seam), var(--lift);
-  --ring: var(--signal);
-  --ring-gap: var(--rail);
+  --ring: var(--contact);
   z-index: 3;
   font: 600 0.8125rem/1.2 var(--body);
 }

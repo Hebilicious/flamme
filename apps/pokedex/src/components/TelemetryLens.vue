@@ -281,7 +281,6 @@ progress {
   color: var(--on-rail);
   background: var(--rail);
   --ring: var(--contact);
-  --ring-gap: var(--rail);
   --divider: color-mix(in srgb, var(--on-rail) 20%, var(--rail));
   font: 500 0.75rem/1.25rem var(--digits);
   overflow-wrap: anywhere;

@@ -349,6 +349,7 @@ function turn(key: KeyboardEvent) {
   --ring-offset: -3px;
 }
 .mode {
+  --ring: var(--contact);
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -264,7 +264,8 @@ function testAttack(type: PokemonTypeName) {
                   v-for="cell in group.cells"
                   :key="cell.type"
                   type="button"
-                  class="hit"
+                  class="hit damage-key"
+                  :data-bucket="cell.bucket"
                   :data-type="cell.type"
                   :aria-label="
                     cell.type + ' against ' + types.join(' / ') + ' ' + damage(cell.multiplier)
@@ -273,7 +274,7 @@ function testAttack(type: PokemonTypeName) {
                   @click="testAttack(cell.type)"
                 >
                   <TypeEmblem :type="cell.type" :size="23" /><span>{{ cell.type }}</span>
-                  <b>{{ damage(cell.multiplier) }}</b>
+                  <b class="damage-badge">{{ damage(cell.multiplier) }}</b>
                 </button>
               </div>
             </section>
@@ -355,9 +356,13 @@ function testAttack(type: PokemonTypeName) {
             ></span
           >
           <span class="remaining"
-            ><span v-for="entry in option.remaining" :key="entry.type" :data-type="entry.type"
+            ><span
+              v-for="entry in option.remaining"
+              :key="entry.type"
+              :data-type="entry.type"
+              :data-bucket="entry.bucket"
               ><TypeEmblem :type="entry.type" :size="17" />{{ entry.type
-              }}<b v-if="entry.multiplier === 4">4×</b></span
+              }}<b class="damage-badge">{{ damage(entry.multiplier) }}</b></span
             ></span
           >
         </button>
@@ -376,6 +381,7 @@ function testAttack(type: PokemonTypeName) {
 }
 .chart :deep(.scene-view) {
   scrollbar-gutter: auto;
+  background: color-mix(in srgb, var(--paper) 24%, transparent);
 }
 footer {
   display: flex;
@@ -433,7 +439,6 @@ footer .tool-meta {
 }
 .pair button,
 .source,
-.hit,
 .choice {
   background: var(--glass), var(--type-color);
   color: var(--chip-ink);
@@ -466,15 +471,16 @@ footer .tool-meta {
 .pair button:nth-child(2) {
   border-radius: 3px 10px 10px 3px;
 }
+.pair button[data-type]:not(.reading) {
+  --ring: var(--chip-ink);
+}
 .pair button:not([data-type]) {
   background: var(--ink-soft);
   color: var(--on-rail);
   border: 1px dashed var(--rail-muted);
 }
 .pair button[aria-pressed='true'] {
-  box-shadow:
-    inset 0 -3px var(--chip-ink),
-    inset 0 -5px var(--on-rail);
+  box-shadow: inset 0 -4px var(--chip-ink);
 }
 .pair button:not([data-type])[aria-pressed='true'] {
   color: var(--signal);
@@ -482,7 +488,6 @@ footer .tool-meta {
   box-shadow: none;
 }
 .pair b,
-.hit b,
 .reading strong {
   font-family: var(--digits);
   font-weight: 600;
@@ -536,15 +541,26 @@ footer .tool-meta {
   padding-inline: 10px;
   font: 700 clamp(0.875rem, 1.3cqw, 1.125rem)/1.2 var(--display);
 }
+.hit {
+  position: relative;
+  text-transform: capitalize;
+  white-space: nowrap;
+  border-radius: 11px;
+}
 .hit b {
   margin-inline-start: auto;
-  white-space: nowrap;
+  font-size: 1.1em;
 }
-.hit[aria-pressed='true'] {
-  box-shadow:
-    inset 0 0 0 2px var(--chip-ink),
-    0 0 0 2px var(--panel),
-    var(--lift);
+.hit[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  height: 4px;
+  width: min(38%, 3rem);
+  bottom: 0;
+  border-radius: 4px;
+  background: currentColor;
+  left: 50%;
+  translate: -50% 0;
 }
 
 .line {
@@ -625,6 +641,12 @@ footer .tool-meta {
 .partners span span {
   flex-wrap: nowrap;
 }
+.remaining > span {
+  min-height: 24px;
+}
+.remaining b {
+  font-size: 0.9375rem;
+}
 @container scene (width >= 65rem) {
   .hits:has(> :nth-child(9)) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -671,8 +693,8 @@ footer .tool-meta {
     font-size: 0.8125rem;
   }
 }
-@container scene (43rem <= width < 55rem) {
-  .hits:has(:nth-child(4)) .hit {
+@container scene (43rem <= width < 65rem) {
+  .hits:has(:nth-child(3)) .hit {
     display: grid;
     grid-template-columns: auto auto;
     grid-template-rows: 20px auto;
@@ -681,7 +703,7 @@ footer .tool-meta {
     padding: 3px;
     font-size: 0.75rem;
   }
-  .hits:has(:nth-child(4)) .hit span {
+  .hits:has(:nth-child(3)) .hit span {
     grid-row: 2;
     grid-column: 1/-1;
   }
@@ -761,6 +783,8 @@ footer .tool-meta {
   }
   .hit b {
     margin: 0;
+    font-size: 0.9375rem;
+    padding: 1px 4px;
   }
   .source {
     width: 20%;
@@ -781,6 +805,10 @@ footer .tool-meta {
   }
   .line {
     gap: 2px;
+  }
+  .hits:has(> :nth-child(5)):not(:has(> :nth-child(7))) .damage-badge::before,
+  .hits:has(> :nth-child(9)) .damage-badge::before {
+    display: none;
   }
   .hits:has(> :nth-child(7)) .hit {
     flex-basis: calc((100% - 9px) / 4);
@@ -888,6 +916,9 @@ footer .tool-meta {
     gap: 5px;
     font-size: 0.75rem;
   }
+  .remaining b {
+    font-size: 0.8125rem;
+  }
   .choice {
     font-size: 0.8125rem;
     flex-direction: column;
@@ -945,7 +976,6 @@ footer .tool-meta {
     .line .type-emblem {
       height: 18px;
     }
-    .group .hit:not([aria-pressed='true']),
     .source {
       box-shadow: var(--lift);
       border-radius: 7px;
@@ -954,6 +984,13 @@ footer .tool-meta {
       gap: 1px;
       padding: 1px;
       grid-template-rows: 17px auto;
+    }
+    .group .hit .damage-badge {
+      padding-inline: 3px;
+      font-size: 0.8125rem;
+    }
+    .group .hit .damage-badge::before {
+      display: none;
     }
     .group .hits .hit svg {
       height: 17px;

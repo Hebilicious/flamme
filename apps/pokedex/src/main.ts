@@ -32,12 +32,15 @@ import { instrumentTransport } from './telemetry.js';
 import { registerServiceWorker, serviceWorkersSupported } from './pwa.js';
 import { createAppRouter } from './routes.js';
 import { initHardwareTheme } from './theme-store.js';
+import { burstOnTypeClick } from './type-vfx.js';
 import { installHistoryTransitions } from './view-transition.js';
 
 // oxlint-disable-next-line import/no-unassigned-import
 import 'virtual:cssforge.css';
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css';
+// oxlint-disable-next-line import/no-unassigned-import
+import './type-vfx.css';
 
 function scheduleIdle(task: () => void): void {
   if (window.requestIdleCallback) window.requestIdleCallback(task);
@@ -105,6 +108,7 @@ async function start(): Promise<void> {
   app.use(DataLoaderPlugin, dataLoader());
   app.use(router);
   registerServiceWorker();
+  document.addEventListener('click', burstOnTypeClick, true);
   app.mount('#app');
 }
 

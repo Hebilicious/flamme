@@ -76,12 +76,26 @@ function damage(value: number) {
           :data-bucket="cell.bucket"
           :transform="'rotate(' + cell.degrees + ')'"
         >
-          <path v-if="cell.multiplier > 1" d="M-0.65 -42h1.3v11h1.55L0 -27.5 -2.2 -31h1.55Z" />
+          <path
+            v-if="cell.bucket === 'quad-weak'"
+            d="M-1 -42h2v8h1.8L0 -31.2 -2.8 -34H-1Z M-2.8 -32 0 -29.5 2.8 -32v2L0 -27l-2.8 -3Z"
+          />
+          <path
+            v-else-if="cell.bucket === 'weak'"
+            d="M-.55 -42h1.1v11h1.65L0 -27.5 -2.2 -31h1.65Z"
+          />
           <path
             v-else-if="cell.multiplier === 0"
             d="M-.65 -42h1.3v11h2v1.25h-5.3V-31h2ZM-2.65 -28.75h5.3v1.25h-5.3Z"
           />
-          <path v-else-if="cell.multiplier < 1" d="M-.45 -42h.9v12h-.9ZM-2 -29.5h4v1.1h-4Z" />
+          <path
+            v-else-if="cell.bucket === 'quad-resist'"
+            d="M-.7 -42h1.4v9H-.7Z M-2.6 -31.9 0 -33.4l2.6 1.5v1.8L0 -31.6l-2.6 1.5Z M-2.6 -29.1 0 -30.6l2.6 1.5v1.8L0 -28.8l-2.6 1.5Z"
+          />
+          <path
+            v-else-if="cell.bucket === 'resist'"
+            d="M-.4 -42h.8v11.8h-.8ZM-2.25 -29.3 0 -30.9 2.25 -29.3v1.4L0 -29.5l-2.25 1.6Z"
+          />
           <path
             v-else
             d="M0 -42v14"
@@ -97,6 +111,7 @@ function damage(value: number) {
         type="button"
         v-for="cell in cells"
         :key="cell.type"
+        class="damage-key"
         :data-type="cell.type"
         :data-bucket="cell.bucket"
         :style="{ '--x': cell.x, '--y': cell.y }"
@@ -104,11 +119,11 @@ function damage(value: number) {
         :aria-pressed="cell.type === current.type"
         @click="selected = cell.type"
       >
-        <span class="power"
-          ><TypeEmblem :type="cell.type" :size="26" />
-          <b v-if="cell.multiplier !== 1">{{ formatMultiplier(cell.multiplier) }}</b>
-        </span>
+        <TypeEmblem :type="cell.type" :size="26" />
         <span class="name">{{ cell.type }}</span>
+        <b v-if="cell.multiplier !== 1" class="damage-badge">{{
+          formatMultiplier(cell.multiplier)
+        }}</b>
       </button>
     </div>
     <footer>
@@ -157,15 +172,7 @@ function damage(value: number) {
   aspect-ratio: 1;
   display: grid;
   place-items: center;
-}
-[data-bucket$='weak'] {
-  --damage: var(--damage-weak);
-}
-[data-bucket$='resist'] {
-  --damage: var(--damage-resist);
-}
-[data-bucket='immune'] {
-  --damage: var(--damage-immune);
+  container: orbit / inline-size;
 }
 .links {
   position: absolute;
@@ -185,61 +192,52 @@ function damage(value: number) {
   left: var(--x);
   top: var(--y);
   translate: -50% -50%;
-  width: 14.25%;
+  width: 13.8%;
   aspect-ratio: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 2px;
-  font: 600 clamp(0.6875rem, 2.4cqw, 1rem)/1.15 var(--body);
+  gap: 1px;
+  font: 600 clamp(0.6875rem, 2.35cqw, 1rem)/1.1 var(--body);
   text-transform: capitalize;
   white-space: nowrap;
-  color: var(--ink);
-  background: var(--glass-face);
-  box-shadow: var(--lift), var(--seam);
-  border: 1px solid var(--rule);
   border-radius: 50%;
 }
-.matrix {
-  container: orbit / inline-size;
-}
-.power {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.power svg {
-  width: clamp(19px, 4.5cqw, 34px);
+.matrix .type-emblem {
+  width: 3.65cqw;
   height: auto;
-  color: var(--type-fg);
 }
-.power b {
-  font: 700 clamp(1.0625rem, 4cqw, 1.75rem)/1.1 var(--display);
+.matrix :where([data-bucket='neutral']) .type-emblem {
+  width: 4.4cqw;
 }
-.matrix button:not([data-bucket='neutral']) {
-  color: var(--damage);
-  background: var(--glass), color-mix(in srgb, var(--damage) 9%, var(--panel));
-  border: 2px solid currentColor;
+.matrix .damage-badge {
+  font-size: clamp(0.8125rem, 2.9cqw, 1.25rem);
 }
-.matrix button:not([data-bucket='neutral']) svg {
-  color: inherit;
-  width: clamp(16px, 3.4cqw, 26px);
+.matrix button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  top: 1%;
+  right: 1%;
+  width: 24%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--ink);
 }
-.matrix button[data-bucket$='weak'] {
-  color: var(--on-damage);
-  background: var(--glass), var(--damage);
-  border-color: var(--damage);
-}
-.matrix button[data-bucket='immune'] {
-  border: 4px double currentColor;
-}
-.matrix button[aria-pressed='true'] {
-  box-shadow:
-    0 0 0 2px var(--on-rail),
-    0 0 0 4px var(--rail),
-    var(--lift);
+.matrix button[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  top: 8%;
+  right: 6%;
+  width: 13%;
+  aspect-ratio: 1.7;
+  border: solid var(--panel);
+  border-width: 0 0 2px 2px;
+  rotate: -45deg;
   z-index: 1;
+}
+.matrix button:focus-visible {
+  z-index: 2;
 }
 footer {
   width: 100%;
@@ -293,16 +291,10 @@ footer {
   text-transform: none;
   justify-content: space-between;
 }
-@media (hover: hover) and (pointer: fine) {
-  .matrix button:hover:not(:focus-visible) {
-    outline: 2px solid var(--ink);
-    outline-offset: 1px;
-    z-index: 2;
-  }
-}
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   .matrix button:hover:not(:active) {
-    transform: scale(1.04);
+    z-index: 1;
+    transform: scale(1.05);
   }
 }
 @container scene (width < 60rem) {
@@ -344,14 +336,36 @@ footer {
     width: 100%;
     min-height: clamp(56px, (100cqh - 28.75rem) / 3, 90px);
     border-radius: 14px;
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    justify-items: center;
+    gap: 2px 4px;
     aspect-ratio: auto;
     font-size: clamp(0.75rem, 2.4cqw, 1rem);
   }
-  .power {
-    gap: 5px;
+  .matrix .name {
+    grid-area: 2 / 1 / 3 / -1;
   }
-  .power b {
-    font-size: clamp(1.15rem, min(4.5cqw, 100cqh - 34rem), 1.75rem);
+  .matrix [data-bucket='neutral'] .type-emblem {
+    grid-column: 1 / -1;
+  }
+  .matrix button .type-emblem {
+    width: clamp(17px, 4.3cqw, 25px);
+  }
+  .matrix .damage-badge {
+    font-size: clamp(0.875rem, 3cqw, 1.125rem);
+  }
+  .matrix button[aria-pressed='true']::after {
+    width: 13px;
+    top: -3px;
+    right: 0;
+  }
+  .matrix button[aria-pressed='true']::before {
+    width: 7px;
+    top: 1px;
+    right: 3px;
   }
   footer {
     max-width: 40rem;
@@ -384,14 +398,11 @@ footer {
     border-radius: 10px;
     gap: 1px;
   }
-  .power svg {
-    width: 21px;
+  .matrix button .type-emblem {
+    width: 20px;
   }
-  .power b {
-    font-size: 1.25rem;
-  }
-  .power {
-    gap: 4px;
+  .matrix .damage-badge {
+    font-size: 1rem;
   }
   footer {
     gap: 8px;
@@ -477,9 +488,6 @@ footer {
     .matrix {
       gap: 6px;
     }
-    .power b {
-      font-size: min(4.5cqw, 1.5rem);
-    }
   }
   @container scene (width < 27rem) {
     .defense {
@@ -493,14 +501,11 @@ footer {
       min-height: var(--hit);
       font-size: 0.75rem;
     }
-    .power svg {
-      width: 18px;
+    .matrix button .type-emblem {
+      width: 17px;
     }
-    .matrix button:not([aria-pressed='true']) {
-      box-shadow: var(--lift);
-    }
-    .power b {
-      font-size: 1.125rem;
+    .matrix .damage-badge {
+      font-size: 0.9375rem;
     }
     .attack {
       min-height: 0;

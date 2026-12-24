@@ -14,24 +14,23 @@ const props = defineProps<{
   readonly selected: boolean;
 }>();
 const panel = shallowRef<HTMLElement | null>(null);
-useFittedContent(panel, () => props.selected);
+const holders = shallowRef<{ readonly ready: boolean } | null>(null);
+useFittedContent(panel, () => [props.selected, holders.value?.ready]);
 </script>
 
 <template>
   <div class="details" ref="panel">
     <MoveSummary v-if="'damageClass' in record" :move="record" />
     <header v-else class="ability">
-      <div class="emblem">
-        <InstrumentIcon name="abilities" :size="100" />
-        <span class="legend">Gen {{ generationLabel(record.generation) }}</span>
-      </div>
+      <InstrumentIcon class="emblem" name="abilities" :size="100" />
       <div>
+        <span class="legend">Gen {{ generationLabel(record.generation) }}</span>
         <h2>{{ record.name }}</h2>
-        <p>{{ record.shortEffect || 'Effect unknown' }}</p>
       </div>
+      <p>{{ record.shortEffect || 'Effect unknown' }}</p>
     </header>
     <MoveLearners v-if="'damageClass' in record" :slug="record.slug" :count="record.learnerCount" />
-    <AbilityHolders v-else :slug="record.slug" :count="record.speciesCount" />
+    <AbilityHolders v-else ref="holders" :slug="record.slug" :count="record.speciesCount" />
   </div>
 </template>
 
@@ -44,10 +43,10 @@ useFittedContent(panel, () => props.selected);
 }
 .ability {
   display: grid;
-  grid-template-columns: minmax(80px, 23%) minmax(0, 1fr);
-  gap: 4cqw;
+  grid-template-columns: 19% minmax(0, 1fr);
+  gap: 10px 3cqw;
   align-items: center;
-  padding: clamp(12px, 3.5cqw, 32px);
+  padding: clamp(12px, 3cqw, 24px);
   background:
     radial-gradient(ellipse at 0 0, var(--type-deep), transparent 70%),
     linear-gradient(130deg, var(--ink-soft), var(--rail));
@@ -56,54 +55,59 @@ useFittedContent(panel, () => props.selected);
   border-block-end: 4px solid var(--type-color);
   box-shadow: var(--seam), var(--lift);
 }
+.emblem {
+  grid-row: span 2;
+  justify-self: center;
+  width: 100%;
+  height: auto;
+  color: var(--type-color);
+}
+.ability .legend {
+  color: var(--signal);
+}
 .ability h2 {
-  font: 700 clamp(1.5rem, 6.5cqw, 3.25rem)/1.1 var(--display);
+  font: 700 clamp(1.375rem, 5.75cqw, 2.75rem)/1.1 var(--display);
   letter-spacing: -0.03em;
 }
 .ability p {
-  font-size: clamp(0.9375rem, 3cqw, 1.1875rem);
-  line-height: 1.5;
-  margin-block-start: 10px;
+  font-size: clamp(0.9375rem, 2.5cqw, 1.125rem);
+  line-height: 1.45;
+  min-height: 4lh;
   text-wrap: pretty;
 }
-.emblem {
-  display: grid;
-  place-items: center;
-  gap: 8px;
-  color: var(--type-color);
-}
-.emblem svg {
-  width: 90%;
-  height: auto;
-}
-@container detail (width < 27rem) {
+@container detail (width < 36rem) {
   .ability {
-    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-columns: min(14cqw, 4rem) minmax(0, 1fr);
+  }
+  .emblem {
+    grid-row: auto;
   }
   .ability p {
+    grid-column: 1 / -1;
     font-size: 0.875rem;
   }
 }
-@container detail (width < 19rem) {
-  .ability {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .emblem {
-    display: flex;
-  }
-  .emblem svg {
-    width: 28px;
+@container detail (width < 24rem) {
+  .ability p {
+    min-height: 5lh;
   }
 }
-[data-compact].details,
+@container detail (width < 19rem) {
+  .ability h2 {
+    font-size: clamp(1.125rem, 7cqw, 1.375rem);
+  }
+  .ability p {
+    min-height: 6lh;
+  }
+}
+@container detail (width < 17rem) {
+  .ability p {
+    min-height: 7lh;
+  }
+}
+[data-compact].details:not(:has(.ability)),
 [data-compact] :deep(.groups) {
   gap: 8px;
-}
-[data-compact] .ability {
-  padding-block: 12px;
-}
-[data-compact] .emblem svg {
-  max-width: 82px;
 }
 [data-compact] :deep(.holders) {
   gap: 4px;

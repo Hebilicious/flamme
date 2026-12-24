@@ -4,33 +4,23 @@
  *
  * Its `Info` document is the colocated `[[id]]/+page.gql` next to it, which the route generator
  * finds and turns into the route's loader: the `[[id]]` segment is coerced from the URL's string to
- * the document's `$id: Int!` by name, with no call-site wiring (REQ-2). The layout's favourites query
- * is a `.gql` file and the favourite **write** is a `graphql()` tagged template in
- * `src/favorite-write.ts` (one idempotent `setFavorite` per direction, shared with the list and the
- * drawer), so both document surfaces of the app are exercised.
+ * the document's `$id: Int!` by name, with no call-site wiring (REQ-2).
  *
  * The species' **types** row is a **fragment**, not a second document: `SpeciesTypes` is declared
- * next to the component that paints it (`src/components/SpeciesTypes.vue`), spread into this page's
- * own `[[id]]/+page.gql` (`...SpeciesTypes`), and read there with `useFragment`. It arrives with the
- * payload this screen paints, in the same frame, and this page hands it the same gate-held species it
- * hands every other panel, so the chips cannot land on a frame of their own.
+ * next to the component that paints it (`src/components/SpeciesTypes/SpeciesTypes.gql`), spread
+ * into this page's own `[[id]]/+page.gql` (`...SpeciesTypes`), and read there with `useFragment`.
  *
- * `useScreenQuery()` takes **no argument** either: it is `usePageQuery` plus the registration with
- * the gate, it reads the loader of the page currently rendering from vue-router's own route records,
- * so this file names no document, no client and no variables. The handle is `useQuery`'s, so the
- * template renders, pages and refetches exactly as before, and the loader's failed read arrives in
- * the same `errors`.
+ * `useScreenQuery(Info)` wraps `usePageQuery(Info)` and registers the handle with the screen gate.
+ * The handle reads the loader of the page currently rendering from vue-router's own route records,
+ * and the loader's failed read arrives in the same `errors`.
  *
- * **One read, one paint.** The document selects everything this screen paints (species, flavour,
- * sprite, evolution chain, the whole learnset, and the types through the `SpeciesTypes` fragment)
- * with no `delay` and no `@defer`, and the screen renders its pending state until that one read has
- * settled and the bitmaps it paints are decoded ({@link loading}), so the screen cannot assemble
- * itself in stages in front of the reader.
+ * **One read, one paint.** The document selects everything this screen paints with no `delay` and
+ * no `@defer`, and the screen renders its pending state until that one read has settled and the
+ * bitmaps it paints are decoded ({@link loading}).
  *
- * The star is the ordinary `useMutation`, and it is local-first because the app installed a local
- * store (`createFlamme({ local })` in `src/client.ts`): the write is queued durably, replayed when
- * connectivity returns, and the page shows one status banner while it waits. The component imports
- * nothing from `@flamme-graphql/local` to get that.
+ * Favourite writes go through `useFavoriteWrite()` (`src/favorite-write.ts`), which sends the
+ * idempotent `SetFavoriteOn` / `SetFavoriteOff` `.gql` mutations via `useLocalFirst().mutate()` so
+ * the per-species state machine receives the `confirmed` / `queued` / `parked` outcomes directly.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 

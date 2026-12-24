@@ -23,6 +23,7 @@ const groups = computed(() => {
     ),
   }));
 });
+defineExpose({ ready: computed(() => !!groups.value) });
 </script>
 
 <template>
