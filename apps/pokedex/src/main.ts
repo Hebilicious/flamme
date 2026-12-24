@@ -39,8 +39,6 @@ import { installHistoryTransitions } from './view-transition.js';
 import 'virtual:cssforge.css';
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css';
-// oxlint-disable-next-line import/no-unassigned-import
-import './type-vfx.css';
 
 function scheduleIdle(task: () => void): void {
   if (window.requestIdleCallback) window.requestIdleCallback(task);

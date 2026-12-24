@@ -239,10 +239,10 @@ function tune(event: Event, key: 'iv' | 'ev') {
 .profile-view {
   display: grid;
   align-content: center;
-  gap: 20px;
+  gap: clamp(10px, 2cqh, 20px);
 }
 .profile-view :deep(.stat-radar) {
-  width: min(100%, 58cqh, 30rem);
+  width: min(100%, 54cqh, 100cqh - 9.5rem, 28rem);
   border-radius: 50%;
   background:
     radial-gradient(circle closest-side, var(--glass-face) 50%, transparent 95%),
@@ -295,10 +295,10 @@ header .segments {
 table {
   table-layout: fixed;
   text-align: end;
-  border-spacing: 0 4px;
+  border-spacing: 0 clamp(2px, 0.5cqh, 4px);
   width: 100%;
   font: 500 0.875rem/1.2 var(--digits);
-  margin-block: 6px 12px;
+  margin-block: 4px clamp(6px, 1.2cqh, 10px);
 }
 thead th {
   height: 24px;
@@ -349,7 +349,7 @@ tbody td:last-child {
   border-radius: 0 10px 10px 0;
 }
 tbody button {
-  height: clamp(44px, 6.25cqh, 60px);
+  height: clamp(34px, calc((100cqh - 24rem) / 6), 54px);
   min-width: var(--hit);
   text-align: start;
   font: 700 1rem var(--display);
@@ -385,8 +385,8 @@ td strong {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  gap: 8px 22px;
-  padding: 12px 16px;
+  gap: clamp(4px, 0.9cqh, 8px) 22px;
+  padding: clamp(8px, 1.4cqh, 12px) 16px;
   border-radius: 16px;
   border: 1px solid color-mix(in srgb, var(--type-fg) 38%, var(--panel));
   background:
@@ -403,7 +403,7 @@ td strong {
 .tune-head {
   grid-column: 1/-1;
   gap: 8px;
-  padding-bottom: 8px;
+  padding-bottom: clamp(4px, 0.8cqh, 8px);
   border-bottom: 1px solid var(--divider);
 }
 .tune-head :deep(.dex-select) {
@@ -516,7 +516,7 @@ output span {
   --thumb: radial-gradient(circle, var(--type-color) 47%, var(--type-deep) 52%);
   flex: 1;
   min-width: 0;
-  height: var(--hit);
+  height: clamp(36px, 5cqh, var(--hit));
   margin: 0;
   padding: 0;
   appearance: none;
@@ -680,7 +680,10 @@ output span {
   table {
     font-size: 0.8125rem;
     border-spacing: 0 2px;
-    margin-block: 0 6px;
+    margin-block: 0 4px;
+  }
+  tbody button {
+    height: clamp(34px, calc((100cqh - 26.5rem) / 6), 44px);
   }
   th,
   td {
@@ -710,8 +713,45 @@ output span {
   }
   .tuning {
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px 8px;
-    padding: 7px;
+    gap: 3px 8px;
+    padding: 6px 8px;
+  }
+  .tune-head {
+    padding-bottom: 4px;
+  }
+  .slider input[type='number'] {
+    min-height: 36px;
+    padding-block: 2px;
+  }
+  .slider input[type='range'] {
+    height: 36px;
+  }
+}
+@container lcd (height < 36rem) and (width < 30rem) {
+  .console header .segments button {
+    min-height: 34px;
+  }
+  .console thead th {
+    height: 18px;
+  }
+  .console tbody button {
+    height: 28px;
+  }
+  .console .tuning {
+    padding: 4px 8px;
+    gap: 2px 6px;
+  }
+  .console .tune-head {
+    padding-bottom: 2px;
+  }
+  .console .tune-head :deep(.trigger) {
+    min-height: 34px;
+  }
+  .console .slider input[type='number'] {
+    min-height: 30px;
+  }
+  .console .slider input[type='range'] {
+    height: 30px;
   }
 }
 @container lcd (height < 41rem) or (width < 32rem) {

@@ -93,7 +93,6 @@ function pick(type: PokemonTypeName) {
     select(first.value, type);
   } else {
     void commit(attack.value, type, null);
-    add.value = true;
   }
 }
 const partners = computed(() => {
@@ -190,7 +189,11 @@ async function show(id: string, keyboard: boolean, move = attack.value) {
   }
 }
 function editSlot(secondary: boolean) {
-  if (secondary && second.value) void commit(attack.value, first.value, null);
+  if (secondary && second.value) {
+    add.value = false;
+    void commit(attack.value, first.value, null);
+    return;
+  }
   add.value = secondary;
   root.value
     ?.querySelector<HTMLElement>('.keypad [data-type="' + first.value + '"]')
