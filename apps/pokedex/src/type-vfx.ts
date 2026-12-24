@@ -47,7 +47,6 @@ export function burstOnTypeClick(event: MouseEvent) {
   if (button.closest('dialog[open]')) burst.popover = 'manual';
   document.body.append(burst);
   if (burst.popover) burst.showPopover();
-  const effects =
-    typeof burst.getAnimations === 'function' ? burst.getAnimations({ subtree: true }) : [];
+  const effects = burst.getAnimations?.({ subtree: true }) ?? [];
   void Promise.allSettled(effects.map((effect) => effect.finished)).then(() => burst.remove());
 }

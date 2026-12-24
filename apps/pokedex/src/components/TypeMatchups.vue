@@ -111,7 +111,6 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
           v-for="group in groups"
           :key="group.value"
           class="group"
-          :data-damage="group.value"
           :data-bucket="effectivenessBucket(group.value)"
         >
           <h3>
@@ -216,7 +215,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   gap: 5px;
 }
 .selector svg,
-[data-damage='1'] .cell svg {
+[data-bucket='neutral'] .cell svg {
   color: var(--type-fg);
 }
 .selector [aria-pressed='true'],
@@ -283,7 +282,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   color: var(--chip-ink);
   background: var(--glass), var(--type-color);
 }
-[data-damage='1'] .cell:not([aria-pressed='true']) {
+[data-bucket='neutral'] .cell:not([aria-pressed='true']) {
   color: var(--ink);
   background: var(--glass-face);
   box-shadow: var(--seam);

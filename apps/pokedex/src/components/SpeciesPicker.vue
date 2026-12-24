@@ -88,7 +88,10 @@ const preview = computed(() => {
               <template v-if="row.quad"> 4×</template>
             </b>
             <span class="visually-hidden"
-              >Members weak to {{ row.type }} change from {{ row.from }} to {{ row.to }}.</span
+              >Members weak to {{ row.type }} change from {{ row.from }} to {{ row.to
+              }}<template v-if="row.quad"
+                >, with 4× weaknesses {{ row.quad > 0 ? 'increasing' : 'decreasing' }}</template
+              >.</span
             >
           </span>
         </div>
