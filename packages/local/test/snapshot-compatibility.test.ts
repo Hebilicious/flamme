@@ -21,7 +21,13 @@ describe('local-first restore on incompatible snapshot scope (FLM-13)', () => {
     const oldClient = createClient({
       fetch: async () => ({
         data: {
-          species: { __typename: 'Species', id: 1, name: 'OldBuildBulbasaur', favorite: false },
+          species: {
+            __typename: 'Species',
+            id: 1,
+            pokedexNumber: 1,
+            name: 'OldBuildBulbasaur',
+            favorite: false,
+          },
         },
       }),
       keys: { Species: ['id'] },
