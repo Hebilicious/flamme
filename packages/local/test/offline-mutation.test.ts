@@ -34,6 +34,7 @@ describe('a mutation while offline', () => {
 
   it('applies the list membership the mutation carries', async () => {
     const harness = createHarness();
+    await harness.client.query(infoArtifact(), { variables: { id: 1 } });
     harness.transport.online = false;
     await harness.local.mutate(toggleFavoriteArtifact(), {
       variables: { id: 1 },

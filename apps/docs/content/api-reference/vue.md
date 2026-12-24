@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools"
-exports: 104
+exports: 106
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -94,6 +94,7 @@ interface FlammeClientOptions {
   readonly cachePolicy?: CachePolicy;
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   readonly scalars?: ScalarCodecs;
   readonly staleTime?: number | "infinite";
   readonly gc?: CacheGcConfig;
@@ -146,6 +147,7 @@ interface FlammeOptions<N extends string = string> {
   readonly cachePolicy?: CachePolicy;
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   readonly scalars?: ScalarCodecs;
   readonly staleTime?: number | "infinite";
   readonly gc?: CacheGcConfig;
@@ -404,6 +406,7 @@ interface FragmentHandle<TData> {
   readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   readonly deferred: ComputedRef<DeferredState>;
   readonly hasNext: ComputedRef<boolean>;
+  refetch(): Promise<void>;
 }
 ```
 
@@ -538,6 +541,7 @@ interface DeferredSource {
 ```ts
 function useMutation<A extends Artifact<"mutation">>(
   artifact: A,
+  mutationOptions?: UseMutationOptions,
 ): MutationHandle<ArtifactData<A>, ArtifactInput<A>>;
 ```
 
@@ -574,6 +578,8 @@ interface MutateOptions<TData, TInput> {
 ```ts
 interface MutationHandle<TData, TInput> {
   mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>;
+  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>;
+  discard(entryId: string): Promise<void>;
   readonly pending: ComputedRef<boolean>;
   readonly fetching: ComputedRef<boolean>;
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
@@ -600,7 +606,21 @@ type MutationOutcome<TData> =
       readonly status: "parked";
       readonly id: string;
       readonly error: LocalError;
+    }
+  | {
+      readonly status: "failed";
+      readonly errors: readonly GraphQLResponseError[];
     };
+```
+
+### `UseMutationOptions`
+
+`interface` · `src/mutation.ts`
+
+```ts
+interface UseMutationOptions {
+  readonly local?: boolean;
+}
 ```
 
 ### `useSubscription`
@@ -627,7 +647,7 @@ interface SubscriptionHandle<TData> {
 }
 ```
 
-Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Pending`](/api-reference/runtime#pending), [`PendingValue`](/api-reference/runtime#pendingvalue), [`isComplete`](/api-reference/runtime#iscomplete), [`isLoaded`](/api-reference/runtime#isloaded), [`isPending`](/api-reference/runtime#ispending), [`fragmentKey`](/api-reference/runtime#fragmentkey), [`isFragmentRef`](/api-reference/runtime#isfragmentref), [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`ArtifactKey`](/api-reference/runtime#artifactkey), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`Client`](/api-reference/runtime#client), [`CompleteResultOf`](/api-reference/runtime#completeresultof), [`DataSource`](/api-reference/runtime#datasource), [`DeferredOccurrenceId`](/api-reference/runtime#deferredoccurrenceid), [`DeferredState`](/api-reference/runtime#deferredstate), [`DeferredStatus`](/api-reference/runtime#deferredstatus), [`FragmentDeferredSnapshot`](/api-reference/runtime#fragmentdeferredsnapshot), [`FragmentRef`](/api-reference/runtime#fragmentref), [`FragmentReference`](/api-reference/runtime#fragmentreference), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`LoadedBranchOf`](/api-reference/runtime#loadedbranchof), [`LoadingType`](/api-reference/runtime#loadingtype), [`PageInfo`](/api-reference/runtime#pageinfo), [`PartialResult`](/api-reference/runtime#partialresult), [`QueryResult`](/api-reference/runtime#queryresult), [`SerializedCache`](/api-reference/runtime#serializedcache), [`Variables`](/api-reference/runtime#variables).
+Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Pending`](/api-reference/runtime#pending), [`PendingValue`](/api-reference/runtime#pendingvalue), [`createFragmentRef`](/api-reference/runtime#createfragmentref), [`isComplete`](/api-reference/runtime#iscomplete), [`isLoaded`](/api-reference/runtime#isloaded), [`isPending`](/api-reference/runtime#ispending), [`fragmentKey`](/api-reference/runtime#fragmentkey), [`isFragmentRef`](/api-reference/runtime#isfragmentref), [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`ArtifactKey`](/api-reference/runtime#artifactkey), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`Client`](/api-reference/runtime#client), [`CompleteResultOf`](/api-reference/runtime#completeresultof), [`DataSource`](/api-reference/runtime#datasource), [`DeferredOccurrenceId`](/api-reference/runtime#deferredoccurrenceid), [`DeferredState`](/api-reference/runtime#deferredstate), [`DeferredStatus`](/api-reference/runtime#deferredstatus), [`FragmentDeferredSnapshot`](/api-reference/runtime#fragmentdeferredsnapshot), [`FragmentRef`](/api-reference/runtime#fragmentref), [`FragmentReference`](/api-reference/runtime#fragmentreference), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`LoadedBranchOf`](/api-reference/runtime#loadedbranchof), [`LoadingType`](/api-reference/runtime#loadingtype), [`PageInfo`](/api-reference/runtime#pageinfo), [`PartialResult`](/api-reference/runtime#partialresult), [`QueryResult`](/api-reference/runtime#queryresult), [`SerializedCache`](/api-reference/runtime#serializedcache), [`Variables`](/api-reference/runtime#variables).
 
 ## `@flamme-graphql/vue/devtools`
 
