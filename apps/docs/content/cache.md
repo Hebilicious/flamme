@@ -68,7 +68,7 @@ Inside each record, fields key by name plus canonical arguments (such as `specie
 
 ### Embedded values
 
-Objects without key fields store inline on their parent and cannot hold `$fragments` markers (though keyed entities nested inside an embedded edge, such as `edge.node`, still normalize normally). When two queries write different fields into the same embedded object, Flamme merges them when overlapping scalars agree; embedded arrays merge only when elements share a unique key-like scalar (`id`, `slug`, `key`, `uuid`, `uid`, `code`, `name`) or safe index agreement. In dev, Flamme warns on unkeyed merges so you can add `keys` if needed.
+Objects without key fields store inline on their parent and cannot hold `$fragments` markers (though keyed entities nested inside an embedded edge, such as `edge.node`, still normalize normally). When two queries write different fields into the same embedded object, Flamme merges them when overlapping scalars agree; embedded arrays merge only when elements share a unique key-like scalar (`id`, `slug`, `key`, `uuid`, `uid`, `code`, `name`) or safe index agreement. In dev, Flamme warns on unkeyed merges so you can add `keys` if the type is an entity, or set `types.<Type>.merge: true` in `flamme.config.ts` and forward `mergeTypes: cacheMerge` to `createClient` / `createFlamme` when the type is an intentional embedded value object whose fields should merge cleanly across overlapping selections without warning.
 
 ## List membership
 

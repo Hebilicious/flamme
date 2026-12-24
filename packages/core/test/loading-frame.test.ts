@@ -122,4 +122,44 @@ describe('item 3 — a list without @loading(count:) is one Pending in the frame
       await compiled.dispose();
     }
   });
+
+  it('brands root @loading results and emits sorted cacheMerge from types.<Type>.merge', async () => {
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': await readFixtureSchema(),
+        'src/Catalog.gql': `query Catalog @loading {
+          favorites @loading(count: 2) {
+            id
+            name
+          }
+        }`,
+      },
+      {
+        include: ['src/**/*.gql'],
+        types: {
+          SpeciesSprites: { merge: true },
+          SpeciesMedia: { merge: true },
+          Species: { keys: ['id'] },
+        },
+      },
+    );
+    try {
+      expect(compiled.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      const catalog = compiled.artifact('Catalog');
+      const loadedPart = catalog.slice(
+        catalog.indexOf('export type Catalog$result'),
+        catalog.indexOf('} | {'),
+      );
+      const framePart = frameBranch(catalog, 'Catalog');
+      expect(loadedPart).toContain('readonly " $loadingFrame"?: undefined;');
+      expect(framePart).toContain('readonly " $loadingFrame": true;');
+
+      const runtimeIndex = compiled.tree.get('runtime/index.ts') ?? '';
+      expect(runtimeIndex).toContain(
+        'export const cacheMerge: readonly string[] = ["SpeciesMedia", "SpeciesSprites"]',
+      );
+    } finally {
+      await compiled.dispose();
+    }
+  });
 });

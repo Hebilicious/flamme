@@ -158,9 +158,11 @@ export class Cache {
   readonly #recordsByPage = new Map<PageKey, Set<RecordId>>();
   /** The reverse of {@link #recordsByPage}: a record → the pages whose snapshot points at it. */
   readonly #pagesByRecord = new Map<RecordId, Set<PageKey>>();
+  readonly #mergeTypes: ReadonlySet<string>;
 
   constructor(config: CacheConfig, clock: () => number = systemClock) {
     this.config = config;
+    this.#mergeTypes = new Set(config.mergeTypes);
     this.scope =
       config.scope ??
       computeSnapshotScope({
@@ -1174,7 +1176,7 @@ export class Cache {
   }
 
   #writeContext(): WriteContext {
-    return { ...this.#readContext(), gc: this.gc };
+    return { ...this.#readContext(), gc: this.gc, mergeTypes: this.#mergeTypes };
   }
 
   #markDirty(keys: Iterable<string>): string[] {

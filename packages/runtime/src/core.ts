@@ -104,6 +104,7 @@ function records(config: CoreConfig) {
     stale: new StaleManager(),
     staleTime: config.staleTime ?? 'infinite',
     fragments: new Map<string, SubscriptionSelection>(),
+    mergeTypes: new Set(config.mergeTypes),
     get lists(): never {
       return unsupported();
     },

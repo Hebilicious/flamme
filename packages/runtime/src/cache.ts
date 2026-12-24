@@ -65,6 +65,8 @@ export interface CacheConfig {
   /** Type name → key fields. Produced by the compiler (schema `@key` wins over `config.types`) and passed in. */
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
+  /** Unkeyed embedded object types opted into field-level merging (`cacheMerge` from `$flamme`). */
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale. Default `'infinite'`: staleness is invalidation-driven. */
   readonly staleTime?: number | 'infinite';
@@ -135,6 +137,8 @@ export interface ReadResult<TData> {
   readonly missingField?: string;
   /** `true` when at least one missing visible field was not annotated with `@loading`. */
   readonly unannotatedMissing?: boolean;
+  /** `true` when this read observed at least one field, link, list, or deletion from an optimistic overlay. */
+  readonly optimisticTouched?: boolean;
 }
 
 export interface WriteOptions {

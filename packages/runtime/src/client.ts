@@ -41,7 +41,7 @@ import {
 } from './deferred-tracker.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
-import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
+import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
 import { devWarn, isProduction } from './dev.js';
 import { extractKeyValue, MissingFieldBatcher } from './missing.js';
@@ -168,6 +168,8 @@ export interface ClientConfig {
   /** Cache-key configuration: type name → key fields. The compiler merges schema `@key` with `config.types`. */
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
+  /** Embedded value-object types opted into field-level merging (`cacheMerge` from `$flamme`). */
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to `CacheConfig.staleTime`. Default `'infinite'`. */
   readonly staleTime?: number | 'infinite';
@@ -240,6 +242,7 @@ export class Client {
       new Cache({
         ...(config.keys === undefined ? {} : { keys: config.keys }),
         ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
+        ...(config.mergeTypes === undefined ? {} : { mergeTypes: config.mergeTypes }),
         ...(config.scalars === undefined ? {} : { scalars: config.scalars }),
         ...(config.staleTime === undefined ? {} : { staleTime: config.staleTime }),
         ...(config.gc === undefined ? {} : { gc: config.gc }),
@@ -460,15 +463,16 @@ export class Client {
     };
   }
 
-  /** Masked read plus a subscription at fragment granularity. */
+  /** Masked read of a fragment from either a raw `FragmentReference` or a masked `$key` value. */
   readFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference | null | undefined,
+    reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData> {
     assertAlive(this, 'readFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
-    if (reference === null || reference === undefined || !isFragmentRef(reference)) {
-      if (reference !== null && reference !== undefined) {
+    const unwrapped = unwrapFragmentReference(artifact, reference);
+    if (unwrapped.ref === null) {
+      if (!unwrapped.excluded && reference !== null && reference !== undefined) {
         devWarn(
           `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
           'read the fragment through the ` $fragments` entry the parent result carries',
@@ -476,13 +480,14 @@ export class Client {
       }
       return emptyResult<TData>(null);
     }
-    const read = readDocument<TData>(this.cache, artifact, reference.variables, {
-      parent: reference.parent,
-      ...(reference.deferredOccurrence === undefined
+    const resolved = unwrapped.ref;
+    const read = readDocument<TData>(this.cache, artifact, resolved.variables, {
+      parent: resolved.parent,
+      ...(resolved.deferredOccurrence === undefined
         ? {}
         : {
-            deferredRequestId: reference.deferredOccurrence.requestId,
-            deferredBasePath: reference.deferredOccurrence.path,
+            deferredRequestId: resolved.deferredOccurrence.requestId,
+            deferredBasePath: resolved.deferredOccurrence.path,
           }),
     });
     const partialOk = artifact.partial === true;
@@ -501,7 +506,7 @@ export class Client {
       partial: reportPartial(read.partial, partialOk),
       stale: read.stale,
       source: 'cache',
-      variables: reference.variables,
+      variables: resolved.variables,
       extensions: null,
       hasNext: false,
       deferred: NO_DEFERRED,
@@ -819,15 +824,19 @@ export class Client {
    * Fetches only the missing fields of `artifact` for `reference` via its refetch companion,
    * coalescing and deduplicating across all calls in the same microtask tick.
    */
-  async fetchMissingFields(
-    artifact: Artifact,
-    reference: FragmentReference,
+  async fetchMissingFields<TKey = unknown>(
+    artifact: Artifact<ArtifactKind, unknown, unknown, TKey>,
+    reference: FragmentReference | TKey,
     options?: { readonly signal?: AbortSignal },
   ): Promise<void> {
     assertAlive(this, 'fetchMissingFields');
+    const { ref: resolved } = unwrapFragmentReference(artifact, reference);
+    if (resolved === null) {
+      return;
+    }
     await internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(
       artifact,
-      reference,
+      resolved,
       options,
     );
   }
@@ -1471,6 +1480,28 @@ function abortReasonOf(signal: AbortSignal): unknown {
   const error = new Error('The operation was aborted.');
   error.name = 'AbortError';
   return error;
+}
+
+function unwrapFragmentReference(
+  artifact: Artifact,
+  value: unknown,
+): { readonly ref: FragmentReference | null; readonly excluded: boolean } {
+  if (isFragmentRef(value)) {
+    return { ref: value, excluded: false };
+  }
+  if (typeof value === 'object' && value !== null && fragmentKey in value) {
+    const marker = Reflect.get(value, fragmentKey);
+    if (typeof marker === 'object' && marker !== null && Object.hasOwn(marker, artifact.name)) {
+      const entry = Reflect.get(marker, artifact.name);
+      if (entry === undefined) {
+        return { ref: null, excluded: true };
+      }
+      if (isFragmentRef(entry)) {
+        return { ref: entry, excluded: false };
+      }
+    }
+  }
+  return { ref: null, excluded: false };
 }
 
 /** A result for a fragment with no reference (or an absent fragment spread): no data, no errors. */

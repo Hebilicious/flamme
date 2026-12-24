@@ -21,6 +21,8 @@ export interface ResolvedField {
   readonly found: boolean;
   readonly link: boolean;
   readonly value: unknown;
+  /** `true` when the resolution came from (or was shadowed by) an optimistic overlay above layer 0. */
+  readonly optimistic?: boolean;
 }
 
 /**
@@ -193,19 +195,42 @@ export class InMemoryStorage {
       if (layer === undefined) {
         continue;
       }
+      const optimistic = index > 0 && layer.optimistic;
       const link = layer.links.get(recordId);
       if (link?.has(field) === true) {
-        return { found: true, link: true, value: link.get(field) };
+        return optimistic
+          ? { found: true, link: true, value: link.get(field), optimistic: true }
+          : { found: true, link: true, value: link.get(field) };
       }
       const values = layer.fields.get(recordId);
       if (values?.has(field) === true) {
-        return { found: true, link: false, value: values.get(field) };
+        return optimistic
+          ? { found: true, link: false, value: values.get(field), optimistic: true }
+          : { found: true, link: false, value: values.get(field) };
       }
       if (layer.deleted.has(recordId)) {
         return NOT_FOUND;
       }
     }
     return NOT_FOUND;
+  }
+
+  /** `true` when any optimistic overlay above layer 0 wrote or deleted `recordId`. */
+  hasOptimisticOverlay(recordId: RecordId, top?: CacheLayer): boolean {
+    if (this.layers.length <= 1) {
+      return false;
+    }
+    let index = top === undefined ? this.layers.length - 1 : this.layers.indexOf(top);
+    for (; index > 0; index -= 1) {
+      const layer = this.layers[index];
+      if (layer === undefined || !layer.optimistic) {
+        continue;
+      }
+      if (layer.fields.has(recordId) || layer.links.has(recordId) || layer.deleted.has(recordId)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The field table's value for a record/field, or `undefined` (links are read with `getLink`). */

@@ -60,10 +60,15 @@ export interface ResolveQueryConfig {
   readonly key?: string;
 }
 
-/** Per-type cache-key and entity-resolution configuration. */
+/** Per-type cache-key, embedded-merge, and entity-resolution configuration. */
 export interface TypeConfig {
   /** Fields that make up the record id, in order. */
   readonly keys?: readonly string[];
+  /**
+   * Opts an unkeyed embedded value object into field-level merging across overlapping selections
+   * without emitting a selection-mismatch warning. Cannot be combined with non-empty `keys`.
+   */
+  readonly merge?: boolean;
   /**
    * Root `Query` field that resolves one record of this type on schemas without `Query.node(id: ID!)`.
    * Accepts a root field name (`'user'`) or `{ field, arg?, key? }`.
@@ -433,6 +438,44 @@ function assertStringArray(value: unknown, option: string): void {
     throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
   }
 }
+function assertTypes(types: Readonly<Record<string, TypeConfig>>, prefix: string): void {
+  for (const [name, type] of Object.entries(types)) {
+    if (typeof type !== 'object' || type === null) {
+      throw new ConfigError('FLM2001', `"${prefix}.${name}" must be an object.`);
+    }
+    if (type.keys !== undefined) {
+      assertStringArray(type.keys, `${prefix}.${name}.keys`);
+    }
+    if (type.merge !== undefined && typeof type.merge !== 'boolean') {
+      throw new ConfigError('FLM2001', `"${prefix}.${name}.merge" must be a boolean.`);
+    }
+    if (type.merge === true && type.keys !== undefined && type.keys.length > 0) {
+      throw new ConfigError(
+        'FLM2001',
+        `"${prefix}.${name}.merge" cannot be true when "keys" is non-empty: keyed types already normalize and merge by record id.`,
+      );
+    }
+    if (type.resolveQuery !== undefined) {
+      if (typeof type.resolveQuery === 'string') {
+        assertNonEmptyString(type.resolveQuery, `${prefix}.${name}.resolveQuery`);
+      } else if (typeof type.resolveQuery === 'object' && type.resolveQuery !== null) {
+        assertNonEmptyString(type.resolveQuery.field, `${prefix}.${name}.resolveQuery.field`);
+        if (type.resolveQuery.arg !== undefined) {
+          assertNonEmptyString(type.resolveQuery.arg, `${prefix}.${name}.resolveQuery.arg`);
+        }
+        if (type.resolveQuery.key !== undefined) {
+          assertNonEmptyString(type.resolveQuery.key, `${prefix}.${name}.resolveQuery.key`);
+        }
+      } else {
+        throw new ConfigError(
+          'FLM2001',
+          `"${prefix}.${name}.resolveQuery" must be a Query field name string or { field, arg?, key? }.`,
+        );
+      }
+    }
+  }
+}
+
 function assertOneOf(value: unknown, option: string, allowed: readonly string[]): void {
   if (typeof value !== 'string' || !allowed.includes(value)) {
     throw new ConfigError('FLM2001', `"${option}" must be one of ${allowed.join(', ')}.`);
@@ -501,32 +544,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     }
   }
   if (config.types !== undefined) {
-    for (const [name, type] of Object.entries(config.types)) {
-      if (typeof type !== 'object' || type === null) {
-        throw new ConfigError('FLM2001', `"types.${name}" must be an object.`);
-      }
-      if (type.keys !== undefined) {
-        assertStringArray(type.keys, `types.${name}.keys`);
-      }
-      if (type.resolveQuery !== undefined) {
-        if (typeof type.resolveQuery === 'string') {
-          assertNonEmptyString(type.resolveQuery, `types.${name}.resolveQuery`);
-        } else if (typeof type.resolveQuery === 'object' && type.resolveQuery !== null) {
-          assertNonEmptyString(type.resolveQuery.field, `types.${name}.resolveQuery.field`);
-          if (type.resolveQuery.arg !== undefined) {
-            assertNonEmptyString(type.resolveQuery.arg, `types.${name}.resolveQuery.arg`);
-          }
-          if (type.resolveQuery.key !== undefined) {
-            assertNonEmptyString(type.resolveQuery.key, `types.${name}.resolveQuery.key`);
-          }
-        } else {
-          throw new ConfigError(
-            'FLM2001',
-            `"types.${name}.resolveQuery" must be a Query field name string or { field, arg?, key? }.`,
-          );
-        }
-      }
-    }
+    assertTypes(config.types, 'types');
   }
   if (config.defaultCachePolicy !== undefined) {
     assertOneOf(config.defaultCachePolicy, 'defaultCachePolicy', [
@@ -884,6 +902,9 @@ function resolveClients(
     }
     if (client.defer !== undefined) {
       assertOneOf(client.defer, `clients.${name}.defer`, ['server', 'client']);
+    }
+    if (client.types !== undefined) {
+      assertTypes(client.types, `clients.${name}.types`);
     }
     resolved[name] = {
       ...client,

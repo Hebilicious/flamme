@@ -1,8 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { fragmentKey, hasFragment, isFragmentRef } from '../src/index.js';
+import {
+  createClient,
+  createFragmentRef,
+  fragmentKey,
+  hasFragment,
+  isFragmentRef,
+  type Artifact,
+  type FragmentMarker,
+  type FragmentReference,
+} from '../src/index.js';
 import { markLoadingFrame } from '../src/loading.js';
-import type { FragmentMarker, FragmentReference } from '../src/index.js';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const reference: FragmentReference = { parent: 'Species:1', variables: { id: 1 } };
 
@@ -142,5 +154,134 @@ describe('hasFragment', () => {
         hasFragment(value, 'SpriteInfo');
       }
     }).not.toThrow();
+  });
+});
+
+describe('createFragmentRef', () => {
+  const abilityArtifact: Artifact<
+    'fragment',
+    { readonly description: string },
+    unknown,
+    { readonly [fragmentKey]: { readonly AbilityDetail: FragmentReference } }
+  > = {
+    name: 'AbilityDetail',
+    kind: 'fragment',
+    hash: 'ability-detail-hash',
+    raw: 'fragment AbilityDetail on Ability { description }',
+    rootType: 'Ability',
+    selection: {
+      fields: {
+        description: { type: 'String', modifiers: 'String!', keyRaw: 'description', visible: true },
+      },
+    },
+    stripVariables: [],
+    pluginData: {},
+  };
+
+  it('builds a typed masked key for scalar, numeric, and explicitly ordered composite keys', () => {
+    const scalarRef = createFragmentRef(abilityArtifact, 'overgrow');
+    expect(hasFragment(scalarRef, 'AbilityDetail')).toBe(true);
+    expect(scalarRef[fragmentKey].AbilityDetail).toEqual({
+      parent: 'Ability:overgrow',
+      variables: {},
+    });
+
+    const numericRef = createFragmentRef(abilityArtifact, 25, { locale: 'fr' });
+    expect(numericRef[fragmentKey].AbilityDetail).toEqual({
+      parent: 'Ability:25',
+      variables: { locale: 'fr' },
+    });
+
+    const compositeRef = createFragmentRef(abilityArtifact, ['flamme', 'core']);
+    expect(compositeRef[fragmentKey].AbilityDetail).toEqual({
+      parent: 'Ability:flamme__core',
+      variables: {},
+    });
+
+    const reversedRef = createFragmentRef(abilityArtifact, ['core', 'flamme']);
+    expect(reversedRef[fragmentKey].AbilityDetail).toEqual({
+      parent: 'Ability:core__flamme',
+      variables: {},
+    });
+
+    expect(() => createFragmentRef(abilityArtifact, [])).toThrow(/at least one key value/);
+  });
+
+  it('silently returns empty result for excluded @skip/@include fragment spreads without FLM4002 warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const client = createClient({
+      keys: { Ability: ['slug'] },
+      fetch: async () => ({ data: {} }),
+    });
+    const conditionalArtifact: Artifact<
+      'fragment',
+      { readonly description: string },
+      unknown,
+      { readonly [fragmentKey]: { readonly AbilityDetail: FragmentReference | undefined } }
+    > = abilityArtifact;
+    const excluded = { [fragmentKey]: { AbilityDetail: undefined } };
+
+    const result = client.readFragment(conditionalArtifact, excluded);
+    expect(result.data).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('works directly with client.readFragment and client.fetchMissingFields', async () => {
+    const refetchArtifact: Artifact<'query'> = {
+      name: 'AbilityDetail_Refetch_Query',
+      kind: 'query',
+      hash: 'ability-refetch-hash',
+      raw: 'query AbilityDetail_Refetch_Query($slug: String!) { ability(slug: $slug) { slug description } }',
+      rootType: 'Query',
+      input: { fields: { slug: 'String!' }, types: {}, defaults: {}, runtimeScalars: {} },
+      refetchTarget: {
+        field: 'ability',
+        keyField: 'slug',
+        argName: 'slug',
+        argType: 'String!',
+        targetType: 'Ability',
+        inlineFragment: false,
+      },
+      selection: {
+        fields: {
+          ability: {
+            type: 'Ability',
+            modifiers: 'Ability',
+            keyRaw: 'ability(slug: $slug)',
+            visible: true,
+            selection: {
+              fields: {
+                slug: { type: 'String', modifiers: 'String!', keyRaw: 'slug', visible: true },
+                description: {
+                  type: 'String',
+                  modifiers: 'String!',
+                  keyRaw: 'description',
+                  visible: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+    const artifactWithRefetch = { ...abilityArtifact, refetchArtifact };
+    const client = createClient({
+      keys: { Ability: ['slug'] },
+      fetch: async () => ({
+        data: {
+          ability: { __typename: 'Ability', slug: 'overgrow', description: 'Boosts Grass moves.' },
+        },
+      }),
+    });
+
+    const ref = createFragmentRef(artifactWithRefetch, 'overgrow');
+    expect(client.readFragment(artifactWithRefetch, ref).partial).toBe(true);
+
+    await client.fetchMissingFields(artifactWithRefetch, ref);
+    const loaded = client.readFragment(artifactWithRefetch, ref);
+    expect(loaded.partial).toBe(false);
+    expect(loaded.data).toEqual({ description: 'Boosts Grass moves.' });
   });
 });

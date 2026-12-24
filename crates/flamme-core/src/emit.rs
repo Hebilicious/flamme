@@ -1729,20 +1729,21 @@ fn tab(depth: usize) -> String {
 /// The `$result` alias: the masked flatten, unioned with its loading frame.
 fn result_type(document: &IrDocument, context: &TypeContext) -> String {
     let is_fragment = document.kind == ArtifactKind::Fragment;
+    let has_loading = document.enable_loading_state.is_some();
     let loaded = render_type(
         &document.selection,
         &document.root_type,
         Mode::Masked,
         context,
         0,
-        is_fragment,
+        is_fragment || has_loading,
         false,
         true,
         None,
         true,
         false,
     );
-    if document.enable_loading_state.is_none() {
+    if !has_loading {
         return loaded;
     }
     format!(
@@ -1754,7 +1755,7 @@ fn result_type(document: &IrDocument, context: &TypeContext) -> String {
             context,
             0,
             false,
-            false,
+            true,
             true,
             None,
             true,
@@ -2757,6 +2758,20 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
         lines.push(format!("  {}: [{}],", json_string(name), rendered.join(", ")));
     }
     lines.push("}".into());
+    lines.push(String::new());
+    let mut merge_types: Vec<&str> = config
+        .types
+        .iter()
+        .filter_map(|(name, entry)| (entry.merge == Some(true)).then_some(name))
+        .collect();
+    merge_types.sort_by(|a, b| compare_names(a, b));
+    let rendered_merge: Vec<String> =
+        merge_types.iter().map(|name| json_string(name)).collect();
+    lines.push("/** Embedded value-object types opted into field-level merging via `types.<Type>.merge`. */".into());
+    lines.push(format!(
+        "export const cacheMerge: readonly string[] = [{}]",
+        rendered_merge.join(", ")
+    ));
     lines.push(String::new());
     let defaults: Vec<String> =
         config.default_keys.iter().map(|key| json_string(key)).collect();
