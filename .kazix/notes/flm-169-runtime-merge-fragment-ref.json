@@ -1,0 +1,10 @@
+{
+  "summary": "Add embedded value-object merging (types.<Type>.merge: true / cacheMerge), root @loading frame branding, field-scoped optimistic-overlay warnings, typed createFragmentRef keys accepted by readFragment and fetchMissingFields, and aborted-request deduplication.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "runtime": "minor",
+    "local": "patch",
+    "tooling": "patch"
+  }
+}
