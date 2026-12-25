@@ -37,9 +37,9 @@ export const EMPTY_TOC_RAIL: TocRailGeometry = {
 };
 
 /** Horizontal rail center for `h2` items, leaving room for stroke width and glow. */
-export const TOC_ROOT_X = 2.5;
+const TOC_ROOT_X = 2.5;
 /** Horizontal rail center for nested `h3` items (`12px` deeper than `h2`). */
-export const TOC_NESTED_X = 14.5;
+const TOC_NESTED_X = 14.5;
 
 function roundCoord(value: number): number {
   return Math.round(value * 10) / 10;
