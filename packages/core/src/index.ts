@@ -165,6 +165,14 @@ export {
   type OperationsDiffSummary,
 } from './diff.js';
 export {
+  generateDocumentFixture,
+  type CustomScalarFixture,
+  type DocumentFixture,
+  type DocumentFixtureOptions,
+  type DocumentFixtureResult,
+  type InvalidTypeDetail,
+} from './fixture.js';
+export {
   fragmentImportViolation,
   resolveFragmentOwner,
   resolveFragmentOwnerFromDisk,

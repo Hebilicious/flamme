@@ -4776,6 +4776,7 @@ flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--d
 flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
 flamme fix      [--config <path>] [--client <name>] [--dry-run] [--human]    # apply proven-safe AST-span diagnostic fixes atomically
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
+flamme fixture  <name> [--fragment] [--type <Name>] [--seed <n>] [--config <path>] [--client <name>] [--human]
 flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
 flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
 flamme impact   <next-schema> [--manifest <path>] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
@@ -4795,13 +4796,14 @@ flamme callCapability <id> [input]                                           # c
 | `check` | the same pipeline without writing (`readOnly: true`); emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
 | `fix` | applies proven-safe, AST-span-backed diagnostic fixes atomically (`project.fix`, `destructive: true`, `idempotent: true`) with `--dry-run`, overlap/stale rejection (`FixConflictError`), and rollback |
 | `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, static list cardinality, types, and printed wire GraphQL |
+| `fixture` | generate a deterministic JSON test fixture (`document.fixture`, `readOnly: true`) from the compiled IR of an operation or fragment (`--fragment`, `--type <Name>`, `--seed <n>`) ready for `@flamme-graphql/runtime/testing` |
 | `refs` | find the definition and every spread site of a fragment |
 | `usage` | build a read-only per-client usage index over authored schema coordinates (objects, interfaces, unions, enums, inputs); `--unused` lists coordinates unselected by analyzed documents (not a global safe-to-delete proof); `--overlaps` lists non-failing same-client Query root-field overlaps |
 | `impact` | compare the current workspace schema against a proposed next schema (SDL, introspection JSON, or URL) across source documents and repeatable `--manifest` `persisted.json` files (using plain GraphQL validation, marking manifest-only operations as `deployedOnly: true`); classifies `breaking`, `risk`, `deprecated`, and `safe`, returning a negative verdict on `--fail-on` (default `breaking`) |
 | `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), quick-fix code actions (`textDocument/codeAction`), and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_fix`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

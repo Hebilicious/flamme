@@ -30,6 +30,7 @@ export function buildFlammeCatalog(): Catalog {
           check: { capability: 'project.check' },
           fix: { capability: 'project.fix' },
           explain: { capability: 'document.explain', arguments: ['name'] },
+          fixture: { capability: 'document.fixture', arguments: ['name'] },
           refs: { capability: 'fragment.refs', arguments: ['fragment'] },
           usage: { capability: 'schema.usage', arguments: ['type'] },
           impact: { capability: 'schema.impact', arguments: ['nextSchema'] },
@@ -798,6 +799,86 @@ export function buildFlammeCatalog(): Catalog {
       required: ['document', 'diagnostics'],
       properties: {
         document: documentExplanation,
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+      NotFound: notFound,
+    },
+  });
+
+  const customScalarFixture = catalog.type('CustomScalarFixture', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'example'],
+    properties: {
+      name: { type: 'string' },
+      tsType: { type: 'string' },
+      example: {},
+    },
+  });
+
+  catalog.capability('document.fixture', {
+    description:
+      'Generate a deterministic JSON test fixture from the compiled IR of an operation or fragment for @flamme-graphql/runtime/testing.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name'],
+      properties: {
+        name: {
+          type: 'string',
+          minLength: 1,
+          description: 'Operation or fragment name to generate a fixture for.',
+        },
+        fragment: {
+          type: 'boolean',
+          description: 'Resolve only fragment definitions matching name.',
+        },
+        type: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Concrete object type name to pick for abstract union or interface selections.',
+        },
+        seed: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Deterministic PRNG seed (defaults to 1).',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'name',
+        'kind',
+        'rootType',
+        'seed',
+        'data',
+        'customScalars',
+        'selectedTypes',
+        'diagnostics',
+      ],
+      properties: {
+        name: { type: 'string' },
+        kind: artifactKind,
+        rootType: { type: 'string' },
+        seed: { type: 'integer', minimum: 0 },
+        data: { type: 'object', additionalProperties: true },
+        variables: { type: 'object', additionalProperties: true },
+        customScalars: { type: 'array', items: customScalarFixture },
+        selectedTypes: { type: 'object', additionalProperties: { type: 'string' } },
         diagnostics: { type: 'array', items: diagnostic },
         client: { type: 'string' },
       },
