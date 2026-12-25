@@ -320,6 +320,16 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
     await Promise.resolve();
     expect(calls.length).toBe(callsBeforeOwn);
 
+    flamme.client.cache.storage.set('User:5', '__typename', 'User', base);
+    flamme.client.cache.storage.set('User:5', 'id', '5', base);
+    ownLayer.deleted.add('User:5');
+    target.value = {
+      ' $fragments': { UserBio: { parent: 'User:5', variables: {} } },
+    };
+    await nextTick();
+    await Promise.resolve();
+    expect(calls.length).toBe(callsBeforeOwn);
+
     flamme.client.cache.clearLayer(ownLayer, { resolve: false });
     flamme.client.cache.clearLayer(unrelatedLayer, { resolve: false });
     wrapper.unmount();
