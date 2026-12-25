@@ -23,9 +23,15 @@ tasks:
         '--coverage.reportsDirectory=coverage/core',
       ]
   build:
+    command: 'node'
+    args: ['../../scripts/build-core.ts']
+    options:
+      mergeArgs: 'replace'
     deps:
       - '^:build'
     inputs:
+      - '/scripts/build-core.ts'
+      - '/package.json'
       - 'npm/wasm32-wasi/src/**/*'
       - 'npm/wasm32-wasi/tsconfig.json'
     outputs:
