@@ -75,12 +75,24 @@ Configure `gc: { maxRecords, onEvict }` and `staleTime` on `createClient` or `ne
 
 For non-GraphQL WebSocket or SSE feeds, pass a custom `SubscribeFn` (or combine named feeds and a fallback `createWebSocketTransport` / `createSseTransport` with `createSubscriptionRouter`) to `ClientConfig.subscribe`. Incoming frames normalize through `subscriptionPlugin` into keyed records and `@list` operations, restart across `cache.clearData()`, and close on `client.dispose()`.
 
+## Targeted `@defer` retry
+
+For keyed deferred fragment spreads (`Node` or `resolveQuery`), `client.canRetryFragmentDeferred` / `client.retryFragmentDeferred` and `client.canRetryQueryDeferred` / `client.retryQueryDeferred` retry a single failed occurrence through its refetch companion without refetching the parent query, clearing `MissingFieldBatcher` loop-prevention state for that occurrence and preserving sibling errors.
+
+## Streaming SSR `@defer`
+
+Use `client.createSsrStream({ signal, onAbort })` during SSR to capture the initial shell snapshot (`captureInitial()`) and iterate over normalized `SerializedStreamPatch` deltas as `@defer` targets settle. On the browser, pass each received patch to `client.applyStreamPatch(patch)` after mount to merge cache deltas and settle deferred occurrences without issuing duplicate GraphQL requests.
+
 ## Smaller SSR payloads
 
 Use `cache.serializeJSON()` on the server and `cache.hydrateJSON(text)` on the client.
 Uniform scalar records share a field header. Heterogeneous data falls back to the ordinary
 JSON snapshot. Both paths include only committed data. Escape `<` as `\\u003c` before
 embedding JSON in an HTML script element. Keep using `serialize()` for a snapshot object.
+
+## Testing without a server
+
+Import `createMockClient`, `mockFragment`, and `requestLog` from `@flamme-graphql/runtime/testing` to test queries, `@defer` incremental payloads, async-generator subscriptions, strict fragment seeding, and causal request traces without a network server. This subpath sets `sideEffects: false` and contributes 0 bytes to production bundles. See [Testing](../../apps/docs/content/testing.md).
 
 ## Building the runtime
 

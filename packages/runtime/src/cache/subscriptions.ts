@@ -17,6 +17,7 @@ import { LIST_IDS_FIELD, listRecordId } from './lists.js';
 export interface SnapshotRead {
   readonly data: unknown;
   readonly refs: readonly FieldRef[];
+  readonly stale?: boolean;
 }
 
 /** Read-only summary of one live subscription key, used by inspection tooling. */
@@ -51,6 +52,7 @@ interface Entry {
   readonly listeners: Set<(message: CacheMessage) => void>;
   refs: readonly FieldRef[];
   snapshot: unknown;
+  stale: boolean;
   hasSnapshot: boolean;
 }
 
@@ -112,9 +114,18 @@ export class CacheSubscriptions {
   subscribe(spec: SubscriptionSpec): () => void {
     let entry = this.#entries.get(spec.key);
     if (entry === undefined) {
-      entry = { spec, listeners: new Set(), refs: [], snapshot: undefined, hasSnapshot: false };
+      const walked = this.#walk(spec);
+      const initial = this.#read?.(spec, undefined);
+      const refs = initial === undefined ? walked : mergeRefs(initial.refs, walked);
+      entry = {
+        spec,
+        listeners: new Set(),
+        refs,
+        snapshot: initial?.data,
+        stale: initial?.stale ?? false,
+        hasSnapshot: initial !== undefined,
+      };
       this.#entries.set(spec.key, entry);
-      entry.refs = this.#walk(spec);
       this.#index(spec.key, entry.refs);
     }
 
@@ -183,10 +194,16 @@ export class CacheSubscriptions {
         }
       }
 
-      if (entry.hasSnapshot && Object.is(outcome.data, entry.snapshot)) {
+      const nextStale = outcome.stale ?? false;
+      if (
+        entry.hasSnapshot &&
+        Object.is(outcome.data, entry.snapshot) &&
+        nextStale === entry.stale
+      ) {
         continue;
       }
       entry.snapshot = outcome.data;
+      entry.stale = nextStale;
       entry.hasSnapshot = true;
       for (const listener of Array.from(entry.listeners)) {
         try {

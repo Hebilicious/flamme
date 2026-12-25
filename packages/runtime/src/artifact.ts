@@ -69,8 +69,8 @@ export interface Artifact<
   /** Target metadata describing how to re-resolve this fragment's owner record. */
   readonly refetchTarget?: RefetchTargetSpec;
   /**
-   * Companion queries for client-mode `@defer` fragment spreads referenced by this query, keyed
-   * by fragment name. Present only under `defer: 'client'`.
+   * Refetch companion queries for deferred named fragment spreads owned by this document, keyed by
+   * fragment name. Used for client-mode `@defer` (`defer: 'client'`) and targeted per-label retry.
    */
   readonly clientDeferredArtifacts?: Readonly<Record<string, Artifact<'query'>>>;
   readonly operations?: readonly ListOperation[];

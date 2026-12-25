@@ -13,14 +13,27 @@ import {
   serializeRouteErrors,
   type SerializedRouteErrors,
 } from '@flamme-graphql/router';
-import type { SerializedCache, SerializedDeferredOccurrence } from '@flamme-graphql/runtime';
+import type {
+  SerializedCache,
+  SerializedDeferredOccurrence,
+  SsrDeferredStream,
+} from '@flamme-graphql/runtime';
 import {
   createFlamme,
   type FlammeApp,
   type FlammeClientOptions,
   type FlammeOptions,
 } from '@flamme-graphql/vue';
+import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
 
+import {
+  attachNuxtDeferredStream,
+  clearNuxtDeferredSlot,
+  nonceOf,
+  prepareNuxtDeferredSlot,
+  requestSignalOf,
+  type NuxtDeferredStreamHandle,
+} from './streaming.js';
 import { createNuxtTransport, type RawFetch } from './transport.js';
 
 /** One client the build declares: its generated name (`undefined` for one schema) and its keys. */
@@ -35,7 +48,7 @@ export interface BuildClient {
 export interface NuxtAppLike {
   readonly vueApp: App;
   readonly payload: Record<string, unknown>;
-  hook(name: 'app:rendered', listener: () => void): unknown;
+  hook(name: 'app:rendered' | 'app:mounted', listener: () => void): unknown;
   hook(name: 'link:prefetch', listener: (to: string) => Promise<void>): unknown;
 }
 
@@ -63,6 +76,8 @@ export interface FlammeSetupInput {
    * redirect, an error, a stream that finished or failed, a client that went away.
    */
   readonly onRequestEnd?: (end: () => void) => void;
+  /** The incoming Nitro / H3 request event on the server (used for CSP nonce and streaming hooks). */
+  readonly ssrEvent?: unknown;
   /** Nuxt's `$fetch.raw`. */
   readonly fetch: RawFetch;
   /** The app's router. */
@@ -172,20 +187,35 @@ function isNodeResponse(value: unknown): value is NodeResponseLike {
 }
 
 /**
- * Calls `end` once the server response of a Nitro request event has finished or its connection
- * closed (`event.node.res`), which is the one signal every way a request ends shares. An event
- * with no Node response (none on the client) registers nothing.
+ * Calls `end` at most once when the server response of a Nitro request event finishes or its
+ * connection closes: listens to both Node `event.node.res` (`finish` / `close`) and Web
+ * `Request.signal` (`event.req.signal` / `event.web.request.signal` for Cloudflare Workers, Deno,
+ * and Bun). An event with neither registers nothing.
  */
 export function onResponseEnd(event: unknown, end: () => void): void {
+  let called = false;
+  const once = (): void => {
+    if (!called) {
+      called = true;
+      end();
+    }
+  };
   const node: unknown =
     typeof event === 'object' && event !== null ? Reflect.get(event, 'node') : undefined;
   const response: unknown =
     typeof node === 'object' && node !== null ? Reflect.get(node, 'res') : undefined;
-  if (!isNodeResponse(response)) {
-    return;
+  if (isNodeResponse(response)) {
+    response.once('finish', once);
+    response.once('close', once);
   }
-  response.once('finish', end);
-  response.once('close', end);
+  const signal = requestSignalOf(event);
+  if (signal !== undefined) {
+    if (signal.aborted) {
+      once();
+    } else {
+      signal.addEventListener('abort', once, { once: true });
+    }
+  }
 }
 
 /**
@@ -266,44 +296,62 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
         }
       }
     }
+    nuxtApp.hook('app:mounted', () => {
+      const detach = attachDeferredStream(single ? flamme.client : flamme.clients);
+      flamme.client.retain({ dispose: detach });
+    });
   }
 
   if (input.server) {
-    let disposed = false;
+    let lifecycle: 'active' | 'streaming' | 'disposed' = 'active';
+    const activeStreams: SsrDeferredStream[] = [];
+    prepareNuxtDeferredSlot(input.ssrEvent);
     const dispose = (): void => {
-      if (!disposed) {
-        disposed = true;
-        flamme.dispose();
+      if (lifecycle === 'disposed') {
+        return;
       }
+      lifecycle = 'disposed';
+      clearNuxtDeferredSlot(input.ssrEvent);
+      for (const stream of activeStreams) {
+        stream.close();
+      }
+      activeStreams.length = 0;
+      flamme.dispose();
     };
+    const signal = requestSignalOf(input.ssrEvent);
+    const streamOptions = {
+      ...(signal === undefined ? {} : { signal }),
+      onAbort: dispose,
+    };
+    const clientEntries = single
+      ? ([['', flamme.client]] as const)
+      : Object.entries(flamme.clients);
+    const perClientStreams = new Map<string, SsrDeferredStream>();
+    for (const [name, client] of clientEntries) {
+      const stream = client.createSsrStream(streamOptions);
+      perClientStreams.set(name, stream);
+      activeStreams.push(stream);
+    }
+
     nuxtApp.hook('app:rendered', () => {
-      if (disposed) {
+      if (lifecycle !== 'active') {
         return;
       }
       const snapshots: Record<string, SerializedCache> = {};
       const routeErrors: Record<string, SerializedRouteErrors> = {};
       const pendingDeferred: Record<string, readonly SerializedDeferredOccurrence[]> = {};
-      if (single) {
-        snapshots[''] = flamme.client.serialize();
-        const serialized = serializeRouteErrors(flamme.client);
+      const streamingClients: Record<string, SsrDeferredStream> = {};
+      for (const [name, client] of clientEntries) {
+        const stream = perClientStreams.get(name)!;
+        const initial = stream.captureInitial();
+        snapshots[name] = initial.snapshot;
+        const serialized = serializeRouteErrors(client);
         if (serialized !== undefined) {
-          routeErrors[''] = serialized;
+          routeErrors[name] = serialized;
         }
-        const pending = flamme.client.serializePendingDeferred();
-        if (pending.length > 0) {
-          pendingDeferred[''] = pending;
-        }
-      } else {
-        for (const [name, client] of Object.entries(flamme.clients)) {
-          snapshots[name] = client.serialize();
-          const serialized = serializeRouteErrors(client);
-          if (serialized !== undefined) {
-            routeErrors[name] = serialized;
-          }
-          const pending = client.serializePendingDeferred();
-          if (pending.length > 0) {
-            pendingDeferred[name] = pending;
-          }
+        if (initial.pendingDeferred.length > 0) {
+          pendingDeferred[name] = initial.pendingDeferred;
+          streamingClients[name] = stream;
         }
       }
       nuxtApp.payload[input.payloadKey] = snapshots;
@@ -312,6 +360,15 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
       }
       if (Object.keys(pendingDeferred).length > 0) {
         nuxtApp.payload[deferredPayloadKey] = pendingDeferred;
+        lifecycle = 'streaming';
+        const nonce = nonceOf(input.ssrEvent);
+        const handle: NuxtDeferredStreamHandle = {
+          streams: streamingClients,
+          ...(nonce === undefined ? {} : { nonce }),
+          dispose,
+        };
+        attachNuxtDeferredStream(input.ssrEvent, handle);
+        return;
       }
       dispose();
     });

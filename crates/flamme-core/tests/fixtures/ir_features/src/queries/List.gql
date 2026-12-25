@@ -1,4 +1,4 @@
-query PostList @cache(policy: CacheOnly, partial: true) {
+query PostList @cache(policy: CacheOnly) @partial {
 	feed @list(name: "Posts") {
 		id
 		title

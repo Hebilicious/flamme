@@ -914,6 +914,8 @@ const REPRESENTATIVE_TEMPLATE_CODES = new Set<string>([
   'FLM2003',
   'FLM2004',
   'FLM2012',
+  'FLM2013',
+  'FLM2014',
 ]);
 
 /** Extracts all emitted codes and compares them against `apps/docs/content/errors/`. */

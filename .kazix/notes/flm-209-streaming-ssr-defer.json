@@ -1,0 +1,9 @@
+{
+  "summary": "Add Strategy A streaming SSR @defer protocol in @flamme-graphql/runtime (Client.createSsrStream, Client.applyStreamPatch) and @flamme-graphql/vue/ssr (streamDeferredHtml, streamDeferredChunks, CSP nonce + script escaping, attachDeferredStream) with zero Vapor hydration warnings and zero duplicate client GraphQL requests.",
+  "kind": "feature",
+  "changes": {
+    "runtime": "minor",
+    "vue": "minor",
+    "tooling": "patch"
+  }
+}

@@ -1,4 +1,4 @@
-query Deferred($id: Int! = 1, $with: Boolean!) @cache(policy: NetworkOnly, partial: true) {
+query Deferred($id: Int! = 1, $with: Boolean!) @cache(policy: NetworkOnly) @partial {
   species(id: $id) {
     id
     name @required

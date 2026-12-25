@@ -39,10 +39,19 @@ import type {
   GraphQLResponseError,
   QueryOptions,
   QueryResult,
+  RequestCause,
   Variables,
 } from '@flamme-graphql/runtime';
 
 import { useClientFor } from '@flamme-graphql/vue';
+
+import { routeCauseDetail } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 import {
   adoptPrefetchErrors,
@@ -583,6 +592,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       const unmark = options.background === true ? markBackgroundPending(loader) : null;
       try {
         let requestSettled = false;
+        const routeDetail = DEV ? routeCauseDetail(route) : undefined;
         const request = read.client
           .query<ArtifactData<A>>(
             query,
@@ -591,6 +601,12 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
               options.policy,
               controller.signal,
               firstPayloadListener(read),
+              DEV
+                ? {
+                    reason: 'route-load',
+                    ...(routeDetail === undefined ? {} : { detail: routeDetail }),
+                  }
+                : undefined,
             ),
           )
           .finally(() => {
@@ -732,7 +748,13 @@ export function prefetch<A extends Artifact<'query'>>(
 ): Promise<QueryResult<ArtifactData<A>>> {
   return client.query<ArtifactData<A>>(
     asQueryArtifact(artifact),
-    requestOptions(asVariables(variables), options.policy, options.signal),
+    requestOptions(
+      asVariables(variables),
+      options.policy,
+      options.signal,
+      undefined,
+      DEV ? { reason: 'route-prefetch', detail: artifact.name } : undefined,
+    ),
   );
 }
 
@@ -782,7 +804,13 @@ export async function prefetchFragment<F extends Artifact<'fragment'>, P extends
   try {
     await client.query<ArtifactData<P>>(
       asQueryArtifact(options.parent),
-      requestOptions(asVariables(options.variables), options.policy, options.signal),
+      requestOptions(
+        asVariables(options.variables),
+        options.policy,
+        options.signal,
+        undefined,
+        DEV ? { reason: 'route-prefetch', detail: fragment.name } : undefined,
+      ),
     );
   } catch (error) {
     const partial = readFragment(client, document, reference);
@@ -871,12 +899,14 @@ function requestOptions(
   policy: CachePolicy | undefined,
   signal: AbortSignal | undefined,
   onFirstPayload?: (result: QueryResult) => void,
+  cause?: RequestCause,
 ): QueryOptions {
   return {
     variables,
     ...(onFirstPayload === undefined ? {} : { onFirstPayload }),
     ...(policy === undefined ? {} : { policy }),
     ...(signal === undefined ? {} : { signal }),
+    ...(DEV && cause !== undefined ? { cause } : {}),
   };
 }
 

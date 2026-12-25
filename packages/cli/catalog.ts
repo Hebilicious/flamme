@@ -30,6 +30,9 @@ export function buildFlammeCatalog(): Catalog {
           check: { capability: 'project.check' },
           explain: { capability: 'document.explain', arguments: ['name'] },
           refs: { capability: 'fragment.refs', arguments: ['fragment'] },
+          usage: { capability: 'schema.usage', arguments: ['type'] },
+          impact: { capability: 'schema.impact', arguments: ['nextSchema'] },
+          diff: { capability: 'operations.diff' },
           init: { capability: 'project.init' },
           lsp: { capability: 'lsp.serve' },
           mcp: { capability: 'mcp.serve' },
@@ -224,6 +227,54 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const cardinalityBound = catalog.type('CardinalityBound', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['kind'],
+    properties: {
+      kind: { enum: ['literal', 'default', 'variable', 'unbounded'] },
+      value: { type: 'integer', minimum: 0 },
+      argument: { type: 'string' },
+      variable: { type: 'string' },
+    },
+  });
+
+  const cardinalityEntry = catalog.type('CardinalityEntry', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['path', 'fieldType', 'connection', 'depth', 'ownBound', 'effectiveBound'],
+    properties: {
+      path: { type: 'array', items: { type: 'string' } },
+      fieldType: { type: 'string' },
+      connection: { type: 'boolean' },
+      depth: { type: 'integer', minimum: 1 },
+      ownBound: cardinalityBound,
+      effectiveBound: cardinalityBound,
+    },
+  });
+
+  const documentCardinality = catalog.type('DocumentCardinality', {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'lists',
+      'maxDepth',
+      'literalCount',
+      'defaultCount',
+      'variableCount',
+      'unboundedCount',
+    ],
+    properties: {
+      lists: { type: 'array', items: cardinalityEntry },
+      maxDepth: { type: 'integer', minimum: 0 },
+      worstBound: cardinalityBound,
+      literalCount: { type: 'integer', minimum: 0 },
+      defaultCount: { type: 'integer', minimum: 0 },
+      variableCount: { type: 'integer', minimum: 0 },
+      unboundedCount: { type: 'integer', minimum: 0 },
+    },
+  });
+
   const documentExplanation = catalog.type('DocumentExplanation', {
     type: 'object',
     required: [
@@ -238,6 +289,7 @@ export function buildFlammeCatalog(): Catalog {
       'lists',
       'paginated',
       'variables',
+      'cardinality',
       'types',
     ],
     properties: {
@@ -258,6 +310,7 @@ export function buildFlammeCatalog(): Catalog {
       paginated: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
       refetch: refetchSpec,
       variables: { type: 'array', items: explainVariable },
+      cardinality: documentCardinality,
       types: { type: 'array', items: { type: 'string' } },
     },
   });
@@ -284,6 +337,176 @@ export function buildFlammeCatalog(): Catalog {
       file: { type: 'string' },
       line: { type: 'integer', minimum: 1 },
       column: { type: 'integer', minimum: 1 },
+    },
+  });
+
+  const usageSite = catalog.type('UsageSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['document', 'kind', 'file', 'line', 'column', 'operations'],
+    properties: {
+      document: { type: 'string' },
+      kind: artifactKind,
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      alias: { type: 'string' },
+      operations: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const usageEntry = catalog.type('UsageEntry', {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'coordinate',
+      'parentType',
+      'parentKind',
+      'name',
+      'memberKind',
+      'type',
+      'deprecated',
+      'used',
+      'aliases',
+      'operations',
+      'sites',
+    ],
+    properties: {
+      coordinate: { type: 'string' },
+      parentType: { type: 'string' },
+      parentKind: { enum: ['object', 'interface', 'union', 'enum', 'input'] },
+      name: { type: 'string' },
+      memberKind: { enum: ['field', 'inputField', 'enumValue', 'unionMember'] },
+      type: { type: 'string' },
+      deprecated: { type: 'boolean' },
+      deprecationReason: { type: 'string' },
+      used: { type: 'boolean' },
+      aliases: { type: 'array', items: { type: 'string' } },
+      operations: { type: 'array', items: { type: 'string' } },
+      sites: { type: 'array', items: usageSite },
+      client: { type: 'string' },
+    },
+  });
+
+  const rootFieldSelectionSite = catalog.type('RootFieldSelectionSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['operation', 'file', 'line', 'column', 'args', 'hasVariables'],
+    properties: {
+      operation: { type: 'string' },
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      alias: { type: 'string' },
+      args: { type: 'string' },
+      hasVariables: { type: 'boolean' },
+    },
+  });
+
+  const rootFieldOverlap = catalog.type('RootFieldOverlap', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['field', 'equality', 'canonicalArgs', 'operations'],
+    properties: {
+      field: { type: 'string' },
+      equality: { enum: ['exact', 'conditional'] },
+      canonicalArgs: { type: 'string' },
+      operations: { type: 'array', items: rootFieldSelectionSite },
+      client: { type: 'string' },
+    },
+  });
+
+  const affectedSourceSite = catalog.type('AffectedSourceSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['document', 'kind', 'file', 'line', 'column', 'operations', 'errors'],
+    properties: {
+      document: { type: 'string' },
+      kind: artifactKind,
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      operations: { type: 'array', items: { type: 'string' } },
+      errors: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const affectedDeployedOperation = catalog.type('AffectedDeployedOperation', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['manifest', 'operation', 'deployedOnly', 'errors'],
+    properties: {
+      manifest: { type: 'string' },
+      operation: { type: 'string' },
+      id: { type: 'string' },
+      deployedOnly: { type: 'boolean' },
+      errors: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const impactChange = catalog.type('ImpactChange', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['severity', 'kind', 'coordinate', 'message', 'affectedSource', 'affectedDeployed'],
+    properties: {
+      severity: { enum: ['breaking', 'risk', 'deprecated', 'safe'] },
+      kind: { type: 'string' },
+      coordinate: { type: 'string' },
+      message: { type: 'string' },
+      affectedSource: { type: 'array', items: affectedSourceSite },
+      affectedDeployed: { type: 'array', items: affectedDeployedOperation },
+    },
+  });
+
+  const impactSummary = catalog.type('ImpactSummary', {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'breaking',
+      'risk',
+      'deprecated',
+      'safe',
+      'sourceDocuments',
+      'deployedOperations',
+      'deployedOnlyOperations',
+    ],
+    properties: {
+      breaking: { type: 'integer', minimum: 0 },
+      risk: { type: 'integer', minimum: 0 },
+      deprecated: { type: 'integer', minimum: 0 },
+      safe: { type: 'integer', minimum: 0 },
+      sourceDocuments: { type: 'integer', minimum: 0 },
+      deployedOperations: { type: 'integer', minimum: 0 },
+      deployedOnlyOperations: { type: 'integer', minimum: 0 },
+    },
+  });
+
+  const diffOperationEntry = catalog.type('DiffOperationEntry', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'kind', 'status'],
+    properties: {
+      name: { type: 'string' },
+      kind: artifactKind,
+      status: { enum: ['added', 'removed', 'changed'] },
+      beforeCardinality: documentCardinality,
+      afterCardinality: documentCardinality,
+      regression: { type: 'string' },
+    },
+  });
+
+  const operationsDiffSummary = catalog.type('OperationsDiffSummary', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['added', 'removed', 'changed', 'unchanged', 'renamed', 'regressions', 'unbounded'],
+    properties: {
+      added: { type: 'integer', minimum: 0 },
+      removed: { type: 'integer', minimum: 0 },
+      changed: { type: 'integer', minimum: 0 },
+      unchanged: { type: 'integer', minimum: 0 },
+      renamed: { type: 'integer', minimum: 0 },
+      regressions: { type: 'integer', minimum: 0 },
+      unbounded: { type: 'integer', minimum: 0 },
     },
   });
 
@@ -320,6 +543,28 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const manifestError = catalog.type('ManifestError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'ManifestError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
+  const gitError = catalog.type('GitError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'GitError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
   const compileFailed = catalog.type('CompileFailed', {
     type: 'object',
     additionalProperties: false,
@@ -337,7 +582,7 @@ export function buildFlammeCatalog(): Catalog {
     required: ['_tag', 'kind', 'name', 'available'],
     properties: {
       _tag: { const: 'NotFound' },
-      kind: { enum: ['document', 'fragment'] },
+      kind: { enum: ['document', 'fragment', 'type'] },
       name: { type: 'string' },
       available: { type: 'array', items: { type: 'string' } },
     },
@@ -526,6 +771,174 @@ export function buildFlammeCatalog(): Catalog {
       SchemaError: schemaError,
       CompileFailed: compileFailed,
       NotFound: notFound,
+    },
+  });
+
+  catalog.capability('schema.usage', {
+    description:
+      'Index authored GraphQL usage of schema types, fields, enums, inputs, and unions, plus optional same-client Query root overlaps.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        type: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Optional schema type name (e.g. Species) or coordinate (e.g. Species.name) to filter by.',
+        },
+        unused: {
+          type: 'boolean',
+          description:
+            'Return only coordinates unselected by analyzed documents (not a global safe-to-delete proof).',
+        },
+        overlaps: {
+          type: 'boolean',
+          description:
+            'Include non-failing same-client Query root-field overlaps with canonicalized arguments.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['documents', 'unusedOnly', 'entries', 'diagnostics'],
+      properties: {
+        client: { type: 'string' },
+        clients: { type: 'array', items: { type: 'string' } },
+        documents: { type: 'integer', minimum: 0 },
+        unusedOnly: { type: 'boolean' },
+        unusedNote: { type: 'string' },
+        entries: { type: 'array', items: usageEntry },
+        overlaps: { type: 'array', items: rootFieldOverlap },
+        diagnostics: { type: 'array', items: diagnostic },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+      NotFound: notFound,
+    },
+  });
+
+  catalog.capability('schema.impact', {
+    description:
+      'Compare the current workspace schema against a proposed next schema and optional deployed persisted.json manifests.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['nextSchema'],
+      properties: {
+        nextSchema: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Proposed next schema as an SDL file path, introspection JSON path, inline SDL, or GraphQL URL.',
+        },
+        manifest: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          description:
+            'Deployed persisted.json manifest path(s) to validate against the proposed schema (repeatable).',
+        },
+        failOn: {
+          enum: ['breaking', 'risk', 'deprecated', 'none'],
+          description:
+            'Minimum severity that produces a negative verdict (exit 1). Defaults to breaking.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['ok', 'failOn', 'summary', 'changes', 'diagnostics'],
+      properties: {
+        ok: { type: 'boolean' },
+        failOn: { enum: ['breaking', 'risk', 'deprecated', 'none'] },
+        client: { type: 'string' },
+        summary: impactSummary,
+        changes: { type: 'array', items: impactChange },
+        diagnostics: { type: 'array', items: diagnostic },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      ManifestError: manifestError,
+    },
+  });
+
+  catalog.capability('operations.diff', {
+    description:
+      'Compare current compiled operations against a git merge-base (in-memory compile or base persisted.json) and report static list-cardinality regressions.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        base: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Git ref to compare against (defaults to origin/main, main, origin/master, or master).',
+        },
+        markdown: {
+          type: 'boolean',
+          description: 'Include a PR-comment-ready Markdown summary table.',
+        },
+        failOn: {
+          enum: ['none', 'regression', 'unbounded', 'removed', 'any'],
+          description:
+            'Condition that returns an AcidCat negative verdict (exit 1). Defaults to none.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'ok',
+        'baseRef',
+        'mergeBase',
+        'baseSource',
+        'failOn',
+        'summary',
+        'operations',
+        'diagnostics',
+      ],
+      properties: {
+        ok: { type: 'boolean' },
+        baseRef: { type: 'string' },
+        mergeBase: { type: 'string' },
+        baseSource: { enum: ['persisted', 'compiled'] },
+        failOn: { enum: ['none', 'regression', 'unbounded', 'removed', 'any'] },
+        client: { type: 'string' },
+        summary: operationsDiffSummary,
+        operations: { type: 'array', items: diffOperationEntry },
+        markdown: { type: 'string' },
+        diagnostics: { type: 'array', items: diagnostic },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      GitError: gitError,
+      CompileFailed: compileFailed,
     },
   });
 

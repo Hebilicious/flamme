@@ -1,0 +1,11 @@
+{
+  "summary": "Add targeted per-label retry for failed @defer occurrences in useDeferred and <Deferred>, clearing MissingFieldBatcher attempt tracking without refetching the parent query.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "runtime": "minor",
+    "vue": "minor",
+    "router": "patch",
+    "tooling": "patch"
+  }
+}

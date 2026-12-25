@@ -505,7 +505,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             if let Some(deferred) = &doc.deferred {
                 let mut pairs: Vec<(String, String)> = Vec::new();
                 for spec in deferred {
-                    if spec.client != Some(true) || spec.owner_fragment.is_some() {
+                    if spec.owner_fragment.is_some() {
                         continue;
                     }
                     let Some(fragment_name) = spec.fragment.as_deref() else {
@@ -927,6 +927,34 @@ fn read_text(absolute: &str) -> Result<String, String> {
     }
 }
 
+/// Walks `config.project_dir` and reads every matched source file.
+pub(crate) fn load_source_files(
+    config: &RustConfig,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<SourceFile> {
+    let walked = walk_project(config, diagnostics);
+    let mut loaded = Vec::with_capacity(walked.len());
+    for file in walked {
+        match read_text(&file.absolute) {
+            Ok(text) => loaded.push(SourceFile {
+                relative: file.relative,
+                absolute: file.absolute,
+                text,
+                size: file.size,
+                mtime_ms: (file.mtime_ns as f64) / 1_000_000.0,
+            }),
+            Err(error) => {
+                diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                    "FLM2001",
+                    format!("Cannot read file \"{}\": {error}", file.relative),
+                    SourceLocation::config(),
+                )));
+            }
+        }
+    }
+    loaded
+}
+
 /// Walks `config.project_dir` depth-first, returning the files `include` matches and
 /// `exclude` does not, sorted by their project-relative posix path. Port of
 /// `walkFiles` in `packages/core/src/glob.ts`: directories named `node_modules` and
@@ -1046,10 +1074,12 @@ fn resolve_queries_fingerprint(config: &RustConfig) -> String {
         .filter_map(|(name, type_config)| {
             let rq = type_config.resolve_query.as_ref()?;
             Some(format!(
-                "{name}:{}:{}:{}",
+                "{name}:{}:{}:{}:{}:{}",
                 rq.field,
                 rq.arg.as_deref().unwrap_or(""),
-                rq.key.as_deref().unwrap_or("")
+                rq.key.as_deref().unwrap_or(""),
+                rq.batch_field.as_deref().unwrap_or(""),
+                rq.batch_arg.as_deref().unwrap_or("")
             ))
         })
         .collect();
