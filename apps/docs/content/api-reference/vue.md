@@ -1,8 +1,8 @@
 ---
 slug: "vue"
 package: "@flamme-graphql/vue"
-subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr"
-exports: 124
+subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
+exports: 140
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -1252,3 +1252,97 @@ interface StreamScriptOptions {
   readonly globalKey?: string;
 }
 ```
+
+## `@flamme-graphql/vue/testing`
+
+Thin Vue component testing helpers (`mountWithFlamme`, `createFlammeTestingPlugin`) backed by `@flamme-graphql/runtime/testing`. Zero bytes in production bundles.
+
+### `FlammeTestingPluginOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface FlammeTestingPluginOptions {
+  readonly client?: Client | MockClient;
+  readonly clients?: Readonly<Record<string, Client | MockClient>>;
+  readonly defaultClient?: string;
+  readonly mock?: MockClientOptions;
+  readonly devtools?: boolean;
+  readonly disposeClient?: boolean;
+}
+```
+
+### `FlammeTestingPlugin`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface FlammeTestingPlugin {
+  readonly plugin: Plugin;
+  readonly flamme: FlammeApp;
+  readonly client: Client;
+  readonly mock: MockClient | undefined;
+  dispose(): void;
+}
+```
+
+### `MountWithFlammeOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MountWithFlammeOptions<
+  TProps extends Record<string, unknown> = Record<string, unknown>,
+> extends FlammeTestingPluginOptions {
+  readonly props?: TProps;
+  readonly slots?: Readonly<Record<string, () => unknown>>;
+  readonly plugins?: readonly Plugin[];
+  readonly provide?: ReadonlyMap<string | symbol, unknown> | Readonly<Record<string, unknown>>;
+  readonly attachTo?: HTMLElement;
+  readonly attachToDocument?: boolean;
+}
+```
+
+### `MountedFlamme`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MountedFlamme {
+  readonly app: App;
+  readonly container: HTMLElement;
+  readonly client: Client;
+  readonly mock: MockClient | undefined;
+  html(): string;
+  text(): string;
+  flush(): Promise<void>;
+  waitFor(
+    predicate: () => boolean,
+    options?: {
+      readonly turns?: number;
+    },
+  ): Promise<void>;
+  unmount(): void;
+}
+```
+
+### `createFlammeTestingPlugin`
+
+`function` · `src/testing.ts`
+
+```ts
+function createFlammeTestingPlugin(options?: FlammeTestingPluginOptions): FlammeTestingPlugin;
+```
+
+### `mountWithFlamme`
+
+`function` · `src/testing.ts`
+
+```ts
+function mountWithFlamme<TProps extends Record<string, unknown> = Record<string, unknown>>(
+  component: Component,
+  options?: MountWithFlammeOptions<TProps>,
+): MountedFlamme;
+```
+
+Re-exported from [`@flamme-graphql/runtime/testing`](/api-reference/runtime): [`createMockClient`](/api-reference/runtime#createmockclient), [`mockFragment`](/api-reference/runtime#mockfragment), [`MockClient`](/api-reference/runtime#mockclient), [`MockClientOptions`](/api-reference/runtime#mockclientoptions), [`MockFragmentOptions`](/api-reference/runtime#mockfragmentoptions), [`MockIncrementalPart`](/api-reference/runtime#mockincrementalpart), [`MockResetOptions`](/api-reference/runtime#mockresetoptions), [`MockResponse`](/api-reference/runtime#mockresponse), [`MockResponseHandler`](/api-reference/runtime#mockresponsehandler), [`MockSubscriptionSource`](/api-reference/runtime#mocksubscriptionsource).

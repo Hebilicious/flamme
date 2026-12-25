@@ -1,8 +1,8 @@
 ---
 slug: "runtime"
 package: "@flamme-graphql/runtime"
-subpaths: "@flamme-graphql/runtime/core"
-exports: 205
+subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
+exports: 215
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -1998,6 +1998,7 @@ class Cache {
     data: unknown,
     variables: Variables,
     existingErrors?: readonly GraphQLResponseError[] | null,
+    options?: DetectPayloadOmissionsOptions,
   ): readonly GraphQLResponseError[];
   fieldRefs(options: {
     readonly selection: SubscriptionSelection;
@@ -2799,4 +2800,139 @@ function createClient(config: CoreConfig): CoreClient;
 
 ```ts
 function createSSRClient(config: CoreConfig, snapshot?: string): SSRClient;
+```
+
+## `@flamme-graphql/runtime/testing`
+
+Server-free deterministic mock client (`createMockClient`) and strict fragment seeder (`mockFragment`). Zero bytes in production bundles.
+
+### `MockClientOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockClientOptions extends Omit<ClientConfig, "fetch" | "subscribe"> {
+  readonly unmatched?: "throw" | "park";
+}
+```
+
+### `MockIncrementalPart`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockIncrementalPart extends Omit<IncrementalPatch, "hasNext"> {
+  readonly hasNext?: boolean;
+  readonly delayMs?: number;
+}
+```
+
+### `MockResponse`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockResponse {
+  readonly data?: Readonly<Record<string, unknown>> | null;
+  readonly errors?: readonly GraphQLResponseError[] | null;
+  readonly extensions?: Readonly<Record<string, unknown>> | null;
+  readonly delayMs?: number;
+  readonly fail?:
+    | "network"
+    | {
+        readonly status: number;
+        readonly statusText?: string;
+      }
+    | Error;
+  readonly incremental?: readonly MockIncrementalPart[] | AsyncIterable<IncrementalPatch>;
+}
+```
+
+### `MockResponseHandler`
+
+`type` · `src/testing.ts`
+
+```ts
+type MockResponseHandler = (
+  request: TransportRequest,
+  signal: AbortSignal,
+) => MockResponse | Promise<MockResponse>;
+```
+
+### `MockSubscriptionSource`
+
+`type` · `src/testing.ts`
+
+```ts
+type MockSubscriptionSource =
+  | Iterable<TransportResponse>
+  | AsyncIterable<TransportResponse>
+  | ((
+      request: TransportRequest,
+      signal: AbortSignal,
+    ) => Iterable<TransportResponse> | AsyncIterable<TransportResponse>);
+```
+
+### `MockResetOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockResetOptions {
+  readonly clearCache?: boolean;
+}
+```
+
+### `MockClient`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockClient {
+  readonly client: Client;
+  readonly fetch: TransportFn;
+  readonly subscribe: SubscribeFn;
+  readonly requests: readonly TransportRequest[];
+  readonly subscriptionRequests: readonly TransportRequest[];
+  readonly inFlight: number;
+  readonly aborted: number;
+  requestsFor(operation: string | Artifact): readonly TransportRequest[];
+  respond(operation: string | Artifact, response: MockResponse | MockResponseHandler): void;
+  respondSubscription(operation: string | Artifact, source: MockSubscriptionSource): void;
+  reset(options?: MockResetOptions): void;
+  dispose(): void;
+}
+```
+
+### `MockFragmentOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockFragmentOptions {
+  readonly variables?: Variables;
+  readonly key?: string | number | readonly (string | number)[];
+  readonly fragments?: readonly Artifact<"fragment">[];
+}
+```
+
+### `createMockClient`
+
+`function` · `src/testing.ts`
+
+```ts
+function createMockClient(options?: MockClientOptions): MockClient;
+```
+
+### `mockFragment`
+
+`function` · `src/testing.ts`
+
+```ts
+function mockFragment<A extends Artifact<"fragment">>(
+  target: Client | MockClient,
+  artifact: A,
+  data: Readonly<Record<string, unknown>>,
+  options?: MockFragmentOptions,
+): ArtifactKey<A>;
 ```
