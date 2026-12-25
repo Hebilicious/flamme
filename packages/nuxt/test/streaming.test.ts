@@ -1,13 +1,14 @@
 /**
  * End-to-end Nuxt 5 streaming SSR `@defer` tests (`src/runtime/setup.ts`, `src/runtime/streaming.ts`,
- * `src/runtime/nitro-plugin.ts`):
+ * `src/runtime/nitro-middleware.ts`):
  *
  * - Keeps per-request client alive past `app:rendered` when `@defer` targets remain pending
- * - Upgrades Nitro `render:response` HTML body into a streaming `ReadableStream<Uint8Array>` with
- *   CSP `nonce` and `</script>` escaping before `</body></html>`
- * - Auto-attaches `attachDeferredStream` on browser `app:mounted` with 0 duplicate GraphQL requests
- * - Aborts upstream transport cleanly on client disconnect (`reader.cancel()`, Node `res.close`,
- *   and Web `event.req.signal` / `event.web.request.signal`)
+ * - Wraps real Web `Response` objects through H3 v2 / Nitro 3 middleware (`flammeStreamingMiddleware`),
+ *   stripping `content-length` and streaming CSP-nonce-aware `<script>` chunks before `</body>`
+ * - Auto-attaches `attachDeferredStream` on browser `app:mounted` with 0 duplicate `CacheOrNetwork`
+ *   GraphQL requests through `DocumentStore.send`
+ * - Cancels parked reads immediately without deadlocking on `reader.cancel()` and aborts upstream
+ *   transports on Node `res.close` and Web `event.req.signal` / `event.web.request.signal`
  */
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
@@ -23,13 +24,12 @@ import { createApp } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import flammeNitroStreamingPlugin from '../src/runtime/nitro-plugin.js';
+import flammeStreamingMiddleware from '../src/runtime/nitro-middleware.js';
 import { installFlamme, onResponseEnd, type NuxtAppLike } from '../src/runtime/setup.js';
 import {
-  applyNitroStreamingResponse,
   nonceOf,
   readNuxtDeferredStream,
-  type NitroRenderResponseLike,
+  wrapNuxtStreamingResponse,
 } from '../src/runtime/streaming.js';
 import type { RawFetch } from '../src/runtime/transport.js';
 
@@ -196,7 +196,7 @@ afterEach(() => {
 });
 
 describe('Nuxt 5 streaming SSR @defer integration', () => {
-  it('defers disposal past app:rendered, streams nonce-tagged patches via Nitro, and auto-hydrates on app:mounted with 0 browser requests', async () => {
+  it('defers disposal past app:rendered, streams nonce-tagged patches via Web Response middleware, and hydrates browser store with 0 duplicate requests', async () => {
     const firstPayload = gate();
     const deferGate = gate();
     let transportSignal: AbortSignal | undefined;
@@ -228,45 +228,45 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     });
     await firstPayload.promise;
 
-    await serverApp.call('app:rendered');
-
-    expect(serverApp.payload['flamme']).toBeDefined();
-    expect(serverApp.payload['flamme:deferred']).toBeDefined();
-    expect(transportSignal?.aborted).toBe(false);
-    expect(() => serverFlamme.client.readQuery(pageArtifact, {})).not.toThrow();
-    expect(readNuxtDeferredStream(ssrEvent)?.nonce).toBe('nuxt-nonce-77');
-
-    const nitroHooks: ((
-      response: NitroRenderResponseLike,
-      context: { readonly event: unknown },
-    ) => void)[] = [];
-    flammeNitroStreamingPlugin({
-      hooks: {
-        hook(_name, listener) {
-          nitroHooks.push(listener);
+    const wrapped = await flammeStreamingMiddleware(ssrEvent, async () => {
+      await serverApp.call('app:rendered');
+      expect(serverApp.payload['flamme']).toBeDefined();
+      expect(serverApp.payload['flamme:deferred']).toBeDefined();
+      expect(transportSignal?.aborted).toBe(false);
+      expect(() => serverFlamme.client.readQuery(pageArtifact, {})).not.toThrow();
+      expect(readNuxtDeferredStream(ssrEvent)?.nonce).toBe('nuxt-nonce-77');
+      const html = '<!doctype html><html><body><div id="app">Bulbasaur</div></body></html>';
+      return new Response(html, {
+        status: 200,
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'content-length': String(html.length),
+          'x-custom': 'kept',
         },
-      },
+      });
     });
-    expect(nitroHooks).toHaveLength(1);
 
-    const response: NitroRenderResponseLike = {
-      body: '<!doctype html><html><body><div id="app">Bulbasaur</div></body></html>',
-      headers: { 'content-length': '68', 'content-type': 'text/html' },
-    };
-    nitroHooks[0]?.(response, { event: ssrEvent });
-
-    expect(response.headers?.['content-length']).toBeUndefined();
-    expect(response.body).toBeInstanceOf(ReadableStream);
-    if (!(response.body instanceof ReadableStream)) {
-      throw new Error('expected ReadableStream body');
+    expect(wrapped).toBeInstanceOf(Response);
+    if (!(wrapped instanceof Response)) {
+      throw new Error('expected Web Response from middleware');
     }
+    expect(wrapped.status).toBe(200);
+    expect(wrapped.headers.get('content-length')).toBeNull();
+    expect(wrapped.headers.get('x-custom')).toBe('kept');
+    expect(wrapped.body).not.toBeNull();
 
-    const reader = response.body.getReader();
+    const reader = wrapped.body!.getReader();
     const decoder = new TextDecoder();
-    const firstChunk = await reader.read();
-    expect(firstChunk.done).toBe(false);
-    const initialHtml = decoder.decode(firstChunk.value);
-    expect(initialHtml).toBe('<!doctype html><html><body><div id="app">Bulbasaur</div>');
+    const readUntil = async (marker: string, acc = ''): Promise<string> => {
+      if (acc.includes(marker)) {
+        return acc;
+      }
+      const next = await reader.read();
+      expect(next.done).toBe(false);
+      return readUntil(marker, acc + decoder.decode(next.value, { stream: true }));
+    };
+    const initialHtml = await readUntil('<div id="app">Bulbasaur</div>');
+    expect(initialHtml).not.toContain('</body>');
 
     deferGate.resolve();
     let tail = '';
@@ -290,8 +290,7 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     const scriptMatch = /<script nonce="nuxt-nonce-77">(.+?)<\/script>/.exec(tail);
     expect(scriptMatch).not.toBeNull();
     runInNewContext(scriptMatch![1]!, { window: globalThis });
-    const installedQueue = (globalThis as Record<string, unknown>)[DEFAULT_STREAM_GLOBAL_KEY];
-    expect(installedQueue).toBeDefined();
+    expect((globalThis as Record<string, unknown>)[DEFAULT_STREAM_GLOBAL_KEY]).toBeDefined();
 
     let browserCalls = 0;
     const browserApp = nuxtApp(serverApp.payload);
@@ -309,23 +308,25 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     });
     browserFlamme.client.cache.registerFragment('EvolutionChain', chainSelection);
 
-    expect(browserFlamme.client.readQuery(pageArtifact, {}).deferred).toEqual({
-      chain: 'pending',
-    });
+    const store = browserFlamme.client.observe({ artifact: pageArtifact, variables: {} });
+    const off = store.subscribe(() => undefined);
+    await store.send({ variables: {} });
+    expect(browserCalls).toBe(0);
+    expect(store.state.deferred).toEqual({ chain: 'pending' });
+    expect(store.state.hasNext).toBe(true);
 
     await browserApp.call('app:mounted');
 
     expect(browserCalls).toBe(0);
-    expect(browserFlamme.client.readQuery(pageArtifact, {}).deferred).toEqual({
-      chain: 'ready',
-    });
-    expect(browserFlamme.client.readQuery(pageArtifact, {}).hasNext).toBe(false);
+    expect(store.state.deferred).toEqual({ chain: 'ready' });
+    expect(store.state.hasNext).toBe(false);
     expect(browserFlamme.client.cache.serialize().records['Species:2']?.['name']).toBe(xssName);
 
+    off();
     browserFlamme.dispose();
   });
 
-  it('aborts upstream @defer transport on Web Request.signal disconnect and ReadableStream cancel', async () => {
+  it('cancel() wakes a parked read immediately without deadlocking and aborts upstream transport', async () => {
     const firstPayload = gate();
     const parked = gate();
     const webAbort = new AbortController();
@@ -360,21 +361,34 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     await firstPayload.promise;
     await serverApp.call('app:rendered');
 
-    const response: NitroRenderResponseLike = {
-      body: '<html><body><div>shell</div></body></html>',
-      headers: { 'Content-Length': '42' },
-    };
-    applyNitroStreamingResponse(response, ssrEvent);
-    expect(response.headers?.['Content-Length']).toBeUndefined();
-    if (!(response.body instanceof ReadableStream)) {
-      throw new Error('expected ReadableStream body');
+    const wrapped = wrapNuxtStreamingResponse(
+      new Response('<html><body><div>shell</div></body></html>', {
+        headers: { 'content-type': 'text/html; charset=utf-8', 'content-length': '42' },
+      }),
+      ssrEvent,
+    );
+    if (!(wrapped instanceof Response) || wrapped.body === null) {
+      throw new Error('expected streaming Response');
     }
+    expect(wrapped.headers.get('content-length')).toBeNull();
 
-    const reader = response.body.getReader();
-    await reader.read();
+    const reader = wrapped.body.getReader();
+    const decoder = new TextDecoder();
+    const readShell = async (acc = ''): Promise<string> => {
+      if (acc.includes('<div>shell</div>')) {
+        return acc;
+      }
+      const next = await reader.read();
+      expect(next.done).toBe(false);
+      return readShell(acc + decoder.decode(next.value, { stream: true }));
+    };
+    await readShell();
     expect(transportSignal?.aborted).toBe(false);
 
+    const parkedRead = reader.read();
     await reader.cancel();
+    const afterCancel = await parkedRead;
+    expect(afterCancel.done).toBe(true);
     expect(transportSignal?.aborted).toBe(true);
     expect(() => serverFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
 
@@ -410,13 +424,12 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(immediate).toBe(1);
   });
 
-  it('leaves non-deferred Nitro responses untouched', () => {
-    const response: NitroRenderResponseLike = {
-      body: '<html><body>static</body></html>',
+  it('leaves non-deferred responses untouched', async () => {
+    const original = new Response('<html><body>static</body></html>', {
       headers: { 'content-length': '32' },
-    };
-    applyNitroStreamingResponse(response, { context: {} });
-    expect(response.body).toBe('<html><body>static</body></html>');
-    expect(response.headers?.['content-length']).toBe('32');
+    });
+    const result = await flammeStreamingMiddleware({ context: {} }, () => original);
+    expect(result).toBe(original);
+    expect(original.headers.get('content-length')).toBe('32');
   });
 });

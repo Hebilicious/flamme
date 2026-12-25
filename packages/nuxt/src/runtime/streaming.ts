@@ -1,20 +1,25 @@
 /**
- * Nuxt 5 / Nitro streaming SSR `@defer` helpers.
+ * Nuxt 5 / Nitro 3 streaming SSR `@defer` helpers.
  *
  * Bridges per-request Flamme `SsrDeferredStream` controllers created inside the Nuxt runtime plugin
- * (`./setup.ts`) with Nitro's `render:response` hook (`./nitro-plugin.ts`), appending CSP
- * nonce-aware `<script>` patch chunks after the initial HTML shell and cancelling upstream
- * transports on client disconnect (Node `res` close/finish or Web `Request.signal` abort).
+ * (`./setup.ts`) with an H3 v2 / Nitro 3 server middleware (`./nitro-middleware.ts`), returning a
+ * streaming Web `Response` that flushes the initial HTML shell immediately, injects CSP
+ * nonce-aware `<script>` patch chunks before `</body>`, and cancels upstream transports on client
+ * disconnect (Node `res` close/finish, Web `Request.signal` abort, or `ReadableStream.cancel()`).
  */
-import type { SerializedStreamPatch, SsrDeferredStream } from '@flamme-graphql/runtime';
-import { renderPatchScriptChunk, type HtmlShellStream } from '@flamme-graphql/vue/ssr';
+import type { SsrDeferredStream } from '@flamme-graphql/runtime';
+import {
+  mergeDeferredStreams,
+  renderPatchScriptChunk,
+  type HtmlShellStream,
+} from '@flamme-graphql/vue/ssr';
 
-/** Context property storing the active per-request deferred stream handle on Nitro's `event.context`. */
+/** Context property storing the active per-request deferred stream slot on Nitro's `event.context`. */
 export const FLAMME_STREAM_CONTEXT_KEY = '_flammeDeferredStream';
 
 /** Per-request streaming `@defer` state attached to a Nitro SSR event when deferred targets remain pending. */
 export interface NuxtDeferredStreamHandle {
-  /** Active `SsrDeferredStream` controllers keyed by client name (`''` for single-client apps). */
+  /** Active `SsrDeferredStream` controllers keyed by client name (`''` for default). */
   readonly streams: Readonly<Record<string, SsrDeferredStream>>;
   /** Optional Content-Security-Policy nonce read from the SSR event context. */
   readonly nonce?: string;
@@ -22,10 +27,9 @@ export interface NuxtDeferredStreamHandle {
   readonly dispose: () => void;
 }
 
-/** Minimal Nitro `render:response` payload shape modified in place to enable HTML streaming. */
-export interface NitroRenderResponseLike {
-  body?: unknown;
-  headers?: Record<string, unknown>;
+interface NuxtDeferredStreamSlot {
+  pending: boolean;
+  handle: NuxtDeferredStreamHandle | undefined;
 }
 
 /** Extracts a CSP nonce from Nitro / Nuxt SSR event context (`event.context.nonce` or `cspNonce`). */
@@ -78,14 +82,63 @@ function isAbortSignal(value: unknown): value is AbortSignal {
   );
 }
 
-/** Attaches `handle` to `event.context` so Nitro's `render:response` hook streams deferred patches. */
+function isNuxtDeferredStreamSlot(value: unknown): value is NuxtDeferredStreamSlot {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const pending: unknown = Reflect.get(value, 'pending');
+  const handle: unknown = Reflect.get(value, 'handle');
+  return (
+    typeof pending === 'boolean' && (handle === undefined || isNuxtDeferredStreamHandle(handle))
+  );
+}
+
+/**
+ * Reserves a per-request deferred stream slot on `event.context` before `app:rendered` fires so
+ * Nuxt 5 streaming routes (`experimental.ssrStreaming`) can splice `@defer` patches once the shell
+ * stream finishes rendering.
+ */
+export function prepareNuxtDeferredSlot(event: unknown): void {
+  if (typeof event !== 'object' || event === null) {
+    return;
+  }
+  const context: unknown = Reflect.get(event, 'context');
+  if (typeof context === 'object' && context !== null) {
+    const slot: NuxtDeferredStreamSlot = { pending: true, handle: undefined };
+    Reflect.set(context, FLAMME_STREAM_CONTEXT_KEY, slot);
+  }
+}
+
+/** Marks a prepared deferred stream slot as complete when no `@defer` targets remain pending. */
+export function clearNuxtDeferredSlot(event: unknown): void {
+  if (typeof event !== 'object' || event === null) {
+    return;
+  }
+  const context: unknown = Reflect.get(event, 'context');
+  if (typeof context !== 'object' || context === null) {
+    return;
+  }
+  const entry: unknown = Reflect.get(context, FLAMME_STREAM_CONTEXT_KEY);
+  if (isNuxtDeferredStreamSlot(entry)) {
+    entry.pending = false;
+  }
+}
+
+/** Attaches `handle` to `event.context` so Nitro streaming middleware streams deferred patches. */
 export function attachNuxtDeferredStream(event: unknown, handle: NuxtDeferredStreamHandle): void {
   if (typeof event !== 'object' || event === null) {
     return;
   }
   const context: unknown = Reflect.get(event, 'context');
   if (typeof context === 'object' && context !== null) {
-    Reflect.set(context, FLAMME_STREAM_CONTEXT_KEY, handle);
+    const entry: unknown = Reflect.get(context, FLAMME_STREAM_CONTEXT_KEY);
+    if (isNuxtDeferredStreamSlot(entry)) {
+      entry.pending = false;
+      entry.handle = handle;
+      return;
+    }
+    const slot: NuxtDeferredStreamSlot = { pending: false, handle };
+    Reflect.set(context, FLAMME_STREAM_CONTEXT_KEY, slot);
   }
 }
 
@@ -105,8 +158,7 @@ function isNuxtDeferredStreamHandle(value: unknown): value is NuxtDeferredStream
   );
 }
 
-/** Reads the active {@link NuxtDeferredStreamHandle} attached to `event.context`, if any. */
-export function readNuxtDeferredStream(event: unknown): NuxtDeferredStreamHandle | undefined {
+function readSlot(event: unknown): NuxtDeferredStreamSlot | undefined {
   if (typeof event !== 'object' || event === null) {
     return undefined;
   }
@@ -114,68 +166,19 @@ export function readNuxtDeferredStream(event: unknown): NuxtDeferredStreamHandle
   if (typeof context !== 'object' || context === null) {
     return undefined;
   }
-  const handle: unknown = Reflect.get(context, FLAMME_STREAM_CONTEXT_KEY);
-  return isNuxtDeferredStreamHandle(handle) ? handle : undefined;
+  const entry: unknown = Reflect.get(context, FLAMME_STREAM_CONTEXT_KEY);
+  if (isNuxtDeferredStreamSlot(entry)) {
+    return entry;
+  }
+  if (isNuxtDeferredStreamHandle(entry)) {
+    return { pending: false, handle: entry };
+  }
+  return undefined;
 }
 
-interface ActiveSlot {
-  readonly clientName: string;
-  readonly iterator: AsyncIterator<SerializedStreamPatch>;
-  nextPromise: Promise<{
-    readonly slot: ActiveSlot;
-    readonly result: IteratorResult<SerializedStreamPatch>;
-  }>;
-}
-
-function advanceSlot(slot: ActiveSlot): void {
-  slot.nextPromise = slot.iterator.next().then((result) => ({ slot, result }));
-}
-
-function mergeClientStreams(
-  streams: Readonly<Record<string, SsrDeferredStream>>,
-  signal: AbortSignal | undefined,
-): AsyncIterable<SerializedStreamPatch> {
-  const entries = Object.entries(streams);
-  return {
-    [Symbol.asyncIterator](): AsyncIterator<SerializedStreamPatch> {
-      const active = new Set<ActiveSlot>();
-      for (const [clientName, stream] of entries) {
-        const slot: ActiveSlot = {
-          clientName,
-          iterator: stream.patches[Symbol.asyncIterator](),
-          nextPromise: new Promise(() => undefined),
-        };
-        advanceSlot(slot);
-        active.add(slot);
-      }
-      const closeAll = async (): Promise<IteratorResult<SerializedStreamPatch>> => {
-        const closing = Array.from(active, (slot) =>
-          Promise.resolve(slot.iterator.return?.()).catch(() => undefined),
-        );
-        active.clear();
-        await Promise.all(closing);
-        return { value: undefined, done: true };
-      };
-      const pullNext = async (): Promise<IteratorResult<SerializedStreamPatch>> => {
-        if (active.size === 0 || signal?.aborted === true) {
-          return closeAll();
-        }
-        const settled = await Promise.race(Array.from(active, (slot) => slot.nextPromise));
-        if (settled.result.done === true) {
-          active.delete(settled.slot);
-          return pullNext();
-        }
-        const patch = settled.result.value;
-        advanceSlot(settled.slot);
-        const tagged =
-          settled.slot.clientName.length > 0 && patch.client === undefined
-            ? { ...patch, client: settled.slot.clientName }
-            : patch;
-        return { value: tagged, done: false };
-      };
-      return { next: pullNext, return: closeAll };
-    },
-  };
+/** Reads the active {@link NuxtDeferredStreamHandle} attached to `event.context`, if any. */
+export function readNuxtDeferredStream(event: unknown): NuxtDeferredStreamHandle | undefined {
+  return readSlot(event)?.handle;
 }
 
 function isReadableStream(value: unknown): value is ReadableStream<Uint8Array> {
@@ -203,117 +206,190 @@ function splitHtmlBodyTail(html: string): { readonly head: string; readonly tail
   return { head: html.slice(0, bodyEnd), tail: html.slice(bodyEnd) };
 }
 
-function shellIterableOf(
+function iterateShellText(
   body: string | Uint8Array | HtmlShellStream,
-  signal: AbortSignal | undefined,
-): { readonly head: AsyncIterable<string | Uint8Array>; readonly tail: string } {
+  signal: AbortSignal,
+): AsyncIterable<string> {
+  const decoder = new TextDecoder();
   if (typeof body === 'string') {
-    const { head, tail } = splitHtmlBodyTail(body);
     return {
-      head: {
-        async *[Symbol.asyncIterator]() {
-          yield head;
-        },
+      async *[Symbol.asyncIterator]() {
+        if (body.length > 0) {
+          yield body;
+        }
       },
-      tail,
     };
   }
   if (body instanceof Uint8Array) {
     return {
-      head: {
-        async *[Symbol.asyncIterator]() {
-          yield body;
-        },
+      async *[Symbol.asyncIterator]() {
+        const text = decoder.decode(body);
+        if (text.length > 0) {
+          yield text;
+        }
       },
-      tail: '',
     };
   }
   if (isReadableStream(body)) {
     return {
-      head: {
-        [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
-          const reader = body.getReader();
-          let done = false;
-          const finish = async (): Promise<IteratorResult<Uint8Array>> => {
-            if (!done) {
-              done = true;
-              await reader.cancel().catch(() => undefined);
-              reader.releaseLock();
-            }
-            return { value: undefined, done: true };
-          };
-          const next = async (): Promise<IteratorResult<Uint8Array>> => {
-            if (done || signal?.aborted === true) {
-              return finish();
-            }
-            const chunk = await reader.read();
-            if (chunk.done) {
-              done = true;
-              reader.releaseLock();
-              return { value: undefined, done: true };
-            }
-            return { value: chunk.value, done: false };
-          };
-          return { next, return: finish };
-        },
+      [Symbol.asyncIterator](): AsyncIterator<string> {
+        const reader = body.getReader();
+        let done = false;
+        const finish = async (): Promise<IteratorResult<string>> => {
+          if (!done) {
+            done = true;
+            await reader.cancel().catch(() => undefined);
+            reader.releaseLock();
+          }
+          return { value: undefined, done: true };
+        };
+        const next = async (): Promise<IteratorResult<string>> => {
+          if (done || signal.aborted) {
+            return finish();
+          }
+          const chunk = await reader.read();
+          if (chunk.done) {
+            done = true;
+            reader.releaseLock();
+            const rest = decoder.decode();
+            return rest.length > 0
+              ? { value: rest, done: false }
+              : { value: undefined, done: true };
+          }
+          const text = decoder.decode(chunk.value, { stream: true });
+          return text.length > 0 ? { value: text, done: false } : next();
+        };
+        return { next, return: finish };
       },
-      tail: '',
     };
   }
-  return { head: body, tail: '' };
+  return {
+    [Symbol.asyncIterator](): AsyncIterator<string> {
+      const iterator = body[Symbol.asyncIterator]();
+      let done = false;
+      const finish = async (): Promise<IteratorResult<string>> => {
+        if (!done) {
+          done = true;
+          await iterator.return?.().catch(() => undefined);
+        }
+        return { value: undefined, done: true };
+      };
+      const next = async (): Promise<IteratorResult<string>> => {
+        if (done || signal.aborted) {
+          return finish();
+        }
+        const chunk = await iterator.next();
+        if (chunk.done === true) {
+          done = true;
+          const rest = decoder.decode();
+          return rest.length > 0 ? { value: rest, done: false } : { value: undefined, done: true };
+        }
+        const text =
+          typeof chunk.value === 'string'
+            ? chunk.value
+            : decoder.decode(chunk.value, { stream: true });
+        return text.length > 0 ? { value: text, done: false } : next();
+      };
+      return { next, return: finish };
+    },
+  };
 }
+
+/** Number of trailing characters held while scanning for a closing `</body>` tag. */
+const TAIL_WINDOW = 32;
 
 /**
  * Wraps an initial Nitro HTML response body (`string`, `Uint8Array`, `ReadableStream`, or
  * `AsyncIterable`) into a Web `ReadableStream<Uint8Array>` that flushes the shell immediately,
  * streams CSP-nonce-aware `<script>` `@defer` patch chunks before `</body>`, and disposes the
- * per-request Flamme client on stream completion or client disconnect.
+ * per-request Flamme client on stream completion or client disconnect without deadlocking parked
+ * reads.
+ *
+ * Accepts either a resolved {@link NuxtDeferredStreamHandle} (buffered Nuxt SSR) or a lazy
+ * resolver `() => NuxtDeferredStreamHandle | undefined` (Nuxt `experimental.ssrStreaming`, where
+ * `app:rendered` attaches the handle right before the shell stream emits `</body>`).
  */
 export function createNuxtDeferredResponseStream(
   initialBody: string | Uint8Array | HtmlShellStream,
-  handle: NuxtDeferredStreamHandle,
+  handleOrResolve: NuxtDeferredStreamHandle | (() => NuxtDeferredStreamHandle | undefined),
   options: { readonly signal?: AbortSignal } = {},
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
-  const signal = options.signal;
-  const isAborted = (): boolean => signal?.aborted === true;
+  const cancelController = new AbortController();
+  const forwardAbort = (): void => {
+    cancelController.abort(options.signal?.reason);
+  };
+  if (options.signal?.aborted === true) {
+    forwardAbort();
+  } else {
+    options.signal?.addEventListener('abort', forwardAbort, { once: true });
+  }
 
-  async function* generate(): AsyncGenerator<Uint8Array> {
-    const onAbort = (): void => {
+  const resolveHandle =
+    typeof handleOrResolve === 'function'
+      ? handleOrResolve
+      : (): NuxtDeferredStreamHandle => handleOrResolve;
+  let activeHandle: NuxtDeferredStreamHandle | undefined =
+    typeof handleOrResolve === 'function' ? undefined : handleOrResolve;
+
+  let closed = false;
+  const closeAll = (): void => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    options.signal?.removeEventListener('abort', forwardAbort);
+    cancelController.abort();
+    const handle = activeHandle ?? resolveHandle();
+    if (handle !== undefined) {
       for (const stream of Object.values(handle.streams)) {
         stream.close();
       }
       handle.dispose();
-    };
-    if (isAborted()) {
-      onAbort();
+    }
+  };
+
+  async function* generate(): AsyncGenerator<Uint8Array> {
+    if (cancelController.signal.aborted) {
+      closeAll();
       return;
     }
-    signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const { head, tail } = shellIterableOf(initialBody, signal);
-      for await (const chunk of head) {
-        if (isAborted()) {
+      let tailBuf = '';
+      for await (const text of iterateShellText(initialBody, cancelController.signal)) {
+        if (cancelController.signal.aborted) {
           return;
         }
-        yield typeof chunk === 'string' ? encoder.encode(chunk) : chunk;
-      }
-      const scriptOptions = handle.nonce === undefined ? {} : { nonce: handle.nonce };
-      for await (const patch of mergeClientStreams(handle.streams, signal)) {
-        if (isAborted()) {
-          return;
+        tailBuf += text;
+        if (tailBuf.length > TAIL_WINDOW) {
+          const flushLen = tailBuf.length - TAIL_WINDOW;
+          yield encoder.encode(tailBuf.slice(0, flushLen));
+          tailBuf = tailBuf.slice(flushLen);
         }
-        yield encoder.encode(renderPatchScriptChunk(patch, scriptOptions));
       }
-      if (!isAborted() && tail.length > 0) {
+      if (cancelController.signal.aborted) {
+        return;
+      }
+      const { head, tail } = splitHtmlBodyTail(tailBuf);
+      if (head.length > 0) {
+        yield encoder.encode(head);
+      }
+      const handle = activeHandle ?? resolveHandle();
+      activeHandle = handle;
+      if (handle !== undefined) {
+        const scriptOptions = handle.nonce === undefined ? {} : { nonce: handle.nonce };
+        for await (const patch of mergeDeferredStreams(handle.streams, cancelController.signal)) {
+          if (cancelController.signal.aborted) {
+            return;
+          }
+          yield encoder.encode(renderPatchScriptChunk(patch, scriptOptions));
+        }
+      }
+      if (!cancelController.signal.aborted && tail.length > 0) {
         yield encoder.encode(tail);
       }
     } finally {
-      signal?.removeEventListener('abort', onAbort);
-      for (const stream of Object.values(handle.streams)) {
-        stream.close();
-      }
-      handle.dispose();
+      closeAll();
     }
   }
 
@@ -328,48 +404,81 @@ export function createNuxtDeferredResponseStream(
         }
         controller.enqueue(next.value);
       } catch (error) {
+        closeAll();
         controller.error(error);
       }
     },
     async cancel() {
+      closeAll();
       await iterator.return(undefined).catch(() => undefined);
     },
   });
 }
 
-/**
- * Nitro `render:response` hook body: when the request has pending `@defer` streams attached on
- * `event.context`, replaces `response.body` with a streaming `ReadableStream<Uint8Array>` and
- * strips `content-length`. No-op for routes with no pending `@defer` streams.
- */
-export function applyNitroStreamingResponse(
-  response: NitroRenderResponseLike,
-  event: unknown,
-): void {
-  const handle = readNuxtDeferredStream(event);
-  if (handle === undefined) {
-    return;
-  }
-  const body = response.body;
+function isStreamableHtmlResponse(response: Response, requireHtmlContentType: boolean): boolean {
+  const status = response.status;
   if (
-    typeof body !== 'string' &&
-    !(body instanceof Uint8Array) &&
-    !isReadableStream(body) &&
-    !isAsyncIterable(body)
+    status === 204 ||
+    status === 205 ||
+    status === 304 ||
+    (status >= 300 && status < 400) ||
+    response.body === null
   ) {
-    return;
+    return false;
   }
-  if (response.headers !== undefined) {
-    for (const key of Object.keys(response.headers)) {
-      if (key.toLowerCase() === 'content-length') {
-        delete response.headers[key];
-      }
-    }
+  if (!requireHtmlContentType) {
+    return true;
+  }
+  const contentType = response.headers.get('content-type');
+  return contentType === null || contentType.length === 0 || contentType.includes('text/html');
+}
+
+/**
+ * H3 v2 / Nitro 3 response wrapper: when `event.context` holds pending `@defer` streams (or a
+ * streaming Nuxt SSR route whose `app:rendered` will fire before `</body>`), returns a streaming
+ * Web `Response` (removing `content-length` and streaming `<script>` patch chunks before
+ * `</body>`). Returns `result` unchanged when no deferred stream can be emitted.
+ */
+export function wrapNuxtStreamingResponse(result: unknown, event: unknown): unknown {
+  const slot = readSlot(event);
+  if (slot === undefined || (!slot.pending && slot.handle === undefined)) {
+    return result;
   }
   const signal = requestSignalOf(event);
-  response.body = createNuxtDeferredResponseStream(
-    body,
-    handle,
-    signal === undefined ? {} : { signal },
-  );
+  const streamOptions = signal === undefined ? {} : { signal };
+  const handleOrResolve: NuxtDeferredStreamHandle | (() => NuxtDeferredStreamHandle | undefined) =
+    slot.handle ?? (() => readNuxtDeferredStream(event));
+
+  if (result instanceof Response) {
+    if (!isStreamableHtmlResponse(result, slot.handle === undefined)) {
+      slot.handle?.dispose();
+      return result;
+    }
+    const headers = new Headers(result.headers);
+    headers.delete('content-length');
+    const body = createNuxtDeferredResponseStream(
+      result.body ?? '',
+      handleOrResolve,
+      streamOptions,
+    );
+    return new Response(body, {
+      status: result.status,
+      statusText: result.statusText,
+      headers,
+    });
+  }
+  if (
+    slot.handle !== undefined &&
+    (typeof result === 'string' ||
+      result instanceof Uint8Array ||
+      isReadableStream(result) ||
+      isAsyncIterable(result))
+  ) {
+    const body = createNuxtDeferredResponseStream(result, slot.handle, streamOptions);
+    return new Response(body, {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+  }
+  slot.handle?.dispose();
+  return result;
 }

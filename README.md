@@ -131,7 +131,7 @@ For one-shot requests outside Vue, [the runtime core entry](packages/runtime/REA
 | `@flamme-graphql/cli`            | `packages/cli`            | AcidCat CLI (`flamme check`, `generate`, `explain`, `refs`, `init`, `lsp`, `mcp`)                                                |
 | `@flamme-graphql/local`          | `packages/local`          | Local-first durable cache, offline mutation queue, replay, and sync status                                                       |
 | `@flamme-graphql/effect`         | `packages/effect`         | Effect-native bindings: queries, mutations, and subscriptions as Effects and atoms                                               |
-| `@flamme-graphql/nuxt`           | `packages/nuxt`           | Nuxt module: Flamme build integration, per-request SSR client, payload, and page loaders                                         |
+| `@flamme-graphql/nuxt`           | `packages/nuxt`           | Nuxt 5 module: Flamme build integration, per-request SSR client, streaming SSR `@defer`, payload, and page loaders               |
 
 ## Documentation and benchmarks
 

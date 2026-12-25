@@ -38,9 +38,9 @@
       "types": "./dist/runtime/plugin.d.ts",
       "import": "./dist/runtime/plugin.js"
     },
-    "./runtime/nitro-plugin": {
-      "types": "./dist/runtime/nitro-plugin.d.ts",
-      "import": "./dist/runtime/nitro-plugin.js"
+    "./runtime/nitro-middleware": {
+      "types": "./dist/runtime/nitro-middleware.d.ts",
+      "import": "./dist/runtime/nitro-middleware.js"
     },
     "./runtime/streaming": {
       "types": "./dist/runtime/streaming.d.ts",

@@ -28,7 +28,9 @@ import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
 
 import {
   attachNuxtDeferredStream,
+  clearNuxtDeferredSlot,
   nonceOf,
+  prepareNuxtDeferredSlot,
   requestSignalOf,
   type NuxtDeferredStreamHandle,
 } from './streaming.js';
@@ -307,11 +309,13 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
   if (input.server) {
     let lifecycle: 'active' | 'streaming' | 'disposed' = 'active';
     const activeStreams: SsrDeferredStream[] = [];
+    prepareNuxtDeferredSlot(input.ssrEvent);
     const dispose = (): void => {
       if (lifecycle === 'disposed') {
         return;
       }
       lifecycle = 'disposed';
+      clearNuxtDeferredSlot(input.ssrEvent);
       for (const stream of activeStreams) {
         stream.close();
       }

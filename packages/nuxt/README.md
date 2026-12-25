@@ -22,7 +22,7 @@ export default defineNuxtConfig({
 });
 ```
 
-Install `vue-router`'s `DataLoaderPlugin` in your app plugin; `@flamme-graphql/nuxt` registers page loaders, auto-imports Flamme composables (`useQuery`, `useFragment`, `useMutation`, `usePageQuery`, `useRouteQuery`), serializes the cache into the Nuxt SSR payload, streams pending `@defer` patches through Nitro's `render:response` hook with CSP nonce forwarding and disconnect cancellation (Node `res` and Web `Request.signal`), auto-attaches the browser post-hydration patch buffer on `app:mounted`, and registers the Flamme GraphQL inspector inside Vue/Nuxt DevTools in development (`devtools: false` disables it; production builds tree-shake it to 0 bytes).
+Install `vue-router`'s `DataLoaderPlugin` in your app plugin; `@flamme-graphql/nuxt` registers page loaders, auto-imports Flamme composables (`useQuery`, `useFragment`, `useMutation`, `usePageQuery`, `useRouteQuery`), serializes the cache into the Nuxt SSR payload, streams pending `@defer` patches through an H3 v2 / Nitro 3 server middleware with CSP nonce forwarding and disconnect cancellation (Node `res`, Web `Request.signal`, and `ReadableStream.cancel()`), auto-attaches the browser post-hydration patch buffer on `app:mounted`, and registers the Flamme GraphQL inspector inside Vue/Nuxt DevTools in development (`devtools: false` disables it; production builds tree-shake it to 0 bytes).
 
 ## License
 

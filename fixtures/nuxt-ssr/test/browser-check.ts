@@ -141,6 +141,59 @@ const SUPERSEDED = `async (page) => {
   return JSON.stringify({ failures, name: await page.textContent('[data-test=product-name]') });
 }`;
 
+const STREAMING_DEFER = `async (page) => {
+  const operations = [];
+  const pageErrors = [];
+  const onRequest = (request) => {
+    if (request.url().endsWith('/graphql')) {
+      operations.push(JSON.parse(request.postData() ?? '{}').operationName);
+    }
+  };
+  const onPageError = (error) => {
+    pageErrors.push(error.message);
+  };
+  page.on('request', onRequest);
+  page.on('pageerror', onPageError);
+
+  await fetch('${ORIGIN}/api/defer-gate?mode=hold', { method: 'POST' });
+  try {
+    const navigation = page.goto('${ORIGIN}/deferred/5', { waitUntil: 'commit' });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-test=product-name]')?.textContent?.trim() === 'Ruler' &&
+        document.querySelector('[data-test=defer-fallback]')?.textContent?.trim() === 'Loading description...',
+    );
+    const beforeRelease = await page.evaluate(() => {
+      window.__flammeSsrArticle = document.querySelector('[data-test=deferred-product]');
+      return {
+        name: document.querySelector('[data-test=product-name]')?.textContent?.trim() ?? null,
+        fallback: document.querySelector('[data-test=defer-fallback]')?.textContent?.trim() ?? null,
+        hasDescription: document.querySelector('[data-test=description]') !== null,
+      };
+    });
+
+    await fetch('${ORIGIN}/api/defer-gate?mode=release', { method: 'POST' });
+    await navigation;
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-test=description]')?.textContent?.trim() ===
+        'Ruler from the desk shelf.',
+    );
+    await page.waitForLoadState('networkidle');
+    const afterRelease = await page.evaluate(() => ({
+      description: document.querySelector('[data-test=description]')?.textContent?.trim() ?? null,
+      preservedArticleNode:
+        window.__flammeSsrArticle !== null &&
+        window.__flammeSsrArticle === document.querySelector('[data-test=deferred-product]'),
+    }));
+    return JSON.stringify({ beforeRelease, ...afterRelease, operations, pageErrors });
+  } finally {
+    await fetch('${ORIGIN}/api/defer-gate?mode=release', { method: 'POST' }).catch(() => undefined);
+    page.off('request', onRequest);
+    page.off('pageerror', onPageError);
+  }
+}`;
+
 const server = spawn(process.execPath, [join(APP_DIR, '.output/server/index.mjs')], {
   env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', NITRO_HOST: '127.0.0.1' },
   stdio: 'ignore',
@@ -186,6 +239,52 @@ try {
     Array.isArray(failures) &&
       failures.some((failure: unknown) => JSON.stringify(failure).includes('"id":11')),
     true,
+  );
+
+  const streamed = await inPage(STREAMING_DEFER);
+  console.log(`     streaming @defer in Vapor: ${JSON.stringify(streamed)}`);
+  const beforeRelease =
+    typeof streamed === 'object' && streamed !== null
+      ? Reflect.get(streamed, 'beforeRelease')
+      : null;
+  const streamedDescription =
+    typeof streamed === 'object' && streamed !== null ? Reflect.get(streamed, 'description') : null;
+  const streamedOps =
+    typeof streamed === 'object' && streamed !== null ? Reflect.get(streamed, 'operations') : null;
+  const streamedPageErrors =
+    typeof streamed === 'object' && streamed !== null ? Reflect.get(streamed, 'pageErrors') : null;
+  const preservedArticleNode =
+    typeof streamed === 'object' && streamed !== null
+      ? Reflect.get(streamed, 'preservedArticleNode')
+      : null;
+  const deferredOps = Array.isArray(streamedOps)
+    ? streamedOps.filter(
+        (operation) =>
+          typeof operation === 'string' &&
+          (operation.startsWith('Routedeferred') ||
+            operation === 'DeferredProductPage' ||
+            operation === 'CatalogSize'),
+      )
+    : ['unreadable'];
+  check(
+    'streaming @defer paints the Vapor shell and fallback before the deferred patch resolves',
+    beforeRelease,
+    { name: 'Ruler', fallback: 'Loading description...', hasDescription: false },
+  );
+  check(
+    'streaming @defer hydrates in place and swaps in the streamed description with 0 duplicate requests',
+    {
+      description: streamedDescription,
+      preservedArticleNode,
+      ownOperations: deferredOps,
+      pageErrors: streamedPageErrors,
+    },
+    {
+      description: 'Ruler from the desk shelf.',
+      preservedArticleNode: true,
+      ownOperations: [],
+      pageErrors: [],
+    },
   );
 } finally {
   await cli(['close']).catch(() => '');
