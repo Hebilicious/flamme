@@ -89,6 +89,22 @@ export function attachNuxtDeferredStream(event: unknown, handle: NuxtDeferredStr
   }
 }
 
+function isNuxtDeferredStreamHandle(value: unknown): value is NuxtDeferredStreamHandle {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const streams: unknown = Reflect.get(value, 'streams');
+  const dispose: unknown = Reflect.get(value, 'dispose');
+  const nonce: unknown = Reflect.get(value, 'nonce');
+  return (
+    typeof streams === 'object' &&
+    streams !== null &&
+    !Array.isArray(streams) &&
+    typeof dispose === 'function' &&
+    (nonce === undefined || typeof nonce === 'string')
+  );
+}
+
 /** Reads the active {@link NuxtDeferredStreamHandle} attached to `event.context`, if any. */
 export function readNuxtDeferredStream(event: unknown): NuxtDeferredStreamHandle | undefined {
   if (typeof event !== 'object' || event === null) {
@@ -99,16 +115,7 @@ export function readNuxtDeferredStream(event: unknown): NuxtDeferredStreamHandle
     return undefined;
   }
   const handle: unknown = Reflect.get(context, FLAMME_STREAM_CONTEXT_KEY);
-  if (
-    typeof handle === 'object' &&
-    handle !== null &&
-    typeof Reflect.get(handle, 'streams') === 'object' &&
-    typeof Reflect.get(handle, 'dispose') === 'function'
-  ) {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated handle stored by `attachNuxtDeferredStream`
-    return handle as NuxtDeferredStreamHandle;
-  }
-  return undefined;
+  return isNuxtDeferredStreamHandle(handle) ? handle : undefined;
 }
 
 interface ActiveSlot {
