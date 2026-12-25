@@ -114,6 +114,15 @@ export const Species: Artifact<'query', SpeciesData, { id: string }> = artifact(
 /** The `@defer` target the incremental stream matches its patches against. */
 const details: DeferredSpec = { label: 'Details', path: ['species'], kind: 'fragment' };
 
+/** The deferred species selection whose `name` arrives in the `Details` patch. */
+const deferredSpeciesSelection: SubscriptionSelection = {
+  fields: {
+    __typename: TYPENAME,
+    id: leaf('ID', 'ID!', 'id'),
+    name: { ...leaf('String', 'String!', 'name'), defer: details },
+  },
+};
+
 /** `query DeferredSpecies($id: ID!) { species(id: $id) { id ...Details @defer } }`. */
 export const DeferredSpecies: Artifact<'query', SpeciesData, { id: string }> = artifact({
   name: 'DeferredSpecies',
@@ -125,7 +134,7 @@ export const DeferredSpecies: Artifact<'query', SpeciesData, { id: string }> = a
   selection: {
     fields: {
       __typename: TYPENAME,
-      species: composite('Species', 'Species', 'species(id: $id)', speciesSelection, {
+      species: composite('Species', 'Species', 'species(id: $id)', deferredSpeciesSelection, {
         nullable: true,
       }),
     },

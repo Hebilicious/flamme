@@ -8,7 +8,8 @@
  */
 import type { Artifact, ArtifactKind, RecordId, Variables } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
-import { markLoadingFrame, Pending } from './loading.js';
+import { DEV, devWarn } from './dev.js';
+import { isLoadingFrame, markLoadingFrame, Pending } from './loading.js';
 
 /** Root fields live under this fixed record id (§6.1). */
 export const ROOT_RECORD: RecordId = '_ROOT_';
@@ -23,6 +24,7 @@ export interface DocumentRead<TData> {
   readonly stale: boolean;
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
+  readonly missingField?: string;
 }
 
 export interface ReadDocumentOptions {
@@ -66,6 +68,7 @@ export function readDocument<TData>(
     stale: result.stale,
     hasData: result.hasData,
     ...(result.requiredNullPath === undefined ? {} : { requiredNullPath: result.requiredNullPath }),
+    ...(result.missingField === undefined ? {} : { missingField: result.missingField }),
   };
   if (
     options.loading === true ||
@@ -180,4 +183,55 @@ export function writeDocument(
 /** The `partial` flag a store reports: `@cache(partial: true)` declares missing fields acceptable. */
 export function reportPartial(partial: boolean, partialAllowed: boolean): boolean {
   return partial && !partialAllowed;
+}
+
+/**
+ * Resolves the `data` a component receives from a cache read while enforcing holdback and
+ * retention boundaries (FLM-130).
+ *
+ * Incomplete non-partial data is held back as `null` (or keeps `retained`, the last confirmed
+ * non-optimistic complete snapshot for the same record/variables). Optimistic writes never update
+ * `nextRetained` so rollback can never retain optimistic values, and an incomplete optimistic read
+ * emits a DEV warning naming the missing field. A root-reaching `@required` null cascade clears
+ * retained data so stale complete values never conceal it.
+ */
+export function resolveExposedData<TData>(options: {
+  readonly read: DocumentRead<TData>;
+  readonly partialAllowed: boolean;
+  readonly allowLoadingFrame?: boolean;
+  readonly retained: TData | null;
+  readonly optimistic: boolean;
+  readonly artifactName: string;
+}): { readonly data: TData | null; readonly nextRetained: TData | null } {
+  const {
+    read,
+    partialAllowed,
+    allowLoadingFrame = false,
+    retained,
+    optimistic,
+    artifactName,
+  } = options;
+  if (read.requiredNullPath !== undefined) {
+    return { data: null, nextRetained: null };
+  }
+  const loadingFrame = read.data !== null && isLoadingFrame(read.data);
+  if (allowLoadingFrame && read.data !== null) {
+    const nextRetained = !read.partial && !loadingFrame && !optimistic ? read.data : retained;
+    return { data: read.data, nextRetained };
+  }
+  if (!read.partial || partialAllowed) {
+    if (loadingFrame) {
+      return { data: retained, nextRetained: retained };
+    }
+    const nextRetained = !read.partial && read.data !== null && !optimistic ? read.data : retained;
+    return { data: read.data, nextRetained };
+  }
+  if (optimistic && read.missingField !== undefined && DEV) {
+    const field = read.missingField;
+    devWarn(
+      `An optimistic update for "${artifactName}" omitted field "${field}" which is not cached; holding back the incomplete value until the server answers.`,
+      `include "${field}" in the optimistic payload so the optimistic state is complete`,
+    );
+  }
+  return { data: retained, nextRetained: retained };
 }

@@ -24,7 +24,7 @@ function leaf(type: string, modifiers: string, keyRaw: string) {
 function clientArtifact(name: string, key: string, client?: string): Artifact<'query'> {
   const selection: SubscriptionSelection = {
     fields: {
-      __typename: leaf('String', 'String!', '__typename'),
+      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename', nullable: false },
       [key]: leaf('String', 'String!', key),
     },
   };

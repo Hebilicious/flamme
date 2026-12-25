@@ -114,6 +114,12 @@ export interface RequestState<TData = unknown> {
   readonly commitBackground: (patch: Partial<QueryResult<TData>>) => void;
   /** Re-sends this store with another policy (`kind: 'refetch'` cache messages). */
   readonly resend: (policy: CachePolicy) => void;
+  /** Monotonic fragment-tracking id for this request when `cachePlugin` started one. */
+  fragmentRequestId: number | undefined;
+  /** Reads the store's last confirmed non-optimistic complete data for the current variables. */
+  readonly getRetainedData: () => TData | null;
+  /** Updates the store's last confirmed non-optimistic complete data for the current variables. */
+  readonly setRetainedData: (value: TData | null) => void;
   /** Claims the one automatic partial-recovery resend allowed for the current partial episode. */
   readonly tryPartialRecovery: () => boolean;
   /** Clears the partial-recovery guard once a complete read or explicit fetch completes. */
@@ -165,6 +171,8 @@ export interface RequestContextInit<TData = unknown> {
   readonly resend: (policy: CachePolicy) => void;
   readonly tryPartialRecovery?: () => boolean;
   readonly resetPartialRecovery?: () => void;
+  readonly getRetainedData?: () => TData | null;
+  readonly setRetainedData?: (value: TData | null) => void;
   /** The `Client.subscribe` payload channel's open hook (additive). */
   readonly onSubscriptionOpen?: () => void;
   /** The `Client.subscribe` payload channel's close hook (additive). */
@@ -206,6 +214,9 @@ export function createRequestContext<TData>(
     aborted: false,
     abortReason: undefined,
     epoch: init.cache.dataEpoch,
+    fragmentRequestId: undefined,
+    getRetainedData: init.getRetainedData ?? (() => null),
+    setRetainedData: init.setRetainedData ?? (() => {}),
     resend: init.resend,
     tryPartialRecovery: init.tryPartialRecovery ?? (() => true),
     resetPartialRecovery: init.resetPartialRecovery ?? (() => {}),

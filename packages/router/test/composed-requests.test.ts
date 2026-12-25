@@ -57,6 +57,7 @@ import {
   type FlammeLoaderDefinition,
   type FlammeRoute,
 } from '../src/define.js';
+import { QueryLoaderError } from '../src/loader.js';
 import { planRoutes } from '../src/routes-plan.js';
 import { waitFor } from './harness.js';
 
@@ -661,8 +662,14 @@ describe('a composed navigation whose response is still streaming', () => {
           __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
           id: scalarField('Int', 'id'),
           name: scalarField('String', 'name'),
-          height: scalarField('Int', 'height'),
-          weight: scalarField('Int', 'weight'),
+          height: {
+            ...scalarField('Int', 'height'),
+            defer: { kind: 'fragment', label: 'a', path: ['species'] },
+          },
+          weight: {
+            ...scalarField('Int', 'weight'),
+            defer: { kind: 'fragment', label: 'b', path: ['species'] },
+          },
         },
       },
     };
@@ -976,7 +983,7 @@ describe('a composed navigation whose request fails', () => {
 
     expect(calls).toHaveLength(1);
     const page = app.reads.handles.find((entry) => entry.record === '[id].(body).panel')?.handle;
-    expect(page?.loaderError.value).toBeNull();
+    expect(page?.loaderError.value).toBeInstanceOf(QueryLoaderError);
     expect(page?.errors.value?.map((error) => error.message)).toContain(
       'No Pokémon found with id 152',
     );

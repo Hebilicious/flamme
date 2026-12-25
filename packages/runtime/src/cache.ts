@@ -118,6 +118,8 @@ export interface ReadResult<TData> {
   readonly readFields: readonly string[];
   /** Response path of a `@required` field whose stored `null` cascaded to the root of this read. */
   readonly requiredNullPath?: readonly (string | number)[];
+  /** First missing visible field name encountered during the read, used for optimistic DEV warnings. */
+  readonly missingField?: string;
 }
 
 export interface WriteOptions {

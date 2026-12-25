@@ -31,7 +31,8 @@ import { DocumentStore } from './store.js';
 import { DisposalStack } from './disposal.js';
 import { RequestRegistry, resolveCachePolicy } from './requests.js';
 import { cachePlugin, fetchPlugin, throwOnError, defaultPlugins } from './plugins/index.js';
-import { readDocument, reportPartial, type DocumentRead } from './reader.js';
+import { readDocument, reportPartial, resolveExposedData, type DocumentRead } from './reader.js';
+import { FragmentStatusTracker, type FragmentStatus } from './fragment-status.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
@@ -266,6 +267,7 @@ export class Client {
     const cleanups = new Set<() => void>();
     const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
     const missingBatcher = new MissingFieldBatcher(this);
+    const fragmentStatus = new FragmentStatusTracker();
     const windowRefetch = createWindowRefetchCoordinator({
       client: this,
       stores,
@@ -273,8 +275,10 @@ export class Client {
     });
     cache.onDataCleared(() => {
       missingBatcher.reset();
+      fragmentStatus.clear();
       requests.abortAll();
       for (const store of Array.from(stores)) {
+        store.clearRetainedData();
         if (store.kind === 'query' && store.subscriberCount > 0) {
           void store.send().catch(() => undefined);
         }
@@ -290,6 +294,7 @@ export class Client {
         storePolicies,
         windowRefetch,
         missingBatcher,
+        fragmentStatus,
         disposed: false,
       } satisfies ClientInternals,
       enumerable: false,
@@ -490,11 +495,20 @@ export class Client {
     const read = readDocument<TData>(this.cache, artifact, reference.variables, {
       parent: reference.parent,
     });
+    const partialOk = artifact.partial ?? this.config.partial;
+    const exposed = resolveExposedData({
+      read,
+      partialAllowed: partialOk,
+      allowLoadingFrame: artifact.enableLoadingState !== undefined,
+      retained: null,
+      optimistic: this.cache.storage.layers.length > 1,
+      artifactName: artifact.name,
+    });
     return freezeResult<TData>({
-      data: read.data,
+      data: exposed.data,
       errors: null,
       fetching: false,
-      partial: reportPartial(read.partial, artifact.partial ?? this.config.partial),
+      partial: reportPartial(read.partial, partialOk),
       stale: read.stale,
       source: 'cache',
       variables: reference.variables,
@@ -511,17 +525,78 @@ export class Client {
     listener: (result: QueryResult<TData>) => void,
   ): () => void {
     assertAlive(this, 'subscribeFragment');
-    const read = (): void => listener(this.readFragment(artifact, reference));
-    read();
-    return this.cache.subscribe({
+    this.cache.registerFragment(artifact.name, artifact.selection);
+    let retained: TData | null = null;
+    const partialOk = artifact.partial ?? this.config.partial;
+    const emit = (): void => {
+      const read = readDocument<TData>(this.cache, artifact, reference.variables, {
+        parent: reference.parent,
+      });
+      const exposed = resolveExposedData({
+        read,
+        partialAllowed: partialOk,
+        allowLoadingFrame: artifact.enableLoadingState !== undefined,
+        retained,
+        optimistic: this.cache.storage.layers.length > 1,
+        artifactName: artifact.name,
+      });
+      retained = exposed.nextRetained;
+      listener(
+        freezeResult<TData>({
+          data: exposed.data,
+          errors: null,
+          fetching: false,
+          partial: reportPartial(read.partial, partialOk),
+          stale: read.stale,
+          source: 'cache',
+          variables: reference.variables,
+          extensions: null,
+          hasNext: false,
+          deferred: NO_DEFERRED,
+        }),
+      );
+    };
+    emit();
+    const stopClear = this.cache.onDataCleared(() => {
+      retained = null;
+      emit();
+    });
+    const stopSub = this.cache.subscribe({
       key: fragmentSubscriptionKey(reference, artifact.hash),
       rootType: artifact.rootType,
       selection: artifact.selection,
       parentID: reference.parent,
       variables: () => reference.variables,
-      onMessage: () => read(),
+      onMessage: () => emit(),
       ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
     });
+    return () => {
+      stopClear();
+      stopSub();
+    };
+  }
+
+  /** Reads the current in-flight pending and settled error state for one fragment reference. */
+  fragmentStatus(
+    fragmentName: string,
+    reference: FragmentReference | null | undefined,
+  ): FragmentStatus {
+    assertAlive(this, 'fragmentStatus');
+    return internalsOf(this, 'fragmentStatus').fragmentStatus.status(fragmentName, reference);
+  }
+
+  /** Subscribes to in-flight pending and settled error changes for one fragment reference. */
+  subscribeFragmentStatus(
+    fragmentName: string,
+    reference: FragmentReference,
+    listener: (status: FragmentStatus) => void,
+  ): () => void {
+    assertAlive(this, 'subscribeFragmentStatus');
+    return internalsOf(this, 'subscribeFragmentStatus').fragmentStatus.subscribe(
+      fragmentName,
+      reference,
+      listener,
+    );
   }
 
   /** The masked cache read of a document, as a `QueryResult` a composable can seed from. */
@@ -529,7 +604,16 @@ export class Client {
     assertAlive(this, 'readQuery');
     const resolved = marshalInputs(artifact, variables, this.config.scalars);
     const read = readDocument<TData>(this.cache, artifact, resolved);
-    return cachedResult(read, resolved, artifact.partial ?? this.config.partial);
+    const partialOk = artifact.partial ?? this.config.partial;
+    const exposed = resolveExposedData({
+      read,
+      partialAllowed: partialOk,
+      allowLoadingFrame: artifact.enableLoadingState !== undefined,
+      retained: null,
+      optimistic: this.cache.storage.layers.length > 1,
+      artifactName: artifact.name,
+    });
+    return cachedResult({ ...read, data: exposed.data }, resolved, partialOk);
   }
 
   /** The unmasked connection snapshot of an artifact's paginated field (§6.8). */
@@ -907,6 +991,7 @@ interface ClientInternals {
   readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
   readonly windowRefetch: WindowRefetchCoordinator;
   readonly missingBatcher: MissingFieldBatcher;
+  readonly fragmentStatus: FragmentStatusTracker;
   disposed: boolean;
 }
 
@@ -1242,6 +1327,11 @@ function entityVariables(
 /** Returns the client's internal missing-field batcher (used by client-mode `@defer`). */
 export function clientMissingBatcher(client: Client): MissingFieldBatcher {
   return internalsOf(client, 'fetchMissingFields').missingBatcher;
+}
+
+/** Returns the client's internal per-fragment request/error tracker. */
+export function clientFragmentStatus(client: Client): FragmentStatusTracker {
+  return internalsOf(client, 'fragmentStatus').fragmentStatus;
 }
 
 /** The `QueryOptions` a one-shot call builds from its own options. */

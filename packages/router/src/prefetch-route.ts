@@ -23,9 +23,15 @@
  * | `prefetch` | one query artifact you name, with variables you resolve yourself |
  * | `prefetchFragment` | one fragment's data for a known parent reference |
  */
-import type { Client, QueryResult } from '@flamme-graphql/runtime';
+import { marshalInputs, type Client, type QueryResult } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
 
+import {
+  clearPrefetchErrors,
+  isUsablePageData,
+  realResponseErrors,
+  recordPrefetchErrors,
+} from './error-handoff.js';
 import { clientForLoader, type ClientResolverFn, type RouteQueryDefinition } from './loader.js';
 import { pageOfRecord } from './page-exports.js';
 
@@ -68,13 +74,23 @@ export function prefetchRoute(
   const target = router.resolve(to);
   const loaders = navigationLoaders(target).filter((loader) => loader.enabled?.(target) ?? true);
   return Promise.all(
-    loaders.map((loader) =>
-      clientForLoader(client, loader.artifact).query(loader.artifact, {
-        variables: loader.variables(target),
+    loaders.map(async (loader) => {
+      const resolvedClient = clientForLoader(client, loader.artifact);
+      const rawVariables = loader.variables(target);
+      const variables = marshalInputs(loader.artifact, rawVariables);
+      const result = await resolvedClient.query(loader.artifact, {
+        variables: rawVariables,
         ...(loader.policy === undefined ? {} : { policy: loader.policy }),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
-      }),
-    ),
+      });
+      const real = realResponseErrors(result.errors);
+      if (real.length > 0 && isUsablePageData(result, loader.artifact.partial === true)) {
+        recordPrefetchErrors(resolvedClient, loader.artifact.hash, variables, real);
+      } else if (real.length === 0 && result.source === 'network') {
+        clearPrefetchErrors(resolvedClient, loader.artifact.hash, variables);
+      }
+      return result;
+    }),
   );
 }
 

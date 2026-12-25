@@ -8,28 +8,47 @@
  * the generator's `{ artifact, params }` plan into a real {@link RouteQueryLoader}.
  */
 
-import { defineAsyncComponent, defineComponent, h, markRaw, ref, type Ref } from 'vue';
+import {
+  defineAsyncComponent,
+  defineComponent,
+  h,
+  markRaw,
+  ref,
+  shallowRef,
+  type Ref,
+  type ShallowRef,
+} from 'vue';
 
-import { stableStringify } from '@flamme-graphql/runtime';
+import { marshalInputs, stableStringify } from '@flamme-graphql/runtime';
 import type {
   Artifact,
   ArtifactData,
   ArtifactInput,
   Client,
+  GraphQLResponseError,
   QueryOptions,
   QueryResult,
 } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteRecordRaw } from 'vue-router';
 
 import {
+  attributeErrorsForSelection,
+  dedupeErrors,
+  isUsablePageData,
+  recordSsrRouteErrors,
+} from './error-handoff.js';
+import {
   INJECTED_CLIENT,
+  QueryLoaderError,
   buildQueryLoader,
   clientForLoader,
   type queryLoader,
   type ClientResolverFn,
   type LoaderClient,
+  type RouteQueryDefinition,
   type RouteQueryLoader,
 } from './loader.js';
+import { pageOfRecord } from './page-exports.js';
 import { resolveRouteVariables, type RouteParamSource } from './variables.js';
 
 /** The `meta.loaders` payload a generated route carries: one factory per document. */
@@ -203,13 +222,7 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
           markComposed(meta, slot, chain, 1);
           return proxied.query(requestArtifact, options).then(
             (result) => {
-              markComposed(
-                meta,
-                slot,
-                chain,
-                -1,
-                result.errors !== null && result.errors.length > 0,
-              );
+              markComposed(meta, slot, chain, -1, result.data === null);
               return result;
             },
             (error: unknown) => {
@@ -232,6 +245,55 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
         claimed.set(reader, route);
         return claimLongest(route, chain, slot);
       },
+      evaluateComposed: (route, reader, rawClient, result, errors, occurrence) => {
+        const claim = claimOf(route.meta, slot);
+        if (claim !== undefined && claim.chain === chain) {
+          claim.errors.value = errors.length === 0 ? null : errors;
+          claim.occurrence.value = occurrence;
+        }
+        const participants = matchedParticipants(route, slot);
+        if (participants.length === 0) {
+          const usable = isUsablePageData(result, artifact.partial === true);
+          if (!usable && errors.length > 0) {
+            return new QueryLoaderError(errors);
+          }
+          return null;
+        }
+        const fatalByHash = new Map<string, QueryLoaderError>();
+        const allFatal: GraphQLResponseError[] = [];
+        for (const participant of participants) {
+          const participantVars = marshalInputs(participant.artifact, participant.variables(route));
+          const read = reader.readQuery(participant.artifact, participantVars);
+          const attributed = attributeErrorsForSelection(participant.artifact.selection, errors);
+          const usable = isUsablePageData(read, participant.artifact.partial === true);
+          if (!usable && attributed.length > 0) {
+            fatalByHash.set(participant.artifact.hash, new QueryLoaderError(attributed));
+            allFatal.push(...attributed);
+          } else if (attributed.length > 0) {
+            recordSsrRouteErrors(rawClient, participant.artifact.hash, participantVars, attributed);
+          }
+        }
+        if (claim !== undefined && claim.chain === chain) {
+          claim.participantFatal.value = fatalByHash;
+        }
+        if (fatalByHash.size > 0) {
+          const dedupedFatal = dedupeErrors([{ occurrence, errors: allFatal }]);
+          return new QueryLoaderError(dedupedFatal ?? allFatal);
+        }
+        return null;
+      },
+      onStreamErrors: (route, trailing, occurrence) => {
+        const claim = claimOf(route.meta, slot);
+        if (claim === undefined || claim.chain !== chain) {
+          return;
+        }
+        const merged = dedupeErrors([
+          { occurrence: claim.occurrence.value, errors: claim.errors.value },
+          { occurrence, errors: trailing },
+        ]);
+        claim.errors.value = merged;
+        claim.occurrence.value = occurrence;
+      },
     },
     (resolved) => track(deduped(resolved)),
   );
@@ -252,8 +314,14 @@ interface ComposedClaim {
   readonly arbitrating: Ref<boolean>;
   /** `ref`, so a reader that suppresses its own request re-evaluates when the request settles. */
   readonly pending: Ref<number>;
-  /** `true` once the composed request ended by error or abort, so participant reads do not duplicate it. */
+  /** `true` once the composed request ended by error or abort with no data, so participant reads do not duplicate it. */
   readonly failed: Ref<boolean>;
+  /** Response and streaming errors from the composed request, before per-participant path attribution. */
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  /** Monotonic occurrence counter for deduplicating composed errors. */
+  readonly occurrence: Ref<number>;
+  /** Per-participant fatal `QueryLoaderError` keyed by participant artifact hash. */
+  readonly participantFatal: ShallowRef<ReadonlyMap<string, QueryLoaderError>>;
 }
 
 /** Every client's claim on one navigation. The key is the generated client name, `''` for one schema. */
@@ -326,6 +394,72 @@ export function composedRequestBlocksParticipant(route: RouteLocation, slot?: st
   return false;
 }
 
+/** Reads the composed request's reactive error and per-participant failure state for `slot`. */
+export function composedClaimState(
+  route: RouteLocation,
+  slot?: string,
+): {
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  readonly occurrence: Ref<number>;
+  readonly participantFatal: ShallowRef<ReadonlyMap<string, QueryLoaderError>>;
+} | null {
+  const claim = claimOf(route.meta, slot ?? '');
+  if (claim === undefined) {
+    return null;
+  }
+  return {
+    errors: claim.errors,
+    occurrence: claim.occurrence,
+    participantFatal: claim.participantFatal,
+  };
+}
+
+/** Collects every participant loader on `route.matched` belonging to `slot`. */
+function matchedParticipants(
+  route: RouteLocation,
+  slot: string,
+): readonly RouteQueryDefinition<unknown>[] {
+  const out: RouteQueryDefinition<unknown>[] = [];
+  const seen = new Set<string>();
+  for (const record of route.matched) {
+    const pageLoaders = Reflect.get(record.meta, 'pageLoaders');
+    if (Array.isArray(pageLoaders)) {
+      for (const candidate of pageLoaders) {
+        if (isParticipantDefinition(candidate, slot) && !seen.has(candidate.artifact.hash)) {
+          seen.add(candidate.artifact.hash);
+          out.push(candidate);
+        }
+      }
+    }
+    const page = pageOfRecord(record);
+    if (
+      page?.read !== undefined &&
+      isParticipantDefinition(page.read, slot) &&
+      !seen.has(page.read.artifact.hash)
+    ) {
+      seen.add(page.read.artifact.hash);
+      out.push(page.read);
+    }
+  }
+  return out;
+}
+
+function isParticipantDefinition(
+  value: unknown,
+  slot: string,
+): value is RouteQueryDefinition<unknown> {
+  if (typeof value !== 'function') {
+    return false;
+  }
+  const artifact: unknown = Reflect.get(value, 'artifact');
+  const variables: unknown = Reflect.get(value, 'variables');
+  if (typeof artifact !== 'object' || artifact === null || typeof variables !== 'function') {
+    return false;
+  }
+  const clientName = Reflect.get(artifact, 'client');
+  return (typeof clientName === 'string' ? clientName : '') === slot;
+}
+
 /** Adds `delta` to the open-request count of one client's claim on one navigation. */
 function markComposed(
   meta: unknown,
@@ -385,6 +519,9 @@ function claimLongest(
         arbitrating: ref(true),
         pending: ref(0),
         failed: ref(false),
+        errors: shallowRef<readonly GraphQLResponseError[] | null>(null),
+        occurrence: ref(0),
+        participantFatal: shallowRef<ReadonlyMap<string, QueryLoaderError>>(new Map()),
       } satisfies ComposedClaim);
     }
   }

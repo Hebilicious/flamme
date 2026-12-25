@@ -7,6 +7,7 @@ import type { Artifact } from '@flamme-graphql/runtime';
 import { EventEmitter } from 'node:events';
 
 import { ClientDisposedError } from '@flamme-graphql/runtime';
+import { DataLoaderPlugin, QueryLoaderError, queryLoader } from '@flamme-graphql/router';
 import { createApp } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +47,17 @@ const SITE: Artifact<'query', { readonly site: string | null }> = {
 interface FakeNuxtApp extends NuxtAppLike {
   readonly hooks: Map<string, ((argument: string) => unknown)[]>;
   call(name: string, argument?: string): Promise<void>;
+}
+
+function bannerErrorFetch(): ReturnType<RawFetch> {
+  const response = new Response(
+    JSON.stringify({
+      data: { site: 'Flamme' },
+      errors: [{ message: 'Optional banner failed', path: ['site'] }],
+    }),
+    { headers: { 'content-type': 'application/json' } },
+  );
+  return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
 }
 
 function nuxtApp(payload: Record<string, unknown> = {}): FakeNuxtApp {
@@ -408,5 +420,57 @@ describe('the runtime config the module wrote', () => {
         carrier['window'] = previousWindow;
       }
     }
+  });
+
+  it('serializes and hydrates nonfatal route errors alongside the cache snapshot', async () => {
+    const serverApp = nuxtApp();
+    const serverRouter = createRouter({ history: createMemoryHistory(), routes: [] });
+    const serverFlamme = installFlamme(serverApp, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      fetch: bannerErrorFetch,
+      router: serverRouter,
+    });
+    const serverLoader = queryLoader({ client: serverFlamme.client, artifact: SITE });
+    serverRouter.addRoute({
+      path: '/site',
+      component: { render: () => null },
+      meta: { loaders: [serverLoader] },
+    });
+    serverApp.vueApp.use(DataLoaderPlugin, { router: serverRouter, errors: [QueryLoaderError] });
+    serverApp.vueApp.use(serverRouter);
+    await serverRouter.push('/site');
+    await serverRouter.isReady();
+    await serverApp.call('app:rendered');
+
+    expect(serverApp.payload['flamme:errors']).toBeDefined();
+
+    const browserApp = nuxtApp(serverApp.payload);
+    const browserRouter = createRouter({ history: createMemoryHistory(), routes: [] });
+    const browserFlamme = installFlamme(browserApp, {
+      server: false,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      fetch: () => Promise.reject(new Error('browser should hydrate without network')),
+      router: browserRouter,
+    });
+    const browserLoader = queryLoader({ client: browserFlamme.client, artifact: SITE });
+    browserRouter.addRoute({
+      path: '/site',
+      component: { render: () => null },
+      meta: { loaders: [browserLoader] },
+    });
+    browserApp.vueApp.use(DataLoaderPlugin, { router: browserRouter, errors: [QueryLoaderError] });
+    browserApp.vueApp.use(browserRouter);
+    await browserRouter.push('/site');
+    await browserRouter.isReady();
+
+    expect(browserFlamme.client.readQuery(SITE, {}).data).toEqual({ site: 'Flamme' });
+    browserFlamme.dispose();
   });
 });

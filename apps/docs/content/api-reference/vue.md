@@ -401,6 +401,7 @@ interface FragmentHandle<TData> {
   readonly data: ComputedRef<TData | null>;
   readonly pending: ComputedRef<boolean>;
   readonly partial: ComputedRef<boolean>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
 }
 ```
 
@@ -457,7 +458,7 @@ type RefetchFragmentVariables<A extends Artifact<"fragment">> = [ArtifactInput<A
 ```ts
 interface RefetchableFragmentHandle<TData, TVariables = Variables> extends FragmentHandle<TData> {
   readonly refetching: ComputedRef<boolean>;
-  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   refetch(variables?: TVariables, options?: RefetchFragmentOptions): Promise<void>;
 }
 ```

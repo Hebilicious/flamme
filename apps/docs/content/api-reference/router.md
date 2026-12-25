@@ -2,7 +2,7 @@
 slug: "router"
 package: "@flamme-graphql/router"
 subpaths: "@flamme-graphql/router/auto, @flamme-graphql/router/codegen"
-exports: 85
+exports: 88
 summary: "The vue-router data-loader adapter and the loader-backed query handle."
 ---
 
@@ -117,6 +117,19 @@ interface QueryLoaderOptions<A extends Artifact<"query">> {
   readonly policy?: CachePolicy;
   readonly enabled?: (route: RouteLocation) => boolean;
   readonly claim?: (route: RouteLocation, client: Client) => boolean | Promise<boolean>;
+  readonly evaluateComposed?: (
+    route: RouteLocation,
+    client: Client,
+    rawClient: Client,
+    result: QueryResult<ArtifactData<A>>,
+    errors: readonly GraphQLResponseError[],
+    occurrence: number,
+  ) => QueryLoaderError | null;
+  readonly onStreamErrors?: (
+    route: RouteLocation,
+    errors: readonly GraphQLResponseError[],
+    occurrence: number,
+  ) => void;
   readonly background?: boolean;
 }
 ```
@@ -277,6 +290,30 @@ function installFlammeNavigation(router: Router): ComputedRef<RouteLocation | nu
 
 ```ts
 function usePendingNavigation(router?: Router): ComputedRef<RouteLocation | null>;
+```
+
+### `hydrateRouteErrors`
+
+`function` · `src/error-handoff.ts`
+
+```ts
+function hydrateRouteErrors(client: Client, serialized: SerializedRouteErrors | undefined): void;
+```
+
+### `serializeRouteErrors`
+
+`function` · `src/error-handoff.ts`
+
+```ts
+function serializeRouteErrors(client: Client): SerializedRouteErrors | undefined;
+```
+
+### `SerializedRouteErrors`
+
+`type` · `src/error-handoff.ts`
+
+```ts
+type SerializedRouteErrors = Readonly<Record<string, readonly GraphQLResponseError[]>>;
 ```
 
 ## `@flamme-graphql/router/auto`

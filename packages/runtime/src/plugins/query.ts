@@ -10,7 +10,7 @@
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
-import { readDocument, reportPartial, ROOT_RECORD } from '../reader.js';
+import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from '../reader.js';
 import { requiredNullError } from '../required.js';
 import type { CacheMessage } from '../cache.js';
 
@@ -47,11 +47,13 @@ export function queryPlugin(): ClientPlugin {
             previous: ctx.result.data,
             ...(state.layer === null ? {} : { layer: state.layer }),
           });
+          const optimistic = cache.storage.layers.length > 1;
           if (read.hasData && !read.fetchPartial) {
             state.resetPartialRecovery();
           }
           if (
             !ctx.setup &&
+            !optimistic &&
             read.hasData &&
             read.fetchPartial &&
             !partialAllowed &&
@@ -65,8 +67,18 @@ export function queryPlugin(): ClientPlugin {
             state.resend('NetworkOnly');
             return;
           }
+          const exposed = resolveExposedData({
+            read,
+            partialAllowed,
+            allowLoadingFrame:
+              artifact.enableLoadingState !== undefined && (read.hasData || ctx.result.fetching),
+            retained: state.getRetainedData(),
+            optimistic,
+            artifactName: artifact.name,
+          });
+          state.setRetainedData(exposed.nextRetained);
           state.commitBackground({
-            data: read.data,
+            data: exposed.data,
             partial: reportPartial(read.partial, partialAllowed),
             stale: read.stale,
             source: read.partial ? 'partial' : 'cache',

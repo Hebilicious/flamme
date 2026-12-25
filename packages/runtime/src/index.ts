@@ -156,6 +156,7 @@ export { marshalInputs } from './variables.js';
 export type { ScalarCodec, ScalarCodecFn, ScalarCodecs } from './scalars.js';
 export { readDocument, writeDocument, ROOT_RECORD } from './reader.js';
 export type { DocumentRead, ReadDocumentOptions, WriteDocumentOptions } from './reader.js';
+export type { FragmentStatus } from './fragment-status.js';
 
 export {
   Cache,

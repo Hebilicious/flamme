@@ -49,6 +49,7 @@ interface ReadState {
   partial: boolean;
   fetchPartial: boolean;
   stale: boolean;
+  missingField?: string;
 }
 
 /** The value of one field plus whether it was absent (which is what `partial` means). */
@@ -112,6 +113,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
     ...(outcome.requiredNullPath === undefined
       ? {}
       : { requiredNullPath: outcome.requiredNullPath }),
+    ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
   };
 }
 
@@ -119,7 +121,10 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
 export function readData<T>(
   context: ReadContext,
   options: ReadOptions,
-): Pick<ReadResult<T>, 'data' | 'partial' | 'fetchPartial' | 'stale' | 'requiredNullPath'> {
+): Pick<
+  ReadResult<T>,
+  'data' | 'partial' | 'fetchPartial' | 'stale' | 'requiredNullPath' | 'missingField'
+> {
   const state = createState(context, options, () => {});
   const outcome = readRecord(
     state,
@@ -136,6 +141,7 @@ export function readData<T>(
     ...(outcome.requiredNullPath === undefined
       ? {}
       : { requiredNullPath: outcome.requiredNullPath }),
+    ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
   };
 }
 
@@ -771,6 +777,7 @@ function readRecord(
         found += 1;
       } else {
         state.partial = true;
+        state.missingField ??= key;
         if (!state.mask) out[key] = null;
       }
     }
@@ -818,7 +825,18 @@ function readRecord(
         continue;
       }
       if (result.missing) {
+        if (
+          spec.defer !== undefined &&
+          spec.defer.kind === 'fragment' &&
+          isDeferActive(spec.defer, state.variables)
+        ) {
+          if (state.checkFetch) {
+            state.fetchPartial = true;
+          }
+          continue;
+        }
         state.partial = true;
+        state.missingField ??= name;
         if (spec.required === true) {
           warnRequiredMissing(recordId, name);
           cascade = true;
@@ -1316,7 +1334,18 @@ function readInlineObject(
         }
         continue;
       }
+      if (
+        spec.defer !== undefined &&
+        spec.defer.kind === 'fragment' &&
+        isDeferActive(spec.defer, state.variables)
+      ) {
+        if (state.checkFetch) {
+          state.fetchPartial = true;
+        }
+        continue;
+      }
       state.partial = true;
+      state.missingField ??= name;
       if (spec.required === true) {
         warnRequiredMissing(inlineOwner(selection, value), name);
         cascade = true;
