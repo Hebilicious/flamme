@@ -171,12 +171,12 @@ export function readForSubscription(
     readonly previous?: unknown;
     readonly scalars?: ScalarCodecs;
   },
-): { data: unknown; refs: readonly FieldRef[] } {
+): { data: unknown; refs: readonly FieldRef[]; stale: boolean } {
   const parent = options.parent;
   const refs: FieldRef[] = [];
   const state = createState(context, options, (record, field) => refs.push([record, field]));
   const data = readRecord(state, options.selection, parent, options.previous).value;
-  return { data, refs };
+  return { data, refs, stale: state.stale };
 }
 
 const hiddenOrFragmentCache = new WeakMap<SubscriptionSelection, boolean>();
