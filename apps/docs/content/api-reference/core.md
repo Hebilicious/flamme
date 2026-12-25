@@ -249,6 +249,8 @@ interface ResolveQueryConfig {
   readonly field: string;
   readonly arg?: string;
   readonly key?: string;
+  readonly batchField?: string;
+  readonly batchArg?: string;
 }
 ```
 

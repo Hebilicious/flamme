@@ -11,6 +11,7 @@ import type {
   ConnectionSnapshot,
   DocumentStore,
   FragmentReference,
+  GraphQLResponseError,
   MutationOptions,
   ObserveOptions,
   PageInfo,
@@ -147,7 +148,7 @@ export function createFakeClient(cache: Cache): FakeClient {
       fetches.push({ direction: direction === 'forward' ? 'next' : 'previous', variables });
       handler?.(direction === 'forward' ? 'next' : 'previous', variables);
     },
-    fetchMissingFields: async (): Promise<void> => undefined,
+    fetchMissingFields: async (): Promise<readonly GraphQLResponseError[]> => [],
     refetchFragment: async <TData>(): Promise<QueryResult<TData>> => EMPTY_RESULT,
     serialize: (): SerializedCache => cache.serialize(),
     serializeChanges: (): SerializedChanges => cache.serializeChanges(),

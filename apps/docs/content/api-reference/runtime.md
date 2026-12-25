@@ -964,9 +964,10 @@ class Client {
     reference: FragmentReference | TKey,
     options?: {
       readonly signal?: AbortSignal;
+      readonly force?: boolean;
       readonly cause?: RequestCause;
     },
-  ): Promise<void>;
+  ): Promise<readonly GraphQLResponseError[]>;
   async refetchFragment(
     companion: Artifact<"query">,
     reference: FragmentReference,
