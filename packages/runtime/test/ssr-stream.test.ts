@@ -666,4 +666,72 @@ describe('streaming SSR @defer runtime protocol', () => {
     browserClient.dispose();
     serverClient.dispose();
   });
+
+  it('exposes immediate fields when a compiler scalarKeys selection contains an active inline @defer field', () => {
+    const inlineDefer = {
+      label: 'details',
+      path: ['product'],
+      kind: 'fragment' as const,
+    };
+    const productArtifact: Artifact<
+      'query',
+      { product: { id: number; name: string; description?: string } | null }
+    > = {
+      name: 'DeferredProduct',
+      kind: 'query',
+      hash: 'deferred-product-hash',
+      raw: 'query DeferredProduct { product { id name ... @defer(label: "details") { description } } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      partial: false,
+      deferred: [inlineDefer],
+      selection: {
+        fields: {
+          product: {
+            type: 'Product',
+            modifiers: 'Product',
+            keyRaw: 'product',
+            nullable: true,
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+                description: {
+                  type: 'String',
+                  modifiers: 'String!',
+                  keyRaw: 'description',
+                  visible: true,
+                  defer: inlineDefer,
+                },
+              },
+              scalarKeys: ['__typename', 'id', 'name', 'description'],
+            },
+          },
+        },
+      },
+    };
+
+    const client = createClient({
+      fetch: async () => ({ data: {} }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    client.cache.write({
+      selection: productArtifact.selection,
+      data: { product: { __typename: 'Product', id: 5, name: 'Ruler' } },
+      variables: {},
+    });
+    client.hydratePendingDeferred([{ recordId: 'Product:5', label: 'details', path: ['product'] }]);
+
+    const read = client.readQuery(productArtifact, {});
+    expect(read.data).toEqual({ product: { id: 5, name: 'Ruler' } });
+    expect(read.partial).toBe(false);
+    expect(read.deferred).toEqual({ details: 'pending' });
+    expect(read.hasNext).toBe(true);
+    client.dispose();
+  });
 });
