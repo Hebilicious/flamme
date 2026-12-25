@@ -470,4 +470,46 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     expect(shellCancelled).toBe(true);
     expect(onCancelCount).toBe(1);
   });
+
+  it('streamDeferredHtml cancel() wakes a parked AsyncIterable shell even when return() throws synchronously', async () => {
+    let returnCalls = 0;
+    let onCancelCount = 0;
+    let yielded = false;
+    const parkedAsyncShell: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            if (!yielded) {
+              yielded = true;
+              return Promise.resolve({ value: '<div>async-initial</div>', done: false });
+            }
+            return new Promise<IteratorResult<string>>(() => undefined);
+          },
+          return() {
+            returnCalls += 1;
+            throw new Error('sync return failure');
+          },
+        };
+      },
+    };
+
+    const htmlStream = streamDeferredHtml({
+      shell: parkedAsyncShell,
+      onCancel: () => {
+        onCancelCount += 1;
+      },
+    });
+    const reader = htmlStream.getReader();
+    const decoder = new TextDecoder();
+    await reader.read();
+    const second = await reader.read();
+    expect(decoder.decode(second.value)).toContain('<div>async-initial</div>');
+
+    const parkedRead = reader.read();
+    await reader.cancel();
+    const afterCancel = await parkedRead;
+    expect(afterCancel.done).toBe(true);
+    expect(returnCalls).toBeGreaterThanOrEqual(1);
+    expect(onCancelCount).toBe(1);
+  });
 });

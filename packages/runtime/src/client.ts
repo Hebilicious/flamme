@@ -946,6 +946,14 @@ export class Client {
       hasNext: true,
     });
 
+    const targetRecordIds = new Set(resolved.refs.map((ref) => ref.parent));
+    const retryTarget = (status: 'ready' | 'failed') => ({
+      recordIds: targetRecordIds,
+      path: resolved.spec.path,
+      ...(resolved.spec.fragment === undefined ? {} : { ownerFragment: resolved.spec.fragment }),
+      status,
+    });
+
     const revertToFailed = (extraErrors?: readonly GraphQLResponseError[]): void => {
       if (isClientDisposed(this) || this.cache.dataEpoch !== epoch) {
         return;
@@ -959,7 +967,13 @@ export class Client {
       const nextErrors =
         extraErrors === undefined
           ? current.errors
-          : tracker.replaceQueryLabelErrors(queryKey, targetLabel, current.errors, extraErrors);
+          : tracker.replaceQueryLabelErrors(
+              queryKey,
+              targetLabel,
+              current.errors,
+              extraErrors,
+              retryTarget('failed'),
+            );
       store.set({
         ...current,
         errors: nextErrors,
@@ -979,7 +993,7 @@ export class Client {
         revertToFailed();
       },
       onComplete: ({ errors, failedDelivery }) => {
-        const nextStatus: DeferredStatus = failedDelivery ? 'failed' : 'ready';
+        const nextStatus: 'ready' | 'failed' = failedDelivery ? 'failed' : 'ready';
         const current = store.state;
         const updatedDeferred: Record<string, DeferredStatus> = {
           ...current.deferred,
@@ -1005,6 +1019,7 @@ export class Client {
           targetLabel,
           current.errors,
           errors,
+          retryTarget(nextStatus),
         );
         store.set({
           ...current,
