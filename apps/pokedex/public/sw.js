@@ -27,6 +27,7 @@ const SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/sprites/missing.png',
+  '/items.webp',
   '/fonts/space-grotesk-latin.woff2',
   '/fonts/inter-latin.woff2',
   '/fonts/inter-latin-600.woff2',

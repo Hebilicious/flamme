@@ -30,9 +30,12 @@ import {
   type SpeciesExtendedRecord,
 } from '../data/extended.js';
 
+import { ITEM_GROUPS, type ItemGroup, type ItemRecord } from '../data/items.js';
+
 import { connectionFromArray, type Connection, type ConnectionArgs } from './connections.js';
 import { dataset } from './dataset.js';
 import { extendedIndex } from './extended-dataset.js';
+import { champions, items, itemsBySlug } from './item-dataset.js';
 import type { PokedexContext, SpeciesFavoriteToggledEvent } from './context.js';
 
 function sleep(ms: number): Promise<void> {
@@ -133,6 +136,19 @@ export interface MovesQueryArgs {
   damageClass?: string | null;
   limit?: number | null;
   offset?: number | null;
+}
+
+export interface ItemsQueryArgs {
+  search?: string | null;
+  group?: string | null;
+  champions?: boolean | null;
+}
+
+/** What Pokémon Champions knows about one species. */
+export interface ResolvedSpeciesChampions {
+  readonly status: 'Ready' | 'MovesPending' | 'Absent';
+  readonly moves: readonly MoveWithSlug[];
+  readonly megaStones: readonly ItemRecord[];
 }
 
 export interface SpeciesFavoriteToggledPayload {
@@ -245,6 +261,8 @@ export interface PokedexResolvers {
     abilities: (source: unknown, args: { search?: string | null }) => AbilityRecord[];
     move: (source: unknown, args: { slug: string }) => MoveWithSlug | null;
     moves: (source: unknown, args: MovesQueryArgs) => MoveWithSlug[];
+    items: (source: unknown, args: ItemsQueryArgs) => readonly ItemRecord[];
+    item: (source: unknown, args: { slug: string }) => ItemRecord | null;
     typeChart: (source: unknown, args: Record<string, never>) => ResolvedTypeMatchup[];
     party: (
       source: unknown,
@@ -318,6 +336,7 @@ export interface PokedexResolvers {
       args: Record<string, never>,
       context: PokedexContext | undefined,
     ) => string;
+    champions: (source: SpeciesRecord) => ResolvedSpeciesChampions;
   };
   Move: {
     slug: (source: MoveWithSlug) => string;
@@ -337,9 +356,20 @@ export interface PokedexResolvers {
     speciesCount: (source: AbilityRecord) => number;
     species: (source: AbilityRecord) => readonly SpeciesRecord[];
   };
+  Item: {
+    group: (source: ItemRecord) => string;
+    megaSpecies: (source: ItemRecord) => SpeciesRecord | null;
+    evolves: (source: ItemRecord) => ResolvedEvolutionEdge[];
+  };
 }
 
 const capitalize = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
+
+const itemGroupEnum = (group: ItemGroup): string => group.split('-').map(capitalize).join('');
+
+const ITEM_GROUP_BY_ENUM: ReadonlyMap<string, ItemGroup> = new Map(
+  ITEM_GROUPS.map((group) => [itemGroupEnum(group), group]),
+);
 
 const speciesAt = (id: number): SpeciesRecord | undefined => dataset.species[id - 1];
 
@@ -430,6 +460,23 @@ function servedMoves(
     }
   }
   return result;
+}
+
+/** Evolution edges with both of their species. */
+function resolveEdges(edges: readonly EvolutionEdgeRecord[]): ResolvedEvolutionEdge[] {
+  return edges.flatMap(({ fromId, toId, ...edge }) => {
+    const from = speciesAt(fromId);
+    const to = speciesAt(toId);
+    return from === undefined || to === undefined ? [] : [{ ...edge, from, to }];
+  });
+}
+
+/** The moves behind a list of slugs, once each. */
+function movesOf(slugs: readonly string[]): MoveWithSlug[] {
+  return [...new Set(slugs)].flatMap((slug) => {
+    const move = dataset.moves[slug];
+    return move === undefined ? [] : [{ ...move, slug }];
+  });
 }
 
 export function createResolvers(context: PokedexContext): PokedexResolvers {
@@ -535,6 +582,23 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
           throw new GraphQLError('Argument "limit" must be a non-negative integer');
         }
         return filtered.slice(offset, offset + limit);
+      },
+
+      items(_source, args) {
+        const words = normalizeSearchText(args.search ?? '').split(' ');
+        const group = ITEM_GROUP_BY_ENUM.get(args.group ?? '');
+        return items.filter((item) => {
+          if (group !== undefined && item.group !== group) return false;
+          if (typeof args.champions === 'boolean' && item.inChampions !== args.champions) {
+            return false;
+          }
+          const text = normalizeSearchText(`${item.name} ${item.effect} ${item.description}`);
+          return words.every((word) => text.includes(word));
+        });
+      },
+
+      item(_source, { slug }) {
+        return itemsBySlug.get(slug.toLowerCase()) ?? null;
       },
 
       typeChart() {
@@ -767,27 +831,7 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
 
       evolutionEdges(source) {
         const key = source.evo_chain.join(',');
-        const rawEdges: readonly EvolutionEdgeRecord[] =
-          extendedIndex.evolutionEdgesByChainKey.get(key) ?? [];
-        const resolved: ResolvedEvolutionEdge[] = [];
-        for (const edge of rawEdges) {
-          const from = speciesAt(edge.fromId);
-          const to = speciesAt(edge.toId);
-          if (from !== undefined && to !== undefined) {
-            resolved.push({
-              from,
-              to,
-              trigger: edge.trigger,
-              minLevel: edge.minLevel,
-              item: edge.item,
-              heldItem: edge.heldItem,
-              minHappiness: edge.minHappiness,
-              timeOfDay: edge.timeOfDay,
-              conditionText: edge.conditionText,
-            });
-          }
-        }
-        return resolved;
+        return resolveEdges(extendedIndex.evolutionEdgesByChainKey.get(key) ?? []);
       },
 
       media(source) {
@@ -808,6 +852,20 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
 
       note(source, _args, executionContext) {
         return pickContext(executionContext).notes.get(source.id) ?? '';
+      },
+
+      champions(source) {
+        const learnset = champions.learnsets.get(source.id);
+        return {
+          status:
+            learnset !== undefined
+              ? 'Ready'
+              : champions.dex.has(source.id)
+                ? 'MovesPending'
+                : 'Absent',
+          moves: movesOf(learnset ?? servedMoves(source, null).map(({ entry }) => entry.name)),
+          megaStones: items.filter((item) => item.inChampions && item.megaSpeciesId === source.id),
+        };
       },
     },
 
@@ -856,6 +914,24 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
           throw new GraphQLError('Argument "limit" must be a non-negative integer');
         }
         return all.slice(offset, offset + limit);
+      },
+    },
+
+    Item: {
+      group(source) {
+        return itemGroupEnum(source.group);
+      },
+
+      megaSpecies(source) {
+        return source.megaSpeciesId === null ? null : (speciesAt(source.megaSpeciesId) ?? null);
+      },
+
+      evolves(source) {
+        return resolveEdges(
+          extendedIndex.data.evolutionEdges.filter(
+            (edge) => edge.item === source.slug || edge.heldItem === source.slug,
+          ),
+        );
       },
     },
 

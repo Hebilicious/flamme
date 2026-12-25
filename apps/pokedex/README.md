@@ -86,8 +86,10 @@ next controls appear beside them only while the bar is stuck, when the overview 
   **Replace a member** sheets show 40 species at a time. Scroll to load the next 40. Search
   and **Favorites** filter the full roster and restart the list at the top. The dock adds a
   species immediately. The party page previews changes to weaknesses before you confirm.
-  Open **Loadout** to choose an ability, a Tera
-  type and up to four moves from the member’s learnset across all generations. **Defense** shows
+  Open **Loadout** to train a member for **Pokémon Champions**: an ability, a held item the game
+  allows, a stat alignment and up to four of the moves it learns there. A Mega Stone is offered only
+  to its own species. When a species is not in Champions, or its move list is not published yet, the
+  editor says so and shows the moves of its newest mainline game. **Defense** shows
   each member’s damage from an incoming type. **Offense** uses the types of selected damaging
   moves. For each member without a damaging move, it uses that member’s own types instead.
   Only the active team’s ordered species IDs sync with the server. Offline writes queue for replay.
@@ -166,6 +168,7 @@ Regenerating, and the provenance and licensing of the data: [data/NOTICE.md](dat
 moon run pokedex:generate              # decode + derive the committed fixture (offline)
 moon run pokedex:generate -- --dump    # also write the expanded data/dataset.json
 moon run pokedex:generate-fetch        # refresh the fixture and the sprites (network)
+moon run pokedex:generate-items        # rebuild the items, their icon sheet and the Champions data
 moon run pokedex:generate-report       # the footprints above
 ```
 

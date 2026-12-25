@@ -1,9 +1,12 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
+import { STAT_ALIGNMENTS } from '../../shared/champions.js';
 import { normalizeSearchText } from '../../shared/dex-search.js';
+import { statColumns } from '../dex-query.js';
+import ChampionsItems from '../documents/ChampionsItems.gql';
 import MemberLoadout from '../documents/MemberLoadout.gql';
-import { damageIcons, moveTypes, typeOptions } from '../move-options.js';
+import { damageIcons, moveTypes } from '../move-options.js';
 import { MAX_MEMBER_MOVES, usePartyStore, type TeamMember } from '../party-store.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexSelect from './DexSelect.vue';
@@ -14,19 +17,37 @@ import TypeBadge from './TypeBadge.vue';
 
 const props = defineProps<{ readonly member: TeamMember; readonly name: string }>();
 const emit = defineEmits<{ close: [] }>();
-const { toggleMemberMove, setMemberAbility, setMemberTeraType } = usePartyStore();
+const { toggleMemberMove, setMemberAbility, setMemberItem, setMemberAlignment } = usePartyStore();
 const { data, errors, refetch } = useQuery(MemberLoadout, () => ({ id: props.member.id }));
-const teraTypes = [{ label: 'None', value: '' }, ...typeOptions];
+const { data: itemData } = useQuery(ChampionsItems);
+const items = computed(() => [
+  { label: 'None', value: '' },
+  ...(itemData.value?.items ?? [])
+    .filter(({ megaSpecies }) => !megaSpecies || megaSpecies.id === props.member.id)
+    .map(({ name, slug }) => ({ label: name, value: slug })),
+]);
+const statLabels = new Map<string, string>(statColumns.map(({ field, label }) => [field, label]));
+const alignments = [
+  { label: 'None', value: '' },
+  ...STAT_ALIGNMENTS.map(({ name, boost, cut }) => ({
+    label: name,
+    value: name,
+    meta: boost === cut ? 'Neutral' : '+' + statLabels.get(boost) + ' / −' + statLabels.get(cut),
+  })),
+];
 const search = ref('');
 const type = ref('');
 const species = computed(() => data.value?.species);
 const learnset = computed(
+  () => new Map(species.value?.champions.moves.map((move) => [move.slug, move])),
+);
+const notice = computed(
   () =>
-    new Map(
-      species.value?.moves.edges.flatMap(({ node }) =>
-        node ? [[node.move.slug, node.move] as const] : [],
-      ),
-    ),
+    ({
+      Ready: '',
+      MovesPending: 'Champions moves not published yet. Showing its newest game.',
+      Absent: 'Not in Pokémon Champions. Showing its newest game.',
+    })[species.value?.champions.status ?? 'Ready'],
 );
 const choices = computed(() =>
   Array.from(learnset.value.values())
@@ -139,16 +160,27 @@ async function navigate(event: KeyboardEvent, index: number) {
           </div>
         </section>
         <section>
-          <h3 class="legend">Tera type</h3>
+          <h3 class="legend">Held item</h3>
           <DexSelect
-            aria-label="Tera type"
+            aria-label="Held item"
             searchable
-            :model-value="member.teraType ?? ''"
-            :options="teraTypes"
-            @update:model-value="setMemberTeraType(member.id, String($event) || null)"
+            :model-value="member.item ?? ''"
+            :options="items"
+            @update:model-value="setMemberItem(member.id, String($event) || null)"
+          />
+        </section>
+        <section>
+          <h3 class="legend">Stat alignment</h3>
+          <DexSelect
+            aria-label="Stat alignment"
+            searchable
+            :model-value="member.alignment ?? ''"
+            :options="alignments"
+            @update:model-value="setMemberAlignment(member.id, String($event) || null)"
           />
         </section>
       </div>
+      <p v-if="notice" class="notice" role="note">{{ notice }}</p>
       <div class="find">
         <label class="field">
           <InstrumentIcon name="search" :size="18" />
@@ -253,6 +285,10 @@ async function navigate(event: KeyboardEvent, index: number) {
 }
 .identity .legend {
   color: var(--signal);
+}
+.notice {
+  font: 0.8125rem/1.4 var(--body);
+  color: var(--muted);
 }
 .loadout-controls {
   display: grid;

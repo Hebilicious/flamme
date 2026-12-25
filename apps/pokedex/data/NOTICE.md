@@ -29,6 +29,20 @@ stable dataset and the app has something to render offline.
   `manifest.json` recording the byte size of every file. They are vendored so the app works with the
   network off; the set is about 1.9 MB (2051 files of about 1 KB each).
 
+## Items and Pokémon Champions
+
+`data/pokedex-items.json`, `public/items.webp` and `data/pokedex-champions.json` are written by
+`data/build-items.ts` from PokeAPI's CSV tables and item sprites, at the commits it pins.
+
+- **Items**: 1,051 of PokeAPI's 2,223. Left out are unused items, technical machines, Dynamax
+  crystals, machine materials, species candies, picnic gear and data cards. Seven sprites are corrupt
+  upstream and show the missing-sprite tile.
+- **Pokémon Champions**: 254 species, of which PokeAPI has move lists for 207. The other 47 report
+  `MovesPending`.
+- **Allowed items**: PokeAPI does not record these. The list in `data/build-items.ts` is Serebii's
+  (<https://www.serebii.net/pokemonchampions/items.shtml>), plus the four Mega Stones Regulation Set
+  M-D added on 2 December 2026. It needs updating when the regulation changes after 3 March 2027.
+
 ## Rights
 
 Pokémon names, sprites and game data are trademarks and copyright of Nintendo, Creatures Inc. and
