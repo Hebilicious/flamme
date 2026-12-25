@@ -41,6 +41,10 @@ export const LIST_PENDING_DROPPED_LAST_FIELD = 'pendingDroppedLast';
 
 const LIST_BOUNDS_FIELD = 'bounds';
 
+const LIST_INSERTED_FIRST_FIELD = 'insertedFirst';
+
+const LIST_INSERTED_LAST_FIELD = 'insertedLast';
+
 export interface ListPageBounds {
   readonly hasNextPage: boolean;
   readonly hasPreviousPage: boolean;
@@ -236,13 +240,58 @@ export class ListManager {
     }
   }
 
-  /** Removes a list site when its declaring field is replaced with `null`. */
-  forgetSite(name: string, parentId: RecordId, fieldKey?: string): void {
+  /** Layer-scoped sets of ids explicitly inserted at `'first'` or `'last'` in `name`. */
+  insertPositions(
+    name: string,
+    layer?: CacheLayer,
+  ): { readonly first: ReadonlySet<RecordId>; readonly last: ReadonlySet<RecordId> } {
+    const record = listRecordId(name);
+    const first = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+    const last = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+    return {
+      first: new Set(Array.isArray(first) ? first : []),
+      last: new Set(Array.isArray(last) ? last : []),
+    };
+  }
+
+  /** Layer-scoped explicit insert position (`'first'` or `'last'`) for `recordId` in `name`. */
+  insertPosition(
+    name: string,
+    recordId: RecordId,
+    layer?: CacheLayer,
+  ): 'first' | 'last' | undefined {
+    const record = listRecordId(name);
+    const first = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+    if (Array.isArray(first) && first.includes(recordId)) {
+      return 'first';
+    }
+    const last = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+    if (Array.isArray(last) && last.includes(recordId)) {
+      return 'last';
+    }
+    return undefined;
+  }
+
+  /** Removes a list site when its declaring field or an enclosing embedded path is replaced with `null`. */
+  forgetSite(
+    name: string,
+    parentId: RecordId,
+    fieldKey?: string,
+    includeDescendants = false,
+  ): void {
     const sites = this.#sites.get(name);
     if (sites !== undefined) {
+      const matches = (siteKey: string): boolean => {
+        if (fieldKey === undefined || siteKey === fieldKey) {
+          return true;
+        }
+        return (
+          includeDescendants &&
+          (siteKey.startsWith(`${fieldKey}.`) || siteKey.startsWith(`${fieldKey}[`))
+        );
+      };
       const remaining = sites.filter(
-        (site) =>
-          site.parentId !== parentId || (fieldKey !== undefined && site.fieldKey !== fieldKey),
+        (site) => site.parentId !== parentId || !matches(site.fieldKey),
       );
       this.#sites.set(name, remaining);
       if (remaining.some((site) => site.parentId === parentId)) {
@@ -587,7 +636,23 @@ export class ListManager {
   }
 
   /** Seeds membership from a written payload (the writer calls this for a `@list` field). */
-  seed(name: string, ids: readonly RecordId[], layer: CacheLayer): void {
+  seed(
+    name: string,
+    ids: readonly RecordId[],
+    layer: CacheLayer,
+    options?: { readonly preservePositions?: boolean },
+  ): void {
+    if (options?.preservePositions !== true) {
+      const record = listRecordId(name);
+      const rawFirst = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+      if (Array.isArray(rawFirst) && rawFirst.length > 0) {
+        this.#storage.setLink(record, LIST_INSERTED_FIRST_FIELD, [], layer);
+      }
+      const rawLast = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+      if (Array.isArray(rawLast) && rawLast.length > 0) {
+        this.#storage.setLink(record, LIST_INSERTED_LAST_FIELD, [], layer);
+      }
+    }
     this.#write(name, ids, layer);
   }
 
@@ -772,6 +837,7 @@ export class ListManager {
       if (!ids.includes(recordId)) {
         continue;
       }
+      this.#setInsertPosition(name, recordId, undefined, layer);
       this.#write(
         name,
         ids.filter((id) => id !== recordId),
@@ -824,6 +890,7 @@ export class ListManager {
       return;
     }
     this.#dropPending(spec.name, nodeId, layer);
+    this.#setInsertPosition(spec.name, nodeId, position, layer);
     this.#write(spec.name, insertAt(this.ids(spec.name, layer), nodeId, position), layer);
     this.#onInsert(spec, nodeId, position, layer, edge);
   }
@@ -848,12 +915,37 @@ export class ListManager {
 
   #remove(spec: ListSpec, nodeId: RecordId, layer: CacheLayer, edge: EdgeTarget | undefined): void {
     this.#dropPending(spec.name, nodeId, layer);
+    this.#setInsertPosition(spec.name, nodeId, undefined, layer);
     this.#write(
       spec.name,
       this.ids(spec.name, layer).filter((id) => id !== nodeId),
       layer,
     );
     this.#onRemove(spec, nodeId, layer, edge);
+  }
+
+  #setInsertPosition(
+    name: string,
+    recordId: RecordId,
+    position: 'first' | 'last' | undefined,
+    layer: CacheLayer,
+  ): void {
+    const record = listRecordId(name);
+    const rawFirst = this.#storage.getLink(record, LIST_INSERTED_FIRST_FIELD, layer);
+    const rawLast = this.#storage.getLink(record, LIST_INSERTED_LAST_FIELD, layer);
+    const first = Array.isArray(rawFirst) ? rawFirst.filter((id) => id !== recordId) : [];
+    const last = Array.isArray(rawLast) ? rawLast.filter((id) => id !== recordId) : [];
+    if (position === 'first') {
+      first.push(recordId);
+    } else if (position === 'last') {
+      last.push(recordId);
+    }
+    if (position !== undefined || Array.isArray(rawFirst)) {
+      this.#storage.setLink(record, LIST_INSERTED_FIRST_FIELD, first, layer);
+    }
+    if (position !== undefined || Array.isArray(rawLast)) {
+      this.#storage.setLink(record, LIST_INSERTED_LAST_FIELD, last, layer);
+    }
   }
 
   /** One toggle: the membership flips and the matching edge is synthesized or dropped. */
@@ -866,12 +958,7 @@ export class ListManager {
   ): void {
     const ids = this.ids(spec.name, layer);
     if (ids.includes(nodeId)) {
-      this.#write(
-        spec.name,
-        ids.filter((id) => id !== nodeId),
-        layer,
-      );
-      this.#onRemove(spec, nodeId, layer, edge);
+      this.#remove(spec, nodeId, layer, edge);
       return;
     }
     if (
@@ -885,13 +972,7 @@ export class ListManager {
   }
 
   #delete(spec: ListSpec, nodeId: RecordId, layer: CacheLayer, edge: EdgeTarget | undefined): void {
-    this.#dropPending(spec.name, nodeId, layer);
-    this.#write(
-      spec.name,
-      this.ids(spec.name, layer).filter((id) => id !== nodeId),
-      layer,
-    );
-    this.#onRemove(spec, nodeId, layer, edge);
+    this.#remove(spec, nodeId, layer, edge);
     this.#storage.deleteRecord(nodeId, layer);
     this.#onRecordsChanged?.([nodeId, listRecordId(spec.name)]);
   }

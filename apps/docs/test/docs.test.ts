@@ -308,7 +308,7 @@ const DOCUMENTED_APIS: readonly { readonly name: string; readonly owner: Package
   { name: 'flammeAtomsPlugin', owner: '@flamme-graphql/effect/vue' },
   { name: 'useFlammeAtoms', owner: '@flamme-graphql/effect/vue' },
   { name: 'flammeRoutesPlugin', owner: '@flamme-graphql/vite' },
-  { name: 'parseArgs', owner: '@flamme-graphql/cli' },
+  { name: 'run', owner: '@flamme-graphql/cli' },
 ];
 
 /** `true` when any page names the identifier, in prose or in an example. */

@@ -13,7 +13,7 @@ Set up Flamme with Vue, Vite, and TypeScript content mappers and run your first 
 
 ## 1. Install the packages
 
-Flamme targets Vue 3.6 (`^3.6.0-rc.20`), Vue Router 5 (`^5.7.0`), TypeScript 7.1 (`^7.1.2`), and Node 22.18+.
+Flamme targets Vue 3.6 (`^3.6.0-rc.20`), Vue Router 5 (`^5.7.0`), TypeScript 7.1 (`^7.1.2`), and Node 24+.
 
 ```bash
 pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue@rc vue-router graphql
@@ -245,32 +245,36 @@ TypeScript types `SpeciesCard`, `props.species`, and `data.name` immediately as 
 
 ## 6. CLI workflow and CI checks
 
-Use the `flamme` CLI for CI validation, persisted query manifests, sidecar declarations, and document inspection:
+Use the `flamme` CLI (JSON-first by default; pass `--human` for terminal text) for CI validation, persisted query manifests, sidecar declarations, document inspection, LSP, and MCP:
 
 ```text
-flamme check    [--config <path>] [--json] [--persisted]
-flamme generate [--config <path>] [--declarations] [--persisted] [--watch] [--force] [--silent]
-flamme explain  <Document> [--config <path>] | explain --fragment <Name>
-flamme refs     <Fragment> [--config <path>]
-flamme init     [--dry-run]
+flamme check    [--config <path>] [--client <name>] [--persisted] [--human]
+flamme generate [--config <path>] [--client <name>] [--declarations] [--persisted] [--force] [--human]
+flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
+flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
+flamme init     [--dry-run] [--human]
+flamme lsp      [--config <path>] [--client <name>] [--stdio]
+flamme mcp
 ```
 
-| Command                   | Purpose                                                           |
-| ------------------------- | ----------------------------------------------------------------- |
-| `check`                   | Validate all documents with zero writes (`--json`, `--persisted`) |
-| `generate --declarations` | Emit `*.d.gql.ts` sidecars for tools without content mappers      |
-| `generate`                | Materialize `.flamme/` or `.flamme/persisted.json` on disk        |
-| `explain`                 | Inspect hash, variables, keys, and printed GraphQL for a document |
-| `refs`                    | List every file and line spreading a fragment                     |
-| `init`                    | Scaffold `flamme.config.ts` and update `.gitignore`               |
+| Command                   | Purpose                                                            |
+| ------------------------- | ------------------------------------------------------------------ |
+| `check`                   | Validate all documents with zero writes (`--persisted`, `--human`) |
+| `generate --declarations` | Emit `*.d.gql.ts` sidecars for tools without content mappers       |
+| `generate`                | Materialize `.flamme/` or `.flamme/persisted.json` on disk         |
+| `explain`                 | Inspect hash, variables, keys, and printed GraphQL for a document  |
+| `refs`                    | List every file and line spreading a fragment                      |
+| `init`                    | Scaffold `flamme.config.ts` and update `.gitignore`                |
+| `lsp`                     | Run the Rust-backed GraphQL Language Server over stdio             |
+| `mcp`                     | Serve Flamme capabilities to coding agents over MCP stdio          |
 
-Exit codes: `0` success, `1` compile errors, `2` config/usage error, `3` schema load failure, `4` internal error.
+Exit codes follow AcidCat: `0` success, `1` compile/config/schema failure or negative check verdict (with structured JSON on stdout), `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
 
 ```proof
 id: flamme-check-exit-code
 claim: `flamme check` exits 1 when a project has a broken document and 0 when it is clean.
 check: flamme-check-exit-code
-expected: The broken project exits 1 with its `FLM` diagnostic on stdout and a summary on stderr; the clean project exits 0 with no output.
+expected: The broken project exits 1 with its `FLM` diagnostic in the JSON report on stdout; the clean project exits 0 with `{ "ok": true, ... }`.
 ```
 
 ### Fast clean builds with JSON config

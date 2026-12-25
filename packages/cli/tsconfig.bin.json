@@ -13,5 +13,5 @@
     "rootDir": "src",
     "paths": {}
   },
-  "include": ["src/bin.ts", "src/fast-generate.ts", "src/pipe.ts"]
+  "include": ["src/bin.ts", "src/pipe.ts"]
 }
