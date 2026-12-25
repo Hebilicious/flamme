@@ -34,7 +34,7 @@ export function styleAttr(htmlStyle: Readonly<Record<string, string>> | undefine
 export type SignatureLang = 'graphql' | 'typescript';
 
 /** Renders Pierre token lines into inline dual-theme `<span>` HTML without a `<pre>` wrapper. */
-export function renderTokensInlineHtml(tokenLines: readonly (readonly ThemedToken[])[]): string {
+function renderTokensInlineHtml(tokenLines: readonly (readonly ThemedToken[])[]): string {
   return tokenLines
     .map((line) =>
       line

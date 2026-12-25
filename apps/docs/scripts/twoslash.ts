@@ -188,7 +188,7 @@ export function lookupDirective(
 const highlightedSignatureCache = new Map<string, string>();
 
 /** Highlights a GraphQL or TypeScript tooltip signature with dual-theme Pierre tokens, cached across pages. */
-export function highlightSignature(signature: string, lang: SignatureLang): string {
+function highlightSignature(signature: string, lang: SignatureLang): string {
   const key = `${lang}\u0000${signature}`;
   const cached = highlightedSignatureCache.get(key);
   if (cached !== undefined) {
