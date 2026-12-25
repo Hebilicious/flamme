@@ -220,7 +220,7 @@ One-directional, per `research/vize.md` F:
 
 ## D10. Testing and quality
 
-- Vitest per package, TDD red→green per slice, coverage thresholds enforced, `moon run :test`.
+- Vitest per package, TDD red→green per slice, `moon run :test`.
 - Runtime tests run against a mock transport hook, never the network; the compiler is tested against
   golden artifact fixtures captured from real Houdini behavior where the semantics are copied.
 - The PoC has an integration test against the vendored fixture API and one browser smoke test.

@@ -39,7 +39,7 @@ export interface ClientDiagnostic {
  * Both refusals are usage errors of the command line, not of the config file, so they are reported
  * before anything is compiled: `--client` on a single-schema project has no such concept, and a name
  * the config does not declare is a typo the message can correct by listing the declared ones.
- * `ConfigError` is what the CLI turns into exit code 2 and one `flamme: FLM2001: …` line.
+ * `ConfigError` is what the CLI maps to the declared `ConfigError` failure (exit code 1).
  */
 export function assertClientName(config: ResolvedConfig, name: string | undefined): void {
   if (name === undefined) {
