@@ -58,6 +58,7 @@ interface ReadState {
   stale: boolean;
   missingField?: string;
   unannotatedMissing: boolean;
+  optimisticTouched: boolean;
 }
 
 /** The value of one field plus whether it was absent (which is what `partial` means). */
@@ -125,6 +126,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
       : { requiredNullPath: outcome.requiredNullPath }),
     ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
     ...(state.unannotatedMissing ? { unannotatedMissing: true } : {}),
+    ...(state.optimisticTouched ? { optimisticTouched: true } : {}),
   };
 }
 
@@ -806,12 +808,29 @@ function readRecord(
         ((baseLinksLoaded = true), (baseLinks = baseLayer.links.get(recordId)) !== undefined)
       : state.context.storage.hasRecord(recordId, state.top);
   if (!hasRecord) {
+    if (
+      baseLayer === undefined &&
+      !state.optimisticTouched &&
+      recordId !== '_ROOT_' &&
+      state.context.storage.hasOptimisticOverlay(recordId, state.top)
+    ) {
+      state.optimisticTouched = true;
+    }
     pushSelectionRefs(state, selection, recordId);
     state.partial = true;
     if (selectionHasUnannotatedVisibleField(selection)) {
       state.unannotatedMissing = true;
     }
     return { value: null, cascaded: false };
+  }
+  if (
+    baseLayer === undefined &&
+    !state.optimisticTouched &&
+    recordId !== '_ROOT_' &&
+    !state.context.storage.hasRecord(recordId, state.context.storage.baseLayer()) &&
+    state.context.storage.hasOptimisticOverlay(recordId, state.top)
+  ) {
+    state.optimisticTouched = true;
   }
 
   const out: Record<string, unknown> = {};
@@ -845,6 +864,9 @@ function readRecord(
       state.track(recordId, key);
       markStale(state, recordId, key);
       const resolved = state.context.storage.resolve(recordId, key, state.top);
+      if (resolved.optimistic === true) {
+        state.optimisticTouched = true;
+      }
       if (resolved.found) {
         out[key] = unmarshalField(
           state,
@@ -1152,6 +1174,9 @@ function readField(
   }
 
   const resolved = state.context.storage.resolve(recordId, fieldKey, state.top);
+  if (resolved.optimistic === true) {
+    state.optimisticTouched = true;
+  }
   if (!resolved.found) {
     return MISSING;
   }
@@ -1316,6 +1341,13 @@ function readListField(
     return MISSING;
   }
   state.track(listRecordId(list.name), LIST_IDS_FIELD);
+  if (
+    state.baseLayer === undefined &&
+    !state.optimisticTouched &&
+    state.context.storage.hasOptimisticOverlay(listRecordId(list.name), state.top)
+  ) {
+    state.optimisticTouched = true;
+  }
   const ids = state.context.lists.knownIds(list.name);
   if (ids === null) {
     return MISSING;
@@ -2119,6 +2151,7 @@ function createState(
     fetchPartial: false,
     stale: false,
     unannotatedMissing: false,
+    optimisticTouched: false,
   };
 }
 

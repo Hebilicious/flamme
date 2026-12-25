@@ -636,6 +636,7 @@ export type Info$result = {
 		};
 		readonly " $loadingFrame"?: undefined;
 	} | null;
+	readonly " $loadingFrame"?: undefined;
 } | {
 	readonly species: {
 		readonly id: LoadingType;
@@ -663,6 +664,7 @@ export type Info$result = {
 		};
 		readonly " $loadingFrame": true;
 	};
+	readonly " $loadingFrame": true;
 };
 
 export type Info$input = {

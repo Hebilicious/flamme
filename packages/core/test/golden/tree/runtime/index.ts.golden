@@ -11,6 +11,9 @@ export const cacheKeys: Readonly<Record<string, readonly string[]>> = {
   "Species": ["id"],
 }
 
+/** Embedded value-object types opted into field-level merging via `types.<Type>.merge`. */
+export const cacheMerge: readonly string[] = []
+
 export const defaultKeys: readonly string[] = ["id"]
 
 /** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */

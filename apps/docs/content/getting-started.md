@@ -100,7 +100,7 @@ Flamme loads `flamme.config.ts` (or `flamme.config.json` / `graphql.config.ts`) 
 | `runtimeDir`             | `'.flamme'`                          | Output directory for `flamme generate`                                  |
 | `scalars`                | `{}`                                 | Custom scalar TS types and `marshal`/`unmarshal` hooks                  |
 | `defer`                  | `'server'`                           | `'server'` incremental delivery or `'client'` refetch                   |
-| `types`, `defaultKeys`   | `{}`, `['id']`                       | Per-type cache key fields and `resolveQuery`                            |
+| `types`, `defaultKeys`   | `{}`, `['id']`                       | Per-type cache key fields, embedded `merge`, and `resolveQuery`         |
 | `defaultCachePolicy`     | `'CacheOrNetwork'`                   | Default policy baked into query artifacts                               |
 | `defaultPaginateMode`    | `'Infinite'`                         | `'Infinite'` or `'SinglePage'` for `@paginate`                          |
 | `defaultListPosition`    | `'last'`                             | `'first'` or `'last'` default for `@list` inserts                       |

@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 198
+exports: 199
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -114,6 +114,18 @@ function isMultipart(response: Response): boolean;
 
 ```ts
 async function readMultipartResponse(response: Response): Promise<TransportResponse>;
+```
+
+### `createFragmentRef`
+
+`function` · `src/mask.ts`
+
+```ts
+function createFragmentRef<A extends Artifact<"fragment">>(
+  artifact: A,
+  key: string | number | readonly (string | number)[],
+  variables?: Variables,
+): ArtifactKey<A>;
 ```
 
 ### `fragmentKey`
@@ -878,7 +890,7 @@ class Client {
   subscribe<TData>(artifact: Artifact<"subscription", TData>, options?: QueryOptions): () => void;
   readFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
-    reference: FragmentReference | null | undefined,
+    reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData>;
   subscribeFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
@@ -922,9 +934,9 @@ class Client {
     direction: "forward" | "backward",
     pageVariables: Variables,
   ): Promise<void>;
-  async fetchMissingFields(
-    artifact: Artifact,
-    reference: FragmentReference,
+  async fetchMissingFields<TKey = unknown>(
+    artifact: Artifact<ArtifactKind, unknown, unknown, TKey>,
+    reference: FragmentReference | TKey,
     options?: {
       readonly signal?: AbortSignal;
     },
@@ -1007,6 +1019,7 @@ interface ClientConfig {
   readonly cachePolicy?: CachePolicy;
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   readonly scalars?: ScalarCodecs;
   readonly staleTime?: number | "infinite";
   readonly gc?: CacheGcConfig;
@@ -1894,6 +1907,7 @@ interface DocumentRead<TData> {
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
   readonly unannotatedMissing?: boolean;
+  readonly optimisticTouched?: boolean;
 }
 ```
 
@@ -2104,6 +2118,7 @@ function subscriptionEntriesOf(
 interface CacheConfig {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   readonly defaultKeys?: readonly string[];
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   readonly scalars?: ScalarCodecs;
   readonly staleTime?: number | "infinite";
   readonly gc?: CacheGcConfig;
@@ -2303,6 +2318,7 @@ interface ReadResult<TData> {
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
   readonly unannotatedMissing?: boolean;
+  readonly optimisticTouched?: boolean;
 }
 ```
 

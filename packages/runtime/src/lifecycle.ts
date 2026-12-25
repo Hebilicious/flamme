@@ -653,7 +653,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     if (existing === undefined) {
       return registry.create<TData>(key, requestId, controller);
     }
-    if (dedupeConfigOf(artifact).cancelFirst) {
+    if (existing.controller.signal.aborted || dedupeConfigOf(artifact).cancelFirst) {
       registry.cancel(existing);
       return registry.create<TData>(key, requestId, controller);
     }

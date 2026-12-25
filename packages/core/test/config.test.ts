@@ -292,4 +292,46 @@ export default defineConfig({
     expect(loaded.logLevel).toBe('warn');
     await expect(loadConfig(root)).rejects.toThrow(ConfigError);
   });
+
+  it('validates types.<Type>.merge and rejects combining merge: true with non-empty keys', () => {
+    const valid = resolveConfig(
+      {
+        schemaPath: './schema.graphql',
+        types: {
+          SpeciesSprites: { merge: true },
+          SpeciesMedia: { keys: [], merge: true },
+          Species: { keys: ['id'], merge: false },
+        },
+      },
+      root,
+    );
+    expect(valid.types['SpeciesSprites']?.merge).toBe(true);
+    expect(valid.types['SpeciesMedia']?.merge).toBe(true);
+    expect(valid.types['Species']?.merge).toBe(false);
+
+    expect(() =>
+      resolveConfig(
+        {
+          schemaPath: './schema.graphql',
+          types: {
+            Species: { keys: ['id'], merge: true },
+          },
+        },
+        root,
+      ),
+    ).toThrow(ConfigError);
+
+    expect(() =>
+      resolveConfig(
+        {
+          schemaPath: './schema.graphql',
+          types: {
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- verifying runtime validation of invalid config input
+            SpeciesSprites: { merge: 'yes' as unknown as boolean },
+          },
+        },
+        root,
+      ),
+    ).toThrow(ConfigError);
+  });
 });

@@ -301,6 +301,7 @@ interface ScalarConfig {
 ```ts
 interface TypeConfig {
   readonly keys?: readonly string[];
+  readonly merge?: boolean;
   readonly resolveQuery?: string | ResolveQueryConfig;
 }
 ```

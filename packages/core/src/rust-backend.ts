@@ -263,6 +263,7 @@ function serializeTypes(types: ResolvedConfig['types']): Record<string, Record<s
             };
     out[name] = {
       ...(entry.keys === undefined ? {} : { keys: entry.keys }),
+      ...(entry.merge === undefined ? {} : { merge: entry.merge }),
       ...(resolveQuery === undefined ? {} : { resolveQuery }),
     };
   }

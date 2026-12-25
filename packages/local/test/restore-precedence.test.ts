@@ -56,7 +56,7 @@ function snapshot(): SerializedCache {
     compiler: '0.0.0',
     records: {
       'Species:1': { __typename: 'Species', id: 1, name: 'SNAPSHOT', favorite: true },
-      'Species:99': { __typename: 'Species', id: 99, name: 'ONLY-IN-SNAPSHOT' },
+      'Species:99': { __typename: 'Species', id: 99, name: 'ONLY-IN-SNAPSHOT', favorite: true },
     },
     links: {
       'List:FavoriteSpecies': { ids: ['Species:99'] },
@@ -138,6 +138,7 @@ describe('a restored snapshot fills the payload, it does not replace it', () => 
       __typename: 'Species',
       id: 99,
       name: 'ONLY-IN-SNAPSHOT',
+      favorite: true,
     });
     harness.dispose();
   });

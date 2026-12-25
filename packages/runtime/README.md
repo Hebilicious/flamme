@@ -1,6 +1,6 @@
 # @flamme-graphql/runtime
 
-Flamme stores GraphQL results by entity type and key. Use one client per browser app or server request. Pass the generated `cacheKeys` and `defaultKeys` to `createClient` alongside the transport.
+Flamme stores GraphQL results by entity type and key. Use one client per browser app or server request. Pass the generated `cacheKeys`, `cacheMerge` (as `mergeTypes`), and `defaultKeys` to `createClient` alongside the transport.
 
 ## One-shot requests
 
@@ -37,12 +37,12 @@ files show the resulting types if a check fails.
 
 `client.query` takes a generated operation and its variables. `NetworkOnly` skips the cache lookup and writes the network result to the cache. `client.readQuery` reads synchronously without transport. Use the same variables for the same root field.
 
-A fragment spread gives the parent a reference. Read the selected fields through that reference.
+A fragment spread gives the parent a masked key. Read the selected fields directly through `client.readFragment(Fragment, maskedKey)` (which accepts either a masked `$key` or a raw `FragmentReference`), or build a typed key for a cached record with `createFragmentRef(Fragment, key)`:
 
 ```ts
 const { data } = client.readQuery(AuthorDetail, { id });
-const reference = data?.author?.[" $fragments"].AuthorName;
-const author = client.readFragment(AuthorName, reference);
+const author = client.readFragment(AuthorName, data?.author);
+const byKey = createFragmentRef(AuthorName, id);
 ```
 
 Check for missing data before using it. The fragment owns its field selection.

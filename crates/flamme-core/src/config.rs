@@ -45,12 +45,15 @@ pub struct ResolveQueryConfig {
     pub key: Option<String>,
 }
 
-/// Per-type cache-key and entity-resolution configuration.
+/// Per-type cache-key, embedded-merge, and entity-resolution configuration.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TypeConfig {
     /// Fields that make up the record id, in order.
     #[serde(default)]
     pub keys: Option<Vec<String>>,
+    /// Opts an unkeyed embedded value object into field-level merging across overlapping selections.
+    #[serde(default)]
+    pub merge: Option<bool>,
     /// Root `Query` field that resolves one record of this type on non-`Node` schemas.
     #[serde(rename = "resolveQuery", default)]
     pub resolve_query: Option<ResolveQueryConfig>,

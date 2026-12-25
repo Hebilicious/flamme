@@ -14,6 +14,7 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['PendingValue', runtime.PendingValue],
   ['isPending', runtime.isPending],
   ['isLoaded', runtime.isLoaded],
+  ['createFragmentRef', runtime.createFragmentRef],
   ['fragmentKey', runtime.fragmentKey],
   ['isFragmentRef', runtime.isFragmentRef],
   ['hasFragment', runtime.hasFragment],
@@ -45,6 +46,7 @@ describe('@flamme-graphql/runtime exports', () => {
     expect(typeof runtime.FlammeRuntimeError).toBe('function');
     expect(typeof runtime.isPending).toBe('function');
     expect(typeof runtime.isLoaded).toBe('function');
+    expect(typeof runtime.createFragmentRef).toBe('function');
     expect(typeof runtime.isFragmentRef).toBe('function');
     expect(typeof runtime.hasFragment).toBe('function');
     expect(runtime.PendingValue).toBeInstanceOf(runtime.Pending);

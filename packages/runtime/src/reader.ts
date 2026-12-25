@@ -27,6 +27,7 @@ export interface DocumentRead<TData> {
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
   readonly unannotatedMissing?: boolean;
+  readonly optimisticTouched?: boolean;
 }
 
 export interface ReadDocumentOptions {
@@ -83,6 +84,7 @@ export function readDocument<TData>(
     ...(result.requiredNullPath === undefined ? {} : { requiredNullPath: result.requiredNullPath }),
     ...(result.missingField === undefined ? {} : { missingField: result.missingField }),
     ...(result.unannotatedMissing === true ? { unannotatedMissing: true } : {}),
+    optimisticTouched: result.optimisticTouched === true,
   };
   if (
     options.loading === true ||
@@ -162,9 +164,17 @@ function mergeLoadingView(stored: unknown, frame: unknown): unknown {
   return stored;
 }
 
-/** `true` when a container holds a `Pending` placeholder directly, which is what a frame means. */
+/**
+ * `true` when a container holds a `Pending` placeholder directly, or an array of `Pending`/frame
+ * placeholders (from `@loading(count: n)`), which is what makes the container itself a frame.
+ */
 function hasDirectPlaceholder(value: Record<string, unknown>): boolean {
-  return Object.values(value).some((entry) => entry instanceof Pending);
+  return Object.values(value).some(
+    (entry) =>
+      entry instanceof Pending ||
+      (Array.isArray(entry) &&
+        entry.some((item) => item instanceof Pending || isLoadingFrame(item))),
+  );
 }
 
 /** `true` for an object created by an object literal (never an array, never a `Pending`). */
@@ -246,7 +256,7 @@ export function resolveExposedData<TData>(options: {
     const nextRetained = !read.partial && read.data !== null && !optimistic ? read.data : retained;
     return { data: read.data, nextRetained };
   }
-  if (optimistic && read.missingField !== undefined && DEV) {
+  if ((read.optimisticTouched ?? optimistic) && read.missingField !== undefined && DEV) {
     const field = read.missingField;
     devWarn(
       `An optimistic update for "${artifactName}" omitted field "${field}" which is not cached; holding back the incomplete value until the server answers.`,

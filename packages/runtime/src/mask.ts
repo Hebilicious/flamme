@@ -6,7 +6,7 @@
  * module owns only the runtime half, because the key spelling with its leading space (D2) is a
  * runtime constant every slice must share.
  */
-import type { FragmentKey, FragmentRef } from './artifact.js';
+import type { Artifact, ArtifactKey, FragmentKey, FragmentRef, Variables } from './artifact.js';
 import { stableStringify } from './requests.js';
 
 /** The key a masked read writes fragment references under. `' $fragments'`, leading space (D2). */
@@ -62,6 +62,35 @@ export function hasFragment(value: unknown, name: string): boolean {
   }
   const entry = marker[name];
   return entry === undefined || isFragmentRef(entry);
+}
+
+/**
+ * Builds a typed fragment reference (`ArtifactKey<A>`) for a cached record identified by key.
+ *
+ * Pass a single scalar key (`'overgrow'`, `25`) for single-key types, or an ordered tuple of key
+ * values (`['flamme', 'core']`) matching the type's configured `keys` order for composite keys.
+ * The resulting object matches the masked ` $fragments` channel that `useFragment`,
+ * `client.readFragment`, and `hasFragment` accept.
+ */
+export function createFragmentRef<A extends Artifact<'fragment'>>(
+  artifact: A,
+  key: string | number | readonly (string | number)[],
+  variables: Variables = {},
+): ArtifactKey<A> {
+  let encoded: string;
+  if (Array.isArray(key)) {
+    if (key.length === 0) {
+      throw new Error(
+        `createFragmentRef(${artifact.name}) requires at least one key value for "${artifact.rootType}".`,
+      );
+    }
+    encoded = key.map((part) => String(part)).join('__');
+  } else {
+    encoded = String(key);
+  }
+  const ref: FragmentRef = { parent: `${artifact.rootType}:${encoded}`, variables };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- matches the generated $key channel for this fragment artifact
+  return { [fragmentKey]: { [artifact.name]: ref } } as ArtifactKey<A>;
 }
 
 /**

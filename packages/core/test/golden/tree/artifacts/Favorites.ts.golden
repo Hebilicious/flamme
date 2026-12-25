@@ -157,8 +157,10 @@ export type Favorites$result = {
 		};
 		readonly " $loadingFrame"?: undefined;
 	}>;
+	readonly " $loadingFrame"?: undefined;
 } | {
 	readonly favorites: LoadingType;
+	readonly " $loadingFrame": true;
 };
 
 export type Favorites$input = Record<string, never>;

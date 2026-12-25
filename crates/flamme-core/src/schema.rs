@@ -1817,7 +1817,7 @@ mod tests {
         let mut options = SchemaIndexOptions::default();
         options
             .types
-            .insert("Configured", TypeConfig { keys: Some(vec!["slug".into()]), resolve_query: None });
+            .insert("Configured", TypeConfig { keys: Some(vec!["slug".into()]), ..TypeConfig::default() });
         let indexed = index(&schema, &options);
         assert_eq!(indexed.key_fields_for_type("Item"), ["id"]);
         assert_eq!(indexed.key_fields_for_type("Configured"), ["slug"]);

@@ -758,10 +758,11 @@ function mergeInlineSingle(
     return incoming;
   }
   const selected = selectedFieldNames(state, selection);
-  if (hasSelectionMismatch(previous, incoming, selected)) {
+  const mergeAllowed = state.context.mergeTypes.has(type);
+  if (!mergeAllowed && hasSelectionMismatch(previous, incoming, selected)) {
     warnEmbeddedSelectionMismatch(type, recordId, fieldKey);
   }
-  if (!overlappingScalarsAgree(previous, incoming)) {
+  if (!mergeAllowed && !overlappingScalarsAgree(previous, incoming)) {
     return incoming;
   }
   return mergeInlineRecords(state, selection, previous, incoming, selected);
@@ -786,7 +787,7 @@ function mergeInlineArray(
   }
   const selection = spec.selection ?? {};
   const outcome = mergeInlineArrayElements(state, selection, previous, value);
-  if (outcome.selectionMismatch) {
+  if (outcome.selectionMismatch && !state.context.mergeTypes.has(spec.type)) {
     warnEmbeddedSelectionMismatch(spec.type, recordId, fieldKey);
   }
   return outcome.merged;
@@ -904,13 +905,16 @@ function mergeInlineRecords(
   const fields = selection.fields ?? {};
   for (const [key, value] of Object.entries(incoming)) {
     const prior = previous[key];
-    const nestedSelection = fields[key]?.selection;
+    const nestedField = fields[key];
+    const nestedSelection = nestedField?.selection;
+    const nestedMergeAllowed =
+      nestedField !== undefined && state.context.mergeTypes.has(nestedField.type);
     if (
       nestedSelection !== undefined &&
       isRecord(prior) &&
       isRecord(value) &&
       sameTypename(prior, value) &&
-      overlappingScalarsAgree(prior, value)
+      (nestedMergeAllowed || overlappingScalarsAgree(prior, value))
     ) {
       out[key] = mergeInlineRecords(
         state,
