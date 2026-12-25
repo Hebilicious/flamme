@@ -545,6 +545,14 @@ impl Workspace {
 
         let mut actions = Vec::new();
         for (lsp_diag, fix) in entries {
+            if !context.diagnostics.is_empty()
+                && !context
+                    .diagnostics
+                    .iter()
+                    .any(|item| item.code == lsp_diag.code && item.range == lsp_diag.range)
+            {
+                continue;
+            }
             let matches_diag = ranges_intersect(lsp_diag.range, range);
             let matches_edit = fix.edits.iter().any(|edit| {
                 self.resolve_diagnostic_uri(&edit.file) == canonical_uri
@@ -912,9 +920,15 @@ fn fix_edit_range(edit: &flamme_core::diagnostics::TextFixEdit) -> Range {
     }
 }
 
-/// True when two LSP ranges touch or overlap.
+/// True when two LSP ranges overlap, or a zero-width cursor sits within the other range.
 fn ranges_intersect(a: Range, b: Range) -> bool {
-    a.start <= b.end && b.start <= a.end
+    if a.start == a.end {
+        b.start <= a.start && a.start <= b.end
+    } else if b.start == b.end {
+        a.start <= b.start && b.start <= a.end
+    } else {
+        a.start < b.end && b.start < a.end
+    }
 }
 
 /// Converts 1-based UTF-16 start and end coordinates into a 0-based LSP [`Range`].

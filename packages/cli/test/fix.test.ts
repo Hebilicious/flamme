@@ -127,6 +127,7 @@ type Species {
               endColumn: 17,
               startOffset: 10,
               endOffset: 17,
+              expectedText: ' @cache',
               newText: '',
             },
           ],
@@ -148,6 +149,7 @@ type Species {
               endColumn: 18,
               startOffset: 13,
               endOffset: 18,
+              expectedText: 'ache ',
               newText: '',
             },
           ],
@@ -177,6 +179,7 @@ type Species {
               endColumn: 17,
               startOffset: 10,
               endOffset: 17,
+              expectedText: ' @cache',
               newText: '',
             },
           ],
@@ -198,6 +201,7 @@ type Species {
               endColumn: 17,
               startOffset: 10,
               endOffset: 17,
+              expectedText: ' @cache',
               newText: '',
             },
           ],
@@ -241,5 +245,31 @@ type Species {
         },
       }),
     ).rejects.toThrow(/stale file detected/u);
+
+    await expect(
+      applyDiagnosticFixes(project.root, twoFiles.slice(0, 1), {
+        fs: {
+          readFile: async () => 'mutation A @cachf { id }\n',
+          writeAtomic: async () => {
+            throw new Error('must not write when content changed');
+          },
+        },
+      }),
+    ).rejects.toThrow(/no longer match diagnostic span/u);
+
+    let failCount = 0;
+    await expect(
+      applyDiagnosticFixes(project.root, twoFiles, {
+        fs: {
+          readFile: async (path) => store.get(path) ?? '',
+          writeAtomic: async () => {
+            failCount += 1;
+            if (failCount >= 2) {
+              throw new Error('disk full');
+            }
+          },
+        },
+      }),
+    ).rejects.toThrow(/rollback also failed/u);
   });
 });

@@ -139,6 +139,19 @@ fn emits_verified_utf16_fixes_for_flm1071_and_flm1077_and_never_strips_flm1072()
         escaped_diag.fix.is_none(),
         "escaped JS string literal must not emit a corrupting host-file fix"
     );
+
+    let already_partial = run_validate(vec![(
+        "src/AlreadyPartial.gql",
+        "query AlreadyPartial @partial @cache(partial: true) { species(id: 1) { id } }\n",
+    )]);
+    let dup_diag = already_partial
+        .iter()
+        .find(|d| d.code == "FLM1077")
+        .expect("FLM1077 on already-partial query");
+    assert!(
+        dup_diag.fix.is_none(),
+        "must not propose @partial replacement when @partial is already present"
+    );
 }
 
 #[test]

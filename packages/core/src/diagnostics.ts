@@ -44,6 +44,8 @@ export interface TextFixEdit {
   readonly startOffset: number;
   /** Exclusive host-file UTF-16 end offset. */
   readonly endOffset: number;
+  /** Exact host-file UTF-16 text verified at `[startOffset, endOffset)` when the fix was computed. */
+  readonly expectedText: string;
   /** Replacement text (empty string deletes the span). */
   readonly newText: string;
 }

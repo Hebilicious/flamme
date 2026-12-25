@@ -288,6 +288,7 @@ fn verified_host_fix_edit(
         end_column: column_at(&line_index, end_offset).saturating_sub(1),
         start_offset,
         end_offset,
+        expected_text: expected,
         new_text: new_text.to_string(),
     })
 }
@@ -1236,12 +1237,17 @@ fn validate_document(
                     && !has_selection_loading(Some(definition_selection_set(definition)))
                 {
                     match arg.value {
-                        Value::BooleanValue { value: true, .. } => directive_replace_fix(
-                            document,
-                            directive,
-                            "@partial",
-                            "Replace @cache(partial: true) with @partial",
-                        ),
+                        Value::BooleanValue { value: true, .. }
+                            if find_directive(definition_directives(definition), "partial")
+                                .is_none() =>
+                        {
+                            directive_replace_fix(
+                                document,
+                                directive,
+                                "@partial",
+                                "Replace @cache(partial: true) with @partial",
+                            )
+                        }
                         Value::BooleanValue { value: false, .. } => directive_removal_fix(
                             document,
                             directive,

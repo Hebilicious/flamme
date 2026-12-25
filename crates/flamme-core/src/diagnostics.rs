@@ -77,6 +77,8 @@ pub struct TextFixEdit {
     pub start_offset: u32,
     /// Exclusive host-file UTF-16 end offset.
     pub end_offset: u32,
+    /// Exact host-file UTF-16 text verified at `[start_offset, end_offset)` when the fix was computed.
+    pub expected_text: String,
     /// Replacement text (empty string deletes the span).
     pub new_text: String,
 }
