@@ -1,7 +1,7 @@
 /**
  * Worker thread bootstrap for `@flamme-graphql/core-wasm32-wasi`.
  *
- * Hosts WASI thread workers spawned by `flamme-core` during parallel project reads.
+ * Hosts WASI thread workers spawned by `flamme-core` during parallel project reads and compiles.
  */
 import * as fs from 'node:fs';
 import { parse } from 'node:path';

@@ -7,7 +7,7 @@ slug: "agents-and-ci"
 
 # For agents and CI
 
-Every compiler check that Vite runs in development has a non-interactive CLI equivalent with stable exit codes and `--json` output so CI jobs and coding agents can gate builds and inspect compiled documents without scraping terminal formatting.
+Every compiler check that Vite runs in development has a non-interactive CLI equivalent built on [AcidCat](https://github.com/Hebilicious/acidcat): JSON-first output by default, stable exit codes, and an MCP stdio server (`flamme mcp`) exposing the same capabilities to coding agents without scraping terminal output.
 
 ::: diagram Checking and generating in CI
 scriptable-surfaces
@@ -15,38 +15,45 @@ scriptable-surfaces
 
 ## Exit codes
 
-| Code | Meaning                                                 | Action                                   |
-| ---- | ------------------------------------------------------- | ---------------------------------------- |
-| `0`  | Clean compile (warnings may still appear)               | Continue pipeline                        |
-| `1`  | One or more `FLM1xxx` error diagnostics                 | Fix reported documents                   |
-| `2`  | Bad CLI flags, missing config, or unknown document name | Fix CLI invocation or `flamme.config.ts` |
-| `3`  | GraphQL schema load failure (`FLM2002`)                 | Check `schemaPath`, `schema`, or `url`   |
-| `4`  | Internal crash (prints stack trace)                     | Report bug with stack trace              |
+| Code  | Meaning                                                                                                | Action                                        |
+| ----- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `0`   | Clean run (warnings may still appear) or clean shutdown of `mcp` or `lsp` after `SIGINT`               | Continue pipeline                             |
+| `1`   | Negative check verdict or declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`) | Inspect JSON `_tag` / `diagnostics` on stdout |
+| `2`   | Unknown command                                                                                        | Check `flamme --help`                         |
+| `3`   | Invalid CLI flags or missing required input                                                            | Fix CLI invocation                            |
+| `5`   | Internal error                                                                                         | Report bug                                    |
+| `130` | Cancellation before dispatch, an interrupted one-shot command or a forced server exit                  | Re-run when ready                             |
 
 ## Command overview
 
-| Command                                           | Purpose                                                              |
-| ------------------------------------------------- | -------------------------------------------------------------------- |
-| `flamme check [--json] [--persisted]`             | Read-only validation (plus persisted manifest drift check `FLM1025`) |
-| `flamme explain <Document> [--fragment] [--json]` | Prints hash, variables, cache keys, types, and printed wire GraphQL  |
-| `flamme refs <Fragment> [--json]`                 | Lists every file, line, and column spreading a fragment              |
-| `flamme generate [--declarations] [--persisted]`  | Materializes `.flamme/`, `*.d.gql.ts` sidecars, or `persisted.json`  |
-| `flamme lsp [--stdio]`                            | Rust-backed GraphQL LSP ([Editor setup](/editor-setup))              |
-| `tsc --runExternalCode --noEmit`                  | Native typechecking over `.vue`, `<fragment>`, `.gql`, and `.ts`     |
+| Command                                                    | Purpose                                                                                                            |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `flamme check [--persisted] [--client <name>]`             | Read-only validation (plus persisted manifest drift check `FLM1025`)                                               |
+| `flamme explain <name> [--fragment] [--client <name>]`     | Prints hash, variables, cache keys, types, and printed wire GraphQL                                                |
+| `flamme refs <fragment> [--client <name>]`                 | Lists every file, line, and column spreading a fragment                                                            |
+| `flamme generate [--declarations] [--persisted] [--force]` | Materializes `.flamme/`, `*.d.gql.ts` sidecars, or `persisted.json`                                                |
+| `flamme init [--dry-run]`                                  | Scaffolds `flamme.config.ts`, `tsconfig.json` extends, and `.gitignore`                                            |
+| `flamme lsp [--stdio]`                                     | Rust-backed GraphQL LSP ([Editor setup](/editor-setup))                                                            |
+| `flamme mcp`                                               | Serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, and `project_init` over MCP stdio |
+| `tsc --runExternalCode --noEmit`                           | Native typechecking over `.vue`, `<fragment>`, `.gql`, and `.ts`                                                   |
+
+Pass `--human` to any command for human-formatted terminal output; `--json` remains accepted as an explicit JSON flag.
+
+Cancelling `flamme generate` before it starts to write or delete leaves the project unchanged. After that it finishes writing and reports its real result, unless a second `SIGINT`, or one second after the first, stops the process.
 
 ## Validating in CI with `flamme check`
 
-`flamme check` validates all GraphQL documents without writing files, exiting `1` on errors and `0` on warnings (such as `FLM1023` or `FLM1031`). Diagnostics format as `<file>:<line>:<column>  FLMxxxx  <message>` (stdout in `check`, stderr in `generate`). See [Errors](/errors) for every diagnostic code.
+`flamme check` validates all GraphQL documents without writing files, exiting `1` on errors and `0` on warnings (such as `FLM1023` or `FLM1031`). Stdout emits a single JSON report (`{ "ok", "documents", "diagnostics" }`) whenever compilation runs, or a tagged declared failure (`{ "_tag": "ConfigError" | "SchemaError", "code", "message" }`) when config or schema loading fails. See [Errors](/errors) for every diagnostic code.
 
 ```bash
-pnpm exec flamme check --json
+pnpm exec flamme check
 ```
 
 ```proof
 id: flamme-check-json-diagnostic
-claim: `flamme check --json` outputs machine-readable diagnostics with code, severity, file, line, and column.
+claim: `flamme check` outputs machine-readable JSON diagnostics with code, severity, file, line, and column.
 check: flamme-check-json-diagnostic
-expected: The JSON output is an array containing an `FLM1xxx` error record with exact file, line, and column coordinates.
+expected: The JSON output is a report object whose `diagnostics` array contains an `FLM1xxx` error record with exact file, line, and column coordinates.
 ```
 
 For persisted-query allowlists, commit `.flamme/persisted.json` locally (`flamme generate --persisted`) and run `flamme check --persisted` alone in CI so drift fails with `FLM1025`.
@@ -55,11 +62,13 @@ For persisted-query allowlists, commit `.flamme/persisted.json` locally (`flamme
 
 ```bash
 pnpm exec flamme explain Info
-pnpm exec flamme explain --fragment SpriteInfo
+pnpm exec flamme explain SpriteInfo --fragment
 pnpm exec flamme refs SpriteInfo
 ```
 
-```text:flamme explain Info
+Pass `--human` for column-aligned terminal text:
+
+```text:flamme explain Info --human
 rootType    Query
 hash        97a269a62aa1c2118c59ed0009e56e1dcd686a89efe354e93194349d09842de2
 source      src/pages/[[id]]/+page.gql
@@ -72,16 +81,26 @@ pagination  species.moves (cursor, SinglePage, pageSize 1)
 keys        species  Species  id
 ```
 
-```text:flamme refs SpriteInfo
+```text:flamme refs SpriteInfo --human
 definition  src/components/Sprite/SpriteInfo.gql:1:1
 spreads     2
   SpeciesPreview            src/components/SpeciesPreview/SpeciesPreview.gql:4:3  fragment
   Info                      src/pages/[[id]]/+page.gql:8:4  query
 ```
 
-## Structured `--json` output
+## Serving coding agents over MCP (`flamme mcp`)
 
-Pass `--json` to `check`, `explain`, or `refs` for one valid JSON value on stdout (`[]` for a clean `check`; `{ "error": { "code", "message" } }` on early config failures like `FLM2001`). Every diagnostic record shares seven keys:
+`flamme mcp` starts a local MCP server over stdio exposing the same validated catalog (`project_check`, `project_generate`, `document_explain`, `fragment_refs`, and `project_init`):
+
+```bash
+pnpm exec flamme mcp
+```
+
+Every tool carries MCP hint annotations (`readOnlyHint`, `idempotentHint`) and returns typed JSON results with `isError: true` on negative check verdicts or declared failures.
+
+## Structured JSON output
+
+Every command prints one valid JSON object on stdout by default (pretty-printed on a TTY, compact one-line JSON when piped). Declared failures carry a `_tag` (`ConfigError`, `SchemaError`, `CompileFailed`, or `NotFound`). Every diagnostic record shares seven keys:
 
 | Key        | Type             | Meaning                             |
 | ---------- | ---------------- | ----------------------------------- |
@@ -93,18 +112,18 @@ Pass `--json` to `check`, `explain`, or `refs` for one valid JSON value on stdou
 | `column`   | `number`         | 1-based column number               |
 | `hint`     | `string \| null` | Fix suggestion, or `null`           |
 
-Filter scripts by `code` (e.g. `jq '.[] | select(.code == "FLM1031")'`) rather than matching message prose.
+Filter scripts by `code` (e.g. `jq '.diagnostics[] | select(.code == "FLM1031")'`) rather than matching message prose.
 
 ## Headless verification loop
 
 Because `@flamme-graphql/content-mapper` and `@vue/content-mapper` type `.gql` files and `<fragment lang="graphql">` blocks directly in memory, CI does not need `flamme generate` before typechecking:
 
 ```bash
-pnpm exec flamme check --json
+pnpm exec flamme check
 pnpm exec tsc --runExternalCode --noEmit --pretty false
 ```
 
-1. `flamme check --json` validates GraphQL documents and 1:1 fragment ownership (`FLM1075`, `FLM1076`). Stop here if exit code is non-zero.
+1. `flamme check` validates GraphQL documents and 1:1 fragment ownership (`FLM1075`, `FLM1076`). Stop here if exit code is non-zero.
 2. `tsc --runExternalCode --noEmit --pretty false` type-checks `.vue`, `.gql`, and `.ts` with one parseable line per error:
 
 ```console
