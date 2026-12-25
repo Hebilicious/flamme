@@ -15,20 +15,11 @@ const { sprites, artwork, available, warming, incomplete, cacheAll, refresh } = 
 const count = (value: number) => value.toLocaleString('en-US');
 let mediaTimer: ReturnType<typeof setInterval>;
 const { status, online, syncing, pending, error, retry, lastSyncedAt } = useSyncStatus();
-const {
-  events,
-  activeRequests,
-  syncEvent,
-  stream,
-  totalRequests,
-  cacheHits,
-  localCacheReads,
-  totalBytes,
-} = useFlammeTelemetry();
+const { events, activeRequests, syncEvent, totalRequests, cacheHits, localCacheReads, totalBytes } =
+  useFlammeTelemetry();
 const live = computed(() => ({
   events: events.value,
   active: activeRequests.value.map((request) => request.name).join(', '),
-  stream: stream.value,
   syncEvent: syncEvent.value,
   wire: totalRequests.value,
   cache: cacheHits.value,
@@ -40,8 +31,7 @@ const display = computed(() => frozen.value ?? live.value);
 function clearHistory(): void {
   events.value = [];
   syncEvent.value = '';
-  stream.value = '';
-  if (frozen.value) frozen.value = { ...frozen.value, events: [], syncEvent: '', stream: '' };
+  if (frozen.value) frozen.value = { ...frozen.value, events: [], syncEvent: '' };
 }
 const pinned = ref(false);
 const compact = ref(false);
@@ -127,7 +117,6 @@ onBeforeUnmount(() => {
     </div>
     <div class="activity">
       <span>{{ display.active ? 'In flight · ' + display.active : 'Idle' }}</span>
-      <span v-if="display.stream">{{ display.stream }}</span>
     </div>
     <section class="offline-media" aria-label="Offline media">
       <div class="sync">

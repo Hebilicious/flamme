@@ -27,7 +27,6 @@ let nextEventId = 1;
 const events = shallowRef<readonly TelemetryEvent[]>([]);
 const activeRequests = shallowRef<readonly { id: number; name: string }[]>([]);
 const syncEvent = ref('');
-const stream = ref('');
 const totalRequests = ref(0);
 const totalBytes = ref(0);
 const localCacheReads = ref(0);
@@ -85,7 +84,6 @@ export function resetTelemetry(): void {
   events.value = [];
   activeRequests.value = [];
   syncEvent.value = '';
-  stream.value = '';
   totalRequests.value = 0;
   totalBytes.value = 0;
   localCacheReads.value = 0;
@@ -135,7 +133,6 @@ export function useFlammeTelemetry() {
     events,
     activeRequests,
     syncEvent,
-    stream,
     totalRequests,
     totalBytes,
     localCacheReads,

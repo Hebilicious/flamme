@@ -86,12 +86,11 @@ keys        species  Species  id
             species.evolution_chain[]  Species  id`;
 
 const references = `definition  src/components/Sprite/SpriteInfo.gql:1:1
-spreads     5
-  Route__id___5k7ygg        .flamme/composed/Route__id___5k7ygg.composed.gql:9:5  query
-  DexRow                    src/components/DexRow/DexRow.gql:7:3  fragment
+spreads     4
+  Route__id___5k7ygg        .flamme/composed/Route__id___5k7ygg.composed.gql:18:5  query
+  DexRow                    src/components/DexRow/DexRow.gql:15:3  fragment
   SpeciesPreview            src/components/SpeciesPreview/SpeciesPreview.gql:5:3  fragment
-  SpeciesStats              src/documents/SpeciesStats.gql:7:5  query
-  Info                      src/pages/[[id]]/+page.gql:29:5  query`;
+  Info                      src/pages/[[id]]/+page.gql:18:5  query`;
 
 function navigate(event: KeyboardEvent, index: number) {
   const keys = new Map([

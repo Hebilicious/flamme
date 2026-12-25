@@ -8,7 +8,7 @@ import type {
 } from 'three';
 
 export type LightPreset = 'Daylight' | 'Lab' | 'Hologram';
-export type ViewCommand = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | '+' | '-' | 'Home';
+type ViewCommand = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | '+' | '-' | 'Home';
 
 interface StudioEvents {
   readonly action: (clip: number, playing: boolean, held: boolean) => void;
@@ -345,9 +345,6 @@ export async function loadStudio(
         rotating = enabled;
         then = performance.now();
         schedule();
-      },
-      speed(value: number) {
-        mixer.timeScale = value;
       },
       expand(open: boolean) {
         orbit.enableZoom = open;

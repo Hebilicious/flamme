@@ -15,14 +15,6 @@ const props = defineProps<{
   readonly types: readonly string[];
   readonly defenses: InfoSpecies['typeDefenses'];
 }>();
-const glyph = {
-  immune: '⊘',
-  'quad-resist': '↓↓',
-  resist: '↓',
-  neutral: '–',
-  weak: '↑',
-  'quad-weak': '↑↑',
-};
 const selected = ref<PokemonTypeName | null>(null);
 const cells = computed(() =>
   computeTypeDefenses(props.types).map(({ type, multiplier }) => {
@@ -54,14 +46,14 @@ const chart = computed(() => ({
         :key="cell.type"
         :data-type="cell.type"
         :data-bucket="cell.bucket"
+        :aria-label="
+          cell.type + ' against ' + types.join(' / ') + ' ' + formatMultiplier(cell.multiplier)
+        "
         :aria-pressed="cell.type === current.type"
         @click="selected = cell.type"
       >
         <TypeEmblem :type="cell.type" :size="20" />{{ cell.type }}
-        <b
-          ><span aria-hidden="true">{{ glyph[cell.bucket] }}</span>
-          {{ formatMultiplier(cell.multiplier) }}</b
-        >
+        <b v-if="cell.multiplier !== 1">{{ formatMultiplier(cell.multiplier) }}</b>
       </button>
     </div>
     <footer>
@@ -99,8 +91,9 @@ button b {
   grid-column: 1/-1;
   font: 600 1rem var(--digits);
 }
-button span {
-  font-size: 0.75rem;
+button[data-bucket='neutral']:not([aria-pressed='true']) {
+  color: var(--muted);
+  background: var(--panel);
 }
 button svg {
   color: var(--type-fg);
@@ -114,7 +107,7 @@ button[data-bucket$='resist'] {
 button[data-bucket='immune'] {
   background-color: color-mix(in srgb, var(--stat-elite) 24%, var(--panel));
 }
-.matrix button {
+.matrix button:not([data-bucket='neutral']) {
   background-image: linear-gradient(
     145deg,
     color-mix(in srgb, var(--type-color) 26%, transparent),

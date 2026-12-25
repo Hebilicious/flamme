@@ -53,7 +53,7 @@ const pending = usePendingNavigation();
 const { partyIds, setParty } = usePartyStore();
 const replacement = ref<number | null>(null);
 const sortOpen = ref(false);
-const draft = shallowRef<DexView | null>(null);
+const filtersOpen = ref(false);
 const activeIndex = ref(0);
 const speciesIndex = computed(() => props.nodes.map(indexSpecies));
 const generations = computed(() => [...new Set(props.nodes.map((node) => node.generation))]);
@@ -66,11 +66,6 @@ const filter = computed(() =>
 const grid = computed(() => filter.value.view === 'grid');
 const rows = computed(() =>
   selectSpecies(speciesIndex.value, filter.value, filter.value.party ? partyIds.value : []),
-);
-const previewCount = computed(() =>
-  draft.value
-    ? selectSpecies(speciesIndex.value, draft.value, partyIds.value).length
-    : rows.value.length,
 );
 const facetCount = computed(() => {
   const f = filter.value;
@@ -102,19 +97,6 @@ function commit(change: Partial<DexView>, mode: 'push' | 'replace' = 'push'): vo
     if (!failure && props.nodes.length && change.view === undefined) recordLocalRead();
     return failure;
   });
-}
-
-function editFacets(change: Partial<DexView>): void {
-  if (draft.value) draft.value = { ...draft.value, ...change };
-  else commit(change);
-}
-
-function applyDraft(): void {
-  if (draft.value) {
-    const { type, type2, generation, flags, fav, party } = draft.value;
-    commit({ type, type2, generation, flags, fav, party });
-    draft.value = null;
-  }
 }
 
 function clearFilter(): void {
@@ -603,7 +585,7 @@ defineExpose({ focusSearch });
         class="key filter-key"
         :aria-label="`Filters, ${facetCount} active, ${rows.length} results`"
         data-testid="dex-filters"
-        @click="draft = filter"
+        @click="filtersOpen = true"
       >
         <InstrumentIcon name="filter" :size="20" /><span v-if="facetCount">{{ facetCount }}</span>
       </button>
@@ -664,11 +646,11 @@ defineExpose({ focusSearch });
     <div class="workspace">
       <aside class="filter-rail" aria-label="Dex filters">
         <DexFacets
-          v-if="!draft"
+          v-if="!filtersOpen"
           :filter="filter"
           :types="types"
           :generations="generations"
-          @change="editFacets"
+          @change="commit"
         />
       </aside>
       <div
@@ -760,12 +742,20 @@ defineExpose({ focusSearch });
         </table>
       </div>
     </div>
-    <InstrumentSheet v-if="draft" title="National Dex" @close="draft = null">
-      <DexFacets :filter="draft" :types="types" :generations="generations" @change="editFacets" />
+    <InstrumentSheet v-if="filtersOpen" title="Filters" @close="filtersOpen = false">
+      <DexFacets
+        in-sheet
+        :filter="filter"
+        :types="types"
+        :generations="generations"
+        @change="commit"
+      />
       <template #actions>
-        <button class="key" type="button" @click="draft = null">Cancel</button>
-        <button type="button" class="key primary show-results" @click="applyDraft">
-          Show {{ previewCount }}
+        <button v-if="facetCount" class="key" type="button" @click="commit(emptyFacets)">
+          Reset
+        </button>
+        <button type="button" class="key primary show-results" @click="filtersOpen = false">
+          Done · {{ rows.length }}
         </button>
       </template>
     </InstrumentSheet>
@@ -773,12 +763,7 @@ defineExpose({ focusSearch });
       v-if="sortOpen"
       :order="filter.sort"
       @close="sortOpen = false"
-      @apply="
-        (sort) => {
-          commit({ sort });
-          sortOpen = false;
-        }
-      "
+      @apply="commit({ sort: $event })"
     />
     <InstrumentSheet
       v-if="replacement !== null"
@@ -1069,6 +1054,7 @@ th button span {
 }
 .show-results {
   min-width: 8rem;
+  margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
 }
 .replace-slots {

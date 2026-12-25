@@ -1,9 +1,8 @@
 <script setup vapor lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
 import { useRoute } from 'vue-router';
 import { formatDexNumber } from '../../shared/dex-search.js';
-import { indexSpecies, speciesRanker } from '../dex-index.js';
 import { loadedSpeciesList } from '../dex-types.js';
 import { generationFromQuery } from '../generation-filter.js';
 import SpeciesList from '../pages/dex/+page.gql';
@@ -14,12 +13,13 @@ import { speciesLocation } from '../species-path.js';
 import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 import MoveChip from './MoveChip.vue';
+import SpeciesListPicker from './SpeciesListPicker.vue';
 import TeamSwitcher from './TeamSwitcher.vue';
 import NavLink from './NavLink.vue';
 
 const emit = defineEmits<{ readonly close: [] }>();
 const route = useRoute();
-const { partyIds, teams, activeMembers, inParty, toggleMember, isFull } = usePartyStore();
+const { partyIds, teams, activeMembers, toggleMember, isFull } = usePartyStore();
 const { submit } = usePartyWrite();
 function toggle(id: number) {
   toggleMember(id);
@@ -38,16 +38,11 @@ const setups = computed(() => activeMembers.value.filter((member) => member.move
 const hasLoadouts = computed(() =>
   teams.value.some((team) => team.members.some((member) => member.moves.length)),
 );
-const search = ref('');
 const slots = computed(() => Array.from({ length: MAX_PARTY_SLOTS }, (_, i) => partyIds.value[i]));
-const index = computed(() => loadedSpeciesList(data.value)?.speciesList.map(indexSpecies) ?? []);
+const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
 function nameFor(id: number): string {
-  return index.value.find(({ node }) => node.id === id)?.node.name ?? formatDexNumber(id);
+  return index.value.find((node) => node.id === id)?.name ?? formatDexNumber(id);
 }
-const options = computed(() => {
-  const rank = speciesRanker(search.value);
-  return index.value.filter((entry) => !inParty(entry.node.id) && rank(entry) >= 0).slice(0, 12);
-});
 </script>
 
 <template>
@@ -109,30 +104,7 @@ const options = computed(() => {
         <InstrumentIcon name="chevron-right" :size="18" />
       </NavLink>
     </template>
-    <template v-else-if="index.length">
-      <label class="field">
-        <InstrumentIcon name="search" :size="20" />
-        <input
-          v-model="search"
-          autofocus
-          type="search"
-          aria-label="Add to party"
-          placeholder="Add by name or #"
-        />
-      </label>
-      <button
-        v-for="({ node }, position) in options"
-        :key="position"
-        class="option"
-        type="button"
-        @click="toggle(node.id)"
-      >
-        <img :src="`/sprites/${node.id}.png`" alt="" width="44" height="44" />
-        <small>{{ formatDexNumber(node.id) }}</small>{{ node.name }}
-        <InstrumentIcon name="plus" :size="18" />
-      </button>
-      <p v-if="!options.length">No matching species</p>
-    </template>
+    <SpeciesListPicker v-else-if="index.length" :species="index" :ids="partyIds" @choose="toggle" />
     <button type="button" class="key" v-else-if="errors?.length" @click="refetch()">
       Retry species
     </button>
@@ -223,11 +195,7 @@ const options = computed(() => {
   display: flex;
   align-items: center;
   height: var(--hit);
-  margin: 0;
-}
-.field,
-.full {
-  margin-bottom: 0.5rem;
+  margin: 0 0 0.5rem;
 }
 .option {
   display: flex;

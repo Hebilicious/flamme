@@ -44,6 +44,14 @@ describe('a hand-written route beside the generated table', () => {
     app.dispose();
   });
 
+  it('opens the National Dex for a URL no page owns', async () => {
+    const mock = createMockTransport({ species: FIXTURE_SPECIES });
+    const app = await mountApp({ transport: mock.transport, path: '/stats/6' });
+    expect(app.router.currentRoute.value.fullPath).toBe('/dex');
+    expect(app.wrapper.find('[data-testid="dex-filters"]').exists()).toBe(true);
+    app.dispose();
+  });
+
   it('composes the hand-written record with the generated table, under the generated layout', async () => {
     const mock = createMockTransport({ species: FIXTURE_SPECIES });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
@@ -55,9 +63,9 @@ describe('a hand-written route beside the generated table', () => {
       'dex',
       'moves',
       'party',
-      'stats.[[id]]',
       'types',
       'legacy-species',
+      'unknown',
     ]);
     const legacy = app.routes.find((route) => route.name === 'legacy-species');
     expect(legacy?.path).toBe('/pokemon/:id');

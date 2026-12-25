@@ -175,11 +175,6 @@ export function testRouter(): Router {
         name: 'species',
         component: { render: () => null },
       },
-      {
-        path: '/stats/:id?',
-        name: 'stats',
-        component: { render: () => null },
-      },
     ],
   });
 }

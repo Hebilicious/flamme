@@ -1,7 +1,7 @@
 import { memoryAdapter } from '@flamme-graphql/local';
 import type { TransportFn } from '@flamme-graphql/runtime';
 import { graphql } from 'graphql';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { mountApp, waitFor, type MountedApp } from './helpers/app.js';
 import { createContext } from '../server/context.js';
@@ -31,7 +31,18 @@ function fixture() {
   return { context, transport };
 }
 
+beforeEach(() => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   resetTelemetry();
   resetPartyStore();
 });
@@ -106,9 +117,9 @@ it('manages saved teams, syncs the active roster and switches teams from the doc
   await wrapper.find('dialog [aria-label="Switch to Sun"]').trigger('click');
   await waitFor(() => context.party[0] === 6 && !app.local.status.pending, client);
   expect(wrapper.find('.party-label').text()).toContain('1 / 6');
-  await waitFor(() => wrapper.find('[aria-label="Add to party"]').exists(), client);
-  await wrapper.find('[aria-label="Add to party"]').setValue('Pikachu');
-  await wrapper.find('dialog .option').trigger('click');
+  await waitFor(() => wrapper.find('[aria-label="Search species"]').exists(), client);
+  await wrapper.find('[aria-label="Search species"]').setValue('Pikachu');
+  await wrapper.find('[aria-label="Choose Pikachu"]').trigger('click');
   await waitFor(() => context.party.length === 2 && !app.local.status.pending, client);
   expect(context.party).toEqual([6, 25]);
   await wrapper.find('dialog [aria-label="Remove #0025"]').trigger('click');
@@ -291,6 +302,11 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
     ),
   );
   expect(wrapper.find('.reading').text()).toContain('Total 4×');
+  expect(wrapper.find('.cell[aria-label="normal against fire 1×"]').text()).toBe('');
+  expect(wrapper.find('.cell[aria-label="water against fire 2×"]').text()).toBe('2×');
+  expect(
+    wrapper.find('.sandbox-results [aria-label="normal against fire / flying 1×"]').text(),
+  ).toBe('normal');
   expect(wrapper.find('.sandbox a').attributes('href')).toBe('/dex?type=fire&type2=flying');
   expect(wrapper.find('.sandbox-results [data-type="ground"]').text()).toContain('0×');
   const cursor = wrapper.find('.cell[tabindex="0"]');
@@ -327,6 +343,7 @@ it('keeps single attacks and independent chart pages available without a saved q
   const { wrapper, client } = app;
   await waitFor(() => wrapper.findAll('.single button').length === 18, client);
   expect(wrapper.find('.single [data-type=ground]').text()).toContain('0×');
+  expect(wrapper.find('.single [aria-label="electric against normal 1×"]').text()).toBe('normal');
   await pick(app, 'Attacking type', 'Ice');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'ice', client);
   expect(wrapper.find('.single [data-type=ground]').text()).toContain('2×');
@@ -488,30 +505,55 @@ it('adds a member optimistically and permits undo or retry after rejection', asy
   expect(useFlammeTelemetry().syncEvent.value).toBe('SetParty · confirmed');
 });
 
-it('extends the member picker locally and resets its window on search or favorites', async ({
-  onTestFinished,
-}) => {
-  const app = await mountApp({ transport: fixture().transport, path: '/party' });
-  onTestFinished(() => app.dispose());
-  const { wrapper, client } = app;
-  await waitFor(() => wrapper.find('.slot').exists(), client);
-  await button(app, 'Add a member').trigger('click');
-  const options = () => wrapper.findAll('button[aria-label^="Choose "]');
-  await waitFor(() => options().length > 0, client);
-  const wire = useFlammeTelemetry().totalRequests.value;
-  expect(options()).toHaveLength(40);
-  await button(app, 'Load more', 'dialog').trigger('click');
-  expect(options()).toHaveLength(80);
-  await wrapper.find('dialog input').setValue('Pikachu');
-  expect(options()).toHaveLength(1);
-  await wrapper.find('dialog input').setValue('');
-  expect(options()).toHaveLength(40);
-  await button(app, 'Load more', 'dialog').trigger('click');
-  await button(app, 'Favorites', 'dialog').trigger('click');
-  await button(app, 'Favorites', 'dialog').trigger('click');
-  expect(options()).toHaveLength(40);
-  expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
-});
+for (const sheet of ['Battle Box', 'Add a member']) {
+  it('scrolls through the whole roster in ' + sheet, async ({ onTestFinished }) => {
+    const app = await mountApp({ transport: fixture().transport, path: '/party' });
+    onTestFinished(() => app.dispose());
+    const { wrapper, client } = app;
+    await waitFor(() => wrapper.find('.slot').exists(), client);
+    let intersect: (() => void) | undefined;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(
+          readonly callback: (entries: { isIntersecting: boolean }[]) => void,
+          readonly options: IntersectionObserverInit,
+        ) {}
+        observe(target: Element) {
+          if (
+            this.options.root === wrapper.find('dialog .sheet-content').element &&
+            this.options.root.contains(target)
+          ) {
+            intersect = () => this.callback([{ isIntersecting: true }]);
+          }
+        }
+        disconnect() {}
+      },
+    );
+    if (sheet === 'Battle Box') await wrapper.find('.party-label').trigger('click');
+    else await button(app, 'Add a member').trigger('click');
+    const options = () => wrapper.findAll('dialog button[aria-label^="Choose "]');
+    await waitFor(() => wrapper.find('dialog .option').exists(), client);
+    expect(options()).toHaveLength(40);
+    expect(intersect).toBeDefined();
+    const wire = useFlammeTelemetry().totalRequests.value;
+    intersect?.();
+    await waitFor(() => options().length === 80, client);
+    expect(options().at(-1)?.text()).toContain('Slowbro');
+    wrapper.find('dialog .sheet-content').element.scrollTop = 4400;
+    await wrapper.find('dialog input').setValue('ピカチュウ');
+    expect(options().map((item) => item.attributes('aria-label'))).toEqual(['Choose Pikachu']);
+    expect(wrapper.find('dialog .sheet-content').element.scrollTop).toBe(0);
+    await wrapper.find('dialog input').setValue('#1025');
+    expect(options().map((item) => item.attributes('aria-label'))).toEqual(['Choose Pecharunt']);
+    expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
+    await wrapper.find('dialog [aria-label="Favorite Pecharunt"]').trigger('click');
+    await wrapper.find('dialog input').setValue('');
+    expect(options()).toHaveLength(40);
+    await button(app, 'Favorites', 'dialog').trigger('click');
+    expect(wrapper.find('dialog [aria-label="Choose Pecharunt"]').exists()).toBe(true);
+  });
+}
 
 it('keeps move details readable when a learner request fails and retries just that list', async ({
   onTestFinished,
@@ -580,10 +622,10 @@ it('warms missing tool indexes once and leaves secondary data on demand', async 
       .filter((e) => e.prefetch)
       .map((e) => e.operationName)
       .toSorted(),
-  ).toEqual(['AbilitiesIndex', 'MovesIndex', 'PartyRoster']);
-  expect(hud.totalRequests.value).toBe(4);
+  ).toEqual(['AbilitiesIndex', 'MovesIndex', 'PartyRoster', 'SpeciesList']);
+  expect(hud.totalRequests.value).toBe(5);
   await warmToolIndexes(app.client, prefetch);
-  expect(hud.totalRequests.value).toBe(4);
+  expect(hud.totalRequests.value).toBe(5);
   expect(hud.cacheHits.value).toBe(0);
 });
 

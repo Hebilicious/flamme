@@ -3,7 +3,7 @@
   --chapter-pad: 18px;
   --well-height: 368px;
   --stage-rail: 52px;
-  --identity-width: 272px;
+  --identity-width: 296px;
   --brief-width: 320px;
   padding: 12px 0 var(--s8);
   min-width: 0;
@@ -214,7 +214,7 @@
 .dossier .studio-keys button:has(.light-label) {
   padding-inline: 10px;
 }
-@container stage (max-width: 32rem) {
+@container stage (max-width: 36rem) {
   .dossier .media-keys {
     padding-inline: 8px;
     gap: 4px;
@@ -225,6 +225,23 @@
   .dossier .studio-keys .trigger {
     gap: 2px;
     padding-inline: 7px;
+  }
+}
+@container stage (max-width: 26rem) {
+  .dossier .studio-keys .trigger {
+    justify-content: center;
+  }
+  .dossier .studio-keys .trigger span {
+    display: none;
+  }
+  .dossier .studio-keys .form .trigger::before {
+    content: 'Form';
+  }
+  .dossier .studio-keys .clip .trigger::before {
+    content: 'Clip';
+  }
+  .dossier .studio-keys .chevron {
+    margin: 0;
   }
 }
 @container stage (max-width: 23rem) {
@@ -242,6 +259,20 @@
   }
   .dossier .studio-keys .chevron {
     width: 12px;
+  }
+}
+@container stage (max-width: 21rem) {
+  .dossier .studio-keys {
+    --key-height: 30px;
+    gap: 2px;
+    padding-inline: 4px;
+  }
+  .dossier .studio-keys .trigger {
+    padding-inline: 2px;
+    gap: 0;
+  }
+  .dossier .studio-keys .media-status {
+    padding: 0;
   }
 }
 .media-keys .switch {
@@ -307,7 +338,7 @@
 }
 @media (max-width: 69.99rem) {
   .dossier {
-    --identity-width: 260px;
+    --identity-width: 284px;
     --well-height: 360px;
   }
 }

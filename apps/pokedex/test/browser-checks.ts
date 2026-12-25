@@ -1993,7 +1993,7 @@ ${TRACK_IN_FLIGHT}
  * The pending screen against the loaded one, block by block.
  *
  * The route's documents are held back at the network layer, so the two states can be measured
- * separately. The identity, viewer, entry rail, controls and navigation reserve their final
+ * separately. The identity, viewer, featured entry, controls and navigation reserve their final
  * geometry while the species data loads.
  *
  * A pending screen only exists for a species the store cannot answer, so the probe empties the store
@@ -2026,7 +2026,7 @@ ${CLEAR_DURABLE_STORE}
     return {
       hero: of('#species-panel'), stage: of('.stage'), nameplate: of('.nameplate'), number: of('.serial'),
       sprite: of('.species-sprite-frame'), types: of('.species-types'), flavor: of('.entry-copy'), well: of('#specimen-well'),
-      heading: of('.entry-heading'), entry: of('.entry'), versions: of('.source'),
+      heading: of('.taxonomy'), entry: of('.entry'), versions: of('.entry .editions'),
       controls: of('.media-keys'), nav: of('.paddles'), lcd: of('.lcd'),
       loading: String(!document.querySelector('.learnset tbody')),
     };

@@ -7,8 +7,8 @@ library, and then taken where the 2015 pokedex.org article pointed: the **whole 
 **purpose-built mobile layout**, and a **service worker** so the installed app cold-starts with the
 network gone.
 
-Start at `/dex` to browse the list, `/[[id]]` to open a species (default `1`), or `/stats/[[id]]`
-to see biometrics and base stats arrive through `@defer`. The original operations (`Info`,
+Start at `/dex` to browse the list or `/[[id]]` to open a species (default `1`) and inspect its
+base stats, height and weight. The original operations (`Info`,
 `Favorites`, and the favourite write, idempotent as `setFavorite` now) are still there, the fragment
 graph is still (`SpriteInfo`, `SpeciesPreview` → `SpriteInfo`, `MoveDisplay`, `FavoritePreview`,
 `FavoriteSpecies_toggle`, `DexRow`), and the bundled fixture GraphQL API under `server/` serves the
@@ -37,26 +37,28 @@ All four views share a 52px control strip beneath the image.
 - **3D** loads Three.js and the chosen model on demand. The Vite plugin serves the decoder
   files from the installed Three.js package at `/draco/` and includes them in the production assets.
   Drag to orbit, use the arrow keys to rotate, press + or − to zoom and Home to reset. Choose a
-  form and animation, pause playback or cycle the lighting in the strip. The viewer starts on
-  **Idle** when available. **Turntable** slowly rotates the model and starts automatically on a
-  static mesh unless motion is reduced. Open **Studio controls** for speed, wireframe and full
-  stage. Stats describe the base species. If a species has no model, 3D stays selected until you choose another view.
+  form and animation, pause playback or cycle the lighting in the strip. The viewer plays
+  **Idle** when the model has it. Any other model holds still on the **Turntable**, which rotates it
+  slowly unless motion is reduced. Use the same strip to toggle **Wireframe**, reset the
+  view or enter **Fullscreen**. Stats describe the base species. If a species has no model, 3D
+  stays selected until you choose another view.
 - **Card** uses HTML and CSS, with HTML-in-Canvas where supported. Export creates a
   1080 × 1512 PNG. If the browser cannot read the artwork, choose **Use local sprite**.
 - **Cry** starts playback on demand. The oscilloscope shows the sound's time-domain samples.
   Browsers without Web Audio use native controls.
 
 Artwork, shiny sprites and cries come from PokeAPI. Models come from the Pokémon 3D API assets
-repository. The Pokédex lists each distinct English entry across game versions. Scroll the game
-buttons or use the arrows to browse them. A +number groups games with the same text. Home and End
-jump to the first and last entries. Choose **Read entry** to see the full text in a dialog.
+repository. The species panel shows the latest English Pokédex entry. Choose **All entries**
+to jump to the archive.
 
 Scroll past the name to pin the species, types, previous and next controls, star, party toggle
 and chapter buttons.
 
 - **Overview** compares size with a 1.7 m trainer and shows abilities, training and breeding.
   Select a stat to adjust IVs, EVs and nature at level 50 or 100.
-- **Defense** shows incoming damage before abilities and items.
+- **Entries** groups games that share the same text and names each edition in full. The first
+  six entries appear immediately. Choose **Show all** to read the rest.
+- **Defense** shows incoming damage before abilities and items. Neutral tiles show the type alone.
 - **Evolution** follows the recorded edges, including alternate triggers.
 - **Moves** reads generations I–IX together. Use `?gen=1` to link to the first generation.
   A species without that learnset shows its newest one. Pick a game, then filter by method, type,
@@ -67,14 +69,17 @@ and chapter buttons.
 ## Power Tools
 
 - **Battle Box** at `/party` saves up to 12 teams of six on this device. Create, rename, duplicate
-  or delete teams, and switch teams from the dock. **Add a member** shows 40 species at a time.
-  Scroll to load the next 40 or use **Load more** if automatic loading is unavailable. Search
-  and Favorites restart the list at the top. Open **Loadout** to choose an ability, a Tera
+  or delete teams, and switch teams from the dock. The dock and the **Add a member** and
+  **Replace a member** sheets show 40 species at a time. Scroll to load the next 40. Search
+  and **Favorites** filter the full roster and restart the list at the top. The dock adds a
+  species immediately. The party page previews changes to weaknesses before you confirm.
+  Open **Loadout** to choose an ability, a Tera
   type and up to four moves from the member’s learnset across all generations. **Defense** shows
   each member’s damage from an incoming type. **Offense** uses the types of selected damaging
   moves. For each member without a damaging move, it uses that member’s own types instead.
   Only the active team’s ordered species IDs sync with the server. Offline writes queue for replay.
 - **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows why Rock deals 4× damage.
+  Blank cells mean normal damage (1×). Select a cell to see its full calculation.
   The built-in chart works offline. The app checks all 324 matchups against the API when available.
 - **Moves** at `/moves?move=thunderbolt` and **Abilities** at `/abilities?ability=lightning-rod`
   filter their indexes locally. Open an entry for its full effect summary and links to learners
@@ -270,8 +275,9 @@ without moving the tabs.
 
 Choose the magnifying glass or press **⌘K** or **Ctrl+K** to find a species, type, tool or theme
 from any screen. The search dialog opens and closes with a View Transition when supported.
-In the National Dex, **/** focuses the list filter. Choose **Sort** to add and reorder sort keys. In each direction
-picker, use the arrow keys to highlight an option, Enter to select and Escape to cancel.
+In the National Dex, **/** focuses the list filter. Choose **Sort** to add and reorder sort keys.
+Each sort or filter change updates the list and URL immediately. **Reset** clears the current
+sheet’s choices. **Done** closes the sheet. The filter sheet shows the live result count.
 
 ### The mobile layout
 
@@ -507,8 +513,8 @@ src/pages/dex/+page.gql   the list's SpeciesList document, and therefore its rou
 src/pages/[[id]]/+page.vue      the species page: usePageQuery() + useMutation + useSyncStatus,
                           the swipe gesture and the arrow keys
 src/pages/[[id]]/+page.gql the page's Info document, and therefore its route loader
-src/pages/stats/[[id]]/+page.vue secondary biometrics screen: useQuery(SpeciesStats) + <Deferred>
-src/documents/SpeciesStats.gql   SpeciesStats query with @defer(label: "biometrics")
+src/components/PokedexEntries.vue the archive of English entries by game
+src/components/SpeciesListPicker.vue shared species search and scrolling for both party sheets
 src/dex-types.ts          the list row's type, narrowed from the generated artifact
 src/dex-navigation.ts     the one place a programmatic navigation goes through a transition
 src/view-transition.ts    startViewTransition, direction, fallback, reduced motion, history

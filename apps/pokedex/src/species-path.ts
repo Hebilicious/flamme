@@ -78,12 +78,5 @@ export function speciesLocation(
   return Object.keys(query).length === 0 ? speciesPath(id) : { path: speciesPath(id), query };
 }
 
-/** The location of one species biometrics screen (`/stats/<id>`), preserving any `?gen=` choice. */
-export function statsLocation(id: number, generation: number | null): RouteLocationRaw {
-  const path = `/stats/${String(speciesIdOf(id))}`;
-  const query = generationLinkQuery(generation);
-  return Object.keys(query).length === 0 ? path : { path, query };
-}
-
 /** The route path the app's page declares; exported so a test can assert the pair. */
 export const SPECIES_PATH = SPECIES_ROUTE;
