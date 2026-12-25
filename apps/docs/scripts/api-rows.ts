@@ -326,15 +326,6 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'Flamme client per SSR request, serializes and hydrates the cache payload, and warms links.',
   },
   {
-    key: 'nuxt/runtime/streaming',
-    pkg: 'nuxt',
-    title: '@flamme-graphql/nuxt/runtime/streaming',
-    entry: 'packages/nuxt/src/runtime/streaming.ts',
-    blurb:
-      'Nuxt 5 / Nitro 3 streaming SSR `@defer` helpers bridging per-request `SsrDeferredStream` ' +
-      'controllers with H3 v2 streaming `Response` bodies and CSP nonces.',
-  },
-  {
     key: 'nuxt/runtime/transport',
     pkg: 'nuxt',
     title: '@flamme-graphql/nuxt/runtime/transport',

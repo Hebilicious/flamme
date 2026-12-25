@@ -42,10 +42,6 @@
       "types": "./dist/runtime/nitro-middleware.d.ts",
       "import": "./dist/runtime/nitro-middleware.js"
     },
-    "./runtime/streaming": {
-      "types": "./dist/runtime/streaming.d.ts",
-      "import": "./dist/runtime/streaming.js"
-    },
     "./runtime/transport": {
       "types": "./dist/runtime/transport.d.ts",
       "import": "./dist/runtime/transport.js"

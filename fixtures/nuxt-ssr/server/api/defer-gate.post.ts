@@ -6,7 +6,9 @@ import { holdDeferGate, releaseDeferGate } from '../defer-gate';
 export default defineEventHandler((event) => {
   const query = getQuery(event);
   if (query['mode'] === 'hold') {
-    return holdDeferGate();
+    holdDeferGate();
+    return { held: true };
   }
-  return releaseDeferGate();
+  releaseDeferGate();
+  return { held: false };
 });

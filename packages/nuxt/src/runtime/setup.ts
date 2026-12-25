@@ -78,10 +78,6 @@ export interface FlammeSetupInput {
   readonly onRequestEnd?: (end: () => void) => void;
   /** The incoming Nitro / H3 request event on the server (used for CSP nonce and streaming hooks). */
   readonly ssrEvent?: unknown;
-  /** Explicit CSP nonce override for streamed `<script>` chunks (defaults to `nonceOf(ssrEvent)`). */
-  readonly nonce?: string;
-  /** Callback receiving the active streaming `@defer` handle when `app:rendered` leaves pending targets. */
-  readonly onDeferredStream?: (handle: NuxtDeferredStreamHandle) => void;
   /** Nuxt's `$fetch.raw`. */
   readonly fetch: RawFetch;
   /** The app's router. */
@@ -327,17 +323,14 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
       ...(signal === undefined ? {} : { signal }),
       onAbort: dispose,
     };
-    const perClientStreams: Record<string, SsrDeferredStream> = {};
-    if (single) {
-      const stream = flamme.client.createSsrStream(streamOptions);
-      perClientStreams[''] = stream;
+    const clientEntries = single
+      ? ([['', flamme.client]] as const)
+      : Object.entries(flamme.clients);
+    const perClientStreams = new Map<string, SsrDeferredStream>();
+    for (const [name, client] of clientEntries) {
+      const stream = client.createSsrStream(streamOptions);
+      perClientStreams.set(name, stream);
       activeStreams.push(stream);
-    } else {
-      for (const [name, client] of Object.entries(flamme.clients)) {
-        const stream = client.createSsrStream(streamOptions);
-        perClientStreams[name] = stream;
-        activeStreams.push(stream);
-      }
     }
 
     nuxtApp.hook('app:rendered', () => {
@@ -348,47 +341,17 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
       const routeErrors: Record<string, SerializedRouteErrors> = {};
       const pendingDeferred: Record<string, readonly SerializedDeferredOccurrence[]> = {};
       const streamingClients: Record<string, SsrDeferredStream> = {};
-      if (single) {
-        const stream = perClientStreams[''];
-        const initial =
-          stream !== undefined
-            ? stream.captureInitial()
-            : {
-                snapshot: flamme.client.serialize(),
-                pendingDeferred: flamme.client.serializePendingDeferred(),
-              };
-        snapshots[''] = initial.snapshot;
-        const serialized = serializeRouteErrors(flamme.client);
+      for (const [name, client] of clientEntries) {
+        const stream = perClientStreams.get(name)!;
+        const initial = stream.captureInitial();
+        snapshots[name] = initial.snapshot;
+        const serialized = serializeRouteErrors(client);
         if (serialized !== undefined) {
-          routeErrors[''] = serialized;
+          routeErrors[name] = serialized;
         }
         if (initial.pendingDeferred.length > 0) {
-          pendingDeferred[''] = initial.pendingDeferred;
-          if (stream !== undefined) {
-            streamingClients[''] = stream;
-          }
-        }
-      } else {
-        for (const [name, client] of Object.entries(flamme.clients)) {
-          const stream = perClientStreams[name];
-          const initial =
-            stream !== undefined
-              ? stream.captureInitial()
-              : {
-                  snapshot: client.serialize(),
-                  pendingDeferred: client.serializePendingDeferred(),
-                };
-          snapshots[name] = initial.snapshot;
-          const serialized = serializeRouteErrors(client);
-          if (serialized !== undefined) {
-            routeErrors[name] = serialized;
-          }
-          if (initial.pendingDeferred.length > 0) {
-            pendingDeferred[name] = initial.pendingDeferred;
-            if (stream !== undefined) {
-              streamingClients[name] = stream;
-            }
-          }
+          pendingDeferred[name] = initial.pendingDeferred;
+          streamingClients[name] = stream;
         }
       }
       nuxtApp.payload[input.payloadKey] = snapshots;
@@ -398,14 +361,13 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
       if (Object.keys(pendingDeferred).length > 0) {
         nuxtApp.payload[deferredPayloadKey] = pendingDeferred;
         lifecycle = 'streaming';
-        const nonce = input.nonce ?? nonceOf(input.ssrEvent);
+        const nonce = nonceOf(input.ssrEvent);
         const handle: NuxtDeferredStreamHandle = {
           streams: streamingClients,
           ...(nonce === undefined ? {} : { nonce }),
           dispose,
         };
         attachNuxtDeferredStream(input.ssrEvent, handle);
-        input.onDeferredStream?.(handle);
         return;
       }
       dispose();
