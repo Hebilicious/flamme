@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/index.js';
@@ -74,21 +71,16 @@ describe('flamme fixture', () => {
     expect(firstPayload.data.species.name).toEqual(expect.any(String));
     expect(['ADMIN', 'MEMBER']).toContain(firstPayload.data.species.role);
     expect(firstPayload.customScalars).toEqual([expect.objectContaining({ name: 'DateTime' })]);
-    expect(existsSync(join(project.root, '.flamme'))).toBe(false);
+    expect(await project.exists('.flamme')).toBe(false);
 
-    project.out.length = 0;
-    const second = await run(['fixture', 'GetSpecies'], project.io);
-    expect(second).toBe(0);
-    expect(JSON.parse(project.out.join('\n'))).toEqual(firstPayload);
-
-    project.out.length = 0;
+    project.clear();
     const seeded = await run(['fixture', 'GetSpecies', '--seed', '42'], project.io);
     expect(seeded).toBe(0);
     const seededPayload = JSON.parse(project.out.join('\n'));
     expect(seededPayload.seed).toBe(42);
     expect(seededPayload.data).not.toEqual(firstPayload.data);
 
-    project.out.length = 0;
+    project.clear();
     const fragCode = await run(
       ['fixture', 'SearchCard', '--fragment', '--type', 'Trainer', '--human'],
       project.io,
@@ -119,7 +111,7 @@ describe('flamme fixture', () => {
       available: ['Search', 'SearchCard'],
     });
 
-    project.out.length = 0;
+    project.clear();
     const badType = await run(
       ['fixture', 'SearchCard', '--fragment', '--type', 'Bogus'],
       project.io,

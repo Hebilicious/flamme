@@ -67,20 +67,12 @@ export interface DocumentFixtureResult {
   readonly client?: string;
 }
 
-interface NativeFixtureResponse {
-  readonly fixture?: DocumentFixture;
-  readonly available: readonly string[];
-  readonly diagnostics: readonly Diagnostic[];
-  readonly invalidType?: InvalidTypeDetail;
-  readonly client?: string;
-}
-
 async function generateClientFixture(
   config: ResolvedConfig,
   name: string,
   options: DocumentFixtureOptions,
   clientName: string | undefined,
-): Promise<NativeFixtureResponse> {
+): Promise<DocumentFixtureResult> {
   const native = loadNativeModule();
   if (native === undefined || typeof native.generateFixture !== 'function') {
     throw new SchemaError(missingCompilerMessage());
@@ -109,12 +101,14 @@ async function generateClientFixture(
     fragment: options.fragment === true,
     ...(options.type === undefined ? {} : { typeName: options.type }),
     ...(options.seed === undefined ? {} : { seed: options.seed }),
-    ...(clientName === undefined ? {} : { client: clientName }),
   };
-  const response: NativeFixtureResponse = JSON.parse(
+  const response: DocumentFixtureResult = JSON.parse(
     native.generateFixture(JSON.stringify(request)),
   );
-  return response;
+  return {
+    ...response,
+    ...(clientName === undefined ? {} : { client: clientName }),
+  };
 }
 
 /**
@@ -127,14 +121,7 @@ export async function generateDocumentFixture(
   options: DocumentFixtureOptions = {},
 ): Promise<DocumentFixtureResult> {
   if (!isMultiClient(config)) {
-    const response = await generateClientFixture(config, name, options, options.client);
-    return {
-      ...(response.fixture === undefined ? {} : { fixture: response.fixture }),
-      available: response.available,
-      diagnostics: sortDiagnostics(response.diagnostics),
-      ...(response.invalidType === undefined ? {} : { invalidType: response.invalidType }),
-      ...(options.client === undefined ? {} : { client: options.client }),
-    };
+    return await generateClientFixture(config, name, options, options.client);
   }
 
   const declaredClients = clientsOf(config);
@@ -145,8 +132,8 @@ export async function generateDocumentFixture(
   );
   const diagnostics: Diagnostic[] = [];
   const availableSet = new Set<string>();
-  let matched: NativeFixtureResponse | undefined;
-  let invalidTypeMatch: NativeFixtureResponse | undefined;
+  let matched: DocumentFixtureResult | undefined;
+  let invalidTypeMatch: DocumentFixtureResult | undefined;
 
   for (const response of responses) {
     diagnostics.push(...response.diagnostics);

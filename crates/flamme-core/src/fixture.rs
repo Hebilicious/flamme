@@ -55,9 +55,6 @@ pub struct FixtureRequest {
     /// Deterministic PRNG seed (defaults to `1`).
     #[serde(default = "default_seed")]
     pub seed: u64,
-    /// Optional client label for multi-client projects.
-    #[serde(default)]
-    pub client: Option<String>,
 }
 
 /// Explicit metadata for one custom scalar materialized in a generated fixture.
@@ -109,7 +106,7 @@ pub struct DocumentFixture {
 }
 
 /// Response returned by [`generate_fixture`].
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FixtureResponse {
     /// Generated fixture, absent on error, missing document, or invalid `--type`.
@@ -122,9 +119,6 @@ pub struct FixtureResponse {
     /// Present when `type_name` did not match a valid concrete type in the target document.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub invalid_type: Option<InvalidTypeDetail>,
-    /// Client label echoed from the request when present.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub client: Option<String>,
 }
 
 /// Compiles one client workspace in memory and generates a deterministic fixture for `request.name`.
@@ -134,15 +128,12 @@ pub fn generate_fixture(request: &FixtureRequest) -> FixtureResponse {
         Ok(schema) => schema,
         Err(error) => {
             return FixtureResponse {
-                fixture: None,
-                available: Vec::new(),
                 diagnostics: vec![create_diagnostic(DiagnosticInput::error(
                     "FLM2002",
                     error.message,
                     SourceLocation::document(&request.schema.file),
                 ))],
-                invalid_type: None,
-                client: request.client.clone(),
+                ..Default::default()
             };
         }
     };
@@ -184,11 +175,9 @@ pub fn generate_fixture(request: &FixtureRequest) -> FixtureResponse {
 
     if diagnostics.iter().any(|diag| diag.severity == Severity::Error) {
         return FixtureResponse {
-            fixture: None,
             available,
             diagnostics,
-            invalid_type: None,
-            client: request.client.clone(),
+            ..Default::default()
         };
     }
 
@@ -199,11 +188,9 @@ pub fn generate_fixture(request: &FixtureRequest) -> FixtureResponse {
 
     let Some(target) = target else {
         return FixtureResponse {
-            fixture: None,
             available,
             diagnostics,
-            invalid_type: None,
-            client: request.client.clone(),
+            ..Default::default()
         };
     };
 
@@ -227,20 +214,18 @@ pub fn generate_fixture(request: &FixtureRequest) -> FixtureResponse {
             available,
             diagnostics,
             invalid_type: None,
-            client: request.client.clone(),
         },
         Err(invalid_type) => FixtureResponse {
             fixture: None,
             available,
             diagnostics,
             invalid_type: Some(invalid_type),
-            client: request.client.clone(),
         },
     }
 }
 
 /// Generates a deterministic [`DocumentFixture`] from an already compiled [`IrDocument`].
-pub fn generate_ir_fixture(
+fn generate_ir_fixture(
     ir: &IrDocument,
     schema: &SchemaIndex,
     config: &RustConfig,
@@ -650,52 +635,12 @@ impl<'a> FixtureGenerator<'a> {
             Some("number") => Value::Number(serde_json::Number::from(1 + (hash % 1000))),
             Some("boolean") => Value::Bool((hash & 1) == 0),
             Some("bigint") => Value::String(format!("{}", 1 + (hash % 999_999))),
-            Some("Date") => {
-                let day = 1 + (hash % 28);
-                let hour = (hash / 28) % 24;
-                let minute = (hash / 672) % 60;
-                Value::String(format!("2026-01-{day:02}T{hour:02}:{minute:02}:00.000Z"))
-            }
-            _ if lower.contains("datetime") || lower.contains("timestamp") => {
-                let day = 1 + (hash % 28);
-                let hour = (hash / 28) % 24;
-                let minute = (hash / 672) % 60;
-                Value::String(format!("2026-01-{day:02}T{hour:02}:{minute:02}:00.000Z"))
-            }
-            _ if lower == "date" || lower == "naivedate" => {
-                let day = 1 + (hash % 28);
-                Value::String(format!("2026-01-{day:02}"))
-            }
-            _ if lower == "time" || lower == "naivetime" => {
-                let hour = hash % 24;
-                let minute = (hash / 24) % 60;
-                Value::String(format!("{hour:02}:{minute:02}:00Z"))
-            }
+            Some("Date") => iso_timestamp(hash),
+            _ if lower.contains("datetime") || lower.contains("timestamp") => iso_timestamp(hash),
             _ if lower == "url" || lower == "uri" => {
                 Value::String(format!("https://example.invalid/{}", 1 + (hash % 999)))
             }
-            _ if lower == "email" || lower == "emailaddress" => {
-                Value::String(format!("user{}@example.invalid", 1 + (hash % 999)))
-            }
-            _ if lower == "uuid" || lower == "guid" => {
-                let a = (hash >> 32) as u32;
-                let b = (hash >> 16) as u16;
-                let c = 0x4000 | ((hash as u16) & 0x0fff);
-                let d = 0x8000 | (((hash.rotate_left(13)) as u16) & 0x3fff);
-                let e = hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) & 0xffff_ffff_ffff;
-                Value::String(format!("{a:08x}-{b:04x}-{c:04x}-{d:04x}-{e:012x}"))
-            }
-            _ if lower == "json" || lower == "jsonobject" => {
-                let mut map = Map::new();
-                map.insert(
-                    "key".to_string(),
-                    Value::String(format!("value_{}", 1 + (hash % 99))),
-                );
-                Value::Object(map)
-            }
-            _ if lower == "bigint" || lower == "long" || lower == "int64" => {
-                Value::String(format!("{}", 1 + (hash % 999_999)))
-            }
+            _ if lower == "bigint" => Value::String(format!("{}", 1 + (hash % 999_999))),
             _ => Value::String(format!("{type_name}_{}", 1 + (hash % 999))),
         };
 
@@ -803,6 +748,13 @@ impl<'a> FixtureGenerator<'a> {
             }
         }
     }
+}
+
+fn iso_timestamp(hash: u64) -> Value {
+    let day = 1 + (hash % 28);
+    let hour = (hash / 28) % 24;
+    let minute = (hash / 672) % 60;
+    Value::String(format!("2026-01-{day:02}T{hour:02}:{minute:02}:00.000Z"))
 }
 
 fn is_abstract(schema: &SchemaIndex, type_name: &str) -> bool {
