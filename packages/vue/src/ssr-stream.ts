@@ -429,19 +429,48 @@ function isClient(value: Client | Readonly<Record<string, Client>>): value is Cl
   return typeof Reflect.get(value, 'applyStreamPatch') === 'function';
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isSsrBootstrap(value: unknown): value is SerializedSsrBootstrap {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const snapshot: unknown = Reflect.get(value, 'snapshot');
+  const pending: unknown = Reflect.get(value, 'pendingDeferred');
+  return isPlainObject(snapshot) && Reflect.get(snapshot, 'v') === 2 && Array.isArray(pending);
+}
+
+function isMultiClientBootstrap(value: unknown): value is MultiClientSsrBootstrap {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const values = Object.values(value);
+  return values.length > 0 && values.every((entry) => isSsrBootstrap(entry));
+}
+
+function isClientDeferredStreamQueue(value: unknown): value is ClientDeferredStreamQueue {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const sink: unknown = Reflect.get(value, 'sink');
+  const bootstrap: unknown = Reflect.get(value, 'bootstrap');
+  return (
+    Array.isArray(Reflect.get(value, 'queue')) &&
+    typeof Reflect.get(value, 'push') === 'function' &&
+    (sink === null || typeof sink === 'function') &&
+    (bootstrap === null || isSsrBootstrap(bootstrap) || isMultiClientBootstrap(bootstrap))
+  );
+}
+
 function ensureClientQueue(
   target: Record<string, unknown>,
   globalKey: string,
 ): ClientDeferredStreamQueue {
   const existing: unknown = target[globalKey];
-  if (
-    typeof existing === 'object' &&
-    existing !== null &&
-    Array.isArray(Reflect.get(existing, 'queue')) &&
-    typeof Reflect.get(existing, 'push') === 'function'
-  ) {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated shape installed by `renderBootstrapScript` / `renderStreamRuntimeScript`
-    return existing as ClientDeferredStreamQueue;
+  if (isClientDeferredStreamQueue(existing)) {
+    return existing;
   }
   const created: ClientDeferredStreamQueue = {
     bootstrap: null,
@@ -466,15 +495,14 @@ export function readDeferredBootstrap(
   const target: Record<string, unknown> = options.target ?? globalThis;
   const globalKey = options.globalKey ?? DEFAULT_STREAM_GLOBAL_KEY;
   const entry: unknown = target[globalKey];
-  if (typeof entry !== 'object' || entry === null) {
+  if (!isPlainObject(entry)) {
     return undefined;
   }
   const bootstrap: unknown = Reflect.get(entry, 'bootstrap');
-  if (typeof bootstrap !== 'object' || bootstrap === null) {
-    return undefined;
+  if (isSsrBootstrap(bootstrap) || isMultiClientBootstrap(bootstrap)) {
+    return bootstrap;
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- bootstrap was serialized by `renderBootstrapScript` and validated on `client.hydrate`
-  return bootstrap as SerializedSsrBootstrap | MultiClientSsrBootstrap;
+  return undefined;
 }
 
 /**

@@ -717,8 +717,8 @@ export class Cache {
 
   /**
    * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`) into the base
-   * layer without touching optimistic layers, then marks touched records dirty and flushes
-   * subscriptions.
+   * layer without touching optimistic layers, then marks touched records dirty for the caller to
+   * flush.
    */
   applyStreamDelta(
     delta: {
