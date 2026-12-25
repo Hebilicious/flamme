@@ -1,0 +1,19 @@
+{
+  "summary": "Reduce generation time and peak memory on large projects by writing the generated files from native code (measured on Linux). On Windows, writing them now blocks the event loop until it is done.",
+  "kind": "improvement",
+  "changes": {
+    "core": "patch",
+    "core-wasm32-wasi": "patch",
+    "core-linux-x64-gnu": "patch",
+    "core-linux-arm64-gnu": "patch",
+    "core-linux-x64-musl": "patch",
+    "core-linux-arm64-musl": "patch",
+    "core-darwin-x64": "patch",
+    "core-darwin-arm64": "patch",
+    "core-win32-x64-msvc": "patch",
+    "tooling": "patch",
+    "cli": "patch",
+    "router": "patch",
+    "vite": "patch"
+  }
+}
