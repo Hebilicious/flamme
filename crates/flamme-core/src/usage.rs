@@ -86,10 +86,8 @@ pub struct UsageSite {
 }
 
 /// One authored token span for a fragment spread or schema type reference.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ReferenceSpan {
-    /// Owning operation or fragment name.
-    pub document: String,
     /// Project-relative POSIX file path.
     pub file: String,
     /// 1-based UTF-16 start line.
@@ -271,10 +269,12 @@ impl UsageIndex {
             finalize_entry(entry);
         }
         for spans in fragment_spreads.values_mut() {
-            finalize_reference_spans(spans);
+            spans.sort();
+            spans.dedup();
         }
         for spans in type_references.values_mut() {
-            finalize_reference_spans(spans);
+            spans.sort();
+            spans.dedup();
         }
 
         let overlaps = if include_overlaps {
@@ -684,34 +684,25 @@ impl<'a> UsageCollector<'a> {
         (start_loc, end_loc.line, end_loc.column)
     }
 
-    fn record_fragment_spread(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
+    fn reference_span(&self, doc: &RawDocument, loc: Option<Loc>) -> ReferenceSpan {
         let (start_loc, end_line, end_column) = self.span_of(doc, loc);
-        self.fragment_spreads
-            .entry(name.to_string())
-            .or_default()
-            .push(ReferenceSpan {
-                document: doc.name.clone(),
-                file: start_loc.file,
-                line: start_loc.line,
-                column: start_loc.column,
-                end_line,
-                end_column,
-            });
+        ReferenceSpan {
+            file: start_loc.file,
+            line: start_loc.line,
+            column: start_loc.column,
+            end_line,
+            end_column,
+        }
+    }
+
+    fn record_fragment_spread(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
+        let span = self.reference_span(doc, loc);
+        self.fragment_spreads.entry(name.to_string()).or_default().push(span);
     }
 
     fn record_type_reference(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
-        let (start_loc, end_line, end_column) = self.span_of(doc, loc);
-        self.type_references
-            .entry(name.to_string())
-            .or_default()
-            .push(ReferenceSpan {
-                document: doc.name.clone(),
-                file: start_loc.file,
-                line: start_loc.line,
-                column: start_loc.column,
-                end_line,
-                end_column,
-            });
+        let span = self.reference_span(doc, loc);
+        self.type_references.entry(name.to_string()).or_default().push(span);
     }
 
     fn walk_directives(
@@ -938,18 +929,6 @@ fn unwrap_list_element(type_node: &TypeNode) -> &TypeNode {
         TypeNode::List(node) => &node.type_node,
         TypeNode::Named(_) => type_node,
     }
-}
-
-fn finalize_reference_spans(spans: &mut Vec<ReferenceSpan>) {
-    spans.sort_by(|a, b| {
-        compare_names(&a.file, &b.file)
-            .then_with(|| a.line.cmp(&b.line))
-            .then_with(|| a.column.cmp(&b.column))
-            .then_with(|| a.end_line.cmp(&b.end_line))
-            .then_with(|| a.end_column.cmp(&b.end_column))
-            .then_with(|| compare_names(&a.document, &b.document))
-    });
-    spans.dedup();
 }
 
 fn finalize_entry(entry: &mut UsageEntry) {

@@ -967,26 +967,10 @@ fn visit_schema_type_refs(def: &TypeSystemDefinition, mut visit: impl FnMut(&str
         }
         TypeSystemDefinition::Type(type_def) => match type_def {
             TypeDefinition::Object(node) => {
-                for iface in &node.interfaces {
-                    emit(iface);
-                }
-                for field in &node.fields {
-                    emit(field.type_node.named_type());
-                    for arg in &field.arguments {
-                        emit(arg.type_node.named_type());
-                    }
-                }
+                visit_composite_refs(&node.interfaces, &node.fields, &mut emit);
             }
             TypeDefinition::Interface(node) => {
-                for iface in &node.interfaces {
-                    emit(iface);
-                }
-                for field in &node.fields {
-                    emit(field.type_node.named_type());
-                    for arg in &field.arguments {
-                        emit(arg.type_node.named_type());
-                    }
-                }
+                visit_composite_refs(&node.interfaces, &node.fields, &mut emit);
             }
             TypeDefinition::InputObject(node) => {
                 for field in &node.fields {
@@ -1008,6 +992,22 @@ fn visit_schema_type_refs(def: &TypeSystemDefinition, mut visit: impl FnMut(&str
     }
 }
 
+fn visit_composite_refs(
+    interfaces: &[flamme_core::graphql::ast::NamedType],
+    fields: &[flamme_core::graphql::ast::FieldDefinition],
+    emit: &mut impl FnMut(&flamme_core::graphql::ast::NamedType),
+) {
+    for iface in interfaces {
+        emit(iface);
+    }
+    for field in fields {
+        emit(field.type_node.named_type());
+        for arg in &field.arguments {
+            emit(arg.type_node.named_type());
+        }
+    }
+}
+
 /// Resolves the symbol target for `textDocument/references` inside the schema SDL file.
 pub fn schema_reference_target_at_cursor(
     schema_source: &SourceText,
@@ -1023,41 +1023,15 @@ pub fn schema_reference_target_at_cursor(
             continue;
         }
         if let TypeSystemDefinition::Type(type_def) = def {
-            let (type_name, name_loc) = match type_def {
-                TypeDefinition::Object(node) => (&node.name.value, node.name.loc),
-                TypeDefinition::Interface(node) => (&node.name.value, node.name.loc),
-                TypeDefinition::InputObject(node) => (&node.name.value, node.name.loc),
-                TypeDefinition::Enum(node) => (&node.name.value, node.name.loc),
-                TypeDefinition::Union(node) => (&node.name.value, node.name.loc),
-                TypeDefinition::Scalar(node) => (&node.name.value, node.name.loc),
-            };
-            if loc_contains(name_loc, offset) {
-                return Some(ReferenceTarget::SchemaType {
-                    name: type_name.clone(),
-                });
-            }
-            match type_def {
-                TypeDefinition::Object(node) => {
-                    for field in &node.fields {
-                        if loc_contains(field.name.loc, offset) {
-                            return Some(ReferenceTarget::SchemaMember {
-                                parent_type: node.name.value.clone(),
-                                name: field.name.value.clone(),
-                            });
-                        }
-                    }
-                }
-                TypeDefinition::Interface(node) => {
-                    for field in &node.fields {
-                        if loc_contains(field.name.loc, offset) {
-                            return Some(ReferenceTarget::SchemaMember {
-                                parent_type: node.name.value.clone(),
-                                name: field.name.value.clone(),
-                            });
-                        }
-                    }
-                }
+            let (name_loc, fields) = match type_def {
+                TypeDefinition::Object(node) => (node.name.loc, Some(node.fields.as_slice())),
+                TypeDefinition::Interface(node) => (node.name.loc, Some(node.fields.as_slice())),
                 TypeDefinition::InputObject(node) => {
+                    if loc_contains(node.name.loc, offset) {
+                        return Some(ReferenceTarget::SchemaType {
+                            name: node.name.value.clone(),
+                        });
+                    }
                     for field in &node.fields {
                         if loc_contains(field.name.loc, offset) {
                             return Some(ReferenceTarget::SchemaMember {
@@ -1066,8 +1040,14 @@ pub fn schema_reference_target_at_cursor(
                             });
                         }
                     }
+                    (None, None)
                 }
                 TypeDefinition::Enum(node) => {
+                    if loc_contains(node.name.loc, offset) {
+                        return Some(ReferenceTarget::SchemaType {
+                            name: node.name.value.clone(),
+                        });
+                    }
                     for val in &node.values {
                         if loc_contains(val.name.loc, offset) {
                             return Some(ReferenceTarget::SchemaMember {
@@ -1076,8 +1056,25 @@ pub fn schema_reference_target_at_cursor(
                             });
                         }
                     }
+                    (None, None)
                 }
-                TypeDefinition::Union(_) | TypeDefinition::Scalar(_) => {}
+                TypeDefinition::Union(node) => (node.name.loc, None),
+                TypeDefinition::Scalar(node) => (node.name.loc, None),
+            };
+            if loc_contains(name_loc, offset) {
+                return Some(ReferenceTarget::SchemaType {
+                    name: type_def.name().to_string(),
+                });
+            }
+            if let Some(fields) = fields {
+                for field in fields {
+                    if loc_contains(field.name.loc, offset) {
+                        return Some(ReferenceTarget::SchemaMember {
+                            parent_type: type_def.name().to_string(),
+                            name: field.name.value.clone(),
+                        });
+                    }
+                }
             }
         }
         let mut matched_type: Option<String> = None;

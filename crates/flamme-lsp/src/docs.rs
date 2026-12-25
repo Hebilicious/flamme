@@ -3,8 +3,7 @@
 use std::collections::HashMap;
 
 use flamme_core::graphql::ast::{
-    Directive, FieldDefinition, InputValueDefinition, Loc, TypeDefinition, TypeSystemDefinition,
-    Value,
+    Directive, Loc, TypeDefinition, TypeSystemDefinition, Value,
 };
 use flamme_core::offsets::SourceText;
 use flamme_core::schema::SchemaIndex;
@@ -549,8 +548,6 @@ pub struct SchemaTypeMeta {
     pub fields: HashMap<String, SchemaFieldMeta>,
     /// Enum value name locations keyed by value name.
     pub enum_values: HashMap<String, Loc>,
-    /// Union member type name locations keyed by member name.
-    pub union_members: HashMap<String, Loc>,
 }
 
 /// Descriptions, deprecation reasons, SDL locations, and root types parsed from `SchemaIndex`.
@@ -614,31 +611,45 @@ impl SchemaMeta {
 /// Records base location and member metadata for one type definition or extension.
 fn record_type_meta(types: &mut HashMap<String, SchemaTypeMeta>, type_def: &TypeDefinition) {
     let entry = types.entry(type_def.name().to_string()).or_default();
-    let (is_extension, name_loc, fields, input_fields): (
-        bool,
-        Option<Loc>,
-        Option<&[FieldDefinition]>,
-        Option<&[InputValueDefinition]>,
-    ) = match type_def {
-        TypeDefinition::Object(node) => (
-            node.is_extension,
-            node.name.loc.or(node.loc),
-            Some(&node.fields),
-            None,
-        ),
-        TypeDefinition::Interface(node) => (
-            node.is_extension,
-            node.name.loc.or(node.loc),
-            Some(&node.fields),
-            None,
-        ),
-        TypeDefinition::Union(node) => {
-            for member in &node.types {
-                if let Some(loc) = member.name.loc {
-                    entry.union_members.insert(member.name.value.clone(), loc);
-                }
+    let (is_extension, name_loc) = match type_def {
+        TypeDefinition::Object(node) => {
+            for field in &node.fields {
+                entry.fields.insert(
+                    field.name.value.clone(),
+                    SchemaFieldMeta {
+                        name_loc: field.name.loc.or(field.loc),
+                        description: field.description.clone(),
+                        deprecation_reason: deprecation_reason(&field.directives),
+                    },
+                );
             }
-            (node.is_extension, node.name.loc.or(node.loc), None, None)
+            (node.is_extension, node.name.loc.or(node.loc))
+        }
+        TypeDefinition::Interface(node) => {
+            for field in &node.fields {
+                entry.fields.insert(
+                    field.name.value.clone(),
+                    SchemaFieldMeta {
+                        name_loc: field.name.loc.or(field.loc),
+                        description: field.description.clone(),
+                        deprecation_reason: deprecation_reason(&field.directives),
+                    },
+                );
+            }
+            (node.is_extension, node.name.loc.or(node.loc))
+        }
+        TypeDefinition::InputObject(node) => {
+            for field in &node.fields {
+                entry.fields.insert(
+                    field.name.value.clone(),
+                    SchemaFieldMeta {
+                        name_loc: field.name.loc.or(field.loc),
+                        description: field.description.clone(),
+                        deprecation_reason: deprecation_reason(&field.directives),
+                    },
+                );
+            }
+            (node.is_extension, node.name.loc.or(node.loc))
         }
         TypeDefinition::Enum(node) => {
             for val in &node.values {
@@ -646,42 +657,13 @@ fn record_type_meta(types: &mut HashMap<String, SchemaTypeMeta>, type_def: &Type
                     entry.enum_values.insert(val.name.value.clone(), loc);
                 }
             }
-            (node.is_extension, node.name.loc.or(node.loc), None, None)
+            (node.is_extension, node.name.loc.or(node.loc))
         }
-        TypeDefinition::InputObject(node) => (
-            node.is_extension,
-            node.name.loc.or(node.loc),
-            None,
-            Some(&node.fields),
-        ),
-        TypeDefinition::Scalar(node) => (node.is_extension, node.name.loc.or(node.loc), None, None),
+        TypeDefinition::Union(node) => (node.is_extension, node.name.loc.or(node.loc)),
+        TypeDefinition::Scalar(node) => (node.is_extension, node.name.loc.or(node.loc)),
     };
     if !is_extension {
         entry.name_loc = name_loc;
-    }
-    if let Some(fields) = fields {
-        for field in fields {
-            entry.fields.insert(
-                field.name.value.clone(),
-                SchemaFieldMeta {
-                    name_loc: field.name.loc.or(field.loc),
-                    description: field.description.clone(),
-                    deprecation_reason: deprecation_reason(&field.directives),
-                },
-            );
-        }
-    }
-    if let Some(input_fields) = input_fields {
-        for field in input_fields {
-            entry.fields.insert(
-                field.name.value.clone(),
-                SchemaFieldMeta {
-                    name_loc: field.name.loc.or(field.loc),
-                    description: field.description.clone(),
-                    deprecation_reason: deprecation_reason(&field.directives),
-                },
-            );
-        }
     }
 }
 
