@@ -1,8 +1,0 @@
-query Species($id: Int!) {
-  species(id: $id) {
-    id
-    name
-    pokedexNumber
-    flavor_text
-  }
-}

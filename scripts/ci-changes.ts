@@ -36,7 +36,7 @@ const RULES: readonly (readonly [RegExp, readonly Gate[]])[] = [
   [/^apps\/docs\/content\/client-benchmarks\.md$/u, ['docs', 'benchmarks']],
   [/^apps\/docs\//u, ['docs']],
   [/^brand\//u, ['docs']],
-  [/^apps\/(pokedex|nuxt-pokedex|storefront)\//u, ['apps']],
+  [/^(apps\/(pokedex|storefront)|fixtures\/nuxt-ssr)\//u, ['apps']],
   [/^benchmarks\/clients\//u, ['benchmarks']],
 ];
 

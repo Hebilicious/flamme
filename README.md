@@ -138,7 +138,8 @@ For one-shot requests outside Vue, [the runtime core entry](packages/runtime/REA
 - **Documentation site:** [flamme.hebilicious.workers.dev](https://flamme.hebilicious.workers.dev) (source in [apps/docs/content/](apps/docs/content/), including [Getting started](apps/docs/content/getting-started.md) and [API reference](apps/docs/content/api-reference.md))
 - **Benchmarks:** [Client benchmark results](apps/docs/content/client-benchmarks.md) and harness under [benchmarks/clients/](benchmarks/clients/)
 - **Specification:** [spec/spec.md](spec/spec.md), [spec/glossary.md](spec/glossary.md), and [spec/decisions.md](spec/decisions.md)
-- **Example apps:** [apps/pokedex](apps/pokedex), [apps/nuxt-pokedex](apps/nuxt-pokedex), [apps/storefront](apps/storefront), and the dogfooded documentation app in [apps/docs](apps/docs)
+- **Example apps:** [apps/pokedex](apps/pokedex), [apps/storefront](apps/storefront), and the dogfooded documentation app in [apps/docs](apps/docs)
+- **Nuxt SSR fixture:** [fixtures/nuxt-ssr](fixtures/nuxt-ssr), the built Nuxt app behind the server-rendering tests
 
 ## Contributing and development setup
 

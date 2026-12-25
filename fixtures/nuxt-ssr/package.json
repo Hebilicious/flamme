@@ -1,0 +1,27 @@
+{
+  "name": "@flamme/nuxt-ssr-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Nuxt SSR integration fixture: Nuxt's pages, the app's own DataLoaderPlugin, and Flamme page loaders.",
+  "license": "MIT",
+  "dependencies": {
+    "@flamme-graphql/nuxt": "workspace:*",
+    "@flamme-graphql/router": "workspace:*",
+    "@flamme-graphql/runtime": "workspace:*",
+    "@flamme-graphql/vue": "workspace:*",
+    "graphql": "16.14.2",
+    "nitro": "3.0.261211-rc",
+    "nuxt": "5.0.0-alpha.0",
+    "vue": "3.6.0-rc.20",
+    "vue-router": "5.7.6"
+  },
+  "devDependencies": {
+    "@flamme-graphql/content-mapper": "workspace:*",
+    "@flamme-graphql/core": "workspace:*",
+    "@types/node": "22.20.2",
+    "devalue": "6.0.3",
+    "vitest": "5.1.2",
+    "@vue/content-mapper": "4.0.0-alpha.15"
+  }
+}

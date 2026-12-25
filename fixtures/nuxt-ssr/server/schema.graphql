@@ -1,0 +1,23 @@
+type Query {
+  "One product, or null when no product has this id."
+  product(id: Int!): Product
+  "The products in catalog order, optionally of one category."
+  products(category: Int, limit: Int): [Product!]!
+  "How many products one category holds."
+  productCount(category: Int!): Int!
+  "How many products the whole catalog holds."
+  catalogSize: Int!
+  categories: [Category!]!
+}
+
+type Category {
+  id: Int!
+  name: String!
+}
+
+type Product {
+  id: Int!
+  name: String!
+  sku: String!
+  description: String!
+}

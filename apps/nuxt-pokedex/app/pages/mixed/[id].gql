@@ -1,6 +1,0 @@
-query MixedSpecies($id: Int!) {
-  species(id: $id) {
-    id
-    name
-  }
-}

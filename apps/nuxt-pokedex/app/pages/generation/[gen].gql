@@ -1,7 +1,0 @@
-query GenerationPage($gen: Int!) {
-  speciesListCount(generation: $gen)
-  speciesList(generation: $gen, limit: 6) {
-    id
-    name
-  }
-}
