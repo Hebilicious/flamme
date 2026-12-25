@@ -161,7 +161,6 @@ export class DeferredOccurrenceTracker {
   readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
   readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
   readonly #streamedSettled = new Map<string, StreamedSettledEntry>();
-  readonly #streamedErrorsByLabel = new Map<string, Set<string>>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
   readonly #queryListeners = new Set<() => void>();
   readonly #settlementListeners = new Set<DeferredSettlementListener>();
@@ -615,12 +614,6 @@ export class DeferredOccurrenceTracker {
         status: settlement.status,
         errors,
       });
-      if (settlement.status === 'failed' && errors !== null) {
-        this.#recordStreamedLabelErrors(wireLabel, errors);
-        if (settlement.label !== wireLabel) {
-          this.#recordStreamedLabelErrors(settlement.label, errors);
-        }
-      }
       affected.add(settlement.recordId);
     }
     if (!hasNext && this.#hydratedPending.size > 0) {
@@ -790,7 +783,6 @@ export class DeferredOccurrenceTracker {
     this.#latestByOwnerLabel.clear();
     this.#hydratedPending.clear();
     this.#streamedSettled.clear();
-    this.#streamedErrorsByLabel.clear();
     this.#queryRequestIds.clear();
     this.#queryLabelErrors.clear();
     this.#notify(affected);
@@ -851,9 +843,6 @@ export class DeferredOccurrenceTracker {
   ): readonly GraphQLResponseError[] | null {
     const byLabel = this.#queryLabelErrors.get(queryKey);
     const owned = new Set<string>(byLabel?.get(label));
-    for (const sig of this.#streamedErrorsByLabel.get(label) ?? []) {
-      owned.add(sig);
-    }
     const siblingOwned = new Set<string>();
     if (byLabel !== undefined) {
       for (const [otherLabel, keys] of byLabel) {
@@ -865,12 +854,18 @@ export class DeferredOccurrenceTracker {
         }
       }
     }
-    for (const [otherLabel, keys] of this.#streamedErrorsByLabel) {
-      if (otherLabel === label) {
+    const matchedStreamedKeys: string[] = [];
+    for (const [key, entry] of this.#streamedSettled) {
+      const sameOwner = entry.label === label || entry.wireLabel === label;
+      if (sameOwner) {
+        matchedStreamedKeys.push(key);
+      }
+      if (entry.errors === null) {
         continue;
       }
-      for (const key of keys) {
-        siblingOwned.add(key);
+      const target = sameOwner ? owned : siblingOwned;
+      for (const error of entry.errors) {
+        target.add(errorSignature(error));
       }
     }
     const kept: GraphQLResponseError[] = [];
@@ -888,10 +883,22 @@ export class DeferredOccurrenceTracker {
     if (byLabel !== undefined) {
       byLabel.delete(label);
     }
-    this.#streamedErrorsByLabel.delete(label);
-    if (nextErrors !== undefined && nextErrors.length > 0) {
-      this.recordQueryLabelErrors(queryKey, label, nextErrors);
-      for (const error of nextErrors) {
+    const updatedErrors =
+      nextErrors !== undefined && nextErrors.length > 0 ? Object.freeze([...nextErrors]) : null;
+    for (const key of matchedStreamedKeys) {
+      const entry = this.#streamedSettled.get(key);
+      if (entry === undefined) {
+        continue;
+      }
+      this.#streamedSettled.set(key, {
+        ...entry,
+        status: updatedErrors === null ? 'ready' : 'failed',
+        errors: updatedErrors,
+      });
+    }
+    if (updatedErrors !== null) {
+      this.recordQueryLabelErrors(queryKey, label, updatedErrors);
+      for (const error of updatedErrors) {
         const sig = errorSignature(error);
         if (!seen.has(sig)) {
           seen.add(sig);
@@ -1106,17 +1113,6 @@ export class DeferredOccurrenceTracker {
       matched.push(entry);
     }
     return matched;
-  }
-
-  #recordStreamedLabelErrors(label: string, errors: readonly GraphQLResponseError[]): void {
-    let bucket = this.#streamedErrorsByLabel.get(label);
-    if (bucket === undefined) {
-      bucket = new Set();
-      this.#streamedErrorsByLabel.set(label, bucket);
-    }
-    for (const error of errors) {
-      bucket.add(errorSignature(error));
-    }
   }
 
   #clearHydratedMatch(entry: OccurrenceEntry): void {

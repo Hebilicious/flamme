@@ -734,4 +734,80 @@ describe('streaming SSR @defer runtime protocol', () => {
     expect(read.hasNext).toBe(true);
     client.dispose();
   });
+
+  it('clears streamed errors on retry when source label and wire label differ while preserving sibling errors', async () => {
+    const browserClient = createClient({
+      fetch: async () => ({
+        data: {
+          node: {
+            __typename: 'Species',
+            id: 1,
+            evolution_chain: [{ __typename: 'Species', id: 26, name: 'Raichu' }],
+          },
+        },
+      }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    browserClient.cache.registerFragment('EvolutionChain', chainSelection);
+    browserClient.cache.registerFragment('SpeciesStats', statsSelection);
+    browserClient.cache.write({
+      selection: pageArtifact.selection,
+      data: { species: { __typename: 'Species', id: 1, name: 'Pikachu' } },
+      variables: {},
+    });
+    browserClient.hydratePendingDeferred([
+      {
+        recordId: 'Species:1',
+        label: 'stats',
+        wireLabel: 'SpeciesPage__stats',
+        path: ['species'],
+      },
+      {
+        recordId: 'Species:1',
+        label: 'chain',
+        wireLabel: 'SpeciesPage__chain',
+        path: ['species'],
+      },
+    ]);
+
+    const store = browserClient.observe({ artifact: pageArtifact, variables: {} });
+    const off = store.subscribe(() => undefined);
+    await store.send({ variables: {} });
+
+    browserClient.applyStreamPatch({
+      v: 2,
+      deferred: [
+        {
+          recordId: 'Species:1',
+          label: 'stats',
+          wireLabel: 'SpeciesPage__stats',
+          path: ['species'],
+          status: 'failed',
+          errors: [{ message: 'stats timed out' }],
+        },
+        {
+          recordId: 'Species:1',
+          label: 'chain',
+          wireLabel: 'SpeciesPage__chain',
+          path: ['species'],
+          status: 'failed',
+          errors: [{ message: 'chain timed out' }],
+        },
+      ],
+      hasNext: false,
+    });
+    expect(store.state.errors?.map((error) => error.message)).toEqual([
+      'chain timed out',
+      'stats timed out',
+    ]);
+
+    await browserClient.retryQueryDeferred(store, pageArtifact, {}, 'chain');
+    expect(store.state.deferred['chain']).toBe('ready');
+    expect(store.state.deferred['stats']).toBe('failed');
+    expect(store.state.errors?.map((error) => error.message)).toEqual(['stats timed out']);
+
+    off();
+    browserClient.dispose();
+  });
 });

@@ -435,4 +435,39 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     parkedDefer.resolve();
     await queryPromise.catch(() => undefined);
   });
+
+  it('streamDeferredHtml cancel() wakes a parked shell reader immediately without deadlocking', async () => {
+    let shellCancelled = false;
+    let onCancelCount = 0;
+    const encoder = new TextEncoder();
+    const parkedShell = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('<div>initial</div>'));
+      },
+      cancel() {
+        shellCancelled = true;
+      },
+    });
+
+    const htmlStream = streamDeferredHtml({
+      shell: parkedShell,
+      onCancel: () => {
+        onCancelCount += 1;
+      },
+    });
+    const reader = htmlStream.getReader();
+    const decoder = new TextDecoder();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+    const second = await reader.read();
+    expect(second.done).toBe(false);
+    expect(decoder.decode(second.value)).toContain('<div>initial</div>');
+
+    const parkedRead = reader.read();
+    await reader.cancel();
+    const afterCancel = await parkedRead;
+    expect(afterCancel.done).toBe(true);
+    expect(shellCancelled).toBe(true);
+    expect(onCancelCount).toBe(1);
+  });
 });
