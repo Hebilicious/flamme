@@ -1014,6 +1014,90 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
       { numRuns: 50 },
     );
   });
+
+  it('keeps older forced refetch writes after a newer partial recovery and clears rejected in-flight entries', async () => {
+    const resolvers: Array<() => void> = [];
+    let call = 0;
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: async () => {
+        call += 1;
+        const idx = call;
+        if (idx === 1) {
+          await new Promise<void>((resolve) => {
+            resolvers.push(resolve);
+          });
+          return {
+            data: {
+              node: {
+                __typename: 'User',
+                id: '1',
+                name: 'Forced Name',
+                bio: 'Forced Bio',
+              },
+            },
+          };
+        }
+        if (idx === 2) {
+          return {
+            data: {
+              node: {
+                __typename: 'User',
+                id: '1',
+                bio: 'Partial Bio',
+              },
+            },
+          };
+        }
+        if (idx === 3) {
+          throw new Error('Transient recovery error');
+        }
+        return {
+          data: {
+            node: {
+              __typename: 'User',
+              id: '2',
+              name: 'User 2',
+              bio: 'Recovered After Rejection',
+            },
+          },
+        };
+      },
+    });
+    const fragment = makeUserFragment();
+    const ref1 = { parent: 'User:1', variables: { locale: 'en', includeExtra: false } };
+    const ref2 = { parent: 'User:2', variables: { locale: 'en', includeExtra: false } };
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Old Name' });
+    writeFields(client, 'User:2', { __typename: 'User', id: '2', name: 'User 2' });
+
+    const forced = client.fetchMissingFields(fragment, ref1, { force: true });
+    await Promise.resolve();
+    expect(call).toBe(1);
+
+    await client.fetchMissingFields(fragment, ref1);
+    expect(call).toBe(2);
+    expect(client.readFragment(fragment, ref1).data).toMatchObject({
+      name: 'Old Name',
+      bio: 'Partial Bio',
+    });
+
+    resolvers[0]?.();
+    await forced;
+    expect(client.readFragment(fragment, ref1).data).toMatchObject({
+      name: 'Forced Name',
+      bio: 'Forced Bio',
+    });
+
+    await expect(client.fetchMissingFields(fragment, ref2)).rejects.toThrow(
+      'Transient recovery error',
+    );
+    await client.fetchMissingFields(fragment, ref2);
+    expect(call).toBe(4);
+    expect(client.readFragment(fragment, ref2).data).toMatchObject({
+      bio: 'Recovered After Rejection',
+    });
+    client.dispose();
+  });
 });
 
 async function webCryptoSha256(text: string): Promise<string> {
