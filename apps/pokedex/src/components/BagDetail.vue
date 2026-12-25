@@ -1,24 +1,53 @@
+<fragment lang="graphql">
+fragment BagItem on Item {
+  name
+  group
+  cost
+  flingPower
+  effect
+  description
+  icon
+  inChampions
+  megaSpecies {
+    id
+  }
+  evolves {
+    conditionText
+    from {
+      id
+      name
+    }
+    to {
+      id
+      name
+    }
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed } from 'vue';
-import type { ItemsIndex$result } from '../documents/ItemsIndex.gql';
+import { useFragment } from '@flamme-graphql/vue';
 import ItemIcon from './ItemIcon.vue';
 import NavLink from './NavLink.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import SpecimenDial from './SpecimenDial.vue';
 
 const props = defineProps<{
-  readonly item: ItemsIndex$result['items'][number];
+  readonly item: BagItem$key;
   readonly pocket: string;
 }>();
+const { data: item } = useFragment(() => props.item, BagItem);
 const paths = computed(() => {
-  const edges = props.item.evolves;
+  const edges = item.value?.evolves ?? [];
   return Array.from(new Set(edges.map((edge) => edge.conditionText)), (condition) => ({
     condition,
     edges: edges.filter((edge) => edge.conditionText === condition),
   }));
 });
 const summary = computed(() => {
-  const { group, evolves, effect, description } = props.item;
+  if (!item.value) return '';
+  const { group, evolves, effect, description } = item.value;
   if (
     group === 'Evolution' &&
     evolves.length &&
@@ -30,7 +59,7 @@ const summary = computed(() => {
 });
 </script>
 <template>
-  <section class="bag-detail">
+  <section v-if="item" class="bag-detail">
     <div class="display-case">
       <div class="tray">
         <ItemIcon :icon="item.icon" />

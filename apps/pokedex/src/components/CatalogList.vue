@@ -1,28 +1,18 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, shallowRef, watch } from 'vue';
-import { generationLabel } from '../../shared/dex-search.js';
-import { gameNames } from '../game-marks.js';
-import { damageIcons } from '../move-options.js';
+import AbilityRow from './AbilityRow.vue';
+import ItemRow from './ItemRow.vue';
+import MoveRow, { type Learned } from './MoveRow.vue';
 import { useVirtualWindow } from '../use-virtual-window.js';
-import type { MoveEntry } from '../species-types.js';
-import type { AbilitiesIndex$result } from '../documents/AbilitiesIndex.gql';
-import type { ItemsIndex$result } from '../documents/ItemsIndex.gql';
-import GameMark from './GameMark.vue';
-import InstrumentIcon from './InstrumentIcon.vue';
-import ItemIcon from './ItemIcon.vue';
-import TypeEmblem from './TypeEmblem.vue';
 
 export interface CatalogRow {
   readonly key: string;
-  readonly move?: MoveEntry['move'];
-  readonly ability?: AbilitiesIndex$result['abilities'][number];
-  readonly item?: ItemsIndex$result['items'][number];
-  readonly learned?: {
-    readonly level: string;
-    readonly stab: boolean;
-    readonly codes: readonly string[];
-    readonly games: readonly string[];
-  };
+  readonly slug?: string;
+  readonly type?: string | null;
+  readonly move?: InstanceType<typeof MoveRow>['$props']['move'];
+  readonly ability?: InstanceType<typeof AbilityRow>['$props']['ability'];
+  readonly item?: InstanceType<typeof ItemRow>['$props']['item'];
+  readonly learned?: Learned;
 }
 const props = defineProps<{
   readonly rows: readonly CatalogRow[];
@@ -122,9 +112,9 @@ defineExpose({ focus });
         type="button"
         class="item result"
         :style="{ height: rowHeight + 'px' }"
-        :data-type="row.move?.type?.toLowerCase()"
+        :data-type="row.type?.toLowerCase()"
         :data-index="virtual.start.value + i"
-        :data-slug="row.move?.slug ?? row.key"
+        :data-slug="row.slug ?? row.key"
         :aria-pressed="selected === row.key"
         :tabindex="virtual.start.value + i === tabStop ? 0 : -1"
         @click="emit('select', row.key)"
@@ -132,59 +122,15 @@ defineExpose({ focus });
         @keydown="navigate($event, virtual.start.value + i)"
         @keydown.enter.prevent="emit('select', row.key)"
       >
-        <span v-if="row.move" class="face">
-          <span class="disc" :title="row.move.type ?? 'Unknown type'">
-            <TypeEmblem v-if="row.move.type" :type="row.move.type" :size="24" />
-            <span v-else>?</span>
-          </span>
-          <span class="summary">
-            <strong>{{ row.move.name }}</strong>
-            <span class="line">
-              <span class="class-icon" :title="row.move.damageClass">
-                <InstrumentIcon :name="damageIcons[row.move.damageClass]" :size="16" />
-                <span class="visually-hidden">{{ row.move.damageClass }}</span>
-              </span>
-              <span v-if="row.learned">{{ row.learned.level }}</span>
-              <span v-else>{{ row.move.type ?? '—' }}</span>
-              <b v-if="row.learned?.stab" class="stab" title="Same-type attack bonus">STAB</b>
-              <span class="codes" v-if="row.learned">
-                <span
-                  v-for="(code, j) in row.learned.codes"
-                  :key="code"
-                  :title="row.learned.games[j]"
-                >
-                  <GameMark
-                    v-for="name in gameNames(row.learned.games[j] ?? code)"
-                    :key="name"
-                    :name="name"
-                    :size="16"
-                  />
-                  <span class="visually-hidden">{{ code }}</span>
-                </span>
-              </span>
-            </span>
-          </span>
-          <span class="power"><small>Pow</small>{{ row.move.power ?? '—' }}</span>
-        </span>
-        <span v-else-if="row.ability" class="face">
-          <span class="seal"><InstrumentIcon name="abilities" :size="25" /></span>
-          <span class="summary">
-            <strong>{{ row.ability.name }}</strong>
-            <span class="line">Gen {{ generationLabel(row.ability.generation) }}</span>
-          </span>
-          <span class="count"
-            ><InstrumentIcon name="species" :size="16" />{{ row.ability.speciesCount }}</span
-          >
-        </span>
-        <span v-else-if="row.item" class="face">
-          <ItemIcon :icon="row.item.icon" />
-          <span class="summary"><strong>{{ row.item.name }}</strong></span>
-          <InstrumentIcon v-if="row.item.inChampions" class="legal" name="abilities" :size="19" />
-        </span>
+        <MoveRow v-if="row.move" :move="row.move" :learned="row.learned" />
+        <AbilityRow v-else-if="row.ability" :ability="row.ability" />
+        <ItemRow v-else-if="row.item" :item="row.item" />
       </button>
     </div>
   </div>
 </template>
+<style src="../catalog.css"></style>
+
 <style scoped>
 .records {
   position: relative;
@@ -233,75 +179,8 @@ defineExpose({ focus });
     var(--seam);
   border-color: var(--rail);
 }
-.item[aria-pressed='true'] :is(.line, .power small, .seal, .count, .legal) {
+.item[aria-pressed='true'] :deep(:is(.line, .power small, .seal, .count, .legal)) {
   color: color-mix(in srgb, var(--type-color) 72%, white);
-}
-.disc,
-.seal {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  flex: none;
-  border-radius: 50%;
-  background: linear-gradient(#fff3, transparent), var(--type-color);
-  color: var(--chip-ink);
-  box-shadow:
-    var(--seam),
-    inset 0 0 0 1px var(--type-deep);
-}
-.seal {
-  background: var(--control-plate);
-  color: var(--accent-ink);
-  box-shadow: none;
-}
-.summary {
-  min-width: 0;
-  flex: 1;
-}
-.summary strong {
-  display: block;
-  font: 700 1.0625rem/1.12 var(--display);
-}
-.line,
-.codes,
-.codes > span,
-.count {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.line {
-  color: var(--muted);
-  font: 600 0.75rem/1.3 var(--body);
-  margin-block-start: 4px;
-  text-transform: capitalize;
-}
-.codes,
-.codes > span {
-  gap: 1px;
-}
-.codes {
-  margin-inline-start: auto;
-}
-.power,
-.count {
-  font: 600 1rem/1.2 var(--digits);
-  text-align: end;
-  min-width: 3ch;
-}
-.power small {
-  display: block;
-  text-transform: uppercase;
-  color: var(--muted);
-  font: 500 0.6875rem/1.2 var(--digits);
-}
-.stab {
-  color: var(--chip-ink);
-  background: var(--type-color);
-  border-radius: 4px;
-  padding: 1px 4px;
-  font: 600 0.6875rem var(--digits);
 }
 @media (hover: hover) and (pointer: fine) {
   .item:hover .face {
@@ -315,21 +194,6 @@ defineExpose({ focus });
   .face {
     gap: 7px;
     padding-inline: 8px;
-  }
-  .disc,
-  .seal {
-    width: 34px;
-    height: 34px;
-  }
-  .summary strong {
-    font-size: 0.9375rem;
-  }
-  .line {
-    gap: 4px;
-  }
-  .codes :deep(.game-mark) {
-    width: 13px;
-    height: 13px;
   }
 }
 </style>

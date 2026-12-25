@@ -95,6 +95,9 @@ const CHAMPIONS_ITEMS = [
   'Aspear Berry, Babiri Berry, Charti Berry, Cheri Berry, Chesto Berry, Chilan Berry, Chople Berry, Coba Berry, Colbur Berry, Haban Berry, Kasib Berry, Kebia Berry, Leppa Berry, Lum Berry, Occa Berry, Oran Berry, Passho Berry, Payapa Berry, Pecha Berry, Persim Berry, Rawst Berry, Rindo Berry, Roseli Berry, Shuca Berry, Sitrus Berry, Tanga Berry, Wacan Berry, Yache Berry',
 ].flatMap((names) => names.split(', '));
 
+/** Items PokeAPI files under the wrong category at the pinned commit. */
+const CATEGORY_FIXES: Readonly<Record<string, string>> = { 'auspicious-armor': 'evolution' };
+
 /** Items whose sprite is corrupt at the pinned commit; they get the app's missing-sprite tile. */
 const BROKEN_SPRITES = new Set([
   'courage-candy',
@@ -208,7 +211,8 @@ async function buildItems(): Promise<void> {
 
   const built = items.flatMap((row): CompactItem[] => {
     const id = row['id'] ?? '';
-    const group = GROUP_OF[categoryOf.get(row['category_id']) ?? ''];
+    const category = CATEGORY_FIXES[row['identifier'] ?? ''] ?? categoryOf.get(row['category_id']);
+    const group = GROUP_OF[category ?? ''];
     const name = plain(nameOf.get(id)?.['name']);
     if (group === undefined || name === '') return [];
     const effect = plain(effectOf.get(id)?.['short_effect']);

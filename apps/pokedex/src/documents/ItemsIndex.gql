@@ -3,26 +3,11 @@ query ItemsIndex {
     slug
     name
     group
-    cost
-    flingPower
     effect
     description
     icon
     inChampions
-    megaSpecies {
-      id
-      name
-    }
-    evolves {
-      conditionText
-      from {
-        id
-        name
-      }
-      to {
-        id
-        name
-      }
-    }
+    ...ItemRow
+    ...BagItem
   }
 }

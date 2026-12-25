@@ -1,7 +1,7 @@
 import { ref } from 'vue';
 import { DEX_SIZE } from '../shared/dex-search.js';
 
-const assetCache = 'flamme-pokedex-v3-assets';
+const assetCache = 'flamme-pokedex-v4-assets';
 const sprites = ref(0);
 const artwork = ref(0);
 const available = ref(false);

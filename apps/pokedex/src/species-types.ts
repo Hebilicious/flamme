@@ -27,6 +27,3 @@ export type EvolutionForm = NonNullable<InfoSpecies['evolution_chain']>[number];
  * (`SpeciesMove` is keyed in `flamme.config.ts`).
  */
 export type MoveEntry = NonNullable<InfoSpecies['moves']['edges'][number]['node']>;
-
-/** The evolution chain keeps this many slots; the rest render as placeholders (behaviour 3). */
-export const EVOLUTION_SLOTS = 3;

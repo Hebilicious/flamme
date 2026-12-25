@@ -1,8 +1,32 @@
+<fragment lang="graphql">
+fragment EvolutionFamily on Species {
+  id
+  evolution_chain {
+    id
+    ...SpeciesPreview
+  }
+  evolutionEdges {
+    from {
+      id
+    }
+    to {
+      id
+    }
+    item {
+      slug
+    }
+    heldItem {
+      slug
+    }
+    conditionText
+  }
+}
+</fragment>
+
 <script setup vapor lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { isPending } from '@flamme-graphql/vue';
+import { useFragment } from '@flamme-graphql/vue';
 import { decodedSprite, decodeSprite } from '../sprite-preload.js';
-import { EVOLUTION_SLOTS, type EvolutionForm, type InfoSpecies } from '../species-types.js';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 import SpeciesPreview from './SpeciesPreview/SpeciesPreview.vue';
 import SpeciesPreviewPlaceholder from './SpeciesPreviewPlaceholder.vue';
@@ -10,24 +34,27 @@ import NavLink from './NavLink.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
-const props = defineProps<{ readonly species: InfoSpecies | null }>();
+/** The chain keeps this many slots; the rest render as placeholders. */
+const EVOLUTION_SLOTS = 3;
+const props = defineProps<{ readonly species: EvolutionFamily$key | null }>();
+const { data } = useFragment(() => props.species, EvolutionFamily);
 const spriteUrl = useSpriteUrl();
-const shown = shallowRef<InfoSpecies | null>(null);
+const shown = shallowRef<EvolutionFamily$data | null>(null);
 const stale = ref(true);
 const focused = ref<number | null>(null);
 const trigger = shallowRef<Node | null>(null);
 const requiredItems = computed(() => {
   const edges = shown.value?.evolutionEdges.filter((edge) => edge.to.id === trigger.value?.form.id);
-  return new Map(edges?.map((edge) => [edge.conditionText, edge.item ?? edge.heldItem]));
+  return new Map(edges?.map((edge) => [edge.conditionText, (edge.item ?? edge.heldItem)?.slug]));
 });
 
 watch(
-  () => props.species,
+  data,
   async (next, _, onCleanup) => {
     stale.value = true;
     focused.value = null;
     trigger.value = null;
-    if (!next || isPending(next)) return;
+    if (!next) return;
     let retired = false;
     onCleanup(() => {
       retired = true;
@@ -46,7 +73,7 @@ watch(
 );
 
 interface Node {
-  form: EvolutionForm;
+  form: EvolutionFamily$data['evolution_chain'][number];
   parent?: Node;
   conditions: string[];
   children: Node[];

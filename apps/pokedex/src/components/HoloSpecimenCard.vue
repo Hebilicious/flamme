@@ -3,13 +3,17 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
-import type { InfoSpecies } from '../species-types.js';
 import { useFlammeTelemetry } from '../telemetry.js';
 import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
 const props = defineProps<{
-  readonly species: Pick<InfoSpecies, 'name' | 'id' | 'base_stats' | 'baseStatTotal'>;
+  readonly species: {
+    readonly id: number;
+    readonly name: string;
+    readonly base_stats: unknown;
+    readonly baseStatTotal: number;
+  };
   readonly image: string;
   readonly local: string;
   readonly shiny: boolean;

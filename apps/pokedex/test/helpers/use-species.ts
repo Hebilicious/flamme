@@ -1,7 +1,7 @@
 import { computed, type ComputedRef } from 'vue';
 
 import { isLoaded, useQuery } from '@flamme-graphql/vue';
-import { Info } from '$flamme';
+import Info from '../../src/pages/[[id]]/+page.gql';
 
 import type { InfoSpecies } from '../../src/species-types.js';
 
