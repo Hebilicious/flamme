@@ -1,3 +1,4 @@
+import { assert, asyncProperty, string } from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -20,6 +21,7 @@ import {
   fetchClientDeferredSpec,
   isClientDeferredReference,
   markClientDeferredReference,
+  sha256Hex,
 } from '../src/missing.js';
 
 const NODE_TARGET: RefetchTargetSpec = {
@@ -895,4 +897,25 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it('sha256Hex matches Web Crypto SHA-256 across arbitrary UTF-8 strings and block padding boundaries', async () => {
+    const boundarySamples = [0, 1, 55, 56, 63, 64, 65, 119, 120, 128].map((length) =>
+      'a'.repeat(length),
+    );
+    const boundaryDigests = await Promise.all(boundarySamples.map(webCryptoSha256));
+    boundarySamples.forEach((sample, index) => {
+      expect(sha256Hex(sample)).toBe(boundaryDigests[index]);
+    });
+    await assert(
+      asyncProperty(string({ maxLength: 300 }), async (input) => {
+        expect(sha256Hex(input)).toBe(await webCryptoSha256(input));
+      }),
+      { numRuns: 50 },
+    );
+  });
 });
+
+async function webCryptoSha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
