@@ -49,6 +49,11 @@ In CI, run `flamme check --persisted` by itself (never run `flamme generate --pe
 pnpm exec flamme check --persisted
 ```
 
+Committed manifests also power schema governance and operation diffs:
+
+- Pass one or more deployed manifests to `flamme impact <next-schema> --manifest ./deployed/persisted.json` to catch proposed schema changes that break live clients, even for operations already deleted from source (`deployedOnly: true`).
+- Run `flamme diff --base origin/main` to compare current compiled operations against the base commit's `persisted.json` (or in-memory base compile when no manifest is committed) and flag static list-cardinality regressions.
+
 ## Enabling persisted queries in the client
 
 ```ts
@@ -62,6 +67,8 @@ export const flamme = createFlamme({
 ```
 
 Passing `true` equals `{ mode: 'apq', retryOnNotFound: true }`. Pass `{ retryOnNotFound: false }` when your server enforces a strict allowlist and unknown hashes should fail immediately.
+
+When `persistedQueries` is enabled, fragment missing-field recovery (`fetchMissing`) and client-mode `@defer` execute each fragment's compiled `<Fragment>_Refetch_Query` companion artifact with its manifest SHA-256 hash instead of synthesizing dynamic field subsets, keeping every request compatible with strict allowlists.
 
 ## Wire protocol and server contract
 

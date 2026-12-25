@@ -59,7 +59,7 @@ jobs:
           install-deps: 'false'
           rust: 'true'
           rust-shared-key: ci-rust
-      - run: cargo test -p flamme-core --lib
+      - run: cargo test -p flamme-core
       - run: cargo test -p flamme-lsp
       - run: cargo build --release -p flamme-napi
       - run: cargo build --release -p flamme-lsp

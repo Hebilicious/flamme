@@ -26,6 +26,7 @@ export default defineNuxtConfig({
   routeRules: {
     '/**': { streaming: false },
     '/category/**': { streaming: true },
+    '/deferred/1': { streaming: true },
   },
   devtools: {
     enabled: false,

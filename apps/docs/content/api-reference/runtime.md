@@ -1,8 +1,8 @@
 ---
 slug: "runtime"
 package: "@flamme-graphql/runtime"
-subpaths: "@flamme-graphql/runtime/core"
-exports: 199
+subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
+exports: 226
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -919,8 +919,33 @@ class Client {
     artifact: Artifact<"fragment">,
     reference: FragmentReference,
   ): Promise<void>;
+  canRetryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference | null | undefined,
+    label: string,
+  ): boolean;
+  async retryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
+  canRetryQueryDeferred(artifact: Artifact<"query">, variables: Variables, label: string): boolean;
+  async retryQueryDeferred<TData>(
+    store: DocumentStore<TData>,
+    artifact: Artifact<"query", TData>,
+    variables: Variables,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
   serializePendingDeferred(): readonly SerializedDeferredOccurrence[];
   hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
+  createSsrStream(options?: SsrStreamOptions): SsrDeferredStream;
+  applyStreamPatch(patch: SerializedStreamPatch, options?: Omit<HydrateOptions, "merge">): void;
   readQuery<TData>(artifact: Artifact<"query", TData>, variables: Variables): QueryResult<TData>;
   readConnection<TData>(
     artifact: Artifact<"query", TData>,
@@ -939,8 +964,10 @@ class Client {
     reference: FragmentReference | TKey,
     options?: {
       readonly signal?: AbortSignal;
+      readonly force?: boolean;
+      readonly cause?: RequestCause;
     },
-  ): Promise<void>;
+  ): Promise<readonly GraphQLResponseError[]>;
   async refetchFragment(
     companion: Artifact<"query">,
     reference: FragmentReference,
@@ -1081,6 +1108,7 @@ interface MutationOptions {
   readonly variables: Variables;
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly signal?: AbortSignal;
+  readonly cause?: RequestCause;
 }
 ```
 
@@ -1143,6 +1171,7 @@ interface QueryOptions {
   readonly setup?: boolean;
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  readonly cause?: RequestCause;
   readonly onFirstPayload?: (result: QueryResult) => void;
   readonly sendOptions?: {
     readonly silenceEcho?: boolean;
@@ -1297,6 +1326,9 @@ interface RequestContext<TData = unknown> {
   readonly policy: CachePolicy;
   readonly signal: AbortSignal;
   readonly requestId: number;
+  readonly correlationId?: number;
+  readonly cause?: RequestCause;
+  readonly causes?: readonly RequestCause[];
   readonly setup: boolean;
   readonly silenceEcho: boolean;
   readonly layer: CacheLayer | null;
@@ -1304,6 +1336,111 @@ interface RequestContext<TData = unknown> {
   commit(patch: Partial<QueryResult<TData>>): void;
   fetchNetwork(): Promise<TransportResponse>;
 }
+```
+
+### `allocateCorrelationId`
+
+`function` · `src/causality.ts`
+
+```ts
+function allocateCorrelationId(client: Client): number;
+```
+
+### `emitRequestTrace`
+
+`function` · `src/causality.ts`
+
+```ts
+function emitRequestTrace(client: Client, event: RequestTraceEvent): void;
+```
+
+### `formatRequestCause`
+
+`function` · `src/causality.ts`
+
+```ts
+function formatRequestCause(cause: RequestCause): string;
+```
+
+### `observeRequestTrace`
+
+`function` · `src/causality.ts`
+
+```ts
+function observeRequestTrace(client: Client, listener: RequestTraceListener): () => void;
+```
+
+### `RequestCause`
+
+`interface` · `src/causality.ts`
+
+```ts
+interface RequestCause {
+  readonly reason: RequestCauseReason;
+  readonly changedVariables?: readonly string[];
+  readonly after?: number;
+  readonly detail?: string;
+}
+```
+
+### `RequestCauseReason`
+
+`type` · `src/causality.ts`
+
+```ts
+type RequestCauseReason =
+  | "mount"
+  | "route-load"
+  | "route-prefetch"
+  | "variables"
+  | "enabled"
+  | "refetch"
+  | "poll"
+  | "focus"
+  | "reconnect"
+  | "page"
+  | "missing-fields"
+  | "client-defer"
+  | "offline-replay"
+  | "manual";
+```
+
+### `RequestOutcomeKind`
+
+`type` · `src/causality.ts`
+
+```ts
+type RequestOutcomeKind = "cache-hit" | "deduped" | "network" | "aborted" | "failed";
+```
+
+### `RequestTraceEvent`
+
+`interface` · `src/causality.ts`
+
+```ts
+interface RequestTraceEvent {
+  readonly correlationId: number;
+  readonly operationName: string;
+  readonly kind: ArtifactKind;
+  readonly hash: string;
+  readonly policy: CachePolicy;
+  readonly cause: RequestCause;
+  readonly causes: readonly RequestCause[];
+  readonly outcome: RequestOutcomeKind;
+  readonly after?: number;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  readonly durationMs: number;
+  readonly errors: readonly string[];
+}
+```
+
+### `RequestTraceListener`
+
+`type` · `src/causality.ts`
+
+```ts
+type RequestTraceListener = (event: RequestTraceEvent) => void;
 ```
 
 ### `createQueryLifecycle`
@@ -1435,6 +1572,7 @@ interface SendOptions {
   };
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly persistMaxAge?: number;
+  readonly cause?: RequestCause;
 }
 ```
 
@@ -1973,6 +2111,7 @@ class Cache {
     data: unknown,
     variables: Variables,
     existingErrors?: readonly GraphQLResponseError[] | null,
+    options?: DetectPayloadOmissionsOptions,
   ): readonly GraphQLResponseError[];
   fieldRefs(options: {
     readonly selection: SubscriptionSelection;
@@ -2007,6 +2146,16 @@ class Cache {
   hasSerializedChanges(): boolean;
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
+  applyStreamDelta(
+    delta: {
+      readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
+      readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
+      readonly lists?: Readonly<Record<string, SerializedList>>;
+      readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly fetchedAt?: number;
+    },
+    options?: Omit<HydrateOptions, "merge">,
+  ): void;
   flush(): void;
   registerFragment(name: string, selection: SubscriptionSelection): void;
   fragmentSelection(name: string): SubscriptionSelection | undefined;
@@ -2603,6 +2752,83 @@ interface SerializedDeferredOccurrence {
 }
 ```
 
+### `SerializedDeferredSettlement`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedDeferredSettlement {
+  readonly recordId: RecordId;
+  readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
+  readonly path: readonly (string | number)[];
+  readonly status: "ready" | "failed";
+  readonly errors?: readonly GraphQLResponseError[];
+}
+```
+
+### `SerializedSsrBootstrap`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedSsrBootstrap {
+  readonly snapshot: SerializedCache;
+  readonly pendingDeferred: readonly SerializedDeferredOccurrence[];
+}
+```
+
+### `SerializedStreamPatch`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedStreamPatch {
+  readonly v: 2;
+  readonly client?: string;
+  readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
+  readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
+  readonly lists?: Readonly<Record<string, SerializedList>>;
+  readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+  readonly fetchedAt?: number;
+  readonly deferred: readonly SerializedDeferredSettlement[];
+  readonly hasNext: boolean;
+}
+```
+
+### `SsrDeferredStream`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SsrDeferredStream {
+  readonly state: SsrDeferredStreamState;
+  captureInitial(): SerializedSsrBootstrap;
+  readonly patches: AsyncIterable<SerializedStreamPatch>;
+  close(): void;
+}
+```
+
+### `SsrDeferredStreamState`
+
+`type` · `src/ssr-stream.ts`
+
+```ts
+type SsrDeferredStreamState = "buffering" | "streaming" | "closed";
+```
+
+### `SsrStreamOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SsrStreamOptions {
+  readonly signal?: AbortSignal;
+  readonly onAbort?: () => void;
+}
+```
+
 ## `@flamme-graphql/runtime/core`
 
 One-shot queries and mutations with masked fragment reads, cache subscriptions and optional SSR snapshots.
@@ -2687,4 +2913,160 @@ function createClient(config: CoreConfig): CoreClient;
 
 ```ts
 function createSSRClient(config: CoreConfig, snapshot?: string): SSRClient;
+```
+
+## `@flamme-graphql/runtime/testing`
+
+Server-free deterministic mock client (`createMockClient`), strict fragment seeder (`mockFragment`), and causal request logger (`requestLog`). Zero bytes in production bundles.
+
+### `MockClientOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockClientOptions extends Omit<ClientConfig, "fetch" | "subscribe"> {
+  readonly unmatched?: "throw" | "park";
+}
+```
+
+### `MockIncrementalPart`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockIncrementalPart extends Omit<IncrementalPatch, "hasNext"> {
+  readonly hasNext?: boolean;
+  readonly delayMs?: number;
+}
+```
+
+### `MockResponse`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockResponse {
+  readonly data?: Readonly<Record<string, unknown>> | null;
+  readonly errors?: readonly GraphQLResponseError[] | null;
+  readonly extensions?: Readonly<Record<string, unknown>> | null;
+  readonly delayMs?: number;
+  readonly fail?:
+    | "network"
+    | {
+        readonly status: number;
+        readonly statusText?: string;
+      }
+    | Error;
+  readonly incremental?: readonly MockIncrementalPart[] | AsyncIterable<IncrementalPatch>;
+}
+```
+
+### `MockResponseHandler`
+
+`type` · `src/testing.ts`
+
+```ts
+type MockResponseHandler = (
+  request: TransportRequest,
+  signal: AbortSignal,
+) => MockResponse | Promise<MockResponse>;
+```
+
+### `MockSubscriptionSource`
+
+`type` · `src/testing.ts`
+
+```ts
+type MockSubscriptionSource =
+  | Iterable<TransportResponse>
+  | AsyncIterable<TransportResponse>
+  | ((
+      request: TransportRequest,
+      signal: AbortSignal,
+    ) => Iterable<TransportResponse> | AsyncIterable<TransportResponse>);
+```
+
+### `MockResetOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockResetOptions {
+  readonly clearCache?: boolean;
+}
+```
+
+### `MockClient`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockClient {
+  readonly client: Client;
+  readonly fetch: TransportFn;
+  readonly subscribe: SubscribeFn;
+  readonly requests: readonly TransportRequest[];
+  readonly subscriptionRequests: readonly TransportRequest[];
+  readonly inFlight: number;
+  readonly aborted: number;
+  requestsFor(operation: string | Artifact): readonly TransportRequest[];
+  respond(operation: string | Artifact, response: MockResponse | MockResponseHandler): void;
+  respondSubscription(operation: string | Artifact, source: MockSubscriptionSource): void;
+  reset(options?: MockResetOptions): void;
+  dispose(): void;
+}
+```
+
+### `MockFragmentOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MockFragmentOptions {
+  readonly variables?: Variables;
+  readonly key?: string | number | readonly (string | number)[];
+  readonly fragments?: readonly Artifact<"fragment">[];
+}
+```
+
+### `createMockClient`
+
+`function` · `src/testing.ts`
+
+```ts
+function createMockClient(options?: MockClientOptions): MockClient;
+```
+
+### `RequestLog`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface RequestLog {
+  readonly entries: readonly RequestTraceEvent[];
+  readonly sent: readonly string[];
+  clear(): void;
+  stop(): void;
+}
+```
+
+### `requestLog`
+
+`function` · `src/testing.ts`
+
+```ts
+function requestLog(target: Client | MockClient): RequestLog;
+```
+
+### `mockFragment`
+
+`function` · `src/testing.ts`
+
+```ts
+function mockFragment<A extends Artifact<"fragment">>(
+  target: Client | MockClient,
+  artifact: A,
+  data: Readonly<Record<string, unknown>>,
+  options?: MockFragmentOptions,
+): ArtifactKey<A>;
 ```
