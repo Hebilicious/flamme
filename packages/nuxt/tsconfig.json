@@ -9,6 +9,7 @@
       "#build/flamme.mjs": ["./src/runtime/build.d.ts"],
       "@flamme-graphql/core": ["../core/src/index.ts"],
       "@flamme-graphql/runtime": ["../runtime/src/index.ts"],
+      "@flamme-graphql/vue/ssr": ["../vue/src/ssr.ts"],
       "@flamme-graphql/vue": ["../vue/src/index.ts"],
       "@flamme-graphql/vite": ["../vite/src/index.ts"],
       "@flamme-graphql/router/auto": ["../router/src/auto.ts"],
