@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 
-import type { IntrospectionQuery } from 'graphql';
+import type { IntrospectionQuery, IntrospectionType } from 'graphql';
 
 import type { ScalarConfig, TypeConfig } from './config.js';
 import { SchemaError, errorMessage } from './diagnostics.js';
@@ -83,10 +83,10 @@ export const INTROSPECTION_QUERY = `query IntrospectionQuery {
 }
 fragment FullType on __Type {
   kind name
-  fields(includeDeprecated: true) { name args { ...InputValue } type { ...TypeRef } }
+  fields(includeDeprecated: true) { name args { ...InputValue } type { ...TypeRef } isDeprecated deprecationReason }
   inputFields { ...InputValue }
   interfaces { ...TypeRef }
-  enumValues(includeDeprecated: true) { name }
+  enumValues(includeDeprecated: true) { name isDeprecated deprecationReason }
   possibleTypes { ...TypeRef }
 }
 fragment InputValue on __InputValue { name type { ...TypeRef } defaultValue }
@@ -200,10 +200,75 @@ async function fromIntrospection(
     throw new SchemaError(`Introspection payload from "${file}" has no __schema field.`);
   }
   try {
-    const { buildClientSchema, printSchema } = await import('graphql');
-    const schema = buildClientSchema(inner);
+    const { DEFAULT_DEPRECATION_REASON, buildClientSchema, printSchema } = await import('graphql');
+    const normalized = normalizeIntrospectionDeprecations(inner, DEFAULT_DEPRECATION_REASON);
+    const schema = buildClientSchema(normalized);
     return { sdl: printSchema(schema), file };
   } catch (error) {
     throw new SchemaError(`Invalid introspection payload from "${file}": ${errorMessage(error)}`);
   }
+}
+
+/**
+ * Fills in `DEFAULT_DEPRECATION_REASON` when an introspection field or enum value sets
+ * `isDeprecated: true` with a null or omitted `deprecationReason`, because `buildClientSchema`
+ * ignores `isDeprecated` when `deprecationReason` is nullish.
+ */
+function normalizeIntrospectionDeprecations(
+  query: IntrospectionQuery,
+  defaultReason: string,
+): IntrospectionQuery {
+  const schema = query['__schema'];
+  if (!Array.isArray(schema.types)) {
+    return query;
+  }
+  let changed = false;
+  const types: IntrospectionType[] = [];
+  for (const type of schema.types) {
+    if (type.kind === 'OBJECT' || type.kind === 'INTERFACE') {
+      const fields = normalizeDeprecatedEntries(type.fields, defaultReason);
+      if (fields !== type.fields) {
+        changed = true;
+        types.push({ ...type, fields });
+        continue;
+      }
+    } else if (type.kind === 'ENUM') {
+      const enumValues = normalizeDeprecatedEntries(type.enumValues, defaultReason);
+      if (enumValues !== type.enumValues) {
+        changed = true;
+        types.push({ ...type, enumValues });
+        continue;
+      }
+    }
+    types.push(type);
+  }
+  if (!changed) {
+    return query;
+  }
+  return {
+    ...query,
+    __schema: { ...schema, types },
+  };
+}
+
+function normalizeDeprecatedEntries<
+  T extends { readonly isDeprecated: boolean; readonly deprecationReason?: string | null },
+>(entries: readonly T[], defaultReason: string): readonly T[] {
+  if (!Array.isArray(entries)) {
+    return entries;
+  }
+  let changed = false;
+  const next: T[] = [];
+  for (const entry of entries) {
+    if (
+      entry.isDeprecated &&
+      (entry.deprecationReason === null || entry.deprecationReason === undefined)
+    ) {
+      changed = true;
+      next.push({ ...entry, deprecationReason: defaultReason });
+    } else {
+      next.push(entry);
+    }
+  }
+  return changed ? next : entries;
 }

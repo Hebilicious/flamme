@@ -11,10 +11,16 @@
  * validated on its own pass, and this pass only reports the errors whose node belongs to the
  * document being validated.
  */
+import { createServer, type Server } from 'node:http';
+
+import { buildSchema, graphqlSync } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
-import { type FlammeConfig } from '../src/config.js';
+import { resolveConfig, type FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
+import { compileDocuments } from '../src/generate.js';
+import { INTROSPECTION_QUERY, readSchemaSourceForCompiler } from '../src/schema.js';
+import { createFixtureProject } from './fixtures.js';
 import { compileFixture } from './harness.js';
 
 /** A schema whose only interesting property is that three of its members are deprecated. */
@@ -129,5 +135,117 @@ describe('FLM1031 — deprecated fields and enum values', () => {
     } finally {
       await compiled.dispose();
     }
+  });
+});
+
+/** Schema covering deprecated object fields (with and without reason), interface fields, and enum values. */
+const INTROSPECTION_DEPRECATED_SDL = `interface Named {
+	legacyLabel: String @deprecated(reason: "Use name.")
+	oldCode: String @deprecated
+}
+
+type Query {
+	species(id: Int!): Species
+	named: Named
+	count(form: Form!): Int!
+}
+
+type Species implements Named {
+	id: ID!
+	name: String!
+	legacyLabel: String @deprecated(reason: "Use name.")
+	oldCode: String @deprecated
+	oldName: String @deprecated(reason: "Use name instead.")
+	bareOld: String @deprecated
+}
+
+enum Form {
+	BASE
+	MEGA @deprecated(reason: "Mega evolution was removed.")
+	LEGACY @deprecated
+}
+`;
+
+describe('FLM1031 — introspection deprecation parity', () => {
+  it('preserves @deprecated metadata over URL introspection and matches SDL FLM1031 diagnostics', async () => {
+    const schema = buildSchema(INTROSPECTION_DEPRECATED_SDL);
+    let receivedQuery = '';
+    const server: Server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk: Buffer) => {
+        body += chunk.toString();
+      });
+      request.on('end', () => {
+        const parsed: unknown = JSON.parse(body);
+        const queryValue: unknown =
+          typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'query') : undefined;
+        const query = typeof queryValue === 'string' ? queryValue : '';
+        receivedQuery = query;
+        const result = graphqlSync({ schema, source: query });
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(result));
+      });
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    const url =
+      typeof address === 'object' && address !== null
+        ? `http://127.0.0.1:${address.port}/graphql`
+        : '';
+
+    try {
+      const introspected = await readSchemaSourceForCompiler({ url, projectDir: process.cwd() });
+      expect(receivedQuery).toBe(INTROSPECTION_QUERY);
+      expect(introspected.sdl).toContain(
+        'oldName: String @deprecated(reason: "Use name instead.")',
+      );
+      expect(introspected.sdl).toContain('bareOld: String @deprecated');
+      expect(introspected.sdl).toContain('legacyLabel: String @deprecated(reason: "Use name.")');
+      expect(introspected.sdl).toContain('oldCode: String @deprecated');
+      expect(introspected.sdl).toContain('MEGA @deprecated(reason: "Mega evolution was removed.")');
+      expect(introspected.sdl).toContain('LEGACY @deprecated');
+
+      const docs = {
+        'src/Q.gql':
+          'query Q { species(id: 1) { id oldName bareOld } named { legacyLabel oldCode } a: count(form: MEGA) b: count(form: LEGACY) }\n',
+      };
+      const fromSdl = await compileFixture(
+        { 'schema.graphql': INTROSPECTION_DEPRECATED_SDL, ...docs },
+        { include: ['src/**/*.gql'] },
+      );
+      const urlProject = await createFixtureProject(docs);
+      try {
+        const fromUrl = await compileDocuments(
+          resolveConfig({ url, include: ['src/**/*.gql'] }, urlProject.root),
+        );
+        expect(deprecations(fromUrl.diagnostics)).toEqual(deprecations(fromSdl.diagnostics));
+        expect(deprecations(fromUrl.diagnostics)).toHaveLength(6);
+      } finally {
+        await fromSdl.dispose();
+        await urlProject.dispose();
+      }
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    }
+  });
+
+  it('preserves @deprecated when an introspection payload sets isDeprecated: true with null deprecationReason', async () => {
+    const schema = buildSchema(INTROSPECTION_DEPRECATED_SDL);
+    const result = graphqlSync({ schema, source: INTROSPECTION_QUERY });
+    const raw: unknown = JSON.parse(
+      JSON.stringify(result.data, (key, value: unknown) =>
+        key === 'deprecationReason' && value === 'No longer supported' ? null : value,
+      ),
+    );
+
+    const converted = await readSchemaSourceForCompiler({ schema: raw, projectDir: process.cwd() });
+    expect(converted.sdl).toContain('bareOld: String @deprecated');
+    expect(converted.sdl).toContain('LEGACY @deprecated');
+    expect(converted.sdl).toContain('oldName: String @deprecated(reason: "Use name instead.")');
   });
 });
