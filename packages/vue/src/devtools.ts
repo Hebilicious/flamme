@@ -19,11 +19,16 @@ import type {
   DataSource,
   FragmentKey,
   RecordId,
+  RequestCause,
   RequestContext,
+  RequestOutcomeKind,
+  RequestTraceEvent,
   Variables,
 } from '@flamme-graphql/runtime';
 import {
   attachObserverPlugin,
+  formatRequestCause,
+  observeRequestTrace,
   requestStateOf,
   ROOT_RECORD,
   subscriptionEntriesOf,
@@ -118,6 +123,7 @@ export interface DevtoolsLiveSubscriptionSnapshot {
 /** One recent GraphQL operation observed by the DevTools pipeline plugin. */
 export interface DevtoolsOperationSnapshot {
   readonly id: number;
+  readonly correlationId?: number;
   readonly name: string;
   readonly kind: ArtifactKind;
   readonly hash: string;
@@ -125,6 +131,10 @@ export interface DevtoolsOperationSnapshot {
   readonly variables: Variables;
   readonly status: 'pending' | 'complete' | 'error' | 'aborted';
   readonly source: DataSource | null;
+  readonly cause?: RequestCause;
+  readonly causes?: readonly RequestCause[];
+  readonly outcome?: RequestOutcomeKind;
+  readonly after?: number;
   readonly startedAt: number;
   readonly endedAt: number | null;
   readonly durationMs: number | null;
@@ -183,6 +193,7 @@ export interface DevtoolsTracker {
   operations(): readonly DevtoolsOperationSnapshot[];
   subscribe(listener: (operation?: DevtoolsOperationSnapshot) => void): () => void;
   recordSubscription(event: SubscriptionActivityEvent): void;
+  recordTrace(event: RequestTraceEvent): void;
   clear(): void;
 }
 
@@ -298,6 +309,7 @@ interface LocalLayerMeta {
 
 interface MutableOperation {
   readonly id: number;
+  correlationId?: number;
   readonly name: string;
   readonly kind: ArtifactKind;
   readonly hash: string;
@@ -305,6 +317,10 @@ interface MutableOperation {
   readonly variables: Variables;
   status: 'pending' | 'complete' | 'error' | 'aborted';
   source: DataSource | null;
+  cause?: RequestCause;
+  causes?: readonly RequestCause[];
+  outcome?: RequestOutcomeKind;
+  after?: number;
   readonly startedAt: number;
   endedAt: number | null;
   durationMs: number | null;
@@ -396,6 +412,13 @@ function fieldsOf(record: object): DevtoolsStateField[] {
   return result;
 }
 
+function formatCausesSummary(op: DevtoolsOperationSnapshot): string | undefined {
+  if (op.causes !== undefined && op.causes.length > 0) {
+    return op.causes.map(formatRequestCause).join('+');
+  }
+  return op.cause === undefined ? undefined : formatRequestCause(op.cause);
+}
+
 /**
  * Creates a dev-only pipeline tracker capturing recent GraphQL operations in a bounded ring buffer.
  */
@@ -404,7 +427,17 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
   let nextId = 1;
   const entries: MutableOperation[] = [];
   const activeByContext = new WeakMap<RequestContext, MutableOperation>();
+  const byCorrelationId = new Map<number, MutableOperation>();
   const listeners = new Set<(operation?: DevtoolsOperationSnapshot) => void>();
+
+  const trim = (): void => {
+    while (entries.length > limit) {
+      const removed = entries.pop();
+      if (removed?.correlationId !== undefined) {
+        byCorrelationId.delete(removed.correlationId);
+      }
+    }
+  };
 
   const notify = (operation?: DevtoolsOperationSnapshot): void => {
     for (const listener of Array.from(listeners)) {
@@ -420,6 +453,7 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
       }
       const record: MutableOperation = {
         id: nextId++,
+        ...(ctx.correlationId === undefined ? {} : { correlationId: ctx.correlationId }),
         name: ctx.artifact.name,
         kind: ctx.artifact.kind,
         hash: ctx.artifact.hash,
@@ -427,16 +461,20 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
         variables: ctx.variables,
         status: 'pending',
         source: null,
+        ...(ctx.cause === undefined ? {} : { cause: ctx.cause }),
+        ...(ctx.causes === undefined ? {} : { causes: [...ctx.causes] }),
+        ...(ctx.cause?.after === undefined ? {} : { after: ctx.cause.after }),
         startedAt: Date.now(),
         endedAt: null,
         durationMs: null,
         errors: [],
       };
       activeByContext.set(ctx, record);
-      entries.unshift(record);
-      if (entries.length > limit) {
-        entries.length = limit;
+      if (ctx.correlationId !== undefined) {
+        byCorrelationId.set(ctx.correlationId, record);
       }
+      entries.unshift(record);
+      trim();
       notify();
     },
     end(ctx: RequestContext): void {
@@ -450,6 +488,9 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
       record.endedAt = now;
       record.durationMs = Math.max(0, now - record.startedAt);
       record.source = ctx.result.source;
+      if (ctx.causes !== undefined) {
+        record.causes = [...ctx.causes];
+      }
       const errors = ctx.result.errors?.map((error) => error.message) ?? [];
       if (state.error !== undefined && errors.length === 0) {
         errors.push(errorMessageOf(state.error));
@@ -457,10 +498,13 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
       record.errors = errors;
       if (state.aborted) {
         record.status = 'aborted';
+        record.outcome = 'aborted';
       } else if (errors.length > 0) {
         record.status = 'error';
+        record.outcome = 'failed';
       } else {
         record.status = 'complete';
+        record.outcome = !state.fetched && ctx.result.source === 'cache' ? 'cache-hit' : 'network';
       }
       notify({ ...record });
     },
@@ -492,13 +536,55 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
         errors: event.errors,
       };
       entries.unshift(record);
-      if (entries.length > limit) {
-        entries.length = limit;
+      trim();
+      notify({ ...record });
+    },
+    recordTrace(event: RequestTraceEvent) {
+      const existing = byCorrelationId.get(event.correlationId);
+      if (existing !== undefined) {
+        existing.cause = event.cause;
+        existing.causes = [...event.causes];
+        existing.outcome = event.outcome;
+        if (event.after !== undefined) {
+          existing.after = event.after;
+        }
+        if (event.errors.length > 0 && existing.errors.length === 0) {
+          existing.errors = event.errors;
+        }
+        notify();
+        return;
       }
+      const status: MutableOperation['status'] =
+        event.outcome === 'aborted' ? 'aborted' : event.outcome === 'failed' ? 'error' : 'complete';
+      const source: DataSource | null =
+        event.outcome === 'cache-hit' ? 'cache' : event.outcome === 'network' ? 'network' : null;
+      const record: MutableOperation = {
+        id: nextId++,
+        correlationId: event.correlationId,
+        name: event.operationName,
+        kind: event.kind,
+        hash: event.hash,
+        policy: event.policy,
+        variables: {},
+        status,
+        source,
+        cause: event.cause,
+        causes: [...event.causes],
+        outcome: event.outcome,
+        ...(event.after === undefined ? {} : { after: event.after }),
+        startedAt: event.startedAt,
+        endedAt: event.endedAt,
+        durationMs: event.durationMs,
+        errors: event.errors,
+      };
+      byCorrelationId.set(event.correlationId, record);
+      entries.unshift(record);
+      trim();
       notify({ ...record });
     },
     clear() {
       entries.length = 0;
+      byCorrelationId.clear();
       notify();
     },
   };
@@ -751,18 +837,23 @@ function buildClientNodes(client: DevtoolsClientSnapshot, prefix: string): Devto
     })),
   ];
 
-  const operationNodes: DevtoolsTreeNode[] = client.recentOperations.map((op) => ({
-    id: id(`op:${String(op.id)}`),
-    label: op.name,
-    tags: [
-      tag(op.kind, 0x475569),
-      tag(
-        op.status,
-        op.status === 'error' ? 0xdc2626 : op.status === 'pending' ? 0xd97706 : 0x16a34a,
-      ),
-      ...(op.durationMs === null ? [] : [tag(`${String(op.durationMs)}ms`, 0x334155)]),
-    ],
-  }));
+  const operationNodes: DevtoolsTreeNode[] = client.recentOperations.map((op) => {
+    const causeLabel = formatCausesSummary(op);
+    return {
+      id: id(`op:${String(op.id)}`),
+      label: op.name,
+      tags: [
+        tag(op.kind, 0x475569),
+        ...(causeLabel === undefined ? [] : [tag(causeLabel, 0x0369a1)]),
+        ...(op.after === undefined ? [] : [tag(`after #${String(op.after)}`, 0x7c3aed)]),
+        tag(
+          op.outcome ?? op.status,
+          op.status === 'error' ? 0xdc2626 : op.status === 'pending' ? 0xd97706 : 0x16a34a,
+        ),
+        ...(op.durationMs === null ? [] : [tag(`${String(op.durationMs)}ms`, 0x334155)]),
+      ],
+    };
+  });
 
   const sections: DevtoolsTreeNode[] = [
     {
@@ -963,10 +1054,19 @@ export function buildInspectorState(
   }
   if (localId === 'operations') {
     return {
-      Recent: client.recentOperations.map((op) => ({
-        key: `#${String(op.id)} ${op.name}`,
-        value: `${op.status} (${op.source ?? 'pending'}${op.durationMs === null ? '' : `, ${String(op.durationMs)}ms`})`,
-      })),
+      Recent: client.recentOperations.map((op) => {
+        const causeLabel = formatCausesSummary(op);
+        const link = op.after === undefined ? '' : `, after #${String(op.after)}`;
+        const details = [
+          ...(causeLabel === undefined ? [] : [causeLabel]),
+          op.outcome ?? op.source ?? 'pending',
+          ...(op.durationMs === null ? [] : [`${String(op.durationMs)}ms`]),
+        ].join(', ');
+        return {
+          key: `#${String(op.correlationId ?? op.id)} ${op.name}`,
+          value: `${op.status} (${details}${link})`,
+        };
+      }),
     };
   }
   if (localId.startsWith('op:')) {
@@ -977,7 +1077,21 @@ export function buildInspectorState(
       return {};
     }
     const { startedAt: _startedAt, endedAt: _endedAt, ...rest } = op;
-    return { Operation: fieldsOf(rest) };
+    const causality =
+      op.cause === undefined && op.outcome === undefined && op.correlationId === undefined
+        ? {}
+        : {
+            Causality: fieldsOf({
+              correlationId: op.correlationId,
+              reason: op.cause?.reason,
+              changedVariables: op.cause?.changedVariables,
+              detail: op.cause?.detail,
+              causes: op.causes?.map(formatRequestCause),
+              outcome: op.outcome,
+              after: op.after,
+            }),
+          };
+    return { Operation: fieldsOf(rest), ...causality };
   }
   if (localId === 'outbox' && client.outbox !== null) {
     return { Status: fieldsOf(client.outbox.status) };
@@ -1126,18 +1240,28 @@ export function setupFlammeDevtools(
       unsubscribers.push(
         tracker.subscribe((operation) => {
           if (operation !== undefined && api !== null && !disposed) {
+            const causeLabel = formatCausesSummary(operation);
+            const outcomeLabel =
+              operation.kind === 'subscription'
+                ? operation.hash
+                : (operation.outcome ?? operation.source ?? operation.status);
             api.addTimelineEvent?.({
               layerId: FLAMME_DEVTOOLS_TIMELINE_ID,
               event: {
                 time: operation.endedAt ?? operation.startedAt,
                 title: `${operation.kind}: ${operation.name}`,
                 subtitle:
-                  operation.kind === 'subscription'
-                    ? operation.hash
-                    : (operation.source ?? operation.status),
+                  causeLabel === undefined ? outcomeLabel : `${causeLabel} -> ${outcomeLabel}`,
                 logType: operation.status === 'error' ? 'error' : 'default',
                 data: {
                   client: target.name,
+                  ...(operation.correlationId === undefined
+                    ? {}
+                    : { correlationId: operation.correlationId }),
+                  ...(operation.cause === undefined ? {} : { cause: operation.cause }),
+                  ...(operation.causes === undefined ? {} : { causes: operation.causes }),
+                  ...(operation.outcome === undefined ? {} : { outcome: operation.outcome }),
+                  ...(operation.after === undefined ? {} : { after: operation.after }),
                   status: operation.status,
                   policy: operation.policy,
                   durationMs: operation.durationMs,
@@ -1148,6 +1272,11 @@ export function setupFlammeDevtools(
             });
           }
           scheduleRefresh();
+        }),
+      );
+      unsubscribers.push(
+        observeRequestTrace(target.client, (event) => {
+          tracker.recordTrace(event);
         }),
       );
       unsubscribers.push(

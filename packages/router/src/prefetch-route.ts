@@ -26,6 +26,13 @@
 import { marshalInputs, type Client, type QueryResult } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
 
+import { routeCauseDetail } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 import {
   beginPrefetch,
   clearPrefetchErrors,
@@ -82,11 +89,20 @@ export function prefetchRoute(
       const variables = marshalInputs(loader.artifact, rawVariables);
       const handle = beginPrefetch(resolvedClient, loader.artifact.hash, variables);
       let result: QueryResult;
+      const routeDetail = DEV ? routeCauseDetail(target) : undefined;
       try {
         result = await resolvedClient.query(loader.artifact, {
           variables: rawVariables,
           ...(loader.policy === undefined ? {} : { policy: loader.policy }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
+          ...(DEV
+            ? {
+                cause: {
+                  reason: 'route-prefetch',
+                  ...(routeDetail === undefined ? {} : { detail: routeDetail }),
+                },
+              }
+            : {}),
         });
       } catch (error) {
         endPrefetch(resolvedClient, loader.artifact.hash, variables, handle);
