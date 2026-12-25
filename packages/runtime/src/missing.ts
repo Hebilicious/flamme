@@ -86,6 +86,7 @@ interface PendingEntry {
   readonly dedupeKey: string;
   readonly epoch: number;
   readonly generation: number;
+  readonly targetGeneration: number;
   readonly signal?: AbortSignal;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
@@ -136,15 +137,13 @@ function findMissingSelection(
   target?: RefetchTargetSpec,
 ): MissingSelection | null {
   const fields = selection.fields;
-  const abstractFields = selection.abstractFields;
-  if (fields === undefined && abstractFields === undefined) {
+  if (fields === undefined) {
     return null;
   }
   const missingFields: Record<string, FieldSpec> = {};
-  const missingAbstractFields: Record<string, SubscriptionSelection> = {};
   const keys: string[] = [];
 
-  for (const [name, spec] of Object.entries(fields ?? {})) {
+  for (const [name, spec] of Object.entries(fields)) {
     if (name === '__typename') {
       continue;
     }
@@ -210,67 +209,16 @@ function findMissingSelection(
     }
   }
 
-  if (abstractFields !== undefined) {
-    if (force) {
-      for (const [branchType, branch] of Object.entries(abstractFields)) {
-        if (branchType === '%other') {
-          continue;
-        }
-        const sub = findMissingSelection(
-          cache,
-          branch,
-          parent,
-          variables,
-          excludedKeys,
-          joinMissingPath(pathPrefix, `...${branchType}`),
-          true,
-        );
-        if (sub !== null) {
-          missingAbstractFields[branchType] = sub.selection;
-          keys.push(...sub.keys);
-        }
-      }
-    } else {
-      const resolvedType = cache.storage.resolve(parent, '__typename');
-      const concreteType =
-        resolvedType.found && typeof resolvedType.value === 'string'
-          ? resolvedType.value
-          : (parent.split(':')[0] ?? '');
-      const branch = concreteType.length > 0 ? abstractFields[concreteType] : undefined;
-      if (branch !== undefined) {
-        const sub = findMissingSelection(
-          cache,
-          branch,
-          parent,
-          variables,
-          excludedKeys,
-          joinMissingPath(pathPrefix, `...${concreteType}`),
-          false,
-        );
-        if (sub !== null) {
-          missingAbstractFields[concreteType] = sub.selection;
-          keys.push(...sub.keys);
-        }
-      }
-    }
-  }
-
   if (keys.length === 0) {
     return null;
   }
 
-  if (fields?.['__typename'] !== undefined) {
+  if (fields['__typename'] !== undefined) {
     missingFields['__typename'] = fields['__typename'];
-  } else if (Object.keys(missingAbstractFields).length > 0) {
-    missingFields['__typename'] = {
-      type: 'String',
-      modifiers: 'String!',
-      keyRaw: '__typename',
-    };
   }
   const typeName = parent.split(':')[0] ?? '';
   for (const keyField of keyFieldsForType(cache.config, typeName)) {
-    const keySpec = fields?.[keyField];
+    const keySpec = fields[keyField];
     if (keySpec !== undefined && missingFields[keyField] === undefined) {
       missingFields[keyField] = keySpec;
     }
@@ -279,7 +227,7 @@ function findMissingSelection(
     target !== undefined &&
     responseKeyFor({ fields: missingFields }, target.keyField) === undefined
   ) {
-    const keySpec = fields?.[target.keyField];
+    const keySpec = fields[target.keyField];
     if (keySpec !== undefined) {
       missingFields[target.keyField] = keySpec;
     } else {
@@ -291,15 +239,8 @@ function findMissingSelection(
     }
   }
 
-  const nextSelection: SubscriptionSelection = {
-    ...(Object.keys(missingFields).length > 0 ? { fields: missingFields } : {}),
-    ...(Object.keys(missingAbstractFields).length > 0
-      ? { abstractFields: missingAbstractFields }
-      : {}),
-  };
-
   return {
-    selection: nextSelection,
+    selection: { fields: missingFields },
     keys: keys.toSorted(),
   };
 }
@@ -725,6 +666,7 @@ export class MissingFieldBatcher {
   #resetGeneration = 0;
   #pending: PendingEntry[] = [];
   readonly #inFlight = new Map<string, Promise<readonly GraphQLResponseError[]>>();
+  readonly #targetGeneration = new Map<string, number>();
   readonly #attempted = new Map<string, Set<string>>();
   readonly #warned = new Set<string>();
   readonly #controllers = new Set<AbortController>();
@@ -748,6 +690,7 @@ export class MissingFieldBatcher {
       entry.resolve([]);
     }
     this.#inFlight.clear();
+    this.#targetGeneration.clear();
     this.#attempted.clear();
     this.#warned.clear();
     if (this.#state !== 'disposed') {
@@ -846,6 +789,11 @@ export class MissingFieldBatcher {
     const extra = extraVariableDefinitions(companion, target, reference.variables, usedVars);
     const epoch = this.#client.cache.dataEpoch;
     const generation = this.#resetGeneration;
+    let targetGeneration = this.#targetGeneration.get(targetKey) ?? 0;
+    if (options?.force === true) {
+      targetGeneration += 1;
+      this.#targetGeneration.set(targetKey, targetGeneration);
+    }
 
     const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
       this.#pending.push({
@@ -863,6 +811,7 @@ export class MissingFieldBatcher {
         dedupeKey,
         epoch,
         generation,
+        targetGeneration,
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
@@ -925,6 +874,13 @@ export class MissingFieldBatcher {
     for (const group of groups.values()) {
       void this.#executeGroup(group);
     }
+  }
+
+  #isEntrySuperseded(entry: PendingEntry): boolean {
+    return (
+      entry.signal?.aborted === true ||
+      (this.#targetGeneration.get(entry.targetKey) ?? 0) !== entry.targetGeneration
+    );
   }
 
   #isStaleBatch(epoch: number, generation: number, signal: AbortSignal): boolean {
@@ -1090,7 +1046,7 @@ export class MissingFieldBatcher {
               batchIndexMap.set(listIndex, matched);
               for (const groupIndex of matched) {
                 const entry = group[groupIndex];
-                if (entry !== undefined && entry.signal?.aborted !== true) {
+                if (entry !== undefined && !this.#isEntrySuperseded(entry)) {
                   this.#writeRecovered(entry, node, scalars);
                   wroteAny = true;
                 }
@@ -1102,7 +1058,7 @@ export class MissingFieldBatcher {
             const entry = group[index];
             const key = group.length === 1 ? target.field : `_n${index}`;
             const node = asRecord(data[key]);
-            if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
+            if (entry !== undefined && node !== null && !this.#isEntrySuperseded(entry)) {
               this.#writeRecovered(entry, node, scalars);
               wroteAny = true;
             }
@@ -1125,7 +1081,7 @@ export class MissingFieldBatcher {
           continue;
         }
         this.#clearInFlight(entry);
-        if (entry.signal?.aborted === true) {
+        if (this.#isEntrySuperseded(entry)) {
           entry.resolve([]);
           continue;
         }
@@ -1142,7 +1098,7 @@ export class MissingFieldBatcher {
       }
       for (const entry of group) {
         this.#clearInFlight(entry);
-        if (entry.signal?.aborted === true) {
+        if (this.#isEntrySuperseded(entry)) {
           entry.resolve([]);
         } else {
           entry.reject(error);
@@ -1208,12 +1164,12 @@ export class MissingFieldBatcher {
       }
       const data = asRecord(response.data);
       const node = data === null ? null : asRecord(data[entry.target.field]);
-      if (node !== null && entry.signal?.aborted !== true) {
+      if (node !== null && !this.#isEntrySuperseded(entry)) {
         this.#writeRecovered(entry, node, scalars);
         this.#client.cache.flush();
       }
       this.#clearInFlight(entry);
-      if (entry.signal?.aborted === true) {
+      if (this.#isEntrySuperseded(entry)) {
         entry.resolve([]);
         return;
       }
@@ -1223,7 +1179,7 @@ export class MissingFieldBatcher {
       this.#clearInFlight(entry);
       if (
         this.#isStaleBatch(entry.epoch, entry.generation, controller.signal) ||
-        entry.signal?.aborted === true
+        this.#isEntrySuperseded(entry)
       ) {
         entry.resolve([]);
       } else {

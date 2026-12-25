@@ -238,7 +238,11 @@ export interface FragmentsHandle<TData> {
 
 type SlotRecoveryState =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'recovering'; readonly generation: number }
+  | {
+      readonly kind: 'recovering';
+      readonly generation: number;
+      readonly controller: AbortController;
+    }
   | { readonly kind: 'failed'; readonly errors: readonly GraphQLResponseError[] }
   | { readonly kind: 'disposed' };
 
@@ -363,7 +367,11 @@ function bindSlot<TData, TKey>(options: {
   }
 
   function isCurrentRecovery(generation: number): boolean {
-    return recoveryState.kind === 'recovering' && recoveryState.generation === generation;
+    return (
+      recoveryState.kind === 'recovering' &&
+      recoveryState.generation === generation &&
+      !recoveryState.controller.signal.aborted
+    );
   }
 
   function triggerRecovery(): void {
@@ -382,12 +390,13 @@ function bindSlot<TData, TKey>(options: {
       return;
     }
     const generation = ++recoveryGeneration;
-    transitionRecovery({ kind: 'recovering', generation });
+    const controller = new AbortController();
+    transitionRecovery({ kind: 'recovering', generation, controller });
     if (!initializing) {
       onChange();
     }
     slot.recovery = client
-      .fetchMissingFields(document, target)
+      .fetchMissingFields(document, target, { signal: controller.signal })
       .then((errors) => {
         if (!isCurrentRecovery(generation)) {
           return undefined;
@@ -416,6 +425,9 @@ function bindSlot<TData, TKey>(options: {
   function cancelRecovery(): void {
     if (recoveryState.kind === 'disposed') {
       return;
+    }
+    if (recoveryState.kind === 'recovering') {
+      recoveryState.controller.abort();
     }
     recoveryGeneration += 1;
     transitionRecovery({ kind: 'idle' });
@@ -471,6 +483,9 @@ function bindSlot<TData, TKey>(options: {
   function dispose(): void {
     if (recoveryState.kind === 'disposed') {
       return;
+    }
+    if (recoveryState.kind === 'recovering') {
+      recoveryState.controller.abort();
     }
     recoveryGeneration += 1;
     transitionRecovery({ kind: 'disposed' });

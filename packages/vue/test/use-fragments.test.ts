@@ -626,6 +626,10 @@ describe('useFragments against the real Client (FLM-213)', () => {
 
   it('prevents stale in-flight auto-recovery from overwriting a newer refetch and refetches abstractFields', async () => {
     let releaseStaleRecovery!: () => void;
+    let markStaleFinished!: () => void;
+    const staleFinished = new Promise<void>((resolve) => {
+      markStaleFinished = resolve;
+    });
     let callCount = 0;
     const client = new Client({
       keys: { Move: ['slug'] },
@@ -635,6 +639,7 @@ describe('useFragments against the real Client (FLM-213)', () => {
           await new Promise<void>((resolve) => {
             releaseStaleRecovery = resolve;
           });
+          queueMicrotask(markStaleFinished);
           return {
             data: {
               move: { __typename: 'Move', slug: 'tackle', name: 'Stale', meta: { power: 10 } },
@@ -675,11 +680,15 @@ describe('useFragments against the real Client (FLM-213)', () => {
     await handle.refetch();
     expect(handle.errors.value).toBeNull();
     expect(handle.data.value[0]?.name).toBe('Fresh Refetch');
+    expect(handle.data.value[0]?.meta.power).toBe(50);
 
     releaseStaleRecovery();
+    await staleFinished;
     await nextTick();
     await Promise.resolve();
     expect(handle.errors.value).toBeNull();
+    expect(handle.data.value[0]?.name).toBe('Fresh Refetch');
+    expect(handle.data.value[0]?.meta.power).toBe(50);
 
     wrapper.unmount();
     client.dispose();
@@ -704,6 +713,7 @@ describe('useFragments against the real Client (FLM-213)', () => {
           modifiers: 'MoveDetail',
           keyRaw: 'detail',
           visible: true,
+          selection: { fields: { __typename: TYPENAME } },
           abstractFields: {
             AttackDetail: {
               fields: {
