@@ -87,7 +87,7 @@ interface PendingEntry {
   readonly epoch: number;
   readonly generation: number;
   readonly force: boolean;
-  readonly parentGeneration: number;
+  readonly startedSeq: number;
   readonly signal?: AbortSignal;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
@@ -665,9 +665,10 @@ export class MissingFieldBatcher {
   readonly #client: Client;
   #state: BatcherState = 'idle';
   #resetGeneration = 0;
+  #seq = 0;
   #pending: PendingEntry[] = [];
   readonly #inFlight = new Map<string, Promise<readonly GraphQLResponseError[]>>();
-  readonly #parentGeneration = new Map<RecordId, number>();
+  readonly #lastWrittenSeq = new Map<string, number>();
   readonly #attempted = new Map<string, Set<string>>();
   readonly #warned = new Set<string>();
   readonly #controllers = new Set<AbortController>();
@@ -691,7 +692,7 @@ export class MissingFieldBatcher {
       entry.resolve([]);
     }
     this.#inFlight.clear();
-    this.#parentGeneration.clear();
+    this.#lastWrittenSeq.clear();
     this.#attempted.clear();
     this.#warned.clear();
     if (this.#state !== 'disposed') {
@@ -716,20 +717,6 @@ export class MissingFieldBatcher {
     const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
     this.#attempted.delete(targetKey);
     this.#warned.delete(targetKey);
-  }
-
-  /**
-   * Supersedes any in-flight non-forced auto-recovery for `parent` so an explicit refetch cannot
-   * be overwritten when an older recovery response arrives later.
-   */
-  supersedeParent(parent: RecordId): void {
-    this.#parentGeneration.set(parent, (this.#parentGeneration.get(parent) ?? 0) + 1);
-    const prefix = `${parent}::`;
-    for (const key of this.#inFlight.keys()) {
-      if (key.startsWith(prefix)) {
-        this.#inFlight.delete(key);
-      }
-    }
   }
 
   /**
@@ -805,10 +792,7 @@ export class MissingFieldBatcher {
     const epoch = this.#client.cache.dataEpoch;
     const generation = this.#resetGeneration;
     const force = options?.force === true;
-    if (force) {
-      this.supersedeParent(reference.parent);
-    }
-    const parentGeneration = this.#parentGeneration.get(reference.parent) ?? 0;
+    const startedSeq = ++this.#seq;
 
     const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
       this.#pending.push({
@@ -827,7 +811,7 @@ export class MissingFieldBatcher {
         epoch,
         generation,
         force,
-        parentGeneration,
+        startedSeq,
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
@@ -845,7 +829,7 @@ export class MissingFieldBatcher {
     if (
       !entry.force &&
       entry.generation === this.#resetGeneration &&
-      (this.#parentGeneration.get(entry.parent) ?? 0) === entry.parentGeneration
+      (this.#lastWrittenSeq.get(entry.targetKey) ?? 0) <= entry.startedSeq
     ) {
       this.#inFlight.delete(entry.dedupeKey);
     }
@@ -896,13 +880,8 @@ export class MissingFieldBatcher {
     }
   }
 
-  #isEntrySuperseded(entry: PendingEntry): boolean {
-    if (entry.signal?.aborted === true) {
-      return true;
-    }
-    return (
-      !entry.force && (this.#parentGeneration.get(entry.parent) ?? 0) !== entry.parentGeneration
-    );
+  #isWriteSuperseded(entry: PendingEntry): boolean {
+    return entry.startedSeq < (this.#lastWrittenSeq.get(entry.targetKey) ?? 0);
   }
 
   #isStaleBatch(epoch: number, generation: number, signal: AbortSignal): boolean {
@@ -1068,7 +1047,11 @@ export class MissingFieldBatcher {
               batchIndexMap.set(listIndex, matched);
               for (const groupIndex of matched) {
                 const entry = group[groupIndex];
-                if (entry !== undefined && !this.#isEntrySuperseded(entry)) {
+                if (
+                  entry !== undefined &&
+                  entry.signal?.aborted !== true &&
+                  !this.#isWriteSuperseded(entry)
+                ) {
                   this.#writeRecovered(entry, node, scalars);
                   wroteAny = true;
                 }
@@ -1080,7 +1063,12 @@ export class MissingFieldBatcher {
             const entry = group[index];
             const key = group.length === 1 ? target.field : `_n${index}`;
             const node = asRecord(data[key]);
-            if (entry !== undefined && node !== null && !this.#isEntrySuperseded(entry)) {
+            if (
+              entry !== undefined &&
+              node !== null &&
+              entry.signal?.aborted !== true &&
+              !this.#isWriteSuperseded(entry)
+            ) {
               this.#writeRecovered(entry, node, scalars);
               wroteAny = true;
             }
@@ -1103,11 +1091,13 @@ export class MissingFieldBatcher {
           continue;
         }
         this.#clearInFlight(entry);
-        if (this.#isEntrySuperseded(entry)) {
+        if (entry.signal?.aborted === true) {
           entry.resolve([]);
           continue;
         }
-        this.#recordStillMissing(entry);
+        if (!this.#isWriteSuperseded(entry)) {
+          this.#recordStillMissing(entry);
+        }
         entry.resolve(perEntryErrors[index] ?? []);
       }
     } catch (error) {
@@ -1120,7 +1110,7 @@ export class MissingFieldBatcher {
       }
       for (const entry of group) {
         this.#clearInFlight(entry);
-        if (this.#isEntrySuperseded(entry)) {
+        if (entry.signal?.aborted === true) {
           entry.resolve([]);
         } else {
           entry.reject(error);
@@ -1186,22 +1176,24 @@ export class MissingFieldBatcher {
       }
       const data = asRecord(response.data);
       const node = data === null ? null : asRecord(data[entry.target.field]);
-      if (node !== null && !this.#isEntrySuperseded(entry)) {
+      if (node !== null && entry.signal?.aborted !== true && !this.#isWriteSuperseded(entry)) {
         this.#writeRecovered(entry, node, scalars);
         this.#client.cache.flush();
       }
       this.#clearInFlight(entry);
-      if (this.#isEntrySuperseded(entry)) {
+      if (entry.signal?.aborted === true) {
         entry.resolve([]);
         return;
       }
-      this.#recordStillMissing(entry);
+      if (!this.#isWriteSuperseded(entry)) {
+        this.#recordStillMissing(entry);
+      }
       entry.resolve(response.errors ?? []);
     } catch (error) {
       this.#clearInFlight(entry);
       if (
         this.#isStaleBatch(entry.epoch, entry.generation, controller.signal) ||
-        this.#isEntrySuperseded(entry)
+        entry.signal?.aborted === true
       ) {
         entry.resolve([]);
       } else {
@@ -1220,6 +1212,15 @@ export class MissingFieldBatcher {
     node: Readonly<Record<string, unknown>>,
     scalars: ScalarCodecs | undefined,
   ): void {
+    this.#lastWrittenSeq.set(entry.targetKey, entry.startedSeq);
+    if (entry.force) {
+      const prefix = `${entry.targetKey}::`;
+      for (const key of this.#inFlight.keys()) {
+        if (key.startsWith(prefix)) {
+          this.#inFlight.delete(key);
+        }
+      }
+    }
     this.#client.cache.write({
       selection: entry.missing.selection,
       parent: entry.parent,

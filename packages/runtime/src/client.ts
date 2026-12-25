@@ -1274,7 +1274,6 @@ export class Client {
       ...reference.variables,
       ...variables,
     });
-    internalsOf(this, 'refetchFragment').missingBatcher.supersedeParent(reference.parent);
     return this.query(companion, {
       variables: merged,
       policy: options?.policy ?? 'NetworkOnly',

@@ -751,6 +751,74 @@ describe('useFragments against the real Client (FLM-213)', () => {
     sharedWrapper.unmount();
     sharedClient.dispose();
 
+    const concurrentResolvers: Array<() => void> = [];
+    let concurrentCall = 0;
+    const concurrentClient = new Client({
+      keys: { Move: ['slug'] },
+      fetch: async () => {
+        concurrentCall += 1;
+        const idx = concurrentCall;
+        await new Promise<void>((resolve) => {
+          concurrentResolvers.push(resolve);
+        });
+        if (idx === 1) {
+          return {
+            data: {
+              move: {
+                __typename: 'Move',
+                slug: 'ember',
+                name: 'Older Refetch',
+                meta: { power: 40 },
+              },
+            },
+            errors: [{ message: 'Older warning', path: ['move', 'meta', 'power'] }],
+          };
+        }
+        return {
+          data: {
+            move: {
+              __typename: 'Move',
+              slug: 'ember',
+              name: 'Newer Refetch',
+              meta: { power: 95 },
+            },
+          },
+        };
+      },
+    });
+    seedMove(concurrentClient, 'ember', 'Ember', 40);
+    const concurrentPlugin = createFlamme({ client: concurrentClient }).plugin;
+    let handleOne!: ReturnType<typeof useFragments<typeof MoveCard>>;
+    let handleTwo!: ReturnType<typeof useFragments<typeof MoveCard>>;
+    const ConcurrentHost = defineComponent({
+      setup() {
+        handleOne = useFragments(() => [createFragmentRef(MoveCard, 'ember')], MoveCard);
+        handleTwo = useFragments(() => [createFragmentRef(MoveCard, 'ember')], MoveCard);
+        return () => h('div');
+      },
+    });
+    const concurrentWrapper = mount(ConcurrentHost, {
+      global: { plugins: [concurrentPlugin] },
+    });
+    const first = handleOne.refetch();
+    await waitFor(() => concurrentResolvers.length === 1);
+    const second = handleTwo.refetch();
+    await waitFor(() => concurrentResolvers.length === 2);
+
+    concurrentResolvers[1]?.();
+    await second;
+    expect(handleTwo.data.value[0]?.name).toBe('Newer Refetch');
+    expect(handleOne.data.value[0]?.name).toBe('Newer Refetch');
+
+    concurrentResolvers[0]?.();
+    await first;
+    expect(handleOne.data.value[0]?.name).toBe('Newer Refetch');
+    expect(handleOne.data.value[0]?.meta.power).toBe(95);
+    expect(handleOne.errors.value?.[0]?.message).toBe('Older warning');
+
+    concurrentWrapper.unmount();
+    concurrentClient.dispose();
+
     const abstractTarget: RefetchTargetSpec = {
       field: 'node',
       argName: 'id',
