@@ -28,6 +28,7 @@ import {
 import {
   activeClientDeferredSpecs,
   fetchClientDeferredSpec,
+  hasNonNullFragmentField,
   missingFieldCount,
   resolveDeferredTargetRefs,
 } from '../missing.js';
@@ -503,7 +504,12 @@ async function consumeClientDeferred(
                 (total, ref) => total + missingFieldCount(ctx.client.cache, companion, ref),
                 0,
               );
-        const failedDelivery = missingAfter > 0 && missingAfter >= missingBefore;
+        const deliveredAnyNonNull =
+          companion !== undefined &&
+          targetRefs.some((ref) => hasNonNullFragmentField(ctx.client.cache, companion, ref));
+        const failedDelivery =
+          (missingAfter > 0 && missingAfter >= missingBefore) ||
+          (outcome.errors.length > 0 && !deliveredAnyNonNull);
         if (deferredRequestId !== undefined) {
           const recordId = targetRecordAtPath(targets, spec.path);
           if (outcome.errors.length > 0 || failedDelivery) {

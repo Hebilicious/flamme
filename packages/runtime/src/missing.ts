@@ -957,6 +957,38 @@ export function missingFieldCount(
   );
 }
 
+/**
+ * `true` when at least one included non-key field of `artifact` on `reference.parent` holds a
+ * non-null value in `cache`. Distinguishes partial-warning payloads that delivered real data from
+ * GraphQL errors that nulled every deferred field.
+ */
+export function hasNonNullFragmentField(
+  cache: Cache,
+  artifact: Artifact,
+  reference: FragmentReference,
+): boolean {
+  const selection = fragmentSelectionOf(artifact);
+  const fields = selection.fields;
+  if (fields === undefined) {
+    return false;
+  }
+  const typeName = reference.parent.split(':')[0] ?? '';
+  const keyFields = new Set(keyFieldsForType(cache.config, typeName));
+  for (const [name, spec] of Object.entries(fields)) {
+    if (name === '__typename' || keyFields.has(name) || !isIncluded(spec, reference.variables)) {
+      continue;
+    }
+    const resolved = cache.storage.resolve(
+      reference.parent,
+      evaluateKey(spec.keyRaw, reference.variables),
+    );
+    if (resolved.found && resolved.value !== null && resolved.value !== undefined) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Finds the deferred spec on `artifact` matching `label` (authored or wire label). */
 export function findDeferredSpec(artifact: Artifact, label: string): DeferredSpec | undefined {
   const deferred = artifact.deferred;

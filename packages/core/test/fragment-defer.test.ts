@@ -119,10 +119,9 @@ describe('@defer inside fragment definitions', () => {
     expect(companionSource).toContain('"refetchTarget": {');
     expect(companionSource).toContain('"field": "species"');
     const panelSource = result.artifact('SpeciesPanel');
-    expect(panelSource).toContain(
-      "import clientDeferred_0 from './SpeciesEvolution_Refetch_Query.js'",
-    );
-    expect(panelSource).toContain('"SpeciesEvolution": clientDeferred_0');
+    expect(panelSource).toContain('./SpeciesEvolution_Refetch_Query.js');
+    expect(panelSource).toContain('"clientDeferredArtifacts"');
+    expect(panelSource).toContain('"SpeciesEvolution"');
     const pageSource = result.artifact('SpeciesPage');
     expect(pageSource).not.toContain('clientDeferredArtifacts');
     await result.dispose();

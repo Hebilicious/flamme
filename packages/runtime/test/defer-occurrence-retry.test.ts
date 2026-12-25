@@ -324,8 +324,12 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
     const requests: TransportRequest[] = [];
     const retryGate: { release: (() => void) | null } = { release: null };
     let resolveStarted: (() => void) | null = null;
+    let resolveLateTransportDone: (() => void) | null = null;
     const firstRetryStarted = new Promise<void>((resolve) => {
       resolveStarted = resolve;
+    });
+    const lateTransportDone = new Promise<void>((resolve) => {
+      resolveLateTransportDone = resolve;
     });
     let retryAttempt = 0;
 
@@ -465,6 +469,7 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
         await new Promise<void>((resolve) => {
           retryGate.release = resolve;
         });
+        queueMicrotask(() => resolveLateTransportDone?.());
       }
       return {
         data: {
@@ -537,7 +542,7 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
       errors: [{ message: 'first evo failed', path: ['first'] }],
     });
     retryGate.release?.();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await lateTransportDone;
     expect(client.cache.storage.resolve('Species:1', 'evolution_label').found).toBe(false);
 
     await client.retryFragmentDeferred(streamPanel, firstFrag, 'evo');
@@ -914,6 +919,8 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
       'SiblingPanel',
     ).deferredOccurrence;
     expect(beforeOccurrence).toBeDefined();
+    expect(store.state.deferred['bio']).toBe('pending');
+    expect(store.state.hasNext).toBe(false);
     expect(client.canRetryQueryDeferred(localizedQuery, { id: 1, locale: 'fr' }, 'bio')).toBe(true);
 
     await client.retryQueryDeferred(store, localizedQuery, { id: 1, locale: 'fr' }, 'bio');
