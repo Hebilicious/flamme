@@ -39,6 +39,7 @@ import {
 } from '@flamme-graphql/runtime';
 
 import { useClientFor } from './client.js';
+import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './deferred.js';
 import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
@@ -188,14 +189,19 @@ export function useQuery<A extends Artifact<'query'>>(
   const variablesRef = shallowRef<Variables | null>(resolvedVariables);
   const loadingNext = shallowRef(false);
   const loadingPrevious = shallowRef(false);
-  /** The request the automatic send started, so an awaited SSR read can join it (§8.11). */
   let inFlight: Promise<unknown> | null = null;
   let hasFetched = false;
-  /** The data on screen when the variables changed, kept there until the new store settles. */
   let switchedFrom: TData | null = null;
   let awaitingSwitchFetch = false;
+  const deferredRetryControllers = new Map<string, AbortController>();
 
-  /** The one place a new snapshot reaches the refs, with the `keepPreviousData` rule. */
+  function abortDeferredRetries(): void {
+    for (const controller of deferredRetryControllers.values()) {
+      controller.abort();
+    }
+    deferredRetryControllers.clear();
+  }
+
   function apply(next: QueryResult<TData>): void {
     result.value = next;
     errors.value = next.errors;
@@ -237,7 +243,6 @@ export function useQuery<A extends Artifact<'query'>>(
     };
   }
 
-  /** Fires the store's request, swallowing the rejection: failures surface through `errors`. */
   function sendInBackground(target: StoreEntry<TData>, policy?: CachePolicy): Promise<void> {
     hasFetched = true;
     target.started = true;
@@ -254,7 +259,6 @@ export function useQuery<A extends Artifact<'query'>>(
     return settled;
   }
 
-  /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
   function startIfNeeded(): boolean {
     if (entry.started || !enabled()) {
       return entry.store.state.fetching;
@@ -266,12 +270,12 @@ export function useQuery<A extends Artifact<'query'>>(
     return true;
   }
 
-  /** Re-points the handle at the store for the new variables, keeping the old data on screen. */
   function switchVariables(next: Variables | null): void {
     const vars = next ?? {};
     if (variablesRef.value !== null && sameVariables(variablesRef.value, vars)) {
       return;
     }
+    abortDeferredRetries();
     variablesRef.value = next;
     const previous = entry;
     unsubscribe();
@@ -328,12 +332,14 @@ export function useQuery<A extends Artifact<'query'>>(
 
   let unbindClientRefresh: (() => void) | null = null;
   const stopDataClear = client.cache.onDataCleared(() => {
+    abortDeferredRetries();
     switchedFrom = null;
     awaitingSwitchFetch = false;
     data.value = null;
   });
 
   function dispose(): void {
+    abortDeferredRetries();
     stopDataClear?.();
     unbindClientRefresh?.();
     unbindClientRefresh = null;
@@ -385,7 +391,6 @@ export function useQuery<A extends Artifact<'query'>>(
     };
   });
 
-  /** Runs one imperative page load with its own in-flight flag; the handle's `fetching` never flips. */
   async function loadPage(
     direction: 'forward' | 'backward',
     loading: ShallowRef<boolean>,
@@ -403,7 +408,6 @@ export function useQuery<A extends Artifact<'query'>>(
     }
   }
 
-  /** The offset page load: `limit`/`offset` variables, no direction. */
   async function loadOffsetPage(loading: ShallowRef<boolean>): Promise<void> {
     loading.value = true;
     try {
@@ -429,7 +433,37 @@ export function useQuery<A extends Artifact<'query'>>(
           },
         };
 
-  return {
+  const deferredRetryControl: DeferredRetryControl = {
+    canRetry(label: string): boolean {
+      const current = result.value;
+      const vars = variablesRef.value ?? {};
+      if (current.data === null) {
+        return false;
+      }
+      return client.canRetryQueryDeferred(document, vars, label);
+    },
+    async retry(label: string): Promise<void> {
+      const targetEntry = entry;
+      const vars = variablesRef.value ?? {};
+      if (!client.canRetryQueryDeferred(document, vars, label)) {
+        return;
+      }
+      deferredRetryControllers.get(label)?.abort();
+      const controller = new AbortController();
+      deferredRetryControllers.set(label, controller);
+      try {
+        await client.retryQueryDeferred(targetEntry.store, document, vars, label, {
+          signal: controller.signal,
+        });
+      } finally {
+        if (deferredRetryControllers.get(label) === controller) {
+          deferredRetryControllers.delete(label);
+        }
+      }
+    },
+  };
+
+  const handle: QueryHandle<TData> = {
     data,
     errors,
     fetching: computed(() => result.value.fetching),
@@ -449,6 +483,7 @@ export function useQuery<A extends Artifact<'query'>>(
       }
     },
     async refetch(): Promise<void> {
+      abortDeferredRetries();
       hasFetched = true;
       entry.started = true;
       await entry.store.send({
@@ -464,4 +499,9 @@ export function useQuery<A extends Artifact<'query'>>(
       await inFlight;
     },
   };
+  Object.defineProperty(handle, DEFERRED_RETRY_CONTROL, {
+    value: deferredRetryControl,
+    enumerable: false,
+  });
+  return handle;
 }

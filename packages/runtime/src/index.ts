@@ -207,3 +207,11 @@ export type {
 
 export type { FlammeRuntimeErrorOptions } from './errors.js';
 export type { FragmentDeferredSnapshot, SerializedDeferredOccurrence } from './deferred-tracker.js';
+export type {
+  SerializedDeferredSettlement,
+  SerializedSsrBootstrap,
+  SerializedStreamPatch,
+  SsrDeferredStream,
+  SsrDeferredStreamState,
+  SsrStreamOptions,
+} from './ssr-stream.js';
