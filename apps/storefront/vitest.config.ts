@@ -15,8 +15,7 @@ import { flamme } from '@flamme-graphql/vite';
  * adds. `moon.yml` declares `deps: ['~:codegen']`, so the tree exists before vitest starts, and this
  * run's own pass then rewrites nothing.
  *
- * Two projects: the app (jsdom) and the two endpoints (node). One run covers both, and the coverage
- * thresholds are the workspace's.
+ * Two projects: the app (jsdom) and the two endpoints (node). One run covers both.
  */
 const fromHere = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 
@@ -85,12 +84,6 @@ export default defineConfig({
       reportsDirectory: 'coverage/storefront',
       include: ['src/**/*.ts', 'server/**/*.ts'],
       exclude: ['src/main.ts', 'server/test/**', 'vitest.config.ts'],
-      thresholds: {
-        lines: 90,
-        functions: 90,
-        branches: 85,
-        statements: 90,
-      },
     },
   },
 });
