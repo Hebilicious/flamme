@@ -11,7 +11,7 @@ Flamme keeps authentication at the transport boundary so queries, fragments, mut
 
 ## Dynamic Bearer tokens
 
-Pass a sync or async `headers` callback to `createFetchTransport`; Flamme invokes it on every HTTP round trip (POST, GET, multipart uploads, and APQ retries):
+Pass a sync or async `headers` callback (`FetchHeaders`) to `createFetchTransport` or `flammeLayer({ url, headers })`; Flamme invokes it on every HTTP round trip (POST, GET, multipart uploads, and APQ retries):
 
 ```ts:src/flamme.ts
 import { createFetchTransport } from '@flamme-graphql/runtime';

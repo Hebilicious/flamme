@@ -1,70 +1,52 @@
 /**
- * `flamme generate`: load config → compile → write the tree, once or on
- * every change in `--watch` mode.
+ * `project.generate` (`flamme generate`): load config, compile documents, and
+ * write generated artifacts or declarations.
  */
 
 import { rm } from 'node:fs/promises';
-import { relative } from 'node:path';
+import { join, relative } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
+import { callFailure, fail, ok, type Outcome } from '@acid-cat/core-ts';
 import {
   CompileError,
   ConfigError,
   createDiagnostic,
   emitDeclarations,
   generate,
+  runtimeDirRelative,
   toPosix,
+  type Diagnostic,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
 
+import type {
+  FailureCompileFailed,
+  FailureConfigError,
+  FailureSchemaError,
+  ProjectGenerateInput,
+  ProjectGenerateOutput,
+} from '../acidcatgen/catalog.js';
 import { assertClientName } from '../client-scope.js';
-import { errorText } from '../errors.js';
-
-import type { ExitCode } from '../exit-codes.js';
-import type { ResolvedIo } from '../io.js';
-import { reportResult, runDiagnosticsOf } from './report.js';
+import { errorText, mapCoreError, schemaFailureOf } from '../errors.js';
 import { loadProjectConfig } from './project.js';
+import { jsonDiagnostics } from './report.js';
 
-/** Everything `generate` needs from the parsed command line. */
-export interface GenerateContext {
-  /** Resolved output sinks and working directory. */
-  readonly io: ResolvedIo;
-  /** Explicit `--config` path, if any. */
-  readonly configFile: string | undefined;
-  /** `--watch`. */
-  readonly watch: boolean;
-  /** `--force`. */
-  readonly force: boolean;
-  /** `--silent`. */
-  readonly silent: boolean;
-  /** `--persisted`: also write `<runtimeDir>/<client>/persisted.json`. */
-  readonly persisted: boolean;
-  /** `--declarations`: emit `*.d.gql.ts` / `*.d.graphql.ts` sidecars and `.flamme/project.d.ts`. */
-  readonly declarations?: boolean;
-  /**
-   * `--client <name>`: report one client of a multi-client project only.
-   *
-   * The tree is **not** narrowed: the root files a multi-client run writes (`clients.ts`, `index.ts`,
-   * `tsconfig.json`, `ambient.d.ts`, `manifest.json` and the route table) describe every client, so
-   * writing one client's subtree alone would leave them describing a project that is no longer on
-   * disk. `--client` therefore narrows what the run reports and which persisted manifest it is asked
-   * about, and the whole project is still written.
-   */
-  readonly client: string | undefined;
-  /** Aborts a watch session; `undefined` watches until the process is killed. */
-  readonly signal: AbortSignal | undefined;
-}
-
-/** True when a watched path belongs to the generated tree or to git metadata. */
-export function isIgnoredWatchPath(file: string, runtimeDir: string): boolean {
-  return file === runtimeDir || file.startsWith(`${runtimeDir}/`) || file.startsWith('.git/');
+/** True when a diagnostic reports a failure to write the generated tree (`FLM2003`). */
+function isWriteFailure(diagnostic: Diagnostic): boolean {
+  return diagnostic.code === 'FLM2003';
 }
 
 /**
- * Deletes the generated directory for `--force`, so the next emit rewrites every
- * file. Refuses to touch anything outside the project directory. A directory
- * that cannot be cleared (a read-only tree, a full disk) is reported as the same
- * `FLM2003` write diagnostic the emitter uses, never as an internal error (A3).
+ * Lets Node deliver an interrupt that arrived while the config blocked the event loop: the poll for
+ * I/O that delivers it runs between the two immediates.
  */
+async function deliverInterrupts(): Promise<void> {
+  await setImmediate();
+  await setImmediate();
+}
+
+/** Deletes the generated directory for `--force`, refusing to leave the project root. */
 async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
   const relativeDir = toPosix(relative(config.projectDir, config.runtimeDir));
   if (relativeDir === '' || relativeDir.startsWith('..')) {
@@ -87,51 +69,67 @@ async function clearRuntimeDir(config: ResolvedConfig): Promise<void> {
   }
 }
 
-/** One full pipeline run: optional clean, compile, write, report. */
-async function compileOnce(config: ResolvedConfig, context: GenerateContext): Promise<ExitCode> {
-  if (context.force) {
-    await clearRuntimeDir(config);
-  }
-  assertClientName(config, context.client);
-  if (context.declarations === true) {
-    const decls = await emitDeclarations(config);
-    if (!context.silent) {
-      context.io.stdout(`flamme: emitted ${decls.written.length} declaration file(s).`);
+/**
+ * Runs `project.generate` and returns its AcidCat outcome. An abort of `signal` before the first
+ * write or deletion cancels it; a later one is ignored, so the write finishes.
+ */
+export async function executeGenerate(
+  cwd: string,
+  input: ProjectGenerateInput,
+  signal?: AbortSignal,
+): Promise<
+  Outcome<ProjectGenerateOutput, FailureConfigError | FailureSchemaError | FailureCompileFailed>
+> {
+  try {
+    const config = await loadProjectConfig(cwd, input.config);
+    assertClientName(config, input.client);
+    if (input.force === true) {
+      await deliverInterrupts();
+      signal?.throwIfAborted();
+      await clearRuntimeDir(config);
     }
-    return 0;
+    const cancel = input.force === true ? undefined : signal;
+    if (input.declarations === true) {
+      const decls = await emitDeclarations(config, cancel);
+      return ok({
+        written: [...decls.written],
+        declarations: true,
+        diagnostics: [],
+      });
+    }
+    const result = await generate(config, {
+      update: true,
+      persisted: input.persisted === true,
+      signal: cancel,
+    });
+    const diagnostics = jsonDiagnostics(result.diagnostics, config);
+    const schemaFailure = schemaFailureOf(result.diagnostics);
+    if (schemaFailure !== undefined) {
+      return fail(schemaFailure);
+    }
+    const errors = result.diagnostics.filter((diagnostic) => diagnostic.severity === 'error');
+    if (errors.length > 0) {
+      let detail = 'nothing was written.';
+      if (result.written.length > 0) {
+        detail = 'the generated tree was written, but a plugin failed afterwards.';
+      } else if (result.diagnostics.some(isWriteFailure)) {
+        detail = 'the generated tree may be incomplete.';
+      }
+      return fail({
+        _tag: 'CompileFailed',
+        message: `${errors.length} error diagnostic(s); ${detail}`,
+        diagnostics,
+      });
+    }
+    const directory = runtimeDirRelative(config);
+    return ok({
+      written: result.written.map((file) => toPosix(join(directory, file))),
+      diagnostics,
+    });
+  } catch (error) {
+    if (signal?.aborted === true && error === signal.reason) {
+      return callFailure('cancelled', 'The call was cancelled.');
+    }
+    return fail(mapCoreError(error));
   }
-  const result = await generate(config, { update: true, persisted: context.persisted });
-  const run = runDiagnosticsOf(result, config);
-  return reportResult(result, config, context.io, 'generate', context.silent, context.client, run);
-}
-
-/** Runs `flamme generate`, including the `--watch` loop. */
-export async function runGenerate(context: GenerateContext): Promise<ExitCode> {
-  const config = await loadProjectConfig(context.io, context.configFile);
-  let code = await compileOnce(config, context);
-  if (!context.watch) {
-    return code;
-  }
-
-  const [{ createPipelineLock }, { watchDirectory }] = await Promise.all([
-    import('../pipeline.js'),
-    import('../watch.js'),
-  ]);
-  const lock = createPipelineLock();
-  const runtimeDir = toPosix(relative(config.projectDir, config.runtimeDir));
-  const session = watchDirectory({
-    directory: config.projectDir,
-    signal: context.signal,
-    ignore: (file) => isIgnoredWatchPath(file, runtimeDir),
-    onChange: () =>
-      lock.run(async () => {
-        const fresh = await loadProjectConfig(context.io, context.configFile);
-        code = await compileOnce(fresh, context);
-      }),
-  });
-  if (!context.silent) {
-    context.io.stdout(`flamme: watching ${toPosix(config.projectDir)} for changes.`);
-  }
-  await session.closed;
-  return code;
 }

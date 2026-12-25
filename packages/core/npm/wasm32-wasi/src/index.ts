@@ -2,8 +2,7 @@
  * WebAssembly (`wasm32-wasip1-threads`) fallback binding for `@flamme-graphql/core`.
  *
  * Loads `flamme.wasm32-wasi.wasm` synchronously through `@napi-rs/wasm-runtime`,
- * exposing the same `version()`, `compile()`, and `compileProject()` entry points
- * as the native `.node` addons.
+ * exposing the same entry points as the native `.node` addons.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -140,3 +139,7 @@ export const lspCreateSession: (presetJson: string) => number = bindings.lspCrea
 export const lspHandleMessage: (sessionId: number, messageJson: string) => string =
   bindings.lspHandleMessage;
 export const lspCloseSession: (sessionId: number) => void = bindings.lspCloseSession;
+
+export const compileTree = napiModule.exports['compileTree'];
+export const land = napiModule.exports['land'];
+export const hostFilesystem = true;

@@ -5,6 +5,8 @@ language: 'typescript'
 tags: ['typescript', 'tool']
 
 tasks:
+  build:
+    deps: ['core:build']
   test:
     inputs:
       - '@group(sources)'

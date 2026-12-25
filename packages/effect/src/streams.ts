@@ -11,50 +11,27 @@
  * no data fails the stream with `FlammeGraphQLError`, which is the same rule the query effect uses.
  */
 import * as Cause from 'effect/Cause';
+import type * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import type * as Fiber from 'effect/Fiber';
 import * as Queue from 'effect/Queue';
 import * as Stream from 'effect/Stream';
 
-import { SubscriptionTransportError, createClient } from '@flamme-graphql/runtime';
-import type { Artifact, Client, QueryResult, SubscribeFn } from '@flamme-graphql/runtime';
+import { NetworkError, SubscriptionTransportError } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  Client,
+  QueryResult,
+  SubscribeFn,
+  SubscriptionTransport,
+  TransportRequest,
+  TransportResponse,
+} from '@flamme-graphql/runtime';
 
 import { FlammeGraphQLError, toFlammeError } from './errors.js';
 import type { FlammeError } from './errors.js';
 import type { FlammeQueryOptions } from './operations.js';
-
-/**
- * A view of `client` whose subscription frames are marked as they are produced.
- *
- * `Client.subscribe`'s payload channel reports every commit of the subscription's store, and the
- * runtime's own completion bookkeeping (`{ fetching: false }`) commits the same values as the
- * payload that preceded it, so the two are indistinguishable from a result alone. The wrapper calls
- * `onPayload` synchronously before the runtime handles the payload, and the commit the runtime
- * produces in response runs before anything else can, so a frame that follows a marked payload is
- * that payload's frame. The client is a view over the same cache, plugins and transports; it is
- * never disposed, because the stream owns the subscription, not the client.
- */
-function payloadTappedClient(client: Client, onPayload: () => void): Client {
-  const transport: SubscribeFn | undefined = client.config.subscribe;
-  if (transport === undefined) {
-    return client;
-  }
-  return createClient({
-    ...client.config,
-    subscribe: (request, handlers) =>
-      transport(request, {
-        next: (value) => {
-          onPayload();
-          handlers.next(value);
-        },
-        error: (error) => {
-          handlers.error(error);
-        },
-        complete: () => {
-          handlers.complete();
-        },
-      }),
-  });
-}
 
 /** The data of one result, failing with the result's GraphQL errors when it carries none. */
 function dataOf<TData>(result: QueryResult<TData>, artifact: string): TData {
@@ -80,12 +57,8 @@ export function subscribeWith<TData>(
   const context = { operation: artifact.name, variables };
   return Stream.callback<TData, FlammeError>((queue) =>
     Effect.acquireRelease(
-      Effect.sync(() => {
-        let payload = false;
-        const view = payloadTappedClient(client, () => {
-          payload = true;
-        });
-        return view.subscribe<TData>(
+      Effect.sync(() =>
+        client.subscribe<TData>(
           artifact,
           {
             variables,
@@ -98,12 +71,9 @@ export function subscribeWith<TData>(
               );
               if (failure !== undefined) {
                 Queue.failCauseUnsafe(queue, Cause.fail(toFlammeError(failure, context)));
-                return;
               }
-              if (!payload) {
-                return;
-              }
-              payload = false;
+            },
+            payload: (result) => {
               try {
                 Queue.offerUnsafe(queue, dataOf(result, artifact.name));
               } catch (error) {
@@ -114,8 +84,8 @@ export function subscribeWith<TData>(
               Queue.endUnsafe(queue);
             },
           },
-        );
-      }),
+        ),
+      ),
       (close) =>
         Effect.sync(() => {
           close();
@@ -198,4 +168,167 @@ export function incrementalWith<TData>(
         }),
     ),
   );
+}
+
+/** Options for {@link streamSubscriptionTransport} when the stream requires Effect services. */
+export interface StreamSubscriptionTransportOptions<R> {
+  /** Service context captured with `Effect.context<R>()` to fork the stream with. */
+  readonly context: Context.Context<R>;
+}
+
+interface ActiveStreamSubscription {
+  closed: boolean;
+  fiber: Fiber.Fiber<void, unknown> | null;
+  readonly handlers: Parameters<SubscribeFn>[1];
+}
+
+function reportDisposed(handlers: Parameters<SubscribeFn>[1]): () => void {
+  handlers.error(
+    new NetworkError('The subscription transport was disposed, so no subscription can open.', {
+      hint: 'create a new transport, or subscribe before dispose()',
+    }),
+  );
+  return () => undefined;
+}
+
+/**
+ * Turns an Effect `Stream` factory into a Flamme {@link SubscriptionTransport} so Effect-managed
+ * WebSocket, SSE, or worker feeds can drive schema-checked GraphQL subscriptions directly into the
+ * normalized cache.
+ */
+export function streamSubscriptionTransport<E = unknown>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E>,
+): SubscriptionTransport;
+export function streamSubscriptionTransport<E, R>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E, R>,
+  options: StreamSubscriptionTransportOptions<R>,
+): SubscriptionTransport;
+export function streamSubscriptionTransport<E, R>(
+  open: (request: TransportRequest) => Stream.Stream<TransportResponse, E, R>,
+  options?: StreamSubscriptionTransportOptions<R>,
+): SubscriptionTransport {
+  const active = new Set<ActiveStreamSubscription>();
+  let disposed = false;
+
+  const fork = (effect: Effect.Effect<void, E, R>): Fiber.Fiber<void, E> => {
+    if (options !== undefined) {
+      return Effect.runForkWith(options.context)(effect);
+    }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- overload without options constrains R to never
+    return Effect.runFork(effect as Effect.Effect<void, E>);
+  };
+
+  const transport = (
+    request: TransportRequest,
+    handlers: Parameters<SubscribeFn>[1],
+  ): (() => void) => {
+    if (disposed) {
+      return reportDisposed(handlers);
+    }
+
+    let stream: Stream.Stream<TransportResponse, E, R>;
+    try {
+      stream = open(request);
+    } catch (error) {
+      handlers.error(error);
+      return () => undefined;
+    }
+
+    if (disposed) {
+      return reportDisposed(handlers);
+    }
+
+    const entry: ActiveStreamSubscription = {
+      closed: false,
+      fiber: null,
+      handlers,
+    };
+    active.add(entry);
+    sync();
+
+    const program = Stream.runForEach(stream, (response) =>
+      Effect.sync(() => {
+        if (entry.closed) {
+          return;
+        }
+        handlers.next(response);
+      }),
+    ).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (entry.closed) {
+            return;
+          }
+          entry.closed = true;
+          active.delete(entry);
+          sync();
+          if (Exit.isSuccess(exit)) {
+            handlers.complete();
+            return;
+          }
+          handlers.error(Cause.squash(exit.cause));
+        }),
+      ),
+    );
+
+    const fiber = fork(program);
+    if (entry.closed) {
+      if (disposed) {
+        fiber.interruptUnsafe();
+      }
+      return () => undefined;
+    }
+    entry.fiber = fiber;
+
+    return () => {
+      if (entry.closed) {
+        return;
+      }
+      entry.closed = true;
+      active.delete(entry);
+      sync();
+      const running = entry.fiber;
+      entry.fiber = null;
+      running?.interruptUnsafe();
+    };
+  };
+
+  function sync(): void {
+    transport.disposed = disposed;
+    transport.active = active.size;
+    transport.connected = !disposed && active.size > 0;
+  }
+
+  const dispose = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    const openEntries = [...active];
+    active.clear();
+    sync();
+    for (const entry of openEntries) {
+      entry.closed = true;
+      const running = entry.fiber;
+      entry.fiber = null;
+      running?.interruptUnsafe();
+    }
+    let failure: unknown;
+    for (const entry of openEntries) {
+      try {
+        entry.handlers.complete();
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    if (failure !== undefined) {
+      throw failure;
+    }
+  };
+
+  transport.dispose = dispose;
+  transport.disposed = false;
+  transport.connected = false;
+  transport.active = 0;
+  return transport;
 }

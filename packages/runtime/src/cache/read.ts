@@ -1031,7 +1031,7 @@ function readField(
     spec.selection !== undefined &&
     (resolved.link || resolved.value.some((entry) => isRecord(entry)))
   ) {
-    return readElementArray(state, spec, resolved.value, previous);
+    return readElementArray(state, spec, resolved.value, recordId, previous);
   }
 
   if (!resolved.link) {
@@ -1039,7 +1039,7 @@ function readField(
     if (spec.selection === undefined) {
       return { missing: false, value: unmarshalField(state, spec, value, previous) };
     }
-    return readInline(state, spec, value, previous);
+    return readInline(state, spec, value, recordId, previous);
   }
 
   const link = resolved.value;
@@ -1087,6 +1087,7 @@ function readElementArray(
   state: ReadState,
   spec: FieldSpec,
   value: readonly unknown[],
+  ownerRecordId: RecordId,
   previous: unknown,
 ): FieldValue {
   const elements: unknown[] = [];
@@ -1101,7 +1102,7 @@ function readElementArray(
     const read =
       typeof entry === 'string'
         ? readRecord(state, selectionFor(state, spec, entry), entry, previousValue(previous, index))
-        : readInline(state, spec, entry, previousValue(previous, index));
+        : readInline(state, spec, entry, ownerRecordId, previousValue(previous, index));
     if (read.cascaded === true) {
       if (spec.abstractHasRequired === true) {
         elements.push(poison());
@@ -1215,10 +1216,11 @@ function readInline(
   state: ReadState,
   spec: FieldSpec,
   value: unknown,
+  ownerRecordId: RecordId,
   previous: unknown,
 ): FieldValue {
   if (Array.isArray(value) && spec.selection !== undefined && value.every(isCompositeEntry)) {
-    return readElementArray(state, spec, value, previous);
+    return readElementArray(state, spec, value, ownerRecordId, previous);
   }
   if (Array.isArray(value)) {
     const elements: unknown[] = [];
@@ -1230,7 +1232,7 @@ function readInline(
         elements.push(entry);
         continue;
       }
-      const read = readInline(state, spec, entry, previousValue(previous, index));
+      const read = readInline(state, spec, entry, ownerRecordId, previousValue(previous, index));
       if (read.cascaded !== true) {
         elements.push(read.value);
         continue;
@@ -1255,7 +1257,11 @@ function readInline(
   if (!isRecord(value)) {
     return { missing: false, value };
   }
-  const read = readInlineObject(state, spec.selection ?? {}, value, previous);
+  const typename = value['__typename'];
+  const branch = typeof typename === 'string' ? spec.abstractFields?.[typename] : undefined;
+  const selection =
+    branch === undefined ? (spec.selection ?? {}) : mergeSelections(spec.selection ?? {}, branch);
+  const read = readInlineObject(state, selection, value, ownerRecordId, previous);
   if (read.cascaded) {
     return cascadedField(read.requiredNullPath);
   }
@@ -1267,6 +1273,7 @@ function readInlineObject(
   state: ReadState,
   selection: SubscriptionSelection,
   value: Readonly<Record<string, unknown>>,
+  ownerRecordId: RecordId,
   previous: unknown,
 ): RecordRead {
   const out: Record<string, unknown> = {};
@@ -1300,6 +1307,9 @@ function readInlineObject(
       continue;
     }
     if (!(name in value)) {
+      if (spec.list !== undefined) {
+        state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
+      }
       if (evaluateKey(spec.keyRaw, state.variables) === 'cursor' && stepsHere === 1) {
         if (!state.mask) {
           out[name] = null;
@@ -1317,8 +1327,18 @@ function readInlineObject(
     }
     const raw = value[name];
     state.stepsFromConnection = nextSteps(stepsHere, spec);
-    const field = readInlineField(state, spec, raw, previousValue(previous, name));
+    const field = readInlineField(state, spec, raw, ownerRecordId, previousValue(previous, name));
     state.stepsFromConnection = stepsHere;
+    if (field.missing) {
+      state.partial = true;
+      if (spec.required === true) {
+        warnRequiredMissing(inlineOwner(selection, value), name);
+        cascade = true;
+      } else if (!state.mask) {
+        out[name] = null;
+      }
+      continue;
+    }
     if (field.cascaded === true) {
       if (spec.abstractHasRequired === true) {
         out[name] = poison();
@@ -1361,15 +1381,106 @@ function readInlineField(
   state: ReadState,
   spec: FieldSpec,
   value: unknown,
+  ownerRecordId: RecordId,
   previous: unknown,
 ): FieldValue {
+  if (spec.list !== undefined && !spec.list.connection) {
+    if (value === null) {
+      state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
+      return { missing: false, value: null };
+    }
+    if (Array.isArray(value) && value.some((entry) => entry === null || isRecord(entry))) {
+      state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
+      const ids = state.context.lists.knownIds(spec.list.name, state.top);
+      if (ids === null) {
+        return MISSING;
+      }
+      const combined =
+        ids.length === 0 && !value.some((entry) => typeof entry === 'string')
+          ? value
+          : reconcileMixedList(state.context.lists, spec.list.name, value, ids, state.top);
+      const inline = readElementArray(state, spec, combined, ownerRecordId, previous);
+      return {
+        ...inline,
+        value: stampListID(inline.value, listIDOf(spec, ownerRecordId)),
+      };
+    }
+    return readListField(state, spec, ownerRecordId, previous);
+  }
   if (spec.selection !== undefined && typeof value === 'string') {
-    return readLinked(state, spec, value, previous);
+    return readLinked(state, spec, value, previous, listIDOf(spec, ownerRecordId));
   }
   if (spec.selection === undefined) {
     return { missing: false, value: unmarshalField(state, spec, value, previous) };
   }
-  return readInline(state, spec, value, previous);
+  return readInline(state, spec, value, ownerRecordId, previous);
+}
+
+/** Reconciles an inline array containing keyed ids and inline/null entries against live list order. */
+function reconcileMixedList(
+  lists: ReadContext['lists'],
+  name: string,
+  stored: readonly unknown[],
+  ids: readonly RecordId[],
+  top: CacheLayer | undefined,
+): readonly unknown[] {
+  const liveSet = new Set(ids);
+  const positions = lists.insertPositions(name, top);
+  const anchored = new Set(
+    stored.filter(
+      (entry): entry is RecordId =>
+        typeof entry === 'string' &&
+        liveSet.has(entry) &&
+        !positions.first.has(entry) &&
+        !positions.last.has(entry),
+    ),
+  );
+  if (anchored.size === 0) {
+    const leading: RecordId[] = [];
+    const trailing: RecordId[] = [];
+    for (const id of ids) {
+      if (positions.last.has(id) && !positions.first.has(id)) {
+        trailing.push(id);
+      } else {
+        leading.push(id);
+      }
+    }
+    return [...leading, ...stored.filter((entry) => typeof entry !== 'string'), ...trailing];
+  }
+  const firstAnchored = ids.findIndex((id) => anchored.has(id));
+  let lastAnchored = ids.length - 1;
+  while (lastAnchored >= 0 && !anchored.has(ids[lastAnchored]!)) {
+    lastAnchored -= 1;
+  }
+  const leading = ids.slice(0, firstAnchored);
+  const middle = ids.slice(firstAnchored, lastAnchored + 1);
+  const trailing = ids.slice(lastAnchored + 1);
+  const out: unknown[] = [...leading];
+  let middleIndex = 0;
+  let remainingSlots = stored.filter(
+    (entry): entry is RecordId => typeof entry === 'string' && anchored.has(entry),
+  ).length;
+  for (const entry of stored) {
+    if (typeof entry !== 'string') {
+      out.push(entry);
+      continue;
+    }
+    if (!anchored.has(entry)) {
+      continue;
+    }
+    remainingSlots -= 1;
+    if (remainingSlots === 0) {
+      while (middleIndex < middle.length) {
+        out.push(middle[middleIndex]!);
+        middleIndex += 1;
+      }
+    } else if (middleIndex < middle.length) {
+      out.push(middle[middleIndex]!);
+      middleIndex += 1;
+    }
+  }
+  out.push(...trailing);
+  return out;
 }
 
 /** `true` when an element of an inlined array is a composite value or a keyed element's record id. */
