@@ -10,7 +10,7 @@ summary: "One `flamme()` call returning the SFC rewrite plugin and the codegen/H
 
 One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, plus `flammeRoutesPlugin()` for CLI route generation.
 
-### `flamme`
+### `flamme (@flamme-graphql/vite)`
 
 `function` · `src/plugin.ts`
 

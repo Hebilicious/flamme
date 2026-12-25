@@ -71,6 +71,37 @@ describe('buildClient', () => {
     client.dispose();
   });
 
+  it('resolves dynamic FetchHeaders across login and sign-out without rebuilding the client', async () => {
+    const { fetch, calls } = fakeFetch();
+    let token: string | null = 'user-1-token';
+    const seenOperations: string[] = [];
+
+    const client = buildClient({
+      url: 'https://api.example/graphql',
+      fetch,
+      headers: async (request, signal) => {
+        seenOperations.push(request.operationName);
+        expect(signal).toBeInstanceOf(AbortSignal);
+        await Promise.resolve();
+        return token === null ? {} : { authorization: `Bearer ${token}` };
+      },
+    });
+
+    await client.query(Species, { variables: { id: '1' }, policy: 'NetworkOnly' });
+    token = null;
+    await client.query(Species, { variables: { id: '1' }, policy: 'NetworkOnly' });
+    token = 'user-2-token';
+    await client.query(Species, { variables: { id: '1' }, policy: 'NetworkOnly' });
+
+    expect(seenOperations).toEqual(['Species', 'Species', 'Species']);
+    expect(calls.map((call) => new Headers(call.init?.headers).get('authorization'))).toEqual([
+      'Bearer user-1-token',
+      null,
+      'Bearer user-2-token',
+    ]);
+    client.dispose();
+  });
+
   it('hydrates a snapshot before anything can read it', () => {
     const source = createClient({
       fetch: recordingTransport(() => ({ data: speciesPayload() })).transport,

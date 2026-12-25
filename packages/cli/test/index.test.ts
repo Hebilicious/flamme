@@ -16,29 +16,8 @@ afterEach(async () => {
 });
 
 describe('@flamme-graphql/cli public surface', () => {
-  it('exports the documented entry points', () => {
-    for (const name of [
-      'main',
-      'run',
-      'parseArgs',
-      'usageLines',
-      'EXIT_CODES',
-      'exitMessage',
-      'jsonDiagnostics',
-      'cliVersion',
-    ]) {
-      expect(cli).toHaveProperty(name);
-    }
-    for (const internal of ['createPipelineLock', 'watchDirectory', 'formatCliDiagnostic']) {
-      expect(cli).not.toHaveProperty(internal);
-    }
-    expect(cli.EXIT_CODES).toEqual({
-      success: 0,
-      compileError: 1,
-      configError: 2,
-      schemaError: 3,
-      internalError: 4,
-    });
+  it('exports only the minimal public entry points', () => {
+    expect(Object.keys(cli).toSorted()).toEqual(['cliVersion', 'flamme', 'run']);
   });
 
   it('is a Node program: it can read and write the filesystem and sees process.cwd()', async () => {
