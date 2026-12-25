@@ -291,7 +291,7 @@ export class CacheSubscriptions {
   #walk(spec: SubscriptionSpec): readonly FieldRef[] {
     const refs: FieldRef[] = [];
     const variables: Variables = spec.variables();
-    const walk = (selection: SubscriptionSelection, recordId: RecordId): void => {
+    const walk = (selection: SubscriptionSelection, recordId: RecordId | null): void => {
       for (const field of Object.values(selection.fields ?? {})) {
         if (field.visible !== true) {
           continue;
@@ -299,19 +299,21 @@ export class CacheSubscriptions {
         const fieldKey = evaluateKey(field.keyRaw, variables);
         if (field.list !== undefined) {
           refs.push([listRecordId(field.list.name), LIST_IDS_FIELD]);
-        } else {
+        } else if (recordId !== null) {
           refs.push([recordId, fieldKey]);
         }
         if (field.selection === undefined || field.list?.connection === true) {
           continue;
         }
-        const link = this.#lookup?.(recordId, fieldKey);
+        const link = recordId === null ? undefined : this.#lookup?.(recordId, fieldKey);
         if (typeof link === 'string') {
           walk(field.selection, link);
         } else if (Array.isArray(link)) {
           for (const target of link) {
             walk(field.selection, target);
           }
+        } else {
+          walk(field.selection, null);
         }
       }
     };
