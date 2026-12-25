@@ -476,4 +476,53 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(shellCancelled).toBe(true);
     expect(disposed).toBe(1);
   });
+
+  it('cancel() wakes a parked AsyncIterable shell even when return() throws synchronously', async () => {
+    let returnCalls = 0;
+    let disposed = 0;
+    let yielded = false;
+    const parkedAsyncShell: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            if (!yielded) {
+              yielded = true;
+              return Promise.resolve({
+                value: '<!doctype html><html><body><div>async streaming shell</div>',
+                done: false,
+              });
+            }
+            return new Promise<IteratorResult<string>>(() => undefined);
+          },
+          return() {
+            returnCalls += 1;
+            throw new Error('sync return failure');
+          },
+        };
+      },
+    };
+    const wrapped = wrapNuxtStreamingResponse(parkedAsyncShell, {
+      context: {
+        _flammeDeferredStream: {
+          streams: {},
+          dispose: () => {
+            disposed += 1;
+          },
+        },
+      },
+    });
+    if (!(wrapped instanceof Response) || wrapped.body === null) {
+      throw new Error('expected streaming Response');
+    }
+    const reader = wrapped.body.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+
+    const parkedRead = reader.read();
+    await reader.cancel();
+    const afterCancel = await parkedRead;
+    expect(afterCancel.done).toBe(true);
+    expect(returnCalls).toBeGreaterThanOrEqual(1);
+    expect(disposed).toBe(1);
+  });
 });

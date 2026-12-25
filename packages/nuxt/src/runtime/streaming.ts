@@ -297,8 +297,12 @@ function iterateShellText(
         let onAbort: (() => void) | undefined;
         const aborted = new Promise<IteratorResult<string | Uint8Array>>((resolve) => {
           onAbort = () => {
-            void Promise.resolve(iterator.return?.()).catch(() => undefined);
             resolve({ value: undefined, done: true });
+            try {
+              void Promise.resolve(iterator.return?.()).catch(() => undefined);
+            } catch {
+              return;
+            }
           };
           signal.addEventListener('abort', onAbort, { once: true });
         });
