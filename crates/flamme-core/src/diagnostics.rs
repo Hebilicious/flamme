@@ -59,6 +59,38 @@ pub struct RelatedInformation {
     pub location: SourceLocation,
 }
 
+/// One zero-based UTF-16 text replacement inside a host source file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextFixEdit {
+    /// Posix path relative to `projectDir`, or an absolute path when outside it.
+    pub file: String,
+    /// Inclusive 0-based UTF-16 start line.
+    pub start_line: u32,
+    /// Inclusive 0-based UTF-16 start column.
+    pub start_column: u32,
+    /// Exclusive 0-based UTF-16 end line.
+    pub end_line: u32,
+    /// Exclusive 0-based UTF-16 end column.
+    pub end_column: u32,
+    /// Inclusive host-file UTF-16 start offset.
+    pub start_offset: u32,
+    /// Exclusive host-file UTF-16 end offset.
+    pub end_offset: u32,
+    /// Replacement text (empty string deletes the span).
+    pub new_text: String,
+}
+
+/// One deterministic, semantics-preserving fix proposal attached to a [`Diagnostic`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticFix {
+    /// Short user-facing description shown in LSP quick fixes and `flamme fix`.
+    pub title: String,
+    /// Non-overlapping host-file edits that apply the fix.
+    pub edits: Vec<TextFixEdit>,
+}
+
 /// One compiler diagnostic. `code` is always `FLM` plus a number.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Diagnostic {
@@ -76,6 +108,9 @@ pub struct Diagnostic {
     /// Optional actionable hint appended to the message.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub hint: Option<String>,
+    /// Optional deterministic, AST-span-backed fix proposal in host-file UTF-16 coordinates.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub fix: Option<DiagnosticFix>,
 }
 
 /// The input of [`create_diagnostic`]; optional fields stay absent rather than null.
@@ -93,6 +128,8 @@ pub struct DiagnosticInput {
     pub related: Option<Vec<RelatedInformation>>,
     /// Hint.
     pub hint: Option<String>,
+    /// Deterministic fix proposal.
+    pub fix: Option<DiagnosticFix>,
 }
 
 impl DiagnosticInput {
@@ -105,6 +142,7 @@ impl DiagnosticInput {
             location,
             related: None,
             hint: None,
+            fix: None,
         }
     }
 
@@ -125,6 +163,12 @@ impl DiagnosticInput {
         self
     }
 
+    /// Attaches a deterministic fix proposal when available.
+    pub fn with_fix(mut self, fix: Option<DiagnosticFix>) -> Self {
+        self.fix = fix;
+        self
+    }
+
     /// Builds the diagnostic.
     pub fn build(self) -> Diagnostic {
         create_diagnostic(self)
@@ -140,6 +184,7 @@ pub fn create_diagnostic(input: DiagnosticInput) -> Diagnostic {
         location: input.location,
         related: input.related,
         hint: input.hint,
+        fix: input.fix,
     }
 }
 

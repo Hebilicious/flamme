@@ -4774,6 +4774,7 @@ An explicit `--config` accepts JSON as well as a module. The default config sear
 ```
 flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--declarations] [--human]
 flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
+flamme fix      [--config <path>] [--client <name>] [--dry-run] [--human]    # apply proven-safe AST-span diagnostic fixes atomically
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
 flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
 flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
@@ -4786,20 +4787,21 @@ flamme listCatalog                                                           # l
 flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
-`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/impact/diff verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `FixConflictError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/impact/diff verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
 
 | Command | Behaviour |
 |---|---|
 | `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file. Cancelling the call before it starts to write or delete exits `130` (`1` when the compile already failed) and leaves the project unchanged; after that the command finishes writing and reports its real outcome, unless a second `SIGINT` or the end of the interrupt grace period stops the process |
-| `check` | the same pipeline without writing; emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
+| `check` | the same pipeline without writing (`readOnly: true`); emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
+| `fix` | applies proven-safe, AST-span-backed diagnostic fixes atomically (`project.fix`, `destructive: true`, `idempotent: true`) with `--dry-run`, overlap/stale rejection (`FixConflictError`), and rollback |
 | `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, static list cardinality, types, and printed wire GraphQL |
 | `refs` | find the definition and every spread site of a fragment |
 | `usage` | build a read-only per-client usage index over authored schema coordinates (objects, interfaces, unions, enums, inputs); `--unused` lists coordinates unselected by analyzed documents (not a global safe-to-delete proof); `--overlaps` lists non-failing same-client Query root-field overlaps |
 | `impact` | compare the current workspace schema against a proposed next schema (SDL, introspection JSON, or URL) across source documents and repeatable `--manifest` `persisted.json` files (using plain GraphQL validation, marking manifest-only operations as `deployedOnly: true`); classifies `breaking`, `risk`, `deprecated`, and `safe`, returning a negative verdict on `--fail-on` (default `breaking`) |
 | `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
-| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
+| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), quick-fix code actions (`textDocument/codeAction`), and live `FLM` diagnostics |
+| `mcp` | serves `project_check`, `project_fix`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

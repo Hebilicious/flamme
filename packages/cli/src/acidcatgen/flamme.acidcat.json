@@ -23,6 +23,9 @@
               ],
               "capability": "document.explain"
             },
+            "fix": {
+              "capability": "project.fix"
+            },
             "generate": {
               "capability": "project.generate"
             },
@@ -137,6 +140,33 @@
         "column",
         "operations",
         "errors"
+      ],
+      "type": "object"
+    },
+    "AppliedFix": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "edits": {
+          "items": {
+            "$ref": "#/$defs/FixEdit"
+          },
+          "type": "array"
+        },
+        "file": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "file",
+        "edits"
       ],
       "type": "object"
     },
@@ -623,6 +653,62 @@
         "name",
         "type",
         "hasDefault"
+      ],
+      "type": "object"
+    },
+    "FixConflictError": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "FixConflictError"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "FixEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "endColumn": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "endLine": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "newText": {
+          "type": "string"
+        },
+        "startColumn": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "startLine": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "startLine",
+        "startColumn",
+        "endLine",
+        "endColumn",
+        "newText"
       ],
       "type": "object"
     },
@@ -1797,6 +1883,82 @@
         }
       },
       "readOnly": true,
+      "idempotent": true
+    },
+    "project.fix": {
+      "description": "Apply proven-safe, AST-span-backed diagnostic quick fixes atomically across project source files.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "dryRun": {
+            "description": "Plan safe fixes and report edits without writing any files.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "items": {
+              "$ref": "#/$defs/AppliedFix"
+            },
+            "type": "array"
+          },
+          "client": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "filesChanged": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dryRun",
+          "applied",
+          "filesChanged",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "FixConflictError": {
+          "$ref": "#/$defs/FixConflictError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "destructive": true,
       "idempotent": true
     },
     "project.generate": {

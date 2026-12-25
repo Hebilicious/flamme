@@ -169,6 +169,10 @@ fn init_server(workspace: &TempWorkspace) -> LspServer {
         init_responses[0]["result"]["capabilities"]["referencesProvider"],
         true
     );
+    assert_eq!(
+        init_responses[0]["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"],
+        json!(["quickfix"])
+    );
     let _ = send(
         &mut server,
         json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
@@ -1424,4 +1428,131 @@ fn references_respects_client_scoping_in_multi_client_workspaces() {
 
     let storefront_refs = request_references(&mut admin_server, 3, &storefront_uri, 3, 5, false);
     assert_eq!(storefront_refs["result"], Value::Null);
+}
+
+fn request_code_actions(
+    server: &mut LspServer,
+    id: u64,
+    uri: &str,
+    start_line: u64,
+    start_char: u64,
+    end_line: u64,
+    end_char: u64,
+) -> Value {
+    send(
+        server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": uri },
+                "range": {
+                    "start": { "line": start_line, "character": start_char },
+                    "end": { "line": end_line, "character": end_char }
+                },
+                "context": { "diagnostics": [] }
+            }
+        }),
+    )
+    .into_iter()
+    .next()
+    .expect("codeAction response")
+}
+
+#[test]
+fn code_actions_return_versioned_workspace_edits_in_gql_vue_and_ts() {
+    let ws = TempWorkspace::new("code-actions");
+    let mut_gql_uri = ws.write(
+        "src/Toggle.gql",
+        "mutation Toggle($id: Int!) @cache(policy: NetworkOnly) {\n  toggleFavorite(id: $id) {\n    species { id }\n  }\n}\n",
+    );
+    let card_vue_uri = ws.write(
+        "src/components/Card.vue",
+        concat!(
+            "<template><div>🔥 Pokémon</div></template>",
+            "<fragment lang=\"graphql\">fragment Card on Species @cache(policy: CacheOnly) {\n",
+            "  id @required\n",
+            "  name\n",
+            "}\n</fragment>\n",
+        ),
+    );
+    let partial_ts_uri = ws.write(
+        "src/partial.ts",
+        "import { graphql } from '$flamme';\n\nexport const Partial = graphql(`\n  query Partial @cache(partial: true) {\n    species(id: 1) { id ...Card }\n  }\n`);\n",
+    );
+
+    let mut server = init_server(&ws);
+
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": mut_gql_uri,
+                    "languageId": "graphql",
+                    "version": 7,
+                    "text": "mutation Toggle($id: Int!) @cache(policy: NetworkOnly) {\n  toggleFavorite(id: $id) {\n    species { id }\n  }\n}\n"
+                }
+            }
+        }),
+    );
+
+    let gql_actions = request_code_actions(&mut server, 200, &mut_gql_uri, 0, 27, 0, 33);
+    let gql_list = gql_actions["result"].as_array().expect("actions array");
+    assert_eq!(gql_list.len(), 1);
+    assert_eq!(gql_list[0]["kind"], "quickfix");
+    assert_eq!(gql_list[0]["title"], "Remove ineffective @cache directive");
+    assert_eq!(
+        gql_list[0]["edit"]["documentChanges"][0]["textDocument"],
+        json!({ "uri": mut_gql_uri, "version": 7 })
+    );
+    assert_eq!(
+        gql_list[0]["edit"]["documentChanges"][0]["edits"],
+        json!([{
+            "range": { "start": { "line": 0, "character": 26 }, "end": { "line": 0, "character": 54 } },
+            "newText": ""
+        }])
+    );
+
+    let vue_line0 = "<template><div>🔥 Pokémon</div></template><fragment lang=\"graphql\">fragment Card on Species @cache(policy: CacheOnly) {";
+    let vue_edit_start = vue_line0[..vue_line0.find(" @cache").unwrap()]
+        .encode_utf16()
+        .count() as u64;
+    let vue_edit_end = vue_edit_start + " @cache(policy: CacheOnly)".encode_utf16().count() as u64;
+    let vue_actions =
+        request_code_actions(&mut server, 201, &card_vue_uri, 0, vue_edit_start + 1, 0, vue_edit_end);
+    let vue_list = vue_actions["result"].as_array().expect("vue actions");
+    assert_eq!(vue_list.len(), 1);
+    assert_eq!(
+        vue_list[0]["edit"]["documentChanges"][0]["textDocument"],
+        json!({ "uri": card_vue_uri, "version": Value::Null })
+    );
+    assert_eq!(
+        vue_list[0]["edit"]["documentChanges"][0]["edits"],
+        json!([{
+            "range": {
+                "start": { "line": 0, "character": vue_edit_start },
+                "end": { "line": 0, "character": vue_edit_end }
+            },
+            "newText": ""
+        }])
+    );
+
+    let required_actions = request_code_actions(&mut server, 202, &card_vue_uri, 1, 5, 1, 14);
+    assert_eq!(required_actions["result"], json!([]));
+
+    let ts_actions = request_code_actions(&mut server, 203, &partial_ts_uri, 3, 16, 3, 37);
+    let ts_list = ts_actions["result"].as_array().expect("ts actions");
+    assert_eq!(ts_list.len(), 1);
+    assert_eq!(ts_list[0]["title"], "Replace @cache(partial: true) with @partial");
+    assert_eq!(
+        ts_list[0]["edit"]["documentChanges"][0]["edits"],
+        json!([{
+            "range": { "start": { "line": 3, "character": 16 }, "end": { "line": 3, "character": 37 } },
+            "newText": "@partial"
+        }])
+    );
 }

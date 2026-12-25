@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use flamme_core::config::RustConfig;
-use flamme_core::diagnostics::{Diagnostic, Severity, SourceLocation, sort_diagnostics};
+use flamme_core::diagnostics::{Diagnostic, DiagnosticFix, Severity, SourceLocation, sort_diagnostics};
 use flamme_core::extract::{
     GraphQLBlock, SourceFile, extract_graphql_blocks, extract_project, is_included,
 };
@@ -25,9 +25,11 @@ use crate::analysis::{
 };
 use crate::docs::SchemaMeta;
 use crate::protocol::{
-    CodeDescription, CompletionList, DIAGNOSTIC_SEVERITY_ERROR, DIAGNOSTIC_SEVERITY_INFO,
-    DIAGNOSTIC_SEVERITY_WARNING, DiagnosticRelatedInformation, Hover, Location, LspDiagnostic,
-    Position, PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent,
+    CodeAction, CodeActionContext, CodeDescription, CompletionList, DIAGNOSTIC_SEVERITY_ERROR,
+    DIAGNOSTIC_SEVERITY_INFO, DIAGNOSTIC_SEVERITY_WARNING, DiagnosticRelatedInformation, Hover,
+    Location, LspDiagnostic, OptionalVersionedTextDocumentIdentifier, Position,
+    PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent, TextDocumentEdit, TextEdit,
+    WorkspaceEdit,
 };
 use crate::uri::{join_project_path, path_to_uri, relative_to_project, uri_to_path};
 
@@ -83,6 +85,7 @@ pub struct Workspace {
     open_files: HashMap<String, OpenDocument>,
     fragments: HashMap<String, FragmentIndexEntry>,
     usage_index: Option<UsageIndex>,
+    fixes_by_uri: HashMap<String, Vec<(LspDiagnostic, DiagnosticFix)>>,
     published_uris: HashSet<String>,
 }
 
@@ -160,6 +163,7 @@ impl Workspace {
             open_files: HashMap::new(),
             fragments: HashMap::new(),
             usage_index: None,
+            fixes_by_uri: HashMap::new(),
             published_uris: HashSet::new(),
         };
 
@@ -516,6 +520,77 @@ impl Workspace {
         Some(locations)
     }
 
+    /// Returns quick-fix [`CodeAction`] items overlapping `range` in `uri`.
+    pub fn code_actions(
+        &self,
+        uri: &str,
+        range: Range,
+        context: &CodeActionContext,
+    ) -> Option<Vec<CodeAction>> {
+        let absolute = uri_to_path(uri)?;
+        let relative = self.included_relative_path(&absolute)?;
+        if let Some(only) = &context.only {
+            let allows_quickfix = only
+                .iter()
+                .any(|kind| kind.is_empty() || kind == "quickfix" || kind.starts_with("quickfix."));
+            if !allows_quickfix {
+                return Some(Vec::new());
+            }
+        }
+
+        let canonical_uri = self.resolve_diagnostic_uri(&relative);
+        let Some(entries) = self.fixes_by_uri.get(&canonical_uri) else {
+            return Some(Vec::new());
+        };
+
+        let mut actions = Vec::new();
+        for (lsp_diag, fix) in entries {
+            let matches_diag = ranges_intersect(lsp_diag.range, range);
+            let matches_edit = fix.edits.iter().any(|edit| {
+                self.resolve_diagnostic_uri(&edit.file) == canonical_uri
+                    && ranges_intersect(fix_edit_range(edit), range)
+            });
+            if !matches_diag && !matches_edit {
+                continue;
+            }
+
+            let mut edits_by_uri: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
+            for edit in &fix.edits {
+                let target_uri = self.resolve_diagnostic_uri(&edit.file);
+                edits_by_uri.entry(target_uri).or_default().push(TextEdit {
+                    range: fix_edit_range(edit),
+                    new_text: edit.new_text.clone(),
+                });
+            }
+
+            let document_changes: Vec<TextDocumentEdit> = edits_by_uri
+                .into_iter()
+                .map(|(target_uri, edits)| {
+                    let version = uri_to_path(&target_uri)
+                        .and_then(|path| self.open_files.get(&to_posix(&path)))
+                        .map(|doc| doc.version);
+                    TextDocumentEdit {
+                        text_document: OptionalVersionedTextDocumentIdentifier {
+                            uri: target_uri,
+                            version,
+                        },
+                        edits,
+                    }
+                })
+                .collect();
+
+            actions.push(CodeAction {
+                title: fix.title.clone(),
+                kind: "quickfix".to_string(),
+                diagnostics: Some(vec![lsp_diag.clone()]),
+                is_preferred: Some(true),
+                edit: WorkspaceEdit { document_changes },
+            });
+        }
+
+        Some(actions)
+    }
+
     /// Re-extracts and validates the entire workspace (with open overlays), returning
     /// `textDocument/publishDiagnostics` payloads for all affected URIs.
     pub fn recompute_diagnostics(&mut self) -> Vec<PublishDiagnosticsParams> {
@@ -526,6 +601,7 @@ impl Workspace {
 
         self.fragments.clear();
         self.usage_index = None;
+        self.fixes_by_uri.clear();
 
         for doc in &extracted.documents {
             let uri = path_to_uri(&doc.file);
@@ -607,6 +683,7 @@ impl Workspace {
                 },
                 related: None,
                 hint: None,
+                fix: None,
             });
         }
 
@@ -621,6 +698,12 @@ impl Workspace {
         for diag in &all_diagnostics {
             let uri = self.resolve_diagnostic_uri(&diag.location.file);
             let lsp_diag = self.to_lsp_diagnostic(diag, file_texts.get(&uri));
+            if let Some(fix) = &diag.fix {
+                self.fixes_by_uri
+                    .entry(uri.clone())
+                    .or_default()
+                    .push((lsp_diag.clone(), fix.clone()));
+            }
             grouped.entry(uri).or_default().push(lsp_diag);
         }
 
@@ -814,6 +897,24 @@ impl Workspace {
             related_information,
         }
     }
+}
+
+fn fix_edit_range(edit: &flamme_core::diagnostics::TextFixEdit) -> Range {
+    Range {
+        start: Position {
+            line: edit.start_line,
+            character: edit.start_column,
+        },
+        end: Position {
+            line: edit.end_line,
+            character: edit.end_column,
+        },
+    }
+}
+
+/// True when two LSP ranges touch or overlap.
+fn ranges_intersect(a: Range, b: Range) -> bool {
+    a.start <= b.end && b.start <= a.end
 }
 
 /// Converts 1-based UTF-16 start and end coordinates into a 0-based LSP [`Range`].
