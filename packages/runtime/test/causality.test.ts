@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changedVariableNames,
   createClient,
+  observeRequestTrace,
   type Artifact,
   type FragmentReference,
   type RefetchTargetSpec,
@@ -419,6 +420,9 @@ describe('causal request observability and requestLog', () => {
     const ref2: FragmentReference = { parent: 'Species:2', variables: {} };
     await Promise.all([
       client.fetchMissingFields(fragment, ref1),
+      client.fetchMissingFields(fragment, ref1, {
+        cause: { reason: 'missing-fields', detail: 'duplicate-same-tick' },
+      }),
       client.fetchMissingFields(fragment, ref2),
     ]);
 
@@ -430,7 +434,12 @@ describe('causal request observability and requestLog', () => {
     });
 
     const pageEntry = log.entries.find((entry) => entry.cause.reason === 'page');
-    const missingEntry = log.entries.find((entry) => entry.cause.reason === 'missing-fields');
+    const missingEntry = log.entries.find(
+      (entry) => entry.cause.reason === 'missing-fields' && entry.outcome === 'network',
+    );
+    const missingJoiner = log.entries.find(
+      (entry) => entry.cause.reason === 'missing-fields' && entry.outcome === 'deduped',
+    );
     const refetchEntry = log.entries.find((entry) => entry.cause.reason === 'refetch');
     const deferParent = log.entries.find(
       (entry) => entry.operationName === 'SpeciesWithDeferredBio',
@@ -441,7 +450,10 @@ describe('causal request observability and requestLog', () => {
     expect(missingEntry?.causes.map((cause) => cause.reason)).toEqual([
       'missing-fields',
       'missing-fields',
+      'missing-fields',
     ]);
+    expect(missingJoiner?.after).toBe(missingEntry?.correlationId);
+    expect(missingJoiner?.cause.detail).toBe('duplicate-same-tick');
     expect(refetchEntry?.operationName).toBe('SpeciesBio_Refetch_Query');
     expect(deferParent).toBeDefined();
     expect(deferChild?.after).toBe(deferParent?.correlationId);
@@ -451,6 +463,55 @@ describe('causal request observability and requestLog', () => {
     expect(new Set(ids).size).toBe(ids.length);
     log.stop();
     client.dispose();
+  });
+
+  it('isolates throwing trace observers and handles circular failure payloads without affecting requests', async () => {
+    const mock = createMockClient({ keys: KEYS });
+    const stopThrowing = observeRequestTrace(mock.client, () => {
+      throw new Error('observer crashed');
+    });
+    const log = requestLog(mock);
+    const info = infoArtifact();
+
+    mock.respond(info, { data: infoPayload({ id: 1 }) });
+    const result = await mock.client.query<InfoData>(info, {
+      variables: INFO_VARIABLES,
+      cause: { reason: 'mount' },
+    });
+    expect(result.data?.species?.id).toBe(1);
+    expect(log.entries).toHaveLength(1);
+    expect(log.entries[0]?.outcome).toBe('network');
+
+    const circular: Record<string, unknown> = { code: 'CIRCULAR' };
+    circular['self'] = circular;
+    const circularClient = createClient({
+      keys: KEYS,
+      fetch: async () => ({ data: {} }),
+      plugins: [
+        {
+          name: 'throw-circular',
+          beforeNetwork() {
+            throw circular;
+          },
+        },
+      ],
+    });
+    const circularLog = requestLog(circularClient);
+    await expect(
+      circularClient.query<InfoData>(info, {
+        variables: { id: 99 },
+        cause: { reason: 'refetch' },
+      }),
+    ).rejects.toBe(circular);
+    expect(circularLog.entries).toHaveLength(1);
+    expect(circularLog.entries[0]?.outcome).toBe('failed');
+    expect(circularLog.entries[0]?.errors).toEqual(['[unserializable error]']);
+
+    circularLog.stop();
+    circularClient.dispose();
+    stopThrowing();
+    log.stop();
+    mock.dispose();
   });
 
   it('changedVariableNames reports sorted changed keys without capturing values', () => {

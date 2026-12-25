@@ -3,6 +3,12 @@
  * `refetchOnReconnect` with single-authority timer and listener lifecycles.
  */
 
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
+
 /** Trigger reason emitted by {@link createQueryRefreshController}. */
 export type QueryRefreshReason = 'poll' | 'focus' | 'reconnect';
 
@@ -47,7 +53,7 @@ function isDocumentHidden(): boolean {
  */
 export function createQueryRefreshController(
   initial: QueryRefreshConfig,
-  onRefetch: (reason: QueryRefreshReason) => Promise<void> | undefined,
+  onRefetch: (reason?: QueryRefreshReason) => Promise<void> | undefined,
 ): QueryRefreshController {
   let config: QueryRefreshConfig = {
     enabled: initial.enabled,
@@ -67,7 +73,7 @@ export function createQueryRefreshController(
     }
   }
 
-  function triggerRefetch(reason: QueryRefreshReason): Promise<void> | undefined {
+  function triggerRefetch(reason?: QueryRefreshReason): Promise<void> | undefined {
     if (poll.status === 'disposed' || !config.enabled) {
       return undefined;
     }
@@ -108,7 +114,7 @@ export function createQueryRefreshController(
         poll = { status: 'paused' };
         return;
       }
-      const pending = triggerRefetch('poll');
+      const pending = triggerRefetch(DEV ? 'poll' : undefined);
       if (pending === undefined) {
         poll = { status: 'stopped' };
         reconcilePoll();
@@ -167,7 +173,7 @@ export function createQueryRefreshController(
           return;
         }
         if (config.refetchOnFocus) {
-          void triggerRefetch('focus');
+          void triggerRefetch(DEV ? 'focus' : undefined);
         }
         reconcilePoll();
       };
@@ -181,7 +187,7 @@ export function createQueryRefreshController(
         if (poll.status === 'disposed' || isDocumentHidden()) {
           return;
         }
-        void triggerRefetch('focus');
+        void triggerRefetch(DEV ? 'focus' : undefined);
       };
       window.addEventListener('focus', focusListener);
     } else if (!wantFocus) {
@@ -193,7 +199,7 @@ export function createQueryRefreshController(
         if (poll.status === 'disposed') {
           return;
         }
-        void triggerRefetch('reconnect');
+        void triggerRefetch(DEV ? 'reconnect' : undefined);
       };
       window.addEventListener('online', onlineListener);
     } else if (!wantOnline) {

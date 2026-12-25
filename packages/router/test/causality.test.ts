@@ -105,19 +105,21 @@ describe('router causal tagging', () => {
     await router.push('/');
     await router.isReady();
 
+    const ROUTE_SECRET = 'router-query-secret-xyz';
     mock.respond(SpeciesRouteQuery, {
       data: { species: { __typename: 'Species', id: 25, name: 'Pikachu' } },
     });
-    await router.push('/species/25');
+    await router.push(`/species/25?token=${ROUTE_SECRET}`);
     expect(log.entries).toHaveLength(1);
-    expect(log.entries[0]?.cause).toEqual({ reason: 'route-load', detail: '/species/25' });
+    expect(log.entries[0]?.cause).toEqual({ reason: 'route-load', detail: '/species/:id' });
     expect(log.entries[0]?.outcome).toBe('network');
+    expect(JSON.stringify(log.entries)).not.toContain(ROUTE_SECRET);
 
     const claimed = new Promise<void>((resolve) => {
       onClaim = resolve;
     });
-    const warmPromise = prefetchRoute(mock.client, router, '/species/7');
-    const navPromise = router.push('/species/7');
+    const warmPromise = prefetchRoute(mock.client, router, `/species/7?token=${ROUTE_SECRET}`);
+    const navPromise = router.push(`/species/7?token=${ROUTE_SECRET}`);
     await claimed;
     await Promise.resolve();
     mock.respond(SpeciesRouteQuery, {
@@ -126,7 +128,7 @@ describe('router causal tagging', () => {
     await Promise.all([warmPromise, navPromise]);
 
     const warmLeader = log.entries.find(
-      (entry) => entry.cause.reason === 'route-prefetch' && entry.cause.detail === '/species/7',
+      (entry) => entry.cause.reason === 'route-prefetch' && entry.cause.detail === '/species/:id',
     );
     const navJoiner = log.entries.find(
       (entry) => entry.cause.reason === 'route-load' && entry.outcome === 'deduped',
@@ -136,6 +138,7 @@ describe('router causal tagging', () => {
       'route-load',
     ]);
     expect(navJoiner?.after).toBe(warmLeader?.correlationId);
+    expect(JSON.stringify(log.entries)).not.toContain(ROUTE_SECRET);
 
     mock.respond(SpeciesRouteQuery, {
       data: { species: { __typename: 'Species', id: 4, name: 'Charmander' } },

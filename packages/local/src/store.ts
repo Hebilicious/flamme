@@ -61,6 +61,12 @@ import {
 } from './budget.js';
 import { SnapshotEncoder } from './encode.js';
 import { describeError, dropLayer, isRecord, notifyRecords, recordsOf } from './internal.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const LOCAL_DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 import {
   IDEMPOTENCY_KEY_EXTENSION,
   IDEMPOTENCY_REFUSALS,
@@ -1768,7 +1774,11 @@ class LocalFirstStore implements LocalFirst {
       await this.#drain(generation);
       return;
     }
-    const delivery = await this.#deliver(entry, replayOnly);
+    const delivery = LOCAL_DEV
+      ? await traceOfflineDelivery(this.#requireClient(), entry, () =>
+          this.#deliver(entry, replayOnly),
+        )
+      : await this.#deliver(entry, replayOnly);
     if (delivery.kind === 'aborted' || this.#disposed || this.#generation !== generation) {
       return;
     }
@@ -2300,48 +2310,6 @@ class LocalFirstStore implements LocalFirst {
    * the server for the receipt alone: a 404 then means the mutation never committed.
    */
   async #deliver(entry: StoredMutation, replayOnly: boolean): Promise<Delivery> {
-    if (!LOCAL_DEV) {
-      return this.#deliverOnce(entry, replayOnly);
-    }
-    const client = this.#requireClient();
-    const correlationId = allocateCorrelationId(client);
-    const startedAt = Date.now();
-    const delivery = await this.#deliverOnce(entry, replayOnly);
-    const endedAt = Date.now();
-    const cause: RequestCause = { reason: 'offline-replay', detail: entry.id };
-    let outcome: RequestOutcomeKind;
-    let errors: readonly string[];
-    if (delivery.kind === 'aborted') {
-      outcome = 'aborted';
-      errors = [];
-    } else if (delivery.kind === 'confirmed') {
-      errors = delivery.errors?.map((err) => err.message) ?? [];
-      outcome = errors.length > 0 ? 'failed' : 'network';
-    } else if (delivery.kind === 'unsent') {
-      outcome = 'failed';
-      errors = ['404 unsent'];
-    } else {
-      outcome = 'failed';
-      errors = delivery.error === undefined ? [] : [delivery.error.message];
-    }
-    emitRequestTrace(client, {
-      correlationId,
-      operationName: entry.artifact.name,
-      kind: entry.artifact.kind,
-      hash: entry.artifact.hash,
-      policy: 'NetworkOnly',
-      cause,
-      causes: [cause],
-      outcome,
-      startedAt,
-      endedAt,
-      durationMs: Math.max(0, endedAt - startedAt),
-      errors,
-    });
-    return delivery;
-  }
-
-  async #deliverOnce(entry: StoredMutation, replayOnly: boolean): Promise<Delivery> {
     const client = this.#requireClient();
     const persisted = client.config.persistedQueries;
     const request: TransportRequest = {
@@ -3042,11 +3010,47 @@ function normalizePositiveFinite(value: number | undefined): number | undefined 
 
 const LOCAL_LAYER_KEY: unique symbol = Symbol.for('flamme.localLayer');
 
-declare const process: { readonly env?: { readonly NODE_ENV?: string } };
-
-const LOCAL_DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env['NODE_ENV'] !== 'production');
+async function traceOfflineDelivery(
+  client: Client,
+  entry: StoredMutation,
+  deliver: () => Promise<Delivery>,
+): Promise<Delivery> {
+  const correlationId = allocateCorrelationId(client);
+  const startedAt = Date.now();
+  const delivery = await deliver();
+  const endedAt = Date.now();
+  const cause: RequestCause = { reason: 'offline-replay', detail: entry.id };
+  let outcome: RequestOutcomeKind;
+  let errors: readonly string[];
+  if (delivery.kind === 'aborted') {
+    outcome = 'aborted';
+    errors = [];
+  } else if (delivery.kind === 'confirmed') {
+    errors = delivery.errors?.map((err) => err.message) ?? [];
+    outcome = errors.length > 0 ? 'failed' : 'network';
+  } else if (delivery.kind === 'unsent') {
+    outcome = 'failed';
+    errors = ['404 unsent'];
+  } else {
+    outcome = 'failed';
+    errors = delivery.error === undefined ? [] : [delivery.error.message];
+  }
+  emitRequestTrace(client, {
+    correlationId,
+    operationName: entry.artifact.name,
+    kind: entry.artifact.kind,
+    hash: entry.artifact.hash,
+    policy: 'NetworkOnly',
+    cause,
+    causes: [cause],
+    outcome,
+    startedAt,
+    endedAt,
+    durationMs: Math.max(0, endedAt - startedAt),
+    errors,
+  });
+  return delivery;
+}
 
 function markLocalLayer(layer: CacheLayer, entry: StoredMutation): void {
   Object.defineProperty(layer, LOCAL_LAYER_KEY, {

@@ -45,7 +45,7 @@ import type {
 
 import { useClientFor } from '@flamme-graphql/vue';
 
-import { DEV } from './dev.js';
+import { DEV, routeCauseDetail } from './dev.js';
 
 import {
   adoptPrefetchErrors,
@@ -586,6 +586,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       const unmark = options.background === true ? markBackgroundPending(loader) : null;
       try {
         let requestSettled = false;
+        const routeDetail = DEV ? routeCauseDetail(route) : undefined;
         const request = read.client
           .query<ArtifactData<A>>(
             query,
@@ -594,7 +595,12 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
               options.policy,
               controller.signal,
               firstPayloadListener(read),
-              DEV ? { reason: 'route-load', detail: route.fullPath } : undefined,
+              DEV
+                ? {
+                    reason: 'route-load',
+                    ...(routeDetail === undefined ? {} : { detail: routeDetail }),
+                  }
+                : undefined,
             ),
           )
           .finally(() => {

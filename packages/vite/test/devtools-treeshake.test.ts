@@ -57,15 +57,24 @@ const CAUSAL_IDENTIFIERS = [
   'clientTraceListeners',
   'clientCorrelationCounters',
   'changedVariableNames',
-  'formatRequestCause',
-  'batcherInFlightMeta',
-  'route-load',
-  'route-prefetch',
-  'offline-replay',
-  'missing-fields',
-  'client-defer',
   'changedVariables',
-  'cache-hit',
+  'formatRequestCause',
+  'safeErrorMessage',
+  'batcherInFlightMeta',
+  'routeCauseDetail',
+  'traceOfflineDelivery',
+];
+
+const CAUSAL_REASON_LITERALS = [
+  '"route-load"',
+  '"route-prefetch"',
+  '"offline-replay"',
+  '"missing-fields"',
+  '"client-defer"',
+  '"cache-hit"',
+  '"deduped"',
+  '"poll"',
+  '"reconnect"',
 ];
 
 async function bundleApp(
@@ -150,6 +159,9 @@ describe('Vue DevTools production tree-shaking', () => {
     for (const identifier of CAUSAL_IDENTIFIERS) {
       expect(devBundle).toContain(identifier);
     }
+    for (const literal of CAUSAL_REASON_LITERALS) {
+      expect(devBundle).toContain(literal);
+    }
 
     const unminifiedDefault = await bundleApp(appFixture(''), 'production', false);
     const unminifiedEnabled = await bundleApp(
@@ -173,13 +185,24 @@ describe('Vue DevTools production tree-shaking', () => {
       for (const identifier of CAUSAL_IDENTIFIERS) {
         expect(bundle).not.toContain(identifier);
       }
+      for (const literal of CAUSAL_REASON_LITERALS) {
+        expect(bundle).not.toContain(literal);
+      }
     }
     expect(unminifiedDefault).not.toContain('devtools');
 
     const defaultBundle = await bundleApp(appFixture(''), 'production', true);
     const enabledBundle = await bundleApp(appFixture('    devtools: true,'), 'production', true);
     const disabledBundle = await bundleApp(appFixture('    devtools: false,'), 'production', true);
-    expect(defaultBundle.length).toBeGreaterThan(10_000);
+    for (const bundle of [defaultBundle, enabledBundle, disabledBundle]) {
+      expect(bundle.length).toBeGreaterThan(10_000);
+      for (const identifier of CAUSAL_IDENTIFIERS) {
+        expect(bundle).not.toContain(identifier);
+      }
+      for (const literal of CAUSAL_REASON_LITERALS) {
+        expect(bundle).not.toContain(literal);
+      }
+    }
     expect(defaultBundle).not.toContain('devtools');
 
     const defaultBytes = Buffer.byteLength(defaultBundle, 'utf8');

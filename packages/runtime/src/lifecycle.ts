@@ -53,6 +53,7 @@ import {
 import {
   allocateCorrelationId,
   emitRequestTrace,
+  safeErrorMessage,
   type RequestCause,
   type RequestOutcomeKind,
 } from './causality.js';
@@ -813,13 +814,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       if (errors.length === 0) {
         const errObj = failure ?? state.error;
         if (errObj !== undefined) {
-          errors.push(
-            errObj instanceof Error
-              ? errObj.message
-              : typeof errObj === 'string'
-                ? errObj
-                : JSON.stringify(errObj),
-          );
+          errors.push(safeErrorMessage(errObj));
         }
       }
       let outcome: RequestOutcomeKind;

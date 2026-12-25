@@ -50,7 +50,7 @@ declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
 const DEV =
   (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env['NODE_ENV'] !== 'production');
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 const clientRefreshDisposers = new WeakMap<Client, Set<() => void>>();
 
@@ -337,7 +337,11 @@ export function useQuery<A extends Artifact<'query'>>(
     if (!enabled() || entry.store.state.fetching) {
       return undefined;
     }
-    return sendInBackground(entry, 'NetworkOnly', DEV ? { reason } : undefined);
+    return sendInBackground(
+      entry,
+      'NetworkOnly',
+      DEV && reason !== undefined ? { reason } : undefined,
+    );
   });
 
   const stopRefresh = watch(

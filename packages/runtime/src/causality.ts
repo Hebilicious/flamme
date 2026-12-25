@@ -103,6 +103,21 @@ export function hasTraceObservers(client: Client): boolean {
   return DEV && (clientTraceListeners.get(client)?.size ?? 0) > 0;
 }
 
+/** Formats an arbitrary thrown value without ever throwing on circular structures. */
+export function safeErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === 'string') {
+    return error;
+  }
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return '[unserializable error]';
+  }
+}
+
 /** Publishes one settled causal trace event to all attached observers of `client` (DEV-only). */
 export function emitRequestTrace(client: Client, event: RequestTraceEvent): void {
   if (!DEV) {
@@ -113,7 +128,11 @@ export function emitRequestTrace(client: Client, event: RequestTraceEvent): void
     return;
   }
   for (const listener of Array.from(listeners)) {
-    listener(event);
+    try {
+      listener(event);
+    } catch {
+      continue;
+    }
   }
 }
 
