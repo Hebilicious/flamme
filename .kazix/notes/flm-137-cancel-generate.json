@@ -1,0 +1,8 @@
+{
+  "kind": "fix",
+  "summary": "Cancelling `flamme generate` stops it before it writes or deletes any file.",
+  "changes": {
+    "core": "patch",
+    "cli": "patch"
+  }
+}

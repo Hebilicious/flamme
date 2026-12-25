@@ -11,6 +11,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, join, resolve } from 'node:path';
 
+import { stopIfCancelled } from './cancellation.js';
 import {
   clientConfig,
   clientsOf,
@@ -158,10 +159,15 @@ export async function renderDeclarations(
 
 /**
  * Emits `*.d.gql.ts` / `*.d.graphql.ts` sidecar declarations for every GraphQL document and local
- * schema in `config`, plus `.flamme/project.d.ts` for multi-client projects.
+ * schema in `config`, plus `.flamme/project.d.ts` for multi-client projects. An aborted
+ * `signal` rejects with its reason before the first write.
  */
-export async function emitDeclarations(config: ResolvedConfig): Promise<DeclarationsResult> {
+export async function emitDeclarations(
+  config: ResolvedConfig,
+  signal?: AbortSignal,
+): Promise<DeclarationsResult> {
   const rendered = await renderDeclarations(config);
+  await stopIfCancelled(signal);
   const entries = await Promise.all(
     [...rendered.entries()].map(async ([filePath, text]) =>
       (await writeIfChanged(filePath, text)) ? filePath : undefined,

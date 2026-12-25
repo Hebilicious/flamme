@@ -1,0 +1,9 @@
+{
+  "summary": "Tests report coverage without failing on a percentage.",
+  "kind": "internal",
+  "changes": {
+    "effect": "patch",
+    "runtime": "patch",
+    "tooling": "patch"
+  }
+}
