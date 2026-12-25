@@ -478,6 +478,7 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
   });
 
   it('cancel() wakes a parked AsyncIterable shell even when return() throws synchronously', async () => {
+    const parked = gate();
     let returnCalls = 0;
     let disposed = 0;
     let yielded = false;
@@ -492,6 +493,7 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
                 done: false,
               });
             }
+            parked.resolve();
             return new Promise<IteratorResult<string>>(() => undefined);
           },
           return() {
@@ -519,6 +521,7 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(first.done).toBe(false);
 
     const parkedRead = reader.read();
+    await parked.promise;
     await reader.cancel();
     const afterCancel = await parkedRead;
     expect(afterCancel.done).toBe(true);
