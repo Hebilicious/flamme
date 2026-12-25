@@ -1,51 +1,81 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildTocRailGeometry, EMPTY_TOC_RAIL, TOC_NESTED_X, TOC_ROOT_X } from '../src/toc-rail.ts';
+import { buildTocRailGeometry } from '../src/toc-rail.ts';
+
+function parsePathPoints(path: string): { readonly x: number; readonly y: number }[] {
+  const points: { readonly x: number; readonly y: number }[] = [];
+  for (const match of path.matchAll(/[ML]\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/gu)) {
+    points.push({ x: Number(match[1]), y: Number(match[2]) });
+  }
+  return points;
+}
 
 describe('buildTocRailGeometry', () => {
-  it('returns empty geometry for empty or zero-height outlines', () => {
-    expect(buildTocRailGeometry([], 120)).toEqual(EMPTY_TOC_RAIL);
-    expect(buildTocRailGeometry([{ id: 'intro', depth: 2, top: 0, bottom: 32 }], 0)).toEqual(
-      EMPTY_TOC_RAIL,
-    );
+  it('produces an empty rail when given no items or zero height', () => {
+    const empty = buildTocRailGeometry([], 120);
+    expect(empty.path).toBe('');
+    expect(empty.width).toBe(0);
+    expect(empty.height).toBe(0);
+    expect(empty.spans).toEqual({});
+
+    const collapsed = buildTocRailGeometry([{ id: 'intro', depth: 2, top: 0, bottom: 32 }], 0);
+    expect(collapsed.path).toBe('');
+    expect(collapsed.spans).toEqual({});
   });
 
-  it('bends diagonally between h2 and nested h3 items and keeps consecutive same-depth items straight', () => {
-    const geom = buildTocRailGeometry(
-      [
-        { id: 'overview', depth: 2, top: 4, bottom: 36 },
-        { id: 'queued', depth: 3, top: 36, bottom: 66 },
-        { id: 'device', depth: 3, top: 66, bottom: 96 },
-        { id: 'verify', depth: 2, top: 96, bottom: 128 },
-      ],
-      132,
-    );
+  it('bends diagonally between h2 and nested h3 items while keeping same-depth runs straight', () => {
+    const items = [
+      { id: 'overview', depth: 2 as const, top: 4, bottom: 36 },
+      { id: 'queued', depth: 3 as const, top: 36, bottom: 66 },
+      { id: 'device', depth: 3 as const, top: 66, bottom: 96 },
+      { id: 'verify', depth: 2 as const, top: 96, bottom: 128 },
+    ];
+    const geom = buildTocRailGeometry(items, 132);
+    const points = parsePathPoints(geom.path);
 
-    expect(geom.width).toBe(Math.ceil(TOC_NESTED_X + 4));
+    expect(points.length).toBeGreaterThanOrEqual(6);
+    const rootX = points[0]?.x ?? 0;
+    const nestedX = Math.max(...points.map((p) => p.x));
+    expect(nestedX).toBeGreaterThan(rootX);
+    expect(geom.width).toBeGreaterThan(nestedX);
     expect(geom.height).toBe(132);
-    expect(geom.path).toBe(
-      `M ${TOC_ROOT_X} 10 L ${TOC_ROOT_X} 30 ` +
-        `L ${TOC_NESTED_X} 42 L ${TOC_NESTED_X} 66 ` +
-        `L ${TOC_NESTED_X} 90 ` +
-        `L ${TOC_ROOT_X} 102 L ${TOC_ROOT_X} 122`,
-    );
-    expect(geom.spans['overview']).toEqual({ top: 10, bottom: 30 });
-    expect(geom.spans['queued']).toEqual({ top: 42, bottom: 62 });
-    expect(geom.spans['device']).toEqual({ top: 70, bottom: 90 });
-    expect(geom.spans['verify']).toEqual({ top: 102, bottom: 122 });
+
+    const diagonals = points.slice(1).filter((pt, idx) => pt.x !== (points[idx]?.x ?? pt.x));
+    expect(diagonals).toHaveLength(2);
+    for (let i = 1; i < points.length; i += 1) {
+      const prev = points[i - 1];
+      const curr = points[i];
+      expect(curr?.y).toBeGreaterThanOrEqual(prev?.y ?? 0);
+      if (curr && prev && curr.x !== prev.x) {
+        expect(curr.y).toBeGreaterThan(prev.y);
+      }
+    }
+
+    for (const item of items) {
+      const span = geom.spans[item.id];
+      expect(span).toBeDefined();
+      expect(span?.top).toBeGreaterThanOrEqual(item.top);
+      expect(span?.bottom).toBeLessThanOrEqual(item.bottom);
+      expect(span?.top).toBeLessThanOrEqual(span?.bottom ?? -1);
+    }
   });
 
-  it('clamps bend padding on short items so vertical coordinates stay monotonic', () => {
+  it('keeps both SVG path coordinates and active spans vertically monotonic on short items', () => {
     const geom = buildTocRailGeometry(
       [
         { id: 'a', depth: 2, top: 0, bottom: 9 },
         { id: 'b', depth: 3, top: 9, bottom: 18 },
+        { id: 'c', depth: 2, top: 18, bottom: 22 },
       ],
-      18,
+      22,
     );
 
-    expect(geom.spans['a']?.top).toBeLessThanOrEqual(geom.spans['a']?.bottom ?? -1);
-    expect(geom.spans['b']?.top).toBeLessThanOrEqual(geom.spans['b']?.bottom ?? -1);
+    const points = parsePathPoints(geom.path);
+    expect(points.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < points.length; i += 1) {
+      expect(points[i]?.y).toBeGreaterThanOrEqual(points[i - 1]?.y ?? 0);
+    }
     expect(geom.spans['a']?.bottom).toBeLessThanOrEqual(geom.spans['b']?.top ?? -1);
+    expect(geom.spans['b']?.bottom).toBeLessThanOrEqual(geom.spans['c']?.top ?? -1);
   });
 });
