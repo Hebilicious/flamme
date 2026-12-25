@@ -172,7 +172,8 @@ const { data } = useFragment(() => props.species, SpriteInfo);
     directives[0]?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     const popup = document.body.querySelector<HTMLElement>('[role="tooltip"]');
     expect(popup?.hidden).toBe(false);
-    const highlightedTokens = popup?.querySelectorAll('span[style*="--hls-light:"]') ?? [];
+    const highlightedTokens =
+      popup?.querySelectorAll('span[style*="--hls-light:"][style*="--hls-dark:"]') ?? [];
     expect(highlightedTokens.length).toBeGreaterThan(1);
     expect(popup?.querySelector('code')?.textContent).toBe(
       'directive @partial on QUERY | FRAGMENT_DEFINITION',
