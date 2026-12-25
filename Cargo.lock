@@ -172,6 +172,7 @@ version = "0.0.0"
 dependencies = [
  "flamme-core",
  "flamme-lsp",
+ "libc",
  "napi",
  "napi-build",
  "napi-derive",
