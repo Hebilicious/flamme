@@ -4776,6 +4776,7 @@ flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # v
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
 flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
 flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
+flamme impact   <next-schema> [--manifest <path>] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
 flamme init     [--dry-run] [--human]                                        # create config, tsconfig extends, .gitignore entry
 flamme lsp      [--config <path>] [--client <name>] [--stdio]                # GraphQL Language Server over stdio
 flamme mcp                                                                   # MCP stdio server over the same AcidCat catalog
@@ -4783,7 +4784,7 @@ flamme listCatalog                                                           # l
 flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
-`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/impact verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
 
 | Command | Behaviour |
 |---|---|
@@ -4792,9 +4793,10 @@ flamme callCapability <id> [input]                                           # c
 | `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, types, and printed wire GraphQL |
 | `refs` | find the definition and every spread site of a fragment |
 | `usage` | build a read-only per-client usage index over authored schema coordinates (objects, interfaces, unions, enums, inputs); `--unused` lists coordinates unselected by analyzed documents (not a global safe-to-delete proof); `--overlaps` lists non-failing same-client Query root-field overlaps |
+| `impact` | compare the current workspace schema against a proposed next schema (SDL, introspection JSON, or URL) across source documents and repeatable `--manifest` `persisted.json` files (using plain GraphQL validation, marking manifest-only operations as `deployedOnly: true`); classifies `breaking`, `risk`, `deprecated`, and `safe`, returning a negative verdict on `--fail-on` (default `breaking`) |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both
@@ -5128,7 +5130,7 @@ candidate wins. The retirement of the named-document handle API is recorded in `
 | Class | Codes | Where it surfaces | What the user sees |
 |---|---|---|---|
 | **Compile-time** | FLM1001–FLM1074 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
-| **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 config module load, FLM2005 plugin hook, FLM2006–FLM2008 multi-client, FLM2009 graphql<17, FLM2010 native addon load, FLM2011 invalid native request, FLM2012 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
+| **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 config module load, FLM2005 plugin hook, FLM2006–FLM2008 multi-client, FLM2009 graphql<17, FLM2010 native addon load, FLM2011 invalid native request, FLM2012 SFC analyzer or Vize seam, FLM2013 persisted manifest load or parse | thrown `ConfigError` / `SchemaError` / `EmitError` / `ManifestError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
 | **Transport** | FLM3001 `NetworkError` (fetch rejected), FLM3002 `HttpError` (non-2xx, carries `status` and `body`), FLM3003 `GraphQLHttpError` (2xx with a non-JSON body or a `errors`-only body), FLM3004 `SubscriptionTransportError` | `QueryResult.errors`, and a rejected promise when `throwOnError` is enabled | the error view (§12.3); the store keeps its previous data and sets `fetching: false` |
 | **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |
 | **Cache / runtime misuse** | FLM4001 `MissingRecordError` (warn), FLM4002 `MissingFragmentSpreadError` (warn once per key), FLM4003 `UnknownListError` (warn), FLM4004 `UnknownPaginationError` (warn), FLM4005 `SnapshotVersionMismatchError` (throw), FLM4006 `ClientDisposedError` (**throw in every build**), FLM4007 failed mutation rollback (warn), FLM4008 shared SSR client (warn), FLM4022 `SnapshotScopeMismatchError` (throw), FLM4023 `SnapshotLimitExceededError` (throw), FLM4024 unresolved `@optimisticKey` (warn) | per code, as listed | a developer-facing message, never a user-facing one |

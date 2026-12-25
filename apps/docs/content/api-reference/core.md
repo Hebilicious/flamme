@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 149
+exports: 159
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -543,6 +543,17 @@ class CompileError extends Error {
 ```ts
 class EmitError extends Error {
   readonly code: "FLM2003";
+  constructor(message: string);
+}
+```
+
+### `ManifestError`
+
+`class` · `src/diagnostics.ts`
+
+```ts
+class ManifestError extends Error {
+  readonly code: "FLM2013";
   constructor(message: string);
 }
 ```
@@ -1332,6 +1343,123 @@ interface UsageSite {
 type UsageTypeKind = "object" | "interface" | "union" | "enum" | "input";
 ```
 
+### `analyzeSchemaImpact`
+
+`function` · `src/impact.ts`
+
+```ts
+async function analyzeSchemaImpact(
+  config: ResolvedConfig,
+  options: SchemaImpactOptions,
+): Promise<SchemaImpactReport>;
+```
+
+### `AffectedDeployedOperation`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface AffectedDeployedOperation {
+  readonly manifest: string;
+  readonly operation: string;
+  readonly id?: string;
+  readonly deployedOnly: boolean;
+  readonly errors: readonly string[];
+}
+```
+
+### `AffectedSourceSite`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface AffectedSourceSite {
+  readonly document: string;
+  readonly kind: ArtifactKind;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly operations: readonly string[];
+  readonly errors: readonly string[];
+}
+```
+
+### `ImpactChange`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface ImpactChange {
+  readonly severity: ImpactSeverity;
+  readonly kind: string;
+  readonly coordinate: string;
+  readonly message: string;
+  readonly affectedSource: readonly AffectedSourceSite[];
+  readonly affectedDeployed: readonly AffectedDeployedOperation[];
+}
+```
+
+### `ImpactFailOn`
+
+`type` · `src/impact.ts`
+
+```ts
+type ImpactFailOn = "breaking" | "risk" | "deprecated" | "none";
+```
+
+### `ImpactSeverity`
+
+`type` · `src/impact.ts`
+
+```ts
+type ImpactSeverity = "breaking" | "risk" | "deprecated" | "safe";
+```
+
+### `ImpactSummary`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface ImpactSummary {
+  readonly breaking: number;
+  readonly risk: number;
+  readonly deprecated: number;
+  readonly safe: number;
+  readonly sourceDocuments: number;
+  readonly deployedOperations: number;
+  readonly deployedOnlyOperations: number;
+}
+```
+
+### `SchemaImpactOptions`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface SchemaImpactOptions {
+  readonly nextSchema: string;
+  readonly manifests?: readonly string[] | undefined;
+  readonly failOn?: ImpactFailOn | undefined;
+  readonly client?: string | undefined;
+  readonly cwd?: string | undefined;
+}
+```
+
+### `SchemaImpactReport`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface SchemaImpactReport {
+  readonly ok: boolean;
+  readonly failOn: ImpactFailOn;
+  readonly client?: string;
+  readonly summary: ImpactSummary;
+  readonly changes: readonly ImpactChange[];
+  readonly diagnostics: readonly Diagnostic[];
+}
+```
+
 ### `fragmentImportViolation`
 
 `function` · `src/fragment-ownership.ts`
@@ -1469,6 +1597,7 @@ interface NativeModule {
   compile(requestJson: string): string;
   compileProject(requestJson: string): string;
   analyzeUsage?(requestJson: string): string;
+  analyzeImpact?(requestJson: string): string;
   lspCreateSession?(presetJson: string): number;
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   lspCloseSession?(sessionId: number): void;

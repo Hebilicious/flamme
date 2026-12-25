@@ -50,6 +50,7 @@ export {
 export {
   CompileError,
   EmitError,
+  ManifestError,
   SchemaError,
   createDiagnostic,
   formatDiagnostic,
@@ -131,6 +132,17 @@ export {
   type UsageSite,
   type UsageTypeKind,
 } from './usage.js';
+export {
+  analyzeSchemaImpact,
+  type AffectedDeployedOperation,
+  type AffectedSourceSite,
+  type ImpactChange,
+  type ImpactFailOn,
+  type ImpactSeverity,
+  type ImpactSummary,
+  type SchemaImpactOptions,
+  type SchemaImpactReport,
+} from './impact.js';
 export {
   fragmentImportViolation,
   resolveFragmentOwner,

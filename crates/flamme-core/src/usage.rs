@@ -524,7 +524,7 @@ fn collect_directive_arguments(schema: &SchemaIndex) -> HashMap<(String, String)
     map
 }
 
-fn collect_enum_deprecations(schema: &SchemaIndex) -> HashMap<(String, String), String> {
+pub(crate) fn collect_enum_deprecations(schema: &SchemaIndex) -> HashMap<(String, String), String> {
     let mut map = HashMap::new();
     for def in &schema.document.definitions {
         if let TypeSystemDefinition::Type(TypeDefinition::Enum(enum_def)) = def {
@@ -538,7 +538,7 @@ fn collect_enum_deprecations(schema: &SchemaIndex) -> HashMap<(String, String), 
     map
 }
 
-fn compute_fragment_operations(
+pub(crate) fn compute_fragment_operations(
     authored_docs: &[&RawDocument],
     index: &DocumentIndex,
 ) -> HashMap<String, Vec<String>> {

@@ -104,6 +104,8 @@ export interface NativeModule {
   compileProject(requestJson: string): string;
   /** Analyzes schema-coordinate usage and optional same-client Query root overlaps. */
   analyzeUsage?(requestJson: string): string;
+  /** Analyzes schema-to-schema impact against source documents and deployed manifests. */
+  analyzeImpact?(requestJson: string): string;
   /** Creates an in-process GraphQL Language Server session and returns its numeric handle. */
   lspCreateSession?(presetJson: string): number;
   /** Processes one JSON-RPC message on an LSP session and returns `{ messages, exitCode }` JSON. */

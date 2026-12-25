@@ -143,4 +143,5 @@ export const lspCloseSession: (sessionId: number) => void = bindings.lspCloseSes
 export const compileTree = napiModule.exports['compileTree'];
 export const land = napiModule.exports['land'];
 export const analyzeUsage = napiModule.exports['analyzeUsage'];
+export const analyzeImpact = napiModule.exports['analyzeImpact'];
 export const hostFilesystem = true;

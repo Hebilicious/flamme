@@ -10,7 +10,7 @@ import type {
   FragmentReferences,
 } from '@flamme-graphql/core';
 
-import type { SchemaUsageOutput } from './acidcatgen/catalog.js';
+import type { SchemaImpactOutput, SchemaUsageOutput } from './acidcatgen/catalog.js';
 
 /** The label column every explanation line pads to. */
 const LABEL = 12;
@@ -237,6 +237,49 @@ export function formatUsage(report: SchemaUsageOutput): readonly string[] {
             `    ${site.operation.padEnd(KEY_COLUMN)}${site.file}:${site.line}:${site.column}  ${overlap.field}${siteArgs}`,
           );
         }
+      }
+    }
+  }
+  return lines;
+}
+
+/** Every line `flamme impact --human` prints for a schema impact report. */
+export function formatImpact(report: SchemaImpactOutput): readonly string[] {
+  const s = report.summary;
+  const lines: string[] = [
+    line('status', report.ok ? 'ok' : `failed (--fail-on ${report.failOn})`),
+    line(
+      'summary',
+      `${s.breaking} breaking, ${s.risk} risk, ${s.deprecated} deprecated, ${s.safe} safe`,
+    ),
+    line(
+      'analyzed',
+      `${s.sourceDocuments} source doc(s), ${s.deployedOperations} deployed op(s) (${s.deployedOnlyOperations} deployed-only)`,
+    ),
+  ];
+  if (report.client !== undefined) {
+    lines.push(line('client', report.client));
+  }
+  if (report.changes.length === 0) {
+    lines.push('changes: (none)');
+    return lines;
+  }
+  for (const change of report.changes) {
+    lines.push(
+      `[${change.severity.toUpperCase()}] ${change.coordinate} (${change.kind}) — ${change.message}`,
+    );
+    for (const site of change.affectedSource) {
+      const ops = site.operations.length === 0 ? '' : `  ops=[${site.operations.join(', ')}]`;
+      lines.push(`  source    ${site.file}:${site.line}:${site.column}  ${site.document}${ops}`);
+      for (const err of site.errors) {
+        lines.push(`    error: ${err}`);
+      }
+    }
+    for (const dep of change.affectedDeployed) {
+      const badge = dep.deployedOnly ? ' [deployed-only]' : '';
+      lines.push(`  deployed  ${dep.manifest}  ${dep.operation}${badge}`);
+      for (const err of dep.errors) {
+        lines.push(`    error: ${err}`);
       }
     }
   }

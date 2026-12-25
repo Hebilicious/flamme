@@ -21,6 +21,7 @@ pub mod generate;
 pub mod glob;
 pub mod graphql;
 pub mod hash;
+pub mod impact;
 pub mod ir;
 pub mod js;
 pub mod naming;

@@ -74,3 +74,4 @@ Except for [FLM3018](/errors/FLM3018) (fatal name collision), route composition 
 | `SchemaError`   | `FLM2002`                       | Schema load, parse, or indexing failure       |
 | `EmitError`     | `FLM2003`                       | Failed disk write during `flamme generate`    |
 | `VizeSeamError` | `FLM2012`                       | `@flamme-graphql/vite` Vize integration error |
+| `ManifestError` | `FLM2013`                       | Unreadable or malformed `--manifest` file     |
