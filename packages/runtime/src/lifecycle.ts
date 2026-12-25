@@ -83,6 +83,8 @@ export interface QueryLifecycleOptions<TData> {
   readonly onSubscriptionOpen?: () => void;
   /** `Client.subscribe`'s payload-channel close hook (additive). */
   readonly onSubscriptionClose?: () => void;
+  /** `Client.subscribe`'s accepted transport payload hook (additive). */
+  readonly onSubscriptionPayload?: (result: QueryResult<TData>) => void;
 }
 
 /** The lifecycle every store is built on in v1. */
@@ -105,6 +107,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #reference: FragmentReference | null;
   readonly #onSubscriptionOpen: (() => void) | undefined;
   readonly #onSubscriptionClose: (() => void) | undefined;
+  readonly #onSubscriptionPayload: ((result: QueryResult<TData>) => void) | undefined;
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
@@ -130,6 +133,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#reference = options.reference ?? null;
     this.#onSubscriptionOpen = options.onSubscriptionOpen;
     this.#onSubscriptionClose = options.onSubscriptionClose;
+    this.#onSubscriptionPayload = options.onSubscriptionPayload;
     this.#variables =
       preMarshalled ??
       resolveInputVariables(
@@ -628,6 +632,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       ...(this.#onSubscriptionClose === undefined
         ? {}
         : { onSubscriptionClose: this.#onSubscriptionClose }),
+      ...(this.#onSubscriptionPayload === undefined
+        ? {}
+        : { onSubscriptionPayload: this.#onSubscriptionPayload }),
     });
   }
 

@@ -12,23 +12,6 @@ const COVERAGE_INCLUDE = ['packages/*/src/**/*.ts', 'apps/*/src/**/*.ts'];
 const COVERAGE_EXCLUDE = ['**/main.ts'];
 
 /**
- * The one and only coverage gate: 90/90/85/90 over `COVERAGE_INCLUDE`.
- *
- * `coverage` is a root-only option in vitest 5, but a project that supplies its
- * own config file (`apps/pokedex` runs `server/vitest.config.ts`) replaces this
- * object wholesale and would silently drop the thresholds. The moon `test` task
- * therefore repeats these numbers as `--coverage.thresholds.*` CLI arguments,
- * which win over any config file. Change the numbers here *and* in
- * `.moon/tasks/all.yml`; the moon task is what makes them non-optional.
- */
-const COVERAGE_THRESHOLDS = {
-  lines: 90,
-  functions: 90,
-  branches: 85,
-  statements: 90,
-} as const;
-
-/**
  * `graphql` as Node itself resolves it (the CommonJS entry), for the `local` project.
  *
  * GraphQL Yoga is loaded by Node and gets that entry, while a source file vite transforms would get
@@ -123,7 +106,6 @@ export default defineConfig({
       reportsDirectory: './coverage/all',
       include: COVERAGE_INCLUDE,
       exclude: COVERAGE_EXCLUDE,
-      thresholds: COVERAGE_THRESHOLDS,
     },
   },
 });

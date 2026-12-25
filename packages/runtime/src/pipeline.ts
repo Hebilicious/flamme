@@ -130,6 +130,8 @@ export interface RequestState<TData = unknown> {
   subscriptionOpened: boolean;
   /** Called once when a subscription transport completes, fails, or is torn down (additive). */
   readonly onSubscriptionClose: (() => void) | undefined;
+  /** Called once per accepted subscription transport payload, after cache write and commit (additive). */
+  readonly onSubscriptionPayload: ((result: QueryResult<TData>) => void) | undefined;
   /** `true` once the close hook has fired, so it never fires twice for one request (additive). */
   subscriptionClosed: boolean;
 }
@@ -175,6 +177,8 @@ export interface RequestContextInit<TData = unknown> {
   readonly onSubscriptionOpen?: () => void;
   /** The `Client.subscribe` payload channel's close hook (additive). */
   readonly onSubscriptionClose?: () => void;
+  /** The `Client.subscribe` accepted transport payload hook (additive). */
+  readonly onSubscriptionPayload?: (result: QueryResult<TData>) => void;
 }
 
 /**
@@ -219,6 +223,7 @@ export function createRequestContext<TData>(
     onSubscriptionOpen: init.onSubscriptionOpen,
     optimisticKeySites: [],
     onSubscriptionClose: init.onSubscriptionClose,
+    onSubscriptionPayload: init.onSubscriptionPayload,
     subscriptionOpened: false,
     subscriptionClosed: false,
   };
