@@ -8,7 +8,7 @@ slug: "graphql-over-rest"
 
 # GraphQL over REST
 
-Teams without a GraphQL server can still use Flamme's compiler, fragment masking, normalized cache, route loaders, and local-first queue by executing compiled operations locally against REST endpoints behind a custom `TransportFn`.
+Teams without a GraphQL server can still use Flamme's compiler, fragment masking, normalized cache, route loaders, and persisted cache snapshots by executing compiled operations locally against REST endpoints behind a custom `TransportFn`.
 
 ::: note Why execution stays in application code
 Flamme keeps GraphQL parsing and execution out of `@flamme-graphql/runtime` and `@flamme-graphql/local`. Apps backed by a GraphQL endpoint pay zero bytes for a browser GraphQL parser, while apps talking to REST endpoints opt in through their own lazy-loaded `TransportFn` chunk.
@@ -107,7 +107,7 @@ export const flamme = createFlamme({
 });
 ```
 
-Every query, fragment, route loader, optimistic mutation, and local-first queue now runs through `createRestTransport()` without changes to component code.
+Every query, fragment, route loader, and optimistic mutation now runs through `createRestTransport()` without changes to component code. If you also enable `@flamme-graphql/local`, read the [queued offline mutations note](#bundle-size-and-trade-offs) before queueing REST mutations offline.
 
 ## 3. Execute operations against REST resolvers
 
@@ -203,7 +203,11 @@ export function initRestExecutor(): void {
   getSchema();
 }
 
-function createRestContext(signal: AbortSignal, apiBase: string): RestContext {
+function createRestContext(
+  signal: AbortSignal,
+  apiBase: string,
+  idempotencyKey?: string,
+): RestContext {
   const inflightGets = new Map<string, Promise<unknown>>();
 
   async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
@@ -233,7 +237,10 @@ function createRestContext(signal: AbortSignal, apiBase: string): RestContext {
     mutateJson<T>(path: string, method: 'POST' | 'PATCH' | 'DELETE', body: unknown): Promise<T> {
       return requestJson<T>(path, {
         method,
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(idempotencyKey === undefined ? {} : { 'idempotency-key': idempotencyKey }),
+        },
         body: JSON.stringify(body),
       });
     },
@@ -318,12 +325,19 @@ export async function executeRestGraphQL(
   apiBase = '/api',
 ): Promise<TransportResponse> {
   signal.throwIfAborted();
+  if (request.extensions?.['replayOnly'] === true) {
+    throw new HttpError('Receipt replay probes require a receipt-backed REST endpoint.', 422, '');
+  }
+  const idempotencyKey =
+    typeof request.extensions?.['idempotencyKey'] === 'string'
+      ? request.extensions['idempotencyKey']
+      : undefined;
   const result = await execute({
     schema: getSchema(),
     document: getDocument(request),
     variableValues: request.variables,
     operationName: request.operationName,
-    contextValue: createRestContext(signal, apiBase),
+    contextValue: createRestContext(signal, apiBase, idempotencyKey),
   });
   signal.throwIfAborted();
   return formatResult(result, request.artifact.kind === 'mutation');
@@ -361,17 +375,19 @@ Caching parsed `DocumentNode` objects in `parsedDocuments` keyed by `request.has
 | Field-level `404` or `422` (`HttpError`)                                           | Returns `{ data, errors }` with `path` and `extensions.httpStatus` | Normalizes resolved sibling fields and exposes field errors                                                        |
 | `401` or `403` (`HttpError`)                                                       | Maps `extensions.code` to `UNAUTHENTICATED` or `FORBIDDEN`         | Triggers auth hold (`401`) or parks forbidden writes (`403`) in local-first mode                                   |
 | `5xx` `HttpError` or network `TypeError` (on mutations or with no resolved `data`) | Rethrows `originalError`                                           | Preserves `HttpError` (`FLM3002`) or wraps in `NetworkError` (`FLM3001`); retries with backoff in local-first mode |
+| `extensions.replayOnly === true` receipt probe                                     | Throws `HttpError` (`422`) before running `execute()`              | Parks the queued write instead of issuing a duplicate mutating REST request                                        |
 
 If you also wrap `createRestTransport()` with a token-refresh transport like the one in [Authentication](/auth#jwt-refresh-on-401-and-retry), `extensions.code === 'UNAUTHENTICATED'` triggers the same single-flight refresh and retry loop.
 
 ## Bundle size and trade-offs
 
-| Trade-off                         | Impact                                                                                                                                                                                                                                     | Mitigation                                                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Bundle size**                   | Shipping `graphql` (`buildSchema`, `parse`, `execute`) adds roughly 35 to 40 kB gzipped to the lazy executor chunk, compared to Flamme's measured zero-parser runtime in [Client benchmark results](/client-benchmarks#client-bundle-size) | Keep `graphql` behind dynamic `import()` so initial paint and non-REST routes stay unaffected                                                                |
-| **Client-side fan-out**           | Nested resolvers (`Query.posts` then `Post.author`) run sequential REST round trips from the browser instead of inside a datacentre                                                                                                        | Prefer REST endpoints that accept batched IDs (`/users?ids=...`) or return embedded summaries for list screens                                               |
-| **Browser-visible REST boundary** | Every REST URL and header runs in the browser                                                                                                                                                                                              | Keep privileged API keys, internal services, and cross-service permission checks on a server                                                                 |
-| **Transport-specific features**   | Single-response `execute()` does not stream `@defer`/`@stream`, and persisted queries omit `request.query`                                                                                                                                 | Leave `persistedQueries` off (`false`), use `defer: 'client'` if you need deferred fragments, and wire real-time updates through `subscribe` (`SubscribeFn`) |
+| Trade-off                         | Impact                                                                                                                                                                                                                                                                              | Mitigation                                                                                                                                                                                           |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bundle size**                   | Shipping `graphql` (`buildSchema`, `parse`, `execute`) adds GraphQL's parser, schema builder, and execution engine to the lazy executor chunk, whereas Flamme's zero-parser runtime stays at its measured size in [Client benchmark results](/client-benchmarks#client-bundle-size) | Keep `graphql` behind dynamic `import()` so initial paint and non-REST routes stay unaffected                                                                                                        |
+| **Client-side fan-out**           | Nested resolvers (`Query.posts` then `Post.author`) run sequential REST round trips from the browser instead of inside a datacentre                                                                                                                                                 | Prefer REST endpoints that accept batched IDs (`/users?ids=...`) or return embedded summaries for list screens                                                                                       |
+| **Browser-visible REST boundary** | Every REST URL and header runs in the browser                                                                                                                                                                                                                                       | Keep privileged API keys, internal services, and cross-service permission checks on a server                                                                                                         |
+| **Queued offline mutations**      | `@flamme-graphql/local` sends `extensions.idempotencyKey`, `extensions.replayOnly`, and `extensions.queuedFor` when replaying queued writes; without a receipt endpoint, `executeRestGraphQL` rejects `replayOnly: true` probes with HTTP `422` so it never re-fires a `PATCH`      | Use `useMutation(Doc, { local: false })` for REST mutations unless your REST backend implements the [server receipt contract](/offline#the-server-contract) and handles `replayOnly` receipt lookups |
+| **Transport-specific features**   | Single-response `execute()` does not stream `@defer`/`@stream`, and `persistedQueries` attaches APQ metadata that a local executor ignores                                                                                                                                          | Leave `persistedQueries` at its default (`false`), use `defer: 'client'` if you need deferred fragments, and wire real-time updates through `subscribe` (`SubscribeFn`)                              |
 
 ### Migrating to a GraphQL server later
 
