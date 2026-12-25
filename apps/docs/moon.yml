@@ -31,6 +31,9 @@ tasks:
     args:
       - '--experimental-strip-types'
       - 'scripts/build-content.ts'
+    deps:
+      - '^:build'
+      - 'nuxt:build'
     inputs:
       - 'scripts/build-content.ts'
       - 'scripts/content-plugin.ts'
@@ -41,6 +44,7 @@ tasks:
       - 'content-source/**/*'
       - 'content/**/*'
       - '/crates/flamme-core/src/schema.rs'
+      - '/packages/*/dist/**/*.d.ts'
       - '/brand/favicon.*'
       - '/brand/favicon-*.png'
       - '/brand/apple-touch-icon.png'
