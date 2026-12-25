@@ -16,7 +16,10 @@ export const ROOT_RECORD: RecordId = '_ROOT_';
 /** The masked read of one document (or fragment) rooted at a record. */
 export interface DocumentRead<TData> {
   readonly data: TData | null;
+  /** Masked render completeness: `true` when any field this component itself asked for is missing. */
   readonly partial: boolean;
+  /** Whole-operation fetch completeness: `true` when any field in the operation or its child fragments is missing. */
+  readonly fetchPartial: boolean;
   readonly stale: boolean;
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
@@ -45,10 +48,12 @@ export function readDocument<TData>(
   variables: Variables,
   options: ReadDocumentOptions = {},
 ): DocumentRead<TData> {
+  const parent = options.parent ?? ROOT_RECORD;
   const result = cache.read<TData>({
     selection: artifact.selection,
-    parent: options.parent ?? ROOT_RECORD,
+    parent,
     variables,
+    checkFetch: options.loading !== true,
     ...(options.loading === undefined ? {} : { loading: options.loading }),
     ...(options.previous === undefined ? {} : { previous: options.previous }),
     ...(options.layer === undefined ? {} : { layer: options.layer }),
@@ -57,6 +62,7 @@ export function readDocument<TData>(
   const stored: DocumentRead<TData> = {
     data: result.data,
     partial: result.partial,
+    fetchPartial: result.fetchPartial ?? result.partial,
     stale: result.stale,
     hasData: result.hasData,
     ...(result.requiredNullPath === undefined ? {} : { requiredNullPath: result.requiredNullPath }),

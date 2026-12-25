@@ -916,7 +916,8 @@ impl State<'_> {
                             &when,
                             required,
                             defer.clone(),
-                            if alias.is_some() { None } else { conditions.as_ref() },
+                            conditions.as_ref(),
+                            alias.is_some(),
                             if masked { None } else { Some(&mut aliases) },
                         );
                     }
@@ -951,6 +952,7 @@ impl State<'_> {
                             ..context.clone()
                         },
                     );
+                    let inline_conditions = conditions_of(&node.directives, context.bindings.as_deref());
                     let nested = match &inline_defer {
                         None => raw,
                         Some(spec) => mark_deferred_selection(&raw, spec),
@@ -959,14 +961,17 @@ impl State<'_> {
                         if name == TYPENAME {
                             continue;
                         }
-                        let merged = merge_field_spec(fields.get(name), spec);
+                        let contributed = match &inline_conditions {
+                            None => spec.clone(),
+                            Some(conds) => mark_spread(spec, conds, false, None),
+                        };
+                        let merged = merge_field_spec(fields.get(name), &contributed);
                         fields.insert(name.to_string(), merged);
                         if let (None, Some(common)) = (&condition, &mut common) {
-                            let merged = merge_field_spec(common.get(name), spec);
+                            let merged = merge_field_spec(common.get(name), &contributed);
                             common.insert(name.to_string(), merged);
                         }
                     }
-                    let inline_conditions = conditions_of(&node.directives, context.bindings.as_deref());
                     let conditioned = |directives: &Option<Vec<DirectiveSpec>>| match &inline_conditions {
                         None => directives.clone(),
                         Some(outer) => {
@@ -1601,14 +1606,23 @@ fn inline_fragment(
     required: bool,
     defer: Option<DeferredSpec>,
     conditions: Option<&Vec<DirectiveSpec>>,
+    aliased: bool,
     aliases: Option<&mut JsObject<FragmentAliasSpec>>,
 ) {
     let mut built = state.build_selection(&fragment.selection_set, context);
     if masked {
         hide_selection(&mut built);
     }
+    let mut field_conditions: Vec<DirectiveSpec> = when.to_vec();
+    if let Some(conds) = conditions {
+        field_conditions.extend(conds.iter().cloned());
+    }
     for (name, spec) in built.fields.iter() {
-        let contributed = mark_spread(spec, when, required, defer.as_ref());
+        let contributed = if name == TYPENAME {
+            mark_spread(spec, when, required, defer.as_ref())
+        } else {
+            mark_spread(spec, &field_conditions, required, defer.as_ref())
+        };
         if name == TYPENAME {
             if !fields.contains_key(name) {
                 fields.insert(name.to_string(), contributed);
@@ -1622,9 +1636,10 @@ fn inline_fragment(
             common.insert(name.to_string(), merged);
         }
     }
+    let spread_conds = if aliased { None } else { conditions };
     for (name, spec) in built.fragments.iter() {
         let mut contributed = spec.clone();
-        if let Some(conditions) = conditions {
+        if let Some(conditions) = spread_conds {
             let mut directives = conditions.clone();
             directives.extend(spec.directives.clone().unwrap_or_default());
             contributed.directives = Some(directives);
@@ -1635,7 +1650,7 @@ fn inline_fragment(
     if let Some(aliases) = aliases {
         for (name, spec) in built.fragment_aliases.iter() {
             let mut contributed = spec.clone();
-            if let Some(conditions) = conditions {
+            if let Some(conditions) = spread_conds {
                 let mut directives = conditions.clone();
                 directives.extend(spec.directives.clone().unwrap_or_default());
                 contributed.directives = Some(directives);

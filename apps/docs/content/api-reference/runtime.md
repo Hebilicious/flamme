@@ -1821,6 +1821,7 @@ const ROOT_RECORD: RecordId;
 interface DocumentRead<TData> {
   readonly data: TData | null;
   readonly partial: boolean;
+  readonly fetchPartial: boolean;
   readonly stale: boolean;
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
@@ -1871,6 +1872,13 @@ class Cache {
   constructor(config: CacheConfig, clock?: () => number);
   get epoch(): number;
   read<TData>(options: ReadOptions): ReadResult<TData>;
+  isSelectionComplete(options: CompletenessOptions): boolean;
+  detectPayloadOmissions(
+    selection: SubscriptionSelection,
+    data: unknown,
+    variables: Variables,
+    existingErrors?: readonly GraphQLResponseError[] | null,
+  ): readonly GraphQLResponseError[];
   fieldRefs(options: {
     readonly selection: SubscriptionSelection;
     readonly parent?: RecordId;
@@ -2188,6 +2196,7 @@ interface ReadOptions {
   readonly variables?: Variables;
   readonly mask?: boolean;
   readonly loading?: boolean;
+  readonly checkFetch?: boolean;
   readonly previous?: unknown;
   readonly layer?: CacheLayer;
   readonly scalars?: ScalarCodecs;
@@ -2202,6 +2211,7 @@ interface ReadOptions {
 interface ReadResult<TData> {
   readonly data: TData | null;
   readonly partial: boolean;
+  readonly fetchPartial?: boolean;
   readonly stale: boolean;
   readonly hasData: boolean;
   readonly readFields: readonly string[];

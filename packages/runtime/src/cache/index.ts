@@ -72,7 +72,15 @@ import {
   rewriteCursorArgs,
   toSerializedPage,
 } from './pages.js';
-import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
+import {
+  collectFieldRefs,
+  isSelectionComplete,
+  readForSubscription,
+  readSelection,
+  type CompletenessOptions,
+} from './read.js';
+import { detectPayloadOmissions } from '../omissions.js';
+import type { GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
 import { InMemoryStorage } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
@@ -211,6 +219,27 @@ export class Cache {
   read<TData>(options: ReadOptions): ReadResult<TData> {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- generated $result types are asserted, never checked, at the read boundary
     return readSelection(this.#readContext(), options) as ReadResult<TData>;
+  }
+
+  /**
+   * Checks whole-operation fetch completeness (including masked child fields and registered spread
+   * fragments) without allocating objects, short-circuiting on the first missing field.
+   */
+  isSelectionComplete(options: CompletenessOptions): boolean {
+    return isSelectionComplete(this.#readContext(), options);
+  }
+
+  /**
+   * Checks a raw incoming server payload against `selection` before cache normalization and
+   * returns errors for requested fields omitted by the server.
+   */
+  detectPayloadOmissions(
+    selection: SubscriptionSelection,
+    data: unknown,
+    variables: Variables,
+    existingErrors?: readonly GraphQLResponseError[] | null,
+  ): readonly GraphQLResponseError[] {
+    return detectPayloadOmissions(selection, data, variables, existingErrors, this.#fragments);
   }
 
   /**

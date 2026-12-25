@@ -17,7 +17,7 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
-import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
+import { evaluateValue, isDeferActive, isIncluded, whenSatisfied } from '../directives.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
 import { isClientDeferredReference, markClientDeferredReference } from '../missing.js';
@@ -32,6 +32,7 @@ interface ReadState {
   readonly context: ReadContext;
   readonly mask: boolean;
   readonly includeFragments: boolean;
+  readonly checkFetch: boolean;
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
   readonly scalars: ScalarCodecs | undefined;
@@ -46,6 +47,7 @@ interface ReadState {
    */
   stepsFromConnection: number | null;
   partial: boolean;
+  fetchPartial: boolean;
   stale: boolean;
 }
 
@@ -103,6 +105,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
   return {
     data: outcome.value,
     partial: state.partial,
+    ...(options.checkFetch === true ? { fetchPartial: state.partial || state.fetchPartial } : {}),
     stale: state.stale,
     hasData: outcome.value !== null,
     readFields: Array.isArray(fields) ? fields : [...fields],
@@ -116,7 +119,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
 export function readData<T>(
   context: ReadContext,
   options: ReadOptions,
-): Pick<ReadResult<T>, 'data' | 'partial' | 'stale' | 'requiredNullPath'> {
+): Pick<ReadResult<T>, 'data' | 'partial' | 'fetchPartial' | 'stale' | 'requiredNullPath'> {
   const state = createState(context, options, () => {});
   const outcome = readRecord(
     state,
@@ -128,6 +131,7 @@ export function readData<T>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the generated result of this selection
     data: outcome.value as T | null,
     partial: state.partial,
+    ...(options.checkFetch === true ? { fetchPartial: state.partial || state.fetchPartial } : {}),
     stale: state.stale,
     ...(outcome.requiredNullPath === undefined
       ? {}
@@ -151,6 +155,536 @@ export function readForSubscription(
   const state = createState(context, options, (record, field) => refs.push([record, field]));
   const data = readRecord(state, options.selection, parent, options.previous).value;
   return { data, refs };
+}
+
+/** Options for whole-operation fetch completeness checking. */
+export interface CompletenessOptions {
+  readonly selection: SubscriptionSelection;
+  readonly parent?: RecordId;
+  readonly variables?: Variables;
+  readonly layer?: CacheLayer;
+  readonly skipDeferred?: boolean;
+}
+
+const hiddenOrFragmentCache = new WeakMap<SubscriptionSelection, boolean>();
+
+/**
+ * `true` when any node in `selection` holds a masked-out non-`__typename` field or a fragment
+ * spread/alias. Selections where this returns `false` need no second pass for fetch completeness
+ * because the masked read already checked every requested field.
+ */
+export function hasHiddenOrFragments(selection: SubscriptionSelection): boolean {
+  const cached = hiddenOrFragmentCache.get(selection);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let result = false;
+  if (
+    (selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) ||
+    (selection.fragmentAliases !== undefined && Object.keys(selection.fragmentAliases).length > 0)
+  ) {
+    result = true;
+  }
+  if (!result && selection.fields !== undefined) {
+    for (const name in selection.fields) {
+      if (!Object.hasOwn(selection.fields, name)) {
+        continue;
+      }
+      const spec = selection.fields[name]!;
+      if (name !== '__typename' && spec.visible !== true) {
+        result = true;
+        break;
+      }
+      if (spec.selection !== undefined && hasHiddenOrFragments(spec.selection)) {
+        result = true;
+        break;
+      }
+      if (spec.abstractFields !== undefined) {
+        for (const branch of Object.values(spec.abstractFields)) {
+          if (hasHiddenOrFragments(branch)) {
+            result = true;
+            break;
+          }
+        }
+        if (result) {
+          break;
+        }
+      }
+    }
+  }
+  if (!result && selection.abstractFields !== undefined) {
+    for (const branch of Object.values(selection.abstractFields)) {
+      if (hasHiddenOrFragments(branch)) {
+        result = true;
+        break;
+      }
+    }
+  }
+  hiddenOrFragmentCache.set(selection, result);
+  return result;
+}
+
+/**
+ * Checks whole-operation fetch completeness (including masked child fields and spread fragments)
+ * without allocating objects, short-circuiting on the first missing field.
+ */
+export function isSelectionComplete(context: ReadContext, options: CompletenessOptions): boolean {
+  return checkRecordComplete(
+    context,
+    options.selection,
+    options.parent ?? '_ROOT_',
+    options.variables ?? {},
+    options.layer,
+    null,
+    options.skipDeferred === true,
+  );
+}
+
+function checkRecordComplete(
+  context: ReadContext,
+  selection: SubscriptionSelection,
+  recordId: RecordId,
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  if (!context.storage.hasRecord(recordId, top)) {
+    return false;
+  }
+
+  const fields = selection.fields;
+  if (selection.scalarKeys !== undefined && stepsFromConnection !== 1) {
+    for (let index = 0; index < selection.scalarKeys.length; index += 1) {
+      const key = selection.scalarKeys[index]!;
+      if (key === '__typename' && fields?.[key]?.visible !== true) {
+        continue;
+      }
+      if (!context.storage.has(recordId, key, top)) {
+        return false;
+      }
+    }
+  } else if (fields !== undefined) {
+    for (const name in fields) {
+      if (!Object.hasOwn(fields, name)) {
+        continue;
+      }
+      const spec = fields[name]!;
+      if (name === '__typename' && spec.visible !== true) {
+        continue;
+      }
+      if (!isIncluded(spec, variables)) {
+        continue;
+      }
+      if (
+        skipDeferred &&
+        spec.defer !== undefined &&
+        spec.defer.kind === 'fragment' &&
+        isDeferActive(spec.defer, variables)
+      ) {
+        continue;
+      }
+      if (
+        !checkFieldComplete(
+          context,
+          spec,
+          recordId,
+          variables,
+          top,
+          stepsFromConnection,
+          skipDeferred,
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return checkSpreadsComplete(
+    context,
+    selection,
+    recordId,
+    variables,
+    top,
+    stepsFromConnection,
+    skipDeferred,
+  );
+}
+
+function checkFieldComplete(
+  context: ReadContext,
+  spec: FieldSpec,
+  recordId: RecordId,
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  const nextStep = nextSteps(stepsFromConnection, spec);
+  if (spec.list !== undefined && !spec.list.connection) {
+    const ids = context.lists.knownIds(spec.list.name, top);
+    if (ids === null) {
+      return false;
+    }
+    if (spec.selection !== undefined || spec.abstractFields !== undefined) {
+      for (let index = 0; index < ids.length; index += 1) {
+        const id = ids[index]!;
+        if (!checkLinkedComplete(context, spec, id, variables, top, nextStep, skipDeferred)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  const fieldKey = evaluateKey(spec.keyRaw, variables);
+  const resolved = context.storage.resolve(recordId, fieldKey, top);
+  if (!resolved.found) {
+    return fieldKey === 'cursor' && stepsFromConnection === 1;
+  }
+  if (spec.selection === undefined && spec.abstractFields === undefined) {
+    return true;
+  }
+  const value = resolved.value;
+  if (value === null) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return checkArrayComplete(context, spec, value, variables, top, nextStep, skipDeferred);
+  }
+  if (resolved.link) {
+    return (
+      typeof value !== 'string' ||
+      checkLinkedComplete(context, spec, value, variables, top, nextStep, skipDeferred)
+    );
+  }
+  return (
+    !isRecord(value) ||
+    checkInlineComplete(context, spec, value, variables, top, nextStep, skipDeferred)
+  );
+}
+
+function checkSpreadsComplete(
+  context: ReadContext,
+  selection: SubscriptionSelection,
+  recordId: RecordId,
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  const fields = selection.fields;
+  const spreads = selection.fragments;
+  if (spreads !== undefined) {
+    for (const name in spreads) {
+      if (!Object.hasOwn(spreads, name)) {
+        continue;
+      }
+      const spread = spreads[name]!;
+      if (spread.when !== undefined && !whenSatisfied(spread.when, variables)) {
+        continue;
+      }
+      if (!isIncluded(spread, variables)) {
+        continue;
+      }
+      if (skipDeferred && spread.defer !== undefined && isDeferActive(spread.defer, variables)) {
+        continue;
+      }
+      const fragment = context.fragments.get(name);
+      if (fragment === undefined) {
+        continue;
+      }
+      if (
+        selection.scalarKeys !== undefined &&
+        fragment.fragments === undefined &&
+        fragment.fragmentAliases === undefined &&
+        fragment.scalarKeys !== undefined &&
+        fragment.scalarKeys.every((key) => fields?.[key]?.type === fragment.fields?.[key]?.type)
+      ) {
+        continue;
+      }
+      const childVars = spreadVariablesForCheck(variables, spread);
+      if (
+        !checkRecordComplete(
+          context,
+          fragment,
+          recordId,
+          childVars,
+          top,
+          stepsFromConnection,
+          skipDeferred,
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+
+  const aliases = selection.fragmentAliases;
+  if (aliases !== undefined) {
+    for (const alias in aliases) {
+      if (!Object.hasOwn(aliases, alias)) {
+        continue;
+      }
+      const spec = aliases[alias]!;
+      if (!isIncluded(spec, variables)) {
+        continue;
+      }
+      const fragment = context.fragments.get(spec.fragment);
+      if (fragment === undefined) {
+        continue;
+      }
+      const childVars = spreadVariablesForCheck(variables, spec);
+      if (
+        !checkRecordComplete(
+          context,
+          fragment,
+          recordId,
+          childVars,
+          top,
+          stepsFromConnection,
+          skipDeferred,
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+function checkLinkedComplete(
+  context: ReadContext,
+  spec: FieldSpec,
+  recordId: RecordId,
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  const branches = spec.abstractFields;
+  if (branches !== undefined) {
+    const typename = context.storage.get(recordId, '__typename', top);
+    if (typeof typename === 'string') {
+      const branch = branches[typename] ?? branches['%other'];
+      if (branch !== undefined) {
+        if (
+          !checkRecordComplete(
+            context,
+            branch,
+            recordId,
+            variables,
+            top,
+            stepsFromConnection,
+            skipDeferred,
+          )
+        ) {
+          return false;
+        }
+        return true;
+      }
+    }
+  }
+  if (spec.selection !== undefined) {
+    return checkRecordComplete(
+      context,
+      spec.selection,
+      recordId,
+      variables,
+      top,
+      stepsFromConnection,
+      skipDeferred,
+    );
+  }
+  return true;
+}
+
+function checkArrayComplete(
+  context: ReadContext,
+  spec: FieldSpec,
+  value: readonly unknown[],
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = value[index];
+    if (entry === null) {
+      continue;
+    }
+    if (typeof entry === 'string') {
+      if (
+        !checkLinkedComplete(
+          context,
+          spec,
+          entry,
+          variables,
+          top,
+          stepsFromConnection,
+          skipDeferred,
+        )
+      ) {
+        return false;
+      }
+      continue;
+    }
+    if (Array.isArray(entry)) {
+      if (
+        !checkArrayComplete(context, spec, entry, variables, top, stepsFromConnection, skipDeferred)
+      ) {
+        return false;
+      }
+      continue;
+    }
+    if (
+      isRecord(entry) &&
+      !checkInlineComplete(context, spec, entry, variables, top, stepsFromConnection, skipDeferred)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkInlineComplete(
+  context: ReadContext,
+  spec: FieldSpec,
+  value: Readonly<Record<string, unknown>>,
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  const branches = spec.abstractFields;
+  if (branches !== undefined) {
+    const typename = value['__typename'];
+    if (typeof typename === 'string') {
+      const branch = branches[typename] ?? branches['%other'];
+      if (branch !== undefined) {
+        return checkInlineObjectComplete(
+          context,
+          branch,
+          value,
+          variables,
+          top,
+          stepsFromConnection,
+          skipDeferred,
+        );
+      }
+    }
+  }
+  if (spec.selection !== undefined) {
+    return checkInlineObjectComplete(
+      context,
+      spec.selection,
+      value,
+      variables,
+      top,
+      stepsFromConnection,
+      skipDeferred,
+    );
+  }
+  return true;
+}
+
+function checkInlineObjectComplete(
+  context: ReadContext,
+  selection: SubscriptionSelection,
+  value: Readonly<Record<string, unknown>>,
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  const fields = selection.fields;
+  if (fields !== undefined) {
+    for (const name in fields) {
+      if (!Object.hasOwn(fields, name)) {
+        continue;
+      }
+      const spec = fields[name]!;
+      if (name === '__typename' && spec.visible !== true) {
+        continue;
+      }
+      if (!isIncluded(spec, variables)) {
+        continue;
+      }
+      if (
+        skipDeferred &&
+        spec.defer !== undefined &&
+        spec.defer.kind === 'fragment' &&
+        isDeferActive(spec.defer, variables)
+      ) {
+        continue;
+      }
+      if (
+        !checkInlineFieldComplete(
+          context,
+          name,
+          spec,
+          value,
+          variables,
+          top,
+          stepsFromConnection,
+          skipDeferred,
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function checkInlineFieldComplete(
+  context: ReadContext,
+  name: string,
+  spec: FieldSpec,
+  value: Readonly<Record<string, unknown>>,
+  variables: Variables,
+  top: CacheLayer | undefined,
+  stepsFromConnection: number | null,
+  skipDeferred: boolean,
+): boolean {
+  if (!(name in value)) {
+    return stepsFromConnection === 1 && evaluateKey(spec.keyRaw, variables) === 'cursor';
+  }
+  if (spec.selection === undefined && spec.abstractFields === undefined) {
+    return true;
+  }
+  const entry = value[name];
+  if (entry === null) {
+    return true;
+  }
+  const nextStep = nextSteps(stepsFromConnection, spec);
+  if (typeof entry === 'string') {
+    return checkLinkedComplete(context, spec, entry, variables, top, nextStep, skipDeferred);
+  }
+  if (Array.isArray(entry)) {
+    return checkArrayComplete(context, spec, entry, variables, top, nextStep, skipDeferred);
+  }
+  return (
+    !isRecord(entry) ||
+    checkInlineComplete(context, spec, entry, variables, top, nextStep, skipDeferred)
+  );
+}
+
+function spreadVariablesForCheck(
+  variables: Variables,
+  spread: Pick<FragmentSpec | FragmentAliasSpec, 'arguments' | 'defaults' | 'unbound'>,
+): Variables {
+  const unbound = spread.unbound ?? [];
+  if (Object.keys(spread.arguments).length === 0 && unbound.length === 0) {
+    return variables;
+  }
+  const cleared = Object.fromEntries(unbound.map((name) => [name, undefined]));
+  return {
+    ...variables,
+    ...cleared,
+    ...evaluateArguments(spread.arguments, variables, spread.defaults),
+  };
 }
 
 /**
@@ -213,7 +747,17 @@ function readRecord(
   const fields = selection.fields;
   if (selection.scalarKeys !== undefined && stepsHere !== 1) {
     for (const key of selection.scalarKeys) {
-      if (state.mask && fields![key]!.visible !== true) continue;
+      if (state.mask && fields![key]!.visible !== true) {
+        if (
+          state.checkFetch &&
+          !state.fetchPartial &&
+          key !== '__typename' &&
+          !state.context.storage.has(recordId, key, state.top)
+        ) {
+          state.fetchPartial = true;
+        }
+        continue;
+      }
       state.track(recordId, key);
       markStale(state, recordId, key);
       const resolved = state.context.storage.resolve(recordId, key, state.top);
@@ -237,6 +781,23 @@ function readRecord(
       }
       const spec = fields[name]!;
       if (state.mask && spec.visible !== true) {
+        if (
+          state.checkFetch &&
+          !state.fetchPartial &&
+          name !== '__typename' &&
+          isIncluded(spec, state.variables) &&
+          !checkFieldComplete(
+            state.context,
+            spec,
+            recordId,
+            state.variables,
+            state.top,
+            stepsHere,
+            false,
+          )
+        ) {
+          state.fetchPartial = true;
+        }
         continue;
       }
       if (!isIncluded(spec, state.variables)) {
@@ -324,6 +885,25 @@ function readRecord(
 
   if (state.includeFragments) {
     walkSpreadFragments(state, selection, recordId);
+  } else if (
+    state.checkFetch &&
+    !state.fetchPartial &&
+    !state.partial &&
+    (selection.fragments !== undefined || selection.fragmentAliases !== undefined)
+  ) {
+    if (
+      !checkSpreadsComplete(
+        state.context,
+        selection,
+        recordId,
+        state.variables,
+        state.top,
+        stepsHere,
+        false,
+      )
+    ) {
+      state.fetchPartial = true;
+    }
   }
 
   if (cascade) {
@@ -703,6 +1283,24 @@ function readInlineObject(
   const stepsHere = state.stepsFromConnection;
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
     if (state.mask && spec.visible !== true) {
+      if (
+        state.checkFetch &&
+        !state.fetchPartial &&
+        name !== '__typename' &&
+        isIncluded(spec, state.variables) &&
+        !checkInlineFieldComplete(
+          state.context,
+          name,
+          spec,
+          value,
+          state.variables,
+          state.top,
+          stepsHere,
+          false,
+        )
+      ) {
+        state.fetchPartial = true;
+      }
       continue;
     }
     if (!isIncluded(spec, state.variables)) {
@@ -1288,24 +1886,33 @@ function markStale(state: ReadState, recordId: RecordId, field: string): void {
 function createState(
   context: ReadContext,
   options: {
+    readonly selection?: SubscriptionSelection;
     readonly mask?: boolean;
     readonly includeFragments?: boolean;
+    readonly checkFetch?: boolean;
     readonly variables?: Variables;
     readonly layer?: CacheLayer;
     readonly scalars?: ScalarCodecs;
   },
   track: ReadState['track'],
 ): ReadState {
+  const checkFetch =
+    options.checkFetch === true &&
+    options.mask !== false &&
+    options.selection !== undefined &&
+    hasHiddenOrFragments(options.selection);
   return {
     context,
     mask: options.mask ?? true,
     includeFragments: options.includeFragments === true,
+    checkFetch,
     variables: options.variables ?? {},
     top: options.layer,
     scalars: mergeScalars(options.scalars, context.config.scalars),
     track,
     stepsFromConnection: null,
     partial: false,
+    fetchPartial: false,
     stale: false,
   };
 }

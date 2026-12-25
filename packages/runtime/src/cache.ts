@@ -92,6 +92,11 @@ export interface ReadOptions {
   /** Produce a loading frame instead of stored values (D3). */
   readonly loading?: boolean;
   /**
+   * When `true`, computes whole-operation `fetchPartial` in the same walk (checking masked child
+   * fields and spread fragments without adding subscription dependencies or allocating objects).
+   */
+  readonly checkFetch?: boolean;
+  /**
    * Previous snapshot for structural sharing (§6.5 rule 1). Supplied by the **subscription
    * registry**, which owns one last-snapshot slot per `FragmentKey`; a caller that reads without
    * going through a subscription passes nothing and gets a fresh object graph.
@@ -105,6 +110,8 @@ export interface ReadOptions {
 export interface ReadResult<TData> {
   readonly data: TData | null;
   readonly partial: boolean;
+  /** Whole-operation fetch incompleteness when `checkFetch` was enabled, else equal to `partial`. */
+  readonly fetchPartial?: boolean;
   readonly stale: boolean;
   readonly hasData: boolean;
   /** Field keys actually resolved; the registry uses this for field-level granularity. */

@@ -11,7 +11,13 @@
  * conjunctive filters, exactly as in GraphQL. A condition whose variable is absent from the read's
  * variables holds only for `@when_not`.
  */
-import type { DirectiveSpec, GraphQLValue, Variables, WhenCondition } from './artifact.js';
+import type {
+  DeferredSpec,
+  DirectiveSpec,
+  GraphQLValue,
+  Variables,
+  WhenCondition,
+} from './artifact.js';
 
 /** Evaluates one serialized GraphQL value against a variable set. */
 export function evaluateValue(value: GraphQLValue, variables: Variables): unknown {
@@ -80,6 +86,14 @@ export function whenSatisfied(conditions: readonly WhenCondition[], variables: V
   return conditions.some(
     (condition) => (variables[condition.variable] === true) === condition.polarity,
   );
+}
+
+/** `true` when a `@defer` or `@stream` target is active under `variables`. */
+export function isDeferActive(defer: DeferredSpec, variables: Variables): boolean {
+  if (defer.if === undefined) {
+    return true;
+  }
+  return evaluateValue(defer.if, variables) !== false;
 }
 
 /** The string literal of a directive argument, or `null` when it is missing or not a string. */

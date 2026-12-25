@@ -26,7 +26,7 @@ export function queryPlugin(): ClientPlugin {
       const cache = ctx.client.cache;
       const artifact = ctx.artifact;
       const partialAllowed = artifact.partial ?? ctx.client.config.partial;
-      if (state.read !== null && state.read.hasData && !state.read.partial) {
+      if (state.read !== null && state.read.hasData && !state.read.fetchPartial) {
         state.resetPartialRecovery();
       }
 
@@ -47,13 +47,13 @@ export function queryPlugin(): ClientPlugin {
             previous: ctx.result.data,
             ...(state.layer === null ? {} : { layer: state.layer }),
           });
-          if (read.hasData && !read.partial) {
+          if (read.hasData && !read.fetchPartial) {
             state.resetPartialRecovery();
           }
           if (
             !ctx.setup &&
             read.hasData &&
-            read.partial &&
+            read.fetchPartial &&
             !partialAllowed &&
             artifact.enableLoadingState === undefined &&
             !ctx.result.fetching &&

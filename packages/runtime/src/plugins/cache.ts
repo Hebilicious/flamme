@@ -67,10 +67,10 @@ export function requiresNetwork(policy: CachePolicy, read: DocumentRead<unknown>
     if (read === null) {
       return true;
     }
-    if (read.requiredNullPath !== undefined && !read.partial && !read.stale) {
+    if (read.requiredNullPath !== undefined && !read.fetchPartial && !read.stale) {
       return false;
     }
-    return !read.hasData || read.partial || read.stale;
+    return !read.hasData || read.fetchPartial || read.stale;
   }
   return true;
 }
@@ -225,6 +225,15 @@ export function cachePlugin(): ClientPlugin {
 
       const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
       const layer = state.layer ?? undefined;
+      const omissions =
+        ctx.artifact.kind === 'query' && !state.pageRequest
+          ? ctx.client.cache.detectPayloadOmissions(
+              ctx.artifact.selection,
+              response.data,
+              ctx.variables,
+              errors,
+            )
+          : [];
       writeDocument(ctx.client.cache, ctx.artifact, response.data, ctx.variables, {
         ...(layer === undefined ? {} : { layer }),
         ...(state.pageUpdates.length === 0 ? {} : { applyUpdates: state.pageUpdates }),
@@ -249,10 +258,11 @@ export function cachePlugin(): ClientPlugin {
         },
       );
       state.read = read;
+      const mergedErrors = omissions.length === 0 ? errors : [...(errors ?? []), ...omissions];
       const effectiveErrors =
-        (errors === null || errors.length === 0) && read.requiredNullPath !== undefined
+        (mergedErrors === null || mergedErrors.length === 0) && read.requiredNullPath !== undefined
           ? [requiredNullError(read.requiredNullPath)]
-          : errors;
+          : mergedErrors;
       const clientDeferred = activeClientDeferredSpecs(ctx.artifact);
       const incremental = response.hasNext === true || clientDeferred.length > 0;
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
