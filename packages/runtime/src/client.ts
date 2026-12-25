@@ -43,7 +43,7 @@ import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
-import { devWarn, isProduction } from './dev.js';
+import { DEV, devWarn, isProduction } from './dev.js';
 import { extractKeyValue, MissingFieldBatcher } from './missing.js';
 
 export interface TransportRequest {
@@ -354,8 +354,7 @@ export class Client {
     if (
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
-      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
-        !observerPlugins.has(this)) &&
+      (!DEV || !observerPlugins.has(this)) &&
       options.setup !== true &&
       options.sendOptions === undefined &&
       options.signal === undefined &&
@@ -411,8 +410,7 @@ export class Client {
       options.signal === undefined &&
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
-      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
-        !observerPlugins.has(this)) &&
+      (!DEV || !observerPlugins.has(this)) &&
       this.config.enabled &&
       this.config.persistedQueries === undefined &&
       artifact.deferred === undefined &&
@@ -1333,10 +1331,7 @@ export function attachObserverPlugin(client: Client, plugin: ClientPlugin): () =
 
 /** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */
 export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[] {
-  const observers = (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env
-    ?.DEV
-    ? observerPlugins.get(client)
-    : undefined;
+  const observers = DEV ? observerPlugins.get(client) : undefined;
   const userPlugins =
     observers === undefined || observers.size === 0
       ? client.config.plugins
@@ -1396,8 +1391,7 @@ function lifecycleFor<TData>(
       artifact.kind === 'query' &&
       client.config.lifecycle === createQueryLifecycle &&
       client.config.plugins.length === 0 &&
-      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
-        !observerPlugins.has(client))
+      (!DEV || !observerPlugins.has(client))
         ? [
             cachePlugin(),
             fetchPlugin(),
