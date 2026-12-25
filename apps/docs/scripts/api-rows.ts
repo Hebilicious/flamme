@@ -197,6 +197,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'bytes in production builds.',
   },
   {
+    key: 'vue/ssr',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/ssr',
+    entry: 'packages/vue/src/ssr.ts',
+    blurb:
+      'Streaming SSR `@defer` HTML chunk transforms, CSP nonce-aware script serialization, and ' +
+      'post-hydration client patch buffer helpers.',
+  },
+  {
     key: 'vue/testing',
     pkg: 'vue',
     title: '@flamme-graphql/vue/testing',
@@ -313,6 +322,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it " +
       "is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it " +
       'stamps on each page record.',
+  },
+  {
+    key: 'nuxt/runtime/nitro-middleware',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt/runtime/nitro-middleware',
+    entry: 'packages/nuxt/src/runtime/nitro-middleware.ts',
+    blurb:
+      'H3 v2 / Nitro 3 server middleware registered by `@flamme-graphql/nuxt` to stream CSP ' +
+      'nonce-aware `@defer` `<script>` patch chunks before `</body>`.',
   },
   {
     key: 'nuxt/runtime/plugin',

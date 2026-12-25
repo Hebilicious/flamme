@@ -345,3 +345,123 @@ describe('how a server request ends', () => {
     expect(await settledClients()).toBe(0);
   });
 });
+
+/** Controls the fixture's `@defer` gate (`hold` or `release`). */
+async function setDeferGate(mode: 'hold' | 'release'): Promise<void> {
+  const response = await fetch(`${origin}/api/defer-gate?mode=${mode}`, { method: 'POST' });
+  expect(response.status).toBe(200);
+}
+
+/** Reads chunks from `reader` until `predicate(accumulated)` holds or the stream closes. */
+async function readUntil(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  decoder: TextDecoder,
+  predicate: (text: string) => boolean,
+): Promise<{ readonly text: string; readonly done: boolean }> {
+  let text = '';
+  while (true) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- sequential stream chunks
+    const next = await reader.read();
+    if (next.done) {
+      text += decoder.decode();
+      return { text, done: true };
+    }
+    text += decoder.decode(next.value, { stream: true });
+    if (predicate(text)) {
+      return { text, done: false };
+    }
+  }
+}
+
+describe('streaming SSR @defer through the built Nuxt 5 server', () => {
+  it('flushes the initial HTML shell before @defer resolves and streams patch chunks before </body> (buffered SSR)', async () => {
+    await setDeferGate('hold');
+    try {
+      const response = await fetch(`${origin}/deferred/5`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-length')).toBeNull();
+      const reader = response.body?.getReader();
+      expect(reader).toBeDefined();
+      if (reader === undefined) {
+        return;
+      }
+      const decoder = new TextDecoder();
+
+      const shell = await readUntil(reader, decoder, (chunk) => chunk.includes('__NUXT_DATA__'));
+      expect(shell.done).toBe(false);
+      expect(textOf(shell.text, 'product-name')).toBe('Ruler');
+      expect(textOf(shell.text, 'defer-fallback')).toBe('Loading description...');
+      expect(shell.text).not.toContain('Ruler from the desk shelf.');
+      expect(shell.text).not.toContain('</body>');
+      expect(shell.text).toContain('flamme:deferred');
+
+      await setDeferGate('release');
+      const rest = await readUntil(reader, decoder, () => false);
+      expect(rest.done).toBe(true);
+      const patchIdx = rest.text.indexOf('__FLAMME_STREAM__');
+      const bodyCloseIdx = rest.text.lastIndexOf('</body>');
+      expect(patchIdx).toBeGreaterThanOrEqual(0);
+      expect(bodyCloseIdx).toBeGreaterThan(patchIdx);
+      expect(rest.text).toContain('Ruler from the desk shelf.');
+      expect(await settledClients()).toBe(0);
+    } finally {
+      await setDeferGate('release');
+    }
+  });
+
+  it('streams @defer patch chunks on experimental.ssrStreaming routes before </body>', async () => {
+    await setDeferGate('hold');
+    try {
+      const response = await fetch(`${origin}/deferred/1`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-length')).toBeNull();
+      const reader = response.body?.getReader();
+      expect(reader).toBeDefined();
+      if (reader === undefined) {
+        return;
+      }
+      const decoder = new TextDecoder();
+
+      const shell = await readUntil(reader, decoder, (chunk) => chunk.includes('__NUXT_DATA__'));
+      expect(shell.done).toBe(false);
+      expect(textOf(shell.text, 'product-name')).toBe('Lamp');
+      expect(textOf(shell.text, 'defer-fallback')).toBe('Loading description...');
+      expect(shell.text).not.toContain('Lamp from the desk shelf.');
+
+      await setDeferGate('release');
+      const rest = await readUntil(reader, decoder, () => false);
+      expect(rest.done).toBe(true);
+      const patchIdx = rest.text.indexOf('__FLAMME_STREAM__');
+      const bodyCloseIdx = rest.text.lastIndexOf('</body>');
+      expect(patchIdx).toBeGreaterThanOrEqual(0);
+      expect(bodyCloseIdx).toBeGreaterThan(patchIdx);
+      expect(rest.text).toContain('Lamp from the desk shelf.');
+      expect(await settledClients()).toBe(0);
+    } finally {
+      await setDeferGate('release');
+    }
+  });
+
+  it('disposes the per-request client when the browser disconnects mid-@defer stream', async () => {
+    await setDeferGate('hold');
+    try {
+      const abort = new AbortController();
+      const response = await fetch(`${origin}/deferred/5`, { signal: abort.signal });
+      expect(response.status).toBe(200);
+      const reader = response.body?.getReader();
+      expect(reader).toBeDefined();
+      if (reader === undefined) {
+        return;
+      }
+      const decoder = new TextDecoder();
+      const shell = await readUntil(reader, decoder, (chunk) => chunk.includes('Ruler'));
+      expect(shell.done).toBe(false);
+
+      abort.abort();
+      await reader.cancel().catch(() => undefined);
+      expect(await settledClients()).toBe(0);
+    } finally {
+      await setDeferGate('release');
+    }
+  });
+});

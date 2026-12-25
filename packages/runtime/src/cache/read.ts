@@ -880,9 +880,18 @@ function readRecord(
         );
         found += 1;
       } else {
+        const spec = fields![key]!;
+        if (
+          spec.defer !== undefined &&
+          spec.defer.kind === 'fragment' &&
+          isDeferActive(spec.defer, state.variables)
+        ) {
+          state.fetchPartial = true;
+          continue;
+        }
         state.partial = true;
         state.missingField ??= key;
-        if (fields![key]!.loading === undefined) {
+        if (spec.loading === undefined) {
           state.unannotatedMissing = true;
         }
         if (!state.mask) out[key] = null;
