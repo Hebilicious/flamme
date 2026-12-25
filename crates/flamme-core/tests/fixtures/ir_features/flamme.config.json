@@ -8,7 +8,6 @@
     "server/schema.graphql"
   ],
   "defaultCachePolicy": "NetworkOnly",
-  "defaultPartial": true,
   "defaultPaginateMode": "Infinite",
   "defaultListPosition": "first",
   "defaultListTarget": "all",
