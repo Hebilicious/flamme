@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 
-const props = defineProps<{ readonly title: string }>();
+const props = defineProps<{ readonly title: string; readonly modeless?: boolean }>();
 const emit = defineEmits<{ readonly close: [] }>();
 const sheet = shallowRef<HTMLDialogElement | null>(null);
 
@@ -15,7 +15,7 @@ function onKey(event: KeyboardEvent): void {
 onMounted(() => {
   const element = sheet.value;
   if (!element) return;
-  if (typeof element.showModal === 'function') element.showModal();
+  if (!props.modeless && typeof element.showModal === 'function') element.showModal();
   else element.open = true;
   element.querySelector<HTMLElement>('[autofocus]')?.focus();
 });

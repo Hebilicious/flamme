@@ -66,7 +66,6 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
   const lastVisible = ref(0);
   const viewport = ref(fallbackHeight);
 
-  /** The viewport height in pixels: the container's, or the fallback while it reports none. */
   function measure(): number {
     const element = options.container.value;
     const height = element === null ? 0 : element.clientHeight;

@@ -1,0 +1,18 @@
+query PartyRoster {
+  party {
+    id
+    name
+    types
+    sprites {
+      front
+    }
+  }
+  speciesList(limit: 1025) {
+    id
+    name
+    types
+    sprites {
+      front
+    }
+  }
+}

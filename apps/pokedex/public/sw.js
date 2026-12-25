@@ -94,7 +94,9 @@ async function handleImmutable(request) {
 
 /** Stale-while-revalidate: instant from the cache, refreshed for the next cold start. */
 async function handleAsset(request) {
-  const cached = await caches.match(request);
+  const { pathname } = new URL(request.url);
+  const staticFile = pathname.startsWith('/assets/') || pathname.startsWith('/fonts/');
+  const cached = await caches.match(request, { ignoreVary: staticFile });
   const network = fetch(request)
     .then(async (response) => {
       if (response.ok) {

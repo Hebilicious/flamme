@@ -7,19 +7,15 @@ import { ref } from 'vue';
 export type HardwareTheme = 'crimson' | 'obsidian' | 'olive';
 
 const STORAGE_KEY = 'flamme.pokedex.theme.v1';
-const VALID_THEMES = new Set<string>(['crimson', 'obsidian', 'olive']);
+const THEMES: readonly HardwareTheme[] = ['crimson', 'obsidian', 'olive'];
 
 function readInitialTheme(): HardwareTheme {
   try {
     const stored = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (stored !== null && stored !== undefined && VALID_THEMES.has(stored)) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- guarded by VALID_THEMES.has
-      return stored as HardwareTheme;
-    }
+    return THEMES.find((theme) => theme === stored) ?? 'crimson';
   } catch {
     return 'crimson';
   }
-  return 'crimson';
 }
 
 const currentTheme = ref<HardwareTheme>(readInitialTheme());
@@ -33,14 +29,6 @@ export function setHardwareTheme(theme: HardwareTheme): void {
   } catch {
     return;
   }
-}
-
-/** Cycles through the three hardware skins (`crimson` -> `obsidian` -> `olive`). */
-export function cycleHardwareTheme(): HardwareTheme {
-  const order: readonly HardwareTheme[] = ['crimson', 'obsidian', 'olive'];
-  const next = order[(order.indexOf(currentTheme.value) + 1) % order.length] ?? 'crimson';
-  setHardwareTheme(next);
-  return next;
 }
 
 /** Applies the initial theme attribute to `<html>` on boot. */
@@ -60,7 +48,6 @@ export function useHardwareTheme() {
   return {
     theme: currentTheme,
     setTheme: setHardwareTheme,
-    cycleTheme: cycleHardwareTheme,
   };
 }
 

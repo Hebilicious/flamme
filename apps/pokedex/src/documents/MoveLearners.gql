@@ -1,0 +1,23 @@
+query MoveLearners($slug: String!, $limit: Int = 24, $offset: Int = 0) {
+  move(slug: $slug) {
+    slug
+    name
+    type
+    damageClass
+    power
+    accuracy
+    pp
+    priority
+    effectChance
+    shortEffect
+    target
+    learnerCount
+    learners(limit: $limit, offset: $offset) {
+      id
+      name
+      sprites {
+        front
+      }
+    }
+  }
+}

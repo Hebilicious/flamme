@@ -186,22 +186,15 @@ async function fetchModel3DManifest(): Promise<Map<number, Model3DForm[]>> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- GitHub git tree response
   const data = (await response.json()) as { tree?: { path: string }[] };
   const byId = new Map<number, Set<Model3DForm>>();
-  const formSet = new Set<string>(MODEL_3D_FORMS);
 
   for (const entry of data.tree ?? []) {
     const match = /^models\/opt\/([^/]+)\/(\d+)\.glb$/.exec(entry.path);
     if (match === null) {
       continue;
     }
-    const form = match[1];
+    const form = MODEL_3D_FORMS.find((candidate) => candidate === match[1]);
     const id = Number(match[2]);
-    if (
-      form === undefined ||
-      !formSet.has(form) ||
-      !Number.isInteger(id) ||
-      id < 1 ||
-      id > NATIONAL_DEX_SIZE
-    ) {
+    if (form === undefined || !Number.isInteger(id) || id < 1 || id > NATIONAL_DEX_SIZE) {
       continue;
     }
     let set = byId.get(id);
@@ -209,8 +202,7 @@ async function fetchModel3DManifest(): Promise<Map<number, Model3DForm[]>> {
       set = new Set<Model3DForm>();
       byId.set(id, set);
     }
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated by formSet.has
-    set.add(form as Model3DForm);
+    set.add(form);
   }
 
   const ordered = new Map<number, Model3DForm[]>();

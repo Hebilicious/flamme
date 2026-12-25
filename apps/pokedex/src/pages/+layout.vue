@@ -103,7 +103,7 @@ let endObserver: IntersectionObserver | undefined;
 watch(
   () => route.path,
   () => {
-    panel.value = null;
+    if (panel.value !== 'telemetry') panel.value = null;
     if (lcd.value) lcd.value.scrollTop = 0;
   },
 );

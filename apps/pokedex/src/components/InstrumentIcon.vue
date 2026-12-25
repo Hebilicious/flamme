@@ -8,9 +8,6 @@ const props = withDefaults(
       | 'reticle'
       | 'shiny'
       | 'cube3d'
-      | 'male'
-      | 'female'
-      | 'genderless'
       | 'audio'
       | 'search'
       | 'grid'
@@ -42,9 +39,6 @@ const props = withDefaults(
 );
 
 const lines = {
-  male: 'M15 15a6 6 0 1 1-12 0 6 6 0 1 1 12 0Zm-2-4 7-7h-6m6 0v6',
-  female: 'M18 8A6 6 0 1 1 6 8a6 6 0 1 1 12 0Zm-6 6v8m-4-4h8',
-  genderless: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM5 19 19 5',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
   grid: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z',
   table: 'M3 4h18v16H3Zm0 5h18M3 15h18M9 4v16',

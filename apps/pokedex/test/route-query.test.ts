@@ -43,7 +43,6 @@ import {
   type SpeciesFixture,
 } from './helpers/mock-transport.js';
 
-/** The plugin list type test-utils takes, named once for the fragment mounts below. */
 /** A shell that renders only the routed page, so the layout's own query is not part of a count. */
 function pageRoutes(component: Component): readonly FlammeRoute[] {
   const kept = records.filter((route) => route.meta.flamme !== 'layout');
@@ -274,8 +273,12 @@ describe('REQ-4: fragment-aware prefetch', () => {
     const app = await mountRoute({ transport: mock.transport, path: '/1' });
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);
 
-    const entries = app.wrapper.find('[data-testid="evolution-chain"]').findAll('a');
-    await entries[1]?.trigger('mouseenter');
+    await waitFor(
+      () => app.wrapper.find('[data-testid="evolution-chain"] a[href="/2"]').exists(),
+      app.client,
+      'the loaded Ivysaur link',
+    );
+    await app.wrapper.find('[data-testid="evolution-chain"] a[href="/2"]').trigger('mouseenter');
     await flushPromises();
     expect(countForId(mock, COMPOSED_PAGE_OPERATION, 2)).toBe(1);
     expect(requestsFor(mock, 1)).toEqual([...PAGE_OPERATIONS]);

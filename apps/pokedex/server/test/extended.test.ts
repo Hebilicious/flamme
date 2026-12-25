@@ -300,6 +300,15 @@ describe('enriched Pokédex Edge GraphQL API', () => {
     expect(clearNoteResult.errors).toBeUndefined();
     expect(clearNoteResult.data).toEqual({ setNote: { species: { note: '' } } });
 
+    const missingNoteResult = await graphql({
+      schema,
+      contextValue: context,
+      source: `mutation MissingNote { setNote(id: 99999, note: "ignored") { species { id } note } }`,
+    });
+    expect(missingNoteResult.errors).toBeUndefined();
+    expect(missingNoteResult.data).toEqual({ setNote: { species: null, note: '' } });
+    expect(context.notes.has(99999)).toBe(false);
+
     const partyQueryResult = await graphql({
       schema,
       contextValue: context,

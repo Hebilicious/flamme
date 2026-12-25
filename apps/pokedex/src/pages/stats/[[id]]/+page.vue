@@ -25,7 +25,17 @@ const query = useQuery(SpeciesStatsQuery, () => ({ id: id.value }));
 const { data, errors, fetching, refetch } = query;
 const biometricsBoundary = useDeferred(query, 'biometrics');
 const species = computed(() => (data.value?.species?.id === id.value ? data.value.species : null));
-const { activeType } = useFlammeTelemetry();
+const { activeType, stream } = useFlammeTelemetry();
+watch(
+  [query.hasNext, biometricsBoundary.status],
+  ([more, state], [wasStreaming]) => {
+    if (more || wasStreaming) {
+      const label = biometricsBoundary.failed.value ? 'failed' : state;
+      stream.value = 'Initial result · biometrics ' + label + (more ? '' : ' · stream ended');
+    }
+  },
+  { flush: 'sync' },
+);
 const biometrics = computed(() => {
   const value = species.value;
   if (

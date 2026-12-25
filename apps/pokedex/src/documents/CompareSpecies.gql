@@ -1,0 +1,22 @@
+query CompareSpecies($ids: [Int!]!) {
+  compareSpecies(ids: $ids) {
+    id
+    name
+    types
+    height
+    weight
+    base_stats
+    baseStatTotal
+    abilities {
+      isHidden
+      ability {
+        slug
+        name
+        shortEffect
+      }
+    }
+    sprites {
+      front
+    }
+  }
+}

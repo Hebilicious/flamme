@@ -48,7 +48,7 @@ import {
   withGeneration,
 } from '../../generation-filter.js';
 import { rememberSpecies } from '../../last-species.js';
-import { sameQuery } from '../../query-value.js';
+import { queryValue, sameQuery } from '../../query-value.js';
 import { statsLocation } from '../../species-path.js';
 import { useFlammeTelemetry } from '../../telemetry.js';
 import StatsCalculator from '../../components/StatsCalculator.vue';
@@ -106,11 +106,6 @@ const screenReady = screen.ready;
  */
 const chosenGeneration = computed(() => generationFromQuery(route.query[GENERATION_QUERY_KEY]));
 
-/**
- * Remembers this species as the one the lid's `species` slab reopens (`src/last-species.ts`), on mount
- * and on every move to another species. An id the dex cannot open is refused there, so an
- * out-of-range URL does not become the slab's destination.
- */
 watch(id, rememberSpecies, { immediate: true });
 
 /**
@@ -124,26 +119,9 @@ function selectGeneration(pressed: number): void {
   }
 }
 
-/**
- * The route's `Info` read, sourced from the loader and therefore from the cache.
- *
- * The document no longer paginates its move connection: it reads the whole learnset in this one read
- * and the screen pages it in memory (see `moves`/`moveIndex` below). That is why this handle's
- * pagination surface is not used at all any more: a press that walked the connection would be a
- * request per move, which is what it used to be.
- *
- * `errors` is already the page's whole error surface: the loader's failure and this read's own
- * errors, merged and deduplicated by the composable.
- */
 const query = useScreenQuery(Info);
 const { data, errors, fetching, refetch } = query;
 
-/**
- * What this screen has to report about its **read**, published to the device's status strip rather
- * than rendered above the panels. A paragraph in the page's flow moved the whole screen by 67px
- * every time a read came back partial; the strip is always there and always the same height. A
- * refused **write** is reported to the same strip by `src/favorite-write.ts`.
- */
 watch(
   () => errors.value?.[0]?.message,
   (partial) => {
@@ -193,7 +171,6 @@ const favorite = computed(() => favoriteValue(id.value, shown.value?.favorite ??
 const favoriteIsBusy = computed(() => favoriteBusy(id.value));
 const favoriteHasFailed = computed(() => favoriteFailure(id.value) !== null);
 
-/** The **reconcile** transition: every answer this screen reads seeds the machine. */
 watch(
   () => (shown.value === null ? null : ([shown.value.id, shown.value.favorite] as const)),
   (answer) => {
@@ -215,16 +192,6 @@ const failed = computed(
  * frames. */
 const loading = computed(() => !screenReady.value || (species.value === null && !failed.value));
 
-/**
- * The species' **whole** learnset, every generation of it, as the screen read it: `Info` selects the
- * connection without a window and with `generation: 0`, so every edge is here and paging is
- * arithmetic on this array.
- *
- * That is the fix for the version that read `moves(first: 1) @paginate`: every arrow press was a
- * round trip to the fixture (500ms of its own latency) and the moves past the first eight were not
- * in the dataset at all. A press now moves {@link moveIndex} and nothing else: no request, no
- * loading frame between the old move and the new one.
- */
 const learnset = computed<readonly MoveEntry[]>(() =>
   (shown.value?.moves.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node])),
 );
@@ -240,7 +207,14 @@ const learnset = computed<readonly MoveEntry[]>(() =>
  * itself lives in `src/generation-filter.ts`, next to the key it reads, because the dex list needs the
  * same rule read against its own chips.
  */
-const generation = computed(() => effectiveGeneration(chosenGeneration.value, learnset.value));
+const linkedMove = computed(() => queryValue(route.query['move']));
+const generation = computed(() => {
+  const relevant =
+    linkedMove.value && chosenGeneration.value === null
+      ? learnset.value.filter((entry) => entry.move.slug === linkedMove.value)
+      : [];
+  return effectiveGeneration(chosenGeneration.value, relevant.length ? relevant : learnset.value);
+});
 
 /** The chosen generation's moves: one partition of the learnset, in the server's order. */
 const moves = computed<readonly MoveEntry[]>(() =>
@@ -258,16 +232,8 @@ const generations = computed<readonly number[]>(() =>
   ),
 );
 
-/**
- * The counter's denominator: the filtered list's own length.
- *
- * The connection's `totalCount` is not it any more. With no `generation` argument the server counts
- * every generation it holds, which is not the list the counter is counting; the counter follows the
- * generation chips, and so does this number.
- */
 const moveTotal = computed(() => moves.value.length);
 
-/** Where the reader is in that list. The page owns it, exactly as the connection handle used to. */
 const moveIndex = ref(0);
 
 /** The move on display, or `null` while the route's documents are in flight. */
@@ -276,12 +242,17 @@ const currentMove = computed<MoveEntry | null>(() => moves.value[moveIndex.value
 /** The counter's numerator, 1-based and clamped so the readout can never say `0 / 47`. */
 const movePosition = computed(() => Math.min(moveIndex.value + 1, Math.max(1, moveTotal.value)));
 
-/** A different species or generation is a different list: the cursor starts at its first move. */
-watch([id, generation], () => {
-  moveIndex.value = 0;
-});
+watch(
+  [id, generation, linkedMove],
+  () => {
+    moveIndex.value = Math.max(
+      0,
+      moves.value.findIndex((entry) => entry.move.slug === linkedMove.value),
+    );
+  },
+  { immediate: true },
+);
 
-/** A shorter list must not leave the cursor past its end. */
 watch(moveTotal, (total) => {
   if (moveIndex.value > total - 1) {
     moveIndex.value = Math.max(0, total - 1);
@@ -360,16 +331,6 @@ watch(
   { immediate: true },
 );
 
-/**
- * The species on screen is already being displayed, so its own bitmap is only preloaded for the
- * *next* screen: the neighbour preloads above cover the species either side, and this covers the
- * current one when it arrives, which is what keeps a swap from landing on an empty panel.
- *
- * The **evolution chain's** forms are warmed here as well as by `SpeciesPreview.vue` (which warms
- * the entry it paints): the chain is one of the fields this document selects, so the page holds a
- * form's own `SpriteInfo` reference and can decode those bitmaps with the rest of the screen
- * (`paintedBitmaps` below), which is what lets the whole screen, chain included, paint in one frame.
- */
 watch(
   () => (species.value === null ? null : spriteRecordId(species.value.id)),
   (parent) => {

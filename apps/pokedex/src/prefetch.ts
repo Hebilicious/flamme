@@ -1,22 +1,3 @@
-/**
- * The hover/preload prefetch this app uses: warming the **route** a species link points at, so the
- * navigation that follows is answered by the cache.
- *
- * The route is the unit, not the document. A species page's document compiles into one composed
- * operation (`src/pages/[[id]]/+page.gql` is the `Info` query, which carries the `SpeciesTypes`
- * fragment the types row reads), and the navigation reads that composition. `prefetchRoute` runs
- * exactly that read: the record's own composed artifact with the variables its own resolver
- * produces for the location. The navigation's loader finds either a complete cache answer or,
- * when the warm is still in flight, an identical request to join (one shared request, and the
- * loader settles on its first payload like any other read).
- *
- * Warming a participant document instead (`prefetch`/`prefetchFragment`) would leave the composed
- * read incomplete and cost the navigation a request of its own, which is what this module existed to
- * work around before `prefetchRoute` existed.
- *
- * The client comes from the app (`useFlamme()`) and the router from vue-router (`useRouter()`), so no
- * call site passes either and no module-scope client is needed (one client per page load, spec §8.11).
- */
 import { prefetchRoute } from '@flamme-graphql/router';
 import { useFlamme } from '@flamme-graphql/vue';
 import { useRouter } from 'vue-router';
