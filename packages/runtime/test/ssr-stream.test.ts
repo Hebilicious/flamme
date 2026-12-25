@@ -888,6 +888,14 @@ describe('streaming SSR @defer runtime protocol', () => {
           errors: [{ message: 'species 1 failed' }],
         },
         {
+          recordId: 'Species:1',
+          label: 'chain',
+          ownerFragment: 'EvolutionChain',
+          path: ['species'],
+          status: 'failed',
+          errors: [{ message: 'fragment owner failed' }],
+        },
+        {
           recordId: 'Species:2',
           label: 'chain',
           path: ['species'],
@@ -911,6 +919,27 @@ describe('streaming SSR @defer runtime protocol', () => {
     expect(
       browserClient.readQuery(paramArtifact, { id: 2 }).errors?.map((error) => error.message),
     ).toEqual(['species 2 failed']);
+
+    const fragmentOwnerArtifact: Artifact<'fragment'> = {
+      name: 'EvolutionChain',
+      kind: 'fragment',
+      hash: 'evo-owner-hash',
+      raw: 'fragment EvolutionChain on Species { id }',
+      rootType: 'Species',
+      stripVariables: [],
+      pluginData: {},
+      deferred: [{ label: 'chain', path: [], kind: 'fragment', ownerFragment: 'EvolutionChain' }],
+      selection: {
+        fields: { __typename: TYPENAME, id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id' } },
+      },
+    };
+    const ownerDeferred = browserClient.fragmentDeferredState(fragmentOwnerArtifact, {
+      parent: 'Species:1',
+      variables: {},
+      deferredOccurrence: { requestId: 0, path: ['species'] },
+    });
+    expect(ownerDeferred.deferred['chain']).toBe('failed');
+    expect(ownerDeferred.errors?.map((error) => error.message)).toEqual(['fragment owner failed']);
 
     off1();
     browserClient.dispose();

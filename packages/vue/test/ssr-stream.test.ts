@@ -472,6 +472,7 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
   });
 
   it('streamDeferredHtml cancel() wakes a parked AsyncIterable shell even when return() throws synchronously', async () => {
+    const parked = gate();
     let returnCalls = 0;
     let onCancelCount = 0;
     let yielded = false;
@@ -483,6 +484,7 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
               yielded = true;
               return Promise.resolve({ value: '<div>async-initial</div>', done: false });
             }
+            parked.resolve();
             return new Promise<IteratorResult<string>>(() => undefined);
           },
           return() {
@@ -506,6 +508,7 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     expect(decoder.decode(second.value)).toContain('<div>async-initial</div>');
 
     const parkedRead = reader.read();
+    await parked.promise;
     await reader.cancel();
     const afterCancel = await parkedRead;
     expect(afterCancel.done).toBe(true);
