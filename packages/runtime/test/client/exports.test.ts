@@ -22,6 +22,7 @@ const VALUE_EXPORTS: readonly (readonly [name: string, value: unknown])[] = [
   ['defaultPlugins', runtime.defaultPlugins],
   ['marshalInputs', runtime.marshalInputs],
   ['createFetchTransport', runtime.createFetchTransport],
+  ['createSubscriptionRouter', runtime.createSubscriptionRouter],
   ['CACHE_MISS', runtime.CACHE_MISS],
 ];
 

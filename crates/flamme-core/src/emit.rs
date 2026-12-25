@@ -160,50 +160,57 @@ fn sep_entry(key: &str, value: Lit) -> LitEntry {
 const INDENT: &str = "    ";
 
 /// Renders one literal at `depth`.
-fn serialize(lit: &Lit, depth: usize) -> String {
+fn serialize(lit: &Lit, depth: usize, out: &mut String) {
+    let indent = |out: &mut String, depth| {
+        for _ in 0..depth {
+            out.push_str(INDENT);
+        }
+    };
     match lit {
-        Lit::Raw(text) => text.clone(),
-        Lit::Str(value) => json_string(value),
-        Lit::Num(value) => js_number(*value),
-        Lit::Bool(value) => value.to_string(),
+        Lit::Raw(text) => out.push_str(text),
+        Lit::Str(value) => out.push_str(&json_string(value)),
+        Lit::Num(value) => out.push_str(&js_number(*value)),
+        Lit::Bool(value) => out.push_str(if *value { "true" } else { "false" }),
         Lit::Arr(items) => {
-            if items.is_empty() {
-                return "[]".into();
-            }
+            out.push('[');
             if items.iter().all(|item| !matches!(item, Lit::Obj(_) | Lit::Arr(_))) {
-                let parts: Vec<String> =
-                    items.iter().map(|item| serialize(item, depth)).collect();
-                return format!("[{}]", parts.join(", "));
+                for (index, item) in items.iter().enumerate() {
+                    if index > 0 {
+                        out.push_str(", ");
+                    }
+                    serialize(item, depth, out);
+                }
+            } else {
+                out.push('\n');
+                for item in items {
+                    indent(out, depth + 1);
+                    serialize(item, depth + 1, out);
+                    out.push_str(",\n");
+                }
+                indent(out, depth);
             }
-            let parts: Vec<String> = items
-                .iter()
-                .map(|item| {
-                    format!(
-                        "{}{},",
-                        INDENT.repeat(depth + 1),
-                        serialize(item, depth + 1)
-                    )
-                })
-                .collect();
-            format!("[\n{}\n{}]", parts.join("\n"), INDENT.repeat(depth))
+            out.push(']');
         }
         Lit::Obj(entries) => {
-            if entries.is_empty() {
-                return "{}".into();
-            }
-            let mut lines: Vec<String> = Vec::new();
-            for (index, item) in entries.iter().enumerate() {
-                if index > 0 && item.sep {
-                    lines.push(String::new());
+            out.push('{');
+            if !entries.is_empty() {
+                out.push('\n');
+                for (index, item) in entries.iter().enumerate() {
+                    if index > 0 && item.sep {
+                        out.push('\n');
+                    }
+                    indent(out, depth + 1);
+                    out.push_str(&json_string(&item.key));
+                    out.push_str(": ");
+                    serialize(&item.value, depth + 1, out);
+                    if depth > 0 || index + 1 < entries.len() {
+                        out.push(',');
+                    }
+                    out.push('\n');
                 }
-                lines.push(format!(
-                    "{}{}: {},",
-                    INDENT.repeat(depth + 1),
-                    json_string(&item.key),
-                    serialize(&item.value, depth + 1)
-                ));
+                indent(out, depth);
             }
-            format!("{{\n{}\n{}}}", lines.join("\n"), INDENT.repeat(depth))
+            out.push('}');
         }
     }
 }
@@ -960,15 +967,6 @@ fn escape_template_literal(text: &str) -> String {
     text.replace('\\', "\\\\").replace('`', "\\`").replace("${", "\\${")
 }
 
-/// Trims the trailing comma of the last line, if there is one.
-fn trim_last_comma(lines: &mut [String]) {
-    if let Some(last) = lines.last_mut() {
-        if last.ends_with(',') {
-            last.pop();
-        }
-    }
-}
-
 /// The fragments the project uses under a condition somewhere: a spread (or an aliased spread)
 /// whose `@include`/`@skip`, or a conditional inline fragment around it, can exclude it. Only these
 /// fragments' `$key` entries accept `undefined` (§7.6, §9.2); every other `$key` stays strict.
@@ -1016,9 +1014,19 @@ pub fn emit_artifact(
     config: &RustConfig,
     conditional: &std::collections::HashSet<String>,
 ) -> String {
+    render_artifact(document, schema, config, conditional, &document.fragment_types)
+}
+
+fn render_artifact(
+    document: &IrDocument,
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    conditional: &std::collections::HashSet<String>,
+    fragment_types: &[(String, String)],
+) -> String {
     let name = &document.name;
     let is_fragment = document.kind == ArtifactKind::Fragment;
-    let type_context = TypeContext { schema, config, document };
+    let type_context = TypeContext { schema, config, document, fragment_types };
 
     let key_block = if is_fragment {
         let mut lines: Vec<String> = vec![
@@ -1215,15 +1223,6 @@ pub fn emit_artifact(
     );
     let imports = emitted_imports(&body, config, &input_names);
 
-    let serialized = serialize(&artifact_lit(document, config), 0);
-    let all_lines: Vec<String> = serialized.split('\n').map(str::to_string).collect();
-    let mut artifact_lines = if all_lines.len() >= 2 {
-        all_lines[1..all_lines.len() - 1].to_vec()
-    } else {
-        Vec::new()
-    };
-    trim_last_comma(&mut artifact_lines);
-
     let mut lines: Vec<String> = vec![
         GENERATED_BANNER.to_string(),
         format!("// source: {}", document.source),
@@ -1248,9 +1247,10 @@ pub fn emit_artifact(
     }
     lines.extend(imports);
     lines.push(String::new());
-    lines.push("const artifact = {".into());
-    lines.extend(artifact_lines);
-    lines.push("} as const".into());
+    let mut declaration = String::from("const artifact = ");
+    serialize(&artifact_lit(document, config), 0, &mut declaration);
+    declaration.push_str(" as const");
+    lines.push(declaration);
     lines.push(String::new());
     lines.push(format!("export type {name}$artifact = typeof artifact"));
     lines.push(String::new());
@@ -1688,6 +1688,7 @@ struct TypeContext<'a> {
     config: &'a RustConfig,
     /// The document being emitted.
     document: &'a IrDocument,
+    fragment_types: &'a [(String, String)],
 }
 
 /// The rendering mode `renderType` is called with.
@@ -1887,7 +1888,7 @@ fn render_type(
     if mode == Mode::Unmasked {
         for (spread, _) in selection.fragments.iter() {
             let nested = fragment_selection_of(context.document, spread);
-            let condition = fragment_type_of(context.document, spread);
+            let condition = fragment_type_of(context.fragment_types, spread);
             let (Some(nested), Some(_condition)) = (nested, condition) else {
                 continue;
             };
@@ -1952,9 +1953,8 @@ fn fragment_selection_of<'a>(
 }
 
 /// The fragment type condition of a document by name (a `Map.get`, last write wins).
-fn fragment_type_of<'a>(document: &'a IrDocument, name: &str) -> Option<&'a str> {
-    document
-        .fragment_types
+fn fragment_type_of<'a>(types: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    types
         .iter()
         .rev()
         .find(|(key, _)| key == name)
@@ -2165,37 +2165,15 @@ fn collect_refs(
     type_name: &str,
     context: &TypeContext,
 ) -> Vec<(String, Presence)> {
-    let mut found: Vec<(String, Presence)> = Vec::new();
-    let mut visited: Vec<String> = Vec::new();
-    fn walk(
-        current: &SubscriptionSelection,
-        nested: bool,
-        type_name: &str,
-        context: &TypeContext,
-        found: &mut Vec<(String, Presence)>,
-        visited: &mut Vec<String>,
-    ) {
-        for (spread, spec) in current.fragments.iter() {
-            let condition = fragment_type_of(context.document, spread);
-            if !nested
-                && condition
-                    .map(|condition| intersects(condition, type_name, context))
-                    .unwrap_or(false)
-            {
-                if !found.iter().any(|(name, _)| name == spread) {
-                    found.push((spread.to_string(), Presence::of(spec.directives.as_ref())));
-                }
-            }
-            if visited.iter().any(|name| name == spread) {
-                continue;
-            }
-            visited.push(spread.to_string());
-            if let Some(inner) = fragment_selection_of(context.document, spread) {
-                walk(inner, true, type_name, context, found, visited);
-            }
-        }
-    }
-    walk(selection, false, type_name, context, &mut found, &mut visited);
+    let mut found: Vec<(String, Presence)> = selection
+        .fragments
+        .iter()
+        .filter_map(|(spread, spec)| {
+            let condition = fragment_type_of(context.fragment_types, spread)?;
+            intersects(condition, type_name, context)
+                .then(|| (spread.to_string(), Presence::of(spec.directives.as_ref())))
+        })
+        .collect();
     found.sort_by(|a, b| compare_names(&a.0, &b.0));
     found
 }
@@ -3271,34 +3249,54 @@ pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
     persisted: bool,
     keep_artifact: F,
 ) -> Vec<(String, String)> {
-    let mut files: Vec<(String, String)> = Vec::new();
+    emit_tree_with_types(documents, schema, config, persisted, keep_artifact, |doc| {
+        &doc.fragment_types
+    })
+}
+
+pub(crate) fn emit_tree_with_types<'a>(
+    documents: &'a [IrDocument],
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    persisted: bool,
+    keep_artifact: impl Fn(&IrDocument) -> bool,
+    types: impl Fn(&'a IrDocument) -> &'a [(String, String)],
+) -> Vec<(String, String)> {
     let conditional = conditional_fragments(documents);
-    for document in documents {
-        if !keep_artifact(document) {
-            continue;
-        }
-        files.push((
+    let artifacts: Vec<_> = documents
+        .iter()
+        .filter(|document| keep_artifact(document))
+        .map(|document| (document, types(document)))
+        .collect();
+    let artifact = |&(document, fragment_types): &(&IrDocument, &[(String, String)])| {
+        (
             format!("artifacts/{}.ts", document.name),
-            emit_artifact(document, schema, config, &conditional),
-        ));
-    }
-    files.push(("index.ts".into(), emit_index(documents)));
-    files.push((
-        "ambient.d.ts".into(),
-        emit_ambient(documents, &config.routing.document_extensions()),
-    ));
-    files.push(("props.ts".into(), emit_props_file(documents)));
-    files.push(("schema.graphql".into(), emit_schema_file(schema)));
-    files.push(("graphql/enums.ts".into(), emit_enums(schema)));
-    files.push(("graphql/inputs.ts".into(), emit_inputs(schema)));
-    files.push(("tsconfig.json".into(), emit_tsconfig()));
-    files.push(("runtime/index.ts".into(), emit_runtime_index(schema, config)));
-    files.push(("manifest.json".into(), emit_manifest(documents, schema, config, persisted)));
-    if persisted {
-        files.push((
-            PERSISTED_MANIFEST_FILE.into(),
-            emit_persisted_manifest(documents, COMPILER_VERSION),
-        ));
-    }
+            render_artifact(document, schema, config, &conditional, fragment_types),
+        )
+    };
+    let (mut files, aggregate) = crate::session::ordered_map_with(&artifacts, artifact, || {
+        let mut files = vec![
+            ("index.ts".into(), emit_index(documents)),
+            (
+                "ambient.d.ts".into(),
+                emit_ambient(documents, &config.routing.document_extensions()),
+            ),
+            ("props.ts".into(), emit_props_file(documents)),
+            ("schema.graphql".into(), emit_schema_file(schema)),
+            ("graphql/enums.ts".into(), emit_enums(schema)),
+            ("graphql/inputs.ts".into(), emit_inputs(schema)),
+            ("tsconfig.json".into(), emit_tsconfig()),
+            ("runtime/index.ts".into(), emit_runtime_index(schema, config)),
+            ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),
+        ];
+        if persisted {
+            files.push((
+                PERSISTED_MANIFEST_FILE.into(),
+                emit_persisted_manifest(documents, COMPILER_VERSION),
+            ));
+        }
+        files
+    });
+    files.extend(aggregate);
     files
 }

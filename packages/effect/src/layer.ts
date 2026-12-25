@@ -20,6 +20,7 @@ import type {
   CachePolicy,
   Client,
   ClientPlugin,
+  FetchHeaders,
   FetchLike,
   SerializedCache,
   SubscribeFn,
@@ -63,8 +64,8 @@ interface FlammeConfigBase {
 export interface FlammeEndpointConfig extends FlammeConfigBase {
   /** The GraphQL endpoint. */
   readonly url: string;
-  /** Headers sent with every request. */
-  readonly headers?: Readonly<Record<string, string>>;
+  /** Static HTTP headers or a sync/async function returning headers for each request. */
+  readonly headers?: FetchHeaders;
   /** The underlying `fetch`; defaults to `globalThis.fetch`. */
   readonly fetch?: FetchLike;
   /** Request credentials mode. */
