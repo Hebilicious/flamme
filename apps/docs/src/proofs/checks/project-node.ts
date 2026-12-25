@@ -61,11 +61,11 @@ function splitLines(text: string): string[] {
   return trimmed === '' ? [] : trimmed.split('\n');
 }
 
-/** The exit code a failed `execFile` call carries, or `4` (the CLI's internal error) when it has none. */
+/** The exit code a failed `execFile` call carries, or `5` (the CLI's internal error) when it has none. */
 function exitCodeOf(error: unknown): number {
   const code: unknown =
     typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
-  return typeof code === 'number' ? code : 4;
+  return typeof code === 'number' ? code : 5;
 }
 
 /** One stream of a failed `execFile` call, or `''` when the error carries none. */
