@@ -54,12 +54,25 @@ export { Deferred, useDeferred } from './deferred.js';
 export type { DeferredBoundary, DeferredInput, DeferredSource } from './deferred.js';
 
 export { useMutation } from './mutation.js';
-export type { DeepPartial, MutateOptions, MutationHandle, MutationOutcome } from './mutation.js';
+export type {
+  DeepPartial,
+  MutateOptions,
+  MutationHandle,
+  MutationOutcome,
+  UseMutationOptions,
+} from './mutation.js';
 
 export { useSubscription } from './subscription.js';
 export type { SubscriptionHandle } from './subscription.js';
 
-export { Pending, PendingValue, isComplete, isLoaded, isPending } from '@flamme-graphql/runtime';
+export {
+  Pending,
+  PendingValue,
+  createFragmentRef,
+  isComplete,
+  isLoaded,
+  isPending,
+} from '@flamme-graphql/runtime';
 export { fragmentKey, isFragmentRef } from '@flamme-graphql/runtime';
 
 export type {

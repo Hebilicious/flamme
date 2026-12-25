@@ -78,7 +78,7 @@ expected: A write made offline stays queued with its optimistic state across a r
 
 ## Running local mutations
 
-Use `useMutation()` identically to online mode and inspect `outcome`:
+Use `useMutation()` identically to online mode and inspect `outcome`, or call `mutateOutcome()` to receive each call's own `MutationOutcome` directly when concurrent writes may overlap, and `discard(id)` to drop a superseded queued or parked entry. Pass `{ local: false }` (`useMutation(Doc, { local: false })`) for device-local mutations that execute immediately against a local transport without entering the offline network queue.
 
 ```vue:src/components/FavoriteButton.vue
 <script setup vapor lang="ts">
@@ -86,12 +86,12 @@ import { useMutation } from '@flamme-graphql/vue';
 import { ref } from 'vue';
 import ToggleFavorite from '../documents/ToggleFavorite.gql';
 
-const { mutate, pending, outcome } = useMutation(ToggleFavorite);
+const { mutateOutcome, discard, pending } = useMutation(ToggleFavorite);
 const mutationError = ref<string | null>(null);
 
 async function toggleFavorite(id: number, currentFavorite: boolean): Promise<void> {
   mutationError.value = null;
-  await mutate({
+  const result = await mutateOutcome({
     variables: { id },
     optimistic: {
       toggleFavorite: {
@@ -100,8 +100,8 @@ async function toggleFavorite(id: number, currentFavorite: boolean): Promise<voi
     },
   });
 
-  if (outcome.value?.status === 'parked') {
-    mutationError.value = outcome.value.error.message;
+  if (result.status === 'parked') {
+    mutationError.value = result.error.message;
   }
 }
 </script>

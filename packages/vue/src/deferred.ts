@@ -118,6 +118,9 @@ export function useDeferred(
  * has been merged and its `#fallback` slot until then; the fallback receives `{ pending, failed }` so
  * a broken stream can render an error hint rather than shimmer forever.
  *
+ * Uses `defineComponent` for standard Vue and Vapor-interop apps. Pure Vue 3.6 Vapor apps running
+ * `createVaporApp` without `vaporInteropPlugin` should use {@link useDeferred} directly.
+ *
  * ```vue
  * <Deferred :result="query" label="evolutionChain">
  *   <EvolutionChain :species="species" />

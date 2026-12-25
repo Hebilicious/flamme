@@ -347,8 +347,8 @@ query Info($id: Int!) {
 
 Resolvable fragments (`Node` or `resolveQuery`) receive a compiled `refetchArtifact` companion powering two features:
 
-- **Missing-field recovery (`fetchMissing`):** When a fragment reads `partial: true` (after HMR, eviction, or a partial snapshot), `useFragment(props.user, UserCard, { fetchMissing: true })` batches missing fields for mounted records into one request per tick (`nodes(ids:)` or aliased `node()`). Defaults to `true` in dev, supports `<Suspense>` via `await useFragment(...)`, and stops after one attempt if the server omits a field.
-- **Client-side `@defer` (`defer: 'client'`):** Strips `@defer` spreads transitively from the wire query (including inside fragments) and fetches them via refetch companions when the owning query or fragment mounts, so `<Deferred>`, `useDeferred`, and `useFragment` work against GraphQL servers without incremental delivery. Inline `@defer` inside a fragment is rejected with `FLM1008` in client mode.
+- **Missing-field recovery (`fetchMissing`) and `refetch()`:** When a fragment reads `partial: true` (after HMR, eviction, a partial snapshot, or a key constructed via `createFragmentRef(Artifact, key)`), `useFragment(ref, UserCard, { fetchMissing: true })` batches missing fields for mounted records into one request per tick (`nodes(ids:)` or aliased `node()`). Defaults to `true` in dev, supports `<Suspense>` via `await useFragment(...)`, and stops after one attempt if the server omits a field. Call the handle's `refetch()` method to retry or force a fresh `NetworkOnly` fetch of the current record.
+- **Client-side `@defer` (`defer: 'client'`):** Strips `@defer` spreads transitively from the wire query (including inside fragments) and fetches them via refetch companions when the owning query or fragment mounts, so `<Deferred>` (VDOM / Vapor-interop), `useDeferred` (pure Vapor and SSR), and `useFragment` work against GraphQL servers without incremental delivery. Inline `@defer` inside a fragment is rejected with `FLM1008` in client mode.
 
 ## Composing nested fragments
 

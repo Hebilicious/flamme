@@ -126,6 +126,8 @@ export interface FlammeClientOptions {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   /** The key fields used for a type with no entry. */
   readonly defaultKeys?: readonly string[];
+  /** Embedded value-object types opted into field-level merging (`cacheMerge` from `$flamme`). */
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   /** Custom scalar codecs (`marshal` / `unmarshal`), forwarded to `createClient`. */
   readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to `createClient`. Default `'infinite'`. */
@@ -177,6 +179,8 @@ export interface FlammeOptions<N extends string = string> {
   readonly keys?: Readonly<Record<string, readonly string[]>>;
   /** The key fields used for a type with no entry. */
   readonly defaultKeys?: readonly string[];
+  /** Embedded value-object types opted into field-level merging (`cacheMerge` from `$flamme`). */
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
   /** Custom scalar codecs (`marshal` / `unmarshal`), forwarded to {@link FlammeOptions.createClient}. */
   readonly scalars?: ScalarCodecs;
   /** Milliseconds after which a read is stale, forwarded to {@link FlammeOptions.createClient}. Default `'infinite'`. */
@@ -313,6 +317,7 @@ function clientConfigOf(
     ...(options.cachePolicy === undefined ? {} : { cachePolicy: options.cachePolicy }),
     ...(options.keys === undefined ? {} : { keys: options.keys }),
     ...(options.defaultKeys === undefined ? {} : { defaultKeys: options.defaultKeys }),
+    ...(options.mergeTypes === undefined ? {} : { mergeTypes: options.mergeTypes }),
     ...(options.scalars === undefined ? {} : { scalars: options.scalars }),
     ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
     ...(options.gc === undefined ? {} : { gc: options.gc }),
