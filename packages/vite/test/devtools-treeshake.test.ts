@@ -40,6 +40,13 @@ const INSTRUMENTATION_IDENTIFIERS = [
   'activeVars',
 ];
 
+const TESTING_IDENTIFIERS = [
+  'createMockClient',
+  'mockFragment',
+  'mountWithFlamme',
+  'createFlammeTestingPlugin',
+];
+
 async function bundleApp(
   source: string,
   mode: 'production' | 'development',
@@ -131,6 +138,9 @@ describe('Vue DevTools production tree-shaking', () => {
     for (const bundle of [unminifiedDefault, unminifiedEnabled, unminifiedDisabled]) {
       expect(bundle.length).toBeGreaterThan(10_000);
       for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
+        expect(bundle).not.toContain(identifier);
+      }
+      for (const identifier of TESTING_IDENTIFIERS) {
         expect(bundle).not.toContain(identifier);
       }
     }

@@ -244,6 +244,17 @@ function checkRecordComplete(
     return false;
   }
 
+  if (selection.abstractFields !== undefined) {
+    const typename = context.storage.get(recordId, '__typename', top);
+    const branch =
+      typeof typename === 'string'
+        ? (selection.abstractFields[typename] ?? selection.abstractFields['%other'])
+        : undefined;
+    if (branch !== undefined) {
+      selection = mergeRootAbstract(selection, branch);
+    }
+  }
+
   const fields = selection.fields;
   if (selection.scalarKeys !== undefined && stepsFromConnection !== 1) {
     for (let index = 0; index < selection.scalarKeys.length; index += 1) {
@@ -831,6 +842,17 @@ function readRecord(
     state.context.storage.hasOptimisticOverlay(recordId, state.top)
   ) {
     state.optimisticTouched = true;
+  }
+
+  if (selection.abstractFields !== undefined) {
+    const typename = state.context.storage.get(recordId, '__typename', state.top);
+    const branch =
+      typeof typename === 'string'
+        ? (selection.abstractFields[typename] ?? selection.abstractFields['%other'])
+        : undefined;
+    if (branch !== undefined) {
+      selection = mergeRootAbstract(selection, branch);
+    }
   }
 
   const out: Record<string, unknown> = {};
@@ -2034,6 +2056,22 @@ function selectionFor(
     return base;
   }
   return mergeSelections(base, branch);
+}
+
+function mergeRootAbstract(
+  base: SubscriptionSelection,
+  branch: SubscriptionSelection,
+): SubscriptionSelection {
+  const fragmentAliases =
+    base.fragmentAliases === undefined && branch.fragmentAliases === undefined
+      ? undefined
+      : { ...base.fragmentAliases, ...branch.fragmentAliases };
+  return {
+    fields: { ...base.fields, ...branch.fields },
+    fragments: { ...base.fragments, ...branch.fragments },
+    ...(fragmentAliases === undefined ? {} : { fragmentAliases }),
+    ...(branch.abstractFields === undefined ? {} : { abstractFields: branch.abstractFields }),
+  };
 }
 
 function mergeSelections(

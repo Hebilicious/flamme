@@ -54,5 +54,6 @@ console.log(snapshot.clients[0]?.layers);
 ## Related pages
 
 - [Cache](/cache) for normalized record keys and optimistic layers.
+- [Testing](/testing) for server-free mock clients and strict fragment seeding.
 - [Local-first](/local-first) for durable snapshots and the offline outbox.
 - [Nuxt](/nuxt) for Nuxt DevTools configuration.

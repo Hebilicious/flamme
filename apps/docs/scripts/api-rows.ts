@@ -173,6 +173,14 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'One-shot queries and mutations with masked fragment reads, cache subscriptions and optional SSR snapshots.',
   },
   {
+    key: 'runtime/testing',
+    pkg: 'runtime',
+    title: '@flamme-graphql/runtime/testing',
+    entry: 'packages/runtime/src/testing.ts',
+    blurb:
+      'Server-free deterministic mock client (`createMockClient`) and strict fragment seeder (`mockFragment`). Zero bytes in production bundles.',
+  },
+  {
     key: 'vue',
     pkg: 'vue',
     title: '@flamme-graphql/vue',
@@ -187,6 +195,14 @@ export const SECTIONS: readonly SectionDefinition[] = [
     blurb:
       'Vue DevTools and Nuxt DevTools inspector and operations timeline plugin. Tree-shaken to 0 ' +
       'bytes in production builds.',
+  },
+  {
+    key: 'vue/testing',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/testing',
+    entry: 'packages/vue/src/testing.ts',
+    blurb:
+      'Thin Vue component testing helpers (`mountWithFlamme`, `createFlammeTestingPlugin`) backed by `@flamme-graphql/runtime/testing`. Zero bytes in production bundles.',
   },
   {
     key: 'vite',
