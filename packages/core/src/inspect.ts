@@ -10,6 +10,7 @@
  */
 import type { ASTNode, DocumentNode, SelectionSetNode } from 'graphql';
 
+import { analyzeDocumentCardinality, type DocumentCardinality } from './cardinality.js';
 import type {
   ArtifactKind,
   CachePolicy,
@@ -118,6 +119,8 @@ export interface DocumentExplanation {
   readonly paginated: readonly (readonly string[])[];
   readonly refetch?: RefetchSpec;
   readonly variables: readonly ExplainVariable[];
+  /** Static list-cardinality bounds computed by the Rust compiler. */
+  readonly cardinality: DocumentCardinality;
   /** The names the generated artifact module exports for this document. */
   readonly types: readonly string[];
 }
@@ -192,6 +195,16 @@ export function explainDocument(document: IrDocument, schema: SchemaIndex): Docu
       type,
       hasDefault: Object.hasOwn(document.input.defaults, name),
     }));
+  const variableDefaults: Record<string, number> = {};
+  for (const [varName, value] of Object.entries(document.input.defaults)) {
+    if (typeof value === 'number' && Number.isInteger(value)) {
+      variableDefaults[varName] = value;
+    }
+  }
+  const cardinality = analyzeDocumentCardinality(schema.sdl, document.raw, {
+    documentName: document.name,
+    variableDefaults,
+  });
   return {
     name: document.name,
     kind: document.kind,
@@ -208,6 +221,7 @@ export function explainDocument(document: IrDocument, schema: SchemaIndex): Docu
     paginated: document.paginated,
     ...(document.refetch === undefined ? {} : { refetch: document.refetch }),
     variables,
+    cardinality,
     types: artifactTypeNames(document.name, document.kind),
   };
 }

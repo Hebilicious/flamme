@@ -9,6 +9,7 @@ policy      CacheOrNetwork
 partial     false
 lists       (none)
 pagination  (none)
+cardinality (none)
 keys        species  Species  id
             species.sprites  SpeciesSprites  (none)
 raw:

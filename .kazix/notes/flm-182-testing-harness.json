@@ -1,0 +1,10 @@
+{
+  "summary": "Ship @flamme-graphql/runtime/testing and @flamme-graphql/vue/testing subpath testing harness with createMockClient, mockFragment, mountWithFlamme, and createFlammeTestingPlugin.",
+  "kind": "feature",
+  "changes": {
+    "runtime": "minor",
+    "vue": "minor",
+    "vite": "patch",
+    "tooling": "patch"
+  }
+}

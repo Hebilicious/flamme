@@ -50,6 +50,8 @@ export {
 export {
   CompileError,
   EmitError,
+  GitError,
+  ManifestError,
   SchemaError,
   createDiagnostic,
   formatDiagnostic,
@@ -119,6 +121,47 @@ export {
   type FragmentSpreadSite,
   type ReferencesResult,
 } from './inspect.js';
+export {
+  analyzeSchemaUsage,
+  type OverlapEquality,
+  type RootFieldOverlap,
+  type RootFieldSelectionSite,
+  type SchemaUsageOptions,
+  type SchemaUsageReport,
+  type UsageEntry,
+  type UsageMemberKind,
+  type UsageSite,
+  type UsageTypeKind,
+} from './usage.js';
+export {
+  analyzeSchemaImpact,
+  type AffectedDeployedOperation,
+  type AffectedSourceSite,
+  type ImpactChange,
+  type ImpactFailOn,
+  type ImpactSeverity,
+  type ImpactSummary,
+  type SchemaImpactOptions,
+  type SchemaImpactReport,
+} from './impact.js';
+export {
+  analyzeDocumentCardinality,
+  type CardinalityBound,
+  type CardinalityBoundKind,
+  type CardinalityEntry,
+  type DocumentCardinality,
+  type DocumentCardinalityOptions,
+} from './cardinality.js';
+export {
+  analyzeOperationsDiff,
+  type DiffBaseSource,
+  type DiffFailOn,
+  type DiffOperationEntry,
+  type DiffOperationStatus,
+  type OperationsDiffOptions,
+  type OperationsDiffReport,
+  type OperationsDiffSummary,
+} from './diff.js';
 export {
   fragmentImportViolation,
   resolveFragmentOwner,

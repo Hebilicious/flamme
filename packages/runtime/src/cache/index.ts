@@ -75,7 +75,7 @@ import {
   toSerializedPage,
 } from './pages.js';
 import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
-import { detectPayloadOmissions } from '../omissions.js';
+import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
 import type { GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
 import { InMemoryStorage } from './storage.js';
@@ -229,8 +229,16 @@ export class Cache {
     data: unknown,
     variables: Variables,
     existingErrors?: readonly GraphQLResponseError[] | null,
+    options?: DetectPayloadOmissionsOptions,
   ): readonly GraphQLResponseError[] {
-    return detectPayloadOmissions(selection, data, variables, existingErrors, this.#fragments);
+    return detectPayloadOmissions(
+      selection,
+      data,
+      variables,
+      existingErrors,
+      this.#fragments,
+      options,
+    );
   }
 
   /**

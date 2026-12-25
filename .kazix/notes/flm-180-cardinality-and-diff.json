@@ -1,0 +1,10 @@
+{
+  "summary": "Add Rust static list-cardinality analysis in flamme explain, git merge-base and persisted.json operations diffing (analyzeOperationsDiff, FLM2014 GitError), and the flamme diff / operations_diff CLI and MCP capability.",
+  "kind": "feature",
+  "changes": {
+    "cli": "minor",
+    "core": "minor",
+    "core-wasm32-wasi": "minor",
+    "tooling": "patch"
+  }
+}
