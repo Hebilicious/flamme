@@ -102,6 +102,17 @@ export class ManifestError extends Error {
   }
 }
 
+/** Thrown when a git base ref or repository lookup fails during `flamme diff` (`FLM2014`). */
+export class GitError extends Error {
+  /** Stable error code. */
+  readonly code = 'FLM2014' as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'GitError';
+  }
+}
+
 /** Builds a diagnostic, keeping optional fields absent rather than `undefined`. */
 export function createDiagnostic(input: {
   readonly code: `FLM${number}`;

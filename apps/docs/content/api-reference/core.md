@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 159
+exports: 174
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -547,6 +547,17 @@ class EmitError extends Error {
 }
 ```
 
+### `GitError`
+
+`class` · `src/diagnostics.ts`
+
+```ts
+class GitError extends Error {
+  readonly code: "FLM2014";
+  constructor(message: string);
+}
+```
+
 ### `ManifestError`
 
 `class` · `src/diagnostics.ts`
@@ -1082,6 +1093,7 @@ interface DocumentExplanation {
   readonly paginated: readonly (readonly string[])[];
   readonly refetch?: RefetchSpec;
   readonly variables: readonly ExplainVariable[];
+  readonly cardinality: DocumentCardinality;
   readonly types: readonly string[];
 }
 ```
@@ -1460,6 +1472,179 @@ interface SchemaImpactReport {
 }
 ```
 
+### `analyzeDocumentCardinality`
+
+`function` · `src/cardinality.ts`
+
+```ts
+function analyzeDocumentCardinality(
+  schemaSdl: string,
+  documentRaw: string,
+  options?: DocumentCardinalityOptions,
+): DocumentCardinality;
+```
+
+### `CardinalityBound`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface CardinalityBound {
+  readonly kind: CardinalityBoundKind;
+  readonly value?: number;
+  readonly argument?: string;
+  readonly variable?: string;
+}
+```
+
+### `CardinalityBoundKind`
+
+`type` · `src/cardinality.ts`
+
+```ts
+type CardinalityBoundKind = "literal" | "default" | "variable" | "unbounded";
+```
+
+### `CardinalityEntry`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface CardinalityEntry {
+  readonly path: readonly string[];
+  readonly fieldType: string;
+  readonly connection: boolean;
+  readonly depth: number;
+  readonly ownBound: CardinalityBound;
+  readonly effectiveBound: CardinalityBound;
+}
+```
+
+### `DocumentCardinality`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface DocumentCardinality {
+  readonly lists: readonly CardinalityEntry[];
+  readonly maxDepth: number;
+  readonly worstBound?: CardinalityBound;
+  readonly literalCount: number;
+  readonly defaultCount: number;
+  readonly variableCount: number;
+  readonly unboundedCount: number;
+}
+```
+
+### `DocumentCardinalityOptions`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface DocumentCardinalityOptions {
+  readonly documentName?: string | undefined;
+  readonly variableDefaults?: Readonly<Record<string, number>> | undefined;
+}
+```
+
+### `analyzeOperationsDiff`
+
+`function` · `src/diff.ts`
+
+```ts
+async function analyzeOperationsDiff(
+  config: ResolvedConfig,
+  options?: OperationsDiffOptions,
+): Promise<OperationsDiffReport>;
+```
+
+### `DiffBaseSource`
+
+`type` · `src/diff.ts`
+
+```ts
+type DiffBaseSource = "persisted" | "compiled";
+```
+
+### `DiffFailOn`
+
+`type` · `src/diff.ts`
+
+```ts
+type DiffFailOn = "none" | "regression" | "unbounded" | "removed" | "any";
+```
+
+### `DiffOperationEntry`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface DiffOperationEntry {
+  readonly name: string;
+  readonly kind: ArtifactKind;
+  readonly status: DiffOperationStatus;
+  readonly beforeCardinality?: DocumentCardinality;
+  readonly afterCardinality?: DocumentCardinality;
+  readonly regression?: string;
+}
+```
+
+### `DiffOperationStatus`
+
+`type` · `src/diff.ts`
+
+```ts
+type DiffOperationStatus = "added" | "removed" | "changed";
+```
+
+### `OperationsDiffOptions`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface OperationsDiffOptions {
+  readonly base?: string | undefined;
+  readonly markdown?: boolean | undefined;
+  readonly failOn?: DiffFailOn | undefined;
+  readonly client?: string | undefined;
+}
+```
+
+### `OperationsDiffReport`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface OperationsDiffReport {
+  readonly ok: boolean;
+  readonly baseRef: string;
+  readonly mergeBase: string;
+  readonly baseSource: DiffBaseSource;
+  readonly failOn: DiffFailOn;
+  readonly client?: string;
+  readonly summary: OperationsDiffSummary;
+  readonly operations: readonly DiffOperationEntry[];
+  readonly markdown?: string;
+  readonly diagnostics: readonly Diagnostic[];
+}
+```
+
+### `OperationsDiffSummary`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface OperationsDiffSummary {
+  readonly added: number;
+  readonly removed: number;
+  readonly changed: number;
+  readonly unchanged: number;
+  readonly renamed: number;
+  readonly regressions: number;
+  readonly unbounded: number;
+}
+```
+
 ### `fragmentImportViolation`
 
 `function` · `src/fragment-ownership.ts`
@@ -1598,6 +1783,8 @@ interface NativeModule {
   compileProject(requestJson: string): string;
   analyzeUsage?(requestJson: string): string;
   analyzeImpact?(requestJson: string): string;
+  analyzeCardinality?(requestJson: string): string;
+  analyzeDiff?(requestJson: string): string;
   lspCreateSession?(presetJson: string): number;
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   lspCloseSession?(sessionId: number): void;

@@ -27,6 +27,8 @@ const VALUES = [
   'INTROSPECTION_QUERY',
   'LAYOUT_MODULE_FILE',
   'PAGE_MODULE_FILE',
+  'analyzeDocumentCardinality',
+  'analyzeOperationsDiff',
   'analyzeSchemaImpact',
   'analyzeSchemaUsage',
   'analyzeVueSfc',
@@ -86,6 +88,7 @@ const CLASSES = [
   'CompileError',
   'ConfigError',
   'EmitError',
+  'GitError',
   'ManifestError',
   'SchemaError',
 ] as const;

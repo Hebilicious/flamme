@@ -1,9 +1,13 @@
+import { execFile } from 'node:child_process';
 import { PassThrough } from 'node:stream';
+import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/index.js';
 import { createFixture, type CliFixture } from './fixture.js';
+
+const execFileAsync = promisify(execFile);
 
 const fixtures: CliFixture[] = [];
 
@@ -136,13 +140,14 @@ describe('flamme mcp', () => {
     ]);
 
     const tools = responses.find((msg) => msg.id === 2)?.result?.['tools'];
-    expect(tools).toHaveLength(7);
+    expect(tools).toHaveLength(8);
     const readOnly = { readOnlyHint: true, idempotentHint: true };
     const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
     expect(tools).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'document_explain', annotations: readOnly }),
         expect.objectContaining({ name: 'fragment_refs', annotations: readOnly }),
+        expect.objectContaining({ name: 'operations_diff', annotations: readOnly }),
         expect.objectContaining({ name: 'project_check', annotations: readOnly }),
         expect.objectContaining({ name: 'project_generate', annotations: destructive }),
         expect.objectContaining({ name: 'project_init', annotations: destructive }),
@@ -237,6 +242,57 @@ describe('flamme mcp', () => {
     const cliCode = await run(['impact', 'server/next.graphql'], project.io);
     expect(cliCode).toBe(1);
     expect(JSON.parse(project.out.join('\n'))).toEqual(impactResult?.['structuredContent']);
+  });
+
+  it('sets isError on operations_diff negative verdict and matches CLI JSON', async () => {
+    const project = await createFixture({
+      'server/schema.graphql':
+        'type Query { items(limit: Int): [Item!]! allItems: [Item!]! }\ntype Item { id: ID! }\n',
+      'src/Info.gql': null,
+      'src/ListItems.gql': 'query ListItems { items(limit: 10) { id } }\n',
+    });
+    fixtures.push(project);
+    const gitEnv = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Flamme Test',
+      GIT_AUTHOR_EMAIL: 'test@flamme.dev',
+      GIT_COMMITTER_NAME: 'Flamme Test',
+      GIT_COMMITTER_EMAIL: 'test@flamme.dev',
+    };
+    await execFileAsync('git', ['init', '-b', 'main'], { cwd: project.root, env: gitEnv });
+    await execFileAsync('git', ['add', '-A'], { cwd: project.root, env: gitEnv });
+    await execFileAsync('git', ['commit', '-m', 'base'], { cwd: project.root, env: gitEnv });
+    await execFileAsync('git', ['checkout', '-b', 'feat'], { cwd: project.root, env: gitEnv });
+    await project.write('src/Unbounded.gql', 'query Unbounded { allItems { id } }\n');
+
+    const responses = await callMcp(project.root, [
+      INITIALIZE,
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'operations_diff',
+          arguments: { base: 'main', failOn: 'regression', markdown: true },
+        },
+      },
+    ]);
+
+    const diffResult = responses.find((msg) => msg.id === 2)?.result;
+    expect(diffResult?.['isError']).toBe(true);
+    expect(diffResult?.['structuredContent']).toMatchObject({
+      ok: false,
+      failOn: 'regression',
+      summary: { added: 1, regressions: 1, unbounded: 1 },
+    });
+
+    const cliCode = await run(
+      ['diff', '--base', 'main', '--fail-on', 'regression', '--markdown'],
+      project.io,
+    );
+    expect(cliCode).toBe(1);
+    expect(JSON.parse(project.out.join('\n'))).toEqual(diffResult?.['structuredContent']);
   });
 
   it('sets isError on project_check when the project has compile errors', async () => {

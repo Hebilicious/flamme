@@ -32,6 +32,7 @@ export function buildFlammeCatalog(): Catalog {
           refs: { capability: 'fragment.refs', arguments: ['fragment'] },
           usage: { capability: 'schema.usage', arguments: ['type'] },
           impact: { capability: 'schema.impact', arguments: ['nextSchema'] },
+          diff: { capability: 'operations.diff' },
           init: { capability: 'project.init' },
           lsp: { capability: 'lsp.serve' },
           mcp: { capability: 'mcp.serve' },
@@ -226,6 +227,54 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const cardinalityBound = catalog.type('CardinalityBound', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['kind'],
+    properties: {
+      kind: { enum: ['literal', 'default', 'variable', 'unbounded'] },
+      value: { type: 'integer', minimum: 0 },
+      argument: { type: 'string' },
+      variable: { type: 'string' },
+    },
+  });
+
+  const cardinalityEntry = catalog.type('CardinalityEntry', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['path', 'fieldType', 'connection', 'depth', 'ownBound', 'effectiveBound'],
+    properties: {
+      path: { type: 'array', items: { type: 'string' } },
+      fieldType: { type: 'string' },
+      connection: { type: 'boolean' },
+      depth: { type: 'integer', minimum: 1 },
+      ownBound: cardinalityBound,
+      effectiveBound: cardinalityBound,
+    },
+  });
+
+  const documentCardinality = catalog.type('DocumentCardinality', {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'lists',
+      'maxDepth',
+      'literalCount',
+      'defaultCount',
+      'variableCount',
+      'unboundedCount',
+    ],
+    properties: {
+      lists: { type: 'array', items: cardinalityEntry },
+      maxDepth: { type: 'integer', minimum: 0 },
+      worstBound: cardinalityBound,
+      literalCount: { type: 'integer', minimum: 0 },
+      defaultCount: { type: 'integer', minimum: 0 },
+      variableCount: { type: 'integer', minimum: 0 },
+      unboundedCount: { type: 'integer', minimum: 0 },
+    },
+  });
+
   const documentExplanation = catalog.type('DocumentExplanation', {
     type: 'object',
     required: [
@@ -240,6 +289,7 @@ export function buildFlammeCatalog(): Catalog {
       'lists',
       'paginated',
       'variables',
+      'cardinality',
       'types',
     ],
     properties: {
@@ -260,6 +310,7 @@ export function buildFlammeCatalog(): Catalog {
       paginated: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
       refetch: refetchSpec,
       variables: { type: 'array', items: explainVariable },
+      cardinality: documentCardinality,
       types: { type: 'array', items: { type: 'string' } },
     },
   });
@@ -430,6 +481,35 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const diffOperationEntry = catalog.type('DiffOperationEntry', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'kind', 'status'],
+    properties: {
+      name: { type: 'string' },
+      kind: artifactKind,
+      status: { enum: ['added', 'removed', 'changed'] },
+      beforeCardinality: documentCardinality,
+      afterCardinality: documentCardinality,
+      regression: { type: 'string' },
+    },
+  });
+
+  const operationsDiffSummary = catalog.type('OperationsDiffSummary', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['added', 'removed', 'changed', 'unchanged', 'renamed', 'regressions', 'unbounded'],
+    properties: {
+      added: { type: 'integer', minimum: 0 },
+      removed: { type: 'integer', minimum: 0 },
+      changed: { type: 'integer', minimum: 0 },
+      unchanged: { type: 'integer', minimum: 0 },
+      renamed: { type: 'integer', minimum: 0 },
+      regressions: { type: 'integer', minimum: 0 },
+      unbounded: { type: 'integer', minimum: 0 },
+    },
+  });
+
   const initChange = catalog.type('InitChange', {
     type: 'object',
     additionalProperties: false,
@@ -469,6 +549,17 @@ export function buildFlammeCatalog(): Catalog {
     required: ['_tag', 'code', 'message'],
     properties: {
       _tag: { const: 'ManifestError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
+  const gitError = catalog.type('GitError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'GitError' },
       code: { type: 'string' },
       message: { type: 'string' },
     },
@@ -785,6 +876,69 @@ export function buildFlammeCatalog(): Catalog {
       ConfigError: configError,
       SchemaError: schemaError,
       ManifestError: manifestError,
+    },
+  });
+
+  catalog.capability('operations.diff', {
+    description:
+      'Compare current compiled operations against a git merge-base (in-memory compile or base persisted.json) and report static list-cardinality regressions.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        base: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Git ref to compare against (defaults to origin/main, main, origin/master, or master).',
+        },
+        markdown: {
+          type: 'boolean',
+          description: 'Include a PR-comment-ready Markdown summary table.',
+        },
+        failOn: {
+          enum: ['none', 'regression', 'unbounded', 'removed', 'any'],
+          description:
+            'Condition that returns an AcidCat negative verdict (exit 1). Defaults to none.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'ok',
+        'baseRef',
+        'mergeBase',
+        'baseSource',
+        'failOn',
+        'summary',
+        'operations',
+        'diagnostics',
+      ],
+      properties: {
+        ok: { type: 'boolean' },
+        baseRef: { type: 'string' },
+        mergeBase: { type: 'string' },
+        baseSource: { enum: ['persisted', 'compiled'] },
+        failOn: { enum: ['none', 'regression', 'unbounded', 'removed', 'any'] },
+        client: { type: 'string' },
+        summary: operationsDiffSummary,
+        operations: { type: 'array', items: diffOperationEntry },
+        markdown: { type: 'string' },
+        diagnostics: { type: 'array', items: diagnostic },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      GitError: gitError,
+      CompileFailed: compileFailed,
     },
   });
 

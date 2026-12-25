@@ -132,6 +132,71 @@ const $def_ArtifactKind = {
   ]
 } as const;
 
+const $def_CardinalityBound = {
+  "additionalProperties": false,
+  "properties": {
+    "argument": {
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "literal",
+        "default",
+        "variable",
+        "unbounded"
+      ]
+    },
+    "value": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "variable": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "type": "object"
+} as const;
+
+const $def_CardinalityEntry = {
+  "additionalProperties": false,
+  "properties": {
+    "connection": {
+      "type": "boolean"
+    },
+    "depth": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "effectiveBound": {
+      "$ref": "#/$defs/CardinalityBound"
+    },
+    "fieldType": {
+      "type": "string"
+    },
+    "ownBound": {
+      "$ref": "#/$defs/CardinalityBound"
+    },
+    "path": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "path",
+    "fieldType",
+    "connection",
+    "depth",
+    "ownBound",
+    "effectiveBound"
+  ],
+  "type": "object"
+} as const;
+
 const $def_CompileFailed = {
   "additionalProperties": false,
   "properties": {
@@ -230,8 +295,89 @@ const $def_Diagnostic = {
   "type": "object"
 } as const;
 
+const $def_DiffOperationEntry = {
+  "additionalProperties": false,
+  "properties": {
+    "afterCardinality": {
+      "$ref": "#/$defs/DocumentCardinality"
+    },
+    "beforeCardinality": {
+      "$ref": "#/$defs/DocumentCardinality"
+    },
+    "kind": {
+      "$ref": "#/$defs/ArtifactKind"
+    },
+    "name": {
+      "type": "string"
+    },
+    "regression": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "added",
+        "removed",
+        "changed"
+      ]
+    }
+  },
+  "required": [
+    "name",
+    "kind",
+    "status"
+  ],
+  "type": "object"
+} as const;
+
+const $def_DocumentCardinality = {
+  "additionalProperties": false,
+  "properties": {
+    "defaultCount": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lists": {
+      "items": {
+        "$ref": "#/$defs/CardinalityEntry"
+      },
+      "type": "array"
+    },
+    "literalCount": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "maxDepth": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unboundedCount": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "variableCount": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "worstBound": {
+      "$ref": "#/$defs/CardinalityBound"
+    }
+  },
+  "required": [
+    "lists",
+    "maxDepth",
+    "literalCount",
+    "defaultCount",
+    "variableCount",
+    "unboundedCount"
+  ],
+  "type": "object"
+} as const;
+
 const $def_DocumentExplanation = {
   "properties": {
+    "cardinality": {
+      "$ref": "#/$defs/DocumentCardinality"
+    },
     "hash": {
       "type": "string"
     },
@@ -322,6 +468,7 @@ const $def_DocumentExplanation = {
     "lists",
     "paginated",
     "variables",
+    "cardinality",
     "types"
   ],
   "type": "object"
@@ -529,6 +676,27 @@ const $def_FragmentSpreadSite = {
     "file",
     "line",
     "column"
+  ],
+  "type": "object"
+} as const;
+
+const $def_GitError = {
+  "additionalProperties": false,
+  "properties": {
+    "_tag": {
+      "const": "GitError"
+    },
+    "code": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "_tag",
+    "code",
+    "message"
   ],
   "type": "object"
 } as const;
@@ -883,6 +1051,50 @@ const $def_NotFound = {
   "type": "object"
 } as const;
 
+const $def_OperationsDiffSummary = {
+  "additionalProperties": false,
+  "properties": {
+    "added": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "changed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "regressions": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "removed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "renamed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unbounded": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "unchanged": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "added",
+    "removed",
+    "changed",
+    "unchanged",
+    "renamed",
+    "regressions",
+    "unbounded"
+  ],
+  "type": "object"
+} as const;
+
 const $def_PaginationSpec = {
   "properties": {
     "cursorType": {
@@ -1217,9 +1429,13 @@ export const $defs = {
   "AffectedDeployedOperation": $def_AffectedDeployedOperation,
   "AffectedSourceSite": $def_AffectedSourceSite,
   "ArtifactKind": $def_ArtifactKind,
+  "CardinalityBound": $def_CardinalityBound,
+  "CardinalityEntry": $def_CardinalityEntry,
   "CompileFailed": $def_CompileFailed,
   "ConfigError": $def_ConfigError,
   "Diagnostic": $def_Diagnostic,
+  "DiffOperationEntry": $def_DiffOperationEntry,
+  "DocumentCardinality": $def_DocumentCardinality,
   "DocumentExplanation": $def_DocumentExplanation,
   "ExplainKey": $def_ExplainKey,
   "ExplainList": $def_ExplainList,
@@ -1227,6 +1443,7 @@ export const $defs = {
   "ExplainVariable": $def_ExplainVariable,
   "FragmentDefinitionSite": $def_FragmentDefinitionSite,
   "FragmentSpreadSite": $def_FragmentSpreadSite,
+  "GitError": $def_GitError,
   "GraphQLValue": $def_GraphQLValue,
   "ImpactChange": $def_ImpactChange,
   "ImpactSummary": $def_ImpactSummary,
@@ -1236,6 +1453,7 @@ export const $defs = {
   "ManifestError": $def_ManifestError,
   "NativeUnavailable": $def_NativeUnavailable,
   "NotFound": $def_NotFound,
+  "OperationsDiffSummary": $def_OperationsDiffSummary,
   "PaginationSpec": $def_PaginationSpec,
   "RefetchSpec": $def_RefetchSpec,
   "RootFieldOverlap": $def_RootFieldOverlap,
@@ -1363,6 +1581,94 @@ function checkArtifactKind(value: unknown, path: Path, issues: Issues): value is
 }
 export const ArtifactKind = standard(checkArtifactKind, { "$ref":"#/$defs/ArtifactKind", $defs: { "ArtifactKind": $def_ArtifactKind } });
 
+export type CardinalityBound = { readonly "argument"?: string; readonly "kind": "literal" | "default" | "variable" | "unbounded"; readonly "value"?: number; readonly "variable"?: string };
+function checkCardinalityBound(value: unknown, path: Path, issues: Issues): value is CardinalityBound {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "kind")) report(issues, path, "must have the property \"kind\"");
+    if (Object.hasOwn(value, "argument")) {
+      const value1 = value["argument"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "argument"], "must be a string");
+    }
+    if (Object.hasOwn(value, "kind")) {
+      const value2 = value["kind"];
+      if (!(value2 === "literal" || value2 === "default" || value2 === "variable" || value2 === "unbounded")) report(issues, [...path, "kind"], "must be one of \"literal\", \"default\", \"variable\", \"unbounded\"");
+    }
+    if (Object.hasOwn(value, "value")) {
+      const value3 = value["value"];
+      if (!Number.isInteger(value3)) report(issues, [...path, "value"], "must be an integer");
+      if (typeof value3 === "number") {
+        if (value3 < 0) report(issues, [...path, "value"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "variable")) {
+      const value4 = value["variable"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "variable"], "must be a string");
+    }
+    for (const key5 of Object.keys(value)) {
+      if (!(["argument","kind","value","variable"].includes(key5))) {
+        report(issues, [...path, key5], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const CardinalityBound = standard(checkCardinalityBound, { "$ref":"#/$defs/CardinalityBound", $defs: { "CardinalityBound": $def_CardinalityBound } });
+
+export type CardinalityEntry = { readonly "connection": boolean; readonly "depth": number; readonly "effectiveBound": CardinalityBound; readonly "fieldType": string; readonly "ownBound": CardinalityBound; readonly "path": ReadonlyArray<string> };
+function checkCardinalityEntry(value: unknown, path: Path, issues: Issues): value is CardinalityEntry {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "path")) report(issues, path, "must have the property \"path\"");
+    if (!Object.hasOwn(value, "fieldType")) report(issues, path, "must have the property \"fieldType\"");
+    if (!Object.hasOwn(value, "connection")) report(issues, path, "must have the property \"connection\"");
+    if (!Object.hasOwn(value, "depth")) report(issues, path, "must have the property \"depth\"");
+    if (!Object.hasOwn(value, "ownBound")) report(issues, path, "must have the property \"ownBound\"");
+    if (!Object.hasOwn(value, "effectiveBound")) report(issues, path, "must have the property \"effectiveBound\"");
+    if (Object.hasOwn(value, "connection")) {
+      const value1 = value["connection"];
+      if (!(typeof value1 === "boolean")) report(issues, [...path, "connection"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "depth")) {
+      const value2 = value["depth"];
+      if (!Number.isInteger(value2)) report(issues, [...path, "depth"], "must be an integer");
+      if (typeof value2 === "number") {
+        if (value2 < 1) report(issues, [...path, "depth"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "effectiveBound")) {
+      const value3 = value["effectiveBound"];
+      checkCardinalityBound(value3, [...path, "effectiveBound"], issues);
+    }
+    if (Object.hasOwn(value, "fieldType")) {
+      const value4 = value["fieldType"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "fieldType"], "must be a string");
+    }
+    if (Object.hasOwn(value, "ownBound")) {
+      const value5 = value["ownBound"];
+      checkCardinalityBound(value5, [...path, "ownBound"], issues);
+    }
+    if (Object.hasOwn(value, "path")) {
+      const value6 = value["path"];
+      if (!Array.isArray(value6)) report(issues, [...path, "path"], "must be an array");
+      if (Array.isArray(value6)) {
+        for (const [index7, item8] of value6.entries()) {
+          if (!(typeof item8 === "string")) report(issues, [...path, "path", index7], "must be a string");
+        }
+      }
+    }
+    for (const key9 of Object.keys(value)) {
+      if (!(["connection","depth","effectiveBound","fieldType","ownBound","path"].includes(key9))) {
+        report(issues, [...path, key9], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const CardinalityEntry = standard(checkCardinalityEntry, { "$ref":"#/$defs/CardinalityEntry", $defs: { "CardinalityBound": $def_CardinalityBound, "CardinalityEntry": $def_CardinalityEntry } });
+
 export type CompileFailed = { readonly "_tag": "CompileFailed"; readonly "diagnostics": ReadonlyArray<Diagnostic>; readonly "message": string };
 function checkCompileFailed(value: unknown, path: Path, issues: Issues): value is CompileFailed {
   const count = issues.length;
@@ -1488,7 +1794,118 @@ function checkDiagnostic(value: unknown, path: Path, issues: Issues): value is D
 }
 export const Diagnostic = standard(checkDiagnostic, { "$ref":"#/$defs/Diagnostic", $defs: { "Diagnostic": $def_Diagnostic } });
 
-export type DocumentExplanation = { readonly "hash": string; readonly "keys": ReadonlyArray<ExplainKey>; readonly "kind": ArtifactKind; readonly "lists": ReadonlyArray<ExplainList>; readonly "loading"?: "local" | "global"; readonly "name": string; readonly "paginated": ReadonlyArray<ReadonlyArray<string>>; readonly "partial"?: boolean; readonly "policy"?: "CacheOrNetwork" | "CacheAndNetwork" | "NetworkOnly" | "CacheOnly"; readonly "raw": string; readonly "refetch"?: RefetchSpec; readonly "rootType": string; readonly "selection": ReadonlyArray<ExplainSelection>; readonly "source": string; readonly "types": ReadonlyArray<string>; readonly "variables": ReadonlyArray<ExplainVariable> };
+export type DiffOperationEntry = { readonly "afterCardinality"?: DocumentCardinality; readonly "beforeCardinality"?: DocumentCardinality; readonly "kind": ArtifactKind; readonly "name": string; readonly "regression"?: string; readonly "status": "added" | "removed" | "changed" };
+function checkDiffOperationEntry(value: unknown, path: Path, issues: Issues): value is DiffOperationEntry {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "name")) report(issues, path, "must have the property \"name\"");
+    if (!Object.hasOwn(value, "kind")) report(issues, path, "must have the property \"kind\"");
+    if (!Object.hasOwn(value, "status")) report(issues, path, "must have the property \"status\"");
+    if (Object.hasOwn(value, "afterCardinality")) {
+      const value1 = value["afterCardinality"];
+      checkDocumentCardinality(value1, [...path, "afterCardinality"], issues);
+    }
+    if (Object.hasOwn(value, "beforeCardinality")) {
+      const value2 = value["beforeCardinality"];
+      checkDocumentCardinality(value2, [...path, "beforeCardinality"], issues);
+    }
+    if (Object.hasOwn(value, "kind")) {
+      const value3 = value["kind"];
+      checkArtifactKind(value3, [...path, "kind"], issues);
+    }
+    if (Object.hasOwn(value, "name")) {
+      const value4 = value["name"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "name"], "must be a string");
+    }
+    if (Object.hasOwn(value, "regression")) {
+      const value5 = value["regression"];
+      if (!(typeof value5 === "string")) report(issues, [...path, "regression"], "must be a string");
+    }
+    if (Object.hasOwn(value, "status")) {
+      const value6 = value["status"];
+      if (!(value6 === "added" || value6 === "removed" || value6 === "changed")) report(issues, [...path, "status"], "must be one of \"added\", \"removed\", \"changed\"");
+    }
+    for (const key7 of Object.keys(value)) {
+      if (!(["afterCardinality","beforeCardinality","kind","name","regression","status"].includes(key7))) {
+        report(issues, [...path, key7], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const DiffOperationEntry = standard(checkDiffOperationEntry, { "$ref":"#/$defs/DiffOperationEntry", $defs: { "ArtifactKind": $def_ArtifactKind, "CardinalityBound": $def_CardinalityBound, "CardinalityEntry": $def_CardinalityEntry, "DiffOperationEntry": $def_DiffOperationEntry, "DocumentCardinality": $def_DocumentCardinality } });
+
+export type DocumentCardinality = { readonly "defaultCount": number; readonly "lists": ReadonlyArray<CardinalityEntry>; readonly "literalCount": number; readonly "maxDepth": number; readonly "unboundedCount": number; readonly "variableCount": number; readonly "worstBound"?: CardinalityBound };
+function checkDocumentCardinality(value: unknown, path: Path, issues: Issues): value is DocumentCardinality {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "lists")) report(issues, path, "must have the property \"lists\"");
+    if (!Object.hasOwn(value, "maxDepth")) report(issues, path, "must have the property \"maxDepth\"");
+    if (!Object.hasOwn(value, "literalCount")) report(issues, path, "must have the property \"literalCount\"");
+    if (!Object.hasOwn(value, "defaultCount")) report(issues, path, "must have the property \"defaultCount\"");
+    if (!Object.hasOwn(value, "variableCount")) report(issues, path, "must have the property \"variableCount\"");
+    if (!Object.hasOwn(value, "unboundedCount")) report(issues, path, "must have the property \"unboundedCount\"");
+    if (Object.hasOwn(value, "defaultCount")) {
+      const value1 = value["defaultCount"];
+      if (!Number.isInteger(value1)) report(issues, [...path, "defaultCount"], "must be an integer");
+      if (typeof value1 === "number") {
+        if (value1 < 0) report(issues, [...path, "defaultCount"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "lists")) {
+      const value2 = value["lists"];
+      if (!Array.isArray(value2)) report(issues, [...path, "lists"], "must be an array");
+      if (Array.isArray(value2)) {
+        for (const [index3, item4] of value2.entries()) {
+          checkCardinalityEntry(item4, [...path, "lists", index3], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "literalCount")) {
+      const value5 = value["literalCount"];
+      if (!Number.isInteger(value5)) report(issues, [...path, "literalCount"], "must be an integer");
+      if (typeof value5 === "number") {
+        if (value5 < 0) report(issues, [...path, "literalCount"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "maxDepth")) {
+      const value6 = value["maxDepth"];
+      if (!Number.isInteger(value6)) report(issues, [...path, "maxDepth"], "must be an integer");
+      if (typeof value6 === "number") {
+        if (value6 < 0) report(issues, [...path, "maxDepth"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "unboundedCount")) {
+      const value7 = value["unboundedCount"];
+      if (!Number.isInteger(value7)) report(issues, [...path, "unboundedCount"], "must be an integer");
+      if (typeof value7 === "number") {
+        if (value7 < 0) report(issues, [...path, "unboundedCount"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "variableCount")) {
+      const value8 = value["variableCount"];
+      if (!Number.isInteger(value8)) report(issues, [...path, "variableCount"], "must be an integer");
+      if (typeof value8 === "number") {
+        if (value8 < 0) report(issues, [...path, "variableCount"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "worstBound")) {
+      const value9 = value["worstBound"];
+      checkCardinalityBound(value9, [...path, "worstBound"], issues);
+    }
+    for (const key10 of Object.keys(value)) {
+      if (!(["defaultCount","lists","literalCount","maxDepth","unboundedCount","variableCount","worstBound"].includes(key10))) {
+        report(issues, [...path, key10], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const DocumentCardinality = standard(checkDocumentCardinality, { "$ref":"#/$defs/DocumentCardinality", $defs: { "CardinalityBound": $def_CardinalityBound, "CardinalityEntry": $def_CardinalityEntry, "DocumentCardinality": $def_DocumentCardinality } });
+
+export type DocumentExplanation = { readonly "cardinality": DocumentCardinality; readonly "hash": string; readonly "keys": ReadonlyArray<ExplainKey>; readonly "kind": ArtifactKind; readonly "lists": ReadonlyArray<ExplainList>; readonly "loading"?: "local" | "global"; readonly "name": string; readonly "paginated": ReadonlyArray<ReadonlyArray<string>>; readonly "partial"?: boolean; readonly "policy"?: "CacheOrNetwork" | "CacheAndNetwork" | "NetworkOnly" | "CacheOnly"; readonly "raw": string; readonly "refetch"?: RefetchSpec; readonly "rootType": string; readonly "selection": ReadonlyArray<ExplainSelection>; readonly "source": string; readonly "types": ReadonlyArray<string>; readonly "variables": ReadonlyArray<ExplainVariable> };
 function checkDocumentExplanation(value: unknown, path: Path, issues: Issues): value is DocumentExplanation {
   const count = issues.length;
   if (!isJsonObject(value)) report(issues, path, "must be an object");
@@ -1504,110 +1921,115 @@ function checkDocumentExplanation(value: unknown, path: Path, issues: Issues): v
     if (!Object.hasOwn(value, "lists")) report(issues, path, "must have the property \"lists\"");
     if (!Object.hasOwn(value, "paginated")) report(issues, path, "must have the property \"paginated\"");
     if (!Object.hasOwn(value, "variables")) report(issues, path, "must have the property \"variables\"");
+    if (!Object.hasOwn(value, "cardinality")) report(issues, path, "must have the property \"cardinality\"");
     if (!Object.hasOwn(value, "types")) report(issues, path, "must have the property \"types\"");
+    if (Object.hasOwn(value, "cardinality")) {
+      const value1 = value["cardinality"];
+      checkDocumentCardinality(value1, [...path, "cardinality"], issues);
+    }
     if (Object.hasOwn(value, "hash")) {
-      const value1 = value["hash"];
-      if (!(typeof value1 === "string")) report(issues, [...path, "hash"], "must be a string");
+      const value2 = value["hash"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "hash"], "must be a string");
     }
     if (Object.hasOwn(value, "keys")) {
-      const value2 = value["keys"];
-      if (!Array.isArray(value2)) report(issues, [...path, "keys"], "must be an array");
-      if (Array.isArray(value2)) {
-        for (const [index3, item4] of value2.entries()) {
-          checkExplainKey(item4, [...path, "keys", index3], issues);
+      const value3 = value["keys"];
+      if (!Array.isArray(value3)) report(issues, [...path, "keys"], "must be an array");
+      if (Array.isArray(value3)) {
+        for (const [index4, item5] of value3.entries()) {
+          checkExplainKey(item5, [...path, "keys", index4], issues);
         }
       }
     }
     if (Object.hasOwn(value, "kind")) {
-      const value5 = value["kind"];
-      checkArtifactKind(value5, [...path, "kind"], issues);
+      const value6 = value["kind"];
+      checkArtifactKind(value6, [...path, "kind"], issues);
     }
     if (Object.hasOwn(value, "lists")) {
-      const value6 = value["lists"];
-      if (!Array.isArray(value6)) report(issues, [...path, "lists"], "must be an array");
-      if (Array.isArray(value6)) {
-        for (const [index7, item8] of value6.entries()) {
-          checkExplainList(item8, [...path, "lists", index7], issues);
+      const value7 = value["lists"];
+      if (!Array.isArray(value7)) report(issues, [...path, "lists"], "must be an array");
+      if (Array.isArray(value7)) {
+        for (const [index8, item9] of value7.entries()) {
+          checkExplainList(item9, [...path, "lists", index8], issues);
         }
       }
     }
     if (Object.hasOwn(value, "loading")) {
-      const value9 = value["loading"];
-      if (!(value9 === "local" || value9 === "global")) report(issues, [...path, "loading"], "must be one of \"local\", \"global\"");
+      const value10 = value["loading"];
+      if (!(value10 === "local" || value10 === "global")) report(issues, [...path, "loading"], "must be one of \"local\", \"global\"");
     }
     if (Object.hasOwn(value, "name")) {
-      const value10 = value["name"];
-      if (!(typeof value10 === "string")) report(issues, [...path, "name"], "must be a string");
+      const value11 = value["name"];
+      if (!(typeof value11 === "string")) report(issues, [...path, "name"], "must be a string");
     }
     if (Object.hasOwn(value, "paginated")) {
-      const value11 = value["paginated"];
-      if (!Array.isArray(value11)) report(issues, [...path, "paginated"], "must be an array");
-      if (Array.isArray(value11)) {
-        for (const [index12, item13] of value11.entries()) {
-          if (!Array.isArray(item13)) report(issues, [...path, "paginated", index12], "must be an array");
-          if (Array.isArray(item13)) {
-            for (const [index14, item15] of item13.entries()) {
-              if (!(typeof item15 === "string")) report(issues, [...path, "paginated", index12, index14], "must be a string");
+      const value12 = value["paginated"];
+      if (!Array.isArray(value12)) report(issues, [...path, "paginated"], "must be an array");
+      if (Array.isArray(value12)) {
+        for (const [index13, item14] of value12.entries()) {
+          if (!Array.isArray(item14)) report(issues, [...path, "paginated", index13], "must be an array");
+          if (Array.isArray(item14)) {
+            for (const [index15, item16] of item14.entries()) {
+              if (!(typeof item16 === "string")) report(issues, [...path, "paginated", index13, index15], "must be a string");
             }
           }
         }
       }
     }
     if (Object.hasOwn(value, "partial")) {
-      const value16 = value["partial"];
-      if (!(typeof value16 === "boolean")) report(issues, [...path, "partial"], "must be a boolean");
+      const value17 = value["partial"];
+      if (!(typeof value17 === "boolean")) report(issues, [...path, "partial"], "must be a boolean");
     }
     if (Object.hasOwn(value, "policy")) {
-      const value17 = value["policy"];
-      if (!(value17 === "CacheOrNetwork" || value17 === "CacheAndNetwork" || value17 === "NetworkOnly" || value17 === "CacheOnly")) report(issues, [...path, "policy"], "must be one of \"CacheOrNetwork\", \"CacheAndNetwork\", \"NetworkOnly\", \"CacheOnly\"");
+      const value18 = value["policy"];
+      if (!(value18 === "CacheOrNetwork" || value18 === "CacheAndNetwork" || value18 === "NetworkOnly" || value18 === "CacheOnly")) report(issues, [...path, "policy"], "must be one of \"CacheOrNetwork\", \"CacheAndNetwork\", \"NetworkOnly\", \"CacheOnly\"");
     }
     if (Object.hasOwn(value, "raw")) {
-      const value18 = value["raw"];
-      if (!(typeof value18 === "string")) report(issues, [...path, "raw"], "must be a string");
+      const value19 = value["raw"];
+      if (!(typeof value19 === "string")) report(issues, [...path, "raw"], "must be a string");
     }
     if (Object.hasOwn(value, "refetch")) {
-      const value19 = value["refetch"];
-      checkRefetchSpec(value19, [...path, "refetch"], issues);
+      const value20 = value["refetch"];
+      checkRefetchSpec(value20, [...path, "refetch"], issues);
     }
     if (Object.hasOwn(value, "rootType")) {
-      const value20 = value["rootType"];
-      if (!(typeof value20 === "string")) report(issues, [...path, "rootType"], "must be a string");
+      const value21 = value["rootType"];
+      if (!(typeof value21 === "string")) report(issues, [...path, "rootType"], "must be a string");
     }
     if (Object.hasOwn(value, "selection")) {
-      const value21 = value["selection"];
-      if (!Array.isArray(value21)) report(issues, [...path, "selection"], "must be an array");
-      if (Array.isArray(value21)) {
-        for (const [index22, item23] of value21.entries()) {
-          checkExplainSelection(item23, [...path, "selection", index22], issues);
+      const value22 = value["selection"];
+      if (!Array.isArray(value22)) report(issues, [...path, "selection"], "must be an array");
+      if (Array.isArray(value22)) {
+        for (const [index23, item24] of value22.entries()) {
+          checkExplainSelection(item24, [...path, "selection", index23], issues);
         }
       }
     }
     if (Object.hasOwn(value, "source")) {
-      const value24 = value["source"];
-      if (!(typeof value24 === "string")) report(issues, [...path, "source"], "must be a string");
+      const value25 = value["source"];
+      if (!(typeof value25 === "string")) report(issues, [...path, "source"], "must be a string");
     }
     if (Object.hasOwn(value, "types")) {
-      const value25 = value["types"];
-      if (!Array.isArray(value25)) report(issues, [...path, "types"], "must be an array");
-      if (Array.isArray(value25)) {
-        for (const [index26, item27] of value25.entries()) {
-          if (!(typeof item27 === "string")) report(issues, [...path, "types", index26], "must be a string");
+      const value26 = value["types"];
+      if (!Array.isArray(value26)) report(issues, [...path, "types"], "must be an array");
+      if (Array.isArray(value26)) {
+        for (const [index27, item28] of value26.entries()) {
+          if (!(typeof item28 === "string")) report(issues, [...path, "types", index27], "must be a string");
         }
       }
     }
     if (Object.hasOwn(value, "variables")) {
-      const value28 = value["variables"];
-      if (!Array.isArray(value28)) report(issues, [...path, "variables"], "must be an array");
-      if (Array.isArray(value28)) {
-        for (const [index29, item30] of value28.entries()) {
-          checkExplainVariable(item30, [...path, "variables", index29], issues);
+      const value29 = value["variables"];
+      if (!Array.isArray(value29)) report(issues, [...path, "variables"], "must be an array");
+      if (Array.isArray(value29)) {
+        for (const [index30, item31] of value29.entries()) {
+          checkExplainVariable(item31, [...path, "variables", index30], issues);
         }
       }
     }
   }
   return issues.length === count;
 }
-export const DocumentExplanation = standard(checkDocumentExplanation, { "$ref":"#/$defs/DocumentExplanation", $defs: { "ArtifactKind": $def_ArtifactKind, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
+export const DocumentExplanation = standard(checkDocumentExplanation, { "$ref":"#/$defs/DocumentExplanation", $defs: { "ArtifactKind": $def_ArtifactKind, "CardinalityBound": $def_CardinalityBound, "CardinalityEntry": $def_CardinalityEntry, "DocumentCardinality": $def_DocumentCardinality, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
 
 export type ExplainKey = { readonly "fields": ReadonlyArray<string>; readonly "injected": boolean; readonly "path": ReadonlyArray<string>; readonly "type": string };
 function checkExplainKey(value: unknown, path: Path, issues: Issues): value is ExplainKey {
@@ -1891,6 +2313,36 @@ function checkFragmentSpreadSite(value: unknown, path: Path, issues: Issues): va
   return issues.length === count;
 }
 export const FragmentSpreadSite = standard(checkFragmentSpreadSite, { "$ref":"#/$defs/FragmentSpreadSite", $defs: { "ArtifactKind": $def_ArtifactKind, "FragmentSpreadSite": $def_FragmentSpreadSite } });
+
+export type GitError = { readonly "_tag": "GitError"; readonly "code": string; readonly "message": string };
+function checkGitError(value: unknown, path: Path, issues: Issues): value is GitError {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "_tag")) report(issues, path, "must have the property \"_tag\"");
+    if (!Object.hasOwn(value, "code")) report(issues, path, "must have the property \"code\"");
+    if (!Object.hasOwn(value, "message")) report(issues, path, "must have the property \"message\"");
+    if (Object.hasOwn(value, "_tag")) {
+      const value1 = value["_tag"];
+      if (!equalsOneOf(value1, ["GitError"])) report(issues, [...path, "_tag"], "must be \"GitError\"");
+    }
+    if (Object.hasOwn(value, "code")) {
+      const value2 = value["code"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "code"], "must be a string");
+    }
+    if (Object.hasOwn(value, "message")) {
+      const value3 = value["message"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "message"], "must be a string");
+    }
+    for (const key4 of Object.keys(value)) {
+      if (!(["_tag","code","message"].includes(key4))) {
+        report(issues, [...path, key4], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const GitError = standard(checkGitError, { "$ref":"#/$defs/GitError", $defs: { "GitError": $def_GitError } });
 
 export type GraphQLValue = { readonly "kind": "Variable"; readonly "name": string } | { readonly "kind": "IntValue" | "FloatValue" | "StringValue" | "EnumValue"; readonly "value": string } | { readonly "kind": "BooleanValue"; readonly "value": boolean } | { readonly "kind": "NullValue" } | { readonly "kind": "ListValue"; readonly "values": ReadonlyArray<GraphQLValue> } | { readonly "fields": { readonly [key: string]: GraphQLValue }; readonly "kind": "ObjectValue" };
 function checkGraphQLValue(value: unknown, path: Path, issues: Issues): value is GraphQLValue {
@@ -2334,6 +2786,77 @@ function checkNotFound(value: unknown, path: Path, issues: Issues): value is Not
   return issues.length === count;
 }
 export const NotFound = standard(checkNotFound, { "$ref":"#/$defs/NotFound", $defs: { "NotFound": $def_NotFound } });
+
+export type OperationsDiffSummary = { readonly "added": number; readonly "changed": number; readonly "regressions": number; readonly "removed": number; readonly "renamed": number; readonly "unbounded": number; readonly "unchanged": number };
+function checkOperationsDiffSummary(value: unknown, path: Path, issues: Issues): value is OperationsDiffSummary {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "added")) report(issues, path, "must have the property \"added\"");
+    if (!Object.hasOwn(value, "removed")) report(issues, path, "must have the property \"removed\"");
+    if (!Object.hasOwn(value, "changed")) report(issues, path, "must have the property \"changed\"");
+    if (!Object.hasOwn(value, "unchanged")) report(issues, path, "must have the property \"unchanged\"");
+    if (!Object.hasOwn(value, "renamed")) report(issues, path, "must have the property \"renamed\"");
+    if (!Object.hasOwn(value, "regressions")) report(issues, path, "must have the property \"regressions\"");
+    if (!Object.hasOwn(value, "unbounded")) report(issues, path, "must have the property \"unbounded\"");
+    if (Object.hasOwn(value, "added")) {
+      const value1 = value["added"];
+      if (!Number.isInteger(value1)) report(issues, [...path, "added"], "must be an integer");
+      if (typeof value1 === "number") {
+        if (value1 < 0) report(issues, [...path, "added"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "changed")) {
+      const value2 = value["changed"];
+      if (!Number.isInteger(value2)) report(issues, [...path, "changed"], "must be an integer");
+      if (typeof value2 === "number") {
+        if (value2 < 0) report(issues, [...path, "changed"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "regressions")) {
+      const value3 = value["regressions"];
+      if (!Number.isInteger(value3)) report(issues, [...path, "regressions"], "must be an integer");
+      if (typeof value3 === "number") {
+        if (value3 < 0) report(issues, [...path, "regressions"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "removed")) {
+      const value4 = value["removed"];
+      if (!Number.isInteger(value4)) report(issues, [...path, "removed"], "must be an integer");
+      if (typeof value4 === "number") {
+        if (value4 < 0) report(issues, [...path, "removed"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "renamed")) {
+      const value5 = value["renamed"];
+      if (!Number.isInteger(value5)) report(issues, [...path, "renamed"], "must be an integer");
+      if (typeof value5 === "number") {
+        if (value5 < 0) report(issues, [...path, "renamed"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "unbounded")) {
+      const value6 = value["unbounded"];
+      if (!Number.isInteger(value6)) report(issues, [...path, "unbounded"], "must be an integer");
+      if (typeof value6 === "number") {
+        if (value6 < 0) report(issues, [...path, "unbounded"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "unchanged")) {
+      const value7 = value["unchanged"];
+      if (!Number.isInteger(value7)) report(issues, [...path, "unchanged"], "must be an integer");
+      if (typeof value7 === "number") {
+        if (value7 < 0) report(issues, [...path, "unchanged"], "must be at least 0");
+      }
+    }
+    for (const key8 of Object.keys(value)) {
+      if (!(["added","changed","regressions","removed","renamed","unbounded","unchanged"].includes(key8))) {
+        report(issues, [...path, key8], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const OperationsDiffSummary = standard(checkOperationsDiffSummary, { "$ref":"#/$defs/OperationsDiffSummary", $defs: { "OperationsDiffSummary": $def_OperationsDiffSummary } });
 
 export type PaginationSpec = { readonly "cursorType"?: string; readonly "direction": "forward" | "backward" | "both"; readonly "embedded": boolean; readonly "method": "cursor" | "offset"; readonly "mode": "SinglePage" | "Infinite"; readonly "pageSize": number; readonly "paginated": boolean; readonly "path": ReadonlyArray<string>; readonly "supportsBackward": boolean; readonly "supportsForward": boolean; readonly "targetType": string };
 function checkPaginationSpec(value: unknown, path: Path, issues: Issues): value is PaginationSpec {
@@ -2814,7 +3337,7 @@ function checkDocumentExplainOutput(value: unknown, path: Path, issues: Issues):
   }
   return issues.length === count;
 }
-export const DocumentExplainOutput = standard(checkDocumentExplainOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"document":{"$ref":"#/$defs/DocumentExplanation"}},"required":["document","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "Diagnostic": $def_Diagnostic, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
+export const DocumentExplainOutput = standard(checkDocumentExplainOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"document":{"$ref":"#/$defs/DocumentExplanation"}},"required":["document","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "CardinalityBound": $def_CardinalityBound, "CardinalityEntry": $def_CardinalityEntry, "Diagnostic": $def_Diagnostic, "DocumentCardinality": $def_DocumentCardinality, "DocumentExplanation": $def_DocumentExplanation, "ExplainKey": $def_ExplainKey, "ExplainList": $def_ExplainList, "ExplainSelection": $def_ExplainSelection, "ExplainVariable": $def_ExplainVariable, "GraphQLValue": $def_GraphQLValue, "ListSpec": $def_ListSpec, "LoadingSpec": $def_LoadingSpec, "PaginationSpec": $def_PaginationSpec, "RefetchSpec": $def_RefetchSpec } });
 
 export type FailureCompileFailed = CompileFailed;
 function checkFailureCompileFailed(value: unknown, path: Path, issues: Issues): value is FailureCompileFailed {
@@ -2974,6 +3497,131 @@ function checkFailureNativeUnavailable(value: unknown, path: Path, issues: Issue
   return issues.length === count;
 }
 export const FailureNativeUnavailable = standard(checkFailureNativeUnavailable, { "$ref":"#/$defs/NativeUnavailable", $defs: { "NativeUnavailable": $def_NativeUnavailable } });
+
+export type OperationsDiffInput = { readonly "base"?: string; readonly "client"?: string; readonly "config"?: string; readonly "failOn"?: "none" | "regression" | "unbounded" | "removed" | "any"; readonly "markdown"?: boolean };
+function checkOperationsDiffInput(value: unknown, path: Path, issues: Issues): value is OperationsDiffInput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (Object.hasOwn(value, "base")) {
+      const value1 = value["base"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "base"], "must be a string");
+      if (typeof value1 === "string") {
+        if (Array.from(value1).length < 1) report(issues, [...path, "base"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value2 = value["client"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "client"], "must be a string");
+      if (typeof value2 === "string") {
+        if (Array.from(value2).length < 1) report(issues, [...path, "client"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "config")) {
+      const value3 = value["config"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "config"], "must be a string");
+      if (typeof value3 === "string") {
+        if (Array.from(value3).length < 1) report(issues, [...path, "config"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "failOn")) {
+      const value4 = value["failOn"];
+      if (!(equalsOneOf(value4, ["none","regression","unbounded","removed","any"]))) report(issues, [...path, "failOn"], "must be one of \"none\", \"regression\", \"unbounded\", \"removed\", \"any\"");
+    }
+    if (Object.hasOwn(value, "markdown")) {
+      const value5 = value["markdown"];
+      if (!(typeof value5 === "boolean")) report(issues, [...path, "markdown"], "must be a boolean");
+    }
+    for (const key6 of Object.keys(value)) {
+      if (!(["base","client","config","failOn","markdown"].includes(key6))) {
+        report(issues, [...path, key6], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const OperationsDiffInput = standard(checkOperationsDiffInput, {"additionalProperties":false,"properties":{"base":{"description":"Git ref to compare against (defaults to origin/main, main, origin/master, or master).","minLength":1,"type":"string"},"client":{"description":"Scope the command to one client of a multi-client project.","minLength":1,"type":"string"},"config":{"description":"Use an explicit config file instead of searching.","minLength":1,"type":"string"},"failOn":{"description":"Condition that returns an AcidCat negative verdict (exit 1). Defaults to none.","enum":["none","regression","unbounded","removed","any"]},"markdown":{"description":"Include a PR-comment-ready Markdown summary table.","type":"boolean"}},"type":"object"});
+
+export type OperationsDiffOutput = { readonly "baseRef": string; readonly "baseSource": "persisted" | "compiled"; readonly "client"?: string; readonly "diagnostics": ReadonlyArray<Diagnostic>; readonly "failOn": "none" | "regression" | "unbounded" | "removed" | "any"; readonly "markdown"?: string; readonly "mergeBase": string; readonly "ok": boolean; readonly "operations": ReadonlyArray<DiffOperationEntry>; readonly "summary": OperationsDiffSummary };
+function checkOperationsDiffOutput(value: unknown, path: Path, issues: Issues): value is OperationsDiffOutput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "ok")) report(issues, path, "must have the property \"ok\"");
+    if (!Object.hasOwn(value, "baseRef")) report(issues, path, "must have the property \"baseRef\"");
+    if (!Object.hasOwn(value, "mergeBase")) report(issues, path, "must have the property \"mergeBase\"");
+    if (!Object.hasOwn(value, "baseSource")) report(issues, path, "must have the property \"baseSource\"");
+    if (!Object.hasOwn(value, "failOn")) report(issues, path, "must have the property \"failOn\"");
+    if (!Object.hasOwn(value, "summary")) report(issues, path, "must have the property \"summary\"");
+    if (!Object.hasOwn(value, "operations")) report(issues, path, "must have the property \"operations\"");
+    if (!Object.hasOwn(value, "diagnostics")) report(issues, path, "must have the property \"diagnostics\"");
+    if (Object.hasOwn(value, "baseRef")) {
+      const value1 = value["baseRef"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "baseRef"], "must be a string");
+    }
+    if (Object.hasOwn(value, "baseSource")) {
+      const value2 = value["baseSource"];
+      if (!(value2 === "persisted" || value2 === "compiled")) report(issues, [...path, "baseSource"], "must be one of \"persisted\", \"compiled\"");
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value3 = value["client"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "diagnostics")) {
+      const value4 = value["diagnostics"];
+      if (!Array.isArray(value4)) report(issues, [...path, "diagnostics"], "must be an array");
+      if (Array.isArray(value4)) {
+        for (const [index5, item6] of value4.entries()) {
+          checkDiagnostic(item6, [...path, "diagnostics", index5], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "failOn")) {
+      const value7 = value["failOn"];
+      if (!(equalsOneOf(value7, ["none","regression","unbounded","removed","any"]))) report(issues, [...path, "failOn"], "must be one of \"none\", \"regression\", \"unbounded\", \"removed\", \"any\"");
+    }
+    if (Object.hasOwn(value, "markdown")) {
+      const value8 = value["markdown"];
+      if (!(typeof value8 === "string")) report(issues, [...path, "markdown"], "must be a string");
+    }
+    if (Object.hasOwn(value, "mergeBase")) {
+      const value9 = value["mergeBase"];
+      if (!(typeof value9 === "string")) report(issues, [...path, "mergeBase"], "must be a string");
+    }
+    if (Object.hasOwn(value, "ok")) {
+      const value10 = value["ok"];
+      if (!(typeof value10 === "boolean")) report(issues, [...path, "ok"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "operations")) {
+      const value11 = value["operations"];
+      if (!Array.isArray(value11)) report(issues, [...path, "operations"], "must be an array");
+      if (Array.isArray(value11)) {
+        for (const [index12, item13] of value11.entries()) {
+          checkDiffOperationEntry(item13, [...path, "operations", index12], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "summary")) {
+      const value14 = value["summary"];
+      checkOperationsDiffSummary(value14, [...path, "summary"], issues);
+    }
+    for (const key15 of Object.keys(value)) {
+      if (!(["baseRef","baseSource","client","diagnostics","failOn","markdown","mergeBase","ok","operations","summary"].includes(key15))) {
+        report(issues, [...path, key15], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const OperationsDiffOutput = standard(checkOperationsDiffOutput, { "additionalProperties":false,"properties":{"baseRef":{"type":"string"},"baseSource":{"enum":["persisted","compiled"]},"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"failOn":{"enum":["none","regression","unbounded","removed","any"]},"markdown":{"type":"string"},"mergeBase":{"type":"string"},"ok":{"type":"boolean"},"operations":{"items":{"$ref":"#/$defs/DiffOperationEntry"},"type":"array"},"summary":{"$ref":"#/$defs/OperationsDiffSummary"}},"required":["ok","baseRef","mergeBase","baseSource","failOn","summary","operations","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "CardinalityBound": $def_CardinalityBound, "CardinalityEntry": $def_CardinalityEntry, "Diagnostic": $def_Diagnostic, "DiffOperationEntry": $def_DiffOperationEntry, "DocumentCardinality": $def_DocumentCardinality, "OperationsDiffSummary": $def_OperationsDiffSummary } });
+
+export type FailureGitError = GitError;
+function checkFailureGitError(value: unknown, path: Path, issues: Issues): value is FailureGitError {
+  const count = issues.length;
+  checkGitError(value, path, issues);
+  return issues.length === count;
+}
+export const FailureGitError = standard(checkFailureGitError, { "$ref":"#/$defs/GitError", $defs: { "GitError": $def_GitError } });
 
 export type ProjectCheckInput = { readonly "client"?: string; readonly "config"?: string; readonly "persisted"?: boolean };
 function checkProjectCheckInput(value: unknown, path: Path, issues: Issues): value is ProjectCheckInput {
@@ -3457,6 +4105,17 @@ export const mcpServe = {
   "audience": ["cli"],
 } as const;
 
+export const operationsDiff = {
+  id: "operations.diff",
+  "description": "Compare current compiled operations against a git merge-base (in-memory compile or base persisted.json) and report static list-cardinality regressions.",
+  "readOnly": true,
+  "idempotent": true,
+  "audience": ["cli","mcp"],
+  input: OperationsDiffInput,
+  output: OperationsDiffOutput,
+  failures: { "CompileFailed": FailureCompileFailed, "ConfigError": FailureConfigError, "GitError": FailureGitError, "SchemaError": FailureSchemaError },
+} as const;
+
 export const projectCheck = {
   id: "project.check",
   "description": "Validate GraphQL documents and schema without writing generated files.",
@@ -3513,7 +4172,7 @@ export const schemaUsage = {
 } as const;
 
 export const declarations = {
-  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, projectCheck, projectGenerate, projectInit, schemaImpact, schemaUsage],
+  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, operationsDiff, projectCheck, projectGenerate, projectInit, schemaImpact, schemaUsage],
 } as const;
 
 export const application = {
@@ -3530,6 +4189,9 @@ export const application = {
           "aliases": {
             "check": {
               "capability": "project.check"
+            },
+            "diff": {
+              "capability": "operations.diff"
             },
             "explain": {
               "arguments": [

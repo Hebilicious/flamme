@@ -14,6 +14,9 @@
             "check": {
               "capability": "project.check"
             },
+            "diff": {
+              "capability": "operations.diff"
+            },
             "explain": {
               "arguments": [
                 "name"
@@ -145,6 +148,69 @@
         "fragment"
       ]
     },
+    "CardinalityBound": {
+      "additionalProperties": false,
+      "properties": {
+        "argument": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "literal",
+            "default",
+            "variable",
+            "unbounded"
+          ]
+        },
+        "value": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "CardinalityEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "connection": {
+          "type": "boolean"
+        },
+        "depth": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "effectiveBound": {
+          "$ref": "#/$defs/CardinalityBound"
+        },
+        "fieldType": {
+          "type": "string"
+        },
+        "ownBound": {
+          "$ref": "#/$defs/CardinalityBound"
+        },
+        "path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "fieldType",
+        "connection",
+        "depth",
+        "ownBound",
+        "effectiveBound"
+      ],
+      "type": "object"
+    },
     "CompileFailed": {
       "additionalProperties": false,
       "properties": {
@@ -240,8 +306,87 @@
       ],
       "type": "object"
     },
+    "DiffOperationEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCardinality": {
+          "$ref": "#/$defs/DocumentCardinality"
+        },
+        "beforeCardinality": {
+          "$ref": "#/$defs/DocumentCardinality"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "regression": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "status"
+      ],
+      "type": "object"
+    },
+    "DocumentCardinality": {
+      "additionalProperties": false,
+      "properties": {
+        "defaultCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lists": {
+          "items": {
+            "$ref": "#/$defs/CardinalityEntry"
+          },
+          "type": "array"
+        },
+        "literalCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxDepth": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unboundedCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variableCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worstBound": {
+          "$ref": "#/$defs/CardinalityBound"
+        }
+      },
+      "required": [
+        "lists",
+        "maxDepth",
+        "literalCount",
+        "defaultCount",
+        "variableCount",
+        "unboundedCount"
+      ],
+      "type": "object"
+    },
     "DocumentExplanation": {
       "properties": {
+        "cardinality": {
+          "$ref": "#/$defs/DocumentCardinality"
+        },
         "hash": {
           "type": "string"
         },
@@ -332,6 +477,7 @@
         "lists",
         "paginated",
         "variables",
+        "cardinality",
         "types"
       ],
       "type": "object"
@@ -533,6 +679,26 @@
         "file",
         "line",
         "column"
+      ],
+      "type": "object"
+    },
+    "GitError": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "GitError"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
       ],
       "type": "object"
     },
@@ -874,6 +1040,49 @@
         "kind",
         "name",
         "available"
+      ],
+      "type": "object"
+    },
+    "OperationsDiffSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regressions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "removed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "renamed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unbounded": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unchanged": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "added",
+        "removed",
+        "changed",
+        "unchanged",
+        "renamed",
+        "regressions",
+        "unbounded"
       ],
       "type": "object"
     },
@@ -1400,6 +1609,125 @@
       "audience": [
         "cli"
       ]
+    },
+    "operations.diff": {
+      "description": "Compare current compiled operations against a git merge-base (in-memory compile or base persisted.json) and report static list-cardinality regressions.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "Git ref to compare against (defaults to origin/main, main, origin/master, or master).",
+            "minLength": 1,
+            "type": "string"
+          },
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "failOn": {
+            "description": "Condition that returns an AcidCat negative verdict (exit 1). Defaults to none.",
+            "enum": [
+              "none",
+              "regression",
+              "unbounded",
+              "removed",
+              "any"
+            ]
+          },
+          "markdown": {
+            "description": "Include a PR-comment-ready Markdown summary table.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "baseRef": {
+            "type": "string"
+          },
+          "baseSource": {
+            "enum": [
+              "persisted",
+              "compiled"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "failOn": {
+            "enum": [
+              "none",
+              "regression",
+              "unbounded",
+              "removed",
+              "any"
+            ]
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "mergeBase": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/$defs/DiffOperationEntry"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/$defs/OperationsDiffSummary"
+          }
+        },
+        "required": [
+          "ok",
+          "baseRef",
+          "mergeBase",
+          "baseSource",
+          "failOn",
+          "summary",
+          "operations",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "GitError": {
+          "$ref": "#/$defs/GitError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
+      "idempotent": true
     },
     "project.check": {
       "description": "Validate GraphQL documents and schema without writing generated files.",

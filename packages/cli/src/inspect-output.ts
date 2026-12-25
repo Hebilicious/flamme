@@ -4,13 +4,18 @@
  */
 
 import type {
+  CardinalityBound,
   DocumentExplanation,
   ExplainList,
   ExplainSelection,
   FragmentReferences,
 } from '@flamme-graphql/core';
 
-import type { SchemaImpactOutput, SchemaUsageOutput } from './acidcatgen/catalog.js';
+import type {
+  OperationsDiffOutput,
+  SchemaImpactOutput,
+  SchemaUsageOutput,
+} from './acidcatgen/catalog.js';
 
 /** The label column every explanation line pads to. */
 const LABEL = 12;
@@ -111,11 +116,24 @@ function treeLines(rows: readonly ExplainSelection[], depth = 0): readonly strin
   return rows.flatMap((row) => [treeLine(row, depth), ...treeLines(row.fields ?? [], depth + 1)]);
 }
 
+/** Concise text representation of a static cardinality bound. */
+function boundText(bound: CardinalityBound | undefined): string {
+  if (bound === undefined) {
+    return 'single';
+  }
+  return bound.value === undefined ? bound.kind : `${bound.kind}(${bound.value})`;
+}
+
 /** Every line `flamme explain --human` prints for one document. */
 export function formatExplanation(
   explanation: DocumentExplanation,
   client?: string,
 ): readonly string[] {
+  const card = explanation.cardinality;
+  const cardinalitySummary =
+    card.lists.length === 0
+      ? '(none)'
+      : `${boundText(card.worstBound)} (maxDepth ${card.maxDepth}, ${card.lists.length} list(s))`;
   const lines = [
     `${explanation.name} — ${explanation.kind}`,
     line('rootType', explanation.rootType),
@@ -128,7 +146,14 @@ export function formatExplanation(
     line('partial', explanation.partial === true ? 'true' : 'false'),
     line('lists', orNone(explanation.lists.map(listText).join(', '))),
     line('pagination', orNone(paginationText(explanation))),
+    line('cardinality', cardinalitySummary),
   ];
+  for (const entry of card.lists) {
+    const own = boundText(entry.ownBound);
+    const eff = boundText(entry.effectiveBound);
+    const detail = own === eff ? eff : `${own} -> ${eff}`;
+    lines.push(line('', `${entry.path.join('.')}  ${entry.fieldType}  ${detail}`));
+  }
   if (explanation.keys.length === 0) {
     lines.push(line('keys', '(none)'));
   } else {
@@ -282,6 +307,38 @@ export function formatImpact(report: SchemaImpactOutput): readonly string[] {
         lines.push(`    error: ${err}`);
       }
     }
+  }
+  return lines;
+}
+
+/** Every line `flamme diff --human` prints (or Markdown verbatim when `--markdown` is set). */
+export function formatDiff(report: OperationsDiffOutput): readonly string[] {
+  if (report.markdown !== undefined) {
+    return report.markdown.split('\n');
+  }
+  const s = report.summary;
+  const lines: string[] = [
+    line('status', report.ok ? 'ok' : `failed (--fail-on ${report.failOn})`),
+    line('base', `${report.baseRef} (${report.mergeBase.slice(0, 8)}, ${report.baseSource})`),
+    line(
+      'summary',
+      `${s.added} added, ${s.changed} changed, ${s.removed} removed, ${s.unchanged} unchanged, ${s.renamed} renamed, ${s.regressions} regression(s)`,
+    ),
+  ];
+  if (report.client !== undefined) {
+    lines.push(line('client', report.client));
+  }
+  if (report.operations.length === 0) {
+    lines.push('operations: (none)');
+    return lines;
+  }
+  for (const op of report.operations) {
+    const before = boundText(op.beforeCardinality?.worstBound);
+    const after = boundText(op.afterCardinality?.worstBound);
+    const transition =
+      op.status === 'added' ? after : op.status === 'removed' ? before : `${before} -> ${after}`;
+    const note = op.regression === undefined ? '' : `  [${op.regression}]`;
+    lines.push(`  ${op.status.padEnd(8)} ${op.name.padEnd(KEY_COLUMN)} ${transition}${note}`);
   }
   return lines;
 }

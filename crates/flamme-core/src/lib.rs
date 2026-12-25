@@ -8,12 +8,14 @@
 //! only reads the filesystem. The TypeScript driver runs the plugin host and
 //! asks the native binding to write the resulting tree.
 
+pub mod cardinality;
 pub mod companion;
 pub mod config;
 pub mod content_mapper;
 pub mod contract;
 pub mod depth;
 pub mod diagnostics;
+pub mod diff;
 pub mod emit;
 pub mod extract;
 pub mod fragment_arguments;

@@ -80,6 +80,15 @@ export const schemaImpact = capability({
   },
 });
 
+/** `operations.diff` (`flamme diff`). */
+export const operationsDiff = capability({
+  ...catalog.operationsDiff,
+  run: async (input, { context }) => {
+    const { executeDiff } = await import('./commands/diff.js');
+    return await executeDiff(context.cwd, input);
+  },
+});
+
 /** `project.init` (`flamme init`). */
 export const projectInit = capability({
   ...catalog.projectInit,
@@ -135,6 +144,7 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
     fragmentRefs,
     lspServe,
     mcpServe,
+    operationsDiff,
     projectCheck,
     projectGenerate,
     projectInit,
