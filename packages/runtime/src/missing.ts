@@ -86,7 +86,8 @@ interface PendingEntry {
   readonly dedupeKey: string;
   readonly epoch: number;
   readonly generation: number;
-  readonly targetGeneration: number;
+  readonly force: boolean;
+  readonly parentGeneration: number;
   readonly signal?: AbortSignal;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
@@ -666,7 +667,7 @@ export class MissingFieldBatcher {
   #resetGeneration = 0;
   #pending: PendingEntry[] = [];
   readonly #inFlight = new Map<string, Promise<readonly GraphQLResponseError[]>>();
-  readonly #targetGeneration = new Map<string, number>();
+  readonly #parentGeneration = new Map<RecordId, number>();
   readonly #attempted = new Map<string, Set<string>>();
   readonly #warned = new Set<string>();
   readonly #controllers = new Set<AbortController>();
@@ -690,7 +691,7 @@ export class MissingFieldBatcher {
       entry.resolve([]);
     }
     this.#inFlight.clear();
-    this.#targetGeneration.clear();
+    this.#parentGeneration.clear();
     this.#attempted.clear();
     this.#warned.clear();
     if (this.#state !== 'disposed') {
@@ -715,6 +716,20 @@ export class MissingFieldBatcher {
     const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
     this.#attempted.delete(targetKey);
     this.#warned.delete(targetKey);
+  }
+
+  /**
+   * Supersedes any in-flight non-forced auto-recovery for `parent` so an explicit refetch cannot
+   * be overwritten when an older recovery response arrives later.
+   */
+  supersedeParent(parent: RecordId): void {
+    this.#parentGeneration.set(parent, (this.#parentGeneration.get(parent) ?? 0) + 1);
+    const prefix = `${parent}::`;
+    for (const key of this.#inFlight.keys()) {
+      if (key.startsWith(prefix)) {
+        this.#inFlight.delete(key);
+      }
+    }
   }
 
   /**
@@ -789,11 +804,11 @@ export class MissingFieldBatcher {
     const extra = extraVariableDefinitions(companion, target, reference.variables, usedVars);
     const epoch = this.#client.cache.dataEpoch;
     const generation = this.#resetGeneration;
-    let targetGeneration = this.#targetGeneration.get(targetKey) ?? 0;
-    if (options?.force === true) {
-      targetGeneration += 1;
-      this.#targetGeneration.set(targetKey, targetGeneration);
+    const force = options?.force === true;
+    if (force) {
+      this.supersedeParent(reference.parent);
     }
+    const parentGeneration = this.#parentGeneration.get(reference.parent) ?? 0;
 
     const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
       this.#pending.push({
@@ -811,7 +826,8 @@ export class MissingFieldBatcher {
         dedupeKey,
         epoch,
         generation,
-        targetGeneration,
+        force,
+        parentGeneration,
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
@@ -819,14 +835,18 @@ export class MissingFieldBatcher {
       this.#schedule();
     });
 
-    if (options?.force !== true) {
+    if (!force) {
       this.#inFlight.set(dedupeKey, promise);
     }
     return promise;
   }
 
   #clearInFlight(entry: PendingEntry): void {
-    if (entry.generation === this.#resetGeneration) {
+    if (
+      !entry.force &&
+      entry.generation === this.#resetGeneration &&
+      (this.#parentGeneration.get(entry.parent) ?? 0) === entry.parentGeneration
+    ) {
       this.#inFlight.delete(entry.dedupeKey);
     }
   }
@@ -877,9 +897,11 @@ export class MissingFieldBatcher {
   }
 
   #isEntrySuperseded(entry: PendingEntry): boolean {
+    if (entry.signal?.aborted === true) {
+      return true;
+    }
     return (
-      entry.signal?.aborted === true ||
-      (this.#targetGeneration.get(entry.targetKey) ?? 0) !== entry.targetGeneration
+      !entry.force && (this.#parentGeneration.get(entry.parent) ?? 0) !== entry.parentGeneration
     );
   }
 

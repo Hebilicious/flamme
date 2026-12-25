@@ -693,6 +693,64 @@ describe('useFragments against the real Client (FLM-213)', () => {
     wrapper.unmount();
     client.dispose();
 
+    let releaseShared!: () => void;
+    const sharedClient = new Client({
+      keys: { Move: ['slug'] },
+      fetch: async () => {
+        await new Promise<void>((resolve) => {
+          releaseShared = resolve;
+        });
+        return {
+          data: {
+            move: {
+              __typename: 'Move',
+              slug: 'surf',
+              name: 'Shared Surf',
+              meta: { power: 90 },
+            },
+          },
+        };
+      },
+    });
+    const sBase = sharedClient.cache.storage.baseLayer();
+    sharedClient.cache.storage.set('Move:surf', '__typename', 'Move', sBase);
+    sharedClient.cache.storage.set('Move:surf', 'slug', 'surf', sBase);
+    const sharedPlugin = createFlamme({ client: sharedClient }).plugin;
+
+    let survivorHandle!: ReturnType<typeof useFragments<typeof MoveCard>>;
+    const SharedA = defineComponent({
+      setup() {
+        useFragments(() => [createFragmentRef(MoveCard, 'surf')], MoveCard, {
+          fetchMissing: true,
+        });
+        return () => h('div');
+      },
+    });
+    const SharedB = defineComponent({
+      setup() {
+        survivorHandle = useFragments(() => [createFragmentRef(MoveCard, 'surf')], MoveCard, {
+          fetchMissing: true,
+        });
+        return () => h('div');
+      },
+    });
+    const showA = ref(true);
+    const SharedParent = defineComponent({
+      setup() {
+        return () => h('div', [showA.value ? h(SharedA) : null, h(SharedB)]);
+      },
+    });
+    const sharedWrapper = mount(SharedParent, { global: { plugins: [sharedPlugin] } });
+    await waitFor(() => typeof releaseShared === 'function');
+    showA.value = false;
+    await nextTick();
+    releaseShared();
+    await waitFor(() => survivorHandle.data.value[0]?.name === 'Shared Surf');
+    expect(survivorHandle.partial.value).toBe(false);
+    expect(survivorHandle.errors.value).toBeNull();
+    sharedWrapper.unmount();
+    sharedClient.dispose();
+
     const abstractTarget: RefetchTargetSpec = {
       field: 'node',
       argName: 'id',
