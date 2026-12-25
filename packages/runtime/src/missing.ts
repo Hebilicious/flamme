@@ -532,16 +532,6 @@ function extraVariableDefinitions(
   return { decls, values };
 }
 
-function scalarKeyText(value: unknown): string | null {
-  if (typeof value === 'string') {
-    return value;
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  return null;
-}
-
 /** Derives the normalized cache record id for one item returned from a bulk `batchField` list. */
 function batchNodeRecordId(
   config: CacheConfig,
@@ -554,18 +544,23 @@ function batchNodeRecordId(
       ? node['__typename']
       : target.targetType;
   const keyValue = node[keyResponseName] ?? node[target.keyField];
-  const keyText = scalarKeyText(keyValue);
-  if (keyText !== null) {
-    const fields = keyFieldsForType(config, typename);
-    if (fields.length === 1 && fields[0] === target.keyField) {
-      return `${typename}:${keyText}`;
-    }
-    const candidate: Record<string, unknown> = { ...node, [target.keyField]: keyValue };
-    return recordIdFor(config, typename, candidate) ?? `${typename}:${keyText}`;
+  const candidate =
+    keyValue !== undefined && keyValue !== null && keyResponseName !== target.keyField
+      ? { ...node, [target.keyField]: keyValue }
+      : node;
+  if (
+    keyFieldsForType(config, typename).every(
+      (field) => candidate[field] !== undefined && candidate[field] !== null,
+    )
+  ) {
+    return recordIdFor(config, typename, candidate);
   }
-  const fields = keyFieldsForType(config, typename);
-  if (fields.every((field) => node[field] !== undefined && node[field] !== null)) {
-    return recordIdFor(config, typename, node);
+  if (
+    typeof keyValue === 'string' ||
+    typeof keyValue === 'number' ||
+    typeof keyValue === 'boolean'
+  ) {
+    return `${typename}:${String(keyValue)}`;
   }
   return null;
 }
