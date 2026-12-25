@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr"
-exports: 124
+exports: 126
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -192,6 +192,7 @@ function bindClient(name: string): BoundFlammeComposables;
 interface BoundFlammeComposables {
   readonly useQuery: typeof useQuery;
   readonly useFragment: typeof useFragment;
+  readonly useFragments: typeof useFragments;
   readonly useRefetchableFragment: typeof useRefetchableFragment;
   readonly usePaginatedFragment: typeof usePaginatedFragment;
   readonly useMutation: typeof useMutation;
@@ -358,6 +359,18 @@ function useFragment<A extends Artifact<"fragment">>(
 ): ThenableFragmentHandle<ArtifactData<A>>;
 ```
 
+### `useFragments`
+
+`function` · `src/fragment.ts`
+
+```ts
+function useFragments<A extends Artifact<"fragment">>(
+  references: MaybeRefOrGetter<readonly (ArtifactKey<A> | null | undefined)[] | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): FragmentsHandle<ArtifactData<A>>;
+```
+
 ### `usePaginatedFragment`
 
 `function` · `src/fragment.ts`
@@ -394,6 +407,20 @@ interface FragmentHandle<TData> {
   readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   readonly deferred: ComputedRef<DeferredState>;
   readonly hasNext: ComputedRef<boolean>;
+  refetch(): Promise<void>;
+}
+```
+
+### `FragmentsHandle`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface FragmentsHandle<TData> {
+  readonly data: ComputedRef<readonly (TData | null)[]>;
+  readonly pending: ComputedRef<boolean>;
+  readonly partial: ComputedRef<boolean>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   refetch(): Promise<void>;
 }
 ```

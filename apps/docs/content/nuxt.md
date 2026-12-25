@@ -170,7 +170,7 @@ Failed reads write nothing to the serialized cache, so the client retries failed
 | `devtools`         | `true`                        | Register Vue/Nuxt DevTools panels in dev                      |
 | `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                      |
 
-Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
+Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
 
 ## Current limitations
 

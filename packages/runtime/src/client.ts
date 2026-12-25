@@ -1234,7 +1234,7 @@ export class Client {
   async fetchMissingFields<TKey = unknown>(
     artifact: Artifact<ArtifactKind, unknown, unknown, TKey>,
     reference: FragmentReference | TKey,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly force?: boolean },
   ): Promise<readonly GraphQLResponseError[]> {
     assertAlive(this, 'fetchMissingFields');
     const { ref: resolved } = unwrapFragmentReference(artifact, reference);

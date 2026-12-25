@@ -4086,7 +4086,7 @@ ordinary `computed`s (not `isPending` calls inside the template), because a `v-i
 only what it directly tests. The `species` computed is where the narrowing happens, once, and every
 consumer downstream (the child prop, the dex number, the favourite button) sees the loaded branch.
 
-### 8.4 `useFragment`
+### 8.4 `useFragment` and `useFragments`
 
 ```ts
 export interface FragmentHandle<TData> {
@@ -4106,7 +4106,24 @@ export function useFragment<A extends Artifact<'fragment', unknown, unknown, unk
   artifact: A,
   options?: UseFragmentOptions,
 ): ThenableFragmentHandle<ArtifactData<A>>
+
+export interface FragmentsHandle<TData> {
+  readonly data: ComputedRef<readonly (TData | null)[]>
+  readonly pending: ComputedRef<boolean>
+  readonly partial: ComputedRef<boolean>
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>
+  /** Batches a `NetworkOnly` refetch of all deduplicated active `(parent, variables)` targets. */
+  refetch(): Promise<void>
+}
+
+export function useFragments<A extends Artifact<'fragment', unknown, unknown, unknown>>(
+  references: MaybeRefOrGetter<readonly (ArtifactKey<A> | null | undefined)[] | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): FragmentsHandle<ArtifactData<A>>
 ```
+
+`useFragments` is the reactive list-of-references counterpart to `useFragment`: it preserves strict 1:1 positional alignment, returns a stable frozen `[]` for `null`/`undefined`/empty lists, maps `null`/`undefined`/`@include`-`@skip`-excluded/malformed entries to `null` (emitting `FLM4002` once per fragment name for malformed non-null objects and never on `@loading` frames), deduplicates subscriptions by `(parent, artifact.hash, stableVariables, deferredOccurrence, clientDefer)` while preserving original reference objects, reconciles add-before-remove for zero churn on reorder, reuses unchanged slot and outer-array identities across cache flushes, batches `fetchMissing` across partial targets in one tick, and batches `NetworkOnly` `refetch()` across deduplicated `(parent, variables)` targets with abort-on-supersede and dispose cancellation.
 
 Semantics (D3, `[houdini-architecture.md C]`):
 

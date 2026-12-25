@@ -307,7 +307,7 @@ Components declare their own GraphQL requirements either inline with `<fragment 
 | `AbilityHolders`          | `Ability` | `components/AbilityHolders.gql`                    | Key-based `createFragmentRef` + `refetch()` |
 | `MoveLearners`            | `Move`    | `components/MoveLearners.gql`                      | Key-based `createFragmentRef` + `refetch()` |
 
-Parents pass masked `$key` objects down without seeing child fields. When a parent needs a synchronous cache read for filtering (as `FavoritesContainer.vue` does for favorite drawer search), `client.readFragment(FavoriteFragment, favorite)` accepts the masked `$key` directly with no manual `fragmentKey` unwrapping.
+Parents pass masked `$key` objects down without seeing child fields. When a parent needs reactive masked reads across a list (as `FavoritesContainer.vue` does for favorite drawer search), `useFragments(favorites, FavoriteFragment)` subscribes to every deduplicated entry in one handle with 1:1 index alignment and zero churn on reorder, avoiding imperative `client.readFragment` calls inside `computed`.
 
 ## 7. Opt-in partial rendering with `@partial` and `isComplete`
 

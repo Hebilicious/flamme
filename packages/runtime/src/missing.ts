@@ -716,6 +716,9 @@ export class MissingFieldBatcher {
 
     const selection = fragmentSelectionOf(artifact);
     const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
+    if (options?.force === true) {
+      this.clearAttempted(artifact, reference);
+    }
     const attempted = this.#attempted.get(targetKey);
     const missing = findMissingSelection(
       this.#client.cache,

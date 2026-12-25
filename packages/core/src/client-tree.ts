@@ -263,7 +263,7 @@ export function emitClientBindings(name: string): string {
     '',
     "import { bindClient } from '@flamme-graphql/vue'",
     '',
-    `export const { useQuery, useFragment, useRefetchableFragment, usePaginatedFragment, useMutation, useSubscription } =`,
+    `export const { useQuery, useFragment, useFragments, useRefetchableFragment, usePaginatedFragment, useMutation, useSubscription } =`,
     `  bindClient('${name}')`,
     '',
   ].join('\n');
