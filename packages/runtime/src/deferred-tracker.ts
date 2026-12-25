@@ -685,7 +685,7 @@ export class DeferredOccurrenceTracker {
       const activeEntries =
         activeMap === undefined
           ? []
-          : findMatchingActiveEntries(
+          : matchEntriesForQuery(
               activeMap,
               spec.path,
               targetRecords,
@@ -714,14 +714,16 @@ export class DeferredOccurrenceTracker {
         continue;
       }
 
-      const hydratedCount = this.#countHydratedForQuery(
+      const hydratedCount = matchEntriesForQuery(
+        this.#hydratedPending,
         spec.path,
         targetRecords,
         spec.label,
         sourceLabel,
         spec.ownerFragment,
-      );
-      const streamedMatches = this.#findStreamedForQuery(
+      ).length;
+      const streamedMatches = matchEntriesForQuery(
+        this.#streamedSettled,
         spec.path,
         targetRecords,
         spec.label,
@@ -1016,29 +1018,10 @@ export class DeferredOccurrenceTracker {
     spec: DeferredSpec,
     ownerFragment: string,
   ): boolean {
-    if (this.#hydratedPending.size === 0) {
-      return false;
-    }
-    const label = spec.sourceLabel ?? spec.label;
-    if (occurrence !== undefined) {
-      const fullPath =
-        spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
-      const pk = pathKeyOf(fullPath);
-      return (
-        this.#hydratedPending.has(hydratedKey(recordId, pk, ownerFragment, label)) ||
-        this.#hydratedPending.has(hydratedKey(recordId, pk, undefined, label))
-      );
-    }
-    for (const entry of this.#hydratedPending.values()) {
-      if (
-        entry.recordId === recordId &&
-        entry.label === label &&
-        (entry.ownerFragment === undefined || entry.ownerFragment === ownerFragment)
-      ) {
-        return true;
-      }
-    }
-    return false;
+    return (
+      lookupOccurrenceMap(this.#hydratedPending, occurrence, recordId, spec, ownerFragment) !==
+      undefined
+    );
   }
 
   #lookupStreamed(
@@ -1047,81 +1030,7 @@ export class DeferredOccurrenceTracker {
     spec: DeferredSpec,
     ownerFragment: string,
   ): StreamedSettledEntry | undefined {
-    if (this.#streamedSettled.size === 0) {
-      return undefined;
-    }
-    const label = spec.sourceLabel ?? spec.label;
-    if (occurrence !== undefined) {
-      const fullPath =
-        spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
-      const pk = pathKeyOf(fullPath);
-      return (
-        this.#streamedSettled.get(hydratedKey(recordId, pk, ownerFragment, label)) ??
-        this.#streamedSettled.get(hydratedKey(recordId, pk, undefined, label))
-      );
-    }
-    for (const entry of this.#streamedSettled.values()) {
-      if (
-        entry.recordId === recordId &&
-        entry.label === label &&
-        (entry.ownerFragment === undefined || entry.ownerFragment === ownerFragment)
-      ) {
-        return entry;
-      }
-    }
-    return undefined;
-  }
-
-  #countHydratedForQuery(
-    specPath: readonly string[],
-    targetRecords: ReadonlySet<RecordId> | undefined,
-    wireLabel: string,
-    sourceLabel: string,
-    ownerFragment: string | undefined,
-  ): number {
-    let count = 0;
-    for (const entry of this.#hydratedPending.values()) {
-      if (!matchesDeferredPath(entry.path, specPath)) {
-        continue;
-      }
-      if (targetRecords !== undefined && !targetRecords.has(entry.recordId)) {
-        continue;
-      }
-      if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
-        continue;
-      }
-      if (entry.ownerFragment !== ownerFragment) {
-        continue;
-      }
-      count += 1;
-    }
-    return count;
-  }
-
-  #findStreamedForQuery(
-    specPath: readonly string[],
-    targetRecords: ReadonlySet<RecordId> | undefined,
-    wireLabel: string,
-    sourceLabel: string,
-    ownerFragment: string | undefined,
-  ): StreamedSettledEntry[] {
-    const matched: StreamedSettledEntry[] = [];
-    for (const entry of this.#streamedSettled.values()) {
-      if (!matchesDeferredPath(entry.path, specPath)) {
-        continue;
-      }
-      if (targetRecords !== undefined && !targetRecords.has(entry.recordId)) {
-        continue;
-      }
-      if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
-        continue;
-      }
-      if (entry.ownerFragment !== ownerFragment) {
-        continue;
-      }
-      matched.push(entry);
-    }
-    return matched;
+    return lookupOccurrenceMap(this.#streamedSettled, occurrence, recordId, spec, ownerFragment);
   }
 
   #clearHydratedMatch(entry: OccurrenceEntry): void {
@@ -1261,15 +1170,60 @@ function matchesDeferredPath(
   return specIndex === specPath.length;
 }
 
-function findMatchingActiveEntries(
-  map: ReadonlyMap<string, OccurrenceEntry>,
+interface QueryMatchableOccurrence {
+  readonly recordId: RecordId;
+  readonly path: readonly (string | number)[];
+  readonly label: string;
+  readonly wireLabel: string;
+  readonly ownerFragment?: string;
+}
+
+function lookupOccurrenceMap<
+  T extends {
+    readonly recordId: RecordId;
+    readonly label: string;
+    readonly ownerFragment?: string;
+  },
+>(
+  map: ReadonlyMap<string, T>,
+  occurrence: DeferredOccurrenceId | undefined,
+  recordId: RecordId,
+  spec: DeferredSpec,
+  ownerFragment: string,
+): T | undefined {
+  if (map.size === 0) {
+    return undefined;
+  }
+  const label = spec.sourceLabel ?? spec.label;
+  if (occurrence !== undefined) {
+    const fullPath = spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
+    const pk = pathKeyOf(fullPath);
+    return (
+      map.get(hydratedKey(recordId, pk, ownerFragment, label)) ??
+      map.get(hydratedKey(recordId, pk, undefined, label))
+    );
+  }
+  for (const entry of map.values()) {
+    if (
+      entry.recordId === recordId &&
+      entry.label === label &&
+      (entry.ownerFragment === undefined || entry.ownerFragment === ownerFragment)
+    ) {
+      return entry;
+    }
+  }
+  return undefined;
+}
+
+function matchEntriesForQuery<T extends QueryMatchableOccurrence>(
+  map: ReadonlyMap<string, T>,
   specPath: readonly string[],
   targetRecords: ReadonlySet<RecordId> | undefined,
   wireLabel: string,
   sourceLabel: string,
   ownerFragment: string | undefined,
-): OccurrenceEntry[] {
-  const matched: OccurrenceEntry[] = [];
+): T[] {
+  const matched: T[] = [];
   for (const entry of map.values()) {
     if (!matchesDeferredPath(entry.path, specPath)) {
       continue;
@@ -1280,11 +1234,7 @@ function findMatchingActiveEntries(
     if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
       continue;
     }
-    if (
-      ownerFragment !== undefined &&
-      entry.ownerFragment !== undefined &&
-      entry.ownerFragment !== ownerFragment
-    ) {
+    if (entry.ownerFragment !== ownerFragment) {
       continue;
     }
     matched.push(entry);

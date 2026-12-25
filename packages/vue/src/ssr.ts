@@ -49,11 +49,11 @@ export {
   attachDeferredStream,
   DEFAULT_STREAM_GLOBAL_KEY,
   escapeJsonForScript,
+  iterateHtmlShell,
   mergeDeferredStreams,
   readDeferredBootstrap,
   renderBootstrapScript,
   renderPatchScriptChunk,
-  renderStreamRuntimeScript,
   streamDeferredChunks,
   streamDeferredHtml,
 } from './ssr-stream.js';

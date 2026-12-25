@@ -629,7 +629,11 @@ export class Cache {
     this.#restorePreserve(validated, 'record');
   }
 
-  #restorePreserve(validated: ValidatedSnapshot, granularity: 'field' | 'record'): void {
+  #restorePreserve(
+    validated: ValidatedSnapshot,
+    granularity: 'field' | 'record',
+    touched?: Set<RecordId>,
+  ): void {
     const base = this.storage.baseLayer();
     const hadRecords = this.storage.knownRecords().size > 0;
 
@@ -639,17 +643,20 @@ export class Cache {
       for (const [recordId, fields] of Object.entries(validated.storage.records)) {
         if (!this.storage.hasRecord(recordId, base)) {
           records[recordId] = fields;
+          touched?.add(recordId);
         }
       }
       for (const [recordId, fields] of Object.entries(validated.storage.links)) {
         if (!this.storage.hasRecord(recordId, base)) {
           links[recordId] = fields;
+          touched?.add(recordId);
         }
       }
     } else {
       for (const [recordId, fields] of Object.entries(validated.storage.records)) {
         if (!this.storage.hasRecord(recordId, base)) {
           records[recordId] = fields;
+          touched?.add(recordId);
           continue;
         }
         const missing: Record<string, unknown> = {};
@@ -662,11 +669,13 @@ export class Cache {
         }
         if (hasMissing) {
           records[recordId] = missing;
+          touched?.add(recordId);
         }
       }
       for (const [recordId, fields] of Object.entries(validated.storage.links)) {
         if (!this.storage.hasRecord(recordId, base)) {
           links[recordId] = fields;
+          touched?.add(recordId);
           continue;
         }
         const missing: Record<string, string | readonly (string | null)[] | null> = {};
@@ -679,6 +688,7 @@ export class Cache {
         }
         if (hasMissing) {
           links[recordId] = missing;
+          touched?.add(recordId);
         }
       }
     }
@@ -689,9 +699,15 @@ export class Cache {
       this.lists.register(name, spec);
       if (list.parents !== undefined) {
         this.lists.restoreParents(name, list.parents, 'preserve');
+        if (touched !== undefined) {
+          for (const parentId of list.parents) {
+            touched.add(parentId);
+          }
+        }
       }
       if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
         this.lists.seed(name, list.ids, base, { preservePositions: true });
+        touched?.add(listRecordId(name));
       }
     }
 
@@ -710,7 +726,7 @@ export class Cache {
       this.#trackPage(key);
     }
 
-    if (!hadRecords) {
+    if (!hadRecords && touched === undefined) {
       this.stale.setSnapshotTime(validated.fetchedAt);
     }
   }
@@ -732,92 +748,24 @@ export class Cache {
   ): void {
     const limits = resolveLimits(options.limits);
     const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
-    const validatedRecords =
-      delta.records === undefined ? {} : validateRecords(delta.records, limits, budget);
-    const validatedLinks =
-      delta.links === undefined ? {} : validateLinks(delta.links, limits, budget);
-    const lists = delta.lists === undefined ? {} : validateLists(delta.lists, limits, budget);
-    const pages = delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget);
-
-    const base = this.storage.baseLayer();
-    const records: Record<RecordId, Record<string, unknown>> = {};
-    const links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
+    const fetchedAt =
+      typeof delta.fetchedAt === 'number' && Number.isFinite(delta.fetchedAt)
+        ? delta.fetchedAt
+        : undefined;
+    const validated: ValidatedSnapshot = {
+      storage: {
+        records: delta.records === undefined ? {} : validateRecords(delta.records, limits, budget),
+        links: delta.links === undefined ? {} : validateLinks(delta.links, limits, budget),
+      },
+      lists: delta.lists === undefined ? {} : validateLists(delta.lists, limits, budget),
+      pages: delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget),
+      fetchedAt: fetchedAt ?? 0,
+    };
     const touched = new Set<RecordId>();
-
-    for (const [recordId, fields] of Object.entries(validatedRecords)) {
-      if (!this.storage.hasRecord(recordId, base)) {
-        records[recordId] = fields;
-        touched.add(recordId);
-        continue;
-      }
-      const missing: Record<string, unknown> = {};
-      let hasMissing = false;
-      for (const [field, value] of Object.entries(fields)) {
-        if (!this.storage.has(recordId, field, base)) {
-          missing[field] = value;
-          hasMissing = true;
-        }
-      }
-      if (hasMissing) {
-        records[recordId] = missing;
-        touched.add(recordId);
-      }
+    this.#restorePreserve(validated, 'field', touched);
+    if (fetchedAt !== undefined) {
+      this.stale.setSnapshotTime(fetchedAt);
     }
-    for (const [recordId, fieldLinks] of Object.entries(validatedLinks)) {
-      if (!this.storage.hasRecord(recordId, base)) {
-        links[recordId] = fieldLinks;
-        touched.add(recordId);
-        continue;
-      }
-      const missing: Record<string, string | readonly (string | null)[] | null> = {};
-      let hasMissing = false;
-      for (const [field, value] of Object.entries(fieldLinks)) {
-        if (!this.storage.has(recordId, field, base)) {
-          missing[field] = value;
-          hasMissing = true;
-        }
-      }
-      if (hasMissing) {
-        links[recordId] = missing;
-        touched.add(recordId);
-      }
-    }
-    this.storage.fillMissing({ records, links });
-
-    for (const [name, list] of Object.entries(lists)) {
-      const spec: ListSpec = { name, type: list.type, connection: list.connection };
-      this.lists.register(name, spec);
-      if (list.parents !== undefined) {
-        this.lists.restoreParents(name, list.parents, 'preserve');
-        for (const parentId of list.parents) {
-          touched.add(parentId);
-        }
-      }
-      if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
-        this.lists.seed(name, list.ids, base, { preservePositions: true });
-        touched.add(listRecordId(name));
-      }
-    }
-
-    for (const [key, page] of Object.entries(pages)) {
-      if (this.#pages.has(key)) {
-        continue;
-      }
-      const hydrated = fromSerializedPage(page);
-      const entry = createPageEntry(hydrated, page.mode);
-      entry.known.set(pageSignature(null, null), {
-        snapshot: hydrated,
-        after: null,
-        before: null,
-      });
-      this.#pages.set(key, entry);
-      this.#trackPage(key);
-    }
-
-    if (typeof delta.fetchedAt === 'number' && Number.isFinite(delta.fetchedAt)) {
-      this.stale.setSnapshotTime(delta.fetchedAt);
-    }
-
     if (touched.size > 0) {
       this.#markRecordsDirty(touched);
     }

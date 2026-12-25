@@ -8,13 +8,7 @@ import { createSSRApp, defineComponent, h } from 'vue';
 import { renderToNodeStream, renderToWebStream } from 'vue/server-renderer';
 import { describe, expect, it } from 'vitest';
 
-import {
-  createClient,
-  type Artifact,
-  type FieldSpec,
-  type SubscriptionSelection,
-  type TransportFn,
-} from '@flamme-graphql/runtime';
+import { createClient, type TransportFn } from '@flamme-graphql/runtime';
 import { createFlamme, Deferred, useQuery } from '../src/index.js';
 import {
   attachDeferredStream,
@@ -26,91 +20,7 @@ import {
   streamDeferredHtml,
   type ClientDeferredStreamQueue,
 } from '../src/ssr.js';
-
-const TYPENAME: FieldSpec = {
-  type: 'String',
-  modifiers: 'String!',
-  keyRaw: '__typename',
-};
-
-const CHAIN_DEFER = {
-  label: 'chain',
-  path: ['species'],
-  kind: 'fragment' as const,
-  fragment: 'EvolutionChain',
-};
-
-const chainSelection: SubscriptionSelection = {
-  fields: {
-    __typename: TYPENAME,
-    evolution_chain: {
-      type: 'Species',
-      modifiers: '[Species!]!',
-      keyRaw: 'evolution_chain',
-      visible: true,
-      selection: {
-        fields: {
-          __typename: TYPENAME,
-          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-        },
-      },
-    },
-  },
-};
-
-const pageArtifact: Artifact<
-  'query',
-  { species?: ({ id: number; name: string } & Record<string, unknown>) | null }
-> = {
-  name: 'SpeciesPage',
-  kind: 'query',
-  hash: 'vue-ssr-page-hash',
-  raw: 'query SpeciesPage { species { id name ...EvolutionChain @defer(label: "chain") } }',
-  rootType: 'Query',
-  stripVariables: [],
-  pluginData: {},
-  policy: 'CacheOrNetwork',
-  deferred: [CHAIN_DEFER],
-  selection: {
-    fields: {
-      __typename: TYPENAME,
-      species: {
-        type: 'Species',
-        modifiers: 'Species',
-        keyRaw: 'species',
-        nullable: true,
-        visible: true,
-        selection: {
-          fields: {
-            __typename: TYPENAME,
-            id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-            evolution_chain: {
-              type: 'Species',
-              modifiers: '[Species!]!',
-              keyRaw: 'evolution_chain',
-              visible: false,
-              defer: CHAIN_DEFER,
-              ...(chainSelection.fields?.['evolution_chain']?.selection === undefined
-                ? {}
-                : { selection: chainSelection.fields['evolution_chain'].selection }),
-            },
-          },
-          fragments: { EvolutionChain: { arguments: {}, defer: CHAIN_DEFER } },
-        },
-      },
-    },
-  },
-};
-
-function gate(): { readonly promise: Promise<void>; readonly resolve: () => void } {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
+import { chainSelection, gate, pageArtifact } from './fixtures/ssr-stream-fixture.js';
 
 function createStreamingApp(flamme: ReturnType<typeof createFlamme>) {
   const Page = defineComponent({
