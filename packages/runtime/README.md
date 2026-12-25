@@ -90,6 +90,10 @@ Uniform scalar records share a field header. Heterogeneous data falls back to th
 JSON snapshot. Both paths include only committed data. Escape `<` as `\\u003c` before
 embedding JSON in an HTML script element. Keep using `serialize()` for a snapshot object.
 
+## Testing without a server
+
+Import `createMockClient`, `mockFragment`, and `requestLog` from `@flamme-graphql/runtime/testing` to test queries, `@defer` incremental payloads, async-generator subscriptions, strict fragment seeding, and causal request traces without a network server. This subpath sets `sideEffects: false` and contributes 0 bytes to production bundles. See [Testing](../../apps/docs/content/testing.md).
+
 ## Building the runtime
 
 Run `pnpm exec moon run runtime:build` from the repository root. The build checks and

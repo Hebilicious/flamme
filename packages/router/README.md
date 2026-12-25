@@ -327,6 +327,11 @@ policy (`CacheOrNetwork` unless the loader or artifact says otherwise). A locati
 **redirects** is the one case the warm cannot follow: a redirect record carries no loader of its own,
 and `router.resolve` does not follow the redirect, so warm the location the redirect names.
 
+In development and tests, `queryLoader` tags requests with `{ reason: 'route-load' }` and
+`prefetchRoute`, `prefetch`, and `prefetchFragment` tag requests with `{ reason: 'route-prefetch' }`
+(carrying only the matched route pattern or artifact name, never URL query strings or parameter
+values). Production Vite builds tree-shake this tagging to 0 bytes.
+
 ## Errors and redirects
 
 A query that fails with a transport error, or that settles without usable page data (incomplete

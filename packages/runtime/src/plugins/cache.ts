@@ -11,6 +11,12 @@ import type { Artifact, CachePolicy, DataSource, SubscriptionSelection } from '.
 import type { CacheLayer } from '../cache.js';
 import { isLoadingFrame } from '../loading.js';
 import { devWarn } from '../dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 import { FlammeRuntimeError, NetworkError } from '../errors.js';
 import {
   advanceDeferredState,
@@ -516,6 +522,7 @@ async function consumeClientDeferred(
           spec,
           variables,
           ctx.signal,
+          DEV ? ctx.correlationId : undefined,
         );
         if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
           return;
