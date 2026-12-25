@@ -1,6 +1,6 @@
 <script setup vapor lang="ts">
 /** One category, nested in `category.vue`: its own document is the page's read. */
-import CategoryPage from './[category].gql';
+import CategoryPage from './[category].page.gql';
 
 const { data } = usePageQuery(CategoryPage);
 </script>
