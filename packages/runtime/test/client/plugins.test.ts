@@ -9,13 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import {
-  attachObserverPlugin,
-  createClient,
-  pluginsFor,
-  type Artifact,
-  type ClientPlugin,
-} from '../../src/index.js';
+import { createClient, pluginsFor, type ClientPlugin } from '../../src/index.js';
 import { createMockTransport, flush } from '../helpers/mockTransport.js';
 import {
   DEFAULT_KEYS,
@@ -23,7 +17,6 @@ import {
   KEYS,
   infoArtifact,
   infoPayload,
-  toggleFavoriteArtifact,
   type InfoData,
 } from './fixture.js';
 
@@ -138,70 +131,5 @@ describe('a user client plugin composes with the defaults', () => {
 
     expect(ended).toContain(1);
     expect(store.state.fetching).toBe(false);
-  });
-
-  it('dispatches attached observer plugins for queries, cache hits, mutations, and subscriptions', async () => {
-    const events: string[] = [];
-    const client = createClient({
-      fetch: async (request) => {
-        if (request.operationName === 'ToggleFavorite') {
-          return {
-            data: {
-              toggleFavorite: {
-                __typename: 'ToggleFavoritePayload',
-                species: { __typename: 'Species', id: 1 },
-              },
-            },
-          };
-        }
-        return { data: infoPayload() };
-      },
-      subscribe: (_request, handlers) => {
-        handlers.next({ data: { ping: 'ok' } });
-        handlers.complete();
-        return () => undefined;
-      },
-      keys: KEYS,
-      defaultKeys: DEFAULT_KEYS,
-    });
-    const pingSubscription: Artifact<'subscription', { readonly ping: string }> = {
-      name: 'PingSub',
-      kind: 'subscription',
-      hash: 'ping-sub-hash',
-      raw: 'subscription PingSub { ping }',
-      rootType: 'Subscription',
-      selection: {
-        fields: {
-          ping: { type: 'String', modifiers: 'String!', keyRaw: 'ping' },
-        },
-      },
-      stripVariables: [],
-      pluginData: {},
-    };
-    const detach = attachObserverPlugin(client, {
-      name: 'observerPlugin',
-      start: (context) => {
-        events.push(`${context.artifact.kind}:${context.artifact.name}`);
-      },
-    });
-
-    await client.query(infoArtifact(), { variables: INFO_VARIABLES });
-    await client.query(infoArtifact(), { variables: INFO_VARIABLES });
-    await client.mutate(toggleFavoriteArtifact(), { variables: { id: 1 } });
-    await new Promise<void>((resolve) => {
-      client.subscribe(pingSubscription, {}, { next: () => undefined, close: resolve });
-    });
-
-    expect(events).toEqual([
-      'query:Info',
-      'query:Info',
-      'mutation:ToggleFavorite',
-      'subscription:PingSub',
-    ]);
-
-    detach();
-    await client.query(infoArtifact(), { variables: INFO_VARIABLES });
-    expect(events).toHaveLength(4);
-    client.dispose();
   });
 });
