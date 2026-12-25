@@ -75,6 +75,7 @@ interface PendingEntry {
   readonly dedupeKey: string;
   readonly epoch: number;
   readonly generation: number;
+  readonly signal?: AbortSignal;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -105,6 +106,48 @@ function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
 
 function joinMissingPath(prefix: string, segment: string): string {
   return prefix.length === 0 ? segment : `${prefix}.${segment}`;
+}
+
+/**
+ * Builds the full included field selection for `(selection, parent, variables)`, ignoring cache
+ * presence so an explicit retry always refetches even if nullable fields were cached alongside errors.
+ */
+function buildFullSelection(
+  cache: Cache,
+  selection: SubscriptionSelection,
+  parent: RecordId,
+  variables: Variables,
+): MissingSelection | null {
+  const fields = selection.fields;
+  if (fields === undefined) {
+    return null;
+  }
+  const included: Record<string, FieldSpec> = {};
+  const keys: string[] = [];
+  for (const [name, spec] of Object.entries(fields)) {
+    if (name === '__typename') {
+      continue;
+    }
+    if (!isIncluded(spec, variables)) {
+      continue;
+    }
+    included[name] = spec;
+    keys.push(evaluateKey(spec.keyRaw, variables));
+  }
+  if (keys.length === 0) {
+    return null;
+  }
+  if (fields['__typename'] !== undefined) {
+    included['__typename'] = fields['__typename'];
+  }
+  const typeName = parent.split(':')[0] ?? '';
+  for (const keyField of keyFieldsForType(cache.config, typeName)) {
+    const spec = fields[keyField];
+    if (spec !== undefined && !(keyField in included)) {
+      included[keyField] = spec;
+    }
+  }
+  return { selection: { fields: included }, keys };
 }
 
 /**
@@ -511,7 +554,7 @@ export class MissingFieldBatcher {
   enqueue(
     artifact: Artifact,
     reference: FragmentReference,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly force?: boolean },
   ): Promise<readonly GraphQLResponseError[]> {
     if (
       this.#state === 'disposed' ||
@@ -533,13 +576,16 @@ export class MissingFieldBatcher {
     const selection = fragmentSelectionOf(artifact);
     const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
     const attempted = this.#attempted.get(targetKey);
-    const missing = findMissingSelection(
-      this.#client.cache,
-      selection,
-      reference.parent,
-      reference.variables,
-      attempted,
-    );
+    const missing =
+      options?.force === true
+        ? buildFullSelection(this.#client.cache, selection, reference.parent, reference.variables)
+        : findMissingSelection(
+            this.#client.cache,
+            selection,
+            reference.parent,
+            reference.variables,
+            attempted,
+          );
     if (missing === null) {
       return Promise.resolve([]);
     }
@@ -549,10 +595,15 @@ export class MissingFieldBatcher {
       return Promise.resolve([]);
     }
 
-    const dedupeKey = `${targetKey}::${missing.keys.join(',')}`;
-    const existing = this.#inFlight.get(dedupeKey);
-    if (existing !== undefined) {
-      return existing;
+    const dedupeKey =
+      options?.force === true
+        ? `${targetKey}::force::${missing.keys.join(',')}`
+        : `${targetKey}::${missing.keys.join(',')}`;
+    if (options?.force !== true) {
+      const existing = this.#inFlight.get(dedupeKey);
+      if (existing !== undefined) {
+        return existing;
+      }
     }
 
     const printed = printSelectionGql(missing.selection, reference.variables);
@@ -581,13 +632,16 @@ export class MissingFieldBatcher {
         dedupeKey,
         epoch,
         generation,
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
       });
       this.#schedule();
     });
 
-    this.#inFlight.set(dedupeKey, promise);
+    if (options?.force !== true) {
+      this.#inFlight.set(dedupeKey, promise);
+    }
     return promise;
   }
 
@@ -668,7 +722,16 @@ export class MissingFieldBatcher {
     );
   }
 
-  async #executeGroup(group: readonly PendingEntry[]): Promise<void> {
+  async #executeGroup(rawGroup: readonly PendingEntry[]): Promise<void> {
+    const group: PendingEntry[] = [];
+    for (const entry of rawGroup) {
+      if (entry.signal?.aborted === true) {
+        this.#clearInFlight(entry);
+        entry.resolve([]);
+      } else {
+        group.push(entry);
+      }
+    }
     const first = group[0];
     if (first === undefined) {
       return;
@@ -718,6 +781,19 @@ export class MissingFieldBatcher {
 
     const controller = new AbortController();
     this.#controllers.add(controller);
+    const abortCleanups: (() => void)[] = [];
+    const abortIfAllCancelled = (): void => {
+      if (group.every((entry) => entry.signal?.aborted === true)) {
+        controller.abort();
+      }
+    };
+    for (const entry of group) {
+      const entrySignal = entry.signal;
+      if (entrySignal !== undefined) {
+        entrySignal.addEventListener('abort', abortIfAllCancelled, { once: true });
+        abortCleanups.push(() => entrySignal.removeEventListener('abort', abortIfAllCancelled));
+      }
+    }
     const syntheticArtifact: Artifact<'query'> = {
       ...first.companion,
       name: operationName,
@@ -758,7 +834,7 @@ export class MissingFieldBatcher {
             for (let index = 0; index < group.length; index += 1) {
               const entry = group[index];
               const node = asRecord(list[index]);
-              if (entry !== undefined && node !== null) {
+              if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
                 this.#writeRecovered(entry, node, scalars);
               }
             }
@@ -768,7 +844,7 @@ export class MissingFieldBatcher {
             const entry = group[index];
             const key = group.length === 1 ? target.field : `_n${index}`;
             const node = asRecord(data[key]);
-            if (entry !== undefined && node !== null) {
+            if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
               this.#writeRecovered(entry, node, scalars);
             }
           }
@@ -786,6 +862,10 @@ export class MissingFieldBatcher {
           continue;
         }
         this.#clearInFlight(entry);
+        if (entry.signal?.aborted === true) {
+          entry.resolve([]);
+          continue;
+        }
         this.#recordStillMissing(entry);
         entry.resolve(perEntryErrors[index] ?? []);
       }
@@ -799,9 +879,16 @@ export class MissingFieldBatcher {
       }
       for (const entry of group) {
         this.#clearInFlight(entry);
-        entry.reject(error);
+        if (entry.signal?.aborted === true) {
+          entry.resolve([]);
+        } else {
+          entry.reject(error);
+        }
       }
     } finally {
+      for (const cleanup of abortCleanups) {
+        cleanup();
+      }
       this.#controllers.delete(controller);
     }
   }

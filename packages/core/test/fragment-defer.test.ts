@@ -115,9 +115,14 @@ describe('@defer inside fragment definitions', () => {
       },
     );
     expect(errors(result.diagnostics)).toEqual([]);
+    const companionSource = result.artifact('SpeciesEvolution_Refetch_Query');
+    expect(companionSource).toContain('"refetchTarget": {');
+    expect(companionSource).toContain('"field": "species"');
     const panelSource = result.artifact('SpeciesPanel');
-    expect(panelSource).toContain('clientDeferredArtifacts');
-    expect(panelSource).toContain('SpeciesEvolution');
+    expect(panelSource).toContain(
+      "import clientDeferred_0 from './SpeciesEvolution_Refetch_Query.js'",
+    );
+    expect(panelSource).toContain('"SpeciesEvolution": clientDeferred_0');
     const pageSource = result.artifact('SpeciesPage');
     expect(pageSource).not.toContain('clientDeferredArtifacts');
     await result.dispose();

@@ -31,7 +31,7 @@ import type { QueryResult } from './result.js';
 import type { HydrateOptions, SerializedCache, SerializedChanges } from './serialize.js';
 import { DocumentStore } from './store.js';
 import { DisposalStack } from './disposal.js';
-import { RequestRegistry, resolveCachePolicy } from './requests.js';
+import { RequestRegistry, resolveCachePolicy, stableStringify } from './requests.js';
 import { cachePlugin, fetchPlugin, throwOnError, defaultPlugins } from './plugins/index.js';
 import {
   readDocument,
@@ -843,89 +843,36 @@ export class Client {
       },
     ]);
 
-    const signal = options?.signal;
-    let settled = false;
-    let resolveAbort: (() => void) | null = null;
-    const onAbort = (): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      tracker.cancel(requestId);
-      resolveAbort?.();
-    };
-    const abortRace =
-      signal === undefined
-        ? null
-        : new Promise<null>((resolve) => {
-            resolveAbort = () => resolve(null);
-            signal.addEventListener('abort', onAbort, { once: true });
-          });
-
-    try {
-      const missingBefore = resolved.refs.reduce(
-        (total, ref) => total + missingFieldCount(this.cache, resolved.companion, ref),
-        0,
-      );
-      const fetchPromise = Promise.all(
-        resolved.refs.map((ref) =>
-          batcher.enqueue(resolved.companion, ref, signal === undefined ? undefined : { signal }),
-        ),
-      );
-      const perRef =
-        abortRace === null ? await fetchPromise : await Promise.race([fetchPromise, abortRace]);
-      if (
-        settled ||
-        perRef === null ||
-        signal?.aborted === true ||
-        isClientDisposed(this) ||
-        this.cache.dataEpoch !== epoch
-      ) {
-        if (!settled) {
-          settled = true;
-          tracker.cancel(requestId);
+    await runDeferredRetryFetch({
+      cache: this.cache,
+      batcher,
+      companion: resolved.companion,
+      refs: resolved.refs,
+      ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      isStale: () => isClientDisposed(this) || this.cache.dataEpoch !== epoch,
+      onAbort: () => {
+        tracker.cancel(requestId);
+      },
+      onComplete: ({ errors, failedDelivery }) => {
+        if (errors.length > 0 || failedDelivery) {
+          tracker.fail(requestId, entryPath, reference.parent, resolved.spec.label, errors);
+        } else {
+          tracker.deliver(requestId, entryPath, reference.parent, resolved.spec.label);
         }
-        return;
-      }
-      settled = true;
-      const errors = perRef.flat();
-      const missingAfter = resolved.refs.reduce(
-        (total, ref) => total + missingFieldCount(this.cache, resolved.companion, ref),
-        0,
-      );
-      const failedDelivery = missingAfter > 0 && missingAfter >= missingBefore;
-      if (errors.length > 0 || failedDelivery) {
-        tracker.fail(requestId, entryPath, reference.parent, resolved.spec.label, errors);
-      } else {
-        tracker.deliver(requestId, entryPath, reference.parent, resolved.spec.label);
-      }
-      tracker.finish(requestId);
-    } catch (error) {
-      if (
-        settled ||
-        signal?.aborted === true ||
-        isClientDisposed(this) ||
-        this.cache.dataEpoch !== epoch
-      ) {
-        if (!settled) {
-          settled = true;
-          tracker.cancel(requestId);
-        }
-        return;
-      }
-      settled = true;
-      const err = error instanceof Error ? error : new Error(String(error));
-      tracker.fail(requestId, entryPath, reference.parent, resolved.spec.label, [err]);
-      tracker.finish(requestId);
-    } finally {
-      signal?.removeEventListener('abort', onAbort);
-    }
+        tracker.finish(requestId);
+      },
+      onError: (error) => {
+        const err = error instanceof Error ? error : new Error(String(error));
+        tracker.fail(requestId, entryPath, reference.parent, resolved.spec.label, [err]);
+        tracker.finish(requestId);
+      },
+    });
   }
 
   /** `true` when query-owned `@defer` `label` can be retried individually via its refetch companion. */
   canRetryQueryDeferred(artifact: Artifact<'query'>, variables: Variables, label: string): boolean {
     assertAlive(this, 'canRetryQueryDeferred');
-    const resolvedVariables = marshalInputs(artifact, variables, this.config.scalars);
+    const resolvedVariables = marshalQueryVariables(artifact, variables, this.config.scalars);
     return (
       resolveRetryableDeferredTarget(
         this.cache,
@@ -953,7 +900,7 @@ export class Client {
     if (options?.signal?.aborted === true) {
       return;
     }
-    const resolvedVariables = marshalInputs(artifact, variables, this.config.scalars);
+    const resolvedVariables = marshalQueryVariables(artifact, variables, this.config.scalars);
     const resolved = resolveRetryableDeferredTarget(
       this.cache,
       artifact,
@@ -964,7 +911,11 @@ export class Client {
     if (resolved === null) {
       return;
     }
-    const batcher = internalsOf(this, 'retryQueryDeferred').missingBatcher;
+    const internals = internalsOf(this, 'retryQueryDeferred');
+    const batcher = internals.missingBatcher;
+    const tracker = internals.deferredTracker;
+    const queryKey = `${artifact.hash}::${stableStringify(resolvedVariables)}`;
+
     for (const ref of resolved.refs) {
       batcher.clearAttempted(resolved.companion, ref);
     }
@@ -999,117 +950,75 @@ export class Client {
         [targetLabel]: 'failed',
       };
       const remainingPending = Object.values(reverted).includes('pending');
-      const mergedErrors = mergeDistinctErrors(current.errors, extraErrors);
+      const nextErrors =
+        extraErrors === undefined
+          ? current.errors
+          : tracker.replaceQueryLabelErrors(queryKey, targetLabel, current.errors, extraErrors);
       store.set({
         ...current,
-        errors: mergedErrors,
+        errors: nextErrors,
         deferred: Object.freeze(reverted),
         hasNext: remainingPending,
       });
     };
 
-    const signal = options?.signal;
-    let settled = false;
-    let resolveAbort: (() => void) | null = null;
-    const onAbort = (): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      revertToFailed();
-      resolveAbort?.();
-    };
-    const abortRace =
-      signal === undefined
-        ? null
-        : new Promise<null>((resolve) => {
-            resolveAbort = () => resolve(null);
-            signal.addEventListener('abort', onAbort, { once: true });
-          });
-
-    try {
-      const missingBefore = resolved.refs.reduce(
-        (total, ref) => total + missingFieldCount(this.cache, resolved.companion, ref),
-        0,
-      );
-      const fetchPromise = Promise.all(
-        resolved.refs.map((ref) =>
-          batcher.enqueue(resolved.companion, ref, signal === undefined ? undefined : { signal }),
-        ),
-      );
-      const perRef =
-        abortRace === null ? await fetchPromise : await Promise.race([fetchPromise, abortRace]);
-      if (
-        settled ||
-        perRef === null ||
-        signal?.aborted === true ||
-        isClientDisposed(this) ||
-        this.cache.dataEpoch !== epoch
-      ) {
-        if (!settled) {
-          settled = true;
-          revertToFailed();
-        }
-        return;
-      }
-      settled = true;
-      const errors = perRef.flat();
-      const missingAfter = resolved.refs.reduce(
-        (total, ref) => total + missingFieldCount(this.cache, resolved.companion, ref),
-        0,
-      );
-      const failedDelivery = missingAfter > 0 && missingAfter >= missingBefore;
-      const nextStatus: DeferredStatus = failedDelivery ? 'failed' : 'ready';
-      const current = store.state;
-      const updatedDeferred: Record<string, DeferredStatus> = {
-        ...current.deferred,
-        [targetLabel]: nextStatus,
-      };
-      const remainingPending = Object.values(updatedDeferred).includes('pending');
-      const read = readDocument<TData>(this.cache, artifact, resolvedVariables, {
-        previous: current.data,
-      });
-      const partialOk = artifact.partial === true;
-      const exposed = resolveExposedData({
-        read,
-        partialAllowed: partialOk,
-        allowLoadingFrame: false,
-        retained: current.data,
-        optimistic: this.cache.storage.layers.length > 1,
-        artifactName: artifact.name,
-      });
-      store.set({
-        ...current,
-        data: exposed.data,
-        partial: reportPartial(read.partial, partialOk),
-        stale: read.stale,
-        source: 'network',
-        errors: mergeDistinctErrors(current.errors, errors),
-        deferred: Object.freeze(updatedDeferred),
-        hasNext: remainingPending,
-      });
-    } catch (error) {
-      if (
-        settled ||
-        signal?.aborted === true ||
-        isClientDisposed(this) ||
-        this.cache.dataEpoch !== epoch
-      ) {
-        if (!settled) {
-          settled = true;
-          revertToFailed();
-        }
-        return;
-      }
-      settled = true;
-      const failure =
-        error instanceof FlammeRuntimeError
-          ? error
-          : new NetworkError('Deferred fragment retry request failed.', { cause: error });
-      revertToFailed([failure]);
-    } finally {
-      signal?.removeEventListener('abort', onAbort);
-    }
+    await runDeferredRetryFetch({
+      cache: this.cache,
+      batcher,
+      companion: resolved.companion,
+      refs: resolved.refs,
+      ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      isStale: () => isClientDisposed(this) || this.cache.dataEpoch !== epoch,
+      onAbort: () => {
+        revertToFailed();
+      },
+      onComplete: ({ errors, failedDelivery }) => {
+        const nextStatus: DeferredStatus = failedDelivery ? 'failed' : 'ready';
+        const current = store.state;
+        const updatedDeferred: Record<string, DeferredStatus> = {
+          ...current.deferred,
+          [targetLabel]: nextStatus,
+        };
+        const remainingPending = Object.values(updatedDeferred).includes('pending');
+        const deferredRequestId = tracker.queryRequestId(queryKey);
+        const read = readDocument<TData>(this.cache, artifact, resolvedVariables, {
+          previous: current.data,
+          ...(deferredRequestId === undefined ? {} : { deferredRequestId }),
+        });
+        const partialOk = artifact.partial === true;
+        const exposed = resolveExposedData({
+          read,
+          partialAllowed: partialOk,
+          allowLoadingFrame: false,
+          retained: current.data,
+          optimistic: this.cache.storage.layers.length > 1,
+          artifactName: artifact.name,
+        });
+        const nextErrors = tracker.replaceQueryLabelErrors(
+          queryKey,
+          targetLabel,
+          current.errors,
+          errors,
+        );
+        store.set({
+          ...current,
+          data: exposed.data,
+          partial: reportPartial(read.partial, partialOk),
+          stale: read.stale,
+          source: 'network',
+          errors: nextErrors,
+          deferred: Object.freeze(updatedDeferred),
+          hasNext: remainingPending,
+        });
+      },
+      onError: (error) => {
+        const failure =
+          error instanceof FlammeRuntimeError
+            ? error
+            : new NetworkError('Deferred fragment retry request failed.', { cause: error });
+        revertToFailed([failure]);
+      },
+    });
   }
 
   /** Serializes still-pending `@defer` occurrences for SSR-to-browser handoff. */
@@ -1945,30 +1854,101 @@ function freezeResult<TData>(value: QueryResult<TData>): QueryResult<TData> {
   return Object.isFrozen(value) ? value : Object.freeze(value);
 }
 
-/** Merges `incoming` errors onto `existing` without duplicating identical `(path, message)` pairs. */
-function mergeDistinctErrors(
-  existing: readonly GraphQLResponseError[] | null,
-  incoming: readonly GraphQLResponseError[] | undefined,
-): readonly GraphQLResponseError[] | null {
-  if (
-    (existing === null || existing.length === 0) &&
-    (incoming === undefined || incoming.length === 0)
-  ) {
-    return null;
-  }
-  const merged: GraphQLResponseError[] = [];
-  const seen = new Set<string>();
-  for (const list of [existing, incoming]) {
-    if (list === null || list === undefined) {
-      continue;
+/** Marshals query variables while preserving stripped client-mode `@defer` variables. */
+function marshalQueryVariables(
+  artifact: Artifact,
+  variables: Variables,
+  scalars: Client['config']['scalars'],
+): Variables {
+  const keepStripped =
+    artifact.deferred?.some((spec) => spec.client === true) === true &&
+    artifact.stripVariables.length > 0;
+  return marshalInputs(
+    artifact,
+    variables,
+    scalars,
+    keepStripped ? { keepStripped: true } : undefined,
+  );
+}
+
+type DeferredRetryPhase = 'running' | 'aborted' | 'settled';
+
+/**
+ * Shared state machine for one targeted `@defer` retry fetch (`running -> aborted | settled`).
+ * Transitions to `settled` only after publication succeeds so an exception never leaves state pending.
+ */
+async function runDeferredRetryFetch(params: {
+  readonly cache: Cache;
+  readonly batcher: MissingFieldBatcher;
+  readonly companion: Artifact<'query'>;
+  readonly refs: readonly FragmentReference[];
+  readonly signal?: AbortSignal;
+  readonly isStale: () => boolean;
+  readonly onAbort: () => void;
+  readonly onComplete: (outcome: {
+    readonly errors: readonly GraphQLResponseError[];
+    readonly failedDelivery: boolean;
+  }) => void;
+  readonly onError: (error: unknown) => void;
+}): Promise<void> {
+  const { cache, batcher, companion, refs, signal, isStale, onAbort, onComplete, onError } = params;
+  let phase: DeferredRetryPhase = 'running';
+  let resolveAbort: (() => void) | null = null;
+
+  const abortNow = (): void => {
+    if (phase !== 'running') {
+      return;
     }
-    for (const error of list) {
-      const key = `${JSON.stringify(error.path ?? [])}\0${error.message}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(error);
-      }
+    phase = 'aborted';
+    onAbort();
+    resolveAbort?.();
+  };
+
+  const abortRace =
+    signal === undefined
+      ? null
+      : new Promise<null>((resolve) => {
+          resolveAbort = () => resolve(null);
+          signal.addEventListener('abort', abortNow, { once: true });
+        });
+
+  try {
+    const missingBefore = refs.reduce(
+      (total, ref) => total + missingFieldCount(cache, companion, ref),
+      0,
+    );
+    const fetchPromise = Promise.all(
+      refs.map((ref) =>
+        batcher.enqueue(companion, ref, {
+          ...(signal === undefined ? {} : { signal }),
+          force: true,
+        }),
+      ),
+    );
+    const perRef =
+      abortRace === null ? await fetchPromise : await Promise.race([fetchPromise, abortRace]);
+    if (phase !== 'running' || perRef === null || signal?.aborted === true || isStale()) {
+      abortNow();
+      return;
     }
+    const errors = perRef.flat();
+    const missingAfter = refs.reduce(
+      (total, ref) => total + missingFieldCount(cache, companion, ref),
+      0,
+    );
+    const failedDelivery =
+      (missingAfter > 0 && missingAfter >= missingBefore) ||
+      (missingBefore === 0 && errors.length > 0);
+    onComplete({ errors, failedDelivery });
+    phase = 'settled';
+  } catch (error) {
+    if (phase !== 'running' || signal?.aborted === true || isStale()) {
+      abortNow();
+      return;
+    }
+    onError(error);
+    phase = 'settled';
+  } finally {
+    signal?.removeEventListener('abort', abortNow);
   }
-  return merged.length === 0 ? null : merged;
 }

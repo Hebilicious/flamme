@@ -323,6 +323,10 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
     const queue = createPatchQueue();
     const requests: TransportRequest[] = [];
     const retryGate: { release: (() => void) | null } = { release: null };
+    let resolveStarted: (() => void) | null = null;
+    const firstRetryStarted = new Promise<void>((resolve) => {
+      resolveStarted = resolve;
+    });
     let retryAttempt = 0;
 
     const streamPanel: Artifact<'fragment'> = {
@@ -457,6 +461,7 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
       }
       retryAttempt += 1;
       if (retryAttempt === 1) {
+        resolveStarted?.();
         await new Promise<void>((resolve) => {
           retryGate.release = resolve;
         });
@@ -523,6 +528,7 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
       errors: [{ message: 'second evo failed', path: ['second'] }],
     });
 
+    await firstRetryStarted;
     abortController.abort();
     await abortedRetry;
     expect(client.fragmentDeferredState(streamPanel, firstFrag)).toEqual({
@@ -531,6 +537,8 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
       errors: [{ message: 'first evo failed', path: ['first'] }],
     });
     retryGate.release?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.cache.storage.resolve('Species:1', 'evolution_label').found).toBe(false);
 
     await client.retryFragmentDeferred(streamPanel, firstFrag, 'evo');
     expect(client.fragmentDeferredState(streamPanel, firstFrag)).toEqual({
@@ -751,7 +759,173 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
     expect(store.state.deferred['evo']).toBe('ready');
     expect(store.state.deferred['lore']).toBe('failed');
     expect(store.state.hasNext).toBe(false);
-    expect(store.state.errors?.map((e) => e.message)).toContain('lore failed initially');
+    expect(store.state.errors).toEqual([{ message: 'lore failed initially', path: ['_n1'] }]);
+
+    off();
+    client.dispose();
+  });
+
+  it('refetches cached nullable failures with force, preserves stripped variables on query retry, and keeps sibling deferredOccurrence identity', async () => {
+    const requests: TransportRequest[] = [];
+    const localizedCompanion: Artifact<'query'> = {
+      name: 'LocalizedBio_Refetch_Query',
+      kind: 'query',
+      hash: 'localized-bio-retry-hash',
+      raw: 'query LocalizedBio_Refetch_Query($id: Int!, $locale: String = "en") { species(id: $id) { __typename id bio(locale: $locale) } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: {
+        field: 'species',
+        keyField: 'id',
+        argName: 'id',
+        argType: 'Int!',
+        targetType: 'Species',
+        inlineFragment: false,
+      },
+      input: {
+        fields: { id: 'Int!', locale: 'String' },
+        types: {},
+        defaults: { locale: 'en' },
+        runtimeScalars: {},
+      },
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:$id)',
+            nullable: true,
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                bio: {
+                  type: 'String',
+                  modifiers: 'String',
+                  keyRaw: 'bio(locale:$locale)',
+                  nullable: true,
+                  visible: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const localizedQuery: Artifact<'query', { species?: Record<string, unknown> | null }> = {
+      name: 'LocalizedSpeciesPage',
+      kind: 'query',
+      hash: 'localized-species-page-hash',
+      raw: 'query LocalizedSpeciesPage($id: Int!) { species(id: $id) { __typename id name } }',
+      rootType: 'Query',
+      stripVariables: ['locale'],
+      pluginData: {},
+      policy: 'NetworkOnly',
+      partial: false,
+      input: {
+        fields: { id: 'Int!', locale: 'String' },
+        types: {},
+        defaults: { locale: 'en' },
+        runtimeScalars: {},
+      },
+      deferred: [
+        {
+          label: 'bio',
+          path: ['species'],
+          kind: 'fragment',
+          fragment: 'LocalizedBio',
+          client: true,
+        },
+      ],
+      clientDeferredArtifacts: { LocalizedBio: localizedCompanion },
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id:$id)',
+            nullable: true,
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+              fragments: {
+                LocalizedBio: {
+                  arguments: { locale: { kind: 'Variable', name: 'locale' } },
+                  defer: {
+                    label: 'bio',
+                    path: ['species'],
+                    kind: 'fragment',
+                    fragment: 'LocalizedBio',
+                    client: true,
+                  },
+                },
+                SiblingPanel: { arguments: {} },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    let bioCalls = 0;
+    const transport: TransportFn = async (request) => {
+      requests.push(request);
+      if (request.operationName === 'LocalizedSpeciesPage') {
+        return {
+          data: { species: { __typename: 'Species', id: 1, name: 'Bulbizarre' } },
+        };
+      }
+      bioCalls += 1;
+      if (bioCalls === 1) {
+        return {
+          data: { species: { __typename: 'Species', id: 1, bio: null } },
+          errors: [{ message: 'bio failed with null' }],
+        };
+      }
+      return {
+        data: { species: { __typename: 'Species', id: 1, bio: 'Graine' } },
+      };
+    };
+
+    const client = createClient({
+      fetch: transport,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+      throwOnError: false,
+    });
+    const store = client.observe({
+      artifact: localizedQuery,
+      variables: { id: 1, locale: 'fr' },
+    });
+    const off = store.subscribe(() => undefined);
+    await store.send({ variables: { id: 1, locale: 'fr' } });
+
+    const beforeOccurrence = readFragmentRef(
+      store.state.data?.species,
+      'SiblingPanel',
+    ).deferredOccurrence;
+    expect(beforeOccurrence).toBeDefined();
+    expect(client.canRetryQueryDeferred(localizedQuery, { id: 1, locale: 'fr' }, 'bio')).toBe(true);
+
+    await client.retryQueryDeferred(store, localizedQuery, { id: 1, locale: 'fr' }, 'bio');
+
+    expect(bioCalls).toBe(2);
+    expect(requests.at(-1)?.variables).toEqual({ id: 1, locale: 'fr' });
+    expect(client.cache.storage.resolve('Species:1', 'bio(locale:"fr")').value).toBe('Graine');
+    expect(store.state.deferred['bio']).toBe('ready');
+    expect(store.state.errors).toBeNull();
+    expect(readFragmentRef(store.state.data?.species, 'SiblingPanel').deferredOccurrence).toEqual(
+      beforeOccurrence,
+    );
 
     off();
     client.dispose();

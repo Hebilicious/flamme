@@ -45,6 +45,7 @@ import { requiredNullError } from '../required.js';
 import { clientDeferredTracker, clientFragmentStatus } from '../client.js';
 import type { GraphQLResponseError } from '../client.js';
 import type { DocumentRead } from '../reader.js';
+import { stableStringify } from '../requests.js';
 
 /**
  * The one exception to "a GraphQL error payload is data, not an exception" (§12.1): a `CacheOnly`
@@ -332,8 +333,16 @@ export function cachePlugin(): ClientPlugin {
           ? captureIncrementalTargets(ctx.client.cache, ctx.artifact, ctx.variables, response.data)
           : undefined;
       const tracker = clientDeferredTracker(ctx.client);
+      const queryVars = state.pageRequest ? state.storeVariables : ctx.variables;
+      const queryKey = `${ctx.artifact.hash}::${stableStringify(queryVars)}`;
+      if (ctx.artifact.kind === 'query' && !state.pageRequest) {
+        tracker.resetQueryLabels(queryKey);
+      }
       const deferredRequestId = incremental ? tracker.allocateRequestId() : undefined;
       if (deferredRequestId !== undefined) {
+        if (ctx.artifact.kind === 'query' && !state.pageRequest) {
+          tracker.setQueryRequestId(queryKey, deferredRequestId);
+        }
         const announced = announcedDeferredOccurrences(
           ctx.artifact,
           ctx.variables,
@@ -442,6 +451,7 @@ async function consumeClientDeferred(
   const epoch = ctx.client.cache.dataEpoch;
   const partialOk = ctx.artifact.partial === true;
   const variables = state.pageRequest ? state.storeVariables : ctx.variables;
+  const queryKey = `${ctx.artifact.hash}::${stableStringify(variables)}`;
   const initialErrors = ctx.result.errors ?? [];
   const collected: GraphQLResponseError[] = [];
 
@@ -484,6 +494,7 @@ async function consumeClientDeferred(
         }
         if (outcome.errors.length > 0) {
           collected.push(...outcome.errors);
+          tracker.recordQueryLabelErrors(queryKey, spec.label, outcome.errors);
         }
         const missingAfter =
           companion === undefined
@@ -601,6 +612,8 @@ async function consumePatches(
   const state = requestStateOf(ctx);
   const tracker = clientDeferredTracker(ctx.client);
   const partialOk = ctx.artifact.partial === true;
+  const queryVars = state.pageRequest ? state.storeVariables : ctx.variables;
+  const queryKey = `${ctx.artifact.hash}::${stableStringify(queryVars)}`;
   const initialErrors = ctx.result.errors ?? [];
   const stream = createIncrementalStreamState(state.deferred);
   const scopedPatchErrors: GraphQLResponseError[] = [];
@@ -690,6 +703,13 @@ async function consumePatches(
         const matched = matchDeferred(ctx.artifact.deferred ?? [], patch);
         const wireLabel = patch.label ?? matched?.label;
         const recordId = targetRecordAtPath(targets, patch.path);
+        if (
+          matched !== undefined &&
+          matched.ownerFragment === undefined &&
+          normalizedPatchErrors !== undefined
+        ) {
+          tracker.recordQueryLabelErrors(queryKey, matched.label, normalizedPatchErrors);
+        }
         if (patch.failed === true) {
           tracker.fail(deferredRequestId, patch.path, recordId, wireLabel, normalizedPatchErrors);
         } else if (outcome.applied) {
