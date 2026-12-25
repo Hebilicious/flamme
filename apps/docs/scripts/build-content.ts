@@ -45,7 +45,13 @@ import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 import { SITE } from '../content-source/site.mjs';
 import { AGENT_PROMPT } from '../src/agent-prompt.ts';
 import { renderFigure } from './figures.mjs';
-import { isTwoslashLang, lookupDirective, renderTwoslashHtml } from './twoslash.ts';
+import {
+  createDocsSignatureRegistry,
+  isTwoslashLang,
+  lookupDirective,
+  renderTwoslashHtml,
+} from './twoslash.ts';
+import type { SignatureRegistry } from '../src/fragment-tokens.ts';
 import type {
   ApiPackageContent,
   ApiPackageNavContent,
@@ -341,6 +347,7 @@ function linkBareErrorCodes(
     'svg',
     'script',
     'style',
+    'template',
   ]);
   const parts = html.split(/(<[^>]+>)/g);
   let skipDepth = 0;
@@ -418,6 +425,7 @@ function plainText(html: string): string {
 interface PageRender {
   readonly source: string;
   readonly highlighted: Map<string, string>;
+  readonly signatures: SignatureRegistry;
   /** `false` colours TypeScript blocks without computing Twoslash hover types. */
   readonly typeHovers: boolean;
   readonly warnings: string[];
@@ -469,7 +477,7 @@ function highlight(page: PageRender, code: string, spec: FenceSpec): string {
   }
   const html =
     page.typeHovers && isTwoslashLang(spec.lang)
-      ? renderTwoslashHtml(code, spec.lang)
+      ? renderTwoslashHtml(code, spec.lang, page.signatures)
       : utf8Decoder.decode(
           codeToHtml(code, {
             lang,
@@ -601,6 +609,7 @@ export async function renderMarkdown(
   const page: PageRender = {
     source: options.origin,
     highlighted: new Map(),
+    signatures: createDocsSignatureRegistry(),
     typeHovers: options.typeHovers ?? true,
     warnings: [],
     headings: [],
@@ -667,7 +676,8 @@ export async function renderMarkdown(
           const info = lookupDirective(dirName);
           if (info !== undefined) {
             const tabAttr = insideLink === 0 ? ' tabindex="0"' : '';
-            return `<code class="inline-directive twoslash-hover"${tabAttr} data-twoslash-type="${escapeAttr(info.sig)}" data-twoslash-docs="${escapeAttr(info.docs)}">${escapeHtml(raw)}</code>`;
+            const sigId = page.signatures.register(info.sig, 'graphql');
+            return `<code class="inline-directive twoslash-hover"${tabAttr} data-twoslash-type="${escapeAttr(info.sig)}" data-twoslash-sig="${sigId}" data-twoslash-docs="${escapeAttr(info.docs)}">${escapeHtml(raw)}</code>`;
           }
         }
         if (FILE_CODE_PATTERN.test(raw)) {
@@ -750,6 +760,7 @@ export async function renderMarkdown(
   }
 
   html = linkBareErrorCodes(html, errorMetaByCode, skipErrorCode);
+  html += page.signatures.renderTemplate();
 
   return { html, headings: page.headings, proofs: page.proofs, warnings: page.warnings };
 }
@@ -1606,6 +1617,7 @@ export interface SearchIndex {
 /** The text a search matches: the page's HTML with tags and entities resolved, whitespace collapsed. */
 export function searchTextOf(html: string): string {
   const content = html
+    .replaceAll(/<template class="twoslash-sigs">[\s\S]*?<\/template>/g, ' ')
     .replaceAll(/<section class="agent-prompt-card"[\s\S]*?<\/section>/g, ' ')
     .replaceAll(COPY_CODE, '')
     .replaceAll(COPY_PROMPT, '');

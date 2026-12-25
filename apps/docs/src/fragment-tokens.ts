@@ -30,6 +30,85 @@ export function styleAttr(htmlStyle: Readonly<Record<string, string>> | undefine
   return parts.length === 0 ? '' : ` style="${escapeHtml(parts.join(';'))}"`;
 }
 
+/** Languages used for syntax-highlighted hover and query signatures. */
+export type SignatureLang = 'graphql' | 'typescript';
+
+/** Renders Pierre token lines into inline dual-theme `<span>` HTML without a `<pre>` wrapper. */
+export function renderTokensInlineHtml(tokenLines: readonly (readonly ThemedToken[])[]): string {
+  return tokenLines
+    .map((line) =>
+      line
+        .map((token) => {
+          const style = styleAttr(token.htmlStyle);
+          return style.length > 0
+            ? `<span${style}>${escapeHtml(token.content)}</span>`
+            : escapeHtml(token.content);
+        })
+        .join(''),
+    )
+    .join('\n');
+}
+
+/**
+ * Highlights a GraphQL or TypeScript signature into inline dual-theme HTML.
+ * Hybrid `graphql -> typescript` signatures (such as fragment and spread hovers) highlight each
+ * side with its own grammar.
+ */
+export function highlightSignatureHtml(
+  signature: string,
+  lang: SignatureLang,
+  tokenize: (code: string, targetLang: SignatureLang) => readonly (readonly ThemedToken[])[],
+): string {
+  if (lang === 'graphql') {
+    const arrowIdx = signature.indexOf(' -> ');
+    if (arrowIdx !== -1) {
+      const lhs = signature.slice(0, arrowIdx);
+      const rhs = signature.slice(arrowIdx + 4);
+      return `${renderTokensInlineHtml(tokenize(lhs, 'graphql'))} -&gt; ${renderTokensInlineHtml(tokenize(rhs, 'typescript'))}`;
+    }
+  }
+  return renderTokensInlineHtml(tokenize(signature, lang));
+}
+
+/** Per-container registry that deduplicates highlighted hover signatures into one `<template>`. */
+export interface SignatureRegistry {
+  /** Registers a signature and returns its short container-local key (`s0`, `s1`, ...). */
+  register(signature: string, lang: SignatureLang): string;
+  /** Emits the inert `<template class="twoslash-sigs">` block, or `''` when empty. */
+  renderTemplate(): string;
+}
+
+/** Creates a deduplicating signature registry backed by a caller-supplied highlighter. */
+export function createSignatureRegistry(
+  highlight: (signature: string, lang: SignatureLang) => string,
+): SignatureRegistry {
+  const ids = new Map<string, string>();
+  const entries: { readonly id: string; readonly html: string }[] = [];
+
+  return {
+    register(signature: string, lang: SignatureLang): string {
+      const key = `${lang}\u0000${signature}`;
+      const existing = ids.get(key);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const id = `s${entries.length}`;
+      ids.set(key, id);
+      entries.push({ id, html: highlight(signature, lang) });
+      return id;
+    },
+    renderTemplate(): string {
+      if (entries.length === 0) {
+        return '';
+      }
+      const spans = entries
+        .map((entry) => `<span data-twoslash-sig="${entry.id}">${entry.html}</span>`)
+        .join('');
+      return `<template class="twoslash-sigs">${spans}</template>`;
+    },
+  };
+}
+
 /**
  * Replaces the uncolored tokens inside GraphQL `<fragment>` blocks of a Vue SFC with real
  * GraphQL tokens from Pierre's `graphql` grammar, preserving tags and code outside the block

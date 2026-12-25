@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
+import { renderMarkdown, searchTextOf } from '../scripts/build-content.ts';
 import {
   analyzeTwoslash,
   extractTwoslashQueries,
+  lookupDirective,
   renderTwoslashHtml,
 } from '../scripts/twoslash.ts';
 import { loadPierreHighlighter, renderPierreHtml } from '../src/pierre.ts';
+import { mountTwoslashPopover } from '../src/twoslash.ts';
 
 describe('build-time Twoslash over @pierre/highlights', () => {
   it('extracts // ^? query lines and preserves clean source lines', () => {
@@ -35,7 +38,10 @@ describe('build-time Twoslash over @pierre/highlights', () => {
     expect(html).toContain('--hls-dark');
     expect(html).toContain('class="twoslash-hover"');
     expect(html).toContain('data-twoslash-type=');
+    expect(html).toContain('data-twoslash-sig=');
+    expect(html).toContain('<template class="twoslash-sigs">');
     expect(html).toContain('class="twoslash-query-line"');
+    expect(html).toMatch(/<span class="twoslash-query-type"><span style="[^"]*--hls-light:/);
     expect(html).not.toContain('//    ^?');
   });
 
@@ -77,6 +83,8 @@ const { data } = useFragment(() => props.species, SpriteInfo);
     expect(html).toContain('directive @listID(value: ID!) on FRAGMENT_SPREAD');
     expect(html).toContain('query Info');
     expect(html).toContain('spread ...SpriteInfo');
+    expect(lookupDirective('cache')?.docs).not.toContain('partial-read');
+    expect(lookupDirective('partial')?.docs).toContain('isComplete(data)');
   });
 
   it('renders interactive studio highlights with safe hover escaping, UTF-16 offsets, inline blocks, and lang filtering', async () => {
@@ -123,5 +131,48 @@ const { data } = useFragment(() => props.species, SpriteInfo);
       '<fragment lang="graphql">fragment A on Species { id }</fragment><fragment lang="gql">fragment B on Species { name }</fragment>',
     );
     expect(plainText).toContain('<fragment lang="graphql"></fragment>');
+    expect(html).toContain('<template class="twoslash-sigs">');
+    expect(html).toContain('data-twoslash-sig=');
+
+    const streamHtml = renderPierreHtml(
+      highlighter,
+      'query Feed {\n  ...Details @defer(label: "details")\n  items @stream(initialCount: 2) { id }\n}',
+      'graphql',
+    );
+    expect(streamHtml).toContain('directive @defer(');
+    expect(streamHtml).toContain('directive @stream(');
+  });
+
+  it('deduplicates page tooltip signatures and mounts syntax-highlighted popover spans', async () => {
+    const { html } = await renderMarkdown(
+      'Use `@partial` with `@partial` and `@cache`.\n\n```graphql\nquery Q @partial @cache(policy: CacheOnly) {\n  id\n}\n```\n',
+      {
+        origin: 'test/tooltips.md',
+        linkFor: (slug) => `/${slug}`,
+      },
+    );
+
+    expect(html.match(/<template class="twoslash-sigs">/g)).toHaveLength(1);
+    expect(searchTextOf(html)).not.toContain('directive @partial');
+
+    const host = document.createElement('div');
+    host.innerHTML = html;
+    document.body.append(host);
+    const cleanup = mountTwoslashPopover();
+    onTestFinished(() => {
+      cleanup();
+      host.remove();
+    });
+
+    const directives = host.querySelectorAll<HTMLElement>('.inline-directive.twoslash-hover');
+    expect(directives.length).toBeGreaterThanOrEqual(3);
+    expect(directives[0]?.dataset['twoslashSig']).toBe(directives[1]?.dataset['twoslashSig']);
+
+    directives[0]?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    const typeEl = document.body.querySelector<HTMLElement>('.twoslash-popup-type');
+    expect(typeEl?.classList.contains('highlights')).toBe(true);
+    expect(typeEl?.innerHTML).toContain('--hls-light:');
+    expect(typeEl?.innerHTML).toContain('--hls-dark:');
+    expect(typeEl?.textContent).toBe('directive @partial on QUERY | FRAGMENT_DEFINITION');
   });
 });

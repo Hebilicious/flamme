@@ -15,13 +15,22 @@ import { fileURLToPath } from 'node:url';
 import { codeToTokens, pierreDark, pierreLight } from '@pierre/highlights';
 import ts from 'typescript-js';
 
-import { escapeHtml, spliceVueFragmentGraphqlTokens, styleAttr } from '../src/fragment-tokens.ts';
+import {
+  createSignatureRegistry,
+  escapeHtml,
+  highlightSignatureHtml,
+  spliceVueFragmentGraphqlTokens,
+  styleAttr,
+  type SignatureLang,
+  type SignatureRegistry,
+} from '../src/fragment-tokens.ts';
 
 /** A hover annotation anchored to a UTF-16 range `[start, end)` in the rendered code. */
 export interface TwoslashHover {
   readonly start: number;
   readonly end: number;
   readonly text: string;
+  readonly lang: SignatureLang;
   readonly docs?: string;
 }
 
@@ -68,7 +77,11 @@ const DIRECTIVE_DOCS = new Map<string, string>([
   ['stream', 'Streams list items incrementally after initialCount items arrive.'],
   [
     'cache',
-    'Sets the cache policy (CacheOrNetwork, CacheAndNetwork, NetworkOnly, CacheOnly) and partial-read behavior on an operation.',
+    'Sets the cache policy (CacheOrNetwork, CacheAndNetwork, NetworkOnly, CacheOnly) on an operation.',
+  ],
+  [
+    'partial',
+    'Allows a query or fragment to read whatever fields are cached with deep-optional types, narrowed via isComplete(data).',
   ],
   [
     'dedupe',
@@ -172,6 +185,33 @@ export function lookupDirective(
   return GRAPHQL_DIRECTIVES.get(name);
 }
 
+const highlightedSignatureCache = new Map<string, string>();
+
+/** Highlights a GraphQL or TypeScript tooltip signature with dual-theme Pierre tokens, cached across pages. */
+export function highlightSignature(signature: string, lang: SignatureLang): string {
+  const key = `${lang}\u0000${signature}`;
+  const cached = highlightedSignatureCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const html = highlightSignatureHtml(
+    signature,
+    lang,
+    (code, targetLang) =>
+      codeToTokens(code, {
+        lang: targetLang,
+        themes: { light: pierreLight, dark: pierreDark },
+        defaultColor: false,
+      }).tokens,
+  );
+  highlightedSignatureCache.set(key, html);
+  return html;
+}
+
+/** Creates a page- or block-scoped signature registry using build-time Pierre highlighting. */
+export function createDocsSignatureRegistry(): SignatureRegistry {
+  return createSignatureRegistry(highlightSignature);
+}
 /** Fallback Flamme symbol signatures indexed once from built package declarations. */
 interface SymbolInfo {
   readonly sig: string;
@@ -543,6 +583,7 @@ function analyzeTypeScriptSegment(
             start: baseOffset + start,
             end: baseOffset + end,
             text: truncateSignature(display),
+            lang: 'typescript',
             ...(docs.length > 0 ? { docs: firstSentence(docs) } : {}),
           });
         } else {
@@ -552,6 +593,7 @@ function analyzeTypeScriptSegment(
               start: baseOffset + start,
               end: baseOffset + end,
               text: fallback.sig,
+              lang: 'typescript',
               ...(fallback.docs === undefined ? {} : { docs: fallback.docs }),
             });
           }
@@ -606,6 +648,7 @@ function analyzeGraphqlSegment(gqlCode: string, baseOffset: number): TwoslashHov
       start: baseOffset + match.index,
       end: baseOffset + match.index + match[0].length,
       text: entry.sig,
+      lang: 'graphql',
       docs: entry.docs,
     });
   }
@@ -621,6 +664,7 @@ function analyzeGraphqlSegment(gqlCode: string, baseOffset: number): TwoslashHov
       start: baseOffset + match.index + nameOffset,
       end: baseOffset + match.index + nameOffset + name.length,
       text: `fragment ${name} on ${owner} -> Artifact<'fragment', ${name}$data, never, ${name}$key>`,
+      lang: 'graphql',
       docs: `Masked fragment contract owned by its component on GraphQL type ${owner}.`,
     });
   }
@@ -634,6 +678,7 @@ function analyzeGraphqlSegment(gqlCode: string, baseOffset: number): TwoslashHov
       start: baseOffset + start,
       end: baseOffset + start + name.length,
       text: `spread ...${name} -> " $fragments": { readonly ${name}: FragmentRef }`,
+      lang: 'graphql',
       docs: `Masked fragment spread; child fields are fetched in the parent request and hidden behind ${name}$key.`,
     });
   }
@@ -648,6 +693,7 @@ function analyzeGraphqlSegment(gqlCode: string, baseOffset: number): TwoslashHov
       start: baseOffset + match.index + nameOffset,
       end: baseOffset + match.index + nameOffset + name.length,
       text: `${kind} ${name} -> Artifact<'${kind}', ${name}$result, ${name}$input, never>`,
+      lang: 'graphql',
       docs: `Compiled GraphQL ${kind} artifact typed directly by @flamme-graphql/content-mapper.`,
     });
   }
@@ -756,7 +802,13 @@ function dedupeHovers(hovers: readonly TwoslashHover[]): TwoslashHover[] {
  * Renders a code block with `@pierre/highlights` (`codeToTokens`) spliced with
  * Twoslash hover annotations and inline `// ^?` query callout boxes.
  */
-export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string {
+export function renderTwoslashHtml(
+  rawCode: string,
+  lang: TwoslashLang,
+  signatures?: SignatureRegistry,
+): string {
+  const ownSignatures = signatures === undefined;
+  const registry = signatures ?? createDocsSignatureRegistry();
   const { code, hovers, queries } = analyzeTwoslash(rawCode, lang);
   const tokenized = codeToTokens(code, {
     lang,
@@ -819,9 +871,10 @@ export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string 
         const inside = token.content.slice(cursor - tokStart, sliceEnd - tokStart);
         const inner =
           style.length > 0 ? `<span${style}>${escapeHtml(inside)}</span>` : escapeHtml(inside);
+        const sigId = registry.register(hover.text, hover.lang);
         const docsAttr =
           hover.docs === undefined ? '' : ` data-twoslash-docs="${escapeHtml(hover.docs)}"`;
-        lineHtml += `<span class="twoslash-hover" tabindex="0" data-twoslash-type="${escapeHtml(hover.text)}"${docsAttr}>${inner}</span>`;
+        lineHtml += `<span class="twoslash-hover" tabindex="0" data-twoslash-type="${escapeHtml(hover.text)}" data-twoslash-sig="${sigId}"${docsAttr}>${inner}</span>`;
         cursor = sliceEnd;
         if (cursor >= hover.end) {
           scan += 1;
@@ -838,7 +891,7 @@ export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string 
           q.docs === undefined
             ? ''
             : `<span class="twoslash-query-docs">${escapeHtml(q.docs)}</span>`;
-        callouts += `\n<span class="twoslash-query-line" aria-label="Inferred type"><span class="twoslash-query-pad" aria-hidden="true">${pad}</span><span class="twoslash-query-box"><span class="twoslash-query-arrow" aria-hidden="true"></span><span class="twoslash-query-type">${escapeHtml(q.text)}</span>${docsHtml}</span></span>`;
+        callouts += `\n<span class="twoslash-query-line" aria-label="Inferred type"><span class="twoslash-query-pad" aria-hidden="true">${pad}</span><span class="twoslash-query-box"><span class="twoslash-query-arrow" aria-hidden="true"></span><span class="twoslash-query-type">${highlightSignature(q.text, 'typescript')}</span>${docsHtml}</span></span>`;
       }
       renderedLines.push(`${lineHtml}${callouts}`);
     } else {
@@ -849,7 +902,8 @@ export function renderTwoslashHtml(rawCode: string, lang: TwoslashLang): string 
   const rootStyle = tokenized.rootStyle ? ` style="${escapeHtml(tokenized.rootStyle)}"` : '';
   const hasTwoslash = hovers.length > 0 || queries.length > 0;
   const cls = hasTwoslash ? 'highlights pierre-twoslash' : 'highlights';
-  return `<pre class="${cls}"${rootStyle} tabindex="0"><code>${renderedLines.join('\n')}</code></pre>`;
+  const sigTemplate = ownSignatures ? registry.renderTemplate() : '';
+  return `<pre class="${cls}"${rootStyle} tabindex="0"><code>${renderedLines.join('\n')}</code></pre>${sigTemplate}`;
 }
 
 /** True when `lang` is supported by the build-time Twoslash engine. */
