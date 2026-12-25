@@ -23,6 +23,9 @@ function activateFileTab(viewer: Element, index: number, focusTab: boolean): voi
       panel.hidden = !active;
     }
   }
+  if (typeof targetTab.scrollIntoView === 'function') {
+    targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   if (focusTab) {
     targetTab.focus();
   }

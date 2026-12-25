@@ -854,6 +854,34 @@ function renderApiIndex(apiPackages: readonly ApiPackageContent[]): string {
   return `<div class="api-index"><ul class="error-index-list api-index-list" role="list">${rows}</ul></div>`;
 }
 
+/** Computes shortest unambiguous tab labels for a `::: files` group (keeping parent dir for `+page`/`+layout`/`index` files). */
+function compactFileLabels(paths: readonly string[]): string[] {
+  const segments = paths.map((p) => p.split('/').filter((s) => s.length > 0));
+  const lengths: number[] = segments.map((parts) => {
+    const base = parts.at(-1) ?? '';
+    return parts.length > 1 && /^(?:\+page|\+layout|index)\./u.test(base) ? 2 : 1;
+  });
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const counts = new Map<string, number>();
+    for (let i = 0; i < segments.length; i += 1) {
+      const label = (segments[i] ?? []).slice(-(lengths[i] ?? 1)).join('/');
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    for (let i = 0; i < segments.length; i += 1) {
+      const parts = segments[i] ?? [];
+      const len = lengths[i] ?? 1;
+      const label = parts.slice(-len).join('/');
+      if ((counts.get(label) ?? 0) > 1 && len < parts.length) {
+        lengths[i] = len + 1;
+        changed = true;
+      }
+    }
+  }
+  return segments.map((parts, i) => parts.slice(-(lengths[i] ?? 1)).join('/') || (paths[i] ?? ''));
+}
+
 /** Renders a `::: files` container into an accessible tabbed file viewer. */
 function renderFilesViewer(page: PageRender, title: string, tokens: readonly Token[]): string {
   const entries: { readonly spec: FenceSpec; readonly html: string }[] = [];
@@ -880,13 +908,11 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
   const groupId = `files-${page.fileGroups}`;
   page.fileGroups += 1;
   const label = title === '' ? 'Files' : title;
+  const tabLabels = compactFileLabels(entries.map(({ spec }) => spec.caption));
   const tabs = entries
     .map(({ spec }, index) => {
       const active = index === 0;
-      const badge =
-        spec.label === '' || spec.label === 'text'
-          ? ''
-          : `<span class="files-tab-lang">${escapeHtml(spec.label)}</span>`;
+      const shortName = tabLabels[index] ?? spec.caption;
       return (
         `<button class="files-tab" type="button" role="tab"` +
         ` id="${groupId}-tab-${index}"` +
@@ -895,7 +921,8 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
         ` tabindex="${active ? 0 : -1}"` +
         ` data-file-index="${index}"` +
         ` title="${escapeAttr(spec.caption)}">` +
-        `${badge}<span class="files-tab-name">${escapeHtml(spec.caption)}</span></button>`
+        `<span class="files-tab-dot" data-lang="${escapeAttr(spec.lang ?? 'text')}" aria-hidden="true"></span>` +
+        `<span class="files-tab-name">${escapeHtml(shortName)}</span></button>`
       );
     })
     .join('');
@@ -906,6 +933,7 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
         `<div class="files-panel" role="tabpanel"` +
         ` id="${groupId}-panel-${index}"` +
         ` aria-labelledby="${groupId}-tab-${index}"${hiddenAttr}>` +
+        `<div class="files-path">${escapeHtml(spec.caption)}</div>` +
         `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${html}</div>` +
         `</div>`
       );

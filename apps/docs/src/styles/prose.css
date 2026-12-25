@@ -385,12 +385,9 @@ html[data-theme='light'] :is(.highlights, .highlights span) {
   display: flex;
   flex: 1;
   min-width: 0;
-  gap: 0.3rem;
+  gap: 0.25rem;
   overflow-x: auto;
-  scrollbar-width: none;
-}
-.files-tabs::-webkit-scrollbar {
-  display: none;
+  scrollbar-width: thin;
 }
 .files-actions {
   display: flex;
@@ -543,17 +540,36 @@ html[data-theme='light'] :is(.highlights, .highlights span) {
 .files-tab {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
+  gap: 0.4rem;
   flex: none;
-  padding: 0.38rem 0.72rem;
+  padding: 0.36rem 0.68rem;
   font-size: 0.76rem;
   white-space: nowrap;
 }
-.files-tab-lang {
-  font-size: 0.64rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
+.files-tab-dot {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-faint);
+}
+.files-tab-dot[data-lang='graphql'] {
+  background: var(--violet);
+}
+.files-tab-dot[data-lang='vue'] {
+  background: var(--ok);
+}
+.files-tab-dot[data-lang='typescript'],
+.files-tab-dot[data-lang='javascript'] {
+  background: var(--sky);
+}
+.files-path {
+  padding: 0.34rem 1.35rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
 }
 .style-switch-tab:hover,
 .pm-switch-tab:hover,
