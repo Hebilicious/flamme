@@ -307,7 +307,9 @@ describe('the synthesized root of the generated tree', () => {
       expect(tsconfig.include).toContain('shop/**/*.ts');
       expect(tsconfig.include).toContain('../src/**/*.vue');
       expect(tsconfig.compilerOptions.paths.$flamme).toEqual(['./index.ts']);
-      expect(emitClientBindings('shop')).toContain("bindClient('shop')");
+      const shopBindings = emitClientBindings('shop');
+      expect(shopBindings).toContain("bindClient('shop')");
+      expect(shopBindings).toContain('useFragments');
       expect(rootOwnedPath('tsconfig.json')).toBe(true);
       expect(rootOwnedPath('shop/index.ts')).toBe(false);
     } finally {

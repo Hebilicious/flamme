@@ -38,9 +38,15 @@ export { useAwaitedQuery } from './ssr.js';
 export { fragmentProp } from './fragment-prop.js';
 export type { FragmentPropDescriptor, FragmentPropOptions } from './fragment-prop.js';
 
-export { useFragment, usePaginatedFragment, useRefetchableFragment } from './fragment.js';
+export {
+  useFragment,
+  useFragments,
+  usePaginatedFragment,
+  useRefetchableFragment,
+} from './fragment.js';
 export type {
   FragmentHandle,
+  FragmentsHandle,
   PaginatedFragmentHandle,
   PaginatedFragmentOptions,
   RefetchFragmentOptions,

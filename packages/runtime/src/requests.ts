@@ -8,6 +8,7 @@
  * `@dedupe(cancelFirst: true)` request replaces it.
  */
 import type { Artifact, CachePolicy, Variables } from './artifact.js';
+import type { RequestCause } from './causality.js';
 import type { QueryResult } from './result.js';
 import { asRecord } from './cache/keys.js';
 
@@ -27,6 +28,10 @@ export interface InFlightRequest<TData> {
   readonly controller: AbortController;
   readonly promise: Promise<QueryResult>;
   readonly requestId: number;
+  /** DEV-only per-client correlation ID of the leader request. */
+  correlationId?: number;
+  /** DEV-only list of causes merged across the leader and deduped joiners. */
+  causes?: RequestCause[];
   refs: number;
   /** The `throwOnError` rejection of the leader, if any. */
   failure: unknown;

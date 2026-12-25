@@ -148,6 +148,6 @@ export function deactivate(): Thenable<void> | undefined {
 
 ## Related pages
 
-- [For agents and CI](/agents-and-ci) for `flamme check --json`, `flamme explain`, and `flamme refs`.
+- [For agents and CI](/agents-and-ci) for `flamme check`, `flamme explain`, `flamme refs`, `flamme usage`, `flamme impact`, and `flamme diff`.
 - [Directives](/directives) for every directive completed by `flamme lsp`.
 - [Comparison with other clients](/parity) for how Flamme's editor stack compares with Relay, Houdini, urql, and gql.tada.

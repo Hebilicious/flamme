@@ -106,6 +106,19 @@ export type {
 
 export { requestStateOf } from './pipeline.js';
 export type { ClientPlugin, PipelineStage, RequestContext } from './pipeline.js';
+export {
+  allocateCorrelationId,
+  emitRequestTrace,
+  formatRequestCause,
+  observeRequestTrace,
+} from './causality.js';
+export type {
+  RequestCause,
+  RequestCauseReason,
+  RequestOutcomeKind,
+  RequestTraceEvent,
+  RequestTraceListener,
+} from './causality.js';
 
 export { createQueryLifecycle, DefaultQueryLifecycle } from './lifecycle.js';
 export type {
@@ -207,3 +220,11 @@ export type {
 
 export type { FlammeRuntimeErrorOptions } from './errors.js';
 export type { FragmentDeferredSnapshot, SerializedDeferredOccurrence } from './deferred-tracker.js';
+export type {
+  SerializedDeferredSettlement,
+  SerializedSsrBootstrap,
+  SerializedStreamPatch,
+  SsrDeferredStream,
+  SsrDeferredStreamState,
+  SsrStreamOptions,
+} from './ssr-stream.js';

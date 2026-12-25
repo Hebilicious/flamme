@@ -26,6 +26,7 @@ import {
   dedupeConfigOf,
   requestKey,
   resolveCachePolicy,
+  stableStringify,
   type InFlightRequest,
   type RequestRegistry,
 } from './requests.js';
@@ -48,9 +49,23 @@ import {
   emptyResult,
   clientRequests,
   clientFragmentStatus,
+  clientDeferredTracker,
   pluginsFor,
 } from './client.js';
+import {
+  allocateCorrelationId,
+  emitRequestTrace,
+  safeErrorMessage,
+  type RequestCause,
+  type RequestOutcomeKind,
+} from './causality.js';
 import { ClientDisposedError } from './errors.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 export interface QueryLifecycle<TData = unknown> {
   /** Current result. Plain object; never a Vue ref (this package does not import vue). */
@@ -141,7 +156,17 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         options.variables ?? {},
         options.client.config.scalars,
       );
-    const deferred = cacheDeferredState(options.client.cache, options.artifact, this.#variables);
+    const queryKey = `${options.artifact.hash}::${stableStringify(this.#variables)}`;
+    const trackedDeferred = clientDeferredTracker(options.client).statusForQuery(
+      options.client.cache,
+      options.artifact,
+      this.#variables,
+      queryKey,
+    );
+    const deferred =
+      trackedDeferred?.deferred ??
+      cacheDeferredState(options.client.cache, options.artifact, this.#variables);
+    const hasNext = trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending');
     const initial = options.initialValue ?? null;
     if (
       initial !== null &&
@@ -152,14 +177,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     }
     this.#result = freezeResult<TData>({
       data: initial,
-      errors: null,
+      errors: trackedDeferred?.errors ?? null,
       fetching: options.fetching ?? options.artifact.kind === 'query',
       partial: false,
       stale: false,
       source: null,
       variables: Object.keys(this.#variables).length === 0 ? null : this.#variables,
       extensions: null,
-      hasNext: Object.values(deferred).includes('pending'),
+      hasNext,
       deferred,
     });
   }
@@ -364,11 +389,48 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
     const entry = setup ? null : this.#acquire(artifact, resolved, controller, requestId);
     const joined = entry !== null && entry.controller !== controller;
+    const cause: RequestCause | undefined =
+      DEV && !setup ? (options.cause ?? { reason: 'manual' }) : undefined;
+    const correlationId = DEV && !setup ? allocateCorrelationId(client) : undefined;
+    const startedAt = DEV && !setup ? Date.now() : 0;
+    const causes: RequestCause[] | undefined = cause === undefined ? undefined : [cause];
+    if (DEV && joined && entry !== null && cause !== undefined) {
+      entry.causes?.push(cause);
+    } else if (DEV && !setup && !joined && entry !== null && correlationId !== undefined) {
+      entry.correlationId = correlationId;
+      if (causes !== undefined) {
+        entry.causes = causes;
+      }
+    }
+    const emitDeduped = (leaderId: number | undefined): void => {
+      if (!DEV || correlationId === undefined || cause === undefined) {
+        return;
+      }
+      const endedAt = Date.now();
+      emitRequestTrace(client, {
+        correlationId,
+        operationName: artifact.name,
+        kind: artifact.kind,
+        hash: artifact.hash,
+        policy,
+        cause,
+        causes: [cause],
+        outcome: 'deduped',
+        ...(leaderId === undefined ? {} : { after: leaderId }),
+        startedAt,
+        endedAt,
+        durationMs: Math.max(0, endedAt - startedAt),
+        errors: [],
+      });
+    };
     if (joined && entry !== null && entry.controller === previousController) {
       this.#requestId = previousRequestId;
       this.#controller = previousController;
       detach();
       await entry.promise;
+      if (DEV) {
+        emitDeduped(entry.correlationId);
+      }
       return {
         result: this.#result,
         failure: entry.failure,
@@ -386,6 +448,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       resolved,
       send,
       entry,
+      ...(correlationId === undefined ? {} : { correlationId }),
+      ...(cause === undefined ? {} : { cause }),
+      ...(causes === undefined ? {} : { causes }),
     });
     this.#context = ctx;
     const state = requestStateOf(ctx);
@@ -419,7 +484,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
     try {
       if (entry !== null && joined) {
-        return await this.#join(entry, requestId, generation, resolved, before);
+        const outcome = await this.#join(entry, requestId, generation, resolved, before);
+        if (DEV) {
+          emitDeduped(entry.correlationId);
+        }
+        return outcome;
       }
       if (setup) {
         this.#seed(ctx, false);
@@ -432,10 +501,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         );
         return { result: this.#result, failure, aborted: false, abortReason: undefined };
       }
+      const traceMeta =
+        DEV && correlationId !== undefined && cause !== undefined && causes !== undefined
+          ? { correlationId, cause, causes, startedAt, ctx }
+          : undefined;
       if (policy === 'CacheAndNetwork' && !pageRequest) {
         this.#seed(ctx, true);
         const background = runPipeline(this.#plugins, ctx, { setup: false });
-        void this.#complete(background, entry, requestId, generation, before);
+        void this.#complete(background, entry, requestId, generation, before, traceMeta);
         return { result: this.#result, failure: undefined, aborted: false, abortReason: undefined };
       }
       const failure = await this.#complete(
@@ -444,6 +517,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         requestId,
         generation,
         before,
+        traceMeta,
       );
       return {
         result: this.#result,
@@ -567,6 +641,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     readonly send: NonNullable<QueryOptions['sendOptions']>;
     /** The in-flight entry this store leads, when no other store led it first. */
     readonly entry: InFlightRequest<TData> | null;
+    readonly correlationId?: number;
+    readonly cause?: RequestCause;
+    readonly causes?: readonly RequestCause[];
   }): RequestContext<TData> {
     return createRequestContext<TData>({
       client: this.#client,
@@ -578,6 +655,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       subscriptionPolicy: init.subscriptionPolicy ?? init.policy,
       signal: init.controller.signal,
       requestId: init.requestId,
+      ...(DEV && init.correlationId !== undefined ? { correlationId: init.correlationId } : {}),
+      ...(DEV && init.cause !== undefined ? { cause: init.cause } : {}),
+      ...(DEV && init.causes !== undefined ? { causes: init.causes } : {}),
       setup: init.setup,
       silenceEcho: init.send.silenceEcho === true,
       pageRequest: init.send.cacheParams?.disableSubscriptions === true,
@@ -608,7 +688,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
         this.#resending = true;
-        const pending = this.fetch(this.#variables, { policy });
+        const pending = this.fetch(this.#variables, {
+          policy,
+          ...(DEV ? { cause: { reason: 'refetch' } } : {}),
+        });
         this.#resending = false;
         void pending.catch(() => {});
       },
@@ -711,6 +794,13 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     requestId: number,
     generation: number,
     before: QueryResult<TData>,
+    trace?: {
+      readonly correlationId: number;
+      readonly cause: RequestCause;
+      readonly causes: readonly RequestCause[];
+      readonly startedAt: number;
+      readonly ctx: RequestContext<TData>;
+    },
   ): Promise<unknown> {
     let failure: unknown;
     try {
@@ -724,6 +814,42 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       entry.result = this.#result;
       entry.resolve(this.#result);
       this.#requests?.release(entry);
+    }
+    if (DEV && trace !== undefined) {
+      const state = requestStateOf(trace.ctx);
+      const endedAt = Date.now();
+      const errors = trace.ctx.result.errors?.map((err) => err.message) ?? [];
+      if (errors.length === 0) {
+        const errObj = failure ?? state.error;
+        if (errObj !== undefined) {
+          errors.push(safeErrorMessage(errObj));
+        }
+      }
+      let outcome: RequestOutcomeKind;
+      if (state.aborted) {
+        outcome = 'aborted';
+      } else if (failure !== undefined || state.error !== undefined || errors.length > 0) {
+        outcome = 'failed';
+      } else if (!state.fetched && trace.ctx.result.source === 'cache') {
+        outcome = 'cache-hit';
+      } else {
+        outcome = 'network';
+      }
+      emitRequestTrace(this.#client, {
+        correlationId: trace.correlationId,
+        operationName: this.#artifact.name,
+        kind: this.#artifact.kind,
+        hash: this.#artifact.hash,
+        policy: trace.ctx.policy,
+        cause: trace.cause,
+        causes: [...trace.causes],
+        outcome,
+        ...(trace.cause.after === undefined ? {} : { after: trace.cause.after }),
+        startedAt: trace.startedAt,
+        endedAt,
+        durationMs: Math.max(0, endedAt - trace.startedAt),
+        errors,
+      });
     }
     this.#stopFirstPayload?.();
     this.#stopFirstPayload = null;
@@ -939,7 +1065,8 @@ function resolveInputVariables<TData>(
   scalars: Client['config']['scalars'],
 ): Variables {
   const keepStripped =
-    artifact.clientDeferredArtifacts !== undefined && artifact.stripVariables.length > 0;
+    artifact.deferred?.some((spec) => spec.client === true) === true &&
+    artifact.stripVariables.length > 0;
   return marshalInputs(
     artifact,
     variables,
