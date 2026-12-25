@@ -71,6 +71,15 @@ export const schemaUsage = capability({
   },
 });
 
+/** `schema.impact` (`flamme impact`). */
+export const schemaImpact = capability({
+  ...catalog.schemaImpact,
+  run: async (input, { context }) => {
+    const { executeImpact } = await import('./commands/impact.js');
+    return await executeImpact(context.cwd, input);
+  },
+});
+
 /** `project.init` (`flamme init`). */
 export const projectInit = capability({
   ...catalog.projectInit,
@@ -129,6 +138,7 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
     projectCheck,
     projectGenerate,
     projectInit,
+    schemaImpact,
     schemaUsage,
   ],
 });

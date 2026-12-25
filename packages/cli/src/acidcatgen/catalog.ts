@@ -47,6 +47,82 @@ function standard<T>(check: Check<T>, jsonSchema: JsonObject) {
   return withJsonSchema(schema, jsonSchema);
 }
 
+const $def_AffectedDeployedOperation = {
+  "additionalProperties": false,
+  "properties": {
+    "deployedOnly": {
+      "type": "boolean"
+    },
+    "errors": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "id": {
+      "type": "string"
+    },
+    "manifest": {
+      "type": "string"
+    },
+    "operation": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "manifest",
+    "operation",
+    "deployedOnly",
+    "errors"
+  ],
+  "type": "object"
+} as const;
+
+const $def_AffectedSourceSite = {
+  "additionalProperties": false,
+  "properties": {
+    "column": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "document": {
+      "type": "string"
+    },
+    "errors": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "file": {
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/ArtifactKind"
+    },
+    "line": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "operations": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "document",
+    "kind",
+    "file",
+    "line",
+    "column",
+    "operations",
+    "errors"
+  ],
+  "type": "object"
+} as const;
+
 const $def_ArtifactKind = {
   "enum": [
     "query",
@@ -559,6 +635,94 @@ const $def_GraphQLValue = {
   ]
 } as const;
 
+const $def_ImpactChange = {
+  "additionalProperties": false,
+  "properties": {
+    "affectedDeployed": {
+      "items": {
+        "$ref": "#/$defs/AffectedDeployedOperation"
+      },
+      "type": "array"
+    },
+    "affectedSource": {
+      "items": {
+        "$ref": "#/$defs/AffectedSourceSite"
+      },
+      "type": "array"
+    },
+    "coordinate": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "severity": {
+      "enum": [
+        "breaking",
+        "risk",
+        "deprecated",
+        "safe"
+      ]
+    }
+  },
+  "required": [
+    "severity",
+    "kind",
+    "coordinate",
+    "message",
+    "affectedSource",
+    "affectedDeployed"
+  ],
+  "type": "object"
+} as const;
+
+const $def_ImpactSummary = {
+  "additionalProperties": false,
+  "properties": {
+    "breaking": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "deployedOnlyOperations": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "deployedOperations": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "deprecated": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "risk": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "safe": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sourceDocuments": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "breaking",
+    "risk",
+    "deprecated",
+    "safe",
+    "sourceDocuments",
+    "deployedOperations",
+    "deployedOnlyOperations"
+  ],
+  "type": "object"
+} as const;
+
 const $def_InitChange = {
   "additionalProperties": false,
   "properties": {
@@ -641,6 +805,27 @@ const $def_LoadingSpec = {
   },
   "required": [
     "kind"
+  ],
+  "type": "object"
+} as const;
+
+const $def_ManifestError = {
+  "additionalProperties": false,
+  "properties": {
+    "_tag": {
+      "const": "ManifestError"
+    },
+    "code": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "_tag",
+    "code",
+    "message"
   ],
   "type": "object"
 } as const;
@@ -1029,6 +1214,8 @@ const $def_UsageSite = {
 } as const;
 
 export const $defs = {
+  "AffectedDeployedOperation": $def_AffectedDeployedOperation,
+  "AffectedSourceSite": $def_AffectedSourceSite,
   "ArtifactKind": $def_ArtifactKind,
   "CompileFailed": $def_CompileFailed,
   "ConfigError": $def_ConfigError,
@@ -1041,9 +1228,12 @@ export const $defs = {
   "FragmentDefinitionSite": $def_FragmentDefinitionSite,
   "FragmentSpreadSite": $def_FragmentSpreadSite,
   "GraphQLValue": $def_GraphQLValue,
+  "ImpactChange": $def_ImpactChange,
+  "ImpactSummary": $def_ImpactSummary,
   "InitChange": $def_InitChange,
   "ListSpec": $def_ListSpec,
   "LoadingSpec": $def_LoadingSpec,
+  "ManifestError": $def_ManifestError,
   "NativeUnavailable": $def_NativeUnavailable,
   "NotFound": $def_NotFound,
   "PaginationSpec": $def_PaginationSpec,
@@ -1054,6 +1244,116 @@ export const $defs = {
   "UsageEntry": $def_UsageEntry,
   "UsageSite": $def_UsageSite,
 } as const;
+
+export type AffectedDeployedOperation = { readonly "deployedOnly": boolean; readonly "errors": ReadonlyArray<string>; readonly "id"?: string; readonly "manifest": string; readonly "operation": string };
+function checkAffectedDeployedOperation(value: unknown, path: Path, issues: Issues): value is AffectedDeployedOperation {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "manifest")) report(issues, path, "must have the property \"manifest\"");
+    if (!Object.hasOwn(value, "operation")) report(issues, path, "must have the property \"operation\"");
+    if (!Object.hasOwn(value, "deployedOnly")) report(issues, path, "must have the property \"deployedOnly\"");
+    if (!Object.hasOwn(value, "errors")) report(issues, path, "must have the property \"errors\"");
+    if (Object.hasOwn(value, "deployedOnly")) {
+      const value1 = value["deployedOnly"];
+      if (!(typeof value1 === "boolean")) report(issues, [...path, "deployedOnly"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "errors")) {
+      const value2 = value["errors"];
+      if (!Array.isArray(value2)) report(issues, [...path, "errors"], "must be an array");
+      if (Array.isArray(value2)) {
+        for (const [index3, item4] of value2.entries()) {
+          if (!(typeof item4 === "string")) report(issues, [...path, "errors", index3], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "id")) {
+      const value5 = value["id"];
+      if (!(typeof value5 === "string")) report(issues, [...path, "id"], "must be a string");
+    }
+    if (Object.hasOwn(value, "manifest")) {
+      const value6 = value["manifest"];
+      if (!(typeof value6 === "string")) report(issues, [...path, "manifest"], "must be a string");
+    }
+    if (Object.hasOwn(value, "operation")) {
+      const value7 = value["operation"];
+      if (!(typeof value7 === "string")) report(issues, [...path, "operation"], "must be a string");
+    }
+    for (const key8 of Object.keys(value)) {
+      if (!(["deployedOnly","errors","id","manifest","operation"].includes(key8))) {
+        report(issues, [...path, key8], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const AffectedDeployedOperation = standard(checkAffectedDeployedOperation, { "$ref":"#/$defs/AffectedDeployedOperation", $defs: { "AffectedDeployedOperation": $def_AffectedDeployedOperation } });
+
+export type AffectedSourceSite = { readonly "column": number; readonly "document": string; readonly "errors": ReadonlyArray<string>; readonly "file": string; readonly "kind": ArtifactKind; readonly "line": number; readonly "operations": ReadonlyArray<string> };
+function checkAffectedSourceSite(value: unknown, path: Path, issues: Issues): value is AffectedSourceSite {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "document")) report(issues, path, "must have the property \"document\"");
+    if (!Object.hasOwn(value, "kind")) report(issues, path, "must have the property \"kind\"");
+    if (!Object.hasOwn(value, "file")) report(issues, path, "must have the property \"file\"");
+    if (!Object.hasOwn(value, "line")) report(issues, path, "must have the property \"line\"");
+    if (!Object.hasOwn(value, "column")) report(issues, path, "must have the property \"column\"");
+    if (!Object.hasOwn(value, "operations")) report(issues, path, "must have the property \"operations\"");
+    if (!Object.hasOwn(value, "errors")) report(issues, path, "must have the property \"errors\"");
+    if (Object.hasOwn(value, "column")) {
+      const value1 = value["column"];
+      if (!Number.isInteger(value1)) report(issues, [...path, "column"], "must be an integer");
+      if (typeof value1 === "number") {
+        if (value1 < 1) report(issues, [...path, "column"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "document")) {
+      const value2 = value["document"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "document"], "must be a string");
+    }
+    if (Object.hasOwn(value, "errors")) {
+      const value3 = value["errors"];
+      if (!Array.isArray(value3)) report(issues, [...path, "errors"], "must be an array");
+      if (Array.isArray(value3)) {
+        for (const [index4, item5] of value3.entries()) {
+          if (!(typeof item5 === "string")) report(issues, [...path, "errors", index4], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "file")) {
+      const value6 = value["file"];
+      if (!(typeof value6 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "kind")) {
+      const value7 = value["kind"];
+      checkArtifactKind(value7, [...path, "kind"], issues);
+    }
+    if (Object.hasOwn(value, "line")) {
+      const value8 = value["line"];
+      if (!Number.isInteger(value8)) report(issues, [...path, "line"], "must be an integer");
+      if (typeof value8 === "number") {
+        if (value8 < 1) report(issues, [...path, "line"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "operations")) {
+      const value9 = value["operations"];
+      if (!Array.isArray(value9)) report(issues, [...path, "operations"], "must be an array");
+      if (Array.isArray(value9)) {
+        for (const [index10, item11] of value9.entries()) {
+          if (!(typeof item11 === "string")) report(issues, [...path, "operations", index10], "must be a string");
+        }
+      }
+    }
+    for (const key12 of Object.keys(value)) {
+      if (!(["column","document","errors","file","kind","line","operations"].includes(key12))) {
+        report(issues, [...path, key12], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const AffectedSourceSite = standard(checkAffectedSourceSite, { "$ref":"#/$defs/AffectedSourceSite", $defs: { "AffectedSourceSite": $def_AffectedSourceSite, "ArtifactKind": $def_ArtifactKind } });
 
 export type ArtifactKind = "query" | "mutation" | "subscription" | "fragment";
 function checkArtifactKind(value: unknown, path: Path, issues: Issues): value is ArtifactKind {
@@ -1708,6 +2008,132 @@ function checkGraphQLValue(value: unknown, path: Path, issues: Issues): value is
 }
 export const GraphQLValue = standard(checkGraphQLValue, { "$ref":"#/$defs/GraphQLValue", $defs: { "GraphQLValue": $def_GraphQLValue } });
 
+export type ImpactChange = { readonly "affectedDeployed": ReadonlyArray<AffectedDeployedOperation>; readonly "affectedSource": ReadonlyArray<AffectedSourceSite>; readonly "coordinate": string; readonly "kind": string; readonly "message": string; readonly "severity": "breaking" | "risk" | "deprecated" | "safe" };
+function checkImpactChange(value: unknown, path: Path, issues: Issues): value is ImpactChange {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "severity")) report(issues, path, "must have the property \"severity\"");
+    if (!Object.hasOwn(value, "kind")) report(issues, path, "must have the property \"kind\"");
+    if (!Object.hasOwn(value, "coordinate")) report(issues, path, "must have the property \"coordinate\"");
+    if (!Object.hasOwn(value, "message")) report(issues, path, "must have the property \"message\"");
+    if (!Object.hasOwn(value, "affectedSource")) report(issues, path, "must have the property \"affectedSource\"");
+    if (!Object.hasOwn(value, "affectedDeployed")) report(issues, path, "must have the property \"affectedDeployed\"");
+    if (Object.hasOwn(value, "affectedDeployed")) {
+      const value1 = value["affectedDeployed"];
+      if (!Array.isArray(value1)) report(issues, [...path, "affectedDeployed"], "must be an array");
+      if (Array.isArray(value1)) {
+        for (const [index2, item3] of value1.entries()) {
+          checkAffectedDeployedOperation(item3, [...path, "affectedDeployed", index2], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "affectedSource")) {
+      const value4 = value["affectedSource"];
+      if (!Array.isArray(value4)) report(issues, [...path, "affectedSource"], "must be an array");
+      if (Array.isArray(value4)) {
+        for (const [index5, item6] of value4.entries()) {
+          checkAffectedSourceSite(item6, [...path, "affectedSource", index5], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "coordinate")) {
+      const value7 = value["coordinate"];
+      if (!(typeof value7 === "string")) report(issues, [...path, "coordinate"], "must be a string");
+    }
+    if (Object.hasOwn(value, "kind")) {
+      const value8 = value["kind"];
+      if (!(typeof value8 === "string")) report(issues, [...path, "kind"], "must be a string");
+    }
+    if (Object.hasOwn(value, "message")) {
+      const value9 = value["message"];
+      if (!(typeof value9 === "string")) report(issues, [...path, "message"], "must be a string");
+    }
+    if (Object.hasOwn(value, "severity")) {
+      const value10 = value["severity"];
+      if (!(value10 === "breaking" || value10 === "risk" || value10 === "deprecated" || value10 === "safe")) report(issues, [...path, "severity"], "must be one of \"breaking\", \"risk\", \"deprecated\", \"safe\"");
+    }
+    for (const key11 of Object.keys(value)) {
+      if (!(["affectedDeployed","affectedSource","coordinate","kind","message","severity"].includes(key11))) {
+        report(issues, [...path, key11], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ImpactChange = standard(checkImpactChange, { "$ref":"#/$defs/ImpactChange", $defs: { "AffectedDeployedOperation": $def_AffectedDeployedOperation, "AffectedSourceSite": $def_AffectedSourceSite, "ArtifactKind": $def_ArtifactKind, "ImpactChange": $def_ImpactChange } });
+
+export type ImpactSummary = { readonly "breaking": number; readonly "deployedOnlyOperations": number; readonly "deployedOperations": number; readonly "deprecated": number; readonly "risk": number; readonly "safe": number; readonly "sourceDocuments": number };
+function checkImpactSummary(value: unknown, path: Path, issues: Issues): value is ImpactSummary {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "breaking")) report(issues, path, "must have the property \"breaking\"");
+    if (!Object.hasOwn(value, "risk")) report(issues, path, "must have the property \"risk\"");
+    if (!Object.hasOwn(value, "deprecated")) report(issues, path, "must have the property \"deprecated\"");
+    if (!Object.hasOwn(value, "safe")) report(issues, path, "must have the property \"safe\"");
+    if (!Object.hasOwn(value, "sourceDocuments")) report(issues, path, "must have the property \"sourceDocuments\"");
+    if (!Object.hasOwn(value, "deployedOperations")) report(issues, path, "must have the property \"deployedOperations\"");
+    if (!Object.hasOwn(value, "deployedOnlyOperations")) report(issues, path, "must have the property \"deployedOnlyOperations\"");
+    if (Object.hasOwn(value, "breaking")) {
+      const value1 = value["breaking"];
+      if (!Number.isInteger(value1)) report(issues, [...path, "breaking"], "must be an integer");
+      if (typeof value1 === "number") {
+        if (value1 < 0) report(issues, [...path, "breaking"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "deployedOnlyOperations")) {
+      const value2 = value["deployedOnlyOperations"];
+      if (!Number.isInteger(value2)) report(issues, [...path, "deployedOnlyOperations"], "must be an integer");
+      if (typeof value2 === "number") {
+        if (value2 < 0) report(issues, [...path, "deployedOnlyOperations"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "deployedOperations")) {
+      const value3 = value["deployedOperations"];
+      if (!Number.isInteger(value3)) report(issues, [...path, "deployedOperations"], "must be an integer");
+      if (typeof value3 === "number") {
+        if (value3 < 0) report(issues, [...path, "deployedOperations"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "deprecated")) {
+      const value4 = value["deprecated"];
+      if (!Number.isInteger(value4)) report(issues, [...path, "deprecated"], "must be an integer");
+      if (typeof value4 === "number") {
+        if (value4 < 0) report(issues, [...path, "deprecated"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "risk")) {
+      const value5 = value["risk"];
+      if (!Number.isInteger(value5)) report(issues, [...path, "risk"], "must be an integer");
+      if (typeof value5 === "number") {
+        if (value5 < 0) report(issues, [...path, "risk"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "safe")) {
+      const value6 = value["safe"];
+      if (!Number.isInteger(value6)) report(issues, [...path, "safe"], "must be an integer");
+      if (typeof value6 === "number") {
+        if (value6 < 0) report(issues, [...path, "safe"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "sourceDocuments")) {
+      const value7 = value["sourceDocuments"];
+      if (!Number.isInteger(value7)) report(issues, [...path, "sourceDocuments"], "must be an integer");
+      if (typeof value7 === "number") {
+        if (value7 < 0) report(issues, [...path, "sourceDocuments"], "must be at least 0");
+      }
+    }
+    for (const key8 of Object.keys(value)) {
+      if (!(["breaking","deployedOnlyOperations","deployedOperations","deprecated","risk","safe","sourceDocuments"].includes(key8))) {
+        report(issues, [...path, key8], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ImpactSummary = standard(checkImpactSummary, { "$ref":"#/$defs/ImpactSummary", $defs: { "ImpactSummary": $def_ImpactSummary } });
+
 export type InitChange = { readonly "diff"?: ReadonlyArray<string>; readonly "kind": "create" | "update"; readonly "path": string };
 function checkInitChange(value: unknown, path: Path, issues: Issues): value is InitChange {
   const count = issues.length;
@@ -1808,6 +2234,36 @@ function checkLoadingSpec(value: unknown, path: Path, issues: Issues): value is 
   return issues.length === count;
 }
 export const LoadingSpec = standard(checkLoadingSpec, { "$ref":"#/$defs/LoadingSpec", $defs: { "LoadingSpec": $def_LoadingSpec } });
+
+export type ManifestError = { readonly "_tag": "ManifestError"; readonly "code": string; readonly "message": string };
+function checkManifestError(value: unknown, path: Path, issues: Issues): value is ManifestError {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "_tag")) report(issues, path, "must have the property \"_tag\"");
+    if (!Object.hasOwn(value, "code")) report(issues, path, "must have the property \"code\"");
+    if (!Object.hasOwn(value, "message")) report(issues, path, "must have the property \"message\"");
+    if (Object.hasOwn(value, "_tag")) {
+      const value1 = value["_tag"];
+      if (!equalsOneOf(value1, ["ManifestError"])) report(issues, [...path, "_tag"], "must be \"ManifestError\"");
+    }
+    if (Object.hasOwn(value, "code")) {
+      const value2 = value["code"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "code"], "must be a string");
+    }
+    if (Object.hasOwn(value, "message")) {
+      const value3 = value["message"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "message"], "must be a string");
+    }
+    for (const key4 of Object.keys(value)) {
+      if (!(["_tag","code","message"].includes(key4))) {
+        report(issues, [...path, key4], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ManifestError = standard(checkManifestError, { "$ref":"#/$defs/ManifestError", $defs: { "ManifestError": $def_ManifestError } });
 
 export type NativeUnavailable = { readonly "_tag": "NativeUnavailable"; readonly "code": string; readonly "message": string };
 function checkNativeUnavailable(value: unknown, path: Path, issues: Issues): value is NativeUnavailable {
@@ -2732,6 +3188,121 @@ function checkProjectInitOutput(value: unknown, path: Path, issues: Issues): val
 }
 export const ProjectInitOutput = standard(checkProjectInitOutput, { "additionalProperties":false,"properties":{"changes":{"items":{"$ref":"#/$defs/InitChange"},"type":"array"},"dryRun":{"type":"boolean"}},"required":["dryRun","changes"],"type":"object", $defs: { "InitChange": $def_InitChange } });
 
+export type SchemaImpactInput = { readonly "client"?: string; readonly "config"?: string; readonly "failOn"?: "breaking" | "risk" | "deprecated" | "none"; readonly "manifest"?: ReadonlyArray<string>; readonly "nextSchema": string };
+function checkSchemaImpactInput(value: unknown, path: Path, issues: Issues): value is SchemaImpactInput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "nextSchema")) report(issues, path, "must have the property \"nextSchema\"");
+    if (Object.hasOwn(value, "client")) {
+      const value1 = value["client"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "client"], "must be a string");
+      if (typeof value1 === "string") {
+        if (Array.from(value1).length < 1) report(issues, [...path, "client"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "config")) {
+      const value2 = value["config"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "config"], "must be a string");
+      if (typeof value2 === "string") {
+        if (Array.from(value2).length < 1) report(issues, [...path, "config"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "failOn")) {
+      const value3 = value["failOn"];
+      if (!(value3 === "breaking" || value3 === "risk" || value3 === "deprecated" || value3 === "none")) report(issues, [...path, "failOn"], "must be one of \"breaking\", \"risk\", \"deprecated\", \"none\"");
+    }
+    if (Object.hasOwn(value, "manifest")) {
+      const value4 = value["manifest"];
+      if (!Array.isArray(value4)) report(issues, [...path, "manifest"], "must be an array");
+      if (Array.isArray(value4)) {
+        for (const [index5, item6] of value4.entries()) {
+          if (!(typeof item6 === "string")) report(issues, [...path, "manifest", index5], "must be a string");
+          if (typeof item6 === "string") {
+            if (Array.from(item6).length < 1) report(issues, [...path, "manifest", index5], "must have at least 1 characters");
+          }
+        }
+      }
+    }
+    if (Object.hasOwn(value, "nextSchema")) {
+      const value7 = value["nextSchema"];
+      if (!(typeof value7 === "string")) report(issues, [...path, "nextSchema"], "must be a string");
+      if (typeof value7 === "string") {
+        if (Array.from(value7).length < 1) report(issues, [...path, "nextSchema"], "must have at least 1 characters");
+      }
+    }
+    for (const key8 of Object.keys(value)) {
+      if (!(["client","config","failOn","manifest","nextSchema"].includes(key8))) {
+        report(issues, [...path, key8], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const SchemaImpactInput = standard(checkSchemaImpactInput, {"additionalProperties":false,"properties":{"client":{"description":"Scope the command to one client of a multi-client project.","minLength":1,"type":"string"},"config":{"description":"Use an explicit config file instead of searching.","minLength":1,"type":"string"},"failOn":{"description":"Minimum severity that produces a negative verdict (exit 1). Defaults to breaking.","enum":["breaking","risk","deprecated","none"]},"manifest":{"description":"Deployed persisted.json manifest path(s) to validate against the proposed schema (repeatable).","items":{"minLength":1,"type":"string"},"type":"array"},"nextSchema":{"description":"Proposed next schema as an SDL file path, introspection JSON path, inline SDL, or GraphQL URL.","minLength":1,"type":"string"}},"required":["nextSchema"],"type":"object"});
+
+export type SchemaImpactOutput = { readonly "changes": ReadonlyArray<ImpactChange>; readonly "client"?: string; readonly "diagnostics": ReadonlyArray<Diagnostic>; readonly "failOn": "breaking" | "risk" | "deprecated" | "none"; readonly "ok": boolean; readonly "summary": ImpactSummary };
+function checkSchemaImpactOutput(value: unknown, path: Path, issues: Issues): value is SchemaImpactOutput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "ok")) report(issues, path, "must have the property \"ok\"");
+    if (!Object.hasOwn(value, "failOn")) report(issues, path, "must have the property \"failOn\"");
+    if (!Object.hasOwn(value, "summary")) report(issues, path, "must have the property \"summary\"");
+    if (!Object.hasOwn(value, "changes")) report(issues, path, "must have the property \"changes\"");
+    if (!Object.hasOwn(value, "diagnostics")) report(issues, path, "must have the property \"diagnostics\"");
+    if (Object.hasOwn(value, "changes")) {
+      const value1 = value["changes"];
+      if (!Array.isArray(value1)) report(issues, [...path, "changes"], "must be an array");
+      if (Array.isArray(value1)) {
+        for (const [index2, item3] of value1.entries()) {
+          checkImpactChange(item3, [...path, "changes", index2], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value4 = value["client"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "diagnostics")) {
+      const value5 = value["diagnostics"];
+      if (!Array.isArray(value5)) report(issues, [...path, "diagnostics"], "must be an array");
+      if (Array.isArray(value5)) {
+        for (const [index6, item7] of value5.entries()) {
+          checkDiagnostic(item7, [...path, "diagnostics", index6], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "failOn")) {
+      const value8 = value["failOn"];
+      if (!(value8 === "breaking" || value8 === "risk" || value8 === "deprecated" || value8 === "none")) report(issues, [...path, "failOn"], "must be one of \"breaking\", \"risk\", \"deprecated\", \"none\"");
+    }
+    if (Object.hasOwn(value, "ok")) {
+      const value9 = value["ok"];
+      if (!(typeof value9 === "boolean")) report(issues, [...path, "ok"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "summary")) {
+      const value10 = value["summary"];
+      checkImpactSummary(value10, [...path, "summary"], issues);
+    }
+    for (const key11 of Object.keys(value)) {
+      if (!(["changes","client","diagnostics","failOn","ok","summary"].includes(key11))) {
+        report(issues, [...path, key11], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const SchemaImpactOutput = standard(checkSchemaImpactOutput, { "additionalProperties":false,"properties":{"changes":{"items":{"$ref":"#/$defs/ImpactChange"},"type":"array"},"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"failOn":{"enum":["breaking","risk","deprecated","none"]},"ok":{"type":"boolean"},"summary":{"$ref":"#/$defs/ImpactSummary"}},"required":["ok","failOn","summary","changes","diagnostics"],"type":"object", $defs: { "AffectedDeployedOperation": $def_AffectedDeployedOperation, "AffectedSourceSite": $def_AffectedSourceSite, "ArtifactKind": $def_ArtifactKind, "Diagnostic": $def_Diagnostic, "ImpactChange": $def_ImpactChange, "ImpactSummary": $def_ImpactSummary } });
+
+export type FailureManifestError = ManifestError;
+function checkFailureManifestError(value: unknown, path: Path, issues: Issues): value is FailureManifestError {
+  const count = issues.length;
+  checkManifestError(value, path, issues);
+  return issues.length === count;
+}
+export const FailureManifestError = standard(checkFailureManifestError, { "$ref":"#/$defs/ManifestError", $defs: { "ManifestError": $def_ManifestError } });
+
 export type SchemaUsageInput = { readonly "client"?: string; readonly "config"?: string; readonly "overlaps"?: boolean; readonly "type"?: string; readonly "unused"?: boolean };
 function checkSchemaUsageInput(value: unknown, path: Path, issues: Issues): value is SchemaUsageInput {
   const count = issues.length;
@@ -2919,6 +3490,17 @@ export const projectInit = {
   failures: { "ConfigError": FailureConfigError },
 } as const;
 
+export const schemaImpact = {
+  id: "schema.impact",
+  "description": "Compare the current workspace schema against a proposed next schema and optional deployed persisted.json manifests.",
+  "readOnly": true,
+  "idempotent": true,
+  "audience": ["cli","mcp"],
+  input: SchemaImpactInput,
+  output: SchemaImpactOutput,
+  failures: { "ConfigError": FailureConfigError, "ManifestError": FailureManifestError, "SchemaError": FailureSchemaError },
+} as const;
+
 export const schemaUsage = {
   id: "schema.usage",
   "description": "Index authored GraphQL usage of schema types, fields, enums, inputs, and unions, plus optional same-client Query root overlaps.",
@@ -2931,7 +3513,7 @@ export const schemaUsage = {
 } as const;
 
 export const declarations = {
-  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, projectCheck, projectGenerate, projectInit, schemaUsage],
+  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, projectCheck, projectGenerate, projectInit, schemaImpact, schemaUsage],
 } as const;
 
 export const application = {
@@ -2957,6 +3539,12 @@ export const application = {
             },
             "generate": {
               "capability": "project.generate"
+            },
+            "impact": {
+              "arguments": [
+                "nextSchema"
+              ],
+              "capability": "schema.impact"
             },
             "init": {
               "capability": "project.init"

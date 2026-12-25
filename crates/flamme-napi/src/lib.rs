@@ -108,6 +108,27 @@ pub fn analyze_usage(request_json: String) -> napi::Result<String> {
     })
 }
 
+/// Compares the current workspace schema against a proposed next schema across source documents and deployed manifests.
+#[napi]
+pub fn analyze_impact(request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::impact::ImpactRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid impact request: {error}"),
+                )
+            })?;
+        let response = flamme_core::impact::analyze_impact(&request);
+        serde_json::to_string(&response).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize impact response: {error}"),
+            )
+        })
+    })
+}
+
 /// Creates a new in-process [`flamme_lsp::LspServer`] session from an optional
 /// [`flamme_lsp::WorkspacePreset`] JSON string and returns its numeric session id.
 #[napi]

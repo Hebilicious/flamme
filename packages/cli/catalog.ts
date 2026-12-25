@@ -31,6 +31,7 @@ export function buildFlammeCatalog(): Catalog {
           explain: { capability: 'document.explain', arguments: ['name'] },
           refs: { capability: 'fragment.refs', arguments: ['fragment'] },
           usage: { capability: 'schema.usage', arguments: ['type'] },
+          impact: { capability: 'schema.impact', arguments: ['nextSchema'] },
           init: { capability: 'project.init' },
           lsp: { capability: 'lsp.serve' },
           mcp: { capability: 'mcp.serve' },
@@ -364,6 +365,71 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const affectedSourceSite = catalog.type('AffectedSourceSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['document', 'kind', 'file', 'line', 'column', 'operations', 'errors'],
+    properties: {
+      document: { type: 'string' },
+      kind: artifactKind,
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      operations: { type: 'array', items: { type: 'string' } },
+      errors: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const affectedDeployedOperation = catalog.type('AffectedDeployedOperation', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['manifest', 'operation', 'deployedOnly', 'errors'],
+    properties: {
+      manifest: { type: 'string' },
+      operation: { type: 'string' },
+      id: { type: 'string' },
+      deployedOnly: { type: 'boolean' },
+      errors: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const impactChange = catalog.type('ImpactChange', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['severity', 'kind', 'coordinate', 'message', 'affectedSource', 'affectedDeployed'],
+    properties: {
+      severity: { enum: ['breaking', 'risk', 'deprecated', 'safe'] },
+      kind: { type: 'string' },
+      coordinate: { type: 'string' },
+      message: { type: 'string' },
+      affectedSource: { type: 'array', items: affectedSourceSite },
+      affectedDeployed: { type: 'array', items: affectedDeployedOperation },
+    },
+  });
+
+  const impactSummary = catalog.type('ImpactSummary', {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'breaking',
+      'risk',
+      'deprecated',
+      'safe',
+      'sourceDocuments',
+      'deployedOperations',
+      'deployedOnlyOperations',
+    ],
+    properties: {
+      breaking: { type: 'integer', minimum: 0 },
+      risk: { type: 'integer', minimum: 0 },
+      deprecated: { type: 'integer', minimum: 0 },
+      safe: { type: 'integer', minimum: 0 },
+      sourceDocuments: { type: 'integer', minimum: 0 },
+      deployedOperations: { type: 'integer', minimum: 0 },
+      deployedOnlyOperations: { type: 'integer', minimum: 0 },
+    },
+  });
+
   const initChange = catalog.type('InitChange', {
     type: 'object',
     additionalProperties: false,
@@ -392,6 +458,17 @@ export function buildFlammeCatalog(): Catalog {
     required: ['_tag', 'code', 'message'],
     properties: {
       _tag: { const: 'SchemaError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
+  const manifestError = catalog.type('ManifestError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'ManifestError' },
       code: { type: 'string' },
       message: { type: 'string' },
     },
@@ -656,6 +733,58 @@ export function buildFlammeCatalog(): Catalog {
       SchemaError: schemaError,
       CompileFailed: compileFailed,
       NotFound: notFound,
+    },
+  });
+
+  catalog.capability('schema.impact', {
+    description:
+      'Compare the current workspace schema against a proposed next schema and optional deployed persisted.json manifests.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['nextSchema'],
+      properties: {
+        nextSchema: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Proposed next schema as an SDL file path, introspection JSON path, inline SDL, or GraphQL URL.',
+        },
+        manifest: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          description:
+            'Deployed persisted.json manifest path(s) to validate against the proposed schema (repeatable).',
+        },
+        failOn: {
+          enum: ['breaking', 'risk', 'deprecated', 'none'],
+          description:
+            'Minimum severity that produces a negative verdict (exit 1). Defaults to breaking.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['ok', 'failOn', 'summary', 'changes', 'diagnostics'],
+      properties: {
+        ok: { type: 'boolean' },
+        failOn: { enum: ['breaking', 'risk', 'deprecated', 'none'] },
+        client: { type: 'string' },
+        summary: impactSummary,
+        changes: { type: 'array', items: impactChange },
+        diagnostics: { type: 'array', items: diagnostic },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      ManifestError: manifestError,
     },
   });
 

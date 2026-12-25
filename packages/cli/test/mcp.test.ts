@@ -124,10 +124,19 @@ describe('flamme mcp', () => {
         method: 'tools/call',
         params: { name: 'schema_usage', arguments: { type: 'Species' } },
       },
+      {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: {
+          name: 'schema_impact',
+          arguments: { nextSchema: 'server/schema.graphql' },
+        },
+      },
     ]);
 
     const tools = responses.find((msg) => msg.id === 2)?.result?.['tools'];
-    expect(tools).toHaveLength(6);
+    expect(tools).toHaveLength(7);
     const readOnly = { readOnlyHint: true, idempotentHint: true };
     const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
     expect(tools).toEqual(
@@ -137,6 +146,7 @@ describe('flamme mcp', () => {
         expect.objectContaining({ name: 'project_check', annotations: readOnly }),
         expect.objectContaining({ name: 'project_generate', annotations: destructive }),
         expect.objectContaining({ name: 'project_init', annotations: destructive }),
+        expect.objectContaining({ name: 'schema_impact', annotations: readOnly }),
         expect.objectContaining({ name: 'schema_usage', annotations: readOnly }),
       ]),
     );
@@ -174,6 +184,59 @@ describe('flamme mcp', () => {
         }),
       ]),
     });
+
+    const impactResult = responses.find((msg) => msg.id === 7)?.result;
+    expect(impactResult?.['isError']).not.toBe(true);
+    expect(impactResult?.['structuredContent']).toMatchObject({
+      ok: true,
+      failOn: 'breaking',
+      summary: {
+        breaking: 0,
+        risk: 0,
+        deprecated: 0,
+        safe: 0,
+        sourceDocuments: 2,
+      },
+      changes: [],
+    });
+  });
+
+  it('sets isError on schema_impact when breaking changes exist and matches CLI JSON', async () => {
+    const project = await fixture();
+    await project.write(
+      'server/next.graphql',
+      'type Query { species(id: Int!): Species }\ntype Species { id: ID! }\n',
+    );
+
+    const responses = await callMcp(project.root, [
+      INITIALIZE,
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'schema_impact', arguments: { nextSchema: 'server/next.graphql' } },
+      },
+    ]);
+
+    const impactResult = responses.find((msg) => msg.id === 2)?.result;
+    expect(impactResult?.['isError']).toBe(true);
+    expect(impactResult?.['structuredContent']).toMatchObject({
+      ok: false,
+      failOn: 'breaking',
+      summary: { breaking: 1 },
+      changes: [
+        expect.objectContaining({
+          severity: 'breaking',
+          kind: 'field-removed',
+          coordinate: 'Species.name',
+        }),
+      ],
+    });
+
+    const cliCode = await run(['impact', 'server/next.graphql'], project.io);
+    expect(cliCode).toBe(1);
+    expect(JSON.parse(project.out.join('\n'))).toEqual(impactResult?.['structuredContent']);
   });
 
   it('sets isError on project_check when the project has compile errors', async () => {

@@ -27,6 +27,7 @@ const VALUES = [
   'INTROSPECTION_QUERY',
   'LAYOUT_MODULE_FILE',
   'PAGE_MODULE_FILE',
+  'analyzeSchemaImpact',
   'analyzeSchemaUsage',
   'analyzeVueSfc',
   'base36',
@@ -81,7 +82,13 @@ const VALUES = [
 ] as const;
 
 /** The error classes, also values. */
-const CLASSES = ['CompileError', 'ConfigError', 'EmitError', 'SchemaError'] as const;
+const CLASSES = [
+  'CompileError',
+  'ConfigError',
+  'EmitError',
+  'ManifestError',
+  'SchemaError',
+] as const;
 
 /** One schema with an enum and an input object, so the generated modules have content. */
 const SPECIES_SCHEMA = `type Query {
