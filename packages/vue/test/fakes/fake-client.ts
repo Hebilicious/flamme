@@ -581,6 +581,22 @@ export class FakeClient {
     return Promise.resolve();
   }
 
+  canRetryFragmentDeferred(): boolean {
+    return false;
+  }
+
+  retryFragmentDeferred(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  canRetryQueryDeferred(): boolean {
+    return false;
+  }
+
+  retryQueryDeferred(): Promise<void> {
+    return Promise.resolve();
+  }
+
   readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData> {
     return this.#readResult(artifact, '_ROOT_', variables);
   }

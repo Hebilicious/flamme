@@ -512,6 +512,8 @@ interface DeferredBoundary {
   readonly pending: ComputedRef<boolean>;
   readonly ready: ComputedRef<boolean>;
   readonly failed: ComputedRef<boolean>;
+  readonly canRetry: ComputedRef<boolean>;
+  readonly retry: () => Promise<void>;
 }
 ```
 

@@ -494,6 +494,16 @@ export class MissingFieldBatcher {
   }
 
   /**
+   * Clears loop-prevention state for one `(artifact, reference)` so an explicit retry can re-fetch
+   * fields that previously failed or were omitted by the server.
+   */
+  clearAttempted(artifact: Artifact, reference: FragmentReference): void {
+    const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
+    this.#attempted.delete(targetKey);
+    this.#warned.delete(targetKey);
+  }
+
+  /**
    * Enqueues missing-field recovery for `(artifact, reference)`. Coalesces all requests made in
    * the same microtask tick, deduplicates identical entries, prevents infinite refetch loops, and
    * resolves with any GraphQL errors attributed to this entry.
@@ -844,24 +854,54 @@ export class MissingFieldBatcher {
   }
 }
 
+/** Number of fields of `artifact` on `reference.parent` currently absent from `cache`. */
+export function missingFieldCount(
+  cache: Cache,
+  artifact: Artifact,
+  reference: FragmentReference,
+): number {
+  return (
+    findMissingSelection(
+      cache,
+      fragmentSelectionOf(artifact),
+      reference.parent,
+      reference.variables,
+    )?.keys.length ?? 0
+  );
+}
+
+/** Finds the deferred spec on `artifact` matching `label` (authored or wire label). */
+export function findDeferredSpec(artifact: Artifact, label: string): DeferredSpec | undefined {
+  const deferred = artifact.deferred;
+  if (deferred === undefined || deferred.length === 0) {
+    return undefined;
+  }
+  return deferred.find(
+    (spec) =>
+      (artifact.kind === 'fragment' || spec.ownerFragment === undefined) &&
+      (spec.label === label || spec.sourceLabel === label),
+  );
+}
+
 /**
- * Resolves every cached `(recordId, fragmentVariables)` targeted by a client-mode `@defer` spec
- * on `artifact`, walking `spec.path` from `_ROOT_` through links and arrays.
+ * Resolves every cached `(recordId, fragmentVariables)` targeted by a deferred fragment `spec` on
+ * `artifact`, walking `spec.path` from `baseParent` through links and arrays.
  */
-function collectClientDeferredRefs(
+export function resolveDeferredTargetRefs(
   cache: Cache,
   artifact: Artifact,
   spec: DeferredSpec,
-  variables: Variables,
+  baseParent: RecordId,
+  baseVariables: Variables,
 ): readonly FragmentReference[] {
   let selection: SubscriptionSelection | undefined = artifact.selection;
-  let records: RecordId[] = [ROOT_RECORD];
+  let records: RecordId[] = [baseParent];
   for (const step of spec.path) {
     const field: FieldSpec | undefined = selection?.fields?.[step];
     if (field === undefined) {
       return [];
     }
-    const key = evaluateKey(field.keyRaw, variables);
+    const key = evaluateKey(field.keyRaw, baseVariables);
     const nextRecords: RecordId[] = [];
     for (const recordId of records) {
       const resolved = cache.storage.resolve(recordId, key);
@@ -887,19 +927,78 @@ function collectClientDeferredRefs(
     return [];
   }
   const spread = selection.fragments?.[fragmentName];
-  if (spread !== undefined && !isIncluded(spread, variables)) {
+  if (spread !== undefined && !isIncluded(spread, baseVariables)) {
     return [];
   }
+  const hasExplicitArgs =
+    spread !== undefined &&
+    (Object.keys(spread.arguments).length > 0 || spread.defaults !== undefined);
   const spreadVars =
-    spread === undefined ? {} : evaluateArguments(spread.arguments, variables, spread.defaults);
+    spread === undefined
+      ? artifact.kind === 'fragment'
+        ? baseVariables
+        : {}
+      : hasExplicitArgs
+        ? evaluateArguments(spread.arguments, baseVariables, spread.defaults)
+        : artifact.kind === 'fragment'
+          ? baseVariables
+          : {};
 
   const unique = new Set<RecordId>(records);
-  return [...unique].map((parent) =>
-    markClientDeferredReference({
-      parent,
-      variables: spreadVars,
-    }),
-  );
+  return [...unique].map((parent) => {
+    const ref: FragmentReference = { parent, variables: spreadVars };
+    return spec.client === true ? markClientDeferredReference(ref) : ref;
+  });
+}
+
+/** A resolved, key-refetchable deferred fragment target ready for targeted retry. */
+export interface RetryableDeferredTarget {
+  readonly spec: DeferredSpec;
+  readonly companion: Artifact<'query'>;
+  readonly refs: readonly FragmentReference[];
+}
+
+/**
+ * Resolves a deferred label into its refetch companion and keyed target references, or `null` when
+ * the target is unresolvable (inline `@defer`, `@stream`, unkeyed embedded object, or no companion).
+ */
+export function resolveRetryableDeferredTarget(
+  cache: Cache,
+  artifact: Artifact,
+  baseParent: RecordId,
+  baseVariables: Variables,
+  label: string,
+): RetryableDeferredTarget | null {
+  const spec = findDeferredSpec(artifact, label);
+  if (spec === undefined || spec.kind !== 'fragment' || spec.fragment === undefined) {
+    return null;
+  }
+  const companion = artifact.clientDeferredArtifacts?.[spec.fragment];
+  const target = companion?.refetchTarget;
+  if (companion === undefined || target === undefined) {
+    return null;
+  }
+  const refs = resolveDeferredTargetRefs(cache, artifact, spec, baseParent, baseVariables);
+  if (refs.length === 0) {
+    return null;
+  }
+  if (!refs.every((ref) => extractKeyValue(cache, ref.parent, target) !== undefined)) {
+    return null;
+  }
+  return { spec, companion, refs };
+}
+
+/**
+ * Resolves every cached `(recordId, fragmentVariables)` targeted by a client-mode `@defer` spec
+ * on `artifact`, walking `spec.path` from `_ROOT_` through links and arrays.
+ */
+function collectClientDeferredRefs(
+  cache: Cache,
+  artifact: Artifact,
+  spec: DeferredSpec,
+  variables: Variables,
+): readonly FragmentReference[] {
+  return resolveDeferredTargetRefs(cache, artifact, spec, ROOT_RECORD, variables);
 }
 
 /**

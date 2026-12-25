@@ -939,7 +939,8 @@ function resolveInputVariables<TData>(
   scalars: Client['config']['scalars'],
 ): Variables {
   const keepStripped =
-    artifact.clientDeferredArtifacts !== undefined && artifact.stripVariables.length > 0;
+    artifact.deferred?.some((spec) => spec.client === true) === true &&
+    artifact.stripVariables.length > 0;
   return marshalInputs(
     artifact,
     variables,

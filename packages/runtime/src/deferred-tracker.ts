@@ -68,6 +68,8 @@ interface OccurrenceEntry {
   readonly ownerFragment?: string;
   state: 'pending' | 'ready' | 'failed';
   errors: readonly GraphQLResponseError[] | null;
+  previousCompanion?: OccurrenceEntry | undefined;
+  previousLatest?: OccurrenceEntry | undefined;
 }
 
 interface HydratedPendingEntry {
@@ -173,15 +175,26 @@ export class DeferredOccurrenceTracker {
         errors: null,
       };
       if (item.parentRequestId !== undefined) {
-        this.#companionByOccurrence.set(
-          companionKey(item.parentRequestId, pk, item.recordId, item.ownerFragment, label),
-          entry,
+        const cKey = companionKey(
+          item.parentRequestId,
+          pk,
+          item.recordId,
+          item.ownerFragment,
+          label,
         );
+        const prevCompanion = this.#companionByOccurrence.get(cKey);
+        if (prevCompanion !== undefined && prevCompanion.state !== 'pending') {
+          entry.previousCompanion = prevCompanion;
+        }
+        this.#companionByOccurrence.set(cKey, entry);
       }
       map.set(key, entry);
       const olKey = ownerLabelKey(item.recordId, item.ownerFragment, label);
       const prev = this.#latestByOwnerLabel.get(olKey);
       if (prev === undefined || requestId >= prev.requestId) {
+        if (prev !== undefined && prev.state !== 'pending') {
+          entry.previousLatest = prev;
+        }
         this.#latestByOwnerLabel.set(olKey, entry);
       }
       affected.add(item.recordId);
@@ -204,6 +217,8 @@ export class DeferredOccurrenceTracker {
     for (const entry of entries) {
       entry.state = 'ready';
       entry.errors = null;
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
@@ -228,6 +243,8 @@ export class DeferredOccurrenceTracker {
     for (const entry of entries) {
       entry.state = 'failed';
       entry.errors = frozenErrors;
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
@@ -250,7 +267,11 @@ export class DeferredOccurrenceTracker {
       }
       const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
       if (this.#latestByOwnerLabel.get(olKey) === entry) {
-        this.#latestByOwnerLabel.delete(olKey);
+        if (entry.previousLatest !== undefined) {
+          this.#latestByOwnerLabel.set(olKey, entry.previousLatest);
+        } else {
+          this.#latestByOwnerLabel.delete(olKey);
+        }
       }
       if (entry.parentRequestId !== undefined) {
         const cKey = companionKey(
@@ -261,9 +282,15 @@ export class DeferredOccurrenceTracker {
           entry.label,
         );
         if (this.#companionByOccurrence.get(cKey) === entry) {
-          this.#companionByOccurrence.delete(cKey);
+          if (entry.previousCompanion !== undefined) {
+            this.#companionByOccurrence.set(cKey, entry.previousCompanion);
+          } else {
+            this.#companionByOccurrence.delete(cKey);
+          }
         }
       }
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       affected.add(entry.recordId);
     }
     if (settled.size > 0) {
@@ -290,6 +317,8 @@ export class DeferredOccurrenceTracker {
       if (entry.errors === null && frozenErrors !== null) {
         entry.errors = frozenErrors;
       }
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
@@ -501,33 +530,39 @@ export class DeferredOccurrenceTracker {
       const map =
         this.#byRequest.get(occurrence.requestId) ??
         this.#settledEntriesByRequest.get(occurrence.requestId);
+      let directMatch: OccurrenceEntry | undefined;
       if (map !== undefined) {
         const direct = map.get(entryKey(pk, recordId, spec.label));
         if (
           direct !== undefined &&
           (direct.ownerFragment === undefined || direct.ownerFragment === ownerFragment)
         ) {
-          return direct;
-        }
-        for (const candidate of map.values()) {
-          if (
-            candidate.pathKey === pk &&
-            candidate.recordId === recordId &&
-            candidate.label === label &&
-            (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
-          ) {
-            return candidate;
+          directMatch = direct;
+        } else {
+          for (const candidate of map.values()) {
+            if (
+              candidate.pathKey === pk &&
+              candidate.recordId === recordId &&
+              candidate.label === label &&
+              (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
+            ) {
+              directMatch = candidate;
+              break;
+            }
           }
         }
       }
-      return (
+      const companionMatch =
         this.#companionByOccurrence.get(
           companionKey(occurrence.requestId, pk, recordId, ownerFragment, label),
         ) ??
         this.#companionByOccurrence.get(
           companionKey(occurrence.requestId, pk, recordId, undefined, label),
-        )
-      );
+        );
+      if (companionMatch !== undefined && directMatch !== undefined) {
+        return companionMatch.requestId >= directMatch.requestId ? companionMatch : directMatch;
+      }
+      return companionMatch ?? directMatch;
     }
     return (
       this.#latestByOwnerLabel.get(ownerLabelKey(recordId, ownerFragment, label)) ??

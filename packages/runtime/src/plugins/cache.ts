@@ -25,11 +25,22 @@ import {
   type IncrementalPatch,
   type IncrementalTargetIndex,
 } from '../incremental.js';
-import { activeClientDeferredSpecs, fetchClientDeferredSpec } from '../missing.js';
+import {
+  activeClientDeferredSpecs,
+  fetchClientDeferredSpec,
+  missingFieldCount,
+  resolveDeferredTargetRefs,
+} from '../missing.js';
 import { isAbortError } from './fetch.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
-import { readDocument, reportPartial, resolveExposedData, writeDocument } from '../reader.js';
+import {
+  readDocument,
+  reportPartial,
+  resolveExposedData,
+  ROOT_RECORD,
+  writeDocument,
+} from '../reader.js';
 import { requiredNullError } from '../required.js';
 import { clientDeferredTracker, clientFragmentStatus } from '../client.js';
 import type { GraphQLResponseError } from '../client.js';
@@ -440,6 +451,27 @@ async function consumeClientDeferred(
         if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
           return;
         }
+        const companion =
+          spec.fragment === undefined
+            ? undefined
+            : ctx.artifact.clientDeferredArtifacts?.[spec.fragment];
+        const targetRefs =
+          companion === undefined
+            ? []
+            : resolveDeferredTargetRefs(
+                ctx.client.cache,
+                ctx.artifact,
+                spec,
+                ROOT_RECORD,
+                variables,
+              );
+        const missingBefore =
+          companion === undefined
+            ? 0
+            : targetRefs.reduce(
+                (total, ref) => total + missingFieldCount(ctx.client.cache, companion, ref),
+                0,
+              );
         const outcome = await fetchClientDeferredSpec(
           ctx.client,
           ctx.artifact,
@@ -453,9 +485,17 @@ async function consumeClientDeferred(
         if (outcome.errors.length > 0) {
           collected.push(...outcome.errors);
         }
+        const missingAfter =
+          companion === undefined
+            ? 0
+            : targetRefs.reduce(
+                (total, ref) => total + missingFieldCount(ctx.client.cache, companion, ref),
+                0,
+              );
+        const failedDelivery = missingAfter > 0 && missingAfter >= missingBefore;
         if (deferredRequestId !== undefined) {
           const recordId = targetRecordAtPath(targets, spec.path);
-          if (outcome.errors.length > 0) {
+          if (outcome.errors.length > 0 || failedDelivery) {
             tracker.fail(deferredRequestId, spec.path, recordId, spec.label, outcome.errors);
           } else {
             tracker.deliver(deferredRequestId, spec.path, recordId, spec.label);
@@ -464,6 +504,7 @@ async function consumeClientDeferred(
         state.deferred = advanceDeferredState(state.deferred, ctx.artifact, {
           path: spec.path,
           label: spec.label,
+          ...(failedDelivery ? { failed: true } : {}),
           hasNext: true,
         });
         const remainingPending = Object.values(state.deferred).includes('pending');
