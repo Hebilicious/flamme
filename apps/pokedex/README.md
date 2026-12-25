@@ -111,11 +111,16 @@ and right arrow keys changes the species and keeps the selected screen.
   are unpublished, the editor identifies the fallback to its newest mainline game.
   In **Training**, choose one of 25 stat alignments and spend 66 Stat Points, at most 32 per stat.
   Drag a slider, use its arrow keys or press − and + to see the level 50 values with 31 IVs.
-- **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows how two weaknesses to Rock
-  combine to give 4× damage. **Defense** takes one or two types. **Offense** compares an attack
-  with each target. **Find species** takes the selected type or pair to the Dex. **Full chart**
-  keeps all 324 matchups available by keyboard and touch. Blank cells mean normal damage.
-  The app checks the built-in chart against the API when available.
+- **Types** at `/types?attack=rock&type=fire&type2=flying` shows why Rock hits Charizard for 4×.
+  Tap the Pokémon to look up another by name or number, or press one or two type keys.
+  **Matchups** shows what to hit it with, what it resists or blocks and which targets its own
+  types hit for double damage. Tap an incoming type to test it. **Pairings** ranks second types
+  by weaknesses covered and shows which threats remain. The Dex link keeps both type filters.
+  **Full chart** puts attacks around the rim and defenders on concentric rings. Solid bands
+  deal double damage, outlines deal half, circles mean immunity and dim bands are neutral.
+  Tap a band or choose an attack and a defender with the keys. Use Up and Down for attacks,
+  Left and Right for defenders, Enter or Space to pin a matchup and Escape to unpin.
+  All 324 matchups work offline. The app checks them against the API when available.
 - **Moves** at `/moves?move=thunderbolt` and **Abilities** at `/abilities?ability=lightning-rod`
   filter and sort locally. Select a move to search all its learners or an ability to see which
   species have it in a regular or hidden slot. Scroll for more results without changing pages.
