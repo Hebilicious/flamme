@@ -129,15 +129,13 @@ const measurements = shallowRef({
 const geometry = computed(() => {
   const { width, rem, phone, tablet, wide, narrow } = measurements.value;
   const gap = narrow ? 8 : wide ? 16 : 12;
-  const minimum = narrow ? 140 : phone ? 144 : tablet ? 176 : wide ? 196 : 184;
-  const cap = phone ? 2 : wide ? 6 : 5;
+  const minimum = narrow ? 134 : phone ? 152 : tablet ? 176 : wide ? 196 : 184;
+  const cap = wide ? 7 : 6;
   const columns = grid.value
     ? Math.max(1, Math.min(cap, Math.floor((width + gap) / ((minimum * rem) / 16 + gap))))
     : 1;
   const cardHeight = phone ? 196 : wide ? 238 : 212;
-  const pitch = grid.value
-    ? (cardHeight * rem) / 16 + gap
-    : (width < (916 * rem) / 16 ? 6.5 : 4.5) * rem;
+  const pitch = grid.value ? (cardHeight * rem) / 16 + gap : (width < 34 * rem ? 6.5 : 4.5) * rem;
   const obstruction =
     measurements.value.toolbar + (!grid.value && measurements.value.toolbar ? 2.75 * rem : 0);
   return { columns, pitch, gap, obstruction };
@@ -965,7 +963,7 @@ kbd {
   container: results / inline-size;
 }
 table {
-  --table-columns: 4rem minmax(0, 1fr) 11.75rem 4rem repeat(6, 6.4%) 5.5rem;
+  --table-columns: 4rem minmax(0, 1fr) 11.75rem 4rem repeat(6, 6.2%) 5.5rem;
   display: block;
   table-layout: fixed;
   width: 100%;
@@ -1023,7 +1021,7 @@ th button span {
   font-size: 0.75rem;
 }
 .column-name button {
-  padding-inline-start: 3.75rem;
+  padding-inline-start: 4.75rem;
   justify-content: start;
 }
 .dex-rows {
@@ -1068,20 +1066,51 @@ th button span {
 .replace-slots img {
   image-rendering: pixelated;
 }
-@container results (max-width: 65rem) {
+@container results (width < 67rem) {
   table {
-    --table-columns: 4rem minmax(0, 1fr) 5.5rem 4rem repeat(6, 7%) 5.5rem;
+    --table-columns: 4rem minmax(0, 1fr) 5rem 3.5rem repeat(6, 6.2%) 5.5rem;
   }
 }
-@container results (max-width: 57.24rem) {
+@container results (width < 48rem) {
+  table {
+    --table-columns: minmax(0, 1fr) 2.75rem repeat(6, 7%) 5.5rem;
+  }
   thead tr {
-    grid-template-columns: 3rem minmax(0, 1fr) 3.5rem 5.5rem;
+    grid-template-columns: 4rem minmax(0, 1fr) 2.75rem repeat(6, 7%) 5.5rem;
+  }
+  .column-name button {
+    padding-inline-start: 0.5rem;
+  }
+  .column-gen {
+    display: none;
+  }
+  th button span {
+    position: static;
+    font-size: 0.6875rem;
+  }
+}
+@container results (34rem <= width < 39rem) {
+  th:not(.column-id, .column-name) button span {
+    position: absolute;
+    inset: auto 0 0;
+    line-height: 0.875rem;
+  }
+  th:not(.column-id, .column-name) button:has(span) {
+    padding-bottom: 0.75rem;
+  }
+}
+@container results (width < 34rem) {
+  thead tr {
+    grid-template-columns: 4rem minmax(0, 1fr) 2.75rem 5.5rem;
   }
   thead th:not(.column-id, .column-name, .column-bst, .action-heading) {
     display: none;
   }
-  .column-name button {
-    padding-inline-start: 0.375rem;
+  th button span {
+    position: static;
+  }
+  th button:has(span) {
+    padding-bottom: 0;
   }
 }
 @media (min-width: 85rem) and (min-height: 50rem) {

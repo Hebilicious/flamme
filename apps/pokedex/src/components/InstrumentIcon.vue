@@ -1,5 +1,8 @@
 <script setup vapor lang="ts">
 export type InstrumentIconName =
+  | 'profile'
+  | 'field'
+  | 'evolution'
   | 'dex'
   | 'species'
   | 'chevron-down'
@@ -51,6 +54,10 @@ const props = withDefaults(
 );
 
 const lines = {
+  profile: 'M3 20h18M5 16v-5h3v5zm6 0V4h3v12zm6 0V8h3v8z',
+  field: 'm2 5 7-2 6 2 7-2v16l-7 2-6-2-7 2Zm7-2v16m6-14v16',
+  evolution:
+    'M6 12h4l4-6h3m-7 6 4 6h3M6 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm16-6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Zm0 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0Z',
   dex: 'M5 3h13l2 2v16H5ZM3 8h4m-4 8h4m3-9h6v5h-6zM10 16h2m3 0h1',
   species:
     'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h6.5m7 0H22M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z',

@@ -32,7 +32,7 @@
  * connectivity returns, and the page shows one status banner while it waits. The component imports
  * nothing from `@flamme-graphql/local` to get that.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { isLoaded } from '@flamme-graphql/vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -54,10 +54,11 @@ import { useFlammeTelemetry } from '../../telemetry.js';
 import StatsCalculator from '../../components/StatsCalculator.vue';
 import DossierFieldGuide from '../../components/DossierFieldGuide.vue';
 import PokedexEntries from '../../components/PokedexEntries.vue';
-import { prefersReducedMotion, viewTransitionInFlight } from '../../view-transition.js';
+import { viewTransitionInFlight } from '../../view-transition.js';
 import TypeDefenseMatrix from '../../components/TypeDefenseMatrix.vue';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
-import RouteIndicator from '../../components/RouteIndicator.vue';
+import ScreenKeys from '../../components/ScreenKeys.vue';
+import ScreenScene from '../../components/ScreenScene.vue';
 import SpeciesNavigation from '../../components/SpeciesNavigation.vue';
 import TeamToggle from '../../components/TeamToggle.vue';
 import TypeBadge from '../../components/TypeBadge.vue';
@@ -121,7 +122,7 @@ watch(id, rememberSpecies, { immediate: true });
 function selectGeneration(pressed: number): void {
   const query = withGeneration(route.query, toggledGeneration(chosenGeneration.value, pressed));
   if (!sameQuery(route.query, query)) {
-    void router.push({ query });
+    void router.push({ query, hash: route.hash });
   }
 }
 
@@ -503,57 +504,54 @@ const { activeType, activeSecondaryType } = useFlammeTelemetry();
 const types = computed(() =>
   activeSecondaryType.value ? [activeType.value, activeSecondaryType.value] : [activeType.value],
 );
-const chapters = ['Overview', 'Entries', 'Defense', 'Evolution', 'Moves'];
-const selected = ref('Overview');
-const stuck = ref(false);
-const focused = ref(false);
-function holdFocus({ target }: FocusEvent) {
-  focused.value =
-    target instanceof Element && !target.closest('.jump') && target.matches(':focus-visible');
-}
-function jump(to: string, smooth = false) {
-  const chapter = document.getElementById(to.toLowerCase());
-  chapter?.scrollIntoView?.({
-    block: 'start',
-    behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'instant',
-  });
-  chapter?.focus({ preventScroll: true });
-  selected.value = to;
-}
-function trackSection() {
-  const viewport = document.getElementById('screen');
-  if (!viewport) return;
-  const top = viewport.getBoundingClientRect().top;
-  const bar = viewport.querySelector('.specimen-bar');
-  stuck.value = !!bar && viewport.scrollTop > 0 && bar.getBoundingClientRect().top <= top + 1;
-  if (!bar || !stuck.value) {
-    selected.value = 'Overview';
-    return;
-  }
-  if (viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1) {
-    selected.value = 'Moves';
-    return;
-  }
-  const edge = top + bar.clientHeight + 18;
-  selected.value =
-    chapters.findLast(
-      (name) =>
-        (document.getElementById(name.toLowerCase())?.getBoundingClientRect().top ?? Infinity) <=
-        edge,
-    ) ?? 'Overview';
-}
-watch(id, () => {
-  selected.value = 'Overview';
-  stuck.value = false;
-});
+const chapters = [
+  { id: 'overview', label: 'Overview', icon: 'species' },
+  { id: 'stats', label: 'Stats', icon: 'profile' },
+  { id: 'field', label: 'Field', icon: 'field' },
+  { id: 'entries', label: 'Entries', icon: 'dex' },
+  { id: 'defense', label: 'Defense', icon: 'abilities' },
+  { id: 'evolution', label: 'Evolution', icon: 'evolution' },
+  { id: 'moves', label: 'Moves', icon: 'moves' },
+] as const;
+const selected = computed(
+  () => chapters.find((chapter) => '#' + chapter.id === route.hash) ?? chapters[0],
+);
+const overview = computed(() => selected.value.id === 'overview');
+const scrolled = ref(false);
+let observer: IntersectionObserver | undefined;
 onMounted(() => {
-  document.getElementById('screen')?.addEventListener('scroll', trackSection, { passive: true });
-  window.addEventListener('resize', trackSection);
+  const name = document.querySelector('.hero .nameplate');
+  if (!name || typeof IntersectionObserver !== 'function') return;
+  observer = new IntersectionObserver(
+    ([entry]) => {
+      scrolled.value = !!entry && !entry.isIntersecting && entry.boundingClientRect.width > 0;
+    },
+    { root: document.getElementById('screen') },
+  );
+  observer.observe(name);
 });
-onBeforeUnmount(() => {
-  document.getElementById('screen')?.removeEventListener('scroll', trackSection);
-  window.removeEventListener('resize', trackSection);
-});
+onBeforeUnmount(() => observer?.disconnect());
+watch(
+  [id, selected],
+  () => {
+    scrolled.value = false;
+    const viewport = document.getElementById('screen');
+    if (viewport) viewport.scrollTop = 0;
+    const scene = document.querySelector('.scene-view');
+    if (scene) scene.scrollTop = 0;
+  },
+  { flush: 'post' },
+);
+
+async function jump(to: string, focus = false) {
+  if (to !== selected.value.id) {
+    await router.push({ query: route.query, hash: to === 'overview' ? '' : '#' + to });
+    await nextTick();
+  }
+  const viewport = document.getElementById('screen');
+  if (viewport) viewport.scrollTop = 0;
+  if (focus) document.getElementById(to)?.focus({ preventScroll: true });
+}
 </script>
 
 <template>
@@ -561,46 +559,29 @@ onBeforeUnmount(() => {
   <div
     v-else
     class="container dossier"
+    :class="{ paged: !overview }"
     id="move-panel"
     :data-species-id="id"
     @touchstart.passive="swipe.onTouchStart"
     @touchend="swipe.onTouchEnd"
   >
-    <SpeciesPanel
-      :id="id"
-      :species="shown"
-      :loading="loading"
-      :favorite="favorite"
-      :favorite-busy="favoriteIsBusy"
-      :favorite-failed="favoriteHasFailed"
-      :star-popping="starPopping"
-      :species-generation="chosenGeneration"
-      @toggle="toggleFavorite"
-      @remove="removeFavorite"
-      @retry="retryFavorite"
-      @entries="jump('Entries', $event)"
+    <header
+      class="rail specimen-bar"
+      :class="{ floating: overview }"
+      v-show="!overview || scrolled"
     >
-      <template #types><SpeciesTypes :species="shown" /></template>
-    </SpeciesPanel>
-
-    <div
-      class="bar-anchor rail chapter-rail specimen-bar"
-      :class="{ stuck: stuck || focused }"
-      @focusin="holdFocus"
-      @focusout="focused = false"
-    >
-      <template v-if="shown">
-        <div class="identity">
-          <img :src="'/sprites/' + id + '.png'" alt="" width="48" height="48" />
-          <div class="identity-text">
-            <span>{{ formatDexNumber(id) }}</span>
-            <strong>{{ shown.name }}</strong>
-          </div>
-          <div class="types">
-            <TypeBadge v-for="type in types" :key="type" :type="type" />
-          </div>
+      <div v-if="shown" class="identity">
+        <img :src="'/sprites/' + id + '.png'" alt="" width="54" height="54" />
+        <div class="identity-text">
+          <span>{{ formatDexNumber(id) }}</span>
+          <strong>{{ shown.name }}</strong>
         </div>
-        <SpeciesNavigation :id="id" :generation="chosenGeneration" />
+        <div class="types">
+          <TypeBadge v-for="type in types" :key="type" :type="type" />
+        </div>
+      </div>
+      <h1 v-if="shown">{{ selected.label }}</h1>
+      <div v-if="shown && !overview" class="controls">
         <button
           type="button"
           class="icon-key star"
@@ -609,27 +590,38 @@ onBeforeUnmount(() => {
           :aria-pressed="favorite"
           :disabled="favoriteIsBusy"
           @click="toggleFavorite"
+          @contextmenu.prevent="removeFavorite"
         >
           <InstrumentIcon name="star" :size="20" :filled="favorite" />
         </button>
         <TeamToggle :id="id" compact />
-      </template>
-      <nav class="jump" aria-label="Dossier chapters">
-        <RouteIndicator :section="selected" />
-        <button
-          v-for="chapter in chapters"
-          :key="chapter"
-          type="button"
-          :class="{ 'is-on': selected === chapter }"
-          :aria-current="selected === chapter ? 'location' : undefined"
-          @click="jump(chapter)"
-        >
-          {{ chapter }}
-        </button>
-      </nav>
+        <SpeciesNavigation :id="id" :generation="chosenGeneration" />
+      </div>
+    </header>
+    <div id="overview" v-show="overview" class="overview" tabindex="-1">
+      <SpeciesPanel
+        :id="id"
+        :species="shown"
+        :loading="loading"
+        :favorite="favorite"
+        :favorite-busy="favoriteIsBusy"
+        :favorite-failed="favoriteHasFailed"
+        :star-popping="starPopping"
+        :species-generation="chosenGeneration"
+        @toggle="toggleFavorite"
+        @remove="removeFavorite"
+        @retry="retryFavorite"
+        @entries="jump('entries', true)"
+      >
+        <template #types><SpeciesTypes :species="shown" /></template>
+      </SpeciesPanel>
     </div>
-    <div class="chapters">
-      <div id="overview" tabindex="-1" class="chapter stats">
+    <ScreenScene
+      v-show="!overview"
+      :habitat="shown?.classification.habitat ?? null"
+      class="chapters"
+    >
+      <div class="chapter" id="stats" tabindex="-1" v-show="selected.id === 'stats'">
         <StatsCalculator
           v-if="shown"
           :key="id"
@@ -639,34 +631,40 @@ onBeforeUnmount(() => {
           :percentile="shown.statPercentile"
         />
       </div>
-      <DossierFieldGuide v-if="shown" :species="shown" />
-      <template v-else>
-        <div class="chapter size-placeholder" aria-hidden="true"></div>
-        <div class="chapter span guide-placeholder" aria-hidden="true"></div>
-      </template>
+      <DossierFieldGuide
+        v-if="shown"
+        v-show="selected.id === 'field'"
+        id="field"
+        :key="id"
+        tabindex="-1"
+        :species="shown"
+      />
       <PokedexEntries
         v-if="shown"
+        v-show="selected.id === 'entries'"
         id="entries"
         tabindex="-1"
-        class="span"
         :key="id"
-        :entries="shown.flavorEntries"
-        @collapse="jump('Entries')"
+        :species="shown"
       />
-      <div v-else class="chapter span entries-placeholder" aria-hidden="true"></div>
       <TypeDefenseMatrix
         v-if="shown"
+        v-show="selected.id === 'defense'"
         id="defense"
-        class="span"
         tabindex="-1"
         :key="id"
+        :species-id="id"
         :types="types"
         :defenses="shown.typeDefenses"
       />
-      <div v-else class="chapter span defense-placeholder" aria-hidden="true"></div>
-      <EvolutionChain id="evolution" class="span" tabindex="-1" :species="shown" />
+      <EvolutionChain
+        v-show="selected.id === 'evolution' && !loading"
+        id="evolution"
+        tabindex="-1"
+        :species="shown"
+      />
       <MoveBrowser
-        class="span"
+        v-show="selected.id === 'moves' && !loading"
         tabindex="-1"
         :moves="moves"
         :games="games"
@@ -680,7 +678,14 @@ onBeforeUnmount(() => {
         :species-generation="chosenGeneration"
         @select-generation="selectGeneration"
       />
-    </div>
+    </ScreenScene>
+    <ScreenKeys
+      class="jump chapter-rail"
+      label="Dossier chapters"
+      :keys="chapters"
+      :selected="selected.id"
+      @select="jump"
+    />
   </div>
 </template>
 
@@ -688,109 +693,105 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .container {
+  --rail-gap: 10px;
   display: flex;
   flex-direction: column;
+  min-height: 100cqh;
+  padding-bottom: calc(var(--rail-gap) - 1px);
   position: relative;
   isolation: isolate;
 }
+.container.paged {
+  height: 100cqh;
+}
+.chapters {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.overview,
+.overview :deep(.hero) {
+  flex: 1 0 auto;
+}
+.overview {
+  display: flex;
+  flex-direction: column;
+}
 .chapter-rail {
+  width: min(100%, 60rem);
   flex: none;
+  align-self: center;
+  position: sticky;
+  bottom: var(--rail-gap);
+  z-index: 6;
+  margin-top: var(--rail-gap);
+}
+.specimen-bar {
+  --bar-height: 56px;
+  height: var(--bar-height);
   position: sticky;
   top: 0;
+  flex: none;
   z-index: 5;
-  margin: 12px 0;
-  display: grid;
-  grid-template-columns:
-    calc(var(--hit) * 4) minmax(0, 1fr) minmax(24rem, 53%) minmax(0, 1fr)
-    var(--hit) var(--hit) calc(var(--hit) * 2);
-  align-items: center;
-  padding: 0 6px;
-  min-width: 0;
-  min-height: 52px;
-  border-radius: 12px;
-  background: none;
-  --ring-offset: -3px;
-}
-.chapter-rail::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background:
-    linear-gradient(
-      105deg,
-      color-mix(in srgb, var(--type-color) 20%, transparent),
-      transparent 36%
-    ),
-    var(--rail);
-  box-shadow: var(--lift), var(--seam);
-}
-@media (min-width: 62.01rem) {
-  .chapter-rail::before {
-    transition: clip-path 220ms var(--snap);
-  }
-  .chapter-rail > :not(.jump) {
-    transition:
-      opacity 160ms var(--snap),
-      visibility 160ms;
-  }
-  .chapter-rail:not(.stuck)::before {
-    clip-path: inset(0 23.5% round 12px);
-  }
-  .chapter-rail:not(.stuck) > :not(.jump) {
-    opacity: 0;
-    visibility: hidden;
-  }
-  .jump::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: 12px;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--type-color) 38%, transparent);
-    pointer-events: none;
-    transition: opacity 160ms var(--snap);
-  }
-  .stuck .jump::before {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .chapter-rail::before,
-  .chapter-rail > :not(.jump) {
-    transition: none;
-  }
-}
-.identity,
-.types,
-.identity-text {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: var(--rail-gap);
+  padding-inline: 10px;
+  border-radius: 14px;
+  background:
+    linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--type-color) 20%, transparent),
+      transparent 50%,
+      #ffffff09
+    ),
+    var(--rail);
+  box-shadow: var(--seam), var(--lift);
+  --ring-offset: -3px;
 }
-.identity {
-  grid-area: 1/1/2/3;
+.specimen-bar.floating {
+  margin-bottom: calc(-1 * var(--bar-height));
+}
+.specimen-bar h1 {
+  width: 6em;
+  text-align: center;
+  color: var(--signal);
+  font: 700 1.375rem/1.1 var(--display);
+  letter-spacing: -0.02em;
+}
+.identity,
+.identity-text,
+.controls,
+.types {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.identity,
+.controls {
+  flex: 1;
   min-width: 0;
-  padding-inline-end: 6px;
+}
+.controls {
+  justify-content: end;
+  gap: 2px;
 }
 .identity img {
   image-rendering: pixelated;
-  flex-shrink: 0;
-}
-.identity-text {
-  min-width: 0;
+  flex: none;
 }
 .identity-text span {
   color: var(--signal);
-  font: 600 0.8125rem var(--digits);
+  font: 600 0.875rem var(--digits);
 }
 .identity-text strong {
-  font: 700 1.125rem/1.1 var(--display);
-  letter-spacing: -0.025em;
+  font: 700 1.25rem/1.1 var(--display);
+  letter-spacing: -0.02em;
+}
+.types {
+  gap: 4px;
 }
 .specimen-bar :deep(.species-nav) {
-  grid-column: 7;
-  grid-row: 1;
   gap: 0;
 }
 .specimen-bar :deep(.species-nav span:not(.nav-link)) {
@@ -800,186 +801,105 @@ onBeforeUnmount(() => {
   height: 1px;
   overflow: hidden;
 }
-.specimen-bar .star {
-  grid-area: 1/5;
-}
-.specimen-bar :deep(.party) {
-  grid-area: 1/6;
-}
 .specimen-bar .star[aria-pressed='true'] {
-  color: #ffdb43;
+  color: var(--queued);
 }
 .specimen-bar :deep(.party[aria-pressed='true']) {
   color: var(--signal);
 }
-.jump {
-  grid-column: 3;
-  grid-row: 1;
-  position: relative;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(max-content, 1fr);
-  flex: 1;
-  height: 52px;
-}
-.jump button {
-  position: relative;
-  font: 600 0.875rem var(--body);
-  border-radius: var(--radius);
-}
-.jump .is-on {
-  color: var(--signal);
-}
 @media (hover: hover) and (pointer: fine) {
-  .jump button:hover,
   .specimen-bar :deep(.species-nav a:hover) {
     color: var(--contact);
     background: #ffffff15;
   }
 }
-.chapters {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: var(--section-gap);
-}
-.stats {
-  min-height: 31rem;
-}
-.size-placeholder {
-  min-height: 26rem;
-}
-.guide-placeholder {
-  min-height: 22rem;
-}
-.entries-placeholder {
-  min-height: 35rem;
-}
-.defense-placeholder {
-  min-height: 17rem;
-}
-.chapters :deep(.span) {
-  grid-column: 1/-1;
-}
-@media (max-width: 60rem) {
-  .chapters {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 82rem) {
+@media (max-width: 74rem) {
   .identity-text {
     flex-direction: column;
     align-items: start;
-    gap: 2px;
+    gap: 1px;
   }
-  .types {
-    gap: 3px;
+  .identity-text span {
+    font-size: 0.75rem;
   }
   .types :deep(.badge-text) {
     position: absolute;
     clip-path: inset(50%);
   }
-  .types :deep(.type-badge) {
-    padding: 0 3px;
-  }
-}
-@media (max-width: 68rem) {
-  .identity-text strong {
-    font-size: 0.9375rem;
-  }
-}
-@media (max-width: 62rem) {
-  .specimen-bar {
-    min-height: 100px;
-    grid-template-rows: 48px 52px;
-    grid-template-columns: minmax(0, 1fr) calc(var(--hit) * 2) var(--hit) var(--hit);
-  }
-  .identity {
-    grid-column: 1;
-    gap: 4px;
-    padding-right: 0;
-  }
-  .specimen-bar .star {
-    grid-column: 3;
-  }
-  .specimen-bar :deep(.party) {
-    grid-column: 4;
-  }
-  .identity-text span {
-    font-size: 0.6875rem;
-  }
-  .identity-text strong {
-    font-size: 0.9375rem;
-    overflow-wrap: anywhere;
-  }
-  .specimen-bar :deep(.species-nav) {
-    grid-column: 2;
-  }
-  .specimen-bar .jump {
-    grid-row: 2;
-    grid-column: 1 / -1;
-  }
-  .jump button {
-    font-size: 0.8125rem;
-  }
 }
 @media (max-width: 48rem) {
-  .bar-anchor {
-    margin: 10px 0 12px;
+  .container {
+    --rail-gap: 6px;
   }
-}
-@media (max-width: 31rem) {
+  .specimen-bar {
+    padding-inline: 4px;
+    --bar-height: 52px;
+  }
   .identity {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr);
-    min-height: 48px;
-    column-gap: 4px;
-    row-gap: 0;
+    gap: 3px;
   }
   .identity img {
-    grid-row: 1 / 3;
-    height: 42px;
-    width: 42px;
-  }
-  .identity-text {
-    display: contents;
-  }
-  .identity-text span {
-    grid-area: 1 / 2;
+    width: 44px;
+    height: 44px;
   }
   .identity-text strong {
-    grid-area: 2 / 2 / 3 / -1;
-    align-self: start;
+    font-size: 1rem;
   }
-  .types {
-    grid-area: 1 / 3;
-  }
-  .types :deep(.type-badge) {
-    min-height: 20px;
-    padding: 0 1px;
+  .specimen-bar h1 {
+    font-size: 1rem;
   }
 }
-@media (max-width: 23rem) {
+@media (max-width: 38rem) {
+  .specimen-bar:not(.floating) {
+    --bar-height: 62px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr 1fr;
+  }
+  .specimen-bar:not(.floating) h1 {
+    grid-area: 1/1;
+    text-align: start;
+    align-self: end;
+    margin-inline-start: 48px;
+    font: 600 0.75rem var(--digits);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
   .identity {
-    grid-template-columns: 0 auto minmax(0, 1fr);
-    column-gap: 2px;
+    grid-area: 1/1/3/2;
+    min-height: 100%;
+  }
+  .specimen-bar:not(.floating) .identity-text {
+    align-self: center;
+    margin-top: 20px;
+  }
+  .identity-text span {
+    display: none;
+  }
+  .controls {
+    grid-area: 1/2/3/3;
+    gap: 0;
+  }
+  .types {
+    display: none;
+  }
+}
+@media (max-width: 24rem) {
+  .specimen-bar:not(.floating) h1 {
+    margin-inline-start: 4px;
+  }
+  .controls :deep(.nav-link),
+  .controls :deep(button) {
+    min-width: 40px;
   }
   .identity img {
     display: none;
   }
-  .identity-text span {
-    font-size: 0.625rem;
-  }
-  .types {
-    gap: 2px;
-  }
-  .types :deep(.type-badge) {
-    padding-inline: 0;
+  .identity {
+    padding-inline-start: 4px;
   }
   .identity-text strong {
-    font-size: 0.8125rem;
-  }
-  .jump button {
-    font-size: 0.75rem;
+    font-size: 0.875rem;
   }
 }
 </style>

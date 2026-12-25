@@ -61,19 +61,27 @@ Artwork, shiny sprites and cries come from PokeAPI. Models come from the Pokémo
 repository. The species panel starts with the latest English Pokédex entry. Choose **Previous
 entry** or **Next entry**, swipe the entry, or focus it and use the left and right arrow keys.
 The counter shows your position and the game names identify the editions that share the text.
-A single entry has no paging controls. Choose **All entries** to jump to the archive.
+Each of the 38 games has its own SVG mark. A single entry has no paging controls.
+Choose **All entries** to open the game selector.
 
-The chapter bar scrolls with the overview until it reaches the top of the display, and stays there.
-Its buttons never move sideways. On desktop the species, types, star, party toggle and previous and
-next controls appear beside them only while the bar is stuck, when the overview no longer shows them.
+The seven keys along the bottom switch screens. Each screen has a link you can bookmark,
+reload or revisit with Back. The name stays in view as you scroll. Swiping or using the left
+and right arrow keys changes the species and keeps the selected screen.
 
-- **Overview** compares size with a 1.7 m trainer and shows abilities, training and breeding.
-  Select a stat to adjust IVs, EVs and nature at level 50 or 100.
-- **Entries** groups games that share the same text and names each edition in full. The first
-  six entries appear immediately. Choose **Show all** to read the rest.
-- **Defense** shows incoming damage before abilities and items. Neutral tiles show the type alone.
-- **Evolution** follows the recorded edges, including alternate triggers.
-- **Moves** reads generations I–IX together. Use `?gen=1` to link to the first generation.
+- **Overview** opens at `/6`. Switch between artwork, sprites, the model and the card here.
+- **Stats** at `/6#stats` shows all six ranges and trained values. Select a row or a point on
+  the radar and change IVs and EVs with the sliders or number fields. Pick a nature for any
+  stat except HP and compare levels 50 and 100. **?** explains the minimum and maximum.
+- **Field** at `/6#field` compares height with a 1.7 m trainer. Select an ability to see its
+  effect and the other species with that ability. The capture gauge assumes a Poké Ball, full
+  HP and no status condition. Friendship, training yields, growth and breeding follow.
+- **Entries** at `/6#entries` groups games that share the same text. Select any edition to read
+  the entry. A species with just one entry opens directly to the text.
+- **Defense** at `/6#defense` shows incoming damage before abilities and items. Select an
+  attacking type for the contribution of each defending type. Neutral keys have no multiplier.
+- **Evolution** at `/133#evolution` shows all eight paths from Eevee. Focus a species to
+  highlight its ancestors. Choose a condition for the full text and alternate triggers.
+- **Moves** reads generations I–IX together. Use `/6?gen=1#moves` to link to the first generation.
   A species without that learnset shows its newest one. Pick a game, then filter by method, type,
   damage class or name. Method counts update with the filters. Each row identifies the games
   that teach the move. STAB marks damaging moves matching either species type. Expand a row
@@ -266,13 +274,10 @@ what it has to say to the device's status strip (`src/device-message.ts`) instea
 paragraph into its own flow: that paragraph moved both panels 67px every time a write was parked, and
 the document never scrolls (the LCD does), so a navigation cannot add or remove a scrollbar either.
 
-**The LCD scrolls the page.** On very short desktops the right rail can scroll independently to
-keep all six party slots and the action buttons reachable. A panel is exactly as tall as what it
-holds (`components/Container.vue`: the row grows into the LCD when the content is shorter and never
-shrinks below it), so nothing a panel contains is ever cut off. The version before this one made each
-panel body its own `overflow: auto` scroller, which on a 720px-tall window clipped 339px of species
-data into a 297px box and 384px of moves into 298px, with no affordance and the prev/next slabs below
-the fold.
+**The LCD scrolls the overview and the Dex.** Other species screens keep the identity and
+chapter keys outside the scrolling area. Long lists of games and moves scroll independently
+so the selected entry or move filters stay in sight. The right rail can scroll on short
+desktops to keep all six party slots and the action buttons reachable.
 
 Because a platform scrollbar is not an affordance the app can rely on (an overlay scrollbar, which is
 what macOS, touch and headless Chromium draw, is invisible until the reader has _already_ scrolled),
@@ -305,7 +310,12 @@ sheet’s choices. **Done** closes the sheet. The filter sheet shows the live re
 On phones and short landscape screens, the bottom rail has **Dex**, **Species**, **Search**,
 **Random** and **Tools**. The shell reserves the device’s safe areas. The National Dex keeps the
 search field and view controls within reach and opens filters in a sheet. The list renders only
-the rows near the viewport. On the species screen, swipe left or right to move through the Dex,
+the rows near the viewport. Table rows use the results pane’s width. From 34rem up,
+each row is 4.5rem high with six aligned stat columns. A narrow pane stacks the number
+and type icons below the name. Below 34rem the six stats move to a second line in a 6.5rem
+row. Grid view fits as many cards as the pane allows, up to seven per row.
+
+On the species screen, swipe left or right to move through the Dex,
 or use the arrow keys or previous and next links. A swipe inside the entry reader turns the
 entry instead of changing species.
 
@@ -442,17 +452,21 @@ jsdom has no layout and runs no service worker, so these are measured in Chromiu
 moon run pokedex:browser-check
 ```
 
-It serves `dist/` on a free port, drives `playwright-cli`, runs every probe at once in its own session
-and takes about 25 seconds. It is not part of CI. Each line passes or says what went wrong:
+The browser check serves `dist/` on a free port and runs each probe in its own
+`playwright-cli` session. Run it separately from CI.
 
-- the overview and its chapter bar fit 1440×900 and 1280×720 without scrolling;
-- phones 390 and 320 pixels wide have no sideways scroll;
-- nothing shifts while loading, moving between species or changing the view;
-- the chapter bar sticks without being rebuilt or moving its buttons, and names the species only
-  while stuck;
-- the longest Pokédex entries fit the space the header keeps for them, at four screen sizes;
-- both party pickers load more on scroll and find a Japanese name;
-- a species never visited opens offline after a reload.
+- The overview and chapter keys fit 1440×900 and 1280×720 without scrolling.
+- Phones 390 and 320 pixels wide have no sideways scroll.
+- Loading, moving between species and changing the view keep layout shift below 0.01.
+- The same seven keys stay in place while scrolling, switching screens and filtering moves
+  at five viewport sizes. Keyboard focus, the species name, Back and reload follow the screen.
+- Direct links to each chapter open without a jump, including Ditto’s moves and Eevee’s eight evolutions.
+- Dragging a stat slider edits the value. Swiping to another species and back keeps the chapter.
+- Table and grid views of the Dex reach the final row at 320, 640, 896, 934, 1280 and 1920 pixels.
+  Sandy Shocks fits by name in the table at each width.
+- The longest Pokédex entries fit the space the header keeps for them at four screen sizes.
+- Both party pickers load more on scroll and find a Japanese name.
+- A species never visited opens offline after a reload, including its moves and game icons.
 
 ## The three document surfaces
 
