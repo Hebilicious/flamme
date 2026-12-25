@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 199
+exports: 205
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -919,8 +919,33 @@ class Client {
     artifact: Artifact<"fragment">,
     reference: FragmentReference,
   ): Promise<void>;
+  canRetryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference | null | undefined,
+    label: string,
+  ): boolean;
+  async retryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
+  canRetryQueryDeferred(artifact: Artifact<"query">, variables: Variables, label: string): boolean;
+  async retryQueryDeferred<TData>(
+    store: DocumentStore<TData>,
+    artifact: Artifact<"query", TData>,
+    variables: Variables,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
   serializePendingDeferred(): readonly SerializedDeferredOccurrence[];
   hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
+  createSsrStream(options?: SsrStreamOptions): SsrDeferredStream;
+  applyStreamPatch(patch: SerializedStreamPatch, options?: Omit<HydrateOptions, "merge">): void;
   readQuery<TData>(artifact: Artifact<"query", TData>, variables: Variables): QueryResult<TData>;
   readConnection<TData>(
     artifact: Artifact<"query", TData>,
@@ -2007,6 +2032,16 @@ class Cache {
   hasSerializedChanges(): boolean;
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
+  applyStreamDelta(
+    delta: {
+      readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
+      readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
+      readonly lists?: Readonly<Record<string, SerializedList>>;
+      readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly fetchedAt?: number;
+    },
+    options?: Omit<HydrateOptions, "merge">,
+  ): void;
   flush(): void;
   registerFragment(name: string, selection: SubscriptionSelection): void;
   fragmentSelection(name: string): SubscriptionSelection | undefined;
@@ -2600,6 +2635,83 @@ interface SerializedDeferredOccurrence {
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+}
+```
+
+### `SerializedDeferredSettlement`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedDeferredSettlement {
+  readonly recordId: RecordId;
+  readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
+  readonly path: readonly (string | number)[];
+  readonly status: "ready" | "failed";
+  readonly errors?: readonly GraphQLResponseError[];
+}
+```
+
+### `SerializedSsrBootstrap`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedSsrBootstrap {
+  readonly snapshot: SerializedCache;
+  readonly pendingDeferred: readonly SerializedDeferredOccurrence[];
+}
+```
+
+### `SerializedStreamPatch`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedStreamPatch {
+  readonly v: 2;
+  readonly client?: string;
+  readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
+  readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
+  readonly lists?: Readonly<Record<string, SerializedList>>;
+  readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+  readonly fetchedAt?: number;
+  readonly deferred: readonly SerializedDeferredSettlement[];
+  readonly hasNext: boolean;
+}
+```
+
+### `SsrDeferredStream`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SsrDeferredStream {
+  readonly state: SsrDeferredStreamState;
+  captureInitial(): SerializedSsrBootstrap;
+  readonly patches: AsyncIterable<SerializedStreamPatch>;
+  close(): void;
+}
+```
+
+### `SsrDeferredStreamState`
+
+`type` · `src/ssr-stream.ts`
+
+```ts
+type SsrDeferredStreamState = "buffering" | "streaming" | "closed";
+```
+
+### `SsrStreamOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SsrStreamOptions {
+  readonly signal?: AbortSignal;
+  readonly onAbort?: () => void;
 }
 ```
 

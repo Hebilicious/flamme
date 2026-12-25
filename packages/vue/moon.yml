@@ -19,6 +19,8 @@ tasks:
       [
         '--project',
         'vue',
+        '--project',
+        'vue-vapor',
         '--coverage.include=packages/vue/src/**/*.ts',
         '--coverage.reportsDirectory=coverage/vue',
       ]
