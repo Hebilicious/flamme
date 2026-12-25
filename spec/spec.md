@@ -3506,7 +3506,7 @@ After `write()` returns `(records, fields, dirty)`:
 | 6 | Applying an optimistic layer marks the union of keys the layer's writes touch dirty; rolling it back marks the same union again. | Subscribers see optimistic values then real values with no special-casing `[houdini-architecture.md D]`. |
 | 7 | `refresh(ids)` ignores the field test and dirties every key touching those records, including masked parents. | Used by `@refetch` and by mutations that need broad invalidation `[houdini-architecture.md D]`. |
 | 8 | `markTypeStale(T)` marks every record of `T` stale and dirties the keys that read them. | A type-level invalidation is expressible without knowing record ids. |
-| 9 | After rebuilding a key's snapshot, if the new snapshot is `Object.is`-equal to the previous one the listener is **not** called; the version counter still advances. | Over-triggering costs selector re-evaluation, not re-render `[vue-reactivity-ssr.md A.0]`. |
+| 9 | After rebuilding a key's snapshot, if the new snapshot is `Object.is`-equal to the previous one and its `stale` flag is unchanged, the listener is **not** called; the version counter still advances. | Over-triggering costs selector re-evaluation, not re-render `[vue-reactivity-ssr.md A.0]`, while `refresh`/`markTypeStale` still surface fresh→stale transitions. |
 | 10 | Exactly one notification per key per microtask; `flushNow()` forces the pending set out early. | N writes in one tick produce one render `[vue-reactivity-ssr.md E.1]`. |
 
 Fragment keys are therefore `dirty` exactly when a field they selected changed. As a worked case, after the
