@@ -120,18 +120,18 @@ const { data, fetching, errors } = usePageQuery(Species);
 
 For one-shot requests outside Vue, [the runtime core entry](packages/runtime/README.md#one-shot-requests) provides a normalized cache with optional SSR snapshots.
 
-| Package                          | Path                      | Role                                                                                                 |
-| -------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `@flamme-graphql/content-mapper` | `packages/content-mapper` | TypeScript 7.1 content mapper and Node ESM loader for `.gql`/`.graphql` files                        |
-| `@flamme-graphql/core`           | `packages/core`           | Framework-agnostic compiler, IR, and artifact pipeline backed by the native Rust compiler            |
-| `@flamme-graphql/runtime`        | `packages/runtime`        | Network transports (HTTP, SSE, WebSocket), normalized cache, and reactive stores                     |
-| `@flamme-graphql/vue`            | `packages/vue`            | Vue composables (`useQuery`, `useFragment`, `useMutation`, `useSubscription`) and plugin             |
-| `@flamme-graphql/router`         | `packages/router`         | `vue-router` data-loader adapter, filesystem route tables, and `usePageQuery`                        |
-| `@flamme-graphql/vite`           | `packages/vite`           | Vite transform plugin, `$flamme` aliases, and dev-server codegen integration                         |
-| `@flamme-graphql/cli`            | `packages/cli`            | AcidCat CLI (`flamme check`, `generate`, `explain`, `refs`, `usage`, `impact`, `init`, `lsp`, `mcp`) |
-| `@flamme-graphql/local`          | `packages/local`          | Local-first durable cache, offline mutation queue, replay, and sync status                           |
-| `@flamme-graphql/effect`         | `packages/effect`         | Effect-native bindings: queries, mutations, and subscriptions as Effects and atoms                   |
-| `@flamme-graphql/nuxt`           | `packages/nuxt`           | Nuxt module: Flamme build integration, per-request SSR client, payload, and page loaders             |
+| Package                          | Path                      | Role                                                                                                         |
+| -------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `@flamme-graphql/content-mapper` | `packages/content-mapper` | TypeScript 7.1 content mapper and Node ESM loader for `.gql`/`.graphql` files                                |
+| `@flamme-graphql/core`           | `packages/core`           | Framework-agnostic compiler, IR, and artifact pipeline backed by the native Rust compiler                    |
+| `@flamme-graphql/runtime`        | `packages/runtime`        | Network transports (HTTP, SSE, WebSocket), normalized cache, and reactive stores                             |
+| `@flamme-graphql/vue`            | `packages/vue`            | Vue composables (`useQuery`, `useFragment`, `useMutation`, `useSubscription`) and plugin                     |
+| `@flamme-graphql/router`         | `packages/router`         | `vue-router` data-loader adapter, filesystem route tables, and `usePageQuery`                                |
+| `@flamme-graphql/vite`           | `packages/vite`           | Vite transform plugin, `$flamme` aliases, and dev-server codegen integration                                 |
+| `@flamme-graphql/cli`            | `packages/cli`            | AcidCat CLI (`flamme check`, `generate`, `explain`, `refs`, `usage`, `impact`, `diff`, `init`, `lsp`, `mcp`) |
+| `@flamme-graphql/local`          | `packages/local`          | Local-first durable cache, offline mutation queue, replay, and sync status                                   |
+| `@flamme-graphql/effect`         | `packages/effect`         | Effect-native bindings: queries, mutations, and subscriptions as Effects and atoms                           |
+| `@flamme-graphql/nuxt`           | `packages/nuxt`           | Nuxt module: Flamme build integration, per-request SSR client, payload, and page loaders                     |
 
 ## Documentation and benchmarks
 

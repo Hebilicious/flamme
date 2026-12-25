@@ -11,6 +11,7 @@ import { cliFailureFormat, cliFormat, type CliOutput } from '@acid-cat/core-ts';
 import {
   FailureCompileFailed,
   FailureConfigError,
+  FailureGitError,
   FailureManifestError,
   FailureNativeUnavailable,
   FailureNotFound,
@@ -21,6 +22,7 @@ import {
 import {
   documentExplain,
   fragmentRefs,
+  operationsDiff,
   projectCheck,
   projectGenerate,
   projectInit,
@@ -28,6 +30,7 @@ import {
   schemaUsage,
 } from './app.js';
 import {
+  formatDiff,
   formatExplanation,
   formatImpact,
   formatReferences,
@@ -117,6 +120,13 @@ export const flammeCliOutput: CliOutput = {
         return lines.join('\n');
       },
     }),
+    cliFormat(operationsDiff, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatDiff(report));
+        return lines.join('\n');
+      },
+    }),
     cliFormat(projectInit, {
       value: (report) => {
         if (report.changes.length === 0) {
@@ -153,6 +163,11 @@ export const flammeCliOutput: CliOutput = {
     cliFailureFormat(
       'ManifestError',
       FailureManifestError,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat(
+      'GitError',
+      FailureGitError,
       (failure) => `flamme: ${failure.code}: ${failure.message}`,
     ),
     cliFailureFormat(

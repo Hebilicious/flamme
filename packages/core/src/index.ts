@@ -50,6 +50,7 @@ export {
 export {
   CompileError,
   EmitError,
+  GitError,
   ManifestError,
   SchemaError,
   createDiagnostic,
@@ -143,6 +144,24 @@ export {
   type SchemaImpactOptions,
   type SchemaImpactReport,
 } from './impact.js';
+export {
+  analyzeDocumentCardinality,
+  type CardinalityBound,
+  type CardinalityBoundKind,
+  type CardinalityEntry,
+  type DocumentCardinality,
+  type DocumentCardinalityOptions,
+} from './cardinality.js';
+export {
+  analyzeOperationsDiff,
+  type DiffBaseSource,
+  type DiffFailOn,
+  type DiffOperationEntry,
+  type DiffOperationStatus,
+  type OperationsDiffOptions,
+  type OperationsDiffReport,
+  type OperationsDiffSummary,
+} from './diff.js';
 export {
   fragmentImportViolation,
   resolveFragmentOwner,

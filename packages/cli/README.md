@@ -19,6 +19,7 @@ pnpm exec flamme explain <name> [--fragment] # inspect a compiled document's typ
 pnpm exec flamme refs <fragment>             # list every spread site of a fragment
 pnpm exec flamme usage [Type] [--unused] [--overlaps] # inspect authored schema usage and Query root overlaps
 pnpm exec flamme impact <next-schema> [--manifest <path>] [--fail-on <level>] # analyze schema-to-schema impact against source and deployed manifests
+pnpm exec flamme diff [--base <ref>] [--markdown] [--fail-on <level>] # diff operations and static list cardinality against a git merge-base or persisted.json
 pnpm exec flamme init [--dry-run]            # scaffold flamme.config.ts, tsconfig extends, .gitignore
 pnpm exec flamme lsp --stdio                 # run the GraphQL Language Server over stdio
 pnpm exec flamme mcp                         # serve Flamme capabilities as an MCP server over stdio
