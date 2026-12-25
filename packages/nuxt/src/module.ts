@@ -22,7 +22,7 @@
  *    it when the render ends, and one client in the browser (`./runtime/plugin.ts`).
  * 3. **The payload.** The plugin writes the cache into `nuxtApp.payload` when the render ends, and the
  *    browser's client hydrates it before the first navigation reads.
- * 4. **Auto-imports.** `useQuery`, `useFragment`, `useMutation`, `useSubscription`,
+ * 4. **Auto-imports.** `useQuery`, `useFragment`, `useFragments`, `useMutation`, `useSubscription`,
  *    `useAwaitedQuery`, `usePageQuery` and `useRouteQuery`, and every document of the generated
  *    barrel (`./imports.ts`).
  * 5. **Config.** `flamme.config.ts` stays the one source of truth; the module only adds the endpoint
@@ -103,6 +103,7 @@ const IMPORTS: readonly { readonly name: string; readonly from: string }[] = [
   { name: 'fragmentProp', from: '@flamme-graphql/vue' },
   { name: 'useQuery', from: '@flamme-graphql/vue' },
   { name: 'useFragment', from: '@flamme-graphql/vue' },
+  { name: 'useFragments', from: '@flamme-graphql/vue' },
   { name: 'usePaginatedFragment', from: '@flamme-graphql/vue' },
   { name: 'useMutation', from: '@flamme-graphql/vue' },
   { name: 'useSubscription', from: '@flamme-graphql/vue' },

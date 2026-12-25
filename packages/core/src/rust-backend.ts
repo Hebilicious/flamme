@@ -260,6 +260,8 @@ function serializeTypes(types: ResolvedConfig['types']): Record<string, Record<s
               field: rq.field,
               ...(rq.arg === undefined ? {} : { arg: rq.arg }),
               ...(rq.key === undefined ? {} : { key: rq.key }),
+              ...(rq.batchField === undefined ? {} : { batchField: rq.batchField }),
+              ...(rq.batchArg === undefined ? {} : { batchArg: rq.batchArg }),
             };
     out[name] = {
       ...(entry.keys === undefined ? {} : { keys: entry.keys }),

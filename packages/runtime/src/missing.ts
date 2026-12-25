@@ -25,14 +25,24 @@ import type {
   SubscriptionSelection,
   Variables,
 } from './artifact.js';
-import type { Cache } from './cache.js';
-import { asRecord, evaluateKey, fieldNameOf, isRecord, keyFieldsForType } from './cache/keys.js';
+import type { Cache, CacheConfig } from './cache.js';
+import {
+  asRecord,
+  evaluateKey,
+  fieldNameOf,
+  isRecord,
+  keyFieldsForType,
+  recordIdFor,
+  responseKeyFor,
+} from './cache/keys.js';
 import { evaluateArguments } from './cache/read.js';
 import {
   clientMissingBatcher,
   isClientDisposed,
   type Client,
   type GraphQLResponseError,
+  type ResolvedPersistedQueryConfig,
+  type TransportRequest,
 } from './client.js';
 import {
   allocateCorrelationId,
@@ -44,6 +54,7 @@ import {
 import { devWarn } from './dev.js';
 import { isIncluded } from './directives.js';
 import { isPending } from './loading.js';
+import { isPersistedQueryMiss } from './network/transport.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
 import { mergeScalars, type ScalarCodecs } from './scalars.js';
@@ -144,13 +155,16 @@ interface PendingEntry {
   readonly dedupeKey: string;
   readonly epoch: number;
   readonly generation: number;
+  readonly force: boolean;
+  readonly startedSeq: number;
   readonly cause?: RequestCause;
   readonly signal?: AbortSignal;
+  promise?: Promise<readonly GraphQLResponseError[]>;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
 }
 
-type BatcherState = 'idle' | 'scheduled' | 'flushing' | 'disposed';
+type BatcherState = 'idle' | 'scheduled' | 'disposed';
 
 /** Extracts the fragment's own selection from either a fragment artifact or its refetch companion. */
 function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
@@ -192,6 +206,7 @@ function findMissingSelection(
   excludedKeys?: ReadonlySet<string>,
   pathPrefix = '',
   force = false,
+  target?: RefetchTargetSpec,
 ): MissingSelection | null {
   const fields = selection.fields;
   if (fields === undefined) {
@@ -278,6 +293,21 @@ function findMissingSelection(
     const keySpec = fields[keyField];
     if (keySpec !== undefined && missingFields[keyField] === undefined) {
       missingFields[keyField] = keySpec;
+    }
+  }
+  if (
+    target !== undefined &&
+    responseKeyFor({ fields: missingFields }, target.keyField) === undefined
+  ) {
+    const keySpec = fields[target.keyField];
+    if (keySpec !== undefined) {
+      missingFields[target.keyField] = keySpec;
+    } else {
+      missingFields[target.keyField] = {
+        type: target.argType.replace(/!$/u, ''),
+        modifiers: target.argType,
+        keyRaw: target.keyField,
+      };
     }
   }
 
@@ -368,6 +398,24 @@ function cleanKeyRaw(keyRaw: string): string {
   return keyRaw.endsWith('::paginated') ? keyRaw.slice(0, -'::paginated'.length) : keyRaw;
 }
 
+/** Prints `abstractFields` inline fragment branches as GraphQL syntax. */
+function printAbstractBranchesGql(
+  abstractFields: Readonly<Record<string, SubscriptionSelection>>,
+  variables: Variables,
+): string {
+  const parts: string[] = [];
+  for (const [branchType, branch] of Object.entries(abstractFields)) {
+    if (branchType === '%other') {
+      continue;
+    }
+    const inner = printSelectionGql(branch, variables);
+    if (inner.length > 0) {
+      parts.push(`... on ${branchType} { ${inner} }`);
+    }
+  }
+  return parts.join(' ');
+}
+
 /** Prints a `SubscriptionSelection` as GraphQL field syntax for a batched missing-field query. */
 function printSelectionGql(selection: SubscriptionSelection, variables: Variables): string {
   const parts: string[] = [];
@@ -383,22 +431,31 @@ function printSelectionGql(selection: SubscriptionSelection, variables: Variable
     const cleaned = cleanKeyRaw(spec.keyRaw);
     const fieldName = fieldNameOf(cleaned);
     const header = name === fieldName ? cleaned : `${name}: ${cleaned}`;
-    if (spec.selection !== undefined) {
-      const inner = printSelectionGql(spec.selection, variables);
-      if (inner.length > 0) {
-        parts.push(`${header} { ${inner} }`);
+    if (spec.selection !== undefined || spec.abstractFields !== undefined) {
+      const innerParts: string[] = [];
+      if (spec.selection !== undefined) {
+        const inner = printSelectionGql(spec.selection, variables);
+        if (inner.length > 0) {
+          innerParts.push(inner);
+        }
+      }
+      if (spec.abstractFields !== undefined) {
+        const branches = printAbstractBranchesGql(spec.abstractFields, variables);
+        if (branches.length > 0) {
+          innerParts.push(branches);
+        }
+      }
+      if (innerParts.length > 0) {
+        parts.push(`${header} { ${innerParts.join(' ')} }`);
       }
     } else {
       parts.push(header);
     }
   }
-  for (const [branchType, branch] of Object.entries(selection.abstractFields ?? {})) {
-    if (branchType === '%other') {
-      continue;
-    }
-    const inner = printSelectionGql(branch, variables);
-    if (inner.length > 0) {
-      parts.push(`... on ${branchType} { ${inner} }`);
+  if (selection.abstractFields !== undefined) {
+    const branches = printAbstractBranchesGql(selection.abstractFields, variables);
+    if (branches.length > 0) {
+      parts.push(branches);
     }
   }
   return parts.join(' ');
@@ -460,6 +517,112 @@ export function extractKeyValue(
   return undefined;
 }
 
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+/** Computes lowercase SHA-256 hex of UTF-8 `text` synchronously for D2-compliant dynamic hashes. */
+export function sha256Hex(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  const bitLen = bytes.length * 8;
+  const paddedLen = ((bytes.length + 9 + 63) >> 6) << 6;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let index = 0; index < 16; index += 1) {
+      w[index] = view.getUint32(offset + index * 4, false);
+    }
+    for (let index = 16; index < 64; index += 1) {
+      const w15 = w[index - 15]!;
+      const w2 = w[index - 2]!;
+      const s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+      const s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+      w[index] = (w[index - 16]! + s0 + w[index - 7]! + s1) >>> 0;
+    }
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+    for (let index = 0; index < 64; index += 1) {
+      const s1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + s1 + ch + SHA256_K[index]! + w[index]!) >>> 0;
+      const s0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (s0 + maj) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((word) => word.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+/** Builds variable values for a compiled companion query from its input declaration and defaults. */
+function companionVariablesFor(entry: PendingEntry): Record<string, unknown> {
+  const variables: Record<string, unknown> = {
+    [entry.target.argName]: entry.keyValue,
+  };
+  const input = entry.companion.input;
+  if (input === undefined) {
+    return variables;
+  }
+  for (const name of Object.keys(input.fields)) {
+    if (name === entry.target.argName) {
+      continue;
+    }
+    const provided = entry.variables[name];
+    if (provided !== undefined) {
+      variables[name] = provided;
+    } else if (Object.hasOwn(input.defaults, name)) {
+      variables[name] = input.defaults[name];
+    }
+  }
+  return variables;
+}
+
 /** Builds variable declarations and values for only the variables referenced by `printed`. */
 function extraVariableDefinitions(
   companion: Artifact<'query'>,
@@ -490,33 +653,72 @@ function extraVariableDefinitions(
   return { decls, values };
 }
 
+/** Derives the normalized cache record id for one item returned from a bulk `batchField` list. */
+function batchNodeRecordId(
+  config: CacheConfig,
+  target: RefetchTargetSpec,
+  node: Readonly<Record<string, unknown>>,
+  keyResponseName: string,
+): RecordId | null {
+  const typename =
+    typeof node['__typename'] === 'string' && node['__typename'].length > 0
+      ? node['__typename']
+      : target.targetType;
+  const keyValue = node[keyResponseName] ?? node[target.keyField];
+  const candidate =
+    keyValue !== undefined && keyValue !== null && keyResponseName !== target.keyField
+      ? { ...node, [target.keyField]: keyValue }
+      : node;
+  if (
+    keyFieldsForType(config, typename).every(
+      (field) => candidate[field] !== undefined && candidate[field] !== null,
+    )
+  ) {
+    return recordIdFor(config, typename, candidate);
+  }
+  if (
+    typeof keyValue === 'string' ||
+    typeof keyValue === 'number' ||
+    typeof keyValue === 'boolean'
+  ) {
+    return `${typename}:${String(keyValue)}`;
+  }
+  return null;
+}
+
 /** Partitions batched GraphQL errors by record index without duplicating top-level errors. */
 function attributeGroupErrors(
   errors: readonly GraphQLResponseError[],
   count: number,
   useBatchNodes: boolean,
   batchField: string | undefined,
+  batchIndexMap?: ReadonlyMap<number, readonly number[]>,
 ): readonly (readonly GraphQLResponseError[])[] {
   const buckets: GraphQLResponseError[][] = Array.from({ length: count }, () => []);
   for (const error of errors) {
     const path = error.path;
-    let targetIndex = 0;
+    let targetIndices: readonly number[] = [0];
     if (Array.isArray(path) && path.length > 0) {
       if (useBatchNodes && path[0] === batchField && typeof path[1] === 'number') {
-        if (path[1] >= 0 && path[1] < count) {
-          targetIndex = path[1];
+        const mapped = batchIndexMap?.get(path[1]);
+        if (mapped !== undefined && mapped.length > 0) {
+          targetIndices = mapped;
+        } else if (path[1] >= 0 && path[1] < count) {
+          targetIndices = [path[1]];
         }
       } else if (!useBatchNodes && count > 1 && typeof path[0] === 'string') {
         const match = /^_n(\d+)$/u.exec(path[0]);
         if (match?.[1] !== undefined) {
           const parsed = Number(match[1]);
           if (parsed >= 0 && parsed < count) {
-            targetIndex = parsed;
+            targetIndices = [parsed];
           }
         }
       }
     }
-    buckets[targetIndex]?.push(error);
+    for (const targetIndex of targetIndices) {
+      buckets[targetIndex]?.push(error);
+    }
   }
   return buckets;
 }
@@ -529,8 +731,10 @@ export class MissingFieldBatcher {
   readonly #client: Client;
   #state: BatcherState = 'idle';
   #resetGeneration = 0;
+  #seq = 0;
   #pending: PendingEntry[] = [];
   readonly #inFlight = new Map<string, Promise<readonly GraphQLResponseError[]>>();
+  readonly #lastWrittenSeq = new Map<string, number>();
   readonly #attempted = new Map<string, Set<string>>();
   readonly #warned = new Set<string>();
   readonly #controllers = new Set<AbortController>();
@@ -555,6 +759,7 @@ export class MissingFieldBatcher {
       batcherInFlightMeta.delete(this);
     }
     this.#inFlight.clear();
+    this.#lastWrittenSeq.clear();
     this.#attempted.clear();
     this.#warned.clear();
     if (this.#state !== 'disposed') {
@@ -654,6 +859,9 @@ export class MissingFieldBatcher {
 
     const selection = fragmentSelectionOf(artifact);
     const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
+    if (options?.force === true) {
+      this.clearAttempted(artifact, reference);
+    }
     const attempted = this.#attempted.get(targetKey);
     const missing = findMissingSelection(
       this.#client.cache,
@@ -663,6 +871,7 @@ export class MissingFieldBatcher {
       attempted,
       '',
       options?.force === true,
+      target,
     );
     if (missing === null) {
       return Promise.resolve([]);
@@ -724,12 +933,15 @@ export class MissingFieldBatcher {
     const extra = extraVariableDefinitions(companion, target, reference.variables, usedVars);
     const epoch = this.#client.cache.dataEpoch;
     const generation = this.#resetGeneration;
+    const force = options?.force === true;
+    const startedSeq = ++this.#seq;
     const entryCause: RequestCause | undefined = DEV
       ? (options?.cause ?? { reason: 'missing-fields', detail: artifact.name })
       : undefined;
 
+    let entry!: PendingEntry;
     const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
-      this.#pending.push({
+      entry = {
         artifact,
         companion,
         target,
@@ -744,15 +956,19 @@ export class MissingFieldBatcher {
         dedupeKey,
         epoch,
         generation,
+        force,
+        startedSeq,
         ...(entryCause === undefined ? {} : { cause: entryCause }),
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
-      });
+      };
+      this.#pending.push(entry);
       this.#schedule();
     });
 
-    if (options?.force !== true) {
+    entry.promise = promise;
+    if (!force) {
       this.#inFlight.set(dedupeKey, promise);
       if (DEV && entryCause !== undefined) {
         batchMetaMapOf(this).set(dedupeKey, {
@@ -766,7 +982,10 @@ export class MissingFieldBatcher {
   }
 
   #clearInFlight(entry: PendingEntry): void {
-    if (entry.generation === this.#resetGeneration) {
+    if (
+      entry.generation === this.#resetGeneration &&
+      this.#inFlight.get(entry.dedupeKey) === entry.promise
+    ) {
       this.#inFlight.delete(entry.dedupeKey);
       if (DEV) {
         batcherInFlightMeta.get(this)?.delete(entry.dedupeKey);
@@ -780,20 +999,18 @@ export class MissingFieldBatcher {
     }
     this.#state = 'scheduled';
     queueMicrotask(() => {
-      void this.#flush();
+      this.#flush();
     });
   }
 
-  async #flush(): Promise<void> {
+  #flush(): void {
     if (this.#state === 'disposed') {
       return;
     }
+    this.#state = 'idle';
     if (this.#pending.length === 0) {
-      this.#state = 'idle';
       return;
     }
-    this.#state = 'flushing';
-    const flushGeneration = this.#resetGeneration;
     const batch = this.#pending.splice(0);
 
     const groups = new Map<string, PendingEntry[]>();
@@ -816,23 +1033,13 @@ export class MissingFieldBatcher {
       }
     }
 
-    await Promise.all([...groups.values()].map((group) => this.#executeGroup(group)));
-
-    if (this.#isDisposed() || flushGeneration !== this.#resetGeneration) {
-      return;
-    }
-    if (this.#pending.length > 0) {
-      this.#state = 'scheduled';
-      queueMicrotask(() => {
-        void this.#flush();
-      });
-    } else {
-      this.#state = 'idle';
+    for (const group of groups.values()) {
+      void this.#executeGroup(group);
     }
   }
 
-  #isDisposed(): boolean {
-    return this.#state === 'disposed';
+  #isWriteSuperseded(entry: PendingEntry): boolean {
+    return entry.startedSeq < (this.#lastWrittenSeq.get(entry.targetKey) ?? 0);
   }
 
   #isStaleBatch(epoch: number, generation: number, signal: AbortSignal): boolean {
@@ -861,6 +1068,13 @@ export class MissingFieldBatcher {
     }
     const target = first.target;
     const scalars = mergeScalars(first.artifact.scalars, this.#client.config.scalars);
+    const persisted = this.#client.config.persistedQueries;
+    if (persisted !== undefined) {
+      await Promise.all(
+        group.map((entry) => this.#executePersistedEntry(entry, scalars, persisted)),
+      );
+      return;
+    }
 
     const sameSelection = group.every((entry) => entry.printed === first.printed);
     const useBatchNodes =
@@ -917,9 +1131,11 @@ export class MissingFieldBatcher {
         abortCleanups.push(() => entrySignal.removeEventListener('abort', abortIfAllCancelled));
       }
     }
+    const queryHash = sha256Hex(query);
     const syntheticArtifact: Artifact<'query'> = {
       ...first.companion,
       name: operationName,
+      hash: queryHash,
       raw: query,
     };
     const batchCorrelationId = DEV ? allocateCorrelationId(this.#client) : 0;
@@ -1000,7 +1216,7 @@ export class MissingFieldBatcher {
         {
           query,
           operationName,
-          hash: first.companion.hash,
+          hash: queryHash,
           variables,
           artifact: syntheticArtifact,
         },
@@ -1018,15 +1234,53 @@ export class MissingFieldBatcher {
       }
       const responseErrors: readonly GraphQLResponseError[] = response.errors ?? [];
       const data = asRecord(response.data);
+      let wroteAny = false;
+      const batchIndexMap = new Map<number, readonly number[]>();
       if (data !== null) {
         if (useBatchNodes && target.batchField !== undefined) {
           const list = data[target.batchField];
           if (Array.isArray(list)) {
+            const indicesByParent = new Map<RecordId, number[]>();
             for (let index = 0; index < group.length; index += 1) {
               const entry = group[index];
-              const node = asRecord(list[index]);
-              if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
-                this.#writeRecovered(entry, node, scalars);
+              if (entry === undefined) {
+                continue;
+              }
+              const bucket = indicesByParent.get(entry.parent);
+              if (bucket === undefined) {
+                indicesByParent.set(entry.parent, [index]);
+              } else {
+                bucket.push(index);
+              }
+            }
+            const keyResponseName =
+              responseKeyFor(first.missing.selection, target.keyField) ?? target.keyField;
+            for (let listIndex = 0; listIndex < list.length; listIndex += 1) {
+              const node = asRecord(list[listIndex]);
+              if (node === null) {
+                continue;
+              }
+              const recordId = batchNodeRecordId(
+                this.#client.cache.config,
+                target,
+                node,
+                keyResponseName,
+              );
+              const matched = recordId === null ? undefined : indicesByParent.get(recordId);
+              if (matched === undefined) {
+                continue;
+              }
+              batchIndexMap.set(listIndex, matched);
+              for (const groupIndex of matched) {
+                const entry = group[groupIndex];
+                if (
+                  entry !== undefined &&
+                  entry.signal?.aborted !== true &&
+                  !this.#isWriteSuperseded(entry)
+                ) {
+                  this.#writeRecovered(entry, node, scalars);
+                  wroteAny = true;
+                }
               }
             }
           }
@@ -1035,17 +1289,27 @@ export class MissingFieldBatcher {
             const entry = group[index];
             const key = group.length === 1 ? target.field : `_n${index}`;
             const node = asRecord(data[key]);
-            if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
+            if (
+              entry !== undefined &&
+              node !== null &&
+              entry.signal?.aborted !== true &&
+              !this.#isWriteSuperseded(entry)
+            ) {
               this.#writeRecovered(entry, node, scalars);
+              wroteAny = true;
             }
           }
         }
+      }
+      if (wroteAny) {
+        this.#client.cache.flush();
       }
       const perEntryErrors = attributeGroupErrors(
         responseErrors,
         group.length,
         useBatchNodes,
         target.batchField,
+        batchIndexMap,
       );
       if (DEV) {
         const errorMessages = responseErrors.map((err) => err.message);
@@ -1061,7 +1325,9 @@ export class MissingFieldBatcher {
           entry.resolve([]);
           continue;
         }
-        this.#recordStillMissing(entry);
+        if (!this.#isWriteSuperseded(entry)) {
+          this.#recordStillMissing(entry);
+        }
         entry.resolve(perEntryErrors[index] ?? []);
       }
     } catch (error) {
@@ -1094,11 +1360,103 @@ export class MissingFieldBatcher {
     }
   }
 
+  async #executePersistedEntry(
+    entry: PendingEntry,
+    scalars: ScalarCodecs | undefined,
+    persisted: ResolvedPersistedQueryConfig,
+  ): Promise<void> {
+    const controller = new AbortController();
+    this.#controllers.add(controller);
+    const onAbort = (): void => {
+      controller.abort();
+    };
+    if (entry.signal !== undefined) {
+      entry.signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const request: TransportRequest = {
+      query: entry.companion.raw,
+      operationName: entry.companion.name,
+      hash: entry.companion.hash,
+      variables: companionVariablesFor(entry),
+      artifact: entry.companion,
+      persistedQuery: {
+        mode: persisted.mode,
+        hash: entry.companion.hash,
+        sendDocument: false,
+        retryOnNotFound: persisted.retryOnNotFound,
+      },
+    };
+    try {
+      if (this.#isStaleBatch(entry.epoch, entry.generation, controller.signal)) {
+        this.#clearInFlight(entry);
+        entry.resolve([]);
+        return;
+      }
+      let response = await this.#client.config.fetch(request, controller.signal);
+      const spec = request.persistedQuery;
+      if (
+        spec !== undefined &&
+        !spec.sendDocument &&
+        spec.retryOnNotFound &&
+        isPersistedQueryMiss(response)
+      ) {
+        response = await this.#client.config.fetch(
+          { ...request, persistedQuery: { ...spec, sendDocument: true } },
+          controller.signal,
+        );
+      }
+      if (this.#isStaleBatch(entry.epoch, entry.generation, controller.signal)) {
+        this.#clearInFlight(entry);
+        entry.resolve([]);
+        return;
+      }
+      const data = asRecord(response.data);
+      const node = data === null ? null : asRecord(data[entry.target.field]);
+      if (node !== null && entry.signal?.aborted !== true && !this.#isWriteSuperseded(entry)) {
+        this.#writeRecovered(entry, node, scalars);
+        this.#client.cache.flush();
+      }
+      this.#clearInFlight(entry);
+      if (entry.signal?.aborted === true) {
+        entry.resolve([]);
+        return;
+      }
+      if (!this.#isWriteSuperseded(entry)) {
+        this.#recordStillMissing(entry);
+      }
+      entry.resolve(response.errors ?? []);
+    } catch (error) {
+      this.#clearInFlight(entry);
+      if (
+        this.#isStaleBatch(entry.epoch, entry.generation, controller.signal) ||
+        entry.signal?.aborted === true
+      ) {
+        entry.resolve([]);
+      } else {
+        entry.reject(error);
+      }
+    } finally {
+      if (entry.signal !== undefined) {
+        entry.signal.removeEventListener('abort', onAbort);
+      }
+      this.#controllers.delete(controller);
+    }
+  }
+
   #writeRecovered(
     entry: PendingEntry,
     node: Readonly<Record<string, unknown>>,
     scalars: ScalarCodecs | undefined,
   ): void {
+    if (entry.force) {
+      this.#lastWrittenSeq.set(entry.targetKey, entry.startedSeq);
+      const prefix = `${entry.targetKey}::`;
+      for (const key of this.#inFlight.keys()) {
+        if (key.startsWith(prefix)) {
+          this.#inFlight.delete(key);
+        }
+      }
+    }
     this.#client.cache.write({
       selection: entry.missing.selection,
       parent: entry.parent,
