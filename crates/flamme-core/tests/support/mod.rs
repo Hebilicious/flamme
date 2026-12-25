@@ -2,12 +2,11 @@
 //! snapshots under `tests/fixtures/frozen/` and the comparisons that run the Rust
 //! compiler against them.
 //!
-//! A *frozen snapshot* is one verbatim run of the TypeScript compiler over a fixture
-//! project, captured before `packages/core/src` was deleted. The Rust compiler is the
-//! only compiler now, so a snapshot is the contract: each suite compiles the fixture
-//! afresh and compares the generated tree and the diagnostics against the frozen
-//! bytes, exactly as the parity suites compared them against the TypeScript compiler
-//! before it was deleted.
+//! A *frozen snapshot* originated as a verbatim run of the TypeScript compiler over a
+//! fixture project before `packages/core/src` was deleted, and is updated for
+//! intentional compiler contract changes now that the Rust compiler is the only
+//! compiler. Each suite compiles the fixture afresh and compares the generated tree
+//! and diagnostics against those committed expectations.
 //!
 //! `#![allow(dead_code)]` because every integration test binary includes this module
 //! and uses a subset of it.
