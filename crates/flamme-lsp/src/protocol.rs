@@ -116,7 +116,7 @@ pub struct Position {
 }
 
 /// Zero-based half-open range in a text document.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Range {
     /// Inclusive start position.
     pub start: Position,
@@ -125,7 +125,7 @@ pub struct Range {
 }
 
 /// A location inside a workspace resource.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Location {
     pub uri: String,
     pub range: Range,
@@ -248,6 +248,24 @@ pub struct DidChangeWatchedFilesParams {
 pub struct TextDocumentPositionParams {
     pub text_document: TextDocumentIdentifier,
     pub position: Position,
+}
+
+/// Context flags for `textDocument/references`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceContext {
+    #[serde(default)]
+    pub include_declaration: bool,
+}
+
+/// Parameters for `textDocument/references`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceParams {
+    pub text_document: TextDocumentIdentifier,
+    pub position: Position,
+    #[serde(default)]
+    pub context: ReferenceContext,
 }
 
 /// Markdown or plain-text markup block.

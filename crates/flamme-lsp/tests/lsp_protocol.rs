@@ -165,6 +165,10 @@ fn init_server(workspace: &TempWorkspace) -> LspServer {
         init_responses[0]["result"]["capabilities"]["definitionProvider"],
         true
     );
+    assert_eq!(
+        init_responses[0]["result"]["capabilities"]["referencesProvider"],
+        true
+    );
     let _ = send(
         &mut server,
         json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
@@ -1095,4 +1099,446 @@ fn stdio_binary_handles_framed_lsp_session_end_to_end() {
         std::thread::sleep(Duration::from_millis(10));
     };
     assert!(status.success(), "expected exit 0, got {status:?}");
+}
+
+fn locations_of(response: &Value) -> Vec<(String, u64, u64, u64, u64)> {
+    response["result"]
+        .as_array()
+        .expect("references location array")
+        .iter()
+        .map(|loc| {
+            (
+                loc["uri"].as_str().expect("uri").to_string(),
+                loc["range"]["start"]["line"].as_u64().expect("start line"),
+                loc["range"]["start"]["character"]
+                    .as_u64()
+                    .expect("start char"),
+                loc["range"]["end"]["line"].as_u64().expect("end line"),
+                loc["range"]["end"]["character"].as_u64().expect("end char"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn references_finds_fragments_and_schema_fields_across_gql_vue_fragment_ts_and_schema() {
+    let ws = TempWorkspace::new("references");
+    let card_vue_uri = ws.write(
+        "src/components/Card.vue",
+        concat!(
+            "<template><div>🔥 Pokémon</div></template><fragment lang=\"graphql\">fragment Card on Species {\n",
+            "  id\n",
+            "  # 🔥 é\n",
+            "  displayName: name\n",
+            "  flavor_text\n",
+            "}\n",
+            "</fragment>\n",
+        ),
+    );
+    let info_gql_uri = ws.write(
+        "src/Info.gql",
+        "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    name\n    ...Card\n  }\n}\n",
+    );
+    let list_ts_uri = ws.write(
+        "src/list.ts",
+        r#"import { graphql } from '$flamme';
+
+export const List = graphql(`
+  query List {
+    favorites {
+      id
+      label: name
+      ...Card
+    }
+  }
+`);
+"#,
+    );
+    let schema_uri = path_to_uri(&ws.path().join("schema.graphql").to_string_lossy());
+
+    let mut server = init_server(&ws);
+
+    let line0 = "<template><div>🔥 Pokémon</div></template><fragment lang=\"graphql\">fragment Card on Species {";
+    let card_def_start: u64 = line0[..line0.find("Card").unwrap()].encode_utf16().count() as u64;
+    let card_def_end = card_def_start + 4;
+    let species_on_start: u64 = line0[..line0.find("Species").unwrap()]
+        .encode_utf16()
+        .count() as u64;
+
+    let frag_refs_no_decl = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 100,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": card_vue_uri },
+                "position": { "line": 0, "character": card_def_start + 1 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    let mut expected_spreads = vec![
+        (info_gql_uri.clone(), 4, 7, 4, 11),
+        (list_ts_uri.clone(), 7, 9, 7, 13),
+    ];
+    expected_spreads.sort();
+    assert_eq!(locations_of(&frag_refs_no_decl[0]), expected_spreads);
+
+    let frag_refs_with_decl = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 101,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": info_gql_uri },
+                "position": { "line": 4, "character": 8 },
+                "context": { "includeDeclaration": true }
+            }
+        }),
+    );
+    let mut expected_with_decl = expected_spreads.clone();
+    expected_with_decl.push((card_vue_uri.clone(), 0, card_def_start, 0, card_def_end));
+    expected_with_decl.sort();
+    assert_eq!(locations_of(&frag_refs_with_decl[0]), expected_with_decl);
+
+    let schema_name_line = TEST_SCHEMA
+        .lines()
+        .position(|line| line.contains("name: String!"))
+        .expect("Species.name line") as u64;
+    let schema_name_col = TEST_SCHEMA
+        .lines()
+        .nth(schema_name_line as usize)
+        .unwrap()
+        .find("name")
+        .unwrap() as u64;
+
+    let field_refs_from_schema = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 102,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": schema_uri },
+                "position": { "line": schema_name_line, "character": schema_name_col + 1 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    let mut expected_name_refs = vec![
+        (card_vue_uri.clone(), 3, 15, 3, 19),
+        (info_gql_uri.clone(), 3, 4, 3, 8),
+        (list_ts_uri.clone(), 6, 13, 6, 17),
+    ];
+    expected_name_refs.sort();
+    assert_eq!(locations_of(&field_refs_from_schema[0]), expected_name_refs);
+
+    let field_refs_from_aliased_vue = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 103,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": card_vue_uri },
+                "position": { "line": 3, "character": 16 },
+                "context": { "includeDeclaration": true }
+            }
+        }),
+    );
+    let mut expected_name_with_decl = expected_name_refs.clone();
+    expected_name_with_decl.push((
+        schema_uri.clone(),
+        schema_name_line,
+        schema_name_col,
+        schema_name_line,
+        schema_name_col + 4,
+    ));
+    expected_name_with_decl.sort();
+    assert_eq!(
+        locations_of(&field_refs_from_aliased_vue[0]),
+        expected_name_with_decl
+    );
+
+    let alias_cursor = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 104,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": card_vue_uri },
+                "position": { "line": 3, "character": 5 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    assert_eq!(alias_cursor[0]["result"], Value::Null);
+
+    let type_refs_from_vue = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 105,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": card_vue_uri },
+                "position": { "line": 0, "character": species_on_start + 2 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    let type_locs = locations_of(&type_refs_from_vue[0]);
+    assert!(type_locs.contains(&(
+        card_vue_uri.clone(),
+        0,
+        species_on_start,
+        0,
+        species_on_start + 7,
+    )));
+    assert!(type_locs.iter().any(|(uri, ..)| uri == &schema_uri));
+
+    let schema_species_line = TEST_SCHEMA
+        .lines()
+        .position(|line| line.starts_with("type Species {"))
+        .expect("type Species line") as u64;
+    let type_refs_with_decl = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 106,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": schema_uri },
+                "position": { "line": schema_species_line, "character": 6 },
+                "context": { "includeDeclaration": true }
+            }
+        }),
+    );
+    let type_locs_with_decl = locations_of(&type_refs_with_decl[0]);
+    assert!(type_locs_with_decl.contains(&(
+        schema_uri.clone(),
+        schema_species_line,
+        5,
+        schema_species_line,
+        12,
+    )));
+    assert!(type_locs_with_decl.contains(&(
+        card_vue_uri,
+        0,
+        species_on_start,
+        0,
+        species_on_start + 7,
+    )));
+}
+
+#[test]
+fn references_tracks_unsaved_editor_overlays_and_reverts_on_close() {
+    let ws = TempWorkspace::new("references-overlay");
+    let card_vue_uri = ws.write(
+        "src/components/Card.vue",
+        "<template><div /></template>\n<fragment lang=\"graphql\">\nfragment Card on Species {\n  id\n}\n</fragment>\n",
+    );
+    let info_gql_uri = ws.write(
+        "src/Info.gql",
+        "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n  }\n}\n",
+    );
+    let schema_uri = path_to_uri(&ws.path().join("schema.graphql").to_string_lossy());
+
+    let mut server = init_server(&ws);
+
+    let initial = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 110,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": card_vue_uri },
+                "position": { "line": 2, "character": 10 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    assert!(locations_of(&initial[0]).is_empty());
+
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": info_gql_uri,
+                    "languageId": "graphql",
+                    "version": 1,
+                    "text": "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    flavor_text\n    ...Card\n  }\n}\n"
+                }
+            }
+        }),
+    );
+
+    let after_open = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 111,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": card_vue_uri },
+                "position": { "line": 2, "character": 10 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    assert_eq!(
+        locations_of(&after_open[0]),
+        vec![(info_gql_uri.clone(), 4, 7, 4, 11)]
+    );
+
+    let shifted_schema = format!("\n\n{TEST_SCHEMA}");
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": schema_uri,
+                    "languageId": "graphql",
+                    "version": 1,
+                    "text": shifted_schema
+                }
+            }
+        }),
+    );
+    let shifted_flavor_line = shifted_schema
+        .lines()
+        .position(|line| line.contains("flavor_text: String!"))
+        .expect("flavor_text line") as u64;
+    let flavor_refs = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 112,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": schema_uri },
+                "position": { "line": shifted_flavor_line, "character": 3 },
+                "context": { "includeDeclaration": true }
+            }
+        }),
+    );
+    let mut expected_flavor = vec![
+        (info_gql_uri.clone(), 3, 4, 3, 15),
+        (
+            schema_uri.clone(),
+            shifted_flavor_line,
+            2,
+            shifted_flavor_line,
+            13,
+        ),
+    ];
+    expected_flavor.sort();
+    assert_eq!(locations_of(&flavor_refs[0]), expected_flavor);
+
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": info_gql_uri } }
+        }),
+    );
+
+    let after_close = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 113,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": card_vue_uri },
+                "position": { "line": 2, "character": 10 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    assert!(locations_of(&after_close[0]).is_empty());
+}
+
+#[test]
+fn references_respects_client_scoping_in_multi_client_workspaces() {
+    let ws = TempWorkspace::new("references-client-scope");
+    let admin_uri = ws.write(
+        "src/admin/AdminSpecies.gql",
+        "query AdminSpecies($id: Int! = 1) {\n  species(id: $id) {\n    id\n    name\n  }\n}\n",
+    );
+    let storefront_uri = ws.write(
+        "src/storefront/ShopSpecies.gql",
+        "query ShopSpecies($id: Int! = 1) {\n  species(id: $id) {\n    id\n    name\n  }\n}\n",
+    );
+    let schema_path = ws
+        .path()
+        .join("schema.graphql")
+        .to_string_lossy()
+        .into_owned();
+    let schema_uri = path_to_uri(&schema_path);
+
+    let mut admin_server = LspServer::with_preset(flamme_lsp::WorkspacePreset {
+        config: Some(flamme_core::RustConfig {
+            project_dir: ws.path().to_string_lossy().into_owned(),
+            include: vec!["src/admin/**/*.{vue,ts,gql,graphql}".to_string()],
+            client: Some("admin".to_string()),
+            ..flamme_core::RustConfig::default()
+        }),
+        schema_sdl: Some(TEST_SCHEMA.to_string()),
+        schema_file: Some(schema_path),
+    });
+    let _ = send(
+        &mut admin_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "rootUri": ws.root_uri() }
+        }),
+    );
+
+    let schema_name_line = TEST_SCHEMA
+        .lines()
+        .position(|line| line.contains("name: String!"))
+        .expect("Species.name line") as u64;
+
+    let admin_refs = send(
+        &mut admin_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": schema_uri },
+                "position": { "line": schema_name_line, "character": 3 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    assert_eq!(locations_of(&admin_refs[0]), vec![(admin_uri, 3, 4, 3, 8)]);
+
+    let storefront_refs = send(
+        &mut admin_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": storefront_uri },
+                "position": { "line": 3, "character": 5 },
+                "context": { "includeDeclaration": false }
+            }
+        }),
+    );
+    assert_eq!(storefront_refs[0]["result"], Value::Null);
 }

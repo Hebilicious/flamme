@@ -3,8 +3,10 @@
 use std::collections::HashMap;
 
 use flamme_core::graphql::ast::{
-    Directive, FieldDefinition, Loc, TypeDefinition, TypeSystemDefinition, Value,
+    Directive, FieldDefinition, InputValueDefinition, Loc, TypeDefinition, TypeSystemDefinition,
+    Value,
 };
+use flamme_core::offsets::SourceText;
 use flamme_core::schema::SchemaIndex;
 
 /// Executable GraphQL locations where a directive may appear.
@@ -527,9 +529,11 @@ pub fn lookup_directive(name: &str) -> Option<&'static DirectiveDoc> {
     DIRECTIVE_CATALOG.iter().find(|entry| entry.name == name)
 }
 
-/// Extracted metadata for one schema field from the SDL AST.
+/// Extracted metadata for one schema field or input field from the SDL AST.
 #[derive(Clone, Debug, Default)]
 pub struct SchemaFieldMeta {
+    /// Location of the field name in the user schema SDL.
+    pub name_loc: Option<Loc>,
     /// SDL description text.
     pub description: Option<String>,
     /// Deprecation reason when `@deprecated` is attached.
@@ -541,8 +545,12 @@ pub struct SchemaFieldMeta {
 pub struct SchemaTypeMeta {
     /// Location of the type name in the schema SDL.
     pub name_loc: Option<Loc>,
-    /// Field metadata keyed by field name.
+    /// Field metadata keyed by field name (object, interface, and input fields).
     pub fields: HashMap<String, SchemaFieldMeta>,
+    /// Enum value name locations keyed by value name.
+    pub enum_values: HashMap<String, Loc>,
+    /// Union member type name locations keyed by member name.
+    pub union_members: HashMap<String, Loc>,
 }
 
 /// Descriptions, deprecation reasons, SDL locations, and root types parsed from `SchemaIndex`.
@@ -558,6 +566,7 @@ pub struct SchemaMeta {
 impl SchemaMeta {
     /// Extracts metadata from `schema.document`.
     pub fn from_schema(schema: &SchemaIndex) -> Self {
+        let user_sdl_len = SourceText::new(&schema.sdl).utf16_len();
         let mut meta = Self {
             types: HashMap::new(),
             query_type: "Query".to_string(),
@@ -587,6 +596,11 @@ impl SchemaMeta {
                     }
                 }
                 TypeSystemDefinition::Type(type_def) => {
+                    if let Some(loc) = type_def.loc() {
+                        if user_sdl_len > 0 && loc.start >= user_sdl_len {
+                            continue;
+                        }
+                    }
                     record_type_meta(&mut meta.types, type_def);
                 }
                 TypeSystemDefinition::Directive(_) => {}
@@ -597,28 +611,51 @@ impl SchemaMeta {
     }
 }
 
-/// Records base location and object/interface fields for one type definition or extension.
+/// Records base location and member metadata for one type definition or extension.
 fn record_type_meta(types: &mut HashMap<String, SchemaTypeMeta>, type_def: &TypeDefinition) {
     let entry = types.entry(type_def.name().to_string()).or_default();
-    let (is_extension, name_loc, fields): (bool, Option<Loc>, Option<&[FieldDefinition]>) =
-        match type_def {
-            TypeDefinition::Object(node) => (
-                node.is_extension,
-                node.name.loc.or(node.loc),
-                Some(&node.fields),
-            ),
-            TypeDefinition::Interface(node) => (
-                node.is_extension,
-                node.name.loc.or(node.loc),
-                Some(&node.fields),
-            ),
-            TypeDefinition::Union(node) => (node.is_extension, node.name.loc.or(node.loc), None),
-            TypeDefinition::Enum(node) => (node.is_extension, node.name.loc.or(node.loc), None),
-            TypeDefinition::InputObject(node) => {
-                (node.is_extension, node.name.loc.or(node.loc), None)
+    let (is_extension, name_loc, fields, input_fields): (
+        bool,
+        Option<Loc>,
+        Option<&[FieldDefinition]>,
+        Option<&[InputValueDefinition]>,
+    ) = match type_def {
+        TypeDefinition::Object(node) => (
+            node.is_extension,
+            node.name.loc.or(node.loc),
+            Some(&node.fields),
+            None,
+        ),
+        TypeDefinition::Interface(node) => (
+            node.is_extension,
+            node.name.loc.or(node.loc),
+            Some(&node.fields),
+            None,
+        ),
+        TypeDefinition::Union(node) => {
+            for member in &node.types {
+                if let Some(loc) = member.name.loc {
+                    entry.union_members.insert(member.name.value.clone(), loc);
+                }
             }
-            TypeDefinition::Scalar(node) => (node.is_extension, node.name.loc.or(node.loc), None),
-        };
+            (node.is_extension, node.name.loc.or(node.loc), None, None)
+        }
+        TypeDefinition::Enum(node) => {
+            for val in &node.values {
+                if let Some(loc) = val.name.loc.or(val.loc) {
+                    entry.enum_values.insert(val.name.value.clone(), loc);
+                }
+            }
+            (node.is_extension, node.name.loc.or(node.loc), None, None)
+        }
+        TypeDefinition::InputObject(node) => (
+            node.is_extension,
+            node.name.loc.or(node.loc),
+            None,
+            Some(&node.fields),
+        ),
+        TypeDefinition::Scalar(node) => (node.is_extension, node.name.loc.or(node.loc), None, None),
+    };
     if !is_extension {
         entry.name_loc = name_loc;
     }
@@ -627,6 +664,19 @@ fn record_type_meta(types: &mut HashMap<String, SchemaTypeMeta>, type_def: &Type
             entry.fields.insert(
                 field.name.value.clone(),
                 SchemaFieldMeta {
+                    name_loc: field.name.loc.or(field.loc),
+                    description: field.description.clone(),
+                    deprecation_reason: deprecation_reason(&field.directives),
+                },
+            );
+        }
+    }
+    if let Some(input_fields) = input_fields {
+        for field in input_fields {
+            entry.fields.insert(
+                field.name.value.clone(),
+                SchemaFieldMeta {
+                    name_loc: field.name.loc.or(field.loc),
                     description: field.description.clone(),
                     deprecation_reason: deprecation_reason(&field.directives),
                 },

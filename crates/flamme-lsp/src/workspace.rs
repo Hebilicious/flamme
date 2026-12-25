@@ -13,13 +13,15 @@ use flamme_core::extract::{
 use flamme_core::graphql::ast::Definition;
 use flamme_core::offsets::{Offset, SourceText, to_posix};
 use flamme_core::schema::{SchemaIndex, SchemaIndexOptions, build_schema_index};
+use flamme_core::usage::UsageIndex;
 use flamme_core::validate::{ValidateOptions, file_offset_of, prepare_project, validate_project};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::analysis::{
-    AnalysisContext, FragmentIndexEntry, apply_text_change, complete, definition, hover,
-    offsets_to_range, scan_block_fragments, schema_file_uri,
+    AnalysisContext, FragmentIndexEntry, ReferenceTarget, apply_text_change, complete, definition,
+    hover, offsets_to_range, reference_target_at_cursor, scan_block_fragments, schema_file_uri,
+    schema_reference_target_at_cursor, schema_type_usage_locs,
 };
 use crate::docs::SchemaMeta;
 use crate::protocol::{
@@ -80,6 +82,7 @@ pub struct Workspace {
     disk_files: BTreeMap<String, SourceFile>,
     open_files: HashMap<String, OpenDocument>,
     fragments: HashMap<String, FragmentIndexEntry>,
+    usage_index: Option<UsageIndex>,
     published_uris: HashSet<String>,
 }
 
@@ -156,6 +159,7 @@ impl Workspace {
             disk_files: BTreeMap::new(),
             open_files: HashMap::new(),
             fragments: HashMap::new(),
+            usage_index: None,
             published_uris: HashSet::new(),
         };
 
@@ -402,6 +406,149 @@ impl Workspace {
         definition(&source_file.text, &blocks, position, &ctx)
     }
 
+    /// Finds workspace-wide references to the fragment, schema field, or schema type at `position`.
+    pub fn references(
+        &self,
+        uri: &str,
+        position: Position,
+        include_declaration: bool,
+    ) -> Option<Vec<Location>> {
+        let absolute = uri_to_path(uri)?;
+        let schema = self.schema_index.as_ref()?;
+        let schema_meta = self.schema_meta.as_ref()?;
+        let usage = self.usage_index.as_ref()?;
+
+        let target = if self.is_schema_path(&absolute) {
+            schema_reference_target_at_cursor(
+                &self.schema_source,
+                &self.schema_lines,
+                schema,
+                position,
+            )?
+        } else {
+            let (source_file, blocks) = self.document_and_blocks(uri)?;
+            let ctx = self.analysis_context()?;
+            reference_target_at_cursor(&source_file.text, &blocks, position, &ctx)?
+        };
+
+        let mut locations = Vec::new();
+        match target {
+            ReferenceTarget::Fragment { name } => {
+                if let Some(spans) = usage.fragment_spreads.get(&name) {
+                    for span in spans {
+                        locations.push(Location {
+                            uri: self.resolve_diagnostic_uri(&span.file),
+                            range: one_based_span_to_range(
+                                span.line,
+                                span.column,
+                                span.end_line,
+                                span.end_column,
+                            ),
+                        });
+                    }
+                }
+                if include_declaration {
+                    if let Some(entry) = self.fragments.get(&name) {
+                        locations.push(Location {
+                            uri: entry.uri.clone(),
+                            range: entry.name_range,
+                        });
+                    }
+                }
+            }
+            ReferenceTarget::SchemaMember { parent_type, name } => {
+                if let Some(entry) = usage
+                    .entries
+                    .iter()
+                    .find(|item| item.parent_type == parent_type && item.name == name)
+                {
+                    for site in &entry.sites {
+                        locations.push(Location {
+                            uri: self.resolve_diagnostic_uri(&site.file),
+                            range: one_based_span_to_range(
+                                site.line,
+                                site.column,
+                                site.end_line,
+                                site.end_column,
+                            ),
+                        });
+                    }
+                }
+                if include_declaration {
+                    if let Some(schema_uri) = self.schema_uri.as_deref() {
+                        if let Some(type_meta) = schema_meta.types.get(&parent_type) {
+                            let decl_loc = type_meta
+                                .fields
+                                .get(&name)
+                                .and_then(|field| field.name_loc)
+                                .or_else(|| type_meta.enum_values.get(&name).copied())
+                                .or_else(|| type_meta.union_members.get(&name).copied());
+                            if let Some(loc) = decl_loc {
+                                locations.push(Location {
+                                    uri: schema_uri.to_string(),
+                                    range: offsets_to_range(
+                                        &self.schema_lines,
+                                        self.schema_source.utf16_len(),
+                                        loc.start,
+                                        loc.end,
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            ReferenceTarget::SchemaType { name } => {
+                if let Some(spans) = usage.type_references.get(&name) {
+                    for span in spans {
+                        locations.push(Location {
+                            uri: self.resolve_diagnostic_uri(&span.file),
+                            range: one_based_span_to_range(
+                                span.line,
+                                span.column,
+                                span.end_line,
+                                span.end_column,
+                            ),
+                        });
+                    }
+                }
+                if let Some(schema_uri) = self.schema_uri.as_deref() {
+                    let user_sdl_len = self.schema_source.utf16_len();
+                    for loc in schema_type_usage_locs(schema, user_sdl_len, &name) {
+                        locations.push(Location {
+                            uri: schema_uri.to_string(),
+                            range: offsets_to_range(
+                                &self.schema_lines,
+                                user_sdl_len,
+                                loc.start,
+                                loc.end,
+                            ),
+                        });
+                    }
+                    if include_declaration {
+                        if let Some(loc) =
+                            schema_meta.types.get(&name).and_then(|meta| meta.name_loc)
+                        {
+                            locations.push(Location {
+                                uri: schema_uri.to_string(),
+                                range: offsets_to_range(
+                                    &self.schema_lines,
+                                    user_sdl_len,
+                                    loc.start,
+                                    loc.end,
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        locations.sort();
+        locations.dedup();
+        Some(locations)
+    }
+
     /// Re-extracts and validates the entire workspace (with open overlays), returning
     /// `textDocument/publishDiagnostics` payloads for all affected URIs.
     pub fn recompute_diagnostics(&mut self) -> Vec<PublishDiagnosticsParams> {
@@ -458,6 +605,13 @@ impl Workspace {
             let prepared = prepare_project(&self.config, schema, &extracted.documents);
             all_diagnostics.extend(prepared.diagnostics.iter().cloned());
 
+            self.usage_index = Some(UsageIndex::build(
+                schema,
+                &extracted.documents,
+                &prepared.index,
+                false,
+            ));
+
             let validation = validate_project(&ValidateOptions {
                 schema,
                 documents: &extracted.documents,
@@ -467,25 +621,29 @@ impl Workspace {
                 imported_names: &extracted.imported_names,
             });
             all_diagnostics.extend(validation);
-        } else if let Some(schema_err) = &self.schema_error {
-            let target_file = if self.schema_file.is_empty() || self.schema_file.starts_with('<') {
-                "flamme.config.ts".to_string()
-            } else {
-                relative_to_project(&self.config.project_dir, &self.schema_file)
-            };
-            all_diagnostics.push(Diagnostic {
-                code: "FLM2002".to_string(),
-                severity: Severity::Error,
-                message: schema_err.clone(),
-                location: SourceLocation {
-                    file: target_file,
-                    line: 1,
-                    column: 1,
-                    length: 1,
-                },
-                related: None,
-                hint: None,
-            });
+        } else {
+            self.usage_index = None;
+            if let Some(schema_err) = &self.schema_error {
+                let target_file =
+                    if self.schema_file.is_empty() || self.schema_file.starts_with('<') {
+                        "flamme.config.ts".to_string()
+                    } else {
+                        relative_to_project(&self.config.project_dir, &self.schema_file)
+                    };
+                all_diagnostics.push(Diagnostic {
+                    code: "FLM2002".to_string(),
+                    severity: Severity::Error,
+                    message: schema_err.clone(),
+                    location: SourceLocation {
+                        file: target_file,
+                        line: 1,
+                        column: 1,
+                        length: 1,
+                    },
+                    related: None,
+                    hint: None,
+                });
+            }
         }
 
         sort_diagnostics(&mut all_diagnostics);
@@ -691,6 +849,22 @@ impl Workspace {
             message,
             related_information,
         }
+    }
+}
+
+/// Converts 1-based UTF-16 start and end coordinates into a 0-based LSP [`Range`].
+fn one_based_span_to_range(line: u32, column: u32, end_line: u32, end_column: u32) -> Range {
+    let start = Position {
+        line: line.saturating_sub(1),
+        character: column.saturating_sub(1),
+    };
+    let end = Position {
+        line: end_line.max(line).saturating_sub(1),
+        character: end_column.saturating_sub(1),
+    };
+    Range {
+        start,
+        end: end.max(start),
     }
 }
 

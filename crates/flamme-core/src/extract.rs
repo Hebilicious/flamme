@@ -340,57 +340,25 @@ fn relative_path(from: &str, to: &str) -> String {
     out
 }
 
-/// Byte ↔ UTF-16 offset conversion for one text.
-///
-/// [`crate::offsets::SourceText`]'s own conversion subtracts the *number* of astral
-/// characters, but each of them costs two bytes over its two UTF-16 code units, so
-/// it lands one unit early per astral character (and `to_byte`/`slice_utf16` mirror
-/// that). Extraction needs the exact JavaScript string indices, so it converts with
-/// this map; it can go away once the shared conversion is fixed.
+/// Byte ↔ UTF-16 offset conversion for one text, delegating to [`SourceText`].
 pub(crate) struct Utf16Map {
-    /// Byte offsets of every astral character, ascending.
-    astral: Vec<usize>,
+    source: SourceText,
 }
 
 impl Utf16Map {
     /// Builds the map for one text.
     pub(crate) fn new(text: &str) -> Self {
-        Self {
-            astral: text
-                .char_indices()
-                .filter(|(_, character)| character.len_utf16() == 2)
-                .map(|(at, _)| at)
-                .collect(),
-        }
+        Self { source: SourceText::new(text) }
     }
 
     /// The UTF-16 offset of a byte offset.
     pub(crate) fn to_utf16(&self, byte: usize) -> Offset {
-        (byte - 2 * self.astral.partition_point(|at| *at < byte)) as Offset
-    }
-
-    /// The byte offset of a UTF-16 offset; an offset inside a surrogate pair
-    /// rounds down to the pair's first byte.
-    pub(crate) fn to_byte(&self, text_length: usize, offset: Offset) -> usize {
-        let mut passed = 0usize;
-        for (index, at) in self.astral.iter().enumerate() {
-            let utf16_start = at - 2 * index;
-            if offset as usize <= utf16_start {
-                break;
-            }
-            if (offset as usize) < utf16_start + 2 {
-                return *at;
-            }
-            passed = index + 1;
-        }
-        (offset as usize + 2 * passed).min(text_length)
+        self.source.to_utf16(byte)
     }
 
     /// `text.slice(start, end)` in UTF-16 units.
-    pub(crate) fn slice(&self, text: &str, start: Offset, end: Offset) -> String {
-        let start_byte = self.to_byte(text.len(), start);
-        let end_byte = self.to_byte(text.len(), end.max(start)).max(start_byte);
-        text[start_byte..end_byte].to_string()
+    pub(crate) fn slice(&self, _text: &str, start: Offset, end: Offset) -> String {
+        self.source.slice_utf16(start, end)
     }
 }
 
