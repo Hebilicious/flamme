@@ -40,15 +40,16 @@ describe('buildTocRailGeometry', () => {
     expect(geom.width).toBeGreaterThan(nestedX);
     expect(geom.height).toBe(132);
 
-    const diagonals = points.slice(1).filter((pt, idx) => pt.x !== (points[idx]?.x ?? pt.x));
-    expect(diagonals).toHaveLength(2);
+    const diagonalSteps = points
+      .slice(1)
+      .map((curr, idx) => ({ prev: points[idx], curr }))
+      .filter(({ prev, curr }) => prev !== undefined && curr.x !== prev.x);
+    expect(diagonalSteps).toHaveLength(2);
+    expect(diagonalSteps.every(({ prev, curr }) => prev !== undefined && curr.y > prev.y)).toBe(
+      true,
+    );
     for (let i = 1; i < points.length; i += 1) {
-      const prev = points[i - 1];
-      const curr = points[i];
-      expect(curr?.y).toBeGreaterThanOrEqual(prev?.y ?? 0);
-      if (curr && prev && curr.x !== prev.x) {
-        expect(curr.y).toBeGreaterThan(prev.y);
-      }
+      expect(points[i]?.y).toBeGreaterThanOrEqual(points[i - 1]?.y ?? 0);
     }
 
     for (const item of items) {
