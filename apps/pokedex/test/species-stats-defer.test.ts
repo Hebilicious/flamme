@@ -177,7 +177,7 @@ describe('the /stats/[[id]] @defer screen over HTTP', () => {
     await app.wrapper.find('[data-testid="back-to-species"]').trigger('click');
 
     await waitFor(
-      () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 23',
+      () => app.wrapper.find('.learnset .results [role="status"]').text() === '23 moves',
       app.client,
       'returning to Gen 1 learnset on species screen',
       8000,

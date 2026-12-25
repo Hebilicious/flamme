@@ -81,7 +81,14 @@
 }
 :root[data-theme='obsidian'] {
   color-scheme: dark;
-  --wash-strength: 19%;
+  --wash-strength: 17%;
+  --divider: rgb(255 255 255 / 8%);
+  --lift: inset 0 1px #ffffff0e, 0 2px 0 #02030999, 0 8px 18px #02030938;
+  --seam: inset 0 1px #ffffff20, inset 0 -2px #03040a55;
+  --float: 0 16px 48px #0009, 0 3px 10px #0006;
+}
+:root[data-changing-theme] * {
+  transition: none !important;
 }
 :root {
   --display: 'Space Grotesk', 'Grotesk Fallback', 'Avenir Next', system-ui, sans-serif;
@@ -175,6 +182,27 @@
   opacity: 1;
 }
 
+::view-transition-group(omni-search) {
+  z-index: 2;
+}
+::view-transition-new(omni-search) {
+  animation: omni-in 180ms var(--snap) both;
+}
+::view-transition-old(omni-search) {
+  animation: omni-out 125ms var(--snap) both;
+}
+@keyframes omni-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes omni-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
 ::view-transition-group(sprite-slot) {
   animation-duration: 260ms;
   animation-timing-function: var(--travel);

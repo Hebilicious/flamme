@@ -82,22 +82,12 @@ async function openSpecies(
 ): Promise<MountedApp> {
   const app = await mountApp({ transport, path });
   mounted.push(app);
-  await waitFor(
-    () => app.wrapper.find('[data-testid="move-name"]').text().length > 0,
-    app.client,
-    'the moves panel',
-  );
+  await waitFor(() => rows(app).length > 0, app.client, 'the moves panel');
   return app;
 }
 
-/** The counter's text, `1 / 3`. */
-function counter(app: MountedApp): string {
-  return app.wrapper.find('[data-testid="move-counter"]').text();
-}
-
-/** The move on display. */
-function moveName(app: MountedApp): string {
-  return app.wrapper.find('[data-testid="move-name"]').text();
+function rows(app: MountedApp) {
+  return app.wrapper.findAll('.learnset tbody th button').map((row) => row.find('span').text());
 }
 
 /** The `gen` key of the route's query, or `null` when the reader has no choice. */
@@ -123,7 +113,7 @@ function pageReads(mock: ReturnType<typeof createMockTransport>, id: number): nu
 }
 
 describe('the learnset generation', () => {
-  it('shows the species’ newest generation by default, with the counter following it', async () => {
+  it('shows the species’ newest generation by default, with its own moves', async () => {
     const mock = createMockTransport({ species: SPECIES });
     const app = await openSpecies(mock.transport);
 
@@ -131,8 +121,8 @@ describe('the learnset generation', () => {
     expect(app.wrapper.find('[data-testid="species-gen-9"]').exists()).toBe(true);
     expect(app.wrapper.find('[data-testid="species-gen-8"]').exists()).toBe(false);
     expect(activeGeneration(app)).toBe(9);
-    expect(counter(app)).toBe('1 / 3');
-    expect(moveName(app)).toBe('Tackle');
+    expect(rows(app)).toEqual(['Tackle', 'Vine Whip', 'Razor Leaf']);
+    expect(app.wrapper.find('.learnset .results [role="status"]').text()).toBe('3 moves');
   });
 
   it('filters in memory: a chip press changes the learnset and costs no request', async () => {
@@ -145,19 +135,13 @@ describe('the learnset generation', () => {
     expect(chosenGeneration(app)).toBe('1');
 
     expect(activeGeneration(app)).toBe(1);
-    expect(counter(app)).toBe('1 / 2');
-    expect(moveName(app)).toBe('Growl');
+    expect(rows(app)).toEqual(['Growl', 'Leech Seed']);
     expect(pageReads(mock, 1)).toBe(reads);
-
-    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await flushPromises();
-    expect(counter(app)).toBe('2 / 2');
-    expect(moveName(app)).toBe('Leech Seed');
 
     await app.wrapper.find('[data-testid="species-gen-9"]').trigger('click');
     await flushPromises();
     expect(activeGeneration(app)).toBe(9);
-    expect(counter(app)).toBe('1 / 3');
+    expect(rows(app)).toEqual(['Tackle', 'Vine Whip', 'Razor Leaf']);
     expect(pageReads(mock, 1)).toBe(reads);
   });
 
@@ -183,11 +167,7 @@ describe('the learnset generation', () => {
     expect(chosenGeneration(app)).toBeNull();
 
     await app.wrapper.find('.dex-row[data-id="1"] .dex-row-link').trigger('click');
-    await waitFor(
-      () => app.wrapper.find('[data-testid="move-name"]').text().length > 0,
-      app.client,
-      'the species screen again',
-    );
+    await waitFor(() => rows(app).length > 0, app.client, 'the species screen again');
     expect(app.router.currentRoute.value.fullPath).toBe('/1');
     expect(activeGeneration(app)).toBe(9);
   });
@@ -207,7 +187,7 @@ describe('the learnset generation', () => {
 
     expect(app.wrapper.find('[data-testid="species-gen-9"]').exists()).toBe(false);
     expect(activeGeneration(app)).toBe(1);
-    expect(counter(app)).toBe('1 / 2');
+    expect(rows(app)).toEqual(['Tackle', 'Vine Whip']);
     expect(chosenGeneration(app)).toBe('9');
   });
 

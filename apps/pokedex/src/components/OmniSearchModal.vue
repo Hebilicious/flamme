@@ -12,6 +12,7 @@ import { lastSpeciesId } from '../last-species.js';
 import SpeciesList from '../pages/dex/+page.gql';
 import { speciesLocation, statsLocation } from '../species-path.js';
 import { hardwareFinishes, useHardwareTheme, type HardwareTheme } from '../theme-store.js';
+import { runViewTransition } from '../view-transition.js';
 import { recordLocalRead } from '../telemetry.js';
 import InstrumentIcon, { type InstrumentIconName } from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
@@ -109,7 +110,12 @@ const choices = computed(() => {
   }
   for (const finish of hardwareFinishes) {
     if (matches(finish.name) || (input && matches('theme')))
-      result.push({ label: finish.name, group: 'Hardware', icon: 'hardware', theme: finish.id });
+      result.push({
+        label: finish.name,
+        group: 'Theme',
+        icon: finish.id === 'obsidian' ? 'moon' : 'sun',
+        theme: finish.id,
+      });
   }
   if (matches('Telemetry Lens'))
     result.push({ label: 'Telemetry Lens', icon: 'telemetry', group: 'System' });
@@ -123,9 +129,17 @@ const choices = computed(() => {
   return result;
 });
 
-async function choose(choice?: Choice): Promise<void> {
-  if (!choice) return;
-  emit('close');
+function close(choice?: Choice) {
+  void runViewTransition(
+    async () => {
+      emit('close');
+      if (choice) await choose(choice);
+    },
+    { direction: choice?.to ? 'forward' : 'none' },
+  );
+}
+
+async function choose(choice: Choice): Promise<void> {
   if (choice.theme) {
     setTheme(choice.theme);
   } else if (choice.to) {
@@ -145,7 +159,7 @@ function onKey(event: KeyboardEvent): void {
   if (event.isComposing) return;
   if (event.key === 'Enter') {
     event.preventDefault();
-    void choose(choices.value[active.value]);
+    close(choices.value[active.value]);
     return;
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -157,7 +171,7 @@ function onKey(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <InstrumentSheet class="omni" title="Search Pokédex" @close="emit('close')">
+  <InstrumentSheet class="omni" title="Search Pokédex" @close="close()">
     <template #heading>
       <label class="omni-input">
         <InstrumentIcon name="search" :size="22" />
@@ -190,7 +204,7 @@ function onKey(event: KeyboardEvent): void {
           tabindex="-1"
           @pointermove="active = i"
           @mousedown.prevent
-          @click="choose(choice)"
+          @click="close(choice)"
         >
           <img v-if="choice.id" :src="`/sprites/${choice.id}.png`" width="40" height="40" alt="" />
           <TypeEmblem v-else-if="choice.type" :type="choice.type" :size="22" class="type-label" />
@@ -206,6 +220,7 @@ function onKey(event: KeyboardEvent): void {
 
 <style scoped>
 .omni {
+  view-transition-name: omni-search;
   width: min(40rem, calc(100% - 2rem));
   margin-top: min(12dvh, 6rem);
 }

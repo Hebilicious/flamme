@@ -10,31 +10,34 @@ import SpeciesNavigation from './SpeciesNavigation.vue';
 import LearnsetTable from './LearnsetTable.vue';
 import UpButton from './UpButton.vue';
 
-const props = defineProps<{
-  /** The move on display, or `null` while the screen's documents are in flight. */
-  readonly move: MoveEntry | null;
-  readonly moves?: readonly MoveEntry[];
-  readonly games?: readonly (readonly [string, string])[];
-  readonly game?: string;
-  readonly types?: readonly string[];
-  /** The 1-based position of {@link move} in the species' learnset, for the counter. */
-  readonly position: number;
-  /** How many moves the species has, for the counter and for the arrows' ends. */
-  readonly total: number;
-  /** `true` while the route's documents are in flight: the readout is a skeleton. */
-  readonly loading: boolean;
-  readonly id: number;
-  /** The generations this species has a learnset in, for the chips. */
-  readonly generations?: readonly number[] | undefined;
-  /** The generation whose learnset is on screen: the URL's choice, or the species' newest. */
-  readonly generation?: number | null | undefined;
-  /**
-   * The generation the **URL** asks for, before the fallback, which the prev/next links carry on to
-   * the species either side: the choice is URL state (`src/species-path.ts`), so a move that dropped
-   * it would silently reset the learnset to the next species' newest generation.
-   */
-  readonly speciesGeneration?: number | null | undefined;
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** The move on display, or `null` while the screen's documents are in flight. */
+    readonly move?: MoveEntry | null;
+    readonly moves?: readonly MoveEntry[];
+    readonly games?: readonly (readonly [string, string])[];
+    readonly game?: string;
+    readonly types?: readonly string[];
+    /** The 1-based position of {@link move} in the species' learnset, for the counter. */
+    readonly position?: number;
+    /** How many moves the species has, for the counter and for the arrows' ends. */
+    readonly total?: number;
+    /** `true` while the route's documents are in flight: the readout is a skeleton. */
+    readonly loading: boolean;
+    readonly id: number;
+    /** The generations this species has a learnset in, for the chips. */
+    readonly generations?: readonly number[] | undefined;
+    /** The generation whose learnset is on screen: the URL's choice, or the species' newest. */
+    readonly generation?: number | null | undefined;
+    /**
+     * The generation the **URL** asks for, before the fallback, which the prev/next links carry on to
+     * the species either side: the choice is URL state (`src/species-path.ts`), so a move that dropped
+     * it would silently reset the learnset to the next species' newest generation.
+     */
+    readonly speciesGeneration?: number | null | undefined;
+  }>(),
+  { move: null, position: 0, total: 0 },
+);
 
 const emit = defineEmits<{
   readonly selectGame: [code: string];
@@ -85,7 +88,7 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
         {{ label }}
       </button>
     </div>
-    <div class="move-summary">
+    <div v-if="!props.moves" class="move-summary">
       <MoveDisplay :move="props.move" />
       <span id="move-controls" class="move-controls">
         <UpButton :disabled="previousDisabled" @click="emit('previous')" />

@@ -254,75 +254,57 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
 });
 
 describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
-  it('walks a two-move species and disables the arrows at both ends', async () => {
+  it('shows the whole two-move learnset on one page and inspects either move locally', async () => {
     const { app, fixture } = await open('/789');
     await waitForDex(app, 789);
-    await waitFor(
-      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Splash',
-      app.client,
-      'move 1',
-      SLOW,
-    );
-
-    const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
-    const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
-    expect(counter()).toBe('1 / 2');
-    expect(app.wrapper.find('[data-testid="move-previous"]').attributes('disabled')).toBeDefined();
-    expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeUndefined();
-
-    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Teleport', app.client, 'move 2', SLOW);
-    expect(counter()).toBe('2 / 2');
-
-    expect(app.wrapper.find('[data-testid="move-next"]').attributes('disabled')).toBeDefined();
-    expect(
-      app.wrapper.find('[data-testid="move-previous"]').attributes('disabled'),
-    ).toBeUndefined();
-
+    const rows = app.wrapper.findAll('.learnset tbody th button');
+    expect(rows.map((row) => row.find('span').text())).toEqual(['Splash', 'Teleport']);
+    expect(app.wrapper.find('.learnset .results [role="status"]').text()).toBe('2 moves');
+    expect(app.wrapper.find('[aria-label="Previous page"]').attributes('disabled')).toBeDefined();
+    expect(app.wrapper.find('[aria-label="Next page"]').attributes('disabled')).toBeDefined();
+    expect(app.wrapper.find('.move-summary').exists()).toBe(false);
+    const reads = fixture.total();
+    await rows[1]!.trigger('click');
+    expect(app.wrapper.find('.effect a').attributes('href')).toBe('/moves?move=teleport');
+    await rows[0]!.trigger('click');
+    expect(app.wrapper.find('.effect a').attributes('href')).toBe('/moves?move=splash');
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 789)).toBe(1);
     expect(fixture.infoAfterCursors()).toHaveLength(0);
-
-    const atLastPage = fixture.total();
-    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Splash', app.client, 'move 1 again', SLOW);
-    expect(counter()).toBe('1 / 2');
-    expect(fixture.total()).toBe(atLastPage);
+    expect(fixture.total()).toBe(reads);
     app.dispose();
   });
 
-  it('walks a long learnset with zero requests per press', async () => {
+  it('walks a long learnset with zero requests per page', async () => {
     const { app, fixture } = await open('/1');
     await waitForDex(app, 1);
-    await waitFor(
-      () => app.wrapper.find('[data-testid="move-name"]').text() === 'Growl',
-      app.client,
-      'move 1',
-      SLOW,
-    );
-    const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
-    const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
-
-    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Tackle', app.client, 'move 2', SLOW);
-    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Vine Whip', app.client, 'move 3', SLOW);
-    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Growth', app.client, 'move 4', SLOW);
-    expect(counter()).toBe('4 / 48');
-
+    const names = () =>
+      app.wrapper.findAll('.learnset tbody th button').map((row) => row.find('span').text());
+    const first = names();
+    expect(first.slice(0, 4)).toEqual(['Growl', 'Tackle', 'Vine Whip', 'Growth']);
+    expect(app.wrapper.find('.learnset .results [role="status"]').text()).toBe('48 moves');
+    const next = app.wrapper.find('[aria-label="Next page"]');
+    const previous = app.wrapper.find('[aria-label="Previous page"]');
+    expect(previous.attributes('disabled')).toBeDefined();
+    const reads = fixture.total();
+    await next.trigger('click');
+    const second = names();
+    expect(second).not.toEqual(first);
+    await next.trigger('click');
+    const third = names();
+    expect(third).not.toEqual(second);
+    await next.trigger('click');
+    expect(next.attributes('disabled')).toBeDefined();
+    expect([...first, ...second, ...third, ...names()]).toHaveLength(48);
+    await previous.trigger('click');
+    expect(names()).toEqual(third);
+    await previous.trigger('click');
+    expect(names()).toEqual(second);
+    await previous.trigger('click');
+    expect(names()).toEqual(first);
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.countFor('Info', 1)).toBe(0);
     expect(fixture.infoAfterCursors()).toHaveLength(0);
-
-    const atLastPage = fixture.total();
-    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Vine Whip', app.client, 'move 3 again', SLOW);
-    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Tackle', app.client, 'move 2 again', SLOW);
-    await app.wrapper.find('[data-testid="move-previous"]').trigger('click');
-    await waitFor(() => moveName() === 'Growl', app.client, 'move 1 again', SLOW);
-
-    expect(fixture.total()).toBe(atLastPage);
+    expect(fixture.total()).toBe(reads);
     app.dispose();
   });
 });
@@ -432,7 +414,7 @@ describe('behaviour 8: a navigation resets the LCD and nothing else', () => {
 });
 
 describe('behaviour 9: the generation chips choose the learnset', () => {
-  it('follows the chips from the list to the species page, and the counter reads the filtered count', async () => {
+  it('follows the chips from the list to the species page, and the table shows the filtered count', async () => {
     const { app } = await open('/dex');
     await waitFor(
       () => app.wrapper.findAll('.dex-row').length > 0,
@@ -448,19 +430,12 @@ describe('behaviour 9: the generation chips choose the learnset', () => {
     await app.wrapper.find('.dex-row[data-id="1"] .dex-row-link').trigger('click');
     await waitForDex(app, 1);
     expect(app.router.currentRoute.value.fullPath).toBe('/1?gen=1');
-    await waitFor(
-      () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 23',
-      app.client,
-      'the Gen 1 counter',
-      SLOW,
-    );
-
-    const moveName = (): string => app.wrapper.find('[data-testid="move-name"]').text();
-    const counter = (): string => app.wrapper.find('[data-testid="move-counter"]').text();
-    expect(counter()).toBe('1 / 23');
-    await app.wrapper.find('[data-testid="move-next"]').trigger('click');
-    await waitFor(() => moveName() === 'Tackle', app.client, 'the second Gen 1 move', SLOW);
-    expect(counter()).toBe('2 / 23');
+    const count = () => app.wrapper.find('.learnset .results [role="status"]').text();
+    const rows = () => app.wrapper.findAll('.learnset tbody th button');
+    expect(count()).toBe('23 moves');
+    expect(rows()[1]!.text()).toContain('Tackle');
+    await app.wrapper.find('[aria-label="Next page"]').trigger('click');
+    expect(rows()).toHaveLength(11);
 
     await app.wrapper.find('[data-testid="dex-slab"]').trigger('click');
     await waitFor(
@@ -472,14 +447,10 @@ describe('behaviour 9: the generation chips choose the learnset', () => {
     await app.wrapper.find('[data-testid="dex-gen-all"]').trigger('click');
     await flushPromises();
     await app.wrapper.find('.dex-row[data-id="1"] .dex-row-link').trigger('click');
-    await waitFor(
-      () => app.wrapper.find('[data-testid="move-counter"]').text() === '1 / 48',
-      app.client,
-      'the newest generation counter',
-      SLOW,
-    );
-    expect(moveName()).toBe('Growl');
-    expect(app.wrapper.findAll('[data-testid="move-counter"]')).toHaveLength(1);
+    await waitForDex(app, 1);
+    expect(count()).toBe('48 moves');
+    expect(rows()[0]!.text()).toContain('Growl');
+    expect(app.wrapper.findAll('table[aria-label="Learnset"]')).toHaveLength(1);
     app.dispose();
   });
 });

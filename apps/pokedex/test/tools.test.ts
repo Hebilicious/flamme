@@ -273,37 +273,6 @@ it('previews a replacement without writing, preserves order offline and drains o
   expect(wrapper.findAll('.slot[data-member]')).toHaveLength(0);
 });
 
-it('compares the default pair, aligns radar focus, changes level and reverses signed differences locally', async ({
-  onTestFinished,
-}) => {
-  const app = await mountApp({ transport: fixture().transport, path: '/compare' });
-  onTestFinished(() => app.dispose());
-  const { wrapper, client } = app;
-  await waitFor(() => wrapper.find('.stat').exists(), client);
-  expect(wrapper.find('.names').text()).toContain('Charizard');
-  expect(wrapper.find('.matchup[data-type="rock"]').text()).toMatch(/4×\s*1×/);
-  expect(wrapper.findAll('.matchup')).toHaveLength(18);
-  const stat = wrapper.find('[data-stat="special-attack"]');
-  expect(stat.text()).toContain('+24');
-  await stat.trigger('focus');
-  expect(wrapper.find('.stat-radar .selected').attributes('aria-label')).toContain('109 / 85');
-  expect(stat.text()).toContain('102–177');
-  await button(app, 'Lv. 100').trigger('click');
-  expect(stat.text()).toContain('200–348');
-  const profile = wrapper.find('.profile').attributes('points');
-  const wire = useFlammeTelemetry().totalRequests.value;
-  await button(app, 'Swap A/B').trigger('click');
-  await waitFor(() => stat.text().includes('−24'), client);
-  expect(wrapper.find('.profile.second').attributes('points')).toBe(profile);
-  expect(app.router.currentRoute.value.query['ids']).toBe('9,6');
-  expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
-  await app.router.push('/compare?ids=292,292,0,25,9,6,1,2,3');
-  await waitFor(() => wrapper.find('[data-stat="hp"]').text().includes('1–1'), client);
-  await pick(app, 'Species B', 'Blastoise');
-  await waitFor(() => app.router.currentRoute.value.query['ids'] === '292,9,25,6,1,2', client);
-  expect(wrapper.find('.matchup[data-type="electric"]').text()).toContain('2×');
-});
-
 it('checks the 324 delivered matchups, pins a keyboard choice and composes dual defenses', async ({
   onTestFinished,
 }) => {
@@ -519,26 +488,29 @@ it('adds a member optimistically and permits undo or retry after rejection', asy
   expect(useFlammeTelemetry().syncEvent.value).toBe('SetParty · confirmed');
 });
 
-it('fills a single-species comparison and replaces the selected side', async ({
+it('extends the member picker locally and resets its window on search or favorites', async ({
   onTestFinished,
 }) => {
-  const app = await mountApp({ transport: fixture().transport, path: '/compare?ids=1' });
+  const app = await mountApp({ transport: fixture().transport, path: '/party' });
   onTestFinished(() => app.dispose());
-  const { client, wrapper } = app;
-  await waitFor(() => wrapper.find('.portraits').exists(), client);
-  expect(wrapper.find('.stat').exists()).toBe(false);
-  await button(app, 'Add opponent').trigger('click');
-  await waitFor(() => wrapper.find('[aria-label="Choose Charizard"]').exists(), client);
-  expect(wrapper.find('[aria-label="Choose Bulbasaur"]').attributes('disabled')).toBeDefined();
-  await wrapper.find('[aria-label="Choose Charizard"]').trigger('click');
-  await waitFor(() => wrapper.find('.stat').exists(), client);
-  expect(app.router.currentRoute.value.query['ids']).toBe('1,6');
-  await wrapper.find('[aria-label="Replace Bulbasaur"]').trigger('click');
-  await waitFor(() => wrapper.find('[aria-label="Choose Blastoise"]').exists(), client);
-  await wrapper.find('[aria-label="Choose Blastoise"]').trigger('click');
-  await waitFor(() => wrapper.find('[aria-label="Replace Blastoise"]').exists(), client);
-  expect(app.router.currentRoute.value.query['ids']).toBe('9,6');
-  expect(wrapper.findAll('.profile')).toHaveLength(2);
+  const { wrapper, client } = app;
+  await waitFor(() => wrapper.find('.slot').exists(), client);
+  await button(app, 'Add a member').trigger('click');
+  const options = () => wrapper.findAll('button[aria-label^="Choose "]');
+  await waitFor(() => options().length > 0, client);
+  const wire = useFlammeTelemetry().totalRequests.value;
+  expect(options()).toHaveLength(40);
+  await button(app, 'Load more', 'dialog').trigger('click');
+  expect(options()).toHaveLength(80);
+  await wrapper.find('dialog input').setValue('Pikachu');
+  expect(options()).toHaveLength(1);
+  await wrapper.find('dialog input').setValue('');
+  expect(options()).toHaveLength(40);
+  await button(app, 'Load more', 'dialog').trigger('click');
+  await button(app, 'Favorites', 'dialog').trigger('click');
+  await button(app, 'Favorites', 'dialog').trigger('click');
+  expect(options()).toHaveLength(40);
+  expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
 });
 
 it('keeps move details readable when a learner request fails and retries just that list', async ({
@@ -608,10 +580,10 @@ it('warms missing tool indexes once and leaves secondary data on demand', async 
       .filter((e) => e.prefetch)
       .map((e) => e.operationName)
       .toSorted(),
-  ).toEqual(['AbilitiesIndex', 'CompareSpecies', 'MovesIndex', 'PartyRoster']);
-  expect(hud.totalRequests.value).toBe(5);
+  ).toEqual(['AbilitiesIndex', 'MovesIndex', 'PartyRoster']);
+  expect(hud.totalRequests.value).toBe(4);
   await warmToolIndexes(app.client, prefetch);
-  expect(hud.totalRequests.value).toBe(5);
+  expect(hud.totalRequests.value).toBe(4);
   expect(hud.cacheHits.value).toBe(0);
 });
 

@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, version, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useSyncStatus } from '@flamme-graphql/vue';
+import { DEX_SIZE } from '../../shared/dex-search.js';
+import { useOfflineMedia } from '../offline-media.js';
 import { deviceMessages } from '../device-message.js';
 import { useFlammeTelemetry } from '../telemetry.js';
 import InstrumentIcon from './InstrumentIcon.vue';
@@ -9,6 +11,9 @@ import InstrumentSheet from './InstrumentSheet.vue';
 
 const emit = defineEmits<{ readonly close: [] }>();
 const route = useRoute();
+const { sprites, artwork, available, warming, incomplete, cacheAll, refresh } = useOfflineMedia();
+const count = (value: number) => value.toLocaleString('en-US');
+let mediaTimer: ReturnType<typeof setInterval>;
 const { status, online, syncing, pending, error, retry, lastSyncedAt } = useSyncStatus();
 const {
   events,
@@ -75,11 +80,14 @@ watch(
   },
 );
 onMounted(() => {
+  void refresh();
+  mediaTimer = setInterval(refresh, 4000);
   document.addEventListener('focusin', checkFocus);
   document.addEventListener('keydown', escape);
   phone?.addEventListener('change', unpin);
 });
 onBeforeUnmount(() => {
+  clearInterval(mediaTimer);
   document.removeEventListener('focusin', checkFocus);
   document.removeEventListener('keydown', escape);
   phone?.removeEventListener('change', unpin);
@@ -121,6 +129,38 @@ onBeforeUnmount(() => {
       <span>{{ display.active ? 'In flight · ' + display.active : 'Idle' }}</span>
       <span v-if="display.stream">{{ display.stream }}</span>
     </div>
+    <section class="offline-media" aria-label="Offline media">
+      <div class="sync">
+        <span class="legend">Offline media</span>
+        <button
+          type="button"
+          class="icon-key"
+          :disabled="!available || !online || warming || sprites === DEX_SIZE"
+          @click="cacheAll"
+        >
+          {{
+            warming
+              ? 'Caching…'
+              : sprites === DEX_SIZE
+                ? 'Sprites cached'
+                : incomplete
+                  ? 'Retry sprites'
+                  : 'Cache all sprites'
+          }}
+        </button>
+      </div>
+      <div v-if="available" class="coverage">
+        <span>Sprites <b>{{ count(sprites) }} / {{ count(DEX_SIZE) }}</b></span>
+        <span>Artwork <b>{{ count(artwork) }}</b></span>
+      </div>
+      <span v-else>Cache storage unavailable</span>
+      <progress
+        v-if="available"
+        :value="sprites"
+        :max="DEX_SIZE"
+        aria-label="Cached sprites"
+      ></progress>
+    </section>
     <div class="sync">
       <span class="legend">Sync</span>
       <time v-if="lastSyncedAt">{{ new Date(lastSyncedAt).toLocaleTimeString() }}</time>
@@ -189,6 +229,35 @@ p {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+.offline-media {
+  min-height: 5.5rem;
+  border-block: 1px solid var(--divider);
+  padding-block: 3px 10px;
+}
+.offline-media button {
+  color: var(--contact);
+  font: 600 0.8125rem var(--body);
+  padding-inline: 6px;
+}
+.offline-media button:disabled {
+  color: var(--rail-muted);
+}
+.coverage {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.coverage b {
+  color: var(--signal);
+}
+progress {
+  display: block;
+  margin-top: 5px;
+  accent-color: var(--contact);
+  width: 100%;
+  height: 5px;
 }
 .sync-event {
   min-height: 1.25rem;

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useRoute, useRouter } from 'vue-router';
 import { specimenView, withSpecimenView, type SpecimenView } from '../species-path.js';
 import { formatDexNumber } from '../../shared/dex-search.js';
+import { decodedSprite } from '../sprite-preload.js';
 import { heroPendingSprite, SPRITE_SLOT_NAME } from '../sprite-slot.js';
 import type { InfoSpecies } from '../species-types.js';
 import { useFlammeTelemetry } from '../telemetry.js';
@@ -86,7 +87,8 @@ const models = computed(() =>
 );
 const source = computed(() => {
   const species = props.species;
-  if (!species || (mode.value === '3d' && !models.value.length)) return '';
+  if (!species || species.id !== props.id || (mode.value === '3d' && !models.value.length))
+    return '';
   if (mode.value === 'sprite') {
     if (facing.value === 'back')
       return shiny.value ? species.sprites.backShiny : species.sprites.back;
@@ -108,6 +110,15 @@ function unavailable() {
   offline.value = !navigator.onLine;
   failed.value = true;
 }
+watch(
+  () => props.id,
+  () => {
+    failed.value = false;
+    layers.value = [];
+    decoded.value = '';
+  },
+  { flush: 'sync' },
+);
 watch([mode, () => props.id], () => {
   rendered.value = overloaded.value = false;
 });
@@ -117,6 +128,10 @@ watch(
     failed.value = false;
     if (pixel !== before[2] || useLocal.value) display('');
     if (useLocal.value || !url || url === decoded.value) return;
+    if (decodedSprite(url)) {
+      display(url);
+      return;
+    }
     const image = new Image();
     let retired = false;
     onCleanup(() => {
@@ -128,10 +143,10 @@ watch(
     image.src = url;
     try {
       if (typeof image.decode === 'function') await image.decode();
-      if (retired) return;
+      if (retired || url !== source.value) return;
       display(url);
     } catch {
-      if (retired) return;
+      if (retired || url !== source.value) return;
       unavailable();
     }
   },
@@ -246,6 +261,14 @@ function turn(key: KeyboardEvent) {
           />
         </svg>
       </div>
+      <div
+        v-if="!decoded && !useLocal && (mode === 'art' || mode === 'sprite')"
+        class="scan"
+        role="status"
+        aria-label="Loading image"
+      >
+        <InstrumentIcon name="reticle" :size="42" />
+      </div>
       <div v-if="mode === '3d' && species && !models.length" class="no-model" role="status">
         <InstrumentIcon name="cube3d" :size="32" />
         <strong>No 3D model for this specimen</strong>
@@ -253,12 +276,8 @@ function turn(key: KeyboardEvent) {
       </div>
     </div>
     <template v-if="mode === 'art' || mode === 'sprite'">
-      <div class="media-message" role="status" v-if="failed">
-        {{ offline ? 'Offline' : 'Image unavailable' }} · Local sprite
-        <button type="button" @click="retry++">Retry</button>
-      </div>
-      <div class="media-keys artwork-controls">
-        <template v-if="mode === 'sprite'">
+      <div class="media-keys">
+        <div v-if="mode === 'sprite'" class="facing" role="group" aria-label="Sprite view">
           <button
             type="button"
             :aria-pressed="facing === 'front'"
@@ -273,9 +292,19 @@ function turn(key: KeyboardEvent) {
           >
             Back
           </button>
-        </template>
-        <span v-else>Official artwork</span>
-        <i></i>
+        </div>
+        <span v-else-if="!failed" class="media-status"
+          ><InstrumentIcon name="reticle" :size="16" />Official artwork</span
+        >
+        <div
+          class="media-message"
+          :class="{ 'inline-error': mode === 'art' }"
+          role="status"
+          v-if="failed"
+        >
+          <span>{{ offline ? 'Offline · ' : '' }}Local sprite</span>
+          <button type="button" @click="retry++">Retry</button>
+        </div>
         <button type="button" :aria-pressed="shiny" @click="choose({ shiny: !shiny })">
           <InstrumentIcon name="shiny" :size="16" />Shiny
           <span class="switch" aria-hidden="true"></span>
@@ -293,12 +322,16 @@ function turn(key: KeyboardEvent) {
     />
     <HoloSpecimenCard
       v-else-if="mode === 'card' && species"
+      :key="'card-' + id"
       :species="species"
       :local="local"
       :image="decoded === source && decoded ? decoded : local"
       :shiny="shiny && decoded === source"
       :reduced="reduced"
     />
+    <div v-else class="media-keys">
+      <span class="media-status">{{ species ? '3D unavailable' : 'Loading…' }}</span>
+    </div>
   </section>
 </template>
 
@@ -306,6 +339,7 @@ function turn(key: KeyboardEvent) {
 .stage {
   position: relative;
   isolation: isolate;
+  container: stage / inline-size;
   min-width: 0;
   height: calc(var(--well-height) + var(--stage-rail) * 2);
   --ring-offset: -3px;
@@ -337,24 +371,21 @@ function turn(key: KeyboardEvent) {
     background: #ffffff0b;
   }
 }
-.switch {
-  width: 28px;
-  border-radius: 10px;
-  padding: 3px;
-  background: #ffffff30;
-  margin-inline-start: 4px;
+.scan {
+  position: absolute;
+  color: color-mix(in srgb, var(--type-color) 70%, white);
+  animation: scan 1.2s ease-in-out infinite alternate;
+  pointer-events: none;
 }
-.switch::after {
-  content: '';
-  display: block;
-  width: 10px;
-  height: 10px;
-  background: currentColor;
-  border-radius: 50%;
-  transition: transform 150ms var(--snap);
-}
-[aria-pressed='true'] .switch::after {
-  transform: translateX(120%);
+@keyframes scan {
+  from {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
 }
 .no-model {
   display: grid;
@@ -372,7 +403,7 @@ function turn(key: KeyboardEvent) {
 .no-model svg {
   color: var(--type-color);
 }
-.well .aura {
+[data-theme='crimson'] .well .aura {
   --aura-strength: 72%;
 }
 .well {
@@ -444,8 +475,9 @@ function turn(key: KeyboardEvent) {
 }
 .art {
   transition:
-    opacity 150ms var(--snap),
-    filter 150ms var(--snap);
+    opacity 180ms var(--snap),
+    transform 180ms var(--snap),
+    filter 180ms var(--snap);
 }
 .art.retiring {
   opacity: 0;
@@ -454,6 +486,7 @@ function turn(key: KeyboardEvent) {
 @starting-style {
   .art {
     opacity: 0;
+    transform: scale(0.96);
     filter: blur(2px);
   }
 }
@@ -476,21 +509,6 @@ function turn(key: KeyboardEvent) {
     opacity: 1;
     transform: scale(1.3);
   }
-}
-.stage .artwork-controls {
-  display: grid;
-  grid-template-columns: 3.5rem 3.5rem auto 7rem;
-}
-.artwork-controls > span {
-  grid-column: 1 / 3;
-  text-align: center;
-  font: 500 0.8125rem var(--body);
-  color: var(--rail-muted);
-}
-.media-keys i {
-  height: 18px;
-  border-left: 1px solid #ffffff47;
-  margin-inline: 5px;
 }
 @media (max-width: 48rem) {
   .stage {

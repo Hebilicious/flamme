@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useOfflineMedia } from '../src/offline-media.js';
 import { registerServiceWorker, serviceWorkersSupported } from '../src/pwa.js';
 
 /** Every `register()` call the stub worker surface recorded. */
@@ -43,6 +44,7 @@ function registrations(): [string, string][] {
 afterEach(() => {
   uninstallServiceWorker();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 const fromHere = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
@@ -164,5 +166,86 @@ describe('registerServiceWorker', () => {
       Object.defineProperty(document, 'readyState', readyState);
     }
     uninstallServiceWorker();
+  });
+});
+
+describe('Offline media', () => {
+  it('counts cached art and warms only missing front sprites with six requests in flight', async () => {
+    const media = useOfflineMedia();
+    const keys = new Set(Array.from({ length: 1017 }, (_, i) => '/sprites/' + (i + 1) + '.png'));
+    keys.add('/sprites/missing.png');
+    keys.add('/sprites/back/1018.png');
+    keys.add('/sprites/1018.png?v=old');
+    keys.add('https://example.org/sprites/1018.png');
+    keys.add(
+      'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png',
+    );
+    keys.add(
+      'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/25.png',
+    );
+    const cache = {
+      keys: async () => [...keys].map((path) => ({ url: new URL(path, location.origin).href })),
+      put: async (path: string) => keys.add(path),
+    };
+    const open = vi.fn<(name: string) => Promise<typeof cache>>(async () => cache);
+    vi.stubGlobal('caches', { open });
+    await media.refresh();
+    expect(open).toHaveBeenCalledWith(
+      read('../public/sw.js').match(/const VERSION = '([^']+)'/)?.[1] + '-assets',
+    );
+    expect(media.available.value).toBe(true);
+    expect(media.sprites.value).toBe(1017);
+    expect(media.artwork.value).toBe(2);
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let active = 0;
+    let peak = 0;
+    let fallback = true;
+    const fetch = vi.fn<(path: string) => Promise<Response>>(async (path) => {
+      peak = Math.max(peak, ++active);
+      await next;
+      active--;
+      const url = fallback && path.endsWith('/1025.png') ? '/sprites/missing.png' : path;
+      return Object.defineProperty(
+        new Response(null, { headers: { 'Content-Type': 'image/png' } }),
+        'url',
+        { value: new URL(url, location.origin).href },
+      );
+    });
+    vi.stubGlobal('fetch', fetch);
+    const warming = media.cacheAll();
+    expect(media.warming.value).toBe(true);
+    await media.cacheAll();
+    release();
+    await warming;
+    expect(peak).toBe(6);
+    expect(fetch).toHaveBeenCalledTimes(8);
+    expect(media.sprites.value).toBe(1024);
+    expect(media.incomplete.value).toBe(true);
+    expect(media.warming.value).toBe(false);
+    fallback = false;
+    await media.cacheAll();
+    expect(fetch).toHaveBeenCalledTimes(9);
+    expect(fetch).toHaveBeenLastCalledWith('/sprites/1025.png');
+    expect(media.sprites.value).toBe(1025);
+    expect(media.incomplete.value).toBe(false);
+  });
+
+  it('handles denied cache access without starting any downloads', async () => {
+    const media = useOfflineMedia();
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('caches', {
+      open: async () => {
+        throw new Error('Access denied');
+      },
+    });
+    await media.refresh();
+    expect(media.available.value).toBe(false);
+    await media.cacheAll();
+    expect(media.warming.value).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

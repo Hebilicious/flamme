@@ -14,7 +14,7 @@ import NavLink from '../components/NavLink.vue';
 import OmniSearchModal from '../components/OmniSearchModal.vue';
 import PartySheet from '../components/PartySheet.vue';
 import RouteIndicator from '../components/RouteIndicator.vue';
-import SystemThemeMenu from '../components/SystemThemeMenu.vue';
+import FlammeWordmark from '../components/FlammeWordmark.vue';
 import TelemetryLens from '../components/TelemetryLens.vue';
 import { deviceMessages } from '../device-message.js';
 import { useDexNavigation } from '../dex-navigation.js';
@@ -25,6 +25,10 @@ import { canWarmSpecies, useSpeciesWarm } from '../prefetch.js';
 import { speciesLocation } from '../species-path.js';
 import { useFlammeTelemetry } from '../telemetry.js';
 
+import { useHardwareTheme } from '../theme-store.js';
+import { prefersReducedMotion, runViewTransition } from '../view-transition.js';
+
+const { theme, setTheme } = useHardwareTheme();
 const route = useRoute();
 const navigation = useDexNavigation();
 const pendingNavigation = usePendingNavigation();
@@ -34,7 +38,6 @@ const { activeType, activeSecondaryType, activeRequests } = useFlammeTelemetry()
 const warmSpecies = useSpeciesWarm();
 const generation = computed(() => generationFromQuery(route.query['gen']));
 const tools = [
-  { name: 'Compare', to: '/compare', icon: 'compare' },
   { name: 'Types', to: '/types', icon: 'types' },
   { name: 'Moves', to: '/moves', icon: 'moves' },
   { name: 'Abilities', to: '/abilities', icon: 'abilities' },
@@ -51,7 +54,7 @@ function resize(): void {
   handheld.value = media?.matches ?? false;
 }
 
-const panel = ref<'search' | 'telemetry' | 'hardware' | 'party' | 'tools' | null>(null);
+const panel = ref<'search' | 'telemetry' | 'party' | 'tools' | null>(null);
 const favorites = shallowRef<{ show: () => void } | null>(null);
 const lastDex = shallowRef<LocationQuery>({});
 watch(
@@ -115,13 +118,36 @@ function onKey(event: KeyboardEvent): void {
   if (event.isComposing || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k')
     return;
   event.preventDefault();
-  if (!document.querySelector('dialog[open]')) panel.value = 'search';
+  if (!document.querySelector('dialog[open]')) openSearch();
 }
 
-function openRandom(): void {
+function openSearch() {
+  void runViewTransition(
+    () => {
+      panel.value = 'search';
+    },
+    { direction: 'none' },
+  );
+}
+
+function openRandom(event: MouseEvent): void {
+  if (!prefersReducedMotion() && event.currentTarget instanceof HTMLElement) {
+    const die = event.currentTarget.querySelector('svg');
+    die?.animate?.(
+      [
+        { transform: 'rotate(0) scale(1)' },
+        { transform: 'rotate(145deg) scale(0.85)', offset: 0.32 },
+        { transform: 'rotate(360deg) scale(1)' },
+      ],
+      {
+        duration: 280,
+        easing: getComputedStyle(event.currentTarget).getPropertyValue('--snap') || 'ease-out',
+      },
+    );
+  }
   const id = 1 + Math.floor(Math.random() * DEX_SIZE);
   if (canWarmSpecies()) void warmSpecies(id);
-  void navigation.openSpecies(id);
+  void navigation.openSpecies(id, 'forward');
 }
 
 onMounted(() => {
@@ -178,7 +204,7 @@ onBeforeUnmount(() => {
           </span>
           <div class="device-title">
             <NavLink :to="dexTarget" direction="back">
-              <span class="brand-mark">Flamme</span>
+              <FlammeWordmark class="brand-mark" />
               <span class="brand-model">Pokédex</span>
             </NavLink>
           </div>
@@ -211,7 +237,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="nav-slab nav-tools"
-            :class="{ 'is-current': !['dex', 'species', 'compare'].includes(section) }"
+            :class="{ 'is-current': section !== 'dex' && section !== 'species' }"
             aria-haspopup="dialog"
             @click="panel = 'tools'"
           >
@@ -222,23 +248,27 @@ onBeforeUnmount(() => {
           class="search-key"
           type="button"
           data-testid="omni-trigger"
-          data-tip="Search Pokédex"
+          data-tip="Search · ⌘K"
           aria-haspopup="dialog"
           aria-label="Search Pokédex"
           aria-keyshortcuts="Control+k Meta+k"
-          @click="panel = 'search'"
+          @click="openSearch"
         >
-          <kbd>⌘K</kbd>
+          <InstrumentIcon name="search" :size="20" />
         </button>
         <button
           type="button"
           class="icon-key system"
-          data-tip="Hardware"
-          aria-label="Hardware"
-          aria-haspopup="dialog"
-          @click="panel = 'hardware'"
+          role="switch"
+          aria-label="Dark mode"
+          :aria-checked="theme === 'obsidian'"
+          :data-tip="theme === 'obsidian' ? 'Switch to light mode' : 'Switch to dark mode'"
+          @click="setTheme(theme === 'obsidian' ? 'crimson' : 'obsidian')"
         >
-          <InstrumentIcon name="hardware" :size="21" />
+          <span class="theme-face">
+            <InstrumentIcon class="day" name="sun" :size="21" />
+            <InstrumentIcon class="night" name="moon" :size="20" />
+          </span>
         </button>
       </div>
     </header>
@@ -352,7 +382,7 @@ onBeforeUnmount(() => {
       :dex-target="dexTarget"
       :species-target="speciesTarget"
       :section="section"
-      @search="panel = 'search'"
+      @search="openSearch"
       @random="openRandom"
       @tools="panel = 'tools'"
     />
@@ -363,7 +393,6 @@ onBeforeUnmount(() => {
       @close="panel = null"
       @telemetry="panel = 'telemetry'"
     />
-    <SystemThemeMenu v-if="panel === 'hardware'" @close="panel = null" />
     <TelemetryLens v-if="panel === 'telemetry'" @close="panel = null" />
     <PartySheet v-if="panel === 'party'" @close="panel = null" />
     <InstrumentSheet v-if="panel === 'tools'" title="Tools" @close="panel = null">
@@ -413,7 +442,7 @@ onBeforeUnmount(() => {
     linear-gradient(90deg, #ffffff38, transparent 3px, transparent calc(100% - 4px), #0004),
     linear-gradient(
       175deg,
-      color-mix(in srgb, var(--housing) 91%, var(--edge)),
+      var(--shell-highlight, color-mix(in srgb, var(--housing) 91%, var(--edge))),
       var(--housing) 25%,
       var(--trim) 90%
     );
@@ -441,7 +470,7 @@ onBeforeUnmount(() => {
 .lid {
   position: relative;
   height: var(--crown);
-  border-top: 3px solid transparent;
+  border-top: 3px solid var(--crown-rim, transparent);
   color: var(--on-housing);
   background:
     linear-gradient(179deg, #fff1, transparent 45%, #0001),
@@ -475,7 +504,7 @@ onBeforeUnmount(() => {
   padding-bottom: 6px;
   gap: 12px;
   align-items: center;
-  grid-template-columns: 212px minmax(0, 1fr) 64px 48px;
+  grid-template-columns: 212px minmax(0, 1fr) 48px 48px;
 }
 .brand {
   display: flex;
@@ -634,10 +663,10 @@ onBeforeUnmount(() => {
   height: 48px;
 }
 .brand-mark {
-  font: 600 0.6875rem var(--digits);
-  line-height: 1.35;
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
+  align-self: start;
+  width: 5.25rem;
+  height: auto;
+  margin: 0 0 3px 1px;
 }
 .brand-model {
   font: 700 1.25rem var(--display);
@@ -716,9 +745,24 @@ onBeforeUnmount(() => {
   color: var(--on-rail);
   height: 44px;
 }
-.search-key kbd {
-  font: 600 1rem/1.25 var(--digits);
-  letter-spacing: 0.06em;
+.search-key,
+.theme-face {
+  display: grid;
+  place-items: center;
+}
+.theme-face svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity 180ms var(--snap),
+    transform 240ms var(--snap);
+}
+.system[aria-checked='true'] .day,
+.system[aria-checked='false'] .night {
+  transform: rotate(-72deg) scale(0.65);
+  opacity: 0;
+}
+.system[aria-checked='true'] .night {
+  color: var(--contact);
 }
 .screen {
   position: relative;
@@ -740,6 +784,21 @@ onBeforeUnmount(() => {
     0 1px 0 1px #fff5,
     0 -1px 0 1px #0009,
     0 0 0 1px var(--shell-deep);
+}
+[data-theme='obsidian'] .screen {
+  background: linear-gradient(
+    125deg,
+    #8992a7,
+    #363d50 12%,
+    #1c1e2c 38%,
+    #62697d 62%,
+    #252a3a 86%,
+    #6b7289
+  );
+  box-shadow:
+    0 1px #ffffff26,
+    0 -1px var(--edge),
+    0 0 0 2px #03040a;
 }
 .screen::before {
   content: '';
@@ -1019,7 +1078,7 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 85rem) and (min-height: 50rem) {
   .crown {
-    grid-template-columns: 244px minmax(0, 1fr) 68px 48px;
+    grid-template-columns: 244px minmax(0, 1fr) 48px 48px;
   }
   .brand {
     gap: 1rem;
@@ -1034,7 +1093,7 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 79.99rem) {
   .crown {
-    grid-template-columns: 190px minmax(0, 1fr) 60px 44px;
+    grid-template-columns: 190px minmax(0, 1fr) 44px 44px;
     gap: 8px;
   }
   .brand {
@@ -1050,7 +1109,7 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 69.99rem) {
   .crown {
-    grid-template-columns: max-content minmax(0, 1fr) 56px 44px;
+    grid-template-columns: max-content minmax(0, 1fr) 44px 44px;
   }
   .nav-tools {
     display: flex;
@@ -1102,7 +1161,7 @@ onBeforeUnmount(() => {
     display: none;
   }
   .crown {
-    grid-template-columns: minmax(0, 1fr) 52px 44px;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
     padding-bottom: 2px;
   }
   .sensor {

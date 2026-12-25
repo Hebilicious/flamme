@@ -16,12 +16,18 @@ export type InstrumentIconName =
   | 'filter'
   | 'sort'
   | 'party'
-  | 'compare'
+  | 'sun'
+  | 'moon'
+  | 'play'
+  | 'pause'
+  | 'turntable'
+  | 'reset'
+  | 'download'
+  | 'expand'
   | 'types'
   | 'moves'
   | 'abilities'
   | 'telemetry'
-  | 'hardware'
   | 'random'
   | 'star'
   | 'close'
@@ -55,13 +61,18 @@ const lines = {
   sort: 'M7 20V4L3 8m4-4 4 4m6-4v16l-4-4m4 4 4-4',
   party:
     'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm-6 10a4 4 0 1 1-8 0 4 4 0 1 1 8 0Zm12 0a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM8 7h8M2 17h8m4 0h8',
-  compare: 'M10 4H3v16h7zm4 0h7v16h-7zM6 16v-5m11 5V8',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4L19 5',
+  moon: 'M20.8 14.1A9 9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z',
+  play: 'M7 4v16l13-8Z',
+  pause: 'M8 5v14m8-14v14',
+  turntable: 'M7 7C4 8 2 10 2 12c0 3 4.5 5.5 10 5.5S22 15 22 12c0-2-2-4-5-5M9 14l3 3.5L9 21M12 3v7',
+  reset: 'M4 11a8 8 0 1 1 2 6M4 5v6h6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+  expand: 'M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6',
   types: 'm12 2 4 6-4 6-4-6Zm-6 9 4 6-4 5-4-5Zm12 0 4 6-4 5-4-5Z',
   moves: 'M6 15 19 2h3v4L9 18ZM4 13l7 7m-5-2-4 4M3 7h4M3 3h8',
   abilities: 'm12 2 9 4v6q0 6-9 10-9-4-9-10V6Zm0 5 4 5-4 5-4-5Z',
   telemetry: 'M2 13h4l3-9 5 16 3-10 2 3h3',
-  hardware:
-    'm10 2-.5 3-3 1.5L4 5.7 2 10l2 2-2 2 2 4.3 2.5-.8 3 1.5.5 3h4l.5-3 3-1.5 2.5.8 2-4.3-2-2 2-2-2-4.3-2.5.8-3-1.5L14 2Zm-1.5 10a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0',
   star: 'm12 2 3 6.3 7 1-5 5 .95 7L12 18l-6 3.3 1-7-5-5 7-1Z',
   close: 'M5 5l14 14M5 19 19 5',
   'chevron-left': 'm15 5-7 7 7 7',

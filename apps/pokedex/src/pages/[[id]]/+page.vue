@@ -148,7 +148,7 @@ const species = computed(() => {
  *
  * The read can answer a frame before the screen can be painted whole (the types are in the same
  * payload, but the chain's bitmaps have to be decoded), and rendering from `species` directly is
- * exactly how a screen assembles itself in front of the reader: the move readout and the counter
+ * exactly how a screen assembles itself in front of the reader: the move rows and the count
  * paint from the learnset, so they landed a frame before the nameplate they belong to. Every value
  * below that feeds a pixel comes from this one instead, so the screen has a single source of "what
  * may be painted" and a single frame in which it becomes true.
@@ -202,7 +202,7 @@ const learnset = computed<readonly MoveEntry[]>(() =>
 /**
  * The generation on screen: the URL's choice, or the newest generation the species appears in — the
  * default the fixture API itself answers with (`shared/learnset.ts`), so an untouched screen shows
- * `1 / 48` for Bulbasaur rather than the 86 moves the nine generations union to.
+ * `48 moves` for Bulbasaur rather than the 86 moves the nine generations union to.
  *
  * A chosen generation the species is not in falls back to its newest: a learnset panel that shows
  * nothing is not a learnset, and 248 of the 1025 species were last printed before Gen 9. The chips
@@ -263,45 +263,6 @@ const generations = computed<readonly number[]>(() =>
     (left, right) => left - right,
   ),
 );
-
-const moveTotal = computed(() => moves.value.length);
-
-const moveIndex = ref(0);
-
-/** The move on display, or `null` while the route's documents are in flight. */
-const currentMove = computed<MoveEntry | null>(() => moves.value[moveIndex.value] ?? null);
-
-/** The counter's numerator, 1-based and clamped so the readout can never say `0 / 47`. */
-const movePosition = computed(() => Math.min(moveIndex.value + 1, Math.max(1, moveTotal.value)));
-
-watch(
-  [id, generation, game, linkedMove],
-  () => {
-    moveIndex.value = Math.max(
-      0,
-      moves.value.findIndex((entry) => entry.move.slug === linkedMove.value),
-    );
-  },
-  { immediate: true },
-);
-
-watch(moveTotal, (total) => {
-  if (moveIndex.value > total - 1) {
-    moveIndex.value = Math.max(0, total - 1);
-  }
-});
-
-/** The arrows' two moves: local index arithmetic, no read. */
-function showNextMove(): void {
-  if (moveIndex.value < moveTotal.value - 1) {
-    moveIndex.value += 1;
-  }
-}
-function showPreviousMove(): void {
-  if (moveIndex.value > 0) {
-    moveIndex.value -= 1;
-  }
-}
 
 /**
  * The species' own neighbours in the National Dex, and the transitions that carry the reader between
@@ -679,16 +640,11 @@ onBeforeUnmount(() => {
         @select-game="game = $event"
         :types="types"
         :id="id"
-        :move="currentMove"
-        :position="movePosition"
-        :total="moveTotal"
         :loading="loading"
         :generations="generations"
         :generation="generation"
         :species-generation="chosenGeneration"
         @select-generation="selectGeneration"
-        @next="showNextMove"
-        @previous="showPreviousMove"
       />
     </div>
   </div>

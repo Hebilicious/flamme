@@ -12,7 +12,11 @@ defineProps<{
   readonly section: string;
   readonly handheld: boolean;
 }>();
-const emit = defineEmits<{ readonly search: []; readonly random: []; readonly tools: [] }>();
+const emit = defineEmits<{
+  readonly search: [];
+  readonly random: [event: MouseEvent];
+  readonly tools: [];
+}>();
 const route = useRoute();
 const router = useRouter();
 const searchUrl = computed(
@@ -54,7 +58,7 @@ function search(event: MouseEvent): void {
     <a class="tab search" :href="searchUrl" aria-haspopup="dialog" @click="search">
       <InstrumentIcon name="search" :size="22" /><span class="tab-label">Search</span>
     </a>
-    <button type="button" class="tab" data-testid="mobile-random" @click="emit('random')">
+    <button type="button" class="tab" data-testid="mobile-random" @click="emit('random', $event)">
       <InstrumentIcon name="random" :size="22" /><span class="tab-label">Random</span>
     </button>
     <button

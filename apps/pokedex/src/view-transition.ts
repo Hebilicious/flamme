@@ -13,8 +13,8 @@
  *   change that does not travel) is published as an attribute on `<html>` before the transition
  *   starts, and `styles.css` reads it: a return settles faster than a push.
  *
- * There is **one** transition and it names **one** element, the app's shared sprite slot
- * (`src/sprite-slot.ts` owns the name and the measured travel). The source of the move (the row the
+ * Route changes name the shared sprite slot. Search names its dialog separately.
+ * `src/sprite-slot.ts` owns the name and measured travel. The source of the move (the row the
  * reader activated, or the hero they are leaving) and its destination (the species screen's hero)
  * both wear it, and every navigation that lands on a species screen goes through
  * {@link prepareSpriteMorph} before the browser captures the old screen. The chrome is never named
@@ -162,6 +162,7 @@ export async function runViewTransition(
     return false;
   }
 
+  void transition.ready?.catch(() => {});
   const animationDone = transition.finished
     .catch(() => {})
     .then(() => {
