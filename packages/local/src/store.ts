@@ -24,8 +24,10 @@ import {
   HttpError,
   SnapshotLimitExceededError,
   SnapshotScopeMismatchError,
+  allocateCorrelationId,
   applyOperations,
   checkSnapshotScope,
+  emitRequestTrace,
   isAbortError,
   isPersistedQueryMiss,
   marshalInputs,
@@ -40,7 +42,9 @@ import type {
   ClientPlugin,
   GraphQLResponseError,
   RecordId,
+  RequestCause,
   RequestContext,
+  RequestOutcomeKind,
   SerializedCache,
   TransportRequest,
   TransportResponse,
@@ -2296,6 +2300,48 @@ class LocalFirstStore implements LocalFirst {
    * the server for the receipt alone: a 404 then means the mutation never committed.
    */
   async #deliver(entry: StoredMutation, replayOnly: boolean): Promise<Delivery> {
+    if (!LOCAL_DEV) {
+      return this.#deliverOnce(entry, replayOnly);
+    }
+    const client = this.#requireClient();
+    const correlationId = allocateCorrelationId(client);
+    const startedAt = Date.now();
+    const delivery = await this.#deliverOnce(entry, replayOnly);
+    const endedAt = Date.now();
+    const cause: RequestCause = { reason: 'offline-replay', detail: entry.id };
+    let outcome: RequestOutcomeKind;
+    let errors: readonly string[];
+    if (delivery.kind === 'aborted') {
+      outcome = 'aborted';
+      errors = [];
+    } else if (delivery.kind === 'confirmed') {
+      errors = delivery.errors?.map((err) => err.message) ?? [];
+      outcome = errors.length > 0 ? 'failed' : 'network';
+    } else if (delivery.kind === 'unsent') {
+      outcome = 'failed';
+      errors = ['404 unsent'];
+    } else {
+      outcome = 'failed';
+      errors = delivery.error === undefined ? [] : [delivery.error.message];
+    }
+    emitRequestTrace(client, {
+      correlationId,
+      operationName: entry.artifact.name,
+      kind: entry.artifact.kind,
+      hash: entry.artifact.hash,
+      policy: 'NetworkOnly',
+      cause,
+      causes: [cause],
+      outcome,
+      startedAt,
+      endedAt,
+      durationMs: Math.max(0, endedAt - startedAt),
+      errors,
+    });
+    return delivery;
+  }
+
+  async #deliverOnce(entry: StoredMutation, replayOnly: boolean): Promise<Delivery> {
     const client = this.#requireClient();
     const persisted = client.config.persistedQueries;
     const request: TransportRequest = {
@@ -2995,6 +3041,12 @@ function normalizePositiveFinite(value: number | undefined): number | undefined 
 }
 
 const LOCAL_LAYER_KEY: unique symbol = Symbol.for('flamme.localLayer');
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const LOCAL_DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env['NODE_ENV'] !== 'production');
 
 function markLocalLayer(layer: CacheLayer, entry: StoredMutation): void {
   Object.defineProperty(layer, LOCAL_LAYER_KEY, {

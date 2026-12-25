@@ -39,7 +39,7 @@ const { data, fetching, errors } = useQuery(SpeciesList);
 - App setup: `createFlamme` (accepting `mergeTypes`, `gc`, `staleTime`, `refetchOnFocus`, `refetchOnReconnect`, `persistedQueries`, `scalars`, `fetchMissing`, `local`, and `devtools` options), `FlammePlugin`, `useFlamme`, `useClientFor`, `bindClient`.
 - Composables: `useQuery` (supporting `pollInterval` with visibility pause/resume, `refetchOnFocus`, and `refetchOnReconnect`), `useAwaitedQuery`, `useFragment` (supporting `fetchMissing`, `refetch()`, and `<Suspense>`), `useRefetchableFragment`, `usePaginatedFragment`, `useMutation` (supporting `{ local: false }`, per-call `mutateOutcome()`, `discard()`, and structured `GraphQLResponseError[]` rejections consistently with `client.mutate`), `useSubscription`, `useDeferred`, `useSyncStatus`.
 - DevTools (`@flamme-graphql/vue/devtools`): `setupFlammeDevtools`, `extractDevtoolsSnapshot`, `buildInspectorTree`, `buildInspectorState`, `createDevtoolsTracker` (automatically registered in dev builds and tree-shaken to 0 bytes in production).
-- Testing (`@flamme-graphql/vue/testing`): `mountWithFlamme`, `createFlammeTestingPlugin`, plus `createMockClient` and `mockFragment` re-exported from `@flamme-graphql/runtime/testing` (0 bytes in production bundles).
+- Testing (`@flamme-graphql/vue/testing`): `mountWithFlamme`, `createFlammeTestingPlugin`, plus `createMockClient`, `mockFragment`, and `requestLog` re-exported from `@flamme-graphql/runtime/testing` (0 bytes in production bundles).
 - Components & helpers: `Deferred`, `Pending`, `PendingValue`, `createFragmentRef`, `isComplete`, `isLoaded`, `isPending`, `fragmentKey`, `isFragmentRef`.
 
 ## License

@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/testing"
-exports: 122
+exports: 124
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -779,6 +779,7 @@ interface DevtoolsLiveSubscriptionSnapshot {
 ```ts
 interface DevtoolsOperationSnapshot {
   readonly id: number;
+  readonly correlationId?: number;
   readonly name: string;
   readonly kind: ArtifactKind;
   readonly hash: string;
@@ -786,6 +787,10 @@ interface DevtoolsOperationSnapshot {
   readonly variables: Variables;
   readonly status: "pending" | "complete" | "error" | "aborted";
   readonly source: DataSource | null;
+  readonly cause?: RequestCause;
+  readonly causes?: readonly RequestCause[];
+  readonly outcome?: RequestOutcomeKind;
+  readonly after?: number;
   readonly startedAt: number;
   readonly endedAt: number | null;
   readonly durationMs: number | null;
@@ -874,6 +879,7 @@ interface DevtoolsTracker {
   operations(): readonly DevtoolsOperationSnapshot[];
   subscribe(listener: (operation?: DevtoolsOperationSnapshot) => void): () => void;
   recordSubscription(event: SubscriptionActivityEvent): void;
+  recordTrace(event: RequestTraceEvent): void;
   clear(): void;
 }
 ```
@@ -1162,4 +1168,4 @@ function mountWithFlamme<TProps extends Record<string, unknown> = Record<string,
 ): MountedFlamme;
 ```
 
-Re-exported from [`@flamme-graphql/runtime/testing`](/api-reference/runtime): [`createMockClient`](/api-reference/runtime#createmockclient), [`mockFragment`](/api-reference/runtime#mockfragment), [`MockClient`](/api-reference/runtime#mockclient), [`MockClientOptions`](/api-reference/runtime#mockclientoptions), [`MockFragmentOptions`](/api-reference/runtime#mockfragmentoptions), [`MockIncrementalPart`](/api-reference/runtime#mockincrementalpart), [`MockResetOptions`](/api-reference/runtime#mockresetoptions), [`MockResponse`](/api-reference/runtime#mockresponse), [`MockResponseHandler`](/api-reference/runtime#mockresponsehandler), [`MockSubscriptionSource`](/api-reference/runtime#mocksubscriptionsource).
+Re-exported from [`@flamme-graphql/runtime/testing`](/api-reference/runtime): [`createMockClient`](/api-reference/runtime#createmockclient), [`mockFragment`](/api-reference/runtime#mockfragment), [`requestLog`](/api-reference/runtime#requestlog), [`MockClient`](/api-reference/runtime#mockclient), [`MockClientOptions`](/api-reference/runtime#mockclientoptions), [`MockFragmentOptions`](/api-reference/runtime#mockfragmentoptions), [`MockIncrementalPart`](/api-reference/runtime#mockincrementalpart), [`MockResetOptions`](/api-reference/runtime#mockresetoptions), [`MockResponse`](/api-reference/runtime#mockresponse), [`MockResponseHandler`](/api-reference/runtime#mockresponsehandler), [`MockSubscriptionSource`](/api-reference/runtime#mocksubscriptionsource), [`RequestLog`](/api-reference/runtime#requestlog).

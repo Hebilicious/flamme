@@ -39,10 +39,13 @@ import type {
   GraphQLResponseError,
   QueryOptions,
   QueryResult,
+  RequestCause,
   Variables,
 } from '@flamme-graphql/runtime';
 
 import { useClientFor } from '@flamme-graphql/vue';
+
+import { DEV } from './dev.js';
 
 import {
   adoptPrefetchErrors,
@@ -591,6 +594,7 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
               options.policy,
               controller.signal,
               firstPayloadListener(read),
+              DEV ? { reason: 'route-load', detail: route.fullPath } : undefined,
             ),
           )
           .finally(() => {
@@ -732,7 +736,13 @@ export function prefetch<A extends Artifact<'query'>>(
 ): Promise<QueryResult<ArtifactData<A>>> {
   return client.query<ArtifactData<A>>(
     asQueryArtifact(artifact),
-    requestOptions(asVariables(variables), options.policy, options.signal),
+    requestOptions(
+      asVariables(variables),
+      options.policy,
+      options.signal,
+      undefined,
+      DEV ? { reason: 'route-prefetch', detail: artifact.name } : undefined,
+    ),
   );
 }
 
@@ -782,7 +792,13 @@ export async function prefetchFragment<F extends Artifact<'fragment'>, P extends
   try {
     await client.query<ArtifactData<P>>(
       asQueryArtifact(options.parent),
-      requestOptions(asVariables(options.variables), options.policy, options.signal),
+      requestOptions(
+        asVariables(options.variables),
+        options.policy,
+        options.signal,
+        undefined,
+        DEV ? { reason: 'route-prefetch', detail: fragment.name } : undefined,
+      ),
     );
   } catch (error) {
     const partial = readFragment(client, document, reference);
@@ -871,12 +887,14 @@ function requestOptions(
   policy: CachePolicy | undefined,
   signal: AbortSignal | undefined,
   onFirstPayload?: (result: QueryResult) => void,
+  cause?: RequestCause,
 ): QueryOptions {
   return {
     variables,
     ...(onFirstPayload === undefined ? {} : { onFirstPayload }),
     ...(policy === undefined ? {} : { policy }),
     ...(signal === undefined ? {} : { signal }),
+    ...(DEV && cause !== undefined ? { cause } : {}),
   };
 }
 

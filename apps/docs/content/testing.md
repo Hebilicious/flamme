@@ -159,6 +159,42 @@ wrapper.unmount();
 testing.dispose();
 ```
 
+## Recording causal request logs
+
+Attach `requestLog(client)` (imported from `@flamme-graphql/runtime/testing` or `@flamme-graphql/vue/testing`) to assert why each request fired, whether a read hit the cache or deduped onto an in-flight leader, and which variable names changed:
+
+```ts:test/causality.test.ts
+import { createMockClient, requestLog } from "@flamme-graphql/runtime/testing";
+import { SpeciesDetail } from "$flamme";
+
+const mock = createMockClient({ keys: { Species: ["id"] } });
+const log = requestLog(mock);
+
+mock.respond(SpeciesDetail, {
+  data: { species: { __typename: "Species", id: 25, name: "Pikachu" } },
+});
+
+await mock.client.query(SpeciesDetail, {
+  variables: { id: 25 },
+  cause: { reason: "mount" },
+});
+await mock.client.query(SpeciesDetail, {
+  variables: { id: 25 },
+  cause: { reason: "mount" },
+});
+
+expect(log.sent).toEqual([
+  "SpeciesDetail [mount] -> network (#1)",
+  "SpeciesDetail [mount] -> cache-hit (#2)",
+]);
+
+log.clear();
+log.stop();
+mock.dispose();
+```
+
+`log.entries` holds the structured `RequestTraceEvent` objects (`correlationId`, `cause`, `causes`, `outcome`, `after`, `errors`). For `variables` triggers, `cause.changedVariables` records only sorted variable names and never values.
+
 ## Related pages
 
 - [Fragments](/fragments) for masked `$key` props and fragment composition.

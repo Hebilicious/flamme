@@ -11,6 +11,7 @@ const VUE_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/vue/src/index.ts');
 const RUNTIME_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/runtime/src/index.ts');
 const LOCAL_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/local/src/index.ts');
 const LOCAL_VUE_ENTRY = join(REPO_ROOT, 'packages/local/src/vue.ts');
+const ROUTER_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/router/src/index.ts');
 
 const INSTRUMENTATION_IDENTIFIERS = [
   'flamme-graphql:operations',
@@ -45,6 +46,26 @@ const TESTING_IDENTIFIERS = [
   'mockFragment',
   'mountWithFlamme',
   'createFlammeTestingPlugin',
+  'requestLog',
+  'formatRequestTraceLine',
+];
+
+const CAUSAL_IDENTIFIERS = [
+  'observeRequestTrace',
+  'emitRequestTrace',
+  'allocateCorrelationId',
+  'clientTraceListeners',
+  'clientCorrelationCounters',
+  'changedVariableNames',
+  'formatRequestCause',
+  'batcherInFlightMeta',
+  'route-load',
+  'route-prefetch',
+  'offline-replay',
+  'missing-fields',
+  'client-defer',
+  'changedVariables',
+  'cache-hit',
 ];
 
 async function bundleApp(
@@ -70,6 +91,7 @@ async function bundleApp(
           { find: /^@flamme-graphql\/runtime$/, replacement: RUNTIME_PACKAGE_ENTRY },
           { find: /^@flamme-graphql\/local$/, replacement: LOCAL_PACKAGE_ENTRY },
           { find: /^@flamme-graphql\/local\/vue$/, replacement: LOCAL_VUE_ENTRY },
+          { find: /^@flamme-graphql\/router$/, replacement: ROUTER_PACKAGE_ENTRY },
         ],
       },
       build: {
@@ -77,7 +99,7 @@ async function bundleApp(
         minify,
         rollupOptions: {
           input: entry,
-          external: ['vue'],
+          external: ['vue', 'vue-router', 'vue-router/experimental'],
         },
       },
     });
@@ -103,24 +125,29 @@ function appFixture(devtoolsLine: string): string {
   return [
     "import { createFlamme, useFragment, useMutation, useQuery, useSubscription } from '@flamme-graphql/vue';",
     "import { memoryAdapter } from '@flamme-graphql/local';",
-    'function boot(q: any, f: any, m: any, s: any, ref: any) {',
+    "import { prefetch, prefetchRoute, queryLoader } from '@flamme-graphql/router';",
+    'function boot(q: any, f: any, m: any, s: any, ref: any, router: any) {',
     '  const flamme = createFlamme({',
     '    fetch: async () => ({ data: {} }),',
     '    subscribe: () => () => undefined,',
     '    local: { adapter: memoryAdapter(), key: "prod-tree-shake" },',
     devtoolsLine,
     '  });',
-    '  return { flamme, q: useQuery(q), f: useFragment(f, ref), m: useMutation(m), s: useSubscription(s) };',
+    '  const loader = queryLoader({ client: flamme.client, artifact: q });',
+    '  return { flamme, loader, prefetch: () => prefetch(flamme.client, q, {}), warm: () => prefetchRoute(flamme.client, router, "/"), q: useQuery(q), f: useFragment(f, ref), m: useMutation(m), s: useSubscription(s) };',
     '}',
     'Reflect.set(globalThis, "__flammeBoot", boot);',
   ].join('\n');
 }
 
 describe('Vue DevTools production tree-shaking', () => {
-  it('eliminates 100% of DevTools and dev-only instrumentation (0 bytes overhead) in production builds', async () => {
+  it('eliminates 100% of DevTools, causal tracing, and dev-only instrumentation (0 bytes overhead) in production builds', async () => {
     const devBundle = await bundleApp(appFixture('    devtools: true,'), 'development', false);
     expect(devBundle.length).toBeGreaterThan(10_000);
     for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
+      expect(devBundle).toContain(identifier);
+    }
+    for (const identifier of CAUSAL_IDENTIFIERS) {
       expect(devBundle).toContain(identifier);
     }
 
@@ -141,6 +168,9 @@ describe('Vue DevTools production tree-shaking', () => {
         expect(bundle).not.toContain(identifier);
       }
       for (const identifier of TESTING_IDENTIFIERS) {
+        expect(bundle).not.toContain(identifier);
+      }
+      for (const identifier of CAUSAL_IDENTIFIERS) {
         expect(bundle).not.toContain(identifier);
       }
     }

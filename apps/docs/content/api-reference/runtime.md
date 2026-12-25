@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 209
+exports: 222
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -939,6 +939,7 @@ class Client {
     reference: FragmentReference | TKey,
     options?: {
       readonly signal?: AbortSignal;
+      readonly cause?: RequestCause;
     },
   ): Promise<void>;
   async refetchFragment(
@@ -1081,6 +1082,7 @@ interface MutationOptions {
   readonly variables: Variables;
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly signal?: AbortSignal;
+  readonly cause?: RequestCause;
 }
 ```
 
@@ -1143,6 +1145,7 @@ interface QueryOptions {
   readonly setup?: boolean;
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  readonly cause?: RequestCause;
   readonly onFirstPayload?: (result: QueryResult) => void;
   readonly sendOptions?: {
     readonly silenceEcho?: boolean;
@@ -1297,6 +1300,9 @@ interface RequestContext<TData = unknown> {
   readonly policy: CachePolicy;
   readonly signal: AbortSignal;
   readonly requestId: number;
+  readonly correlationId?: number;
+  readonly cause?: RequestCause;
+  readonly causes?: readonly RequestCause[];
   readonly setup: boolean;
   readonly silenceEcho: boolean;
   readonly layer: CacheLayer | null;
@@ -1304,6 +1310,130 @@ interface RequestContext<TData = unknown> {
   commit(patch: Partial<QueryResult<TData>>): void;
   fetchNetwork(): Promise<TransportResponse>;
 }
+```
+
+### `allocateCorrelationId`
+
+`function` · `src/causality.ts`
+
+```ts
+function allocateCorrelationId(client: Client): number;
+```
+
+### `changedVariableNames`
+
+`function` · `src/causality.ts`
+
+```ts
+function changedVariableNames(
+  previous: Variables | null | undefined,
+  next: Variables | null | undefined,
+): readonly string[];
+```
+
+### `emitRequestTrace`
+
+`function` · `src/causality.ts`
+
+```ts
+function emitRequestTrace(client: Client, event: RequestTraceEvent): void;
+```
+
+### `formatRequestCause`
+
+`function` · `src/causality.ts`
+
+```ts
+function formatRequestCause(cause: RequestCause): string;
+```
+
+### `formatRequestTraceLine`
+
+`function` · `src/causality.ts`
+
+```ts
+function formatRequestTraceLine(event: RequestTraceEvent): string;
+```
+
+### `observeRequestTrace`
+
+`function` · `src/causality.ts`
+
+```ts
+function observeRequestTrace(client: Client, listener: RequestTraceListener): () => void;
+```
+
+### `RequestCause`
+
+`interface` · `src/causality.ts`
+
+```ts
+interface RequestCause {
+  readonly reason: RequestCauseReason;
+  readonly changedVariables?: readonly string[];
+  readonly after?: number;
+  readonly detail?: string;
+}
+```
+
+### `RequestCauseReason`
+
+`type` · `src/causality.ts`
+
+```ts
+type RequestCauseReason =
+  | "mount"
+  | "route-load"
+  | "route-prefetch"
+  | "variables"
+  | "enabled"
+  | "refetch"
+  | "poll"
+  | "focus"
+  | "reconnect"
+  | "page"
+  | "missing-fields"
+  | "client-defer"
+  | "offline-replay"
+  | "manual";
+```
+
+### `RequestOutcomeKind`
+
+`type` · `src/causality.ts`
+
+```ts
+type RequestOutcomeKind = "cache-hit" | "deduped" | "network" | "aborted" | "failed";
+```
+
+### `RequestTraceEvent`
+
+`interface` · `src/causality.ts`
+
+```ts
+interface RequestTraceEvent {
+  readonly correlationId: number;
+  readonly operationName: string;
+  readonly kind: ArtifactKind;
+  readonly hash: string;
+  readonly policy: CachePolicy;
+  readonly cause: RequestCause;
+  readonly causes: readonly RequestCause[];
+  readonly outcome: RequestOutcomeKind;
+  readonly after?: number;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  readonly durationMs: number;
+  readonly errors: readonly string[];
+}
+```
+
+### `RequestTraceListener`
+
+`type` · `src/causality.ts`
+
+```ts
+type RequestTraceListener = (event: RequestTraceEvent) => void;
 ```
 
 ### `createQueryLifecycle`
@@ -1435,6 +1565,7 @@ interface SendOptions {
   };
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly persistMaxAge?: number;
+  readonly cause?: RequestCause;
 }
 ```
 
@@ -2692,7 +2823,7 @@ function createSSRClient(config: CoreConfig, snapshot?: string): SSRClient;
 
 ## `@flamme-graphql/runtime/testing`
 
-Server-free deterministic mock client (`createMockClient`) and strict fragment seeder (`mockFragment`). Zero bytes in production bundles.
+Server-free deterministic mock client (`createMockClient`), strict fragment seeder (`mockFragment`), and causal request logger (`requestLog`). Zero bytes in production bundles.
 
 ### `MockClientOptions`
 
@@ -2810,6 +2941,27 @@ interface MockFragmentOptions {
 
 ```ts
 function createMockClient(options?: MockClientOptions): MockClient;
+```
+
+### `RequestLog`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface RequestLog {
+  readonly entries: readonly RequestTraceEvent[];
+  readonly sent: readonly string[];
+  clear(): void;
+  stop(): void;
+}
+```
+
+### `requestLog`
+
+`function` · `src/testing.ts`
+
+```ts
+function requestLog(target: Client | MockClient): RequestLog;
 ```
 
 ### `mockFragment`

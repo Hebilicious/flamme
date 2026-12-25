@@ -9,6 +9,7 @@ import type { Client } from '@flamme-graphql/runtime';
 import {
   createMockClient,
   mockFragment,
+  requestLog,
   type MockClient,
   type MockClientOptions,
   type MockFragmentOptions,
@@ -17,11 +18,12 @@ import {
   type MockResponse,
   type MockResponseHandler,
   type MockSubscriptionSource,
+  type RequestLog,
 } from '@flamme-graphql/runtime/testing';
 
 import { createFlammeWithOwnership, type FlammeApp, type FlammeClientOptions } from './client.js';
 
-export { createMockClient, mockFragment };
+export { createMockClient, mockFragment, requestLog };
 export type {
   MockClient,
   MockClientOptions,
@@ -31,6 +33,7 @@ export type {
   MockResponse,
   MockResponseHandler,
   MockSubscriptionSource,
+  RequestLog,
 };
 
 /** Options for {@link createFlammeTestingPlugin}. */

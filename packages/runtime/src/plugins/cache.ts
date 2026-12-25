@@ -9,7 +9,7 @@
  */
 import type { Artifact, CachePolicy, DataSource } from '../artifact.js';
 import { isLoadingFrame } from '../loading.js';
-import { devWarn } from '../dev.js';
+import { DEV, devWarn } from '../dev.js';
 import { FlammeRuntimeError, NetworkError } from '../errors.js';
 import {
   advanceDeferredState,
@@ -446,6 +446,7 @@ async function consumeClientDeferred(
           spec,
           variables,
           ctx.signal,
+          DEV ? ctx.correlationId : undefined,
         );
         if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
           return;

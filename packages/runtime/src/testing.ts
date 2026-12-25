@@ -12,12 +12,14 @@ import type {
   ClientConfig,
   GraphQLResponseError,
   IncrementalPatch,
+  RequestTraceEvent,
   SubscribeFn,
   TransportFn,
   TransportRequest,
   TransportResponse,
   Variables,
 } from '@flamme-graphql/runtime';
+import { formatRequestTraceLine, observeRequestTrace } from './causality.js';
 import { Client as RuntimeClient, createClient } from './client.js';
 import { canonicalJSON, fnv1a32, isRecord, keyFieldsForType } from './cache/keys.js';
 import { HttpError, MissingRecordError } from './errors.js';
@@ -528,6 +530,45 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
       resetTransport();
       client.dispose();
     },
+  };
+}
+
+/** Deterministic causal request log attached to a client in tests. */
+export interface RequestLog {
+  /** Every settled request trace event captured since attachment or last `clear()`. */
+  readonly entries: readonly RequestTraceEvent[];
+  /** Compact deterministic summary lines (`Operation [cause] -> outcome (#id)`), one per entry. */
+  readonly sent: readonly string[];
+  /** Clears captured entries without detaching the observer. */
+  clear(): void;
+  /** Detaches the observer from the client. */
+  stop(): void;
+}
+
+/**
+ * Attaches a DEV/test causal request log to `target` (`Client` or `MockClient`).
+ *
+ * Captures every settled query, mutation, subscription, missing-field recovery, client-mode
+ * `@defer`, route load/prefetch, deduped join, and offline replay with its cause, correlation ID,
+ * parent `after` link, and final outcome.
+ */
+export function requestLog(target: Client | MockClient): RequestLog {
+  const client = resolveClient(target);
+  const entries: RequestTraceEvent[] = [];
+  const stop = observeRequestTrace(client, (event) => {
+    entries.push(event);
+  });
+  return {
+    get entries() {
+      return entries;
+    },
+    get sent() {
+      return entries.map(formatRequestTraceLine);
+    },
+    clear() {
+      entries.length = 0;
+    },
+    stop,
   };
 }
 

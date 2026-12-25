@@ -178,7 +178,7 @@ export const SECTIONS: readonly SectionDefinition[] = [
     title: '@flamme-graphql/runtime/testing',
     entry: 'packages/runtime/src/testing.ts',
     blurb:
-      'Server-free deterministic mock client (`createMockClient`) and strict fragment seeder (`mockFragment`). Zero bytes in production bundles.',
+      'Server-free deterministic mock client (`createMockClient`), strict fragment seeder (`mockFragment`), and causal request logger (`requestLog`). Zero bytes in production bundles.',
   },
   {
     key: 'vue',

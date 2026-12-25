@@ -106,6 +106,21 @@ export type {
 
 export { requestStateOf } from './pipeline.js';
 export type { ClientPlugin, PipelineStage, RequestContext } from './pipeline.js';
+export {
+  allocateCorrelationId,
+  changedVariableNames,
+  emitRequestTrace,
+  formatRequestCause,
+  formatRequestTraceLine,
+  observeRequestTrace,
+} from './causality.js';
+export type {
+  RequestCause,
+  RequestCauseReason,
+  RequestOutcomeKind,
+  RequestTraceEvent,
+  RequestTraceListener,
+} from './causality.js';
 
 export { createQueryLifecycle, DefaultQueryLifecycle } from './lifecycle.js';
 export type {

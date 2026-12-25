@@ -26,6 +26,7 @@
 import { marshalInputs, type Client, type QueryResult } from '@flamme-graphql/runtime';
 import type { RouteLocation, RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
 
+import { DEV } from './dev.js';
 import {
   beginPrefetch,
   clearPrefetchErrors,
@@ -87,6 +88,7 @@ export function prefetchRoute(
           variables: rawVariables,
           ...(loader.policy === undefined ? {} : { policy: loader.policy }),
           ...(options.signal === undefined ? {} : { signal: options.signal }),
+          ...(DEV ? { cause: { reason: 'route-prefetch', detail: target.fullPath } } : {}),
         });
       } catch (error) {
         endPrefetch(resolvedClient, loader.artifact.hash, variables, handle);

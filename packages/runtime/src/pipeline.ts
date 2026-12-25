@@ -14,6 +14,8 @@ import type {
   Variables,
 } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
+import type { RequestCause } from './causality.js';
+import { DEV } from './dev.js';
 import { NO_DEFERRED } from './incremental.js';
 import type { Client, TransportFn, TransportResponse } from './client.js';
 import type { OptimisticKeySite } from './optimistic.js';
@@ -30,6 +32,12 @@ export interface RequestContext<TData = unknown> {
   readonly signal: AbortSignal;
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number;
+  /** DEV-only monotonic per-client correlation ID; absent in production builds. */
+  readonly correlationId?: number;
+  /** DEV-only primary trigger that initiated this request; absent in production builds. */
+  readonly cause?: RequestCause;
+  /** DEV-only list of all triggers attached to this request (including deduped joiners). */
+  readonly causes?: readonly RequestCause[];
   /** The request was created with `setup: true`. */
   readonly setup: boolean;
   /** Suppress a write when the new data is identical to the previous data. */
@@ -149,6 +157,9 @@ export interface RequestContextInit<TData = unknown> {
   readonly subscriptionPolicy?: CachePolicy;
   readonly signal: AbortSignal;
   readonly requestId: number;
+  readonly correlationId?: number;
+  readonly cause?: RequestCause;
+  readonly causes?: readonly RequestCause[];
   readonly setup: boolean;
   readonly silenceEcho: boolean;
   readonly pageRequest: boolean;
@@ -236,6 +247,15 @@ export function createRequestContext<TData>(
     policy: init.policy,
     signal: init.signal,
     requestId: init.requestId,
+    ...(DEV && init.correlationId !== undefined ? { correlationId: init.correlationId } : {}),
+    ...(DEV && init.cause !== undefined ? { cause: init.cause } : {}),
+    ...(DEV && init.causes !== undefined
+      ? {
+          get causes(): readonly RequestCause[] {
+            return init.causes!;
+          },
+        }
+      : {}),
     setup: init.setup,
     silenceEcho: init.silenceEcho,
     get layer(): CacheLayer | null {
