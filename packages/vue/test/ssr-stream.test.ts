@@ -365,4 +365,74 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     shopClient.dispose();
     cmsClient.dispose();
   });
+
+  it('streamDeferredHtml cancel() wakes a parked read immediately without deadlocking', async () => {
+    const firstPayload = gate();
+    const parkedDefer = gate();
+    let transportSignal: AbortSignal | undefined;
+    let cancelled = 0;
+
+    const client = createClient({
+      fetch: async (_req, signal) => {
+        transportSignal = signal;
+        return {
+          data: { species: { __typename: 'Species', id: 1, name: 'Squirtle' } },
+          hasNext: true,
+          patches: (async function* () {
+            await parkedDefer.promise;
+            yield {
+              path: ['species'],
+              label: 'chain',
+              data: {
+                __typename: 'Species',
+                evolution_chain: [{ __typename: 'Species', id: 8, name: 'Wartortle' }],
+              },
+              hasNext: false,
+            };
+          })(),
+        };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    client.cache.registerFragment('EvolutionChain', chainSelection);
+    const flamme = createFlamme({ client });
+    const ssrStream = client.createSsrStream();
+    const queryPromise = client.query(pageArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    ssrStream.captureInitial();
+
+    const htmlStream = streamDeferredHtml({
+      shell: renderToWebStream(createStreamingApp(flamme)),
+      stream: ssrStream,
+      onCancel: () => {
+        cancelled += 1;
+        flamme.dispose();
+      },
+    });
+    const reader = htmlStream.getReader();
+    const decoder = new TextDecoder();
+    const readUntilBootstrap = async (acc = ''): Promise<string> => {
+      if (acc.includes('.bootstrap=')) {
+        return acc;
+      }
+      const next = await reader.read();
+      expect(next.done).toBe(false);
+      return readUntilBootstrap(acc + decoder.decode(next.value, { stream: true }));
+    };
+    await readUntilBootstrap();
+
+    const parkedRead = reader.read();
+    await reader.cancel();
+    const afterCancel = await parkedRead;
+    expect(afterCancel.done).toBe(true);
+    expect(cancelled).toBe(1);
+    expect(transportSignal?.aborted).toBe(true);
+
+    parkedDefer.resolve();
+    await queryPromise.catch(() => undefined);
+  });
 });

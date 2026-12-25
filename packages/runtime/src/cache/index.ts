@@ -717,8 +717,8 @@ export class Cache {
 
   /**
    * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`) into the base
-   * layer without touching optimistic layers, then marks touched records dirty for the caller to
-   * flush.
+   * layer with preserve-existing-field semantics (never overwriting committed browser writes or
+   * touching optimistic layers), then marks touched records dirty for the caller to flush.
    */
   applyStreamDelta(
     delta: {
@@ -732,22 +732,58 @@ export class Cache {
   ): void {
     const limits = resolveLimits(options.limits);
     const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
-    const records =
+    const validatedRecords =
       delta.records === undefined ? {} : validateRecords(delta.records, limits, budget);
-    const links = delta.links === undefined ? {} : validateLinks(delta.links, limits, budget);
+    const validatedLinks =
+      delta.links === undefined ? {} : validateLinks(delta.links, limits, budget);
     const lists = delta.lists === undefined ? {} : validateLists(delta.lists, limits, budget);
     const pages = delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget);
 
+    const base = this.storage.baseLayer();
+    const records: Record<RecordId, Record<string, unknown>> = {};
+    const links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
     const touched = new Set<RecordId>();
-    for (const recordId of Object.keys(records)) {
-      touched.add(recordId);
+
+    for (const [recordId, fields] of Object.entries(validatedRecords)) {
+      if (!this.storage.hasRecord(recordId, base)) {
+        records[recordId] = fields;
+        touched.add(recordId);
+        continue;
+      }
+      const missing: Record<string, unknown> = {};
+      let hasMissing = false;
+      for (const [field, value] of Object.entries(fields)) {
+        if (!this.storage.has(recordId, field, base)) {
+          missing[field] = value;
+          hasMissing = true;
+        }
+      }
+      if (hasMissing) {
+        records[recordId] = missing;
+        touched.add(recordId);
+      }
     }
-    for (const recordId of Object.keys(links)) {
-      touched.add(recordId);
+    for (const [recordId, fieldLinks] of Object.entries(validatedLinks)) {
+      if (!this.storage.hasRecord(recordId, base)) {
+        links[recordId] = fieldLinks;
+        touched.add(recordId);
+        continue;
+      }
+      const missing: Record<string, string | readonly (string | null)[] | null> = {};
+      let hasMissing = false;
+      for (const [field, value] of Object.entries(fieldLinks)) {
+        if (!this.storage.has(recordId, field, base)) {
+          missing[field] = value;
+          hasMissing = true;
+        }
+      }
+      if (hasMissing) {
+        links[recordId] = missing;
+        touched.add(recordId);
+      }
     }
     this.storage.fillMissing({ records, links });
 
-    const base = this.storage.baseLayer();
     for (const [name, list] of Object.entries(lists)) {
       const spec: ListSpec = { name, type: list.type, connection: list.connection };
       this.lists.register(name, spec);
@@ -757,11 +793,16 @@ export class Cache {
           touched.add(parentId);
         }
       }
-      this.lists.seed(name, list.ids, base, { preservePositions: true });
-      touched.add(listRecordId(name));
+      if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
+        this.lists.seed(name, list.ids, base, { preservePositions: true });
+        touched.add(listRecordId(name));
+      }
     }
 
     for (const [key, page] of Object.entries(pages)) {
+      if (this.#pages.has(key)) {
+        continue;
+      }
       const hydrated = fromSerializedPage(page);
       const entry = createPageEntry(hydrated, page.mode);
       entry.known.set(pageSignature(null, null), {

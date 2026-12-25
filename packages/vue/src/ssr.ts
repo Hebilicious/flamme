@@ -49,6 +49,7 @@ export {
   attachDeferredStream,
   DEFAULT_STREAM_GLOBAL_KEY,
   escapeJsonForScript,
+  mergeDeferredStreams,
   readDeferredBootstrap,
   renderBootstrapScript,
   renderPatchScriptChunk,

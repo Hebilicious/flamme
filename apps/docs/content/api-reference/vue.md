@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr"
-exports: 123
+exports: 124
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -1103,6 +1103,17 @@ const DEFAULT_STREAM_GLOBAL_KEY = "__FLAMME_STREAM__";
 
 ```ts
 function escapeJsonForScript(value: unknown): string;
+```
+
+### `mergeDeferredStreams`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function mergeDeferredStreams(
+  streams: Readonly<Record<string, SsrDeferredStream>> | SsrDeferredStream,
+  signal?: AbortSignal,
+): AsyncIterable<SerializedStreamPatch>;
 ```
 
 ### `readDeferredBootstrap`

@@ -8,11 +8,12 @@
  *    initial shell snapshot and are never double-streamed.
  * 2. Calling `captureInitial()` drains `client.serializeChanges()` to establish a delta baseline
  *    and returns `{ snapshot, pendingDeferred }`. If any `@defer` occurrence is still pending, the
- *    stream transitions to `streaming` and emits one `SerializedStreamPatch` per subsequent
- *    settlement until all pending occurrences finish or `AbortSignal` / `close()` cancels it.
- * 3. On the browser, `Client.applyStreamPatch` validates and merges the normalized cache delta into
- *    the base layer (never touching optimistic layers), updates `DeferredOccurrenceTracker`, and
- *    flushes cache + deferred subscribers.
+ *    stream transitions to `'streaming'` and emits one `SerializedStreamPatch` per subsequent
+ *    settlement (diffed at field/link granularity against already-sent records) until all pending
+ *    occurrences finish or `AbortSignal` / `close()` cancels it.
+ * 3. On the browser, `Client.applyStreamPatch` validates and merges missing fields/links into the
+ *    base layer (never overwriting committed browser writes or touching optimistic layers),
+ *    updates `DeferredOccurrenceTracker`, and flushes cache + deferred subscribers.
  */
 import type { RecordId } from './artifact.js';
 import type { Client, GraphQLResponseError } from './client.js';
@@ -85,6 +86,70 @@ export interface SsrDeferredStream {
   close(): void;
 }
 
+interface SentBaseline {
+  readonly records: Map<RecordId, Map<string, string>>;
+  readonly links: Map<RecordId, Map<string, string>>;
+}
+
+function recordBaseline(
+  baseline: SentBaseline,
+  records: Readonly<Record<RecordId, SerializedRecordFields>>,
+  links: Readonly<Record<RecordId, SerializedRecordLinks>>,
+): void {
+  for (const [recordId, fields] of Object.entries(records)) {
+    let sent = baseline.records.get(recordId);
+    if (sent === undefined) {
+      sent = new Map();
+      baseline.records.set(recordId, sent);
+    }
+    for (const [field, value] of Object.entries(fields)) {
+      sent.set(field, JSON.stringify(value));
+    }
+  }
+  for (const [recordId, recordLinks] of Object.entries(links)) {
+    let sent = baseline.links.get(recordId);
+    if (sent === undefined) {
+      sent = new Map();
+      baseline.links.set(recordId, sent);
+    }
+    for (const [field, value] of Object.entries(recordLinks)) {
+      sent.set(field, JSON.stringify(value));
+    }
+  }
+}
+
+function diffRecordEntries<V>(
+  incoming: Iterable<readonly [RecordId, Readonly<Record<string, V>> | null]>,
+  sentMap: Map<RecordId, Map<string, string>>,
+): Record<RecordId, Record<string, V>> | undefined {
+  let out: Record<RecordId, Record<string, V>> | undefined;
+  for (const [recordId, fields] of incoming) {
+    if (fields === null) {
+      continue;
+    }
+    let sent = sentMap.get(recordId);
+    let delta: Record<string, V> | undefined;
+    for (const [field, value] of Object.entries(fields)) {
+      const encoded = JSON.stringify(value);
+      if (sent?.get(field) === encoded) {
+        continue;
+      }
+      if (sent === undefined) {
+        sent = new Map();
+        sentMap.set(recordId, sent);
+      }
+      sent.set(field, encoded);
+      delta ??= {};
+      delta[field] = value;
+    }
+    if (delta !== undefined) {
+      out ??= {};
+      out[recordId] = delta;
+    }
+  }
+  return out;
+}
+
 function collectNonNullMap<V>(
   source: ReadonlyMap<string, V | null>,
 ): Record<string, V> | undefined {
@@ -106,16 +171,19 @@ function isNonEmptyRecord(value: Readonly<Record<string, unknown>> | undefined):
 function buildStreamPatch(
   clientName: string | undefined,
   changes: SerializedChanges,
+  baseline: SentBaseline,
   deferred: readonly SerializedDeferredSettlement[],
   hasNext: boolean,
 ): SerializedStreamPatch {
   if (changes.full) {
     const snap = changes.snapshot;
+    const records = diffRecordEntries(Object.entries(snap.records), baseline.records);
+    const links = diffRecordEntries(Object.entries(snap.links), baseline.links);
     return {
       v: 2,
       ...(clientName === undefined ? {} : { client: clientName }),
-      ...(isNonEmptyRecord(snap.records) ? { records: snap.records } : {}),
-      ...(isNonEmptyRecord(snap.links) ? { links: snap.links } : {}),
+      ...(records === undefined ? {} : { records }),
+      ...(links === undefined ? {} : { links }),
       ...(isNonEmptyRecord(snap.lists) ? { lists: snap.lists } : {}),
       ...(isNonEmptyRecord(snap.pages) ? { pages: snap.pages } : {}),
       fetchedAt: snap.fetchedAt,
@@ -123,8 +191,8 @@ function buildStreamPatch(
       hasNext,
     };
   }
-  const records = collectNonNullMap(changes.records);
-  const links = collectNonNullMap(changes.links);
+  const records = diffRecordEntries(changes.records, baseline.records);
+  const links = diffRecordEntries(changes.links, baseline.links);
   const lists = collectNonNullMap(changes.lists);
   const pages = collectNonNullMap(changes.pages);
   return {
@@ -149,9 +217,10 @@ export function createSsrDeferredStream(
   let state: SsrDeferredStreamState = options.signal?.aborted === true ? 'closed' : 'buffering';
   let initial: SerializedSsrBootstrap | null = null;
   let abortedNotified = false;
-  let subscribed = false;
+  const baseline: SentBaseline = { records: new Map(), links: new Map() };
   const queue: SerializedStreamPatch[] = [];
-  let waiter: ((result: IteratorResult<SerializedStreamPatch>) => void) | null = null;
+  const waiters: ((result: IteratorResult<SerializedStreamPatch>) => void)[] = [];
+  const cleanups: (() => void)[] = [];
 
   const notifyAbortOnce = (): void => {
     if (!abortedNotified) {
@@ -160,19 +229,9 @@ export function createSsrDeferredStream(
     }
   };
 
-  let unsubTracker: (() => void) | null = null;
-  const onSignalAbort = (): void => {
-    closeStream(true);
-  };
-
   const cleanupListeners = (): void => {
-    if (unsubTracker !== null) {
-      unsubTracker();
-      unsubTracker = null;
-    }
-    if (subscribed && options.signal !== undefined) {
-      options.signal.removeEventListener('abort', onSignalAbort);
-      subscribed = false;
+    for (const off of cleanups.splice(0)) {
+      off();
     }
   };
 
@@ -185,9 +244,7 @@ export function createSsrDeferredStream(
     }
     state = 'closed';
     cleanupListeners();
-    if (waiter !== null) {
-      const resolve = waiter;
-      waiter = null;
+    for (const resolve of waiters.splice(0)) {
       resolve({ value: undefined, done: true });
     }
     if (aborted) {
@@ -196,34 +253,45 @@ export function createSsrDeferredStream(
   };
 
   const pushPatch = (patch: SerializedStreamPatch): void => {
-    if (waiter !== null) {
-      const resolve = waiter;
-      waiter = null;
-      resolve({ value: patch, done: false });
+    const nextWaiter = waiters.shift();
+    if (nextWaiter !== undefined) {
+      nextWaiter({ value: patch, done: false });
       return;
     }
     queue.push(patch);
   };
 
   if (state !== 'closed') {
-    unsubTracker = tracker.onSettlement((settlements, hasPending) => {
-      if (state !== 'streaming') {
-        return;
-      }
-      if (settlements.length === 0 && !hasPending) {
-        closeStream(false);
-        return;
-      }
-      const changes = client.serializeChanges();
-      const patch = buildStreamPatch(client.config.name, changes, settlements, hasPending);
-      pushPatch(patch);
-      if (!hasPending) {
-        closeStream(false);
-      }
-    });
+    cleanups.push(
+      tracker.onSettlement((settlements, hasPending) => {
+        if (state !== 'streaming') {
+          return;
+        }
+        if (settlements.length === 0 && !hasPending) {
+          closeStream(false);
+          return;
+        }
+        const changes = client.serializeChanges();
+        const patch = buildStreamPatch(
+          client.config.name,
+          changes,
+          baseline,
+          settlements,
+          hasPending,
+        );
+        pushPatch(patch);
+        if (!hasPending) {
+          closeStream(false);
+        }
+      }),
+    );
     if (options.signal !== undefined) {
-      options.signal.addEventListener('abort', onSignalAbort, { once: true });
-      subscribed = true;
+      const signal = options.signal;
+      const onSignalAbort = (): void => {
+        closeStream(true);
+      };
+      signal.addEventListener('abort', onSignalAbort, { once: true });
+      cleanups.push(() => signal.removeEventListener('abort', onSignalAbort));
     }
     client.retain({
       dispose: () => {
@@ -241,6 +309,7 @@ export function createSsrDeferredStream(
     void client.serializeChanges();
     const snapshot = client.serialize();
     const pendingDeferred = client.serializePendingDeferred();
+    recordBaseline(baseline, snapshot.records, snapshot.links);
     initial = { snapshot, pendingDeferred };
     if (state === 'buffering') {
       if (pendingDeferred.length === 0 || options.signal?.aborted === true) {
@@ -264,7 +333,7 @@ export function createSsrDeferredStream(
             return Promise.resolve({ value: undefined, done: true });
           }
           return new Promise<IteratorResult<SerializedStreamPatch>>((resolve) => {
-            waiter = resolve;
+            waiters.push(resolve);
           });
         },
         return(): Promise<IteratorResult<SerializedStreamPatch>> {
