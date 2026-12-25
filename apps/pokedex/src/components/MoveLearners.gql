@@ -1,0 +1,9 @@
+fragment MoveLearners on Move {
+  slug
+  learnerCount
+  learners(limit: 1025) {
+    id
+    name
+    ...SpeciesTile
+  }
+}

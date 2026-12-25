@@ -1,4 +1,4 @@
-query MovesIndex {
+query MovesIndex($withSpecies: Boolean = false) {
   moves {
     slug
     name
@@ -13,5 +13,6 @@ query MovesIndex {
     ...MoveRow
     ...MoveFacts
     ...MoveTag
+    ...MoveLearners @include(if: $withSpecies)
   }
 }

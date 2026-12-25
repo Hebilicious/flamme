@@ -44,6 +44,8 @@ const { data: species } = useFragment(() => props.species, SpeciesTile);
 
 <style scoped>
 .tile {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 70px;
   display: flex;
   gap: 4px;
   align-items: center;

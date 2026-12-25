@@ -1,6 +1,7 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { useQuery, useSyncStatus } from '@flamme-graphql/vue';
+import { prefetch } from '@flamme-graphql/router';
+import { useFlamme, useQuery, useSyncStatus } from '@flamme-graphql/vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import {
   combinedEffectiveness,
@@ -18,6 +19,7 @@ import TeamSwitcher from '../../components/TeamSwitcher.vue';
 import SpeciesPicker from '../../components/SpeciesPicker.vue';
 import TypeBadge from '../../components/TypeBadge.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
+import MemberLoadout from '../../documents/MemberLoadout.gql';
 import MovesIndex from '../../documents/MovesIndex.gql';
 import AbilitiesIndex from '../../documents/AbilitiesIndex.gql';
 import { useTeamItems } from '../../team-items.js';
@@ -34,6 +36,7 @@ import {
   usePartyStore,
   type TeamMember,
 } from '../../party-store.js';
+import { canWarmSpecies } from '../../prefetch.js';
 import { usePartyWrite } from '../../party-write.js';
 import { queryValue } from '../../query-value.js';
 import { useSheets } from '../../sheet.js';
@@ -61,6 +64,7 @@ const { submit, fetching, rejected } = usePartyWrite();
 const route = useRoute();
 const router = useRouter();
 const sheets = useSheets();
+const client = useFlamme();
 const editing = computed(() => sheets.numbered('loadout'));
 /** The slot being filled or replaced, from 0; the URL counts from 1. */
 const choosing = computed(() => {
@@ -91,6 +95,15 @@ const abilityNames = computed(
   () => new Map(abilities.value?.abilities.map((ability) => [ability.slug, ability.name])),
 );
 const sync = useSyncStatus();
+/** Every member's loadout is ready before its key is pressed. */
+watch(
+  partyIds,
+  (ids) => {
+    if (!canWarmSpecies()) return;
+    for (const id of ids) void prefetch(client, MemberLoadout, { id }).catch(() => undefined);
+  },
+  { immediate: true },
+);
 const writes = computed(() =>
   sync.queue.value.filter((entry) => entry.artifact.name === SetParty.name),
 );
