@@ -1,0 +1,9 @@
+{
+  "summary": "Add deterministic Rust IR test fixture generator (generateDocumentFixture, flamme fixture, and MCP document_fixture) validated against @flamme-graphql/runtime/testing.",
+  "kind": "feature",
+  "changes": {
+    "cli": "minor",
+    "core": "minor",
+    "tooling": "patch"
+  }
+}
