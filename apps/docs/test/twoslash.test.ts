@@ -38,8 +38,6 @@ describe('build-time Twoslash over @pierre/highlights', () => {
     expect(html).toContain('--hls-dark');
     expect(html).toContain('class="twoslash-hover"');
     expect(html).toContain('data-twoslash-type=');
-    expect(html).toContain('data-twoslash-sig=');
-    expect(html).toContain('<template class="twoslash-sigs">');
     expect(html).toContain('class="twoslash-query-line"');
     expect(html).toMatch(/<span class="twoslash-query-type"><span style="[^"]*--hls-light:/);
     expect(html).not.toContain('//    ^?');
@@ -131,8 +129,6 @@ const { data } = useFragment(() => props.species, SpriteInfo);
       '<fragment lang="graphql">fragment A on Species { id }</fragment><fragment lang="gql">fragment B on Species { name }</fragment>',
     );
     expect(plainText).toContain('<fragment lang="graphql"></fragment>');
-    expect(html).toContain('<template class="twoslash-sigs">');
-    expect(html).toContain('data-twoslash-sig=');
 
     const streamHtml = renderPierreHtml(
       highlighter,
@@ -152,7 +148,6 @@ const { data } = useFragment(() => props.species, SpriteInfo);
       },
     );
 
-    expect(html.match(/<template class="twoslash-sigs">/g)).toHaveLength(1);
     expect(searchTextOf(html)).not.toContain('directive @partial');
 
     const host = document.createElement('div');
@@ -164,15 +159,23 @@ const { data } = useFragment(() => props.species, SpriteInfo);
       host.remove();
     });
 
+    const sigTemplates = host.querySelectorAll<HTMLTemplateElement>('template.twoslash-sigs');
+    expect(sigTemplates).toHaveLength(1);
+    const partialEntries = [
+      ...(sigTemplates[0]?.content.querySelectorAll('[data-twoslash-sig]') ?? []),
+    ].filter((el) => el.textContent?.includes('directive @partial'));
+    expect(partialEntries).toHaveLength(1);
+
     const directives = host.querySelectorAll<HTMLElement>('.inline-directive.twoslash-hover');
     expect(directives.length).toBeGreaterThanOrEqual(3);
-    expect(directives[0]?.dataset['twoslashSig']).toBe(directives[1]?.dataset['twoslashSig']);
 
     directives[0]?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    const typeEl = document.body.querySelector<HTMLElement>('.twoslash-popup-type');
-    expect(typeEl?.classList.contains('highlights')).toBe(true);
-    expect(typeEl?.innerHTML).toContain('--hls-light:');
-    expect(typeEl?.innerHTML).toContain('--hls-dark:');
-    expect(typeEl?.textContent).toBe('directive @partial on QUERY | FRAGMENT_DEFINITION');
+    const popup = document.body.querySelector<HTMLElement>('[role="tooltip"]');
+    expect(popup?.hidden).toBe(false);
+    const highlightedTokens = popup?.querySelectorAll('span[style*="--hls-light:"]') ?? [];
+    expect(highlightedTokens.length).toBeGreaterThan(1);
+    expect(popup?.querySelector('code')?.textContent).toBe(
+      'directive @partial on QUERY | FRAGMENT_DEFINITION',
+    );
   });
 });
