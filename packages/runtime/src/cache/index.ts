@@ -41,6 +41,8 @@ import {
   type SerializedChanges,
   type SerializedList,
   type SerializedPage,
+  type SerializedRecordFields,
+  type SerializedRecordLinks,
   type SnapshotLimits,
 } from '../serialize.js';
 import { GarbageCollector } from './gc.js';
@@ -710,6 +712,73 @@ export class Cache {
 
     if (!hadRecords) {
       this.stale.setSnapshotTime(validated.fetchedAt);
+    }
+  }
+
+  /**
+   * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`) into the base
+   * layer without touching optimistic layers, then marks touched records dirty and flushes
+   * subscriptions.
+   */
+  applyStreamDelta(
+    delta: {
+      readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
+      readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
+      readonly lists?: Readonly<Record<string, SerializedList>>;
+      readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly fetchedAt?: number;
+    },
+    options: Omit<HydrateOptions, 'merge'> = {},
+  ): void {
+    const limits = resolveLimits(options.limits);
+    const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
+    const records =
+      delta.records === undefined ? {} : validateRecords(delta.records, limits, budget);
+    const links = delta.links === undefined ? {} : validateLinks(delta.links, limits, budget);
+    const lists = delta.lists === undefined ? {} : validateLists(delta.lists, limits, budget);
+    const pages = delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget);
+
+    const touched = new Set<RecordId>();
+    for (const recordId of Object.keys(records)) {
+      touched.add(recordId);
+    }
+    for (const recordId of Object.keys(links)) {
+      touched.add(recordId);
+    }
+    this.storage.fillMissing({ records, links });
+
+    const base = this.storage.baseLayer();
+    for (const [name, list] of Object.entries(lists)) {
+      const spec: ListSpec = { name, type: list.type, connection: list.connection };
+      this.lists.register(name, spec);
+      if (list.parents !== undefined) {
+        this.lists.restoreParents(name, list.parents, 'preserve');
+        for (const parentId of list.parents) {
+          touched.add(parentId);
+        }
+      }
+      this.lists.seed(name, list.ids, base, { preservePositions: true });
+      touched.add(listRecordId(name));
+    }
+
+    for (const [key, page] of Object.entries(pages)) {
+      const hydrated = fromSerializedPage(page);
+      const entry = createPageEntry(hydrated, page.mode);
+      entry.known.set(pageSignature(null, null), {
+        snapshot: hydrated,
+        after: null,
+        before: null,
+      });
+      this.#pages.set(key, entry);
+      this.#trackPage(key);
+    }
+
+    if (typeof delta.fetchedAt === 'number' && Number.isFinite(delta.fetchedAt)) {
+      this.stale.setSnapshotTime(delta.fetchedAt);
+    }
+
+    if (touched.size > 0) {
+      this.#markRecordsDirty(touched);
     }
   }
 

@@ -189,6 +189,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'bytes in production builds.',
   },
   {
+    key: 'vue/ssr',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/ssr',
+    entry: 'packages/vue/src/ssr.ts',
+    blurb:
+      'Streaming SSR `@defer` HTML chunk transforms, CSP nonce-aware script serialization, and ' +
+      'post-hydration client patch buffer helpers.',
+  },
+  {
     key: 'vite',
     pkg: 'vite',
     title: '@flamme-graphql/vite',

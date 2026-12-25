@@ -1,0 +1,290 @@
+/**
+ * Request-scoped SSR `@defer` streaming protocol (`Client.createSsrStream` / `Client.applyStreamPatch`).
+ *
+ * Implements Strategy A (post-hydration patch buffer) at the runtime layer:
+ *
+ * 1. During SSR, `createSsrDeferredStream` attaches to the client's `DeferredOccurrenceTracker` in
+ *    `buffering` state. Patches that settle before `captureInitial()` are already part of the
+ *    initial shell snapshot and are never double-streamed.
+ * 2. Calling `captureInitial()` drains `client.serializeChanges()` to establish a delta baseline
+ *    and returns `{ snapshot, pendingDeferred }`. If any `@defer` occurrence is still pending, the
+ *    stream transitions to `streaming` and emits one `SerializedStreamPatch` per subsequent
+ *    settlement until all pending occurrences finish or `AbortSignal` / `close()` cancels it.
+ * 3. On the browser, `Client.applyStreamPatch` validates and merges the normalized cache delta into
+ *    the base layer (never touching optimistic layers), updates `DeferredOccurrenceTracker`, and
+ *    flushes cache + deferred subscribers.
+ */
+import type { RecordId } from './artifact.js';
+import type { Client, GraphQLResponseError } from './client.js';
+import type {
+  DeferredOccurrenceTracker,
+  SerializedDeferredOccurrence,
+} from './deferred-tracker.js';
+import type {
+  PageKey,
+  SerializedCache,
+  SerializedChanges,
+  SerializedList,
+  SerializedPage,
+  SerializedRecordFields,
+  SerializedRecordLinks,
+} from './serialize.js';
+
+/** One deferred occurrence transition carried inside a streamed SSR patch. */
+export interface SerializedDeferredSettlement {
+  readonly recordId: RecordId;
+  readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
+  readonly path: readonly (string | number)[];
+  readonly status: 'ready' | 'failed';
+  readonly errors?: readonly GraphQLResponseError[];
+}
+
+/** Initial SSR shell payload serialized right after the initial shell renders. */
+export interface SerializedSsrBootstrap {
+  readonly snapshot: SerializedCache;
+  readonly pendingDeferred: readonly SerializedDeferredOccurrence[];
+}
+
+/** One normalized cache + deferred-state delta emitted by a streaming SSR request. */
+export interface SerializedStreamPatch {
+  readonly v: 2;
+  readonly client?: string;
+  readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
+  readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
+  readonly lists?: Readonly<Record<string, SerializedList>>;
+  readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+  readonly fetchedAt?: number;
+  readonly deferred: readonly SerializedDeferredSettlement[];
+  readonly hasNext: boolean;
+}
+
+/** Options accepted by {@link Client.createSsrStream}. */
+export interface SsrStreamOptions {
+  /** Cancels the stream (for example, on HTTP client disconnect). */
+  readonly signal?: AbortSignal;
+  /** Invoked once when the stream is aborted by `signal` or cancelled early by the consumer. */
+  readonly onAbort?: () => void;
+}
+
+/** Lifecycle state of a request-scoped {@link SsrDeferredStream}. */
+export type SsrDeferredStreamState = 'buffering' | 'streaming' | 'closed';
+
+/** Request-scoped controller that captures the initial SSR snapshot and streams `@defer` deltas. */
+export interface SsrDeferredStream {
+  readonly state: SsrDeferredStreamState;
+  /**
+   * Captures `{ snapshot, pendingDeferred }`, drains the cache change log baseline, and enters
+   * `'streaming'` (or `'closed'` when nothing is pending). Safe to call more than once.
+   */
+  captureInitial(): SerializedSsrBootstrap;
+  /** Post-shell incremental cache + deferred-state deltas in settlement order. */
+  readonly patches: AsyncIterable<SerializedStreamPatch>;
+  /** Closes the stream idempotently and unsubscribes from the client. */
+  close(): void;
+}
+
+function collectNonNullMap<V>(
+  source: ReadonlyMap<string, V | null>,
+): Record<string, V> | undefined {
+  let out: Record<string, V> | undefined;
+  for (const [key, value] of source) {
+    if (value === null) {
+      continue;
+    }
+    out ??= {};
+    out[key] = value;
+  }
+  return out;
+}
+
+function isNonEmptyRecord(value: Readonly<Record<string, unknown>> | undefined): boolean {
+  return value !== undefined && Object.keys(value).length > 0;
+}
+
+function buildStreamPatch(
+  clientName: string | undefined,
+  changes: SerializedChanges,
+  deferred: readonly SerializedDeferredSettlement[],
+  hasNext: boolean,
+): SerializedStreamPatch {
+  if (changes.full) {
+    const snap = changes.snapshot;
+    return {
+      v: 2,
+      ...(clientName === undefined ? {} : { client: clientName }),
+      ...(isNonEmptyRecord(snap.records) ? { records: snap.records } : {}),
+      ...(isNonEmptyRecord(snap.links) ? { links: snap.links } : {}),
+      ...(isNonEmptyRecord(snap.lists) ? { lists: snap.lists } : {}),
+      ...(isNonEmptyRecord(snap.pages) ? { pages: snap.pages } : {}),
+      fetchedAt: snap.fetchedAt,
+      deferred,
+      hasNext,
+    };
+  }
+  const records = collectNonNullMap(changes.records);
+  const links = collectNonNullMap(changes.links);
+  const lists = collectNonNullMap(changes.lists);
+  const pages = collectNonNullMap(changes.pages);
+  return {
+    v: 2,
+    ...(clientName === undefined ? {} : { client: clientName }),
+    ...(records === undefined ? {} : { records }),
+    ...(links === undefined ? {} : { links }),
+    ...(lists === undefined ? {} : { lists }),
+    ...(pages === undefined ? {} : { pages }),
+    fetchedAt: changes.fetchedAt,
+    deferred,
+    hasNext,
+  };
+}
+
+/** Creates a request-scoped {@link SsrDeferredStream} bound to `client` and its `tracker`. */
+export function createSsrDeferredStream(
+  client: Client,
+  tracker: DeferredOccurrenceTracker,
+  options: SsrStreamOptions = {},
+): SsrDeferredStream {
+  let state: SsrDeferredStreamState = options.signal?.aborted === true ? 'closed' : 'buffering';
+  let initial: SerializedSsrBootstrap | null = null;
+  let abortedNotified = false;
+  let subscribed = false;
+  const queue: SerializedStreamPatch[] = [];
+  let waiter: ((result: IteratorResult<SerializedStreamPatch>) => void) | null = null;
+
+  const notifyAbortOnce = (): void => {
+    if (!abortedNotified) {
+      abortedNotified = true;
+      options.onAbort?.();
+    }
+  };
+
+  let unsubTracker: (() => void) | null = null;
+  const onSignalAbort = (): void => {
+    closeStream(true);
+  };
+
+  const cleanupListeners = (): void => {
+    if (unsubTracker !== null) {
+      unsubTracker();
+      unsubTracker = null;
+    }
+    if (subscribed && options.signal !== undefined) {
+      options.signal.removeEventListener('abort', onSignalAbort);
+      subscribed = false;
+    }
+  };
+
+  const closeStream = (aborted: boolean): void => {
+    if (state === 'closed') {
+      if (aborted) {
+        notifyAbortOnce();
+      }
+      return;
+    }
+    state = 'closed';
+    cleanupListeners();
+    if (waiter !== null) {
+      const resolve = waiter;
+      waiter = null;
+      resolve({ value: undefined, done: true });
+    }
+    if (aborted) {
+      notifyAbortOnce();
+    }
+  };
+
+  const pushPatch = (patch: SerializedStreamPatch): void => {
+    if (waiter !== null) {
+      const resolve = waiter;
+      waiter = null;
+      resolve({ value: patch, done: false });
+      return;
+    }
+    queue.push(patch);
+  };
+
+  if (state !== 'closed') {
+    unsubTracker = tracker.onSettlement((settlements, hasPending) => {
+      if (state !== 'streaming') {
+        return;
+      }
+      if (settlements.length === 0 && !hasPending) {
+        closeStream(false);
+        return;
+      }
+      const changes = client.serializeChanges();
+      const patch = buildStreamPatch(client.config.name, changes, settlements, hasPending);
+      pushPatch(patch);
+      if (!hasPending) {
+        closeStream(false);
+      }
+    });
+    if (options.signal !== undefined) {
+      options.signal.addEventListener('abort', onSignalAbort, { once: true });
+      subscribed = true;
+    }
+    client.retain({
+      dispose: () => {
+        closeStream(false);
+      },
+    });
+  } else {
+    notifyAbortOnce();
+  }
+
+  const captureInitial = (): SerializedSsrBootstrap => {
+    if (initial !== null) {
+      return initial;
+    }
+    void client.serializeChanges();
+    const snapshot = client.serialize();
+    const pendingDeferred = client.serializePendingDeferred();
+    initial = { snapshot, pendingDeferred };
+    if (state === 'buffering') {
+      if (pendingDeferred.length === 0 || options.signal?.aborted === true) {
+        closeStream(options.signal?.aborted === true);
+      } else {
+        state = 'streaming';
+      }
+    }
+    return initial;
+  };
+
+  const patches: AsyncIterable<SerializedStreamPatch> = {
+    [Symbol.asyncIterator](): AsyncIterator<SerializedStreamPatch> {
+      return {
+        next(): Promise<IteratorResult<SerializedStreamPatch>> {
+          const buffered = queue.shift();
+          if (buffered !== undefined) {
+            return Promise.resolve({ value: buffered, done: false });
+          }
+          if (state === 'closed') {
+            return Promise.resolve({ value: undefined, done: true });
+          }
+          return new Promise<IteratorResult<SerializedStreamPatch>>((resolve) => {
+            waiter = resolve;
+          });
+        },
+        return(): Promise<IteratorResult<SerializedStreamPatch>> {
+          const hadPending = state === 'streaming' || state === 'buffering';
+          queue.length = 0;
+          closeStream(hadPending);
+          return Promise.resolve({ value: undefined, done: true });
+        },
+      };
+    },
+  };
+
+  return {
+    get state() {
+      return state;
+    },
+    captureInitial,
+    patches,
+    close: () => {
+      closeStream(false);
+    },
+  };
+}

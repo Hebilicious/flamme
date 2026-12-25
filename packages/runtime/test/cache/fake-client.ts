@@ -116,6 +116,8 @@ export function createFakeClient(cache: Cache): FakeClient {
     retryQueryDeferred: async (): Promise<void> => undefined,
     serializePendingDeferred: () => [],
     hydratePendingDeferred: (): void => {},
+    createSsrStream: () => notImplemented('createSsrStream'),
+    applyStreamPatch: (): void => {},
     readQuery: <TData>(
       _artifact: Artifact<'query', TData>,
       _variables: Variables,

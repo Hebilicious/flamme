@@ -1,8 +1,8 @@
 ---
 slug: "vue"
 package: "@flamme-graphql/vue"
-subpaths: "@flamme-graphql/vue/devtools"
-exports: 106
+subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr"
+exports: 123
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -286,18 +286,6 @@ interface UseQueryOptions {
   readonly refetchOnReconnect?: MaybeRefOrGetter<boolean | undefined>;
   readonly persistMaxAge?: number;
 }
-```
-
-### `useAwaitedQuery`
-
-`function` · `src/ssr.ts`
-
-```ts
-async function useAwaitedQuery<A extends Artifact<"query">>(
-  artifact: A,
-  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
-  options?: UseQueryOptions,
-): Promise<QueryHandle<ArtifactData<A>>>;
 ```
 
 ### `fragmentProp`
@@ -648,6 +636,8 @@ interface SubscriptionHandle<TData> {
   close(): void;
 }
 ```
+
+Also exported from `@flamme-graphql/vue/ssr`: [`useAwaitedQuery`](/api-reference/vue#useawaitedquery).
 
 Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Pending`](/api-reference/runtime#pending), [`PendingValue`](/api-reference/runtime#pendingvalue), [`createFragmentRef`](/api-reference/runtime#createfragmentref), [`isComplete`](/api-reference/runtime#iscomplete), [`isLoaded`](/api-reference/runtime#isloaded), [`isPending`](/api-reference/runtime#ispending), [`fragmentKey`](/api-reference/runtime#fragmentkey), [`isFragmentRef`](/api-reference/runtime#isfragmentref), [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`ArtifactKey`](/api-reference/runtime#artifactkey), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`Client`](/api-reference/runtime#client), [`CompleteResultOf`](/api-reference/runtime#completeresultof), [`DataSource`](/api-reference/runtime#datasource), [`DeferredOccurrenceId`](/api-reference/runtime#deferredoccurrenceid), [`DeferredState`](/api-reference/runtime#deferredstate), [`DeferredStatus`](/api-reference/runtime#deferredstatus), [`FragmentDeferredSnapshot`](/api-reference/runtime#fragmentdeferredsnapshot), [`FragmentRef`](/api-reference/runtime#fragmentref), [`FragmentReference`](/api-reference/runtime#fragmentreference), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`LoadedBranchOf`](/api-reference/runtime#loadedbranchof), [`LoadingType`](/api-reference/runtime#loadingtype), [`PageInfo`](/api-reference/runtime#pageinfo), [`PartialResult`](/api-reference/runtime#partialresult), [`QueryResult`](/api-reference/runtime#queryresult), [`SerializedCache`](/api-reference/runtime#serializedcache), [`Variables`](/api-reference/runtime#variables).
 
@@ -1070,4 +1060,181 @@ function setupFlammeDevtools(
   targets: readonly DevtoolsClientTarget[],
   options?: DevtoolsSetupOptions,
 ): DevtoolsHandle;
+```
+
+## `@flamme-graphql/vue/ssr`
+
+Streaming SSR `@defer` HTML chunk transforms, CSP nonce-aware script serialization, and post-hydration client patch buffer helpers.
+
+### `useAwaitedQuery`
+
+`function` · `src/ssr.ts`
+
+```ts
+async function useAwaitedQuery<A extends Artifact<"query">>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseQueryOptions,
+): Promise<QueryHandle<ArtifactData<A>>>;
+```
+
+### `attachDeferredStream`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function attachDeferredStream(
+  clients: Client | Readonly<Record<string, Client>>,
+  options?: AttachDeferredStreamOptions,
+): () => void;
+```
+
+### `DEFAULT_STREAM_GLOBAL_KEY`
+
+`const` · `src/ssr-stream.ts`
+
+```ts
+const DEFAULT_STREAM_GLOBAL_KEY = "__FLAMME_STREAM__";
+```
+
+### `escapeJsonForScript`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function escapeJsonForScript(value: unknown): string;
+```
+
+### `readDeferredBootstrap`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function readDeferredBootstrap(
+  options?: ReadDeferredBootstrapOptions,
+): SerializedSsrBootstrap | MultiClientSsrBootstrap | undefined;
+```
+
+### `renderBootstrapScript`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function renderBootstrapScript(
+  bootstrap: SerializedSsrBootstrap | MultiClientSsrBootstrap,
+  options?: StreamScriptOptions,
+): string;
+```
+
+### `renderPatchScriptChunk`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function renderPatchScriptChunk(
+  patch: SerializedStreamPatch,
+  options?: StreamScriptOptions,
+): string;
+```
+
+### `renderStreamRuntimeScript`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function renderStreamRuntimeScript(options?: StreamScriptOptions): string;
+```
+
+### `streamDeferredChunks`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+async function* streamDeferredChunks(options: StreamDeferredHtmlOptions): AsyncGenerator<string>;
+```
+
+### `streamDeferredHtml`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function streamDeferredHtml(options: StreamDeferredHtmlOptions): ReadableStream<Uint8Array>;
+```
+
+### `AttachDeferredStreamOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface AttachDeferredStreamOptions extends ReadDeferredBootstrapOptions {
+  readonly hydrateOptions?: Omit<HydrateOptions, "merge">;
+}
+```
+
+### `ClientDeferredStreamQueue`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface ClientDeferredStreamQueue {
+  bootstrap: SerializedSsrBootstrap | MultiClientSsrBootstrap | null;
+  readonly queue: SerializedStreamPatch[];
+  sink: ((patch: SerializedStreamPatch) => void) | null;
+  push(patch: SerializedStreamPatch): void;
+}
+```
+
+### `HtmlShellStream`
+
+`type` · `src/ssr-stream.ts`
+
+```ts
+type HtmlShellStream = ReadableStream<Uint8Array> | AsyncIterable<string | Uint8Array>;
+```
+
+### `MultiClientSsrBootstrap`
+
+`type` · `src/ssr-stream.ts`
+
+```ts
+type MultiClientSsrBootstrap = Readonly<Record<string, SerializedSsrBootstrap>>;
+```
+
+### `ReadDeferredBootstrapOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface ReadDeferredBootstrapOptions {
+  readonly globalKey?: string;
+  readonly target?: Record<string, unknown>;
+}
+```
+
+### `StreamDeferredHtmlOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface StreamDeferredHtmlOptions extends StreamScriptOptions {
+  readonly shell: HtmlShellStream;
+  readonly stream?: SsrDeferredStream;
+  readonly streams?: Readonly<Record<string, SsrDeferredStream>>;
+  readonly prefix?: string;
+  readonly shellClose?: string;
+  readonly suffix?: string;
+  readonly signal?: AbortSignal;
+  readonly onCancel?: () => void;
+}
+```
+
+### `StreamScriptOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface StreamScriptOptions {
+  readonly nonce?: string;
+  readonly globalKey?: string;
+}
 ```

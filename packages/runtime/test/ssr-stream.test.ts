@@ -1,0 +1,524 @@
+/**
+ * Runtime streaming SSR `@defer` protocol tests (`Client.createSsrStream` / `Client.applyStreamPatch`).
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  createClient,
+  SnapshotLimitExceededError,
+  type Artifact,
+  type FieldSpec,
+  type FragmentReference,
+  type SerializedStreamPatch,
+  type SubscriptionSelection,
+  type TransportFn,
+} from '../src/index.js';
+
+const TYPENAME: FieldSpec = {
+  type: 'String',
+  modifiers: 'String!',
+  keyRaw: '__typename',
+};
+
+const CHAIN_DEFER = {
+  label: 'chain',
+  path: ['species'],
+  kind: 'fragment' as const,
+  fragment: 'EvolutionChain',
+};
+
+const STATS_DEFER = {
+  label: 'stats',
+  path: ['species'],
+  kind: 'fragment' as const,
+  fragment: 'SpeciesStats',
+};
+
+const chainSelection: SubscriptionSelection = {
+  fields: {
+    __typename: TYPENAME,
+    evolution_chain: {
+      type: 'Species',
+      modifiers: '[Species!]!',
+      keyRaw: 'evolution_chain',
+      visible: true,
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        },
+      },
+    },
+  },
+};
+
+const statsSelection: SubscriptionSelection = {
+  fields: {
+    __typename: TYPENAME,
+    hp: { type: 'Int', modifiers: 'Int!', keyRaw: 'hp', visible: true },
+  },
+};
+
+const chainRefetchCompanion: Artifact<'query'> = {
+  name: 'EvolutionChain_Refetch_Query',
+  kind: 'query',
+  hash: 'chain-refetch-hash',
+  raw: 'query EvolutionChain_Refetch_Query($id: ID!) { node(id: $id) { ...EvolutionChain } }',
+  rootType: 'Query',
+  stripVariables: [],
+  pluginData: {},
+  refetchTarget: {
+    field: 'node',
+    argName: 'id',
+    argType: 'ID!',
+    keyField: 'id',
+    targetType: 'Species',
+    inlineFragment: true,
+  },
+  selection: {
+    fields: {
+      node: {
+        type: 'Node',
+        modifiers: 'Node',
+        keyRaw: 'node(id: $id)',
+        visible: true,
+        selection: chainSelection,
+      },
+    },
+  },
+};
+
+const chainFragment: Artifact<
+  'fragment',
+  { evolution_chain?: readonly { id: number; name: string }[] }
+> = {
+  name: 'EvolutionChain',
+  kind: 'fragment',
+  hash: 'chain-frag-hash',
+  raw: 'fragment EvolutionChain on Species { evolution_chain { id name } }',
+  rootType: 'Species',
+  stripVariables: [],
+  pluginData: {},
+  selection: chainSelection,
+  refetchArtifact: chainRefetchCompanion,
+};
+
+const pageArtifact: Artifact<
+  'query',
+  { species?: ({ id: number; name: string } & Record<string, unknown>) | null }
+> = {
+  name: 'SpeciesPage',
+  kind: 'query',
+  hash: 'species-page-hash',
+  raw: 'query SpeciesPage { species { id name ...EvolutionChain @defer(label: "chain") ...SpeciesStats @defer(label: "stats") } }',
+  rootType: 'Query',
+  stripVariables: [],
+  pluginData: {},
+  policy: 'CacheOrNetwork',
+  deferred: [CHAIN_DEFER, STATS_DEFER],
+  clientDeferredArtifacts: { EvolutionChain: chainRefetchCompanion },
+  selection: {
+    fields: {
+      __typename: TYPENAME,
+      species: {
+        type: 'Species',
+        modifiers: 'Species',
+        keyRaw: 'species',
+        nullable: true,
+        visible: true,
+        selection: {
+          fields: {
+            __typename: TYPENAME,
+            id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            evolution_chain: {
+              type: 'Species',
+              modifiers: '[Species!]!',
+              keyRaw: 'evolution_chain',
+              visible: false,
+              defer: CHAIN_DEFER,
+              ...(chainSelection.fields?.['evolution_chain']?.selection === undefined
+                ? {}
+                : { selection: chainSelection.fields['evolution_chain'].selection }),
+            },
+            hp: {
+              type: 'Int',
+              modifiers: 'Int!',
+              keyRaw: 'hp',
+              visible: false,
+              defer: STATS_DEFER,
+            },
+          },
+          fragments: {
+            EvolutionChain: { arguments: {}, defer: CHAIN_DEFER },
+            SpeciesStats: { arguments: {}, defer: STATS_DEFER },
+          },
+        },
+      },
+    },
+  },
+};
+
+function gate<T = void>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+describe('streaming SSR @defer runtime protocol', () => {
+  it('captures initial shell snapshot, streams out-of-order cache deltas, and hydrates browser with 0 duplicate requests', async () => {
+    const firstPayload = gate();
+    const statsGate = gate();
+    const chainGate = gate();
+
+    const serverFetch: TransportFn = async () => ({
+      data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+      hasNext: true,
+      patches: (async function* () {
+        await statsGate.promise;
+        yield {
+          path: ['species'],
+          label: 'stats',
+          data: { __typename: 'Species', hp: 45 },
+          hasNext: true,
+        };
+        await chainGate.promise;
+        yield {
+          path: ['species'],
+          label: 'chain',
+          data: {
+            __typename: 'Species',
+            evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }],
+          },
+          hasNext: false,
+        };
+      })(),
+    });
+
+    const serverClient = createClient({
+      fetch: serverFetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    serverClient.cache.registerFragment('EvolutionChain', chainSelection);
+    serverClient.cache.registerFragment('SpeciesStats', statsSelection);
+
+    const ssrStream = serverClient.createSsrStream();
+    expect(ssrStream.state).toBe('buffering');
+
+    const serverQuery = serverClient.query(pageArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+
+    expect(serverClient.readQuery(pageArtifact, {}).deferred).toEqual({
+      chain: 'pending',
+      stats: 'pending',
+    });
+    expect(serverClient.readQuery(pageArtifact, {}).hasNext).toBe(true);
+
+    const bootstrap = ssrStream.captureInitial();
+    expect(ssrStream.state).toBe('streaming');
+    expect(bootstrap.pendingDeferred).toHaveLength(2);
+    expect(bootstrap.snapshot.records['Species:1']).toEqual({
+      __typename: 'Species',
+      id: 1,
+      name: 'Bulbasaur',
+    });
+
+    const receivedPatches: SerializedStreamPatch[] = [];
+    const draining = (async () => {
+      for await (const patch of ssrStream.patches) {
+        receivedPatches.push(patch);
+      }
+    })();
+
+    statsGate.resolve();
+    chainGate.resolve();
+    await Promise.all([serverQuery, draining]);
+
+    expect(ssrStream.state).toBe('closed');
+    expect(receivedPatches).toHaveLength(2);
+    expect(receivedPatches[0]?.deferred[0]?.label).toBe('stats');
+    expect(receivedPatches[0]?.hasNext).toBe(true);
+    expect(receivedPatches[1]?.deferred[0]?.label).toBe('chain');
+    expect(receivedPatches[1]?.hasNext).toBe(false);
+    expect(receivedPatches[0]?.records?.['Species:1']?.['hp']).toBe(45);
+    expect(receivedPatches[1]?.records?.['Species:2']?.['name']).toBe('Ivysaur');
+
+    let browserNetworkCalls = 0;
+    const browserClient = createClient({
+      fetch: async () => {
+        browserNetworkCalls += 1;
+        return { data: {} };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    browserClient.cache.registerFragment('EvolutionChain', chainSelection);
+    browserClient.cache.registerFragment('SpeciesStats', statsSelection);
+    browserClient.hydrate(bootstrap.snapshot);
+    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+
+    const store = browserClient.observe({ artifact: pageArtifact, variables: {} });
+    const states: (typeof store.state)[] = [];
+    const off = store.subscribe((next) => {
+      states.push(next);
+    });
+    await store.send({ variables: {} });
+
+    expect(browserNetworkCalls).toBe(0);
+    expect(store.state.deferred).toEqual({ chain: 'pending', stats: 'pending' });
+    expect(store.state.hasNext).toBe(true);
+    expect(store.state.data?.species?.name).toBe('Bulbasaur');
+
+    const optimisticLayer = browserClient.cache.createLayer(true);
+    browserClient.cache.write({
+      selection: pageArtifact.selection,
+      data: { species: { __typename: 'Species', id: 1, name: 'Optimistic Bulba' } },
+      variables: {},
+      layer: optimisticLayer,
+    });
+
+    for (const patch of receivedPatches) {
+      browserClient.applyStreamPatch(patch);
+    }
+
+    expect(browserNetworkCalls).toBe(0);
+    expect(store.state.deferred).toEqual({ chain: 'ready', stats: 'ready' });
+    expect(store.state.hasNext).toBe(false);
+    expect(store.state.data?.species?.name).toBe('Optimistic Bulba');
+
+    browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
+    browserClient.flushNow();
+    expect(store.state.data?.species?.name).toBe('Bulbasaur');
+
+    const chainRef: FragmentReference = {
+      parent: 'Species:1',
+      variables: {},
+    };
+    expect(browserClient.readFragment(chainFragment, chainRef).data?.evolution_chain).toEqual([
+      { id: 2, name: 'Ivysaur' },
+    ]);
+
+    off();
+    browserClient.dispose();
+    serverClient.dispose();
+  });
+
+  it('propagates streamed @defer failure and allows targeted FLM-187 retry recovery on the client', async () => {
+    const firstPayload = gate();
+    const failGate = gate();
+
+    const serverClient = createClient({
+      fetch: async () => ({
+        data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+        hasNext: true,
+        patches: (async function* () {
+          await failGate.promise;
+          yield {
+            path: ['species'],
+            label: 'stats',
+            data: { __typename: 'Species', hp: 45 },
+            hasNext: true,
+          };
+          yield {
+            path: ['species'],
+            label: 'chain',
+            failed: true,
+            errors: [{ message: 'Evolution service down', path: ['species', 'evolution_chain'] }],
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    serverClient.cache.registerFragment('EvolutionChain', chainSelection);
+    serverClient.cache.registerFragment('SpeciesStats', statsSelection);
+
+    const ssrStream = serverClient.createSsrStream();
+    const serverQuery = serverClient.query(pageArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    const bootstrap = ssrStream.captureInitial();
+
+    const patches: SerializedStreamPatch[] = [];
+    const draining = (async () => {
+      for await (const patch of ssrStream.patches) {
+        patches.push(patch);
+      }
+    })();
+    failGate.resolve();
+    await Promise.all([serverQuery, draining]);
+
+    let retryRequests = 0;
+    const browserClient = createClient({
+      fetch: async () => {
+        retryRequests += 1;
+        return {
+          data: {
+            node: {
+              __typename: 'Species',
+              id: 1,
+              evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }],
+            },
+          },
+        };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    browserClient.cache.registerFragment('EvolutionChain', chainSelection);
+    browserClient.cache.registerFragment('SpeciesStats', statsSelection);
+    browserClient.hydrate(bootstrap.snapshot);
+    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+
+    const store = browserClient.observe({ artifact: pageArtifact, variables: {} });
+    const off = store.subscribe(() => undefined);
+    await store.send({ variables: {} });
+    expect(retryRequests).toBe(0);
+
+    for (const patch of patches) {
+      browserClient.applyStreamPatch(patch);
+    }
+
+    expect(store.state.deferred).toEqual({ chain: 'failed', stats: 'ready' });
+    expect(store.state.hasNext).toBe(false);
+    expect(store.state.errors?.[0]?.message).toBe('Evolution service down');
+    expect(browserClient.canRetryQueryDeferred(pageArtifact, {}, 'chain')).toBe(true);
+
+    await browserClient.retryQueryDeferred(store, pageArtifact, {}, 'chain');
+    expect(retryRequests).toBe(1);
+    expect(store.state.deferred['chain']).toBe('ready');
+
+    off();
+    browserClient.dispose();
+    serverClient.dispose();
+  });
+
+  it('closes immediately with 0 patches when all @defer targets settle before captureInitial()', async () => {
+    const serverClient = createClient({
+      fetch: async () => ({
+        data: { species: { __typename: 'Species', id: 1, name: 'Pikachu' } },
+        hasNext: true,
+        patches: (async function* () {
+          yield {
+            path: ['species'],
+            label: 'stats',
+            data: { __typename: 'Species', hp: 35 },
+            hasNext: true,
+          };
+          yield {
+            path: ['species'],
+            label: 'chain',
+            data: {
+              __typename: 'Species',
+              evolution_chain: [{ __typename: 'Species', id: 26, name: 'Raichu' }],
+            },
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    serverClient.cache.registerFragment('EvolutionChain', chainSelection);
+    serverClient.cache.registerFragment('SpeciesStats', statsSelection);
+
+    const ssrStream = serverClient.createSsrStream();
+    await serverClient.query(pageArtifact, { variables: {} });
+
+    const bootstrap = ssrStream.captureInitial();
+    expect(bootstrap.pendingDeferred).toEqual([]);
+    expect(ssrStream.state).toBe('closed');
+
+    const patches: SerializedStreamPatch[] = [];
+    for await (const patch of ssrStream.patches) {
+      patches.push(patch);
+    }
+    expect(patches).toEqual([]);
+    serverClient.dispose();
+  });
+
+  it('aborts cleanly on disconnect signal and rejects oversized stream deltas atomically', async () => {
+    const firstPayload = gate();
+    const parked = gate();
+    const disconnect = new AbortController();
+    let transportSignal: AbortSignal | undefined;
+    let aborts = 0;
+
+    const serverClient = createClient({
+      fetch: async (_req, signal) => {
+        transportSignal = signal;
+        return {
+          data: { species: { __typename: 'Species', id: 1, name: 'Eevee' } },
+          hasNext: true,
+          patches: (async function* () {
+            await parked.promise;
+            yield {
+              path: ['species'],
+              label: 'stats',
+              data: { __typename: 'Species', hp: 55 },
+              hasNext: false,
+            };
+          })(),
+        };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    serverClient.cache.registerFragment('EvolutionChain', chainSelection);
+    serverClient.cache.registerFragment('SpeciesStats', statsSelection);
+
+    const ssrStream = serverClient.createSsrStream({
+      signal: disconnect.signal,
+      onAbort: () => {
+        aborts += 1;
+        serverClient.dispose();
+      },
+    });
+    const req = serverClient.query(pageArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    ssrStream.captureInitial();
+
+    const iter = ssrStream.patches[Symbol.asyncIterator]();
+    const nextPromise = iter.next();
+    disconnect.abort();
+
+    expect(await nextPromise).toEqual({ value: undefined, done: true });
+    expect(ssrStream.state).toBe('closed');
+    expect(aborts).toBe(1);
+    expect(transportSignal?.aborted).toBe(true);
+    parked.resolve();
+    await req.catch(() => undefined);
+
+    const browserClient = createClient({
+      fetch: async () => ({ data: {} }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    expect(() =>
+      browserClient.applyStreamPatch(
+        {
+          v: 2,
+          records: { 'Species:1': { __typename: 'Species', id: 1, name: 'x'.repeat(200) } },
+          deferred: [],
+          hasNext: false,
+        },
+        { limits: { maxStringLength: 10 } },
+      ),
+    ).toThrow(SnapshotLimitExceededError);
+    expect(browserClient.cache.serialize().records['Species:1']).toBeUndefined();
+    browserClient.dispose();
+  });
+});
