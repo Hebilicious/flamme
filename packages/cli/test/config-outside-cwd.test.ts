@@ -1,8 +1,7 @@
 /**
  * A1: `--config <path outside the cwd>` must operate on the project the config
  * file lives in. The project directory is derived from the resolved config
- * file's location, never from the process cwd, so relative `schemaPath`,
- * `include` and `runtimeDir` resolve beside the config file.
+ * file's location, never from the process cwd.
  */
 
 import { join } from 'node:path';
@@ -24,12 +23,10 @@ afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((created) => created.dispose()));
 });
 
-/** Every file in the project, with its exact bytes. */
 function snapshot(project: CliFixture): Promise<Record<string, string>> {
   return project.snapshot();
 }
 
-/** Project A: the config file `--config` points at, outside the cwd. */
 function projectA(): Promise<CliFixture> {
   return fixture({
     'src/FromA.gql': 'query FromA { species(id: 1) { id name } }\n',
@@ -37,7 +34,6 @@ function projectA(): Promise<CliFixture> {
   });
 }
 
-/** Project B: the cwd the CLI is invoked from; it must stay untouched. */
 function projectB(): Promise<CliFixture> {
   return fixture({
     'src/FromB.gql': 'query FromB { species(id: 1) { id name } }\n',
@@ -55,7 +51,8 @@ describe('generate --config outside the cwd', () => {
 
     expect(await a.exists('.flamme/artifacts/FromA.ts')).toBe(true);
     expect(await a.exists('.flamme/artifacts/FromB.ts')).toBe(false);
-    expect(b.out).toContain('.flamme/artifacts/FromA.ts');
+    const parsed: { readonly written: readonly string[] } = JSON.parse(b.out.join('\n'));
+    expect(parsed.written).toContain('.flamme/artifacts/FromA.ts');
     expect(await b.exists('.flamme')).toBe(false);
     expect(await snapshot(b)).toEqual(before);
   });
@@ -69,7 +66,8 @@ describe('generate --config outside the cwd', () => {
     const before = await snapshot(b);
 
     expect(await run(['check', '--config', join(a.root, 'flamme.config.ts')], b.io)).toBe(0);
-    expect([...b.out, ...b.err]).toEqual([]);
+    expect(b.err).toEqual([]);
+    expect(JSON.parse(b.out.join('\n'))).toEqual({ ok: true, documents: 1, diagnostics: [] });
     expect(await snapshot(b)).toEqual(before);
   });
 });

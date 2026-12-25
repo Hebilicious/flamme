@@ -1,0 +1,7 @@
+{
+  "kind": "improvement",
+  "summary": "`flamme` starts faster: the executable loads one file, with AcidCat included.",
+  "changes": {
+    "cli": "patch"
+  }
+}

@@ -4,7 +4,8 @@ The Effect v4 seam for [Flamme](../../README.md), in two directions:
 
 - **Effect → Flamme**: the client as a `Context.Service` provided by a `Layer`, queries and mutations
   as `Effect`s with the runtime's error taxonomy as tagged errors, subscriptions and incremental
-  responses as scoped `Stream`s, and the local-first queue behind `mutate`.
+  responses as scoped `Stream`s, `streamSubscriptionTransport` to feed Effect `Stream`s into
+  `flammeLayer({ subscribe })`, and the local-first queue behind `mutate`.
 - **Flamme → Effect**: query, fragment, mutation and subscription atoms over the same client
   (`@flamme-graphql/effect/vue`), whose values are the natural Effect shapes: `AsyncResult` for anything that
   loads, `AtomResultFn` for a mutation.

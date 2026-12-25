@@ -2,8 +2,8 @@
  * Proof: `flamme check --json` prints machine-readable diagnostics with a code, a severity and a
  * position.
  *
- * The check reads the JSON channel a CI job or an agent parses: one array on stdout, one record per
- * diagnostic, and every record carrying `code`, `severity`, `file`, `line` and `column`. The position
+ * The check reads the JSON report a CI job or an agent parses: `{ ok, documents, diagnostics }` on
+ * stdout, with every diagnostic carrying `code`, `severity`, `file`, `line` and `column`. The position
  * is compared with the line the broken document puts the error on, so a record that lost its location
  * (or defaulted it to `1:1`) fails rather than passing on shape alone.
  */
@@ -61,10 +61,10 @@ export const flammeCheckJsonDiagnostic: ProofCheck = async (): Promise<ProofOutc
     ],
     steps: [
       {
-        label: 'Parse JSON output from flamme check --json',
+        label: 'Parse JSON output from flamme check',
         detail: run.jsonParsed
-          ? `Received a valid JSON array with ${String(run.diagnostics.length)} diagnostic record(s) and exit code ${String(run.jsonCode)}.`
-          : 'stdout did not contain a valid non-empty JSON diagnostic array.',
+          ? `Received a valid JSON report with ${String(run.diagnostics.length)} diagnostic record(s) and exit code ${String(run.jsonCode)}.`
+          : 'stdout did not contain a valid JSON report with diagnostics.',
         ok: run.jsonCode === 1 && run.jsonParsed,
       },
       {
