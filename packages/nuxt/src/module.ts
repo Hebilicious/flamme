@@ -38,6 +38,7 @@ import { relative, resolve } from 'node:path';
 import {
   addImports,
   addPlugin,
+  addServerHandler,
   addTemplate,
   addVitePlugin,
   createResolver,
@@ -171,6 +172,10 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
         }),
     });
     addPlugin({ src: resolver.resolve('./runtime/plugin'), mode: 'all' });
+    addServerHandler({
+      middleware: true,
+      handler: resolver.resolve('./runtime/nitro-middleware'),
+    });
     addImports(IMPORTS.map((entry) => ({ name: entry.name, from: entry.from })));
 
     nuxt.hook('imports:extend', async (imports) => {

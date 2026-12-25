@@ -22,13 +22,13 @@ Known boundaries in Flamme today and what closing each one would require. For a 
 
 ## Rendering, cache, and routing
 
-| Limitation                                   | Current behavior                                                                               | What would close it                              |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| No SSR HTML streaming for `@defer`/`@stream` | Route loaders settle on first payload (`useAwaitedQuery` awaits all)                           | Streaming SSR chunk + incremental patch protocol |
-| Single in-memory cache engine                | `Cache` uses `InMemoryStorage`; persistence lives in `@flamme-graphql/local`                   | Pluggable `Cache` storage backend                |
-| `usePageQuery(Doc)` skips layouts            | Reads only page records (`FLM4010`); layouts use `useQuery(LayoutDoc)`                         | Deliberate separation                            |
-| Root layout without a `/` page               | Required dynamic child promotes to top-level with warning `FLM3019`                            | Add root `+page.vue` or defaulted `[[id]]` page  |
-| Vue Router 5 `DataLoaderPlugin`              | `@flamme-graphql/router` requires `vue-router@^5.7.0` (`@flamme-graphql/vue` works standalone) | Deliberate; Vue Router 4 loaders not planned     |
+| Limitation                          | Current behavior                                                                                              | What would close it                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| No SSR HTML streaming for `@stream` | `@defer` streams via `@flamme-graphql/vue/ssr` (`streamDeferredHtml`); `@stream` list chunks await completion | Incremental list-item SSR chunk protocol        |
+| Single in-memory cache engine       | `Cache` uses `InMemoryStorage`; persistence lives in `@flamme-graphql/local`                                  | Pluggable `Cache` storage backend               |
+| `usePageQuery(Doc)` skips layouts   | Reads only page records (`FLM4010`); layouts use `useQuery(LayoutDoc)`                                        | Deliberate separation                           |
+| Root layout without a `/` page      | Required dynamic child promotes to top-level with warning `FLM3019`                                           | Add root `+page.vue` or defaulted `[[id]]` page |
+| Vue Router 5 `DataLoaderPlugin`     | `@flamme-graphql/router` requires `vue-router@^5.7.0` (`@flamme-graphql/vue` works standalone)                | Deliberate; Vue Router 4 loaders not planned    |
 
 ## Related pages
 

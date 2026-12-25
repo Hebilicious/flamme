@@ -38,6 +38,10 @@
       "types": "./dist/runtime/plugin.d.ts",
       "import": "./dist/runtime/plugin.js"
     },
+    "./runtime/nitro-middleware": {
+      "types": "./dist/runtime/nitro-middleware.d.ts",
+      "import": "./dist/runtime/nitro-middleware.js"
+    },
     "./runtime/transport": {
       "types": "./dist/runtime/transport.d.ts",
       "import": "./dist/runtime/transport.js"

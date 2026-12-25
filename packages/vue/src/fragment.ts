@@ -50,6 +50,7 @@ import {
 } from '@flamme-graphql/runtime';
 
 import { useClientFor } from './client.js';
+import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './deferred.js';
 import { warnOnce } from './dev.js';
 import { isRecord, sameVariables } from './keys.js';
 
@@ -173,6 +174,8 @@ interface FragmentSubscriptionCore<TData> {
   readonly activeRef: () => FragmentReference | null;
   readonly recoveryPromise: () => Promise<void>;
   readonly refetchCurrent: () => Promise<void>;
+  readonly deferredRetryControl: DeferredRetryControl;
+  readonly abortDeferredRetries: () => void;
 }
 
 const IDLE_FRAGMENT_STATUS: FragmentStatus = Object.freeze({ pending: false, errors: null });
@@ -241,6 +244,14 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   let recovery: Promise<void> = Promise.resolve();
   let recoveryGeneration = 0;
   let refetchController: AbortController | null = null;
+  const deferredRetryControllers = new Map<string, AbortController>();
+
+  function abortDeferredRetries(): void {
+    for (const controller of deferredRetryControllers.values()) {
+      controller.abort();
+    }
+    deferredRetryControllers.clear();
+  }
 
   function shouldFetchMissing(target: FragmentReference): boolean {
     if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
@@ -294,6 +305,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     active = null;
     refetchController?.abort();
     refetchController = null;
+    abortDeferredRetries();
     recoveryGeneration += 1;
     recovering.value = false;
     recoveryErrors.value = null;
@@ -426,6 +438,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       return;
     }
     refetchController?.abort();
+    abortDeferredRetries();
     const controller = new AbortController();
     refetchController = controller;
     const generation = ++recoveryGeneration;
@@ -465,6 +478,35 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     }
   }
 
+  const deferredRetryControl: DeferredRetryControl = {
+    canRetry(label: string): boolean {
+      const snapshot = deferredSnapshot.value;
+      const current = result.value;
+      if (current === null || active === null || snapshot.deferred[label] === undefined) {
+        return false;
+      }
+      return client.canRetryFragmentDeferred(artifact, active, label);
+    },
+    async retry(label: string): Promise<void> {
+      const target = active;
+      if (target === null || !client.canRetryFragmentDeferred(artifact, target, label)) {
+        return;
+      }
+      deferredRetryControllers.get(label)?.abort();
+      const controller = new AbortController();
+      deferredRetryControllers.set(label, controller);
+      try {
+        await client.retryFragmentDeferred(artifact, target, label, {
+          signal: controller.signal,
+        });
+      } finally {
+        if (deferredRetryControllers.get(label) === controller) {
+          deferredRetryControllers.delete(label);
+        }
+      }
+    },
+  };
+
   return {
     client,
     data,
@@ -482,6 +524,8 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     activeRef: () => active,
     recoveryPromise: () => recovery,
     refetchCurrent,
+    deferredRetryControl,
+    abortDeferredRetries,
   };
 }
 
@@ -499,7 +543,6 @@ export function useFragment<A extends Artifact<'fragment'>>(
 
   const core = createFragmentCore(reference, artifact, options, 'useFragment');
 
-  /** Re-reads and re-registers whenever the reference (or its variables) changes. */
   function update(incoming: unknown): void {
     const next = spreadOf(incoming, artifact.name);
     if (next === null) {
@@ -529,8 +572,12 @@ export function useFragment<A extends Artifact<'fragment'>>(
     hasNext: core.hasNext,
     refetch: core.refetchCurrent,
   };
+  Object.defineProperty(baseHandle, DEFERRED_RETRY_CONTROL, {
+    value: core.deferredRetryControl,
+    enumerable: false,
+  });
 
-  return {
+  const thenable: ThenableFragmentHandle<TData> = {
     data: core.data,
     pending: core.pending,
     partial: core.partial,
@@ -549,6 +596,11 @@ export function useFragment<A extends Artifact<'fragment'>>(
         .then(onfulfilled, onrejected);
     },
   };
+  Object.defineProperty(thenable, DEFERRED_RETRY_CONTROL, {
+    value: core.deferredRetryControl,
+    enumerable: false,
+  });
+  return thenable;
 }
 
 /** Options accepted by {@link RefetchableFragmentHandle.refetch}. */
@@ -724,6 +776,7 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     }
     const controller = new AbortController();
     const generation = ++nextGeneration;
+    core.abortDeferredRetries();
     transition({ kind: 'refetching', generation, controller });
     errors.value = null;
 
@@ -774,7 +827,7 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     mergeFragmentErrors(core.errors.value, errors.value),
   );
 
-  return {
+  const handle: RefetchableFragmentHandle<ArtifactData<A>, RefetchFragmentVariables<A>> = {
     data: core.data,
     pending: core.pending,
     partial: core.partial,
@@ -784,6 +837,11 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     errors: combinedErrors,
     refetch,
   };
+  Object.defineProperty(handle, DEFERRED_RETRY_CONTROL, {
+    value: core.deferredRetryControl,
+    enumerable: false,
+  });
+  return handle;
 }
 
 /** The reactive paginated-fragment handle of §8.3: the fragment handle plus the page surface. */
@@ -840,7 +898,6 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
   const refetch = artifact.refetch;
   const method = refetch?.method ?? 'cursor';
   const pageSize = refetch?.pageSize ?? 0;
-  /** The path from the fragment's root to the list it pages; empty without a `@paginate` field. */
   const path = refetch?.path ?? [];
   const companion = artifact.paginationArtifact;
   const loadingNext = shallowRef(false);
@@ -860,17 +917,14 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
 
   const hasNextPage = computed(() => pageInfo.value?.hasNextPage ?? false);
 
-  /** The `{ parent, variables }` reference a page request goes through, or `null` with no spread. */
   function currentReference(): FragmentReference | null {
     return spreadOf(toValue(reference), artifact.name);
   }
 
-  /** `true` unless the caller disabled the page surface. */
   function enabled(): boolean {
     return options?.enabled === undefined ? true : toValue(options.enabled);
   }
 
-  /** How many entries the fragment's own list holds right now: `countPage` for an embedded list. */
   function loadedEntries(): number {
     let current: unknown = fragment.data.value;
     for (const field of path) {
@@ -892,11 +946,6 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
     );
   }
 
-  /**
-   * Runs one page request behind the shared gates. `input` builds the page variables, or returns
-   * `null` when the arrow for that direction is not usable: a `false` predicate performs no request
-   * at all, which is the whole point of the arrow.
-   */
   async function requestPage(
     direction: 'forward' | 'backward',
     loading: ShallowRef<boolean>,
@@ -925,7 +974,6 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
     }
   }
 
-  /** The cursor page input of §6.8: `first`/`after` forward, `last`/`before` backward. */
   function cursorPageInput(direction: 'forward' | 'backward', info: PageInfo): Variables {
     return direction === 'forward'
       ? { first: pageSize, after: info.endCursor, last: null, before: null }
@@ -962,7 +1010,7 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
           loadPreviousPage: loadBackwardPage,
         };
 
-  return {
+  const paginatedHandle: PaginatedFragmentHandle<ArtifactData<A>> = {
     data: fragment.data,
     pending: fragment.pending,
     partial: fragment.partial,
@@ -976,4 +1024,12 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
     ...cursorSurface,
     loadNextPage: method === 'offset' ? loadOffsetPage : loadForwardPage,
   };
+  const retryControl: unknown = Reflect.get(fragment, DEFERRED_RETRY_CONTROL);
+  if (retryControl !== undefined) {
+    Object.defineProperty(paginatedHandle, DEFERRED_RETRY_CONTROL, {
+      value: retryControl,
+      enumerable: false,
+    });
+  }
+  return paginatedHandle;
 }
