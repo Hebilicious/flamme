@@ -5,22 +5,34 @@ language: 'typescript'
 tags: ['typescript', 'tool']
 
 tasks:
+  catalog:
+    command: 'node'
+    args: ['--experimental-strip-types', 'catalog.ts']
+    inputs: ['catalog.ts']
+    outputs: ['src/acidcatgen/flamme.acidcat.json', 'src/acidcatgen/catalog.ts']
+  catalog-check:
+    command: 'node'
+    args: ['--experimental-strip-types', 'catalog.ts', '--check']
+    inputs: ['catalog.ts', 'src/acidcatgen/flamme.acidcat.json', 'src/acidcatgen/catalog.ts']
   build:
     command: 'node'
     args: ['build.ts']
-    inputs: ['build.ts']
+    deps: ['core:build']
+    inputs: ['build.ts', 'src/acidcatgen/catalog.ts']
     options:
       mergeArgs: 'replace'
   lint:
-    inputs: ['build.ts']
+    inputs: ['build.ts', 'catalog.ts']
   typecheck:
-    inputs: ['build.ts']
+    inputs: ['build.ts', 'catalog.ts']
   test:
     deps: ['~:build']
+    inputs: ['catalog.ts']
     args:
       [
         '--project',
         'cli',
         '--coverage.include=packages/cli/src/**/*.ts',
+        '--coverage.exclude=packages/cli/src/acidcatgen/**',
         '--coverage.reportsDirectory=coverage/cli',
       ]
