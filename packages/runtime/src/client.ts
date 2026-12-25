@@ -144,6 +144,11 @@ export type SubscribeFn = (
  */
 export interface SubscriptionHandlers<TData = unknown> {
   next(result: QueryResult<TData>): void;
+  /**
+   * Called once per accepted subscription transport payload, after cache write and read, skipping
+   * initial/completion bookkeeping commits and cache-only echoes.
+   */
+  payload?(result: QueryResult<TData>): void;
   open?(): void;
   close?(): void;
 }
@@ -259,6 +264,7 @@ export class Client {
     };
     const requests = new RequestRegistry();
     const stores = new Set<DocumentStore>();
+    const cleanups = new Set<() => void>();
     const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
     const missingBatcher = new MissingFieldBatcher(this);
     const fragmentStatus = new FragmentStatusTracker();
@@ -284,6 +290,7 @@ export class Client {
         mutationPolicy: config.cachePolicy ?? 'NetworkOnly',
         stack: new DisposalStack(),
         stores,
+        cleanups,
         storePolicies,
         windowRefetch,
         missingBatcher,
@@ -435,18 +442,38 @@ export class Client {
     handlers?: SubscriptionHandlers<TData>,
   ): () => void {
     assertAlive(this, 'subscribe');
-    const lifecycle = lifecycleFor(this, artifact, options.variables, handlers);
-    const off = lifecycle.subscribe((result) => handlers?.next(result));
-    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {});
+    const internals = internalsOf(this, 'subscribe');
     let closed = false;
-    return () => {
+    let teardown: (() => void) | null = null;
+    const close = (): void => {
       if (closed) {
         return;
       }
       closed = true;
+      internals.cleanups.delete(close);
+      teardown?.();
+    };
+    const lifecycle = lifecycleFor(this, artifact, options.variables, {
+      ...(handlers?.open === undefined ? {} : { open: () => handlers.open?.() }),
+      ...(handlers?.payload === undefined
+        ? {}
+        : { payload: (result) => handlers.payload?.(result) }),
+      close: () => {
+        try {
+          handlers?.close?.();
+        } finally {
+          close();
+        }
+      },
+    });
+    const off = lifecycle.subscribe((result) => handlers?.next(result));
+    teardown = () => {
       off();
       lifecycle.dispose();
     };
+    internals.cleanups.add(close);
+    void lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options)).catch(() => {});
+    return close;
   }
 
   /** Masked read plus a subscription at fragment granularity. */
@@ -783,10 +810,18 @@ export class Client {
     internals.stores.clear();
     internals.requests.abortAll();
     let failure: unknown;
+    for (const cleanup of Array.from(internals.cleanups)) {
+      try {
+        cleanup();
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    internals.cleanups.clear();
     try {
       internals.stack.dispose();
     } catch (error) {
-      failure = error;
+      failure ??= error;
     } finally {
       this.cache.dispose();
     }
@@ -952,6 +987,7 @@ interface ClientInternals {
   readonly requests: RequestRegistry;
   readonly stack: DisposalStack;
   readonly stores: Set<DocumentStore>;
+  readonly cleanups: Set<() => void>;
   readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
   readonly windowRefetch: WindowRefetchCoordinator;
   readonly missingBatcher: MissingFieldBatcher;
@@ -1185,7 +1221,11 @@ function lifecycleFor<TData>(
   client: Client,
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables | undefined,
-  hooks?: { readonly open?: () => void; readonly close?: () => void },
+  hooks?: {
+    readonly open?: () => void;
+    readonly close?: () => void;
+    readonly payload?: (result: QueryResult<TData>) => void;
+  },
 ): QueryLifecycle<TData> {
   return client.config.lifecycle({
     client,
@@ -1206,6 +1246,7 @@ function lifecycleFor<TData>(
     ...(variables === undefined ? {} : { variables }),
     ...(hooks?.open === undefined ? {} : { onSubscriptionOpen: hooks.open }),
     ...(hooks?.close === undefined ? {} : { onSubscriptionClose: hooks.close }),
+    ...(hooks?.payload === undefined ? {} : { onSubscriptionPayload: hooks.payload }),
   });
 }
 

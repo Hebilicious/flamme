@@ -257,7 +257,7 @@ importers:
         version: 4.0.0-alpha.15(typescript@7.1.2)
       '@xstate/test':
         specifier: 2.0.0-beta.8
-        version: 2.0.0-beta.8(fast-check@4.11.0)(vitest@5.1.2)(xstate@6.0.0-beta.13)(zod@4.6.7)
+        version: 2.0.0-beta.8(effect@4.2.1)(fast-check@4.11.0)(vitest@5.1.2)(xstate@6.0.0-beta.13)(zod@4.6.7)
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
@@ -637,10 +637,22 @@ importers:
 
   packages/cli:
     dependencies:
+      '@acid-cat/core-ts':
+        specifier: 0.57.2
+        version: 0.57.2(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)
+      '@acid-cat/spec-ts':
+        specifier: 0.57.2
+        version: 0.57.2
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@acid-cat/catalog':
+        specifier: 0.57.2
+        version: 0.57.2
+      '@acid-cat/cli':
+        specifier: 0.57.2
+        version: 0.57.2(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
@@ -920,16 +932,72 @@ packages:
     resolution: {integrity: sha512-qUGNr5LA0awv+FjFB9L0CDVCs49SMPqP8hGB11Hxb+rMDA60zsNBQnvGwTzur5cOWDvATOIFa+jafwxtgwY+Gw==}
     engines: {node: '>=24'}
 
+  '@acid-cat/catalog@0.57.2':
+    resolution: {integrity: sha512-py7g5F4gi/i7nHqjW/m1butL+HVyOPmpPe6kvuOsJEKyRVbWmfeZlCzeDcNFPS6UUlYo/Wcb3gUC8JKZPvf3Tg==}
+    engines: {node: '>=24'}
+
+  '@acid-cat/cli@0.57.2':
+    resolution: {integrity: sha512-kyLTTNQFkgCVAjQSMOW6SJ2PbbsFlMi2GogaJ5OBnwSvyASsiLSjFIN6Qqa4XBl4EQF+VVBIf824wzC0H/u9oA==}
+    engines: {node: '>=24'}
+    hasBin: true
+    peerDependencies:
+      playwright: ^1.64.0
+    peerDependenciesMeta:
+      playwright:
+        optional: true
+
+  '@acid-cat/core-effect@0.57.2':
+    resolution: {integrity: sha512-h5sB/AV14kFhfIkl4EmEfZxd1loCqOh+hoySgycmDCQg2WV0x7AA+Re7zKyesoOdEQ00ePSM2MlS8hL4u4NyPA==}
+    engines: {node: '>=24'}
+    peerDependencies:
+      '@effect/platform-node': ^4.0.0
+      capnp-es: '>=0.0.17'
+      effect: ^4.0.0
+      ws: ^8.17.0
+      yaml: ^2.0.0
+    peerDependenciesMeta:
+      '@effect/platform-node':
+        optional: true
+      capnp-es:
+        optional: true
+      ws:
+        optional: true
+      yaml:
+        optional: true
+
   '@acid-cat/core-ts@0.26.0':
     resolution: {integrity: sha512-A4zHYo+Z480+YOzn62wZBj4DnnzEJlm37h5CGI5d5eodC7zs08IvXXVYFsuaKIQX6WBN/R5AVe5hodBWh8/cSg==}
     engines: {node: '>=24'}
+
+  '@acid-cat/core-ts@0.57.2':
+    resolution: {integrity: sha512-xrSlJZ9iUcMzWZ1O0hFdVBY0Jv5uq/mNhd2u/Qecs/1pobz4tBkStLFMCX7R+72AF7YZSmqfMIMI8lwPVUeB3Q==}
+    engines: {node: '>=24'}
+    peerDependencies:
+      capnp-es: '>=0.0.17'
+      ws: ^8.17.0
+      yaml: ^2.0.0
+    peerDependenciesMeta:
+      capnp-es:
+        optional: true
+      ws:
+        optional: true
+      yaml:
+        optional: true
 
   '@acid-cat/mcp-handshake@0.26.0':
     resolution: {integrity: sha512-Yu1RbeHeUYQmLWBM3J9rgxN8Knq4wC8Vu1qdObwvFoezu5Gp/YROu8WF9zhT0CrMVk9tDju+lCCrlWu9kS7xeQ==}
     engines: {node: '>=24'}
 
+  '@acid-cat/mcp-handshake@0.57.2':
+    resolution: {integrity: sha512-z6rcJ0DRVAlHUHKVt92AWv/wfRHHq/KqMEPQIl3zdZxTNXpxruwe09PCRArtEfAHSt4P3B8AMgf32pAdM/60gQ==}
+    engines: {node: '>=24'}
+
   '@acid-cat/spec-ts@0.26.0':
     resolution: {integrity: sha512-6n3An68rBOMn0PBTrTPcb5ksSiTv5Peyzi3+DBCO8aAA0+KWkVEzYMf0tQCb1sm+gM8x4mD7QAKVguuob2bb7A==}
+    engines: {node: '>=24'}
+
+  '@acid-cat/spec-ts@0.57.2':
+    resolution: {integrity: sha512-wAicxTDkQP1OxOyYCVo0WDxa7bJwQKF7/mdSvWzmGyl8pWaeKFI+xGNhkPwZQ8f//i85vsQXc285TbF0r/C5XQ==}
     engines: {node: '>=24'}
 
   '@apollo/client@4.3.9':
@@ -1263,6 +1331,19 @@ packages:
     peerDependencies:
       effect: ^4.0.0-rc.115
       vue: '>=3.5.39 <4.0.0'
+
+  '@effect/platform-node-shared@4.2.1':
+    resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.1
+
+  '@effect/platform-node@4.2.1':
+    resolution: {integrity: sha512-CnhbuIoM8oxEzgsRznv7cCyaQtN8XBMoDuUtd7z/V759GlJOBZccu6L84Su5LQb+i1ywoZQ+K2laF8ZX9v7rHQ==}
+    engines: {node: '>=22.19.0'}
+    peerDependencies:
+      effect: ^4.2.1
+      redis: '>=5.1.0 <7.0.0'
 
   '@emnapi/core@2.0.0-beta.6':
     resolution: {integrity: sha512-gy6sVz/5Zd8ng/46NqnYvef/vGK36Xl4u42VikNBXC2w+T2ISp8x2yRG7yhSEMKTAlAcih3wv4CttlRV8Mg3LA==}
@@ -2377,6 +2458,14 @@ packages:
     peerDependencies:
       tslib: '2'
 
+  '@modelcontextprotocol/client@2.4.0':
+    resolution: {integrity: sha512-LgrD2OphHuG12vfKFKz6SOnq7bKHQmhGJIAYdD+MZBn2npHEyry6uD8zvktodtl5CQM85MO0anUyD9JwmUmxww==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/core@2.4.0':
+    resolution: {integrity: sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q==}
+    engines: {node: '>=20'}
+
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     resolution: {integrity: sha512-oTXEIha4SsuXdTA4Iyskj0kpdx2yVXdhd75c2v3xGrHFfVMsbhTPZU/nMPL4sWKo4pBHm3aucLaqGlF696dTyQ==}
     engines: {node: ^22.20 || ^24.12 || >=25}
@@ -3272,6 +3361,42 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@redis/bloom@6.4.0':
+    resolution: {integrity: sha512-haBv1OKeJoKxoAxwKEHPDKdoZaLIuWAKNr4VFRF2C3Rjjn7Ese5fijEW6295rMBIyddZfuIOcvH1aZ/yKzy8vQ==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/client@6.4.0':
+    resolution: {integrity: sha512-XEFSX0W1BUVFwtWC41vk5P/U5CqvacBWypFbmYHdF1gJeIYWWmEzsM2R5mPb+65SdODFQk7xuuMPFP6s1t9nhw==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@node-rs/xxhash': ^1.1.0
+      '@opentelemetry/api': '>=1 <2'
+    peerDependenciesMeta:
+      '@node-rs/xxhash':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
+
+  '@redis/json@6.4.0':
+    resolution: {integrity: sha512-Dtxn3c2u5H5r3MA6kMrFI6iSOo4BIwibwkep94BMBD5ba1Eik1UYIwInX9lZ10RdUT4+BD7ZS9lAoORBvXUEYg==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/search@6.4.0':
+    resolution: {integrity: sha512-B4L2OD5BMwbOYewQ9KGJfukLUkRQz1gc91TEOxz76KLeJsLbHB0XXa7sKMNoB3JURPWvhuY0PE04fHQVYZPZKg==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
+
+  '@redis/time-series@6.4.0':
+    resolution: {integrity: sha512-5QpeIlX/r0h0//JfJ8h4/Il9i0SGHhnOkdcocOhFDp0pb8VgVCEkxeCkUx8IR3g3rlq+uiPIf4NCueveHS9Vbw==}
+    engines: {node: '>= 20.0.0'}
+    peerDependencies:
+      '@redis/client': ^6.4.0
 
   '@repeaterjs/repeater@3.1.0':
     resolution: {integrity: sha512-TaoVksZRSx2KWYYpyLQtMQXXeS98VsgZImzW65xmiVgbYhXLk+aEsmzPLirqVuE4/XuUapH2iMtxUzaBNDzdSQ==}
@@ -4489,6 +4614,15 @@ packages:
   caniuse-lite@1.0.30001816:
     resolution: {integrity: sha512-+8Yx7BXCoqk6IF8yTicjfUR6D/ldJzdlsodlEOiOSPmhK844WIgk67/zIQaGAOxNkZyyvBlrRFnLvqKIoqbAFw==}
 
+  capnp-es@0.0.17:
+    resolution: {integrity: sha512-uIm/Aju0TNUkL51aBbhPl/2fWsSMiqDjnTnPYyx6oCAQReGCRDl7kZPDNZFer2WhOwR9+B/72olbxUV1GgoKbw==}
+    hasBin: true
+    peerDependencies:
+      typescript: ^5.7.3 || ^6.0.0
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   cf@1.2.0:
     resolution: {integrity: sha512-9/FlEmSS5seV1udpDOh5kqBEZaHpqfRWFFbIGTB/jVpExG5EkvrMHS8kgzooarF//NBndvDmuZISMM5CFmm3iQ==}
     engines: {node: '>=22.19.0'}
@@ -4805,6 +4939,9 @@ packages:
   effect@4.0.0-rc.115:
     resolution: {integrity: sha512-ogYulZ5ffeOzrJqQrG0XOkDO5lKn2s9KNHhoxJy/6wKUkF0i12dlVXWA9TgsgQ+zV/JzizyG0+XMPepZEQX6vw==}
 
+  effect@4.2.1:
+    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
+
   electron-to-chromium@1.5.458:
     resolution: {integrity: sha512-/hIH2gRSmxrf4/X4Nw/t/Wc8PVS22l8/3HnWjWTWsTOM5dsnMUPZF/+u+yr3LqweNuTBJE1rq6qAQzKkZVwMfA==}
 
@@ -4896,6 +5033,19 @@ packages:
   eventemitter3@5.0.4:
     resolution: {integrity: sha512-mlsTRyGaPBjPedk6Bvw+aqbsXDtoAyAzm5MO7JgU+yVRyMQ5O8bD4Kcci7BS85f93veegeCPkL8R4GLClnjLFw==}
 
+  eventsource-parser@3.1.1:
+    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
+    engines: {node: '>=18.0.0'}
+
+  eventsource@3.0.7:
+    resolution: {integrity: sha512-CRT1WTyuQoD771GW56XEZFQ/ZoSfWid1alKGDYMmkt2yl8UXrVR4pspqWNEcqKvVIzg6PAltWjxcSSPrboA4iA==}
+    engines: {node: '>=18.0.0'}
+
+  everystate@0.4.6:
+    resolution: {integrity: sha512-F3hYKL4Bwme4twBvSo5rJQMqZGMjXxG8Ov7jO9Qhirvgi8qJ6Ugp3cGcG4oTlRqR1qr3EQZU0XMMq8OIVVQlqw==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   execa@6.1.0:
     resolution: {integrity: sha512-QVWlX2e50heYJcCPG0iWtf8r0xjEYfz/OYLGDYH+IyjWezzPNxz63qNFOu0l4YftGWuizFVZHHs8PrLU5p2IDA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
@@ -4910,6 +5060,10 @@ packages:
 
   exsolve@1.3.1:
     resolution: {integrity: sha512-txD0+e6e5uj8ZIKtTgH4wl1ZuNgENMTx/LYtdUDZHUj0juUDGBJHG4NGL3hwoNNj362VGP6gI5KjkVniSqkm5g==}
+
+  fast-check@4.10.2:
+    resolution: {integrity: sha512-iK2f+YrcmoeGqk6fA0ea2bptcu/itMIm4NfEozq6N25+aG6h7s5HZbB/k1aV7b5w5sFLMCbbtRUsTVR+BgC3xw==}
+    engines: {node: '>=12.17.0'}
 
   fast-check@4.11.0:
     resolution: {integrity: sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==}
@@ -5332,6 +5486,9 @@ packages:
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
+
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
 
   js-beautify@2.0.3:
     resolution: {integrity: sha512-cyFbh3tkPhknnTD/0bLf0T0yy2ZIbqL05mttzbt4y1Zfr7NxqXQZ62dkBLKs3oHH/lpjmDRAnciJiSUyOy8XwQ==}
@@ -5894,6 +6051,10 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  pkce-challenge@5.0.2:
+    resolution: {integrity: sha512-vCc54+qyIfKC5e2UN28AZKElwqjLINgiIV3RKI8pDu93TjaAJoB3QrgMzEBouy8yOKsXVXdAinO1QArJf9x5WA==}
+    engines: {node: '>=16.20.0'}
+
   pkg-types@1.3.1:
     resolution: {integrity: sha512-/Jm5M4RvtBFVkKWRu2BLUTNP8/M2a+UwuAX+ae4770q1qVGtfjG+WTCupoZixokjmHiry8uI+dlY8KXYV5HVVQ==}
 
@@ -6111,6 +6272,10 @@ packages:
   redis-parser@3.0.0:
     resolution: {integrity: sha512-DJnGAeenTdpMEH6uAJRK/uiyEIH9WVsUmoLwzudwGJUwZPp80PDBWPHXSAGNPwNvIXAbe7MSUB1zQFugFml66A==}
     engines: {node: '>=4'}
+
+  redis@6.4.0:
+    resolution: {integrity: sha512-8Xk9zRovBNDzIO3xRi036QFgijIZKeIPjQJ5VhgxV8nxkxDP5GlE5se71G1I4TnUTojbCtmfKzXpioxlDhHJvg==}
+    engines: {node: '>= 20.0.0'}
 
   relay-compiler@21.0.1:
     resolution: {integrity: sha512-Wqlg3MtHyBlAYByVo24Wy9H3n2bAw991gPmzdo3XfNv+TzhI8zuGogtiae+7NORI7zhghgZaHC7Sp8S8ZPRYEA==}
@@ -6520,6 +6685,10 @@ packages:
 
   undici@8.13.1:
     resolution: {integrity: sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==}
+    engines: {node: '>=22.19.0'}
+
+  undici@8.14.1:
+    resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
   unenv@2.0.0-rc.25:
@@ -7041,6 +7210,18 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
+  ws@8.22.2:
+    resolution: {integrity: sha512-/rEZ2ejown2N5gxVTHUu9bVVC7ttu0/Tgzf5hbTOixR3Fs7mbbXgn2DbdbcKgJOmpQMtrIUWivtYuVMnp/W/yA==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   ws@8.23.1:
     resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
@@ -7126,6 +7307,41 @@ snapshots:
 
   '@acid-cat/catalog@0.26.0': {}
 
+  '@acid-cat/catalog@0.57.2':
+    dependencies:
+      '@acid-cat/spec-ts': 0.57.2
+
+  '@acid-cat/cli@0.57.2(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)':
+    dependencies:
+      '@acid-cat/catalog': 0.57.2
+      '@acid-cat/core-effect': 0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)
+      '@acid-cat/spec-ts': 0.57.2
+      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
+      '@modelcontextprotocol/client': 2.4.0
+      capnp-es: 0.0.17(typescript@6.0.3)
+      effect: 4.2.1
+      everystate: 0.4.6
+      fast-check: 4.10.2
+      ws: 8.22.2
+    transitivePeerDependencies:
+      - bufferutil
+      - redis
+      - typescript
+      - utf-8-validate
+      - yaml
+
+  '@acid-cat/core-effect@0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)':
+    dependencies:
+      '@acid-cat/catalog': 0.57.2
+      '@acid-cat/mcp-handshake': 0.57.2
+      '@acid-cat/spec-ts': 0.57.2
+      effect: 4.2.1
+    optionalDependencies:
+      '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
+      capnp-es: 0.0.17(typescript@6.0.3)
+      ws: 8.22.2
+      yaml: 2.9.1
+
   '@acid-cat/core-ts@0.26.0':
     dependencies:
       '@acid-cat/catalog': 0.26.0
@@ -7133,11 +7349,27 @@ snapshots:
       '@acid-cat/spec-ts': 0.26.0
       yaml: 2.9.1
 
+  '@acid-cat/core-ts@0.57.2(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)':
+    dependencies:
+      '@acid-cat/catalog': 0.57.2
+      '@acid-cat/mcp-handshake': 0.57.2
+      '@acid-cat/spec-ts': 0.57.2
+    optionalDependencies:
+      capnp-es: 0.0.17(typescript@6.0.3)
+      ws: 8.22.2
+      yaml: 2.9.1
+
   '@acid-cat/mcp-handshake@0.26.0':
     dependencies:
       '@acid-cat/spec-ts': 0.26.0
 
+  '@acid-cat/mcp-handshake@0.57.2':
+    dependencies:
+      '@acid-cat/spec-ts': 0.57.2
+
   '@acid-cat/spec-ts@0.26.0': {}
+
+  '@acid-cat/spec-ts@0.57.2': {}
 
   '@apollo/client@4.3.9(graphql-ws@6.4.3(crossws@0.4.15(srvx@1.0.5))(graphql@16.15.0)(ws@8.23.1))(graphql@16.15.0)(rxjs@7.8.2)':
     dependencies:
@@ -7605,6 +7837,25 @@ snapshots:
     dependencies:
       effect: 4.0.0-rc.115
       vue: 3.6.0-rc.20(typescript@7.1.2)
+
+  '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
+    dependencies:
+      '@types/ws': 8.18.2
+      effect: 4.2.1
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0)':
+    dependencies:
+      '@effect/platform-node-shared': 4.2.1(effect@4.2.1)
+      effect: 4.2.1
+      redis: 6.4.0
+      undici: 8.14.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   '@emnapi/core@2.0.0-beta.6':
     dependencies:
@@ -8734,6 +8985,20 @@ snapshots:
       '@jsonjoy.com/buffers': 17.67.0(tslib@2.9.1)
       '@jsonjoy.com/codegen': 17.67.0(tslib@2.9.1)
       tslib: 2.9.1
+
+  '@modelcontextprotocol/client@2.4.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.4.0
+      cross-spawn: 7.0.6
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      jose: 6.3.1
+      pkce-challenge: 5.0.2
+      zod: 4.6.7
+
+  '@modelcontextprotocol/core@2.4.0':
+    dependencies:
+      zod: 4.6.7
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
@@ -10011,6 +10276,24 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
+  '@redis/bloom@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
+  '@redis/client@6.4.0': {}
+
+  '@redis/json@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
+  '@redis/search@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
+  '@redis/time-series@6.4.0(@redis/client@6.4.0)':
+    dependencies:
+      '@redis/client': 6.4.0
+
   '@repeaterjs/repeater@3.1.0': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.14':
@@ -10944,10 +11227,11 @@ snapshots:
     dependencies:
       tslib: 2.9.1
 
-  '@xstate/test@2.0.0-beta.8(fast-check@4.11.0)(vitest@5.1.2)(xstate@6.0.0-beta.13)(zod@4.6.7)':
+  '@xstate/test@2.0.0-beta.8(effect@4.2.1)(fast-check@4.11.0)(vitest@5.1.2)(xstate@6.0.0-beta.13)(zod@4.6.7)':
     dependencies:
       xstate: 6.0.0-beta.13
     optionalDependencies:
+      effect: 4.2.1
       fast-check: 4.11.0
       vitest: 5.1.2(@types/node@22.20.2)(@vitest/coverage-v8@5.1.2)(jsdom@30.0.1)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))
       zod: 4.6.7
@@ -11081,6 +11365,10 @@ snapshots:
     optional: true
 
   caniuse-lite@1.0.30001816: {}
+
+  capnp-es@0.0.17(typescript@6.0.3):
+    optionalDependencies:
+      typescript: 6.0.3
 
   cf@1.2.0(@types/node@22.20.2):
     dependencies:
@@ -11372,6 +11660,8 @@ snapshots:
 
   effect@4.0.0-rc.115: {}
 
+  effect@4.2.1: {}
+
   electron-to-chromium@1.5.458: {}
 
   emnapi@2.0.0-beta.6: {}
@@ -11482,6 +11772,14 @@ snapshots:
 
   eventemitter3@5.0.4: {}
 
+  eventsource-parser@3.1.1: {}
+
+  eventsource@3.0.7:
+    dependencies:
+      eventsource-parser: 3.1.1
+
+  everystate@0.4.6: {}
+
   execa@6.1.0:
     dependencies:
       cross-spawn: 7.0.6
@@ -11510,6 +11808,10 @@ snapshots:
   expect-type@1.4.0: {}
 
   exsolve@1.3.1: {}
+
+  fast-check@4.10.2:
+    dependencies:
+      pure-rand: 8.4.2
 
   fast-check@4.11.0:
     dependencies:
@@ -11982,6 +12284,8 @@ snapshots:
 
   jiti@2.7.0: {}
 
+  jose@6.3.1: {}
+
   js-beautify@2.0.3:
     dependencies:
       config-chain: 1.1.13
@@ -12017,7 +12321,7 @@ snapshots:
       saxes: 6.0.0
       symbol-tree: 3.2.4
       tough-cookie: 6.0.2
-      undici: 8.13.1
+      undici: 8.14.1
       w3c-xmlserializer: 5.0.0
       webidl-conversions: 8.0.1
       whatwg-mimetype: 5.0.0
@@ -12819,6 +13123,8 @@ snapshots:
 
   picomatch@4.0.7: {}
 
+  pkce-challenge@5.0.2: {}
+
   pkg-types@1.3.1:
     dependencies:
       confbox: 0.1.8
@@ -13065,6 +13371,17 @@ snapshots:
     dependencies:
       redis-errors: 1.2.0
     optional: true
+
+  redis@6.4.0:
+    dependencies:
+      '@redis/bloom': 6.4.0(@redis/client@6.4.0)
+      '@redis/client': 6.4.0
+      '@redis/json': 6.4.0(@redis/client@6.4.0)
+      '@redis/search': 6.4.0(@redis/client@6.4.0)
+      '@redis/time-series': 6.4.0(@redis/client@6.4.0)
+    transitivePeerDependencies:
+      - '@node-rs/xxhash'
+      - '@opentelemetry/api'
 
   relay-compiler@21.0.1: {}
 
@@ -13531,6 +13848,8 @@ snapshots:
   undici-types@6.21.0: {}
 
   undici@8.13.1: {}
+
+  undici@8.14.1: {}
 
   unenv@2.0.0-rc.25:
     dependencies:
@@ -14058,6 +14377,8 @@ snapshots:
       ansi-styles: 6.2.3
       string-width: 7.2.0
       strip-ansi: 7.2.0
+
+  ws@8.22.2: {}
 
   ws@8.23.1: {}
 
