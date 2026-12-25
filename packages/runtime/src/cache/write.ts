@@ -109,6 +109,16 @@ function writeRecord(
       continue;
     writeRecord(spreadState(state, spread), fragment, recordId, record);
   }
+
+  if (selection.abstractFields !== undefined) {
+    const typename = record['__typename'];
+    if (typeof typename === 'string') {
+      const branch = selection.abstractFields[typename] ?? selection.abstractFields['%other'];
+      if (branch !== undefined) {
+        writeRecord(state, branch, recordId, record);
+      }
+    }
+  }
 }
 
 /**

@@ -6,7 +6,7 @@ tags: ['typescript', 'library']
 
 tasks:
   build:
-    script: 'tsc --build tsconfig.build.json && dts-bundle-generator --project tsconfig.json --no-banner --export-referenced-types=false -o dist/public.d.ts src/index.ts'
+    script: 'tsc --build tsconfig.build.json && dts-bundle-generator --project tsconfig.json --no-banner --export-referenced-types=false -o dist/public.d.ts src/index.ts && node -e "const fs=require(\"node:fs\");fs.writeFileSync(\"dist/testing.public.d.ts\",fs.readFileSync(\"dist/testing.d.ts\",\"utf8\").replace(/\\n\\/\\/# sourceMappingURL=.*$/u,\"\")+\"\\n\")"'
     inputs: ['/pnpm-workspace.yaml', '/pnpm-lock.yaml']
     options:
       mergeArgs: replace

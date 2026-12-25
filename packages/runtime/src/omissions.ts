@@ -22,6 +22,12 @@ export function omittedFieldError(path: readonly (string | number)[]): GraphQLRe
   });
 }
 
+/** Options controlling omission detection strictness. */
+export interface DetectPayloadOmissionsOptions {
+  /** Require a concrete string `__typename` whenever a selection defines `abstractFields`. */
+  readonly requireAbstractTypename?: boolean;
+}
+
 /**
  * Checks a raw server `data` payload against `selection` before cache normalization and returns an
  * error for every requested field missing from the payload (excluding fields already covered by
@@ -33,6 +39,7 @@ export function detectPayloadOmissions(
   variables: Variables,
   existingErrors: readonly GraphQLResponseError[] | null | undefined,
   fragments?: ReadonlyMap<string, SubscriptionSelection>,
+  options?: DetectPayloadOmissionsOptions,
 ): readonly GraphQLResponseError[] {
   if (!isRecord(data)) {
     return [];
@@ -40,8 +47,36 @@ export function detectPayloadOmissions(
   const omitted: GraphQLResponseError[] = [];
   const seen = new Set<string>();
   const errors = existingErrors ?? [];
-  walkObject(selection, data, variables, [], null, errors, fragments, seen, omitted);
+  const requireAbstractTypename = options?.requireAbstractTypename === true;
+  walkObject(
+    selection,
+    data,
+    variables,
+    [],
+    null,
+    errors,
+    fragments,
+    requireAbstractTypename,
+    seen,
+    omitted,
+  );
   return omitted;
+}
+
+function recordOmission(
+  fieldPath: readonly (string | number)[],
+  existingErrors: readonly GraphQLResponseError[],
+  seen: Set<string>,
+  omitted: GraphQLResponseError[],
+): void {
+  if (coveredByError(existingErrors, fieldPath)) {
+    return;
+  }
+  const key = JSON.stringify(fieldPath);
+  if (!seen.has(key)) {
+    seen.add(key);
+    omitted.push(omittedFieldError(fieldPath));
+  }
 }
 
 function walkObject(
@@ -52,6 +87,7 @@ function walkObject(
   stepsFromConnection: number | null,
   existingErrors: readonly GraphQLResponseError[],
   fragments: ReadonlyMap<string, SubscriptionSelection> | undefined,
+  requireAbstractTypename: boolean,
   seen: Set<string>,
   omitted: GraphQLResponseError[],
 ): void {
@@ -83,14 +119,7 @@ function walkObject(
         ) {
           continue;
         }
-        const fieldPath = [...path, name];
-        if (!coveredByError(existingErrors, fieldPath)) {
-          const key = JSON.stringify(fieldPath);
-          if (!seen.has(key)) {
-            seen.add(key);
-            omitted.push(omittedFieldError(fieldPath));
-          }
-        }
+        recordOmission([...path, name], existingErrors, seen, omitted);
         continue;
       }
       if (spec.selection === undefined && spec.abstractFields === undefined) {
@@ -111,6 +140,7 @@ function walkObject(
           nextStep,
           existingErrors,
           fragments,
+          requireAbstractTypename,
           seen,
           omitted,
         );
@@ -125,10 +155,35 @@ function walkObject(
           nextStep,
           existingErrors,
           fragments,
+          requireAbstractTypename,
           seen,
           omitted,
         );
       }
+    }
+  }
+
+  const abstractBranches = selection.abstractFields;
+  if (abstractBranches !== undefined) {
+    const typename = record['__typename'];
+    if (typeof typename === 'string') {
+      const branch = abstractBranches[typename] ?? abstractBranches['%other'];
+      if (branch !== undefined) {
+        walkObject(
+          branch,
+          record,
+          variables,
+          path,
+          stepsFromConnection,
+          existingErrors,
+          fragments,
+          requireAbstractTypename,
+          seen,
+          omitted,
+        );
+      }
+    } else if (requireAbstractTypename) {
+      recordOmission([...path, '__typename'], existingErrors, seen, omitted);
     }
   }
 
@@ -164,6 +219,7 @@ function walkObject(
         stepsFromConnection,
         existingErrors,
         fragments,
+        requireAbstractTypename,
         seen,
         omitted,
       );
@@ -192,6 +248,7 @@ function walkObject(
         stepsFromConnection,
         existingErrors,
         fragments,
+        requireAbstractTypename,
         seen,
         omitted,
       );
@@ -207,6 +264,7 @@ function walkArray(
   stepsFromConnection: number | null,
   existingErrors: readonly GraphQLResponseError[],
   fragments: ReadonlyMap<string, SubscriptionSelection> | undefined,
+  requireAbstractTypename: boolean,
   seen: Set<string>,
   omitted: GraphQLResponseError[],
 ): void {
@@ -225,6 +283,7 @@ function walkArray(
         stepsFromConnection,
         existingErrors,
         fragments,
+        requireAbstractTypename,
         seen,
         omitted,
       );
@@ -239,6 +298,7 @@ function walkArray(
         stepsFromConnection,
         existingErrors,
         fragments,
+        requireAbstractTypename,
         seen,
         omitted,
       );
@@ -254,6 +314,7 @@ function walkComposite(
   stepsFromConnection: number | null,
   existingErrors: readonly GraphQLResponseError[],
   fragments: ReadonlyMap<string, SubscriptionSelection> | undefined,
+  requireAbstractTypename: boolean,
   seen: Set<string>,
   omitted: GraphQLResponseError[],
 ): void {
@@ -263,6 +324,20 @@ function walkComposite(
     if (typeof typename === 'string') {
       const branch = branches[typename] ?? branches['%other'];
       if (branch !== undefined) {
+        if (spec.selection !== undefined) {
+          walkObject(
+            spec.selection,
+            record,
+            variables,
+            path,
+            stepsFromConnection,
+            existingErrors,
+            fragments,
+            requireAbstractTypename,
+            seen,
+            omitted,
+          );
+        }
         walkObject(
           branch,
           record,
@@ -271,11 +346,14 @@ function walkComposite(
           stepsFromConnection,
           existingErrors,
           fragments,
+          requireAbstractTypename,
           seen,
           omitted,
         );
         return;
       }
+    } else if (requireAbstractTypename) {
+      recordOmission([...path, '__typename'], existingErrors, seen, omitted);
     }
   }
   if (spec.selection !== undefined) {
@@ -287,6 +365,7 @@ function walkComposite(
       stepsFromConnection,
       existingErrors,
       fragments,
+      requireAbstractTypename,
       seen,
       omitted,
     );

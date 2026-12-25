@@ -474,6 +474,18 @@ function buildClient(
  * and one idempotent `dispose()`.
  */
 export function createFlamme<N extends string = string>(options: FlammeOptions<N>): FlammeApp {
+  return createFlammeWithOwnership(options, true);
+}
+
+/**
+ * Internal factory shared with `@flamme-graphql/vue/testing` so caller-owned clients keep full
+ * plugin installation (`$flamme`, DevTools, local stores, scope teardown) without disposing the
+ * caller's `Client` on app unmount.
+ */
+export function createFlammeWithOwnership<N extends string = string>(
+  options: FlammeOptions<N>,
+  disposeClients: boolean,
+): FlammeApp {
   const scope = effectScope(true);
   const build = options.createClient ?? createClient;
   const built = clientOptionsOf(options).map((entry) => buildClient(scope, build, entry));
@@ -528,8 +540,10 @@ export function createFlamme<N extends string = string>(options: FlammeOptions<N
       for (const entry of built) {
         entry.local?.dispose();
       }
-      for (const entry of built) {
-        entry.client.dispose();
+      if (disposeClients) {
+        for (const entry of built) {
+          entry.client.dispose();
+        }
       }
       scope.stop();
     },
