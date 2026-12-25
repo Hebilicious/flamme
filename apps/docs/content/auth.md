@@ -177,3 +177,4 @@ Never share a client or token closure across SSR requests ([Server rendering](/s
 - [Local-first](/local-first) for `awaitingCredentials`, `resume()`, and per-user queues.
 - [Server rendering](/ssr) for per-request isolation.
 - [Persisted queries](/persisted-queries) for combining APQ with authenticated transports.
+- [GraphQL over REST](/graphql-over-rest) for executing compiled operations locally against REST resolvers behind `TransportFn`.
