@@ -14,9 +14,11 @@ import { FlammeRuntimeError, NetworkError } from '../errors.js';
 import {
   advanceDeferredState,
   applyIncrementalPatch,
+  captureIncrementalTargets,
   initialDeferredState,
   matchDeferred,
   type IncrementalPatch,
+  type IncrementalTargetIndex,
 } from '../incremental.js';
 import { activeClientDeferredSpecs, fetchClientDeferredSpec } from '../missing.js';
 import { isAbortError } from './fetch.js';
@@ -194,6 +196,11 @@ export function cachePlugin(): ClientPlugin {
         ...(state.pageUpdates.length === 0 ? {} : { applyUpdates: state.pageUpdates }),
       });
 
+      const incrementalTargets =
+        response.hasNext === true && response.patches !== undefined
+          ? captureIncrementalTargets(ctx.client.cache, ctx.artifact, ctx.variables, response.data)
+          : undefined;
+
       if (!state.pageRequest) {
         ctx.client.cache.capturePage(ctx.artifact, ctx.variables);
       }
@@ -225,7 +232,7 @@ export function cachePlugin(): ClientPlugin {
       });
 
       if (response.hasNext === true && response.patches !== undefined) {
-        await consumePatches(ctx, response.patches);
+        await consumePatches(ctx, response.patches, incrementalTargets);
       } else if (clientDeferred.length > 0) {
         await consumeClientDeferred(ctx, clientDeferred);
       }
@@ -332,6 +339,7 @@ async function consumeClientDeferred(
 async function consumePatches(
   ctx: RequestContext,
   patches: AsyncIterable<IncrementalPatch>,
+  targets?: IncrementalTargetIndex,
 ): Promise<void> {
   const state = requestStateOf(ctx);
   const partialOk = ctx.artifact.partial ?? ctx.client.config.partial;
@@ -373,6 +381,7 @@ async function consumePatches(
         ctx.artifact,
         state.pageRequest ? state.storeVariables : ctx.variables,
         patch,
+        targets,
       );
       if (outcome.missingPath) {
         devWarn(

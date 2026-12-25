@@ -1457,3 +1457,254 @@ describe('a deferred patch across clearData()', () => {
     client.dispose();
   });
 });
+
+describe('pinned incremental response paths (FLM-151)', () => {
+  const usersSelection: SubscriptionSelection = {
+    fields: {
+      users: {
+        type: 'User',
+        modifiers: '[User]!',
+        keyRaw: 'users',
+        visible: true,
+        selection: {
+          fields: {
+            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            bio: {
+              type: 'String',
+              modifiers: 'String',
+              keyRaw: 'bio',
+              visible: true,
+              defer: { label: 'bio', path: ['users'], kind: 'fragment' },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  const usersDeferredArtifact: Artifact<
+    'query',
+    { users?: readonly (Record<string, unknown> | null)[] }
+  > = {
+    name: 'UsersWithDeferredBio',
+    kind: 'query',
+    hash: 'users-deferred-bio',
+    raw: 'query UsersWithDeferredBio { users { id name ... @defer(label: "bio") { bio } } }',
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+    deferred: [{ label: 'bio', path: ['users'], kind: 'fragment' }],
+    selection: usersSelection,
+  };
+
+  it('writes deferred patches to the record announced at that path even after the list reorders', async () => {
+    const transport = gatedIncrementalTransport(
+      {
+        users: [
+          { __typename: 'User', id: 'A', name: 'Alice' },
+          { __typename: 'User', id: 'B', name: 'Bob' },
+        ],
+      },
+      [
+        { path: ['users', 0], data: { bio: 'Alice bio' }, label: 'bio', hasNext: true },
+        { path: ['users', 1], data: { bio: 'Bob bio' }, label: 'bio', hasNext: false },
+      ],
+    );
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { User: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const store = client.observe({ artifact: usersDeferredArtifact, variables: {} });
+    const run = store.send();
+    await flush();
+
+    client.cache.write({
+      selection: usersSelection,
+      data: {
+        users: [
+          { __typename: 'User', id: 'B', name: 'Bob' },
+          { __typename: 'User', id: 'A', name: 'Alice' },
+        ],
+      },
+      variables: {},
+    });
+
+    transport.release();
+    await flush();
+    transport.release();
+    await run;
+
+    expect(client.cache.storage.get('User:A', 'bio')).toBe('Alice bio');
+    expect(client.cache.storage.get('User:B', 'bio')).toBe('Bob bio');
+    client.dispose();
+  });
+
+  it('drops a patch whose announced record was deleted instead of writing onto the record now at that index', async () => {
+    const transport = gatedIncrementalTransport(
+      {
+        users: [
+          { __typename: 'User', id: 'A', name: 'Alice' },
+          { __typename: 'User', id: 'B', name: 'Bob' },
+        ],
+      },
+      [{ path: ['users', 0], data: { bio: 'Alice bio' }, label: 'bio', hasNext: false }],
+    );
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { User: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const store = client.observe({ artifact: usersDeferredArtifact, variables: {} });
+    const run = store.send();
+    await flush();
+
+    client.cache.delete('User:A');
+    client.cache.write({
+      selection: usersSelection,
+      data: { users: [{ __typename: 'User', id: 'B', name: 'Bob' }] },
+      variables: {},
+    });
+
+    const warn = console.warn;
+    console.warn = () => undefined;
+    transport.release();
+    await run;
+    console.warn = warn;
+
+    expect(client.cache.storage.hasRecord('User:A')).toBe(false);
+    expect(client.cache.storage.get('User:B', 'bio')).toBeUndefined();
+    client.dispose();
+  });
+
+  it('pins response array indices accurately across null slots', async () => {
+    const transport = gatedIncrementalTransport(
+      {
+        users: [
+          { __typename: 'User', id: 'A', name: 'Alice' },
+          null,
+          { __typename: 'User', id: 'B', name: 'Bob' },
+        ],
+      },
+      [{ path: ['users', 2], data: { bio: 'Bob bio' }, label: 'bio', hasNext: false }],
+    );
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { User: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const store = client.observe({ artifact: usersDeferredArtifact, variables: {} });
+    const run = store.send();
+    await flush();
+
+    transport.release();
+    await run;
+
+    expect(client.cache.storage.get('User:A', 'bio')).toBeUndefined();
+    expect(client.cache.storage.get('User:B', 'bio')).toBe('Bob bio');
+    client.dispose();
+  });
+
+  it('tracks response array length independently of concurrent cache writes for unindexed stream patches', async () => {
+    const transport = gatedIncrementalTransport(
+      {
+        users: [
+          { __typename: 'User', id: 'A', name: 'Alice' },
+          { __typename: 'User', id: 'B', name: 'Bob' },
+        ],
+      },
+      [
+        {
+          path: ['users'],
+          items: [{ __typename: 'User', id: 'C', name: 'Cara' }],
+          label: 'users',
+          hasNext: true,
+        },
+        { path: ['users', 1], data: { bio: 'Bob bio' }, label: 'bio', hasNext: true },
+        { path: ['users', 2], data: { bio: 'Cara bio' }, label: 'bio', hasNext: false },
+      ],
+    );
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { User: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const store = client.observe({ artifact: usersDeferredArtifact, variables: {} });
+    const run = store.send();
+    await flush();
+
+    client.cache.write({
+      selection: usersSelection,
+      data: { users: [{ __typename: 'User', id: 'B', name: 'Bob' }] },
+      variables: {},
+    });
+
+    transport.release();
+    await flush();
+    transport.release();
+    await flush();
+    transport.release();
+    await run;
+
+    expect(client.cache.storage.get('User:B', 'bio')).toBe('Bob bio');
+    expect(client.cache.storage.get('User:C', 'bio')).toBe('Cara bio');
+    client.dispose();
+  });
+
+  it('applies a root-level deferred patch at [] even when the initial payload was empty {}', async () => {
+    const rootDeferredArtifact: Artifact<'query', { species?: Record<string, unknown> }> = {
+      name: 'RootDeferredSpecies',
+      kind: 'query',
+      hash: 'root-deferred-species',
+      raw: 'query RootDeferredSpecies { ... @defer(label: "root") { species { id name } } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      deferred: [{ label: 'root', path: [], kind: 'fragment' }],
+      selection: {
+        fields: {
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species',
+            visible: true,
+            defer: { label: 'root', path: [], kind: 'fragment' },
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+    const transport = gatedIncrementalTransport({}, [
+      {
+        path: [],
+        data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+        label: 'root',
+        hasNext: false,
+      },
+    ]);
+    const client = createClient({
+      fetch: transport.fetch,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const store = client.observe({ artifact: rootDeferredArtifact, variables: {} });
+    const run = store.send();
+    await flush();
+
+    transport.release();
+    await run;
+
+    expect(client.cache.storage.get('Species:1', 'name')).toBe('Bulbasaur');
+    expect(store.state.deferred).toEqual({ root: 'ready' });
+    expect(store.state.data?.species).toEqual({ id: 1, name: 'Bulbasaur' });
+    client.dispose();
+  });
+});

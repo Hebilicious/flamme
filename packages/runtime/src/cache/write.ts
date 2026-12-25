@@ -658,7 +658,7 @@ function connectionNodeIds(
  * The selection to write into a target record: for an abstract field, the base selection merged with
  * the branch that matched the payload's concrete type (§3.2).
  */
-function selectionForWrite(spec: FieldSpec, type: string): SubscriptionSelection {
+export function selectionForWrite(spec: FieldSpec, type: string): SubscriptionSelection {
   const base = spec.selection ?? {};
   const branch = spec.abstractFields?.[type];
   if (branch === undefined) {
@@ -672,7 +672,7 @@ function selectionForWrite(spec: FieldSpec, type: string): SubscriptionSelection
 }
 
 /** The concrete type of a payload: the `__typename` for an abstract selection, else the field type. */
-function concreteType(spec: FieldSpec, value: Readonly<Record<string, unknown>>): string {
+export function concreteType(spec: FieldSpec, value: Readonly<Record<string, unknown>>): string {
   if (spec.abstractFields !== undefined) {
     const typename = value['__typename'];
     if (typeof typename === 'string') {

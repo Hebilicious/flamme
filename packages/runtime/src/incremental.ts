@@ -30,9 +30,10 @@ import type {
 } from './artifact.js';
 import type { Cache } from './cache.js';
 import type { GraphQLResponseError } from './client.js';
-import { evaluateKey } from './cache/keys.js';
+import { asRecord, computeID, evaluateKey, recordIdFor } from './cache/keys.js';
+import { concreteType, selectionForWrite } from './cache/write.js';
 import { isPending } from './loading.js';
-import { evaluateValue } from './directives.js';
+import { evaluateValue, isIncluded } from './directives.js';
 import { ROOT_RECORD } from './reader.js';
 
 /** The shared empty `deferred` state; identity matters because results are compared with `Object.is`. */
@@ -274,20 +275,25 @@ function trimIndex(path: readonly (string | number)[]): readonly (string | numbe
  * Merges one patch into the cache (§7.13). A deferred selection's fields are written against the
  * selection at `path`, which is the object the server merged them into; `$fragments` markers on that
  * object are written by the *read*, so a child fragment sees a real reference before its fields exist.
+ *
+ * When `targets` is supplied (captured from the response that announced the stream), `patch.path`
+ * is resolved strictly against the frozen response-path bindings rather than the live cache, so a
+ * concurrent list reorder or replacement can never redirect a patch onto another record.
  */
 export function applyIncrementalPatch(
   cache: Cache,
   artifact: Artifact,
   variables: Variables,
   patch: IncrementalPatch,
+  targets?: IncrementalTargetIndex,
 ): PatchOutcome {
   if (patch.items !== undefined && patch.items !== null) {
-    return applyItemsPatch(cache, artifact, variables, patch);
+    return applyItemsPatch(cache, artifact, variables, patch, targets);
   }
   if (patch.data === undefined || patch.data === null) {
     return { applied: false, missingPath: false, patch };
   }
-  const node = resolvePath(cache, artifact.selection, ROOT_RECORD, patch.path, variables);
+  const node = resolveTargetNode(cache, artifact.selection, patch.path, variables, targets);
   if (node === null) {
     return { applied: false, missingPath: true, patch };
   }
@@ -297,6 +303,18 @@ export function applyIncrementalPatch(
     data: patch.data,
     variables,
   });
+  if (targets !== undefined) {
+    captureObject(
+      cache,
+      node.selection,
+      patch.data,
+      node.recordId,
+      variables,
+      patch.path,
+      targets.targets,
+      targets.arrayLengths,
+    );
+  }
   return { applied: true, missingPath: false, patch };
 }
 
@@ -306,6 +324,7 @@ function applyItemsPatch(
   artifact: Artifact,
   variables: Variables,
   patch: IncrementalPatch,
+  targets?: IncrementalTargetIndex,
 ): PatchOutcome {
   const items = patch.items ?? [];
   const path = trimIndex(patch.path);
@@ -313,13 +332,27 @@ function applyItemsPatch(
   if (fieldKey === undefined) {
     return { applied: false, missingPath: true, patch };
   }
-  const parent = resolvePath(cache, artifact.selection, ROOT_RECORD, path.slice(0, -1), variables);
+  const parent = resolveTargetNode(
+    cache,
+    artifact.selection,
+    path.slice(0, -1),
+    variables,
+    targets,
+  );
   const spec = parent?.selection.fields?.[String(fieldKey)];
   if (parent === null || spec === undefined) {
     return { applied: false, missingPath: true, patch };
   }
   const current = readFieldValue(cache, parent.recordId, String(fieldKey), spec, variables);
   const startIndex = startIndexOf(patch.path);
+  const baseIndex =
+    startIndex !== undefined
+      ? Math.max(0, startIndex)
+      : targets !== undefined
+        ? (targets.arrayLengths.get(pathKey(path)) ?? 0)
+        : Array.isArray(current)
+          ? current.length
+          : 0;
   const next = insertItems(current, items, startIndex);
   cache.write({
     selection: { fields: { [String(fieldKey)]: spec } },
@@ -327,6 +360,18 @@ function applyItemsPatch(
     data: { [String(fieldKey)]: next },
     variables,
   });
+  if (targets !== undefined && spec.selection !== undefined) {
+    captureArrayItems(
+      cache,
+      spec,
+      items,
+      baseIndex,
+      variables,
+      path,
+      targets.targets,
+      targets.arrayLengths,
+    );
+  }
   return { applied: true, missingPath: false, patch };
 }
 
@@ -376,6 +421,163 @@ function readFieldValue(
 interface ResolvedNode {
   readonly recordId: RecordId;
   readonly selection: SubscriptionSelection;
+}
+
+/**
+ * Frozen response-path bindings captured from the initial payload of an incremental response so
+ * subsequent patches target the exact records announced by that response regardless of concurrent
+ * list reorders or cache rewrites.
+ */
+export interface IncrementalTargetIndex {
+  readonly targets: Map<string, ResolvedNode>;
+  readonly arrayLengths: Map<string, number>;
+}
+
+/** Captures the exact `(path -> { recordId, selection })` map from a written response payload. */
+export function captureIncrementalTargets(
+  cache: Cache,
+  artifact: Artifact,
+  variables: Variables,
+  data: unknown,
+): IncrementalTargetIndex {
+  const targets = new Map<string, ResolvedNode>();
+  const arrayLengths = new Map<string, number>();
+  const record = asRecord(data);
+  if (record !== null) {
+    captureObject(
+      cache,
+      artifact.selection,
+      record,
+      ROOT_RECORD,
+      variables,
+      [],
+      targets,
+      arrayLengths,
+    );
+  }
+  return { targets, arrayLengths };
+}
+
+function pathKey(path: readonly (string | number)[]): string {
+  return JSON.stringify(path);
+}
+
+function resolveTargetNode(
+  cache: Cache,
+  selection: SubscriptionSelection,
+  path: readonly (string | number)[],
+  variables: Variables,
+  targets?: IncrementalTargetIndex,
+): ResolvedNode | null {
+  if (targets !== undefined) {
+    const pinned = targets.targets.get(pathKey(path));
+    if (
+      pinned === undefined ||
+      (pinned.recordId !== ROOT_RECORD && !cache.storage.hasRecord(pinned.recordId))
+    ) {
+      return null;
+    }
+    return pinned;
+  }
+  return resolvePath(cache, selection, ROOT_RECORD, path, variables);
+}
+
+function captureObject(
+  cache: Cache,
+  selection: SubscriptionSelection,
+  data: Readonly<Record<string, unknown>>,
+  recordId: RecordId,
+  variables: Variables,
+  path: readonly (string | number)[],
+  targets: Map<string, ResolvedNode>,
+  arrayLengths: Map<string, number>,
+): void {
+  targets.set(pathKey(path), { recordId, selection });
+  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+    if (
+      !Object.hasOwn(data, name) ||
+      !isIncluded(spec, variables) ||
+      spec.selection === undefined
+    ) {
+      continue;
+    }
+    const raw = data[name];
+    if (raw === null || raw === undefined) {
+      continue;
+    }
+    const fieldKey = evaluateKey(spec.keyRaw, variables);
+    if (Array.isArray(raw)) {
+      captureArrayItems(cache, spec, raw, 0, variables, [...path, name], targets, arrayLengths);
+      continue;
+    }
+    const single = asRecord(raw);
+    if (single === null) {
+      continue;
+    }
+    const type = concreteType(spec, single);
+    const id =
+      recordIdFor(cache.config, type, single) ??
+      (spec.pagination !== undefined || spec.list !== undefined
+        ? `${type}:${recordId}:${fieldKey}`
+        : null);
+    if (id !== null) {
+      captureObject(
+        cache,
+        selectionForWrite(spec, type),
+        single,
+        id,
+        variables,
+        [...path, name],
+        targets,
+        arrayLengths,
+      );
+    }
+  }
+}
+
+function captureArrayItems(
+  cache: Cache,
+  spec: FieldSpec,
+  items: readonly unknown[],
+  startIndex: number,
+  variables: Variables,
+  arrayPath: readonly (string | number)[],
+  targets: Map<string, ResolvedNode>,
+  arrayLengths: Map<string, number>,
+): void {
+  const key = pathKey(arrayPath);
+  const previousLength = arrayLengths.get(key) ?? 0;
+  arrayLengths.set(key, Math.max(previousLength, startIndex + items.length));
+  const keyed =
+    spec.list !== undefined ||
+    items.some((entry) => {
+      const single = asRecord(entry);
+      if (single === null) {
+        return false;
+      }
+      return recordIdFor(cache.config, concreteType(spec, single), single) !== null;
+    });
+  for (let offset = 0; offset < items.length; offset += 1) {
+    const single = asRecord(items[offset]);
+    if (single === null) {
+      continue;
+    }
+    const type = concreteType(spec, single);
+    const id = recordIdFor(cache.config, type, single);
+    const targetId = id ?? (keyed ? `${type}:${computeID(cache.config, type, single)}` : null);
+    if (targetId !== null) {
+      captureObject(
+        cache,
+        selectionForWrite(spec, type),
+        single,
+        targetId,
+        variables,
+        [...arrayPath, startIndex + offset],
+        targets,
+        arrayLengths,
+      );
+    }
+  }
 }
 
 /**
