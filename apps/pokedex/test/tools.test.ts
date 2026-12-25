@@ -145,6 +145,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   };
   await waitFor(() => wrapper.find('[aria-label="Replace Charizard"]').exists(), client);
   await button(app, 'Offense').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['view'] === 'offense', client);
   expect(wrapper.find('.coverage').text()).toContain('STAB fallback');
   expect(wrapper.find('.attack').text()).toContain('grass');
   await open();
@@ -176,6 +177,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   await (await find('Crunch')).trigger('click');
   expect((await find('Flamethrower')).attributes('disabled')).toBeDefined();
   await button(app, 'Done', 'dialog').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   await waitFor(() => wrapper.find('.coverage').text().includes('Moves (3)'), client);
   const effective = wrapper.find('.attack').text();
   expect(effective).toContain('electric');
@@ -207,6 +209,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   await wrapper.find('[aria-label="Remove Earthquake"]').trigger('click');
   await pick(app, 'Held item', 'None');
   await button(app, 'Done', 'dialog').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   expect(wrapper.find('.slot[data-member="6"] .badges').text()).not.toContain('Charizardite');
   expect(wrapper.find('.attack').text()).not.toContain('electric');
   await wrapper.find('[aria-label="Switch to Team 1"]').trigger('click');
@@ -237,7 +240,9 @@ it('loads an unvisited learnset and calculates move coverage with the offline en
   await move.trigger('click');
   expect(store.memberOf(448)?.moves).toEqual(['aura-sphere']);
   await button(app, 'Done', 'dialog').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   await button(app, 'Offense').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['view'] === 'offense', client);
   await waitFor(() => wrapper.find('.coverage').text().includes('Moves (1)'), client);
   expect(wrapper.find('.coverage').text()).not.toContain('STAB fallback');
   expect(wrapper.find('.attack').text()).toContain('normal');
@@ -256,10 +261,12 @@ it('previews a replacement without writing, preserves order offline and drains o
   await waitFor(() => wrapper.find('.counts[data-type="rock"]').exists(), client);
   expect(wrapper.findAll('button.counts')).toHaveLength(18);
   await wrapper.find('.counts[data-type="rock"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'rock', client);
   expect(wrapper.find('.slot[data-member="6"] .hit').text()).toBe('4×');
   expect(wrapper.find('.slot[data-member="9"] .hit').exists()).toBe(false);
   expect(wrapper.findAll('.slot[data-affected=true]')).toHaveLength(1);
   await button(app, 'Offense').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['view'] === 'offense', client);
   expect(wrapper.find('.attack').text()).toContain('grass');
   await wrapper.find('[aria-label="Replace Charizard"]').trigger('click');
   await waitFor(() => wrapper.find('[aria-label="Choose Blastoise"]').exists(), client);
@@ -466,6 +473,7 @@ it('searches effects and filters power, priority, class and type locally, then s
     await waitFor(() => app.router.currentRoute.value.query[key] === input, client);
   }
   await wrapper.find('.filter-toggle').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['sheet'] === 'filters', client);
   await filter('Move type', 'type', 'electric');
   await filter('Damage class', 'class', 'Special');
   await filter('Minimum power', 'min', '90');
@@ -474,6 +482,7 @@ it('searches effects and filters power, priority, class and type locally, then s
   await wrapper.find('[aria-label="Sort by PP"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['sort'] === 'pp', client);
   await wrapper.find('dialog .primary').trigger('click');
+  await waitFor(() => !app.router.currentRoute.value.query['sheet'], client);
   await filter('Search moves', 'q', 'paralyze the target');
   const row = wrapper.find('[data-slug="thunderbolt"]');
   await row.trigger('focus');
@@ -517,6 +526,7 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   await wrapper.find('[aria-label="Close details"]').trigger('click');
   await waitFor(() => !app.router.currentRoute.value.query['ability'], client);
   await wrapper.find('.filter-toggle').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['sheet'] === 'filters', client);
   await button(app, 'Reset', 'dialog').trigger('click');
   await waitFor(() => wrapper.find('.tally').text() === '284', client);
   await wrapper.find('[aria-label="Sort by Species"]').trigger('click');

@@ -3,6 +3,8 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { prepareSpriteMorph } from '../sprite-slot.js';
 import { MOVE_METHODS, TYPE_NAMES } from '../../data/compact.js';
+import { queryValue, sameQuery, withoutQueryKeys } from '../query-value.js';
+import { useSheets } from '../sheet.js';
 import { normalizeSearchText } from '../../shared/dex-search.js';
 import { moveTypes } from '../move-options.js';
 import type { MoveEntry } from '../species-types.js';
@@ -51,7 +53,8 @@ const columns = [
 type Column = (typeof columns)[number][0];
 const sorts = columns.map(([value, label]) => ({ value, label }));
 const methodRank = new Map<string, number>(MOVE_METHODS.map((method, i) => [method, i]));
-const filtering = ref(false);
+const sheets = useSheets();
+const filtering = computed(() => sheets.sheet.value === 'filters');
 const search = ref('');
 const method = ref('');
 const damage = ref('');
@@ -88,7 +91,6 @@ function reset() {
   preview.value = '';
   expanded.value = '';
 }
-watch(() => props.id, reset);
 watch(preview, () => {
   if (effect.value) effect.value.scrollTop = 0;
 });
@@ -103,23 +105,9 @@ watch(
 );
 
 const route = useRoute();
-const navigation = useRouter().options.history;
-function rememberPosition() {
-  navigation.replace(navigation.location, {
-    ...navigation.state,
-    learnset: {
-      id: props.id,
-      generation: props.generation,
-      game: props.game,
-      search: search.value,
-      method: method.value,
-      damage: damage.value,
-      type: moveType.value,
-      column: column.value,
-      reverse: reverse.value,
-      expanded: expanded.value,
-    },
-  });
+const router = useRouter();
+const FILTER_KEYS = ['q', 'method', 'class', 'type', 'sort', 'move'];
+function leaveForMove() {
   prepareSpriteMorph(null);
 }
 function compare(a: MoveEntry, b: MoveEntry) {
@@ -169,38 +157,51 @@ watch(counts, (options) => {
 function rowKey(entry: MoveEntry) {
   return [entry.generation, entry.move.slug, entry.method, entry.learned_at].join('/');
 }
+/** The filters and the open move as the URL spells them; defaults have no key. */
+const spelled = computed(() => ({
+  q: search.value || undefined,
+  method: method.value || undefined,
+  class: damage.value.toLowerCase() || undefined,
+  type: moveType.value || undefined,
+  sort:
+    column.value === 'level' && !reverse.value
+      ? undefined
+      : (reverse.value ? '-' : '') + column.value,
+  move: matched.value.find((entry) => rowKey(entry) === expanded.value)?.move.slug,
+}));
+function read() {
+  const value = (key: string) => queryValue(route.query[key]) ?? '';
+  search.value = value('q');
+  method.value = methods.find(([key]) => key === value('method'))?.[0] ?? '';
+  damage.value = classes.find(([, key]) => key === value('class'))?.[0] ?? '';
+  moveType.value = TYPE_NAMES.find((key) => key === value('type')) ?? '';
+  column.value = columns.find(([key]) => key === value('sort').replace(/^-/, ''))?.[0] ?? 'level';
+  reverse.value = value('sort').startsWith('-');
+  const open = matched.value.find((entry) => entry.move.slug === value('move'));
+  expanded.value = open ? rowKey(open) : '';
+}
+const matchesUrl = () => {
+  const own = Object.fromEntries(FILTER_KEYS.map((key) => [key, route.query[key]]));
+  return sameQuery(own, spelled.value);
+};
 watch(
-  [() => props.id, () => props.generation, () => route.query['move']],
-  ([id, generation, slug]) => {
-    if (typeof slug === 'string' && generation) {
-      const index = matched.value.findIndex((entry) => entry.move.slug === slug);
-      if (index >= 0) {
-        expanded.value = rowKey(matched.value[index]!);
-        return;
-      }
-    }
-    const saved = navigation.state['learnset'];
-    if (
-      !generation ||
-      !saved ||
-      typeof saved !== 'object' ||
-      Array.isArray(saved) ||
-      saved['id'] !== id ||
-      saved['generation'] !== generation
-    )
-      return;
-    const expandedKey = saved['expanded'];
-    if (typeof expandedKey !== 'string') return;
-    search.value = typeof saved['search'] === 'string' ? saved['search'] : '';
-    method.value = methods.find(([key]) => key === saved['method'])?.[0] ?? '';
-    damage.value = classes.find(([key]) => key === saved['damage'])?.[0] ?? '';
-    moveType.value = TYPE_NAMES.find((key) => key === saved['type']) ?? '';
-    column.value = columns.find(([key]) => key === saved['column'])?.[0] ?? 'level';
-    reverse.value = saved['reverse'] === true;
-    if (matched.value.some((entry) => rowKey(entry) === expandedKey)) expanded.value = expandedKey;
+  [
+    () => props.id,
+    () => props.generation,
+    () => FILTER_KEYS.map((key) => route.query[key]).join('/'),
+  ],
+  () => {
+    if (!matchesUrl()) read();
   },
-  { immediate: true, flush: 'post' },
+  { immediate: true },
 );
+watch(spelled, (query, before) => {
+  if (!sameQuery(query, before) && !matchesUrl())
+    void router.replace({
+      query: { ...withoutQueryKeys(route.query, FILTER_KEYS), ...query },
+      hash: route.hash,
+    });
+});
 const rows = computed(() =>
   matched.value.map((entry) => {
     const move = entry.move;
@@ -251,7 +252,7 @@ const current = computed(
         aria-label="Filters and sorting"
         aria-haspopup="dialog"
         :aria-pressed="activeFilters > 0"
-        @click="filtering = true"
+        @click="sheets.open('filters')"
       >
         <InstrumentIcon name="filter" :size="19" /><span>Filters</span>
         <b v-if="activeFilters">{{ activeFilters }}</b>
@@ -261,7 +262,7 @@ const current = computed(
       v-if="filtering"
       title="Filters and sorting"
       class="filters"
-      @close="filtering = false"
+      @close="sheets.close()"
     >
       <h3>Sort by</h3>
       <div class="mobile-sort">
@@ -314,7 +315,7 @@ const current = computed(
         >
           <InstrumentIcon name="reset" :size="17" /><span>Reset</span>
         </button>
-        <button type="button" class="key primary" @click="filtering = false">
+        <button type="button" class="key primary" @click="sheets.close()">
           Show {{ matched.length }} {{ matched.length === 1 ? 'move' : 'moves' }}
         </button>
       </template>
@@ -361,7 +362,7 @@ const current = computed(
               </div>
               <NavLink
                 class="key"
-                :prepare="rememberPosition"
+                :prepare="leaveForMove"
                 :to="{ path: '/moves', query: { move: current.move.slug } }"
                 :aria-label="'Inspect ' + current.move.name"
                 >Inspect Move ↗</NavLink

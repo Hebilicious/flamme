@@ -53,7 +53,6 @@ function nameFor(id: number): string {
         <NavLink
           :to="speciesLocation(member.id, generationFromQuery(route.query['gen']), route.query)"
           class="trainer"
-          @click="emit('close')"
         >
           <img :src="'/sprites/' + member.id + '.png'" alt="" width="52" height="52" />
           <span>{{ nameFor(member.id) }}<small>{{ member.alignment ?? 'Neutral' }}</small></span>
@@ -62,7 +61,6 @@ function nameFor(id: number): string {
           v-if="member.item"
           :to="{ path: '/items', query: { item: member.item } }"
           class="gear"
-          @click="emit('close')"
         >
           <ItemIcon v-if="inventory.get(member.item)" :icon="inventory.get(member.item)!.icon" />
           {{ inventory.get(member.item)?.name ?? member.item.replaceAll('-', ' ') }}
@@ -76,12 +74,7 @@ function nameFor(id: number): string {
         >
           <InstrumentIcon name="close" :size="16" />
         </button>
-        <NavLink
-          v-if="member.moves.length"
-          to="/party"
-          class="preview-moves"
-          @click="emit('close')"
-        >
+        <NavLink v-if="member.moves.length" to="/party" class="preview-moves">
           <MoveChip
             v-for="slug in member.moves"
             :key="slug"
@@ -98,10 +91,10 @@ function nameFor(id: number): string {
       Retry species
     </button>
     <p v-else-if="!loadedSpeciesList(data)" class="legend">Loading species…</p>
-    <NavLink v-else to="/dex?focus=search" class="key" @click="emit('close')">Open Dex</NavLink>
+    <NavLink v-else to="/dex?focus=search" class="key">Open Dex</NavLink>
     <template #actions>
       <div ref="tools">
-        <NavLink class="key primary" to="/party" @click="emit('close')">Party tools</NavLink>
+        <NavLink class="key primary" to="/party">Party tools</NavLink>
       </div>
     </template>
   </InstrumentSheet>

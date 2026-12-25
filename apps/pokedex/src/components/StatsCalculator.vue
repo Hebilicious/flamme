@@ -1,6 +1,7 @@
 <script setup vapor lang="ts">
 import { computed, ref } from 'vue';
 import { calculateStat, statBoundsAtLevel } from '../../shared/type-chart.js';
+import { useSheets } from '../sheet.js';
 import { statTier, statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
 import DexSelect from './DexSelect.vue';
@@ -16,7 +17,8 @@ const props = defineProps<{
 }>();
 const level = ref(50);
 const active = ref('attack');
-const rules = ref(false);
+const sheets = useSheets();
+const rules = computed(() => sheets.sheet.value === 'stat-rules');
 const training = ref(statColumns.map(() => ({ iv: 31, ev: 0 })));
 const natureStats = statColumns.filter(({ field }) => field !== 'hp');
 const natures = [
@@ -148,7 +150,7 @@ function tune(event: Event, key: 'iv' | 'ev') {
             aria-label="Stat rules"
             title="Stat rules"
             aria-haspopup="dialog"
-            @click="rules = true"
+            @click="sheets.open('stat-rules')"
           >
             <span>?</span>
           </button>
@@ -184,7 +186,7 @@ function tune(event: Event, key: 'iv' | 'ev') {
         </div>
       </div>
     </div>
-    <InstrumentSheet v-if="rules" title="Stat rules" @close="rules = false">
+    <InstrumentSheet v-if="rules" title="Stat rules" @close="sheets.close()">
       <p>Each range uses modern rules for one stat at level {{ level }}.</p>
       <dl class="limits">
         <dt>Minimum</dt>

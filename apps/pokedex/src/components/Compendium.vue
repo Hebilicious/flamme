@@ -5,6 +5,7 @@ import { TYPE_NAMES } from '../../data/compact.js';
 import { generationLabel, normalizeSearchText } from '../../shared/dex-search.js';
 import { generationFromQuery } from '../generation-filter.js';
 import { queryValue, withoutQueryKeys } from '../query-value.js';
+import { useSheets } from '../sheet.js';
 import { typeFromQuery } from '../dex-query.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../telemetry.js';
 import type { ItemsIndex$result } from '../documents/ItemsIndex.gql';
@@ -189,7 +190,8 @@ const rows = computed(() =>
 );
 const list = shallowRef<{ focus: (index: number) => Promise<void> } | null>(null);
 const detail = shallowRef<HTMLElement | null>(null);
-const expanded = ref(false);
+const sheets = useSheets();
+const expanded = computed(() => sheets.sheet.value === 'filters');
 const activeFilters = computed(() => keys.filter((key) => key !== 'q' && read(key)).length);
 const preview = ref('');
 /** True until the reader opens, closes or filters: the first record then shows whole. */
@@ -327,7 +329,7 @@ function highlight(slug: string) {
               aria-label="Filters"
               aria-haspopup="dialog"
               :aria-pressed="activeFilters > 0"
-              @click="expanded = true"
+              @click="sheets.open('filters')"
             >
               <InstrumentIcon name="filter" :size="18" />Filters{{
                 activeFilters ? ' · ' + activeFilters : ''
@@ -393,7 +395,7 @@ function highlight(slug: string) {
         </aside>
       </div>
     </ScreenScene>
-    <InstrumentSheet v-if="expanded" title="Filters" class="filters" @close="expanded = false">
+    <InstrumentSheet v-if="expanded" title="Filters" class="filters" @close="sheets.close()">
       <template v-if="moves">
         <h3>Type</h3>
         <div class="types" role="group" aria-label="Move type">
@@ -481,7 +483,7 @@ function highlight(slug: string) {
       </div>
       <template #actions>
         <button class="key" type="button" @click="reset">Reset</button>
-        <button class="key primary" type="button" @click="expanded = false">
+        <button class="key primary" type="button" @click="sheets.close()">
           Show {{ results.length }} {{ title.toLowerCase() }}
         </button>
       </template>
