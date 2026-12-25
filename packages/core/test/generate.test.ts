@@ -1,4 +1,14 @@
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  lstat,
+  rename,
+  symlink,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,6 +42,149 @@ async function makeProject(
 }
 
 describe('generate', () => {
+  it('keeps a snapshot after plugins, later runs and disk changes', async () => {
+    const path = 'artifacts/Info.ts';
+    const extra = 'nested dir/étoile 星.ts';
+    let replace: (() => void) | undefined;
+    let observed: readonly string[] = [];
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'snapshot',
+            beforeEmit({ emit }) {
+              const content = emit.get(path);
+              if (content === undefined) throw new Error('missing artifact');
+              emit.set('index.ts', 'barrel');
+              emit.add(extra, content);
+              replace = () => emit.set(path, 'late change');
+            },
+            afterEmit({ written }) {
+              observed = written;
+            },
+          },
+        ],
+      },
+    );
+    const first = await generate(config);
+    replace?.();
+    const disk = await readFile(join(config.runtimeDir, extra), 'utf8');
+    expect(observed).toEqual(first.written.toSorted());
+    expect(disk).toContain('Info');
+    await writeFile(
+      join(config.projectDir, 'src/Info.gql'),
+      'query Info { species(id: 2) { id } }',
+    );
+    const next = await generate(config);
+    expect(next.written).toContain(path);
+    expect(next.written).not.toContain('index.ts');
+    await rm(config.runtimeDir, { recursive: true });
+    const files = first.files;
+    expect(files?.get(path)).toBe(disk);
+    expect(files?.get(extra)).toBe(disk);
+    expect(files?.get('index.ts')).toBe('barrel');
+    expect(files?.size).toBe(first.written.length);
+    expect([...(files?.keys() ?? [])].toSorted()).toEqual(first.written);
+    expect([...(files?.values() ?? [])]).toContain(disk);
+    const entries = new Map<string, string>();
+    files?.forEach((text, key, owner) => {
+      expect(owner).toBe(files);
+      entries.set(key, text);
+    });
+    expect(entries).toEqual(new Map(files));
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves an unchanged link alone and replaces a changed link without touching its target',
+    async () => {
+      const config = await makeProject();
+      await generate(config);
+      const path = join(config.runtimeDir, 'artifacts/Info.ts');
+      const target = join(config.projectDir, 'read only');
+      await rename(path, target);
+      await chmod(target, 0o444);
+      await symlink(target, path);
+      const original = await readFile(target, 'utf8');
+      const before = await lstat(path);
+      expect((await generate(config)).written).toEqual([]);
+      expect((await lstat(path)).mtimeMs).toBe(before.mtimeMs);
+      expect((await lstat(path)).isSymbolicLink()).toBe(true);
+      await writeFile(
+        join(config.projectDir, 'src/Info.gql'),
+        'query Info { species(id: 2) { id } }',
+      );
+      expect((await generate(config)).written).toContain('artifacts/Info.ts');
+      expect((await lstat(path)).isSymbolicLink()).toBe(false);
+      expect(await readFile(target, 'utf8')).toBe(original);
+      expect((await lstat(path)).mode & 0o777).toBe(0o666 & ~process.umask());
+    },
+  );
+
+  it.each([
+    ['the native filesystem', 'plain'],
+    ["Node's filesystem, for text that is not valid Unicode", 'lone \uD800'],
+  ])('rolls back and leaves no temporary file when a rename fails on %s', async (_which, text) => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'texts',
+            beforeEmit({ emit }) {
+              emit.set('a.ts', text);
+              emit.set('m.ts', text);
+              emit.set('z.ts', text);
+            },
+          },
+        ],
+      },
+    );
+    await mkdir(join(config.runtimeDir, 'm.ts/occupied'), { recursive: true });
+    const failed = await generate(config);
+    expect(failed.diagnostics).toMatchObject([
+      {
+        code: 'FLM2003',
+        message: expect.stringMatching(/^cannot write m\.ts: E\w+: .+, rename '/u),
+      },
+    ]);
+    expect(failed.written).toEqual([]);
+    expect(await readdir(config.runtimeDir)).toEqual(expect.arrayContaining(['m.ts']));
+    const left = await readdir(config.runtimeDir, { recursive: true, withFileTypes: true });
+    expect(left.filter((entry) => entry.isFile()).map((entry) => entry.name)).toEqual([]);
+  });
+
+  it('reports the first failing parent and rolls back changed files on both sides of it', async () => {
+    const config = await makeProject(
+      {},
+      {
+        plugins: [
+          {
+            name: 'collisions',
+            beforeEmit({ emit }) {
+              emit.set('a.ts', 'new');
+              emit.set('bad dir/x.ts', 'x');
+              emit.set('z.ts', 'new');
+              emit.set('zzz dir/x.ts', 'x');
+            },
+          },
+        ],
+      },
+    );
+    const root = config.runtimeDir;
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, 'a.ts'), 'old');
+    const parent = join(root, 'bad dir');
+    await writeFile(parent, 'block');
+    await writeFile(join(root, 'zzz dir'), 'block');
+    const reason = await mkdir(parent, { recursive: true }).catch((error: Error) => error.message);
+    const failed = await generate(config);
+    expect(failed.diagnostics).toMatchObject([{ code: 'FLM2003', message: reason }]);
+    await expect(lstat(join(root, 'a.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(join(root, 'z.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(parent, 'utf8')).toBe('block');
+  });
+
   it('writes the tree, reports the changed files and is idempotent', async () => {
     const config = await makeProject();
     const first = await generate(config);

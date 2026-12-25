@@ -39,7 +39,8 @@ fn is_index_key(key: &str) -> bool {
 #[derive(Clone, Debug)]
 pub struct JsObject<V> {
     entries: Vec<(String, V)>,
-    index: HashMap<String, usize>,
+    /// Box the index so small selections carry only a pointer alongside their entries.
+    index: Option<Box<HashMap<String, usize>>>,
 }
 
 impl<V> Default for JsObject<V> {
@@ -51,7 +52,7 @@ impl<V> Default for JsObject<V> {
 impl<V> JsObject<V> {
     /// An empty map.
     pub fn new() -> Self {
-        Self { entries: Vec::new(), index: HashMap::new() }
+        Self { entries: Vec::new(), index: None }
     }
 
     /// Number of keys.
@@ -64,51 +65,66 @@ impl<V> JsObject<V> {
         self.entries.is_empty()
     }
 
+    fn position(&self, key: &str) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(key).copied(),
+            None => self.entries.iter().position(|(name, _)| name == key),
+        }
+    }
+
     /// The stored value for `key`.
     pub fn get(&self, key: &str) -> Option<&V> {
-        self.index.get(key).map(|position| &self.entries[*position].1)
+        self.position(key).map(|position| &self.entries[position].1)
     }
 
     /// True when `key` is present.
     pub fn contains_key(&self, key: &str) -> bool {
-        self.index.contains_key(key)
+        self.position(key).is_some()
     }
 
     /// Assigns `key`, keeping an existing key's position (JavaScript semantics).
     pub fn insert(&mut self, key: impl Into<String>, value: V) {
         let key = key.into();
-        if let Some(position) = self.index.get(&key) {
-            self.entries[*position].1 = value;
+        if let Some(position) = self.position(&key) {
+            self.entries[position].1 = value;
             return;
         }
-        self.index.insert(key.clone(), self.entries.len());
+        if let Some(index) = &mut self.index {
+            index.insert(key.clone(), self.entries.len());
+        } else if self.entries.len() == 8 {
+            let mut index = HashMap::with_capacity(self.entries.len() + 1);
+            for (position, (name, _)) in self.entries.iter().enumerate() {
+                index.insert(name.clone(), position);
+            }
+            index.insert(key.clone(), self.entries.len());
+            self.index = Some(Box::new(index));
+        }
         self.entries.push((key, value));
     }
 
     /// Every key in JavaScript own-key order: index keys ascending, then the rest
     /// in insertion order.
     pub fn keys(&self) -> Vec<&str> {
-        let mut indices: Vec<&(String, V)> =
-            self.entries.iter().filter(|(key, _)| is_index_key(key)).collect();
-        indices.sort_by(|a, b| {
-            a.0.parse::<u64>().unwrap_or(0).cmp(&b.0.parse::<u64>().unwrap_or(0))
-        });
-        let rest = self.entries.iter().filter(|(key, _)| !is_index_key(key));
-        indices
-            .into_iter()
-            .chain(rest)
-            .map(|(key, _)| key.as_str())
-            .collect()
+        self.iter().map(|(key, _)| key).collect()
     }
 
     /// Every entry in JavaScript own-key order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
-        self.keys().into_iter().map(move |key| (key, self.get(key).expect("key present")))
+        let mut indices: Vec<_> =
+            self.entries.iter().filter(|(key, _)| is_index_key(key)).collect();
+        indices.sort_by_key(|(key, _)| key.parse::<u32>().unwrap_or(0));
+        let rest = self.entries.iter().filter(|(key, _)| !is_index_key(key));
+        indices.into_iter().chain(rest).map(|(key, value)| (key.as_str(), value))
     }
 
     /// Every value in JavaScript own-key order.
     pub fn values(&self) -> impl Iterator<Item = &V> {
         self.iter().map(|(_, value)| value)
+    }
+
+    /// Mutable values in insertion order.
+    pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.entries.iter_mut().map(|(_, value)| value)
     }
 
     /// Every entry in insertion order, without reordering.
@@ -181,4 +197,30 @@ where
 {
     let value = Option::<JsObject<V>>::deserialize(deserializer)?;
     Ok(value.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_and_overwrites_every_key_at_every_size() {
+        for size in 0..20 {
+            let mut object = JsObject::new();
+            for number in 0..size {
+                object.insert(format!("key{number}"), number);
+            }
+            for number in 0..size {
+                object.insert(format!("key{number}"), number + 100);
+            }
+            let expected: Vec<_> = (0..size).map(|number| (format!("key{number}"), number + 100)).collect();
+            let copy = object.clone();
+            let entries: Vec<_> = copy.iter().map(|(key, value)| (key.to_string(), *value)).collect();
+            assert_eq!(entries, expected);
+            for (key, value) in &expected {
+                assert_eq!(copy.get(key), Some(value));
+            }
+            assert!(!copy.contains_key("missing"));
+        }
+    }
 }

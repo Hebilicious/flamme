@@ -23,6 +23,10 @@ export default defineConfig({
 const result = await generate({ projectDir: process.cwd() });
 ```
 
+Reading `result.files` gives you a snapshot of the generated text, including plugin edits.
+You can keep the map across rebuilds. Disk generation leaves unchanged files in place and
+reports the changed paths in `result.written`.
+
 ## Entry points
 
 - `@flamme-graphql/core`: configuration loading (`defineConfig`, `loadConfig`), compilation (`generate`, `compileProject`, `compileDocuments`), diagnostics, inspection (`explainDocument`, `findReferences`), and compiler plugins (`definePlugin`, `createCompilerHost`).
