@@ -308,6 +308,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'stamps on each page record.',
   },
   {
+    key: 'nuxt/runtime/nitro-middleware',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt/runtime/nitro-middleware',
+    entry: 'packages/nuxt/src/runtime/nitro-middleware.ts',
+    blurb:
+      'H3 v2 / Nitro 3 server middleware registered by `@flamme-graphql/nuxt` to stream CSP ' +
+      'nonce-aware `@defer` `<script>` patch chunks before `</body>`.',
+  },
+  {
     key: 'nuxt/runtime/plugin',
     pkg: 'nuxt',
     title: '@flamme-graphql/nuxt/runtime/plugin',
