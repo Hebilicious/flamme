@@ -252,21 +252,27 @@ flamme check    [--config <path>] [--client <name>] [--persisted] [--human]
 flamme generate [--config <path>] [--client <name>] [--declarations] [--persisted] [--force] [--human]
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
 flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
+flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
+flamme impact   <next-schema> [--manifest <path>] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
+flamme diff     [--base <ref>] [--markdown] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
 flamme init     [--dry-run] [--human]
 flamme lsp      [--config <path>] [--client <name>] [--stdio]
 flamme mcp
 ```
 
-| Command                   | Purpose                                                            |
-| ------------------------- | ------------------------------------------------------------------ |
-| `check`                   | Validate all documents with zero writes (`--persisted`, `--human`) |
-| `generate --declarations` | Emit `*.d.gql.ts` sidecars for tools without content mappers       |
-| `generate`                | Materialize `.flamme/` or `.flamme/persisted.json` on disk         |
-| `explain`                 | Inspect hash, variables, keys, and printed GraphQL for a document  |
-| `refs`                    | List every file and line spreading a fragment                      |
-| `init`                    | Scaffold `flamme.config.ts` and update `.gitignore`                |
-| `lsp`                     | Run the Rust-backed GraphQL Language Server over stdio             |
-| `mcp`                     | Serve Flamme capabilities to coding agents over MCP stdio          |
+| Command                   | Purpose                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
+| `check`                   | Validate all documents with zero writes (`--persisted`, `--human`)                                 |
+| `generate --declarations` | Emit `*.d.gql.ts` sidecars for tools without content mappers                                       |
+| `generate`                | Materialize `.flamme/` or `.flamme/persisted.json` on disk                                         |
+| `explain`                 | Inspect hash, variables, keys, static list cardinality, and printed GraphQL for a document         |
+| `refs`                    | List every file and line spreading a fragment                                                      |
+| `usage`                   | Index authored schema coordinate usage and optional same-client Query root overlaps                |
+| `impact`                  | Compare the workspace schema against a proposed schema across source and deployed `persisted.json` |
+| `diff`                    | Diff operations and static list cardinality against a git merge-base or base `persisted.json`      |
+| `init`                    | Scaffold `flamme.config.ts` and update `.gitignore`                                                |
+| `lsp`                     | Run the Rust-backed GraphQL Language Server over stdio                                             |
+| `mcp`                     | Serve Flamme capabilities to coding agents over MCP stdio                                          |
 
 Exit codes follow AcidCat: `0` success, `1` compile/config/schema failure or negative check verdict (with structured JSON on stdout), `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
 

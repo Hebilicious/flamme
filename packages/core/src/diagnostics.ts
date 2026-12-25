@@ -91,6 +91,28 @@ export class EmitError extends Error {
   }
 }
 
+/** Thrown when a persisted-query manifest cannot be read or parsed (`FLM2013`). */
+export class ManifestError extends Error {
+  /** Stable error code. */
+  readonly code = 'FLM2013' as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ManifestError';
+  }
+}
+
+/** Thrown when a git base ref or repository lookup fails during `flamme diff` (`FLM2014`). */
+export class GitError extends Error {
+  /** Stable error code. */
+  readonly code = 'FLM2014' as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'GitError';
+  }
+}
+
 /** Builds a diagnostic, keeping optional fields absent rather than `undefined`. */
 export function createDiagnostic(input: {
   readonly code: `FLM${number}`;

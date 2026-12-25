@@ -18,7 +18,7 @@
 
 mod support;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::OnceLock;
 
 use flamme_core::config::RustConfig;
@@ -91,6 +91,7 @@ fn document_facts(document: &RawDocument) -> serde_json::Value {
             DocumentSurface::Tag => "tag",
             DocumentSurface::Script => "script",
             DocumentSurface::Module => "module",
+            DocumentSurface::SfcFragment => "sfc-fragment",
             DocumentSurface::Composed => "composed",
         },
         "offset": document.offset,
@@ -607,10 +608,4 @@ fn offset_span(document: &serde_json::Value) -> u64 {
     let start = document["start"].as_u64().expect("start");
     let end = document["end"].as_u64().expect("end");
     end - start
-}
-
-/// The fixture path, so a failure names the project it read.
-#[allow(dead_code)]
-fn surface_dir() -> PathBuf {
-    fixture("surface")
 }

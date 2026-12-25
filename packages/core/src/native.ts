@@ -102,6 +102,14 @@ export interface NativeModule {
   compile(requestJson: string): string;
   /** Compiles one project by walking `projectDir` itself. */
   compileProject(requestJson: string): string;
+  /** Analyzes schema-coordinate usage and optional same-client Query root overlaps. */
+  analyzeUsage?(requestJson: string): string;
+  /** Analyzes schema-to-schema impact against source documents and deployed manifests. */
+  analyzeImpact?(requestJson: string): string;
+  /** Computes static list-cardinality bounds for one GraphQL document. */
+  analyzeCardinality?(requestJson: string): string;
+  /** Compares current operations against base-revision operations and detects cardinality regressions. */
+  analyzeDiff?(requestJson: string): string;
   /** Creates an in-process GraphQL Language Server session and returns its numeric handle. */
   lspCreateSession?(presetJson: string): number;
   /** Processes one JSON-RPC message on an LSP session and returns `{ messages, exitCode }` JSON. */

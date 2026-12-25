@@ -100,8 +100,10 @@ export default defineConfig({
     alias: {
       '@flamme-graphql/content-mapper': fromRoot('./packages/content-mapper/src/index.ts'),
       '@flamme-graphql/core': fromRoot('./packages/core/src/index.ts'),
+      '@flamme-graphql/runtime/testing': fromRoot('./packages/runtime/src/testing.ts'),
       '@flamme-graphql/runtime': fromRoot('./packages/runtime/src/index.ts'),
       '@flamme-graphql/vue/ssr': fromRoot('./packages/vue/src/ssr.ts'),
+      '@flamme-graphql/vue/testing': fromRoot('./packages/vue/src/testing.ts'),
       '@flamme-graphql/vue': fromRoot('./packages/vue/src/index.ts'),
       '@flamme-graphql/effect/vue': fromRoot('./packages/effect/src/vue/index.ts'),
       '@flamme-graphql/effect': fromRoot('./packages/effect/src/index.ts'),

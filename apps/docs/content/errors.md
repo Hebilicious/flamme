@@ -67,10 +67,12 @@ Except for [FLM3018](/errors/FLM3018) (fatal name collision), route composition 
 
 ## Compiler and Vite error classes
 
-| Class           | Codes                           | Trigger                                       |
-| --------------- | ------------------------------- | --------------------------------------------- |
-| `CompileError`  | `FLM1xxx` (`diagnostics` array) | Document extraction or validation errors      |
-| `ConfigError`   | `FLM2001`, `FLM2004`, `FLM2005` | Config loading, resolution, or plugin error   |
-| `SchemaError`   | `FLM2002`                       | Schema load, parse, or indexing failure       |
-| `EmitError`     | `FLM2003`                       | Failed disk write during `flamme generate`    |
-| `VizeSeamError` | `FLM2012`                       | `@flamme-graphql/vite` Vize integration error |
+| Class           | Codes                           | Trigger                                        |
+| --------------- | ------------------------------- | ---------------------------------------------- |
+| `CompileError`  | `FLM1xxx` (`diagnostics` array) | Document extraction or validation errors       |
+| `ConfigError`   | `FLM2001`, `FLM2004`, `FLM2005` | Config loading, resolution, or plugin error    |
+| `SchemaError`   | `FLM2002`                       | Schema load, parse, or indexing failure        |
+| `EmitError`     | `FLM2003`                       | Failed disk write during `flamme generate`     |
+| `VizeSeamError` | `FLM2012`                       | `@flamme-graphql/vite` Vize integration error  |
+| `ManifestError` | `FLM2013`                       | Unreadable or malformed `--manifest` file      |
+| `GitError`      | `FLM2014`                       | Missing git repository or invalid `--base` ref |
