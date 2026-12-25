@@ -856,7 +856,8 @@ function renderApiIndex(apiPackages: readonly ApiPackageContent[]): string {
 
 /** Computes shortest unambiguous tab labels for a `::: files` group (keeping parent dir for `+page`/`+layout`/`index` files). */
 function compactFileLabels(paths: readonly string[]): string[] {
-  const segments = paths.map((p) => p.split('/').filter((s) => s.length > 0));
+  const cleanPaths = paths.map((p) => p.replace(/\s+\(excerpt\)$/u, ''));
+  const segments = cleanPaths.map((p) => p.split('/').filter((s) => s.length > 0));
   const lengths: number[] = segments.map((parts) => {
     const base = parts.at(-1) ?? '';
     return parts.length > 1 && /^(?:\+page|\+layout|index)\./u.test(base) ? 2 : 1;
@@ -1428,26 +1429,23 @@ function formatMarkdownFence(marker: string, info: string, bodyLines: readonly s
   return lines;
 }
 
-/** Expands the fenced code blocks inside a `::: files` container into plain Markdown. */
-function renderFilesMarkdown(bodyLines: readonly string[]): string[] {
+/** Expands the fenced code blocks inside a `::: files` container into plain Markdown using `marked`. */
+export function renderFilesMarkdown(bodyLines: readonly string[]): string[] {
+  const tokens = new Marked({ gfm: true }).lexer(bodyLines.join('\n'));
   const out: string[] = [];
-  for (let i = 0; i < bodyLines.length; i += 1) {
-    const line = bodyLines[i] ?? '';
-    const fenceMatch = /^(`{3,})([^\n]*)$/.exec(line);
-    if (fenceMatch === null) continue;
-    const marker = fenceMatch[1] ?? '```';
-    const info = (fenceMatch[2] ?? '').trim();
-    const inner: string[] = [];
-    let j = i + 1;
-    while (j < bodyLines.length && !(bodyLines[j] ?? '').startsWith(marker)) {
-      inner.push(bodyLines[j] ?? '');
-      j += 1;
-    }
+  for (const token of tokens) {
+    if (!isCodeToken(token)) continue;
+    const info = token.lang ?? '';
+    const inner = token.text.split('\n');
+    const maxTicks = Math.max(
+      2,
+      ...[...token.text.matchAll(/`+/gu)].map((match) => match[0].length),
+    );
+    const marker = '`'.repeat(maxTicks + 1);
     if (out.length > 0) {
       out.push('');
     }
     out.push(...formatMarkdownFence(marker, info, inner));
-    i = j;
   }
   return out;
 }

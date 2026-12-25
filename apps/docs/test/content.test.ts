@@ -27,6 +27,7 @@ import {
   buildSitemapXml,
   llmsFullTxtPublicPath,
   llmsTxtPublicPath,
+  renderFilesMarkdown,
   renderMarkdown,
   robotsTxtPublicPath,
   searchTextOf,
@@ -164,7 +165,7 @@ describe('the generated content module', () => {
     const pokedexMd = readFileSync(resolve(appDir, 'public/tutorial-pokedex.md'), 'utf8');
     expect(pokedexMd).not.toContain('::: files');
     expect(pokedexMd).toContain('`src/components/DexRow/DexRow.gql`');
-    expect(pokedexMd).toContain('`src/components/SpeciesTile.vue`');
+    expect(pokedexMd).toContain('`src/components/SpeciesTile.vue (excerpt)`');
 
     const llmsFull = readFileSync(llmsFullTxtPublicPath, 'utf8');
     expect(llmsFull.startsWith(`# ${docs.site.name}`)).toBe(true);
@@ -360,7 +361,11 @@ describe('renderMarkdown', () => {
     expect(plain).toContain('bunx flamme check');
   });
 
-  it('renders ::: files into an accessible tabbed viewer with Pierre, Twoslash, and Copy support', async () => {
+  it('renders ::: files into an accessible tabbed viewer with clean copy and keyboard reset', async () => {
+    const tsSource = [
+      "import { defineConfig } from '@flamme-graphql/core';",
+      'const cfg = defineConfig({ schemaPath: "./schema.graphql" });',
+    ].join('\n');
     const { html } = await render(
       [
         '::: files Paired fragment',
@@ -370,9 +375,8 @@ describe('renderMarkdown', () => {
         '}',
         '```',
         '',
-        '```ts:src/config.ts',
-        "import { defineConfig } from '@flamme-graphql/core';",
-        'const cfg = defineConfig({ schemaPath: "./schema.graphql" });',
+        '```ts:src/config.ts (excerpt)',
+        tsSource,
         '//    ^?',
         '```',
         ':::',
@@ -380,46 +384,58 @@ describe('renderMarkdown', () => {
       ].join('\n'),
     );
 
-    expect(html).toContain('class="files-viewer"');
     expect(html).toContain('role="tablist" aria-label="Paired fragment"');
-    expect(html).toContain('role="tab"');
-    expect(html).toContain('role="tabpanel"');
-    expect(html).toContain('src/SpriteInfo.gql');
-    expect(html).toContain('src/config.ts');
     expect(html).toContain('--hls-light');
-    expect(html).toContain('data-twoslash-sig=');
     expect(html).toContain('class="twoslash-query-line"');
-    expect(html).toContain('class="code-copy-btn"');
 
     const { host, writeText } = clipboard(html);
     const stopFiles = installFilesSwitch();
     onTestFinished(() => stopFiles());
 
-    const tabs = host.querySelectorAll<HTMLButtonElement>('.files-tab');
-    const panels = host.querySelectorAll<HTMLElement>('.files-panel');
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    const panels = host.querySelectorAll<HTMLElement>('[role="tabpanel"]');
+    const copyBtn = host.querySelector<HTMLButtonElement>('.code-copy-btn');
     expect(tabs).toHaveLength(2);
+    expect(tabs[1]?.textContent?.trim()).toBe('config.ts');
     expect(panels[0]?.hidden).toBe(false);
     expect(panels[1]?.hidden).toBe(true);
 
-    host.querySelector<HTMLButtonElement>('.code-copy-btn')?.click();
+    copyBtn?.click();
+    await Promise.resolve();
     expect(writeText).toHaveBeenLastCalledWith(
       'fragment SpriteInfo on Species @loading {\n  name\n}',
     );
+    expect(copyBtn?.hasAttribute('data-copied')).toBe(true);
 
-    tabs[1]?.click();
+    tabs[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('false');
     expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
     expect(panels[0]?.hidden).toBe(true);
     expect(panels[1]?.hidden).toBe(false);
+    expect(copyBtn?.hasAttribute('data-copied')).toBe(false);
 
-    host.querySelector<HTMLButtonElement>('.code-copy-btn')?.click();
-    expect(writeText).toHaveBeenLastCalledWith(
-      expect.stringContaining('defineConfig({ schemaPath: "./schema.graphql" })'),
-    );
+    copyBtn?.click();
+    await Promise.resolve();
+    expect(writeText).toHaveBeenLastCalledWith(tsSource);
 
     tabs[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
     expect(panels[0]?.hidden).toBe(false);
+    expect(copyBtn?.hasAttribute('data-copied')).toBe(false);
+  });
+
+  it('exports backtick, tilde, and indented fences inside ::: files cleanly to Markdown', () => {
+    const exported = renderFilesMarkdown([
+      '~~~graphql:src/a.gql',
+      'query A { id }',
+      '~~~',
+      '',
+      '  ```ts:src/b.ts',
+      '  const x = 1;',
+      '  ```',
+    ]).join('\n');
+    expect(exported).toContain('`src/a.gql`\n\n```graphql\nquery A { id }\n```');
+    expect(exported).toContain('`src/b.ts`\n\n```ts\nconst x = 1;\n```');
   });
 
   it('rejects malformed ::: files containers', async () => {

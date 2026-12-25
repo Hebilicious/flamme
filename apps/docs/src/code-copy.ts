@@ -1,6 +1,24 @@
 import { AGENT_PROMPT } from './agent-prompt.js';
 import { currentPm } from './pm-switch.js';
 
+function extractCodeText(code: Element): string {
+  if (!code.querySelector('.twoslash-query-line')) {
+    return code.textContent ?? '';
+  }
+  const clone = code.cloneNode(true);
+  if (!(clone instanceof Element)) {
+    return code.textContent ?? '';
+  }
+  for (const callout of clone.querySelectorAll('.twoslash-query-line')) {
+    const prev = callout.previousSibling;
+    if (prev !== null && prev.nodeType === Node.TEXT_NODE && prev.textContent?.endsWith('\n')) {
+      prev.textContent = prev.textContent.slice(0, -1);
+    }
+    callout.remove();
+  }
+  return clone.textContent ?? '';
+}
+
 function copyText(button: HTMLButtonElement): string | undefined {
   if (button.hasAttribute('data-agent-prompt')) return AGENT_PROMPT;
   const pmPanel = button
@@ -8,7 +26,8 @@ function copyText(button: HTMLButtonElement): string | undefined {
     ?.querySelector(`.pm-switch-panel[data-pm="${currentPm()}"]`);
   const filesPanel = button.closest('.files-viewer')?.querySelector('.files-panel:not([hidden])');
   const block = pmPanel ?? filesPanel ?? button.closest('.code-block, .source');
-  return block?.querySelector('pre code')?.textContent ?? undefined;
+  const code = block?.querySelector('pre code');
+  return code ? extractCodeText(code) : undefined;
 }
 
 export function installCodeCopy(): () => void {

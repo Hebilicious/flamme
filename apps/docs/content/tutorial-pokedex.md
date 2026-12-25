@@ -291,6 +291,19 @@ query SpeciesList @loading {
     generation
     baseStatTotal
     base_stats
+    classification {
+      genus
+      japaneseName
+      isStarter
+      isLegendary
+      isMythical
+      isBaby
+      isUltraBeast
+      isParadox
+    }
+    media {
+      has3d
+    }
     ...DexRow
   }
 }
@@ -315,7 +328,7 @@ fragment DexRow on Species @loading {
 }
 ```
 
-```vue:src/components/DexRow/DexRow.vue
+```vue:src/components/DexRow/DexRow.vue (excerpt)
 <script setup vapor lang="ts">
 import { computed } from 'vue';
 import { isPending, useFragment } from '@flamme-graphql/vue';
@@ -375,7 +388,7 @@ fragment AbilityHolders on Ability {
 }
 ```
 
-```vue:src/components/SpeciesTile.vue
+```vue:src/components/SpeciesTile.vue (excerpt)
 <fragment lang="graphql">
 fragment SpeciesTile on Species {
   id
@@ -391,18 +404,31 @@ import { useFragment } from '@flamme-graphql/vue';
 import type { RouteLocationRaw } from 'vue-router';
 import { formatDexNumber } from '../../shared/dex-search.js';
 import NavLink from './NavLink.vue';
+import SpecimenDial from './SpecimenDial.vue';
 
 const props = defineProps<{
   readonly species: SpeciesTile$key;
   readonly to: RouteLocationRaw;
+  readonly alone: boolean;
 }>();
 const { data: species } = useFragment(() => props.species, SpeciesTile);
 </script>
 
 <template>
-  <NavLink v-if="species" class="tile" :to="to">
-    <img width="62" height="62" :src="species.sprites.front" alt="" />
-    <span><small>{{ formatDexNumber(species.id) }}</small>{{ species.name }}</span>
+  <NavLink v-if="species" class="tile" :class="{ alone }" :to="to">
+    <SpecimenDial v-if="alone" :id="species.id" />
+    <img
+      v-else
+      class="sprite-icon"
+      width="62"
+      height="62"
+      loading="lazy"
+      :src="species.sprites.front"
+      alt=""
+    />
+    <span
+      ><small class="tool-meta">{{ formatDexNumber(species.id) }}</small>{{ species.name }}</span
+    >
   </NavLink>
 </template>
 ```

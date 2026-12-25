@@ -399,6 +399,11 @@ worker precache):
   and JSON grammars after hydration. The service worker precaches these assets for offline use.
 - `::: note|tip|warning|danger` callouts and `::: diagram <figure>` figures (drawn by
   `scripts/figures.mjs`) keep working;
+- `::: files [Title]` groups fenced code blocks carrying `lang:path/to/file` captions into an
+  accessible tabbed file viewer (`src/files-switch.ts`) preserving Pierre highlighting, Twoslash
+  hovers, inline `// ^?` callouts, and active-tab copy; empty blocks, non-fence content, or fences
+  missing a path fail the build, and plain Markdown / `llms-full.txt` export expands each file into
+  a labeled code fence;
 - a ```proof block becomes a `Proof` in the page's content;
 - relative `*.md` links are rewritten to the app's routes;
 - headings get anchors matching the retired site's rules, so an in-page link that resolved there still
