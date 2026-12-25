@@ -121,4 +121,4 @@ Package dependencies stay strictly acyclic so compiler code never enters browser
 ## Where to go next
 
 - [Core concepts](/concepts), [Fragments](/fragments), [Cache](/cache), and [Routing and route loaders](/routing).
-- [Plugins](/plugins), [Comparison with other clients](/parity), and [Limitations](/limitations).
+- [GraphQL over REST](/graphql-over-rest), [Plugins](/plugins), [Comparison with other clients](/parity), and [Limitations](/limitations).
