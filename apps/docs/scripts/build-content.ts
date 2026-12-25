@@ -433,6 +433,7 @@ interface PageRender {
   readonly proofs: ProofContent[];
   readonly anchorCounts: Map<string, number>;
   figures: number;
+  fileGroups: number;
 }
 
 interface FenceSpec {
@@ -616,6 +617,7 @@ export async function renderMarkdown(
     proofs: [],
     anchorCounts: new Map(),
     figures: 0,
+    fileGroups: 0,
   };
   const errorMetaByCode = options.errorMetaByCode ?? new Map<string, ErrorTooltipMeta>();
   const skipErrorCode = options.skipErrorCode;
@@ -852,9 +854,78 @@ function renderApiIndex(apiPackages: readonly ApiPackageContent[]): string {
   return `<div class="api-index"><ul class="error-index-list api-index-list" role="list">${rows}</ul></div>`;
 }
 
+/** Renders a `::: files` container into an accessible tabbed file viewer. */
+function renderFilesViewer(page: PageRender, title: string, tokens: readonly Token[]): string {
+  const entries: { readonly spec: FenceSpec; readonly html: string }[] = [];
+  for (const child of tokens) {
+    if (child.type === 'space') continue;
+    if (!isCodeToken(child)) {
+      throw new Error(`${page.source}: ::: files may only contain fenced code blocks`);
+    }
+    const info = child.lang ?? '';
+    if (isProofFence(info)) {
+      throw new Error(`${page.source}: ::: files cannot contain a proof block`);
+    }
+    const spec = parseInfo(info, page, child.text);
+    if (spec.caption === '') {
+      throw new Error(
+        `${page.source}: every fence inside ::: files must include a file path (lang:path/to/file)`,
+      );
+    }
+    entries.push({ spec, html: highlight(page, child.text, spec) });
+  }
+  if (entries.length === 0) {
+    throw new Error(`${page.source}: ::: files must contain at least one fenced code block`);
+  }
+  const groupId = `files-${page.fileGroups}`;
+  page.fileGroups += 1;
+  const label = title === '' ? 'Files' : title;
+  const tabs = entries
+    .map(({ spec }, index) => {
+      const active = index === 0;
+      const badge =
+        spec.label === '' || spec.label === 'text'
+          ? ''
+          : `<span class="files-tab-lang">${escapeHtml(spec.label)}</span>`;
+      return (
+        `<button class="files-tab" type="button" role="tab"` +
+        ` id="${groupId}-tab-${index}"` +
+        ` aria-selected="${active}"` +
+        ` aria-controls="${groupId}-panel-${index}"` +
+        ` tabindex="${active ? 0 : -1}"` +
+        ` data-file-index="${index}"` +
+        ` title="${escapeAttr(spec.caption)}">` +
+        `${badge}<span class="files-tab-name">${escapeHtml(spec.caption)}</span></button>`
+      );
+    })
+    .join('');
+  const panels = entries
+    .map(({ spec, html }, index) => {
+      const hiddenAttr = index === 0 ? '' : ' hidden';
+      return (
+        `<div class="files-panel" role="tabpanel"` +
+        ` id="${groupId}-panel-${index}"` +
+        ` aria-labelledby="${groupId}-tab-${index}"${hiddenAttr}>` +
+        `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${html}</div>` +
+        `</div>`
+      );
+    })
+    .join('');
+  return (
+    `<div class="files-viewer">` +
+    `<div class="files-header">` +
+    `<div class="files-tabs" role="tablist" aria-label="${escapeAttr(label)}">${tabs}</div>` +
+    `<span class="files-actions">${COPY_CODE}</span>` +
+    `</div>` +
+    panels +
+    `</div>`
+  );
+}
+
 /**
- * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts, `diagram` figures, the
- * `error-index` block on `/errors`, and the `api-index` block on `/api-reference`.
+ * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts, `diagram` figures, `files`
+ * tabbed file viewers, the `error-index` block on `/errors`, and the `api-index` block on
+ * `/api-reference`.
  */
 function calloutExtension(
   page: PageRender,
@@ -919,6 +990,9 @@ function calloutExtension(
         const svg = renderFigure(text);
         const caption = `<figcaption>Figure ${page.figures}${title === '' ? '' : ` · ${escapeHtml(title)}`}</figcaption>`;
         return `<figure class="diagram"><div class="diagram-body">${svg}</div>${caption}</figure>`;
+      }
+      if (kind === 'files') {
+        return renderFilesViewer(page, title, nestedTokens(token));
       }
       if (!['note', 'tip', 'warning', 'danger'].includes(kind)) {
         throw new Error(`${page.source}: unknown ::: container ${JSON.stringify(kind)}`);
@@ -1309,6 +1383,47 @@ function renderProofMarkdown(body: string): string {
   return `> **Verified check (\`${id}\`):** ${claim} Expected: ${expected}`;
 }
 
+/** Formats a Markdown fenced code block with optional `lang:path` caption for plain Markdown export. */
+function formatMarkdownFence(marker: string, info: string, bodyLines: readonly string[]): string[] {
+  if (isProofFence(info)) {
+    return [renderProofMarkdown(bodyLines.join('\n'))];
+  }
+  const cleanedInfo = info.replace(STYLE_TAG, '').trim();
+  const colon = cleanedInfo.indexOf(':');
+  const lang = (colon === -1 ? cleanedInfo : cleanedInfo.slice(0, colon)).trim();
+  const caption = colon === -1 ? '' : cleanedInfo.slice(colon + 1).trim();
+  const lines: string[] = [];
+  if (caption !== '') {
+    lines.push(`\`${caption}\``, '');
+  }
+  lines.push(`${marker}${lang}`, ...bodyLines, marker);
+  return lines;
+}
+
+/** Expands the fenced code blocks inside a `::: files` container into plain Markdown. */
+function renderFilesMarkdown(bodyLines: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < bodyLines.length; i += 1) {
+    const line = bodyLines[i] ?? '';
+    const fenceMatch = /^(`{3,})([^\n]*)$/.exec(line);
+    if (fenceMatch === null) continue;
+    const marker = fenceMatch[1] ?? '```';
+    const info = (fenceMatch[2] ?? '').trim();
+    const inner: string[] = [];
+    let j = i + 1;
+    while (j < bodyLines.length && !(bodyLines[j] ?? '').startsWith(marker)) {
+      inner.push(bodyLines[j] ?? '');
+      j += 1;
+    }
+    if (out.length > 0) {
+      out.push('');
+    }
+    out.push(...formatMarkdownFence(marker, info, inner));
+    i = j;
+  }
+  return out;
+}
+
 /**
  * Converts a source documentation page into clean UTF-8 CommonMark/GFM for `/<slug>.md` and
  * `/llms-full.txt`, expanding site-specific `:::` containers, `proof` blocks, and `{style=...}`
@@ -1337,18 +1452,7 @@ function buildPageMarkdown(
         bodyLines.push(lines[j] ?? '');
         j += 1;
       }
-      if (isProofFence(info)) {
-        out.push(renderProofMarkdown(bodyLines.join('\n')));
-      } else {
-        const cleanedInfo = info.replace(STYLE_TAG, '').trim();
-        const colon = cleanedInfo.indexOf(':');
-        const lang = (colon === -1 ? cleanedInfo : cleanedInfo.slice(0, colon)).trim();
-        const caption = colon === -1 ? '' : cleanedInfo.slice(colon + 1).trim();
-        if (caption !== '') {
-          out.push(`\`${caption}\``, '');
-        }
-        out.push(`${marker}${lang}`, ...bodyLines, marker);
-      }
+      out.push(...formatMarkdownFence(marker, info, bodyLines));
       i = j;
       continue;
     }
@@ -1381,6 +1485,8 @@ function buildPageMarkdown(
         if (title !== '') {
           out.push(`_[Diagram: ${title}]_`);
         }
+      } else if (kind === 'files') {
+        out.push(...renderFilesMarkdown(bodyLines));
       } else {
         const label = kind.charAt(0).toUpperCase() + kind.slice(1);
         const heading = title === '' ? `**${label}**` : `**${label}: ${title}**`;

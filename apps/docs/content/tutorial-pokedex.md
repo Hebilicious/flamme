@@ -277,19 +277,138 @@ On the species detail page (`src/pages/[[id]]/+page.vue`), `usePageQuery(Info)` 
 
 ## 6. Colocated fragments and masking
 
-Components declare their own GraphQL requirements either inline with `<fragment lang="graphql">` inside the `.vue` file or in a sibling `.gql` file inside the component folder:
+Components declare their own GraphQL requirements either in a sibling `.gql` file inside the component folder or inline with `<fragment lang="graphql">` inside the `.vue` file. Inspect the paired files below to trace how `SpeciesList` spreads `...DexRow`, `DexRow.vue` unmasks its own fields while handing the opaque `row.masked` reference down to `<Sprite />`, and `AbilityHolders.gql` composes the inline `<fragment>` SFC `SpeciesTile.vue`:
 
-| Fragment                  | Type      | Location                                           | Pattern                                     |
-| ------------------------- | --------- | -------------------------------------------------- | ------------------------------------------- |
-| `SpriteInfo`              | `Species` | `components/Sprite/SpriteInfo.gql`                 | `@loading` leaf narrowing with `isPending`  |
-| `DexRow`                  | `Species` | `components/DexRow/DexRow.gql`                     | Masked row fragment spread by `SpeciesList` |
-| `FavoritePreview`         | `Species` | `components/FavoritePreview/FavoritePreview.gql`   | Shared by rail tiles and drawer search      |
-| `PartyBoard`              | `TeamBox` | `pages/party/+page.vue` (`<fragment>`)             | `@partial` fragment + `isComplete(data)`    |
-| `MemberChampionsLearnset` | `Species` | `components/MemberMovesStation.vue` (`<fragment>`) | Fragment-owned `@defer(label: "champions")` |
-| `AbilityHolders`          | `Ability` | `components/AbilityHolders.gql`                    | Key-based `createFragmentRef` + `refetch()` |
-| `MoveLearners`            | `Move`    | `components/MoveLearners.gql`                      | Key-based `createFragmentRef` + `refetch()` |
+::: files Colocated fragments and masking
+```graphql:src/pages/dex/+page.gql
+query SpeciesList @loading {
+  speciesCount
+  types
+  speciesList(limit: 1025) @loading(count: 8) {
+    id
+    name
+    types
+    generation
+    baseStatTotal
+    base_stats
+    ...DexRow
+  }
+}
+```
 
-Parents pass masked `$key` objects down without seeing child fields. When a parent needs a synchronous cache read for filtering (as `FavoritesContainer.vue` does for favorite drawer search), `client.readFragment(FavoriteFragment, favorite)` accepts the masked `$key` directly with no manual `fragmentKey` unwrapping.
+```graphql:src/components/DexRow/DexRow.gql
+fragment DexRow on Species @loading {
+  id
+  pokedexNumber
+  name
+  types
+  favorite
+  baseStatTotal
+  base_stats
+  classification {
+    genus
+  }
+  media {
+    has3d
+  }
+  ...SpriteInfo
+}
+```
+
+```vue:src/components/DexRow/DexRow.vue
+<script setup vapor lang="ts">
+import { computed } from 'vue';
+import { isPending, useFragment } from '@flamme-graphql/vue';
+
+import DexRow, { type DexRow$key } from './DexRow.gql';
+import Sprite from '../Sprite/Sprite.vue';
+
+const props = defineProps<{
+  readonly species: DexRow$key;
+}>();
+
+const { data, pending } = useFragment(() => props.species, DexRow);
+
+const row = computed(() => {
+  const value = data.value;
+  if (value === null || pending.value) return null;
+  const { id, pokedexNumber, name, types } = value;
+  if (isPending(id) || isPending(pokedexNumber) || isPending(name) || isPending(types)) return null;
+  return { id, pokedexNumber, name, masked: value };
+});
+</script>
+
+<template>
+  <tr v-if="row" class="dex-row">
+    <td>
+      <Sprite class="dex-row-sprite" :species="row.masked" eager />
+      <span class="dex-row-name">{{ row.name }}</span>
+    </td>
+  </tr>
+</template>
+```
+
+```graphql:src/components/Sprite/SpriteInfo.gql
+fragment SpriteInfo on Species @loading {
+  name
+  sprites {
+    front
+  }
+}
+```
+
+```graphql:src/components/AbilityHolders.gql
+fragment AbilityHolders on Ability {
+  slug
+  speciesCount
+  species {
+    id
+    name
+    ...SpeciesTile
+    abilities {
+      isHidden
+      ability {
+        slug
+      }
+    }
+  }
+}
+```
+
+```vue:src/components/SpeciesTile.vue
+<fragment lang="graphql">
+fragment SpeciesTile on Species {
+  id
+  name
+  sprites {
+    front
+  }
+}
+</fragment>
+
+<script setup vapor lang="ts">
+import { useFragment } from '@flamme-graphql/vue';
+import type { RouteLocationRaw } from 'vue-router';
+import { formatDexNumber } from '../../shared/dex-search.js';
+import NavLink from './NavLink.vue';
+
+const props = defineProps<{
+  readonly species: SpeciesTile$key;
+  readonly to: RouteLocationRaw;
+}>();
+const { data: species } = useFragment(() => props.species, SpeciesTile);
+</script>
+
+<template>
+  <NavLink v-if="species" class="tile" :to="to">
+    <img width="62" height="62" :src="species.sprites.front" alt="" />
+    <span><small>{{ formatDexNumber(species.id) }}</small>{{ species.name }}</span>
+  </NavLink>
+</template>
+```
+:::
+
+Parents pass masked `$key` objects down without seeing child fields (`DexRow.vue` never sees `sprites.front`; `Sprite.vue` unmasks `SpriteInfo$key` with `useFragment` and narrows leaves with `isPending`). When a parent needs a synchronous cache read for filtering (as `FavoritesContainer.vue` does for favorite drawer search), `client.readFragment(FavoriteFragment, favorite)` accepts the masked `$key` directly with no manual `fragmentKey` unwrapping.
 
 ## 7. Opt-in partial rendering with `@partial` and `isComplete`
 

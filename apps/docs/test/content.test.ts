@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { installCodeCopy } from '../src/code-copy.js';
+import { installFilesSwitch } from '../src/files-switch.js';
 import { installPmSwitch, PM_KEY } from '../src/pm-switch.js';
 
 import { backlinksFor, docs } from '../src/content.js';
@@ -159,6 +160,11 @@ describe('the generated content module', () => {
 
     const errorsMd = readFileSync(resolve(appDir, 'public/errors.md'), 'utf8');
     expect(errorsMd).toContain('/errors/FLM1062.md');
+
+    const pokedexMd = readFileSync(resolve(appDir, 'public/tutorial-pokedex.md'), 'utf8');
+    expect(pokedexMd).not.toContain('::: files');
+    expect(pokedexMd).toContain('`src/components/DexRow/DexRow.gql`');
+    expect(pokedexMd).toContain('`src/components/SpeciesTile.vue`');
 
     const llmsFull = readFileSync(llmsFullTxtPublicPath, 'utf8');
     expect(llmsFull.startsWith(`# ${docs.site.name}`)).toBe(true);
@@ -352,6 +358,78 @@ describe('renderMarkdown', () => {
     expect(plain).toContain('bun add -d @flamme-graphql/vite');
     expect(plain).toContain('npx flamme check');
     expect(plain).toContain('bunx flamme check');
+  });
+
+  it('renders ::: files into an accessible tabbed viewer with Pierre, Twoslash, and Copy support', async () => {
+    const { html } = await render(
+      [
+        '::: files Paired fragment',
+        '```graphql:src/SpriteInfo.gql',
+        'fragment SpriteInfo on Species @loading {',
+        '  name',
+        '}',
+        '```',
+        '',
+        '```ts:src/config.ts',
+        "import { defineConfig } from '@flamme-graphql/core';",
+        'const cfg = defineConfig({ schemaPath: "./schema.graphql" });',
+        '//    ^?',
+        '```',
+        ':::',
+        '',
+      ].join('\n'),
+    );
+
+    expect(html).toContain('class="files-viewer"');
+    expect(html).toContain('role="tablist" aria-label="Paired fragment"');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain('src/SpriteInfo.gql');
+    expect(html).toContain('src/config.ts');
+    expect(html).toContain('--hls-light');
+    expect(html).toContain('data-twoslash-sig=');
+    expect(html).toContain('class="twoslash-query-line"');
+    expect(html).toContain('class="code-copy-btn"');
+
+    const { host, writeText } = clipboard(html);
+    const stopFiles = installFilesSwitch();
+    onTestFinished(() => stopFiles());
+
+    const tabs = host.querySelectorAll<HTMLButtonElement>('.files-tab');
+    const panels = host.querySelectorAll<HTMLElement>('.files-panel');
+    expect(tabs).toHaveLength(2);
+    expect(panels[0]?.hidden).toBe(false);
+    expect(panels[1]?.hidden).toBe(true);
+
+    host.querySelector<HTMLButtonElement>('.code-copy-btn')?.click();
+    expect(writeText).toHaveBeenLastCalledWith(
+      'fragment SpriteInfo on Species @loading {\n  name\n}',
+    );
+
+    tabs[1]?.click();
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(panels[0]?.hidden).toBe(true);
+    expect(panels[1]?.hidden).toBe(false);
+
+    host.querySelector<HTMLButtonElement>('.code-copy-btn')?.click();
+    expect(writeText).toHaveBeenLastCalledWith(
+      expect.stringContaining('defineConfig({ schemaPath: "./schema.graphql" })'),
+    );
+
+    tabs[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(panels[0]?.hidden).toBe(false);
+  });
+
+  it('rejects malformed ::: files containers', async () => {
+    await expect(render('::: files\n\n:::\n')).rejects.toThrow('at least one fenced code block');
+    await expect(render('::: files\n```ts\nconst x = 1;\n```\n:::\n')).rejects.toThrow(
+      'must include a file path',
+    );
+    await expect(render('::: files\nJust prose.\n:::\n')).rejects.toThrow(
+      'may only contain fenced code blocks',
+    );
   });
 });
 

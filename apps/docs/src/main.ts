@@ -31,6 +31,7 @@ import App from './App.vue';
 
 import { installCodeCopy } from './code-copy.js';
 import { createDocsClient } from './client.js';
+import { installFilesSwitch } from './files-switch.js';
 import { applyDocumentHead } from './head.js';
 import { createDocsBrowserTransport } from './http-transport.js';
 import { readHydratePayload } from './hydrate.js';
@@ -71,6 +72,7 @@ async function start(): Promise<void> {
   });
   installStyleSwitch();
   installPmSwitch();
+  installFilesSwitch();
   installCodeCopy();
   if (import.meta.env.PROD) {
     registerServiceWorker();

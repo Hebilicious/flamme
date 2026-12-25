@@ -3,10 +3,11 @@ import { currentPm } from './pm-switch.js';
 
 function copyText(button: HTMLButtonElement): string | undefined {
   if (button.hasAttribute('data-agent-prompt')) return AGENT_PROMPT;
-  const panel = button
+  const pmPanel = button
     .closest('.pm-switch')
     ?.querySelector(`.pm-switch-panel[data-pm="${currentPm()}"]`);
-  const block = panel ?? button.closest('.code-block, .source');
+  const filesPanel = button.closest('.files-viewer')?.querySelector('.files-panel:not([hidden])');
+  const block = pmPanel ?? filesPanel ?? button.closest('.code-block, .source');
   return block?.querySelector('pre code')?.textContent ?? undefined;
 }
 
@@ -42,7 +43,7 @@ export function installCodeCopy(): () => void {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLButtonElement>('button.code-copy-btn');
     if (button) void copy(button);
-    else if (event.target.closest('.pm-switch-tab, .style-switch-tab')) reset?.();
+    else if (event.target.closest('.pm-switch-tab, .style-switch-tab, .files-tab')) reset?.();
   }
 
   document.addEventListener('click', onClick);

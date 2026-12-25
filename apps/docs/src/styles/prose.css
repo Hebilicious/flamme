@@ -142,7 +142,8 @@
 .code-block,
 .diagram-body,
 .style-switch,
-.pm-switch {
+.pm-switch,
+.files-viewer {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
@@ -367,9 +368,34 @@ html[data-theme='light'] :is(.highlights, .highlights span) {
 }
 
 .style-switch,
-.pm-switch {
+.pm-switch,
+.files-viewer {
   margin: 1.4rem 0;
   overflow: hidden;
+}
+.files-header {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--plate);
+}
+.files-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.files-tabs::-webkit-scrollbar {
+  display: none;
+}
+.files-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
 }
 .style-switch-tabs,
 .pm-switch-tabs {
@@ -502,7 +528,8 @@ html[data-theme='light'] :is(.highlights, .highlights span) {
   line-height: 1.65;
 }
 .style-switch-tab,
-.pm-switch-tab {
+.pm-switch-tab,
+.files-tab {
   font-family: var(--mono);
   font-size: 0.8rem;
   font-weight: 600;
@@ -513,11 +540,28 @@ html[data-theme='light'] :is(.highlights, .highlights span) {
   color: var(--text-soft);
   cursor: pointer;
 }
+.files-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex: none;
+  padding: 0.38rem 0.72rem;
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+.files-tab-lang {
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
 .style-switch-tab:hover,
-.pm-switch-tab:hover {
+.pm-switch-tab:hover,
+.files-tab:hover {
   color: var(--text-strong);
 }
 .style-switch-tab[aria-pressed='true'],
+.files-tab[aria-selected='true'],
 html:not([data-pm]) .pm-switch-tab[data-pm='pnpm'],
 html[data-pm='pnpm'] .pm-switch-tab[data-pm='pnpm'],
 html[data-pm='npm'] .pm-switch-tab[data-pm='npm'],
@@ -528,15 +572,24 @@ html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
   color: var(--accent);
 }
 .style-switch-panel,
-.pm-switch-panel {
+.pm-switch-panel,
+.files-panel {
   padding: 0;
 }
+.files-panel[hidden] {
+  display: none;
+}
 .style-switch-panel .code-block,
-.pm-switch-panel .code-block {
+.pm-switch-panel .code-block,
+.files-panel .code-block {
   margin: 0;
   border: none;
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+.files-panel .code-block::before {
+  display: none;
 }
 .pm-switch-panel .code-lang {
   display: none;
