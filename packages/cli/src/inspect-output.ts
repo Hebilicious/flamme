@@ -1,10 +1,6 @@
 /**
- * Text rendering for the agent-facing surfaces (`research/answers-report.md`
- * Q1): `flamme explain` and `flamme refs`.
- *
- * The output is deliberately line-oriented and column-stable: an agent (or a
- * golden test) reads it as text, there is no colour, and every value the
- * compiler knows about the document appears exactly once.
+ * Text rendering for the `--human` inspection surfaces: `flamme explain` and
+ * `flamme refs`.
  */
 
 import type {
@@ -44,11 +40,10 @@ function listText(entry: ExplainList): string {
 function paginationText(explanation: DocumentExplanation): string {
   return explanation.paginated
     .map((path) => {
-      const field = findField(explanation.selection, path);
-      const spec = field?.pagination;
-      return spec === undefined
+      const pagination = findField(explanation.selection, path)?.pagination;
+      return pagination === undefined
         ? path.join('.')
-        : `${path.join('.')} (${spec.method}, ${spec.mode}, pageSize ${spec.pageSize})`;
+        : `${path.join('.')} (${pagination.method}, ${pagination.mode}, pageSize ${pagination.pageSize})`;
     })
     .join(', ');
 }
@@ -114,7 +109,7 @@ function treeLines(rows: readonly ExplainSelection[], depth = 0): readonly strin
   return rows.flatMap((row) => [treeLine(row, depth), ...treeLines(row.fields ?? [], depth + 1)]);
 }
 
-/** Every line `flamme explain` prints for one document. */
+/** Every line `flamme explain --human` prints for one document. */
 export function formatExplanation(
   explanation: DocumentExplanation,
   client?: string,
@@ -159,7 +154,7 @@ export function formatExplanation(
   return lines;
 }
 
-/** Every line `flamme refs` prints for one fragment. */
+/** Every line `flamme refs --human` prints for one fragment. */
 export function formatReferences(
   references: FragmentReferences,
   client?: string,
