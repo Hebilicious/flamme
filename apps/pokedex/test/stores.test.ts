@@ -76,7 +76,7 @@ describe('theme-store', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('quota exceeded');
     });
-    expect(() => setHardwareTheme('olive')).not.toThrow();
+    expect(() => setHardwareTheme('crimson')).not.toThrow();
     spy.mockRestore();
   });
 });

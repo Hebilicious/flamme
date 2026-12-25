@@ -38,9 +38,28 @@ const decoders = ['draco_decoder.js', 'draco_decoder.wasm', 'draco_wasm_wrapper.
 export function pokedexApi(): Plugin {
   return {
     name: 'pokedex-api',
-    generateBundle() {
-      for (const { fileName, source } of decoders)
+    generateBundle(_options, bundle) {
+      const precache: string[] = [];
+      for (const { fileName, source } of decoders) {
         this.emitFile({ type: 'asset', fileName, source });
+        precache.push('/' + fileName);
+      }
+      for (const fileName of Object.keys(bundle)) {
+        if (
+          fileName.endsWith('.js') ||
+          fileName.endsWith('.css') ||
+          fileName.endsWith('.woff2') ||
+          fileName.endsWith('.wasm')
+        ) {
+          precache.push('/' + fileName);
+        }
+      }
+      precache.sort();
+      this.emitFile({
+        type: 'asset',
+        fileName: 'precache-manifest.json',
+        source: JSON.stringify(precache),
+      });
     },
     configureServer(server) {
       for (const { fileName, source } of decoders) {

@@ -19,13 +19,15 @@ import {
   type EffectivenessBucket,
 } from '../shared/type-chart.js';
 import type { MoveRecord, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
-import type {
-  AbilityRecord,
-  DamageClass,
-  EvolutionEdgeRecord,
-  FlavorEntryRecord,
-  Model3DVariant,
-  SpeciesExtendedRecord,
+import {
+  decodeMoveGames,
+  shinySpriteUrl,
+  type AbilityRecord,
+  type DamageClass,
+  type EvolutionEdgeRecord,
+  type FlavorEntryRecord,
+  type Model3DVariant,
+  type SpeciesExtendedRecord,
 } from '../data/extended.js';
 
 import { connectionFromArray, type Connection, type ConnectionArgs } from './connections.js';
@@ -90,7 +92,16 @@ export interface SpeciesMoveNode {
   learned_at: number;
   method: string;
   generation: number;
+  games: readonly string[];
+  gameCodes: readonly string[];
   move: MoveWithSlug | undefined;
+}
+
+export interface ResolvedSpeciesSprites {
+  readonly front: string;
+  readonly back: string;
+  readonly frontShiny: string;
+  readonly backShiny: string;
 }
 
 export interface SpeciesMoveConnectionPayload extends Connection<SpeciesMoveNode> {
@@ -278,6 +289,7 @@ export interface PokedexResolvers {
     pokedexNumber: (source: SpeciesRecord) => number;
     name: (source: SpeciesRecord, args: { readonly format?: NameFormat | null }) => string;
     types: (source: SpeciesRecord) => string[];
+    sprites: (source: SpeciesRecord) => ResolvedSpeciesSprites;
     favorite: (
       source: SpeciesRecord,
       args: Record<string, never>,
@@ -379,8 +391,11 @@ function extendedOf(source: SpeciesRecord): SpeciesExtendedRecord {
     models3d: [],
     artwork: source.sprites.front,
     artworkShiny: source.sprites.front,
+    spriteFrontShiny: shinySpriteUrl(source.id, false),
+    spriteBackShiny: shinySpriteUrl(source.id, true),
     cryLatest: '',
     cryLegacy: null,
+    moveGameMasks: '',
   };
 }
 
@@ -402,12 +417,19 @@ function matchesFor(args: SpeciesListQueryArgs): SpeciesRecord[] {
 function servedMoves(
   source: SpeciesRecord,
   generation: number | null,
-): readonly SpeciesMoveRecord[] {
+): readonly { readonly entry: SpeciesMoveRecord; readonly index: number }[] {
   if (generation === EVERY_GENERATION) {
-    return source.moves;
+    return source.moves.map((entry, index) => ({ entry, index }));
   }
   const wanted = generation ?? newestGeneration(source.moves);
-  return source.moves.filter((move) => move.generation === wanted);
+  const result: { readonly entry: SpeciesMoveRecord; readonly index: number }[] = [];
+  for (let index = 0; index < source.moves.length; index += 1) {
+    const entry = source.moves[index];
+    if (entry !== undefined && entry.generation === wanted) {
+      result.push({ entry, index });
+    }
+  }
+  return result;
 }
 
 export function createResolvers(context: PokedexContext): PokedexResolvers {
@@ -623,6 +645,16 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
         return source.types.map(capitalize);
       },
 
+      sprites(source) {
+        const ext = extendedOf(source);
+        return {
+          front: source.sprites.front,
+          back: source.sprites.back,
+          frontShiny: ext.spriteFrontShiny,
+          backShiny: ext.spriteBackShiny,
+        };
+      },
+
       favorite(source, _args, executionContext) {
         return pickContext(executionContext).favorites.has(source.id);
       },
@@ -632,13 +664,17 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
       },
 
       moves(source, args) {
+        const masks = extendedOf(source).moveGameMasks;
         const nodes: SpeciesMoveNode[] = servedMoves(source, args.generation ?? null).map(
-          (move) => {
+          ({ entry: move, index }) => {
             const def = dataset.moves[move.name];
+            const { games, gameCodes } = decodeMoveGames(move.generation, masks[index]);
             return {
               learned_at: move.learned_at,
               method: move.method,
               generation: move.generation,
+              games,
+              gameCodes,
               move: def === undefined ? undefined : { ...def, slug: move.name },
             };
           },

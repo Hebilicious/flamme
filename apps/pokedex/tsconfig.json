@@ -55,6 +55,7 @@
     "vite.config.vize.ts",
     "vite.fixture-api.ts",
     "vitest.config.ts",
+    "cssforge.config.ts",
     "flamme.config.ts",
     "cloudflare.config.ts",
     "scripts/**/*.ts"

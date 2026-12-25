@@ -21,8 +21,14 @@ const effort = computed(
 );
 const spriteUrl = useSpriteUrl();
 const sprite = computed(() => spriteUrl(props.species[' $fragments'].SpriteInfo));
-const uncropped = { aspect: 1, maskSize: 'contain', maskPosition: 'center' };
-const crop = shallowRef(uncropped);
+type CropBox = {
+  readonly aspect: number;
+  readonly maskSize: string;
+  readonly maskPosition: string;
+};
+const uncropped: CropBox = { aspect: 1, maskSize: 'contain', maskPosition: 'center' };
+const cropCache = new Map<string, CropBox>();
+const crop = shallowRef<CropBox>(uncropped);
 const unit = computed(
   () =>
     'min(' +
@@ -34,52 +40,80 @@ const unit = computed(
 
 watch(
   sprite,
-  async (url, _, onCleanup) => {
+  (url, _, onCleanup) => {
+    if (!url) {
+      crop.value = uncropped;
+      return;
+    }
+    const cached = cropCache.get(url);
+    if (cached !== undefined) {
+      crop.value = cached;
+      return;
+    }
     crop.value = uncropped;
-    if (!url || typeof CanvasRenderingContext2D === 'undefined') return;
-    const image = new Image();
+    if (typeof CanvasRenderingContext2D === 'undefined') return;
     let active = true;
+    let idleHandle: number | null = null;
     onCleanup(() => {
       active = false;
-    });
-    image.src = url;
-    try {
-      await image.decode();
-      if (!active) return;
-      const canvas = document.createElement('canvas');
-      const width = (canvas.width = image.naturalWidth);
-      const height = (canvas.height = image.naturalHeight);
-      const pen = canvas.getContext('2d');
-      if (!pen) return;
-      pen.drawImage(image, 0, 0);
-      const pixels = pen.getImageData(0, 0, width, height).data;
-      let top = height,
-        bottom = 0,
-        left = width,
-        right = 0;
-      for (let i = 0; i < width * height; i++) {
-        if (!pixels[i * 4 + 3]) continue;
-        const x = i % width,
-          y = Math.floor(i / width);
-        top = Math.min(top, y);
-        bottom = Math.max(bottom, y + 1);
-        left = Math.min(left, x);
-        right = Math.max(right, x + 1);
+      if (idleHandle !== null && typeof cancelIdleCallback === 'function') {
+        cancelIdleCallback(idleHandle);
       }
-      const w = right - left,
-        h = bottom - top;
-      if (w > 0 && h > 0)
-        crop.value = {
-          aspect: w / h,
-          maskSize: (100 * width) / w + '% ' + (100 * height) / h + '%',
-          maskPosition:
-            (100 * left) / Math.max(1, width - w) +
-            '% ' +
-            (100 * top) / Math.max(1, height - h) +
-            '%',
-        };
-    } catch {
-      crop.value = uncropped;
+    });
+    const compute = async () => {
+      const image = new Image();
+      image.src = url;
+      try {
+        await image.decode();
+        if (!active) return;
+        const canvas = document.createElement('canvas');
+        const width = (canvas.width = image.naturalWidth);
+        const height = (canvas.height = image.naturalHeight);
+        const pen = canvas.getContext('2d');
+        if (!pen) return;
+        pen.drawImage(image, 0, 0);
+        const pixels = pen.getImageData(0, 0, width, height).data;
+        let top = height,
+          bottom = 0,
+          left = width,
+          right = 0;
+        for (let i = 0; i < width * height; i++) {
+          if (!pixels[i * 4 + 3]) continue;
+          const x = i % width,
+            y = Math.floor(i / width);
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y + 1);
+          left = Math.min(left, x);
+          right = Math.max(right, x + 1);
+        }
+        const w = right - left,
+          h = bottom - top;
+        const next: CropBox =
+          w > 0 && h > 0
+            ? {
+                aspect: w / h,
+                maskSize: (100 * width) / w + '% ' + (100 * height) / h + '%',
+                maskPosition:
+                  (100 * left) / Math.max(1, width - w) +
+                  '% ' +
+                  (100 * top) / Math.max(1, height - h) +
+                  '%',
+              }
+            : uncropped;
+        cropCache.set(url, next);
+        if (active) crop.value = next;
+      } catch {
+        cropCache.set(url, uncropped);
+        if (active) crop.value = uncropped;
+      }
+    };
+    if (typeof requestIdleCallback === 'function') {
+      idleHandle = requestIdleCallback(() => {
+        idleHandle = null;
+        void compute();
+      });
+    } else {
+      void compute();
     }
   },
   { immediate: true },

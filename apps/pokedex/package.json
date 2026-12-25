@@ -20,6 +20,8 @@
     "@flamme-graphql/cli": "workspace:*",
     "@flamme-graphql/content-mapper": "workspace:*",
     "@flamme-graphql/vite": "workspace:*",
+    "@hebilicious/cssforge": "0.13.0",
+    "@hebilicious/cssforge-unplugin": "0.1.6",
     "@types/node": "22.20.2",
     "@types/three": "0.187.0",
     "@vitejs/plugin-vue": "6.1.2",

@@ -398,4 +398,49 @@ describe('enriched Pokédex Edge GraphQL API', () => {
     });
     expect(badLearnersLimit.errors?.[0]?.message).toContain('non-negative');
   });
+
+  it('resolves shiny pixel sprites and exact game/version-group learnset tags', async () => {
+    const context = createContext();
+    const schema = createSchema(context);
+
+    const result = await graphql({
+      schema,
+      contextValue: context,
+      source: `
+        query ShinyAndGames {
+          species(id: 25) {
+            sprites {
+              front
+              back
+              frontShiny
+              backShiny
+            }
+            moves(generation: 1, first: 5) {
+              edges {
+                node {
+                  generation
+                  games
+                  gameCodes
+                  move { slug }
+                }
+              }
+            }
+          }
+        }
+      `,
+    });
+    expect(result.errors).toBeUndefined();
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowing GraphQL test response
+    const species = result.data?.['species'] as {
+      sprites: { frontShiny: string; backShiny: string };
+      moves: { edges: { node: { games: string[]; gameCodes: string[] } }[] };
+    };
+    expect(species.sprites.frontShiny).toContain('/shiny/25.png');
+    expect(species.sprites.backShiny).toContain('/back/shiny/25.png');
+    expect(species.moves.edges.length).toBeGreaterThan(0);
+    for (const edge of species.moves.edges) {
+      expect(edge.node.games.length).toBeGreaterThan(0);
+      expect(edge.node.gameCodes.length).toBe(edge.node.games.length);
+    }
+  });
 });

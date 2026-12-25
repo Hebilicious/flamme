@@ -18,6 +18,8 @@ query Info($id: Int! = 1) @loading {
     ...SpriteInfo
     sprites {
       back
+      frontShiny
+      backShiny
     }
     ...SpeciesName @as(name: "displayName")
     ...SpeciesName(format: Slug) @as(name: "slug")
@@ -116,6 +118,8 @@ query Info($id: Int! = 1) @loading {
           learned_at
           method
           generation
+          games
+          gameCodes
           move {
             slug
             name

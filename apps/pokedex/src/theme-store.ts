@@ -3,11 +3,11 @@
  */
 import { ref } from 'vue';
 
-/** Supported Pokédex hardware finishes. */
-export type HardwareTheme = 'crimson' | 'obsidian' | 'olive';
+/** Supported Pokédex hardware finishes (Light Crimson and Dark Obsidian). */
+export type HardwareTheme = 'crimson' | 'obsidian';
 
 const STORAGE_KEY = 'flamme.pokedex.theme.v1';
-const THEMES: readonly HardwareTheme[] = ['crimson', 'obsidian', 'olive'];
+const THEMES: readonly HardwareTheme[] = ['crimson', 'obsidian'];
 
 function readInitialTheme(): HardwareTheme {
   try {
@@ -52,7 +52,6 @@ export function useHardwareTheme() {
 }
 
 export const hardwareFinishes = [
-  { id: 'crimson', name: 'Crimson Field OS' },
-  { id: 'obsidian', name: 'Rotom Obsidian' },
-  { id: 'olive', name: 'Classic Olive LCD' },
+  { id: 'crimson', name: 'Light · Crimson Field' },
+  { id: 'obsidian', name: 'Dark · Rotom Obsidian' },
 ] as const;

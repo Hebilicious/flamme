@@ -169,7 +169,13 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
       name: species.name,
       flavor_text: species.flavorText,
       favorite: favorites.has(species.id) && !(read && stale.has(species.id)),
-      sprites: { __typename: 'SpeciesSprites', front: species.sprite, back: species.sprite },
+      sprites: {
+        __typename: 'SpeciesSprites',
+        front: species.sprite,
+        back: species.sprite,
+        frontShiny: species.sprite,
+        backShiny: species.sprite,
+      },
       types: species.types,
       base_stats: {
         hp: 45,
@@ -284,6 +290,8 @@ export function createMockTransport(options: MockTransportOptions): MockTranspor
         learned_at: move.learned_at,
         method: move.method,
         generation: move.generation ?? 1,
+        games: ['Red / Blue'],
+        gameCodes: ['RB'],
         move: {
           __typename: 'Move',
           slug: slugOf(move.move.name),

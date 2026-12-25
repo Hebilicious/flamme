@@ -16,8 +16,7 @@
     <script>
       try {
         const finish = localStorage.getItem('flamme.pokedex.theme.v1');
-        if (finish === 'obsidian' || finish === 'olive')
-          document.documentElement.dataset.theme = finish;
+        if (finish === 'obsidian') document.documentElement.dataset.theme = finish;
         if (localStorage.getItem('flamme.pokedex.effects') === 'off')
           document.documentElement.dataset.effects = 'off';
       } catch {}

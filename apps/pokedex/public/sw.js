@@ -1,27 +1,22 @@
 /**
- * The service worker: what makes a *cold start* offline work.
- *
- * The data is already durable (the local-first store keeps the cache and the write queue in
- * IndexedDB), but a cold start still needs the app's own bytes: `index.html`, the hashed JS and CSS,
- * the manifest, the icons, and the sprites of whatever the reader looks at. This worker serves them
- * from the cache.
+ * The service worker: what makes a *cold start* offline work across every route and every species.
  *
  * Strategy, by request kind:
  *
+ * - **install precache**: caches the app shell, fonts, icons, AND every hashed JS/CSS/WASM bundle
+ *   listed in `/precache-manifest.json` (emitted at build time by `vite.fixture-api.ts`), including
+ *   the lazy in-browser offline GraphQL engine chunk;
  * - **navigations**: network first, cache as the fallback, with `/index.html` as the last resort, so
- *   any client-side route (`/dex`, `/25`) cold-starts offline;
- * - **`/graphql`**: never cached. The app's data comes from IndexedDB; caching a POST is impossible
- *   and caching the fixture's GET JSON would shadow the local-first store;
- * - **sprites and icons** (`/sprites/`, `/icons/`): cache first, because the files are immutable and
- *   there are 2052 of them (they fill in as the reader scrolls);
- * - **everything else on this origin**: stale-while-revalidate, which is what keeps the hashed build
- *   assets available offline after the first visit.
+ *   any client-side route (`/dex`, `/25`, `/party`, `/moves`) cold-starts offline;
+ * - **`/graphql`**: never cached by the worker (Flamme's IndexedDB cache + lazy in-browser offline
+ *   GraphQL engine handle all GraphQL reads and writes);
+ * - **sprites, icons, and remote PokeAPI artwork/cries**: cache first, so viewed artwork, shiny
+ *   sprites, local pixel sprites, and cries stay available offline;
+ * - **everything else on this origin**: stale-while-revalidate.
  *
- * It is a plain script in `public/` with no build step: the app's asset names are hashed, so the
- * worker cannot enumerate them at build time, and the runtime strategies above do not need it to.
  * Bump `VERSION` to invalidate every cache.
  */
-const VERSION = 'flamme-pokedex-v2';
+const VERSION = 'flamme-pokedex-v3';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const SHELL = [
@@ -40,12 +35,36 @@ const SHELL = [
   '/fonts/vt323-latin.woff2',
 ];
 
+const CACHEABLE_MEDIA_PREFIXES = [
+  'https://raw.githubusercontent.com/PokeAPI/sprites/',
+  'https://raw.githubusercontent.com/PokeAPI/cries/',
+];
+
+async function readPrecacheManifest() {
+  try {
+    const response = await fetch('/precache-manifest.json', { cache: 'no-cache' });
+    if (!response.ok) return [];
+    const list = await response.json();
+    return Array.isArray(list) ? list.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => Promise.all(SHELL.map((url) => cache.add(url).catch(() => undefined))))
-      .then(() => self.skipWaiting()),
+    (async () => {
+      const [shellCache, assetCache, manifest] = await Promise.all([
+        caches.open(SHELL_CACHE),
+        caches.open(ASSET_CACHE),
+        readPrecacheManifest(),
+      ]);
+      await Promise.all([
+        ...SHELL.map((url) => shellCache.add(url).catch(() => undefined)),
+        ...manifest.map((url) => assetCache.add(url).catch(() => undefined)),
+      ]);
+      await self.skipWaiting();
+    })(),
   );
 });
 
@@ -78,18 +97,26 @@ async function handleNavigation(request) {
   }
 }
 
-/** Cache first for immutable files; the reader's scroll is what fills this cache in. */
+/** Cache first for immutable files; viewed sprites, artwork, and cries stay available offline. */
 async function handleImmutable(request) {
   const cached = await caches.match(request);
   if (cached) {
     return cached;
   }
-  const response = await fetch(request);
-  if (response.ok) {
-    const cache = await caches.open(ASSET_CACHE);
-    await cache.put(request, response.clone());
+  try {
+    const response = await fetch(request);
+    if (response.ok) {
+      const cache = await caches.open(ASSET_CACHE);
+      await cache.put(request, response.clone());
+    }
+    return response;
+  } catch {
+    if (new URL(request.url).pathname.startsWith('/sprites/')) {
+      const fallback = await caches.match('/sprites/missing.png');
+      if (fallback) return fallback;
+    }
+    return new Response('offline', { status: 503 });
   }
-  return response;
 }
 
 /** Stale-while-revalidate: instant from the cache, refreshed for the next cold start. */
@@ -120,6 +147,9 @@ self.addEventListener('fetch', (event) => {
   }
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) {
+    if (CACHEABLE_MEDIA_PREFIXES.some((prefix) => request.url.startsWith(prefix))) {
+      event.respondWith(handleImmutable(request));
+    }
     return;
   }
   if (url.pathname.startsWith('/graphql')) {
@@ -129,7 +159,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(handleNavigation(request));
     return;
   }
-  if (url.pathname.startsWith('/sprites/') || url.pathname.startsWith('/icons/')) {
+  if (
+    url.pathname.startsWith('/sprites/') ||
+    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith('/draco/')
+  ) {
     event.respondWith(handleImmutable(request));
     return;
   }

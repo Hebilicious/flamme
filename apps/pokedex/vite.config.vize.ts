@@ -1,3 +1,4 @@
+import cssforge from '@hebilicious/cssforge-unplugin/vite';
 import { defineConfig } from 'vite';
 import { vize } from '@vizejs/vite-plugin';
 
@@ -7,7 +8,7 @@ import { pokedexApi } from './vite.fixture-api.js';
 
 /**
  * The second Vite config (D8, REQ-5.5): the same app compiled by Vize instead of
- * `@vitejs/plugin-vue`. `flamme()` still comes first because its transform
+ * `@vitejs/plugin-vue`. `flamme()` still precedes `vize()` because its transform
  * plugin is `enforce: 'pre'`; it also detects `vize()` in the plugin list and
  * uses `@vizejs/native` as its SFC analyzer (`sfc: 'auto'`, spec §10.1), which is
  * what exercises the Vize custom-block seam.
@@ -21,7 +22,7 @@ import { pokedexApi } from './vite.fixture-api.js';
  * FLM2004 instead of shipping and throwing at runtime.
  */
 export default defineConfig({
-  plugins: [flamme(), vize(), pokedexApi()],
+  plugins: [cssforge({ config: './cssforge.config.ts' }), flamme(), vize(), pokedexApi()],
   build: {
     outDir: 'dist-vize',
     sourcemap: true,

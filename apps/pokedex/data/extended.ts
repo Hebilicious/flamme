@@ -78,8 +78,98 @@ export const MODEL_3D_BASE_URL =
 export const ARTWORK_BASE_URL =
   'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork';
 
+/** Base URL for PokeAPI official pixel sprites (used for shiny front/back sprites). */
+export const SPRITE_BASE_URL =
+  'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
+
 /** Base URL for official Pokémon audio cries (`.ogg`). */
 export const CRY_BASE_URL = 'https://raw.githubusercontent.com/PokeAPI/cries/main/cries/pokemon';
+
+/** One mainline Pokémon game pair / version group within a generation. */
+export interface GenerationGame {
+  readonly bit: number;
+  readonly slug: string;
+  readonly label: string;
+  readonly short: string;
+}
+
+/** Mainline version-group bit definitions per generation (`1..9`), packed as 4-bit hex digits. */
+export const GENERATION_GAMES: Readonly<Record<number, readonly GenerationGame[]>> = {
+  1: [
+    { bit: 1, slug: 'red-blue', label: 'Red / Blue', short: 'RB' },
+    { bit: 2, slug: 'yellow', label: 'Yellow', short: 'Y' },
+  ],
+  2: [
+    { bit: 1, slug: 'gold-silver', label: 'Gold / Silver', short: 'GS' },
+    { bit: 2, slug: 'crystal', label: 'Crystal', short: 'C' },
+  ],
+  3: [
+    { bit: 1, slug: 'ruby-sapphire', label: 'Ruby / Sapphire', short: 'RS' },
+    { bit: 2, slug: 'emerald', label: 'Emerald', short: 'E' },
+    { bit: 4, slug: 'firered-leafgreen', label: 'FireRed / LeafGreen', short: 'FRLG' },
+  ],
+  4: [
+    { bit: 1, slug: 'diamond-pearl', label: 'Diamond / Pearl', short: 'DP' },
+    { bit: 2, slug: 'platinum', label: 'Platinum', short: 'Pt' },
+    { bit: 4, slug: 'heartgold-soulsilver', label: 'HeartGold / SoulSilver', short: 'HGSS' },
+  ],
+  5: [
+    { bit: 1, slug: 'black-white', label: 'Black / White', short: 'BW' },
+    { bit: 2, slug: 'black-2-white-2', label: 'Black 2 / White 2', short: 'B2W2' },
+  ],
+  6: [
+    { bit: 1, slug: 'x-y', label: 'X / Y', short: 'XY' },
+    {
+      bit: 2,
+      slug: 'omega-ruby-alpha-sapphire',
+      label: 'Omega Ruby / Alpha Sapphire',
+      short: 'ORAS',
+    },
+  ],
+  7: [
+    { bit: 1, slug: 'sun-moon', label: 'Sun / Moon', short: 'SM' },
+    { bit: 2, slug: 'ultra-sun-ultra-moon', label: 'Ultra Sun / Ultra Moon', short: 'USUM' },
+    { bit: 4, slug: 'lets-go-pikachu-lets-go-eevee', label: "Let's Go", short: 'LGPE' },
+  ],
+  8: [
+    { bit: 1, slug: 'sword-shield', label: 'Sword / Shield', short: 'SwSh' },
+    { bit: 2, slug: 'brilliant-diamond-shining-pearl', label: 'BD / SP', short: 'BDSP' },
+    { bit: 4, slug: 'legends-arceus', label: 'Legends: Arceus', short: 'LA' },
+  ],
+  9: [
+    { bit: 1, slug: 'scarlet-violet', label: 'Scarlet / Violet', short: 'SV' },
+    { bit: 2, slug: 'legends-za', label: 'Legends: Z-A', short: 'LZA' },
+  ],
+};
+
+/** Decodes one 4-bit hex game mask into full game labels and short codes for `generation`. */
+export function decodeMoveGames(
+  generation: number,
+  hexDigit: string | undefined,
+): { readonly games: readonly string[]; readonly gameCodes: readonly string[] } {
+  const defs = GENERATION_GAMES[generation];
+  if (defs === undefined || defs.length === 0) {
+    return { games: [], gameCodes: [] };
+  }
+  const first = defs[0];
+  if (first === undefined) {
+    return { games: [], gameCodes: [] };
+  }
+  const mask = hexDigit === undefined ? 0 : Number.parseInt(hexDigit, 16);
+  const effective = Number.isFinite(mask) && mask > 0 ? mask : first.bit;
+  const games: string[] = [];
+  const gameCodes: string[] = [];
+  for (const def of defs) {
+    if ((effective & def.bit) !== 0) {
+      games.push(def.label);
+      gameCodes.push(def.short);
+    }
+  }
+  if (games.length === 0) {
+    return { games: [first.label], gameCodes: [first.short] };
+  }
+  return { games, gameCodes };
+}
 
 /** Decoded ability definition. */
 export interface AbilityRecord {
@@ -159,8 +249,11 @@ export interface SpeciesExtendedRecord {
   readonly models3d: readonly Model3DVariant[];
   readonly artwork: string;
   readonly artworkShiny: string;
+  readonly spriteFrontShiny: string;
+  readonly spriteBackShiny: string;
   readonly cryLatest: string;
   readonly cryLegacy: string | null;
+  readonly moveGameMasks: string;
 }
 
 /** Full decoded extended dataset. */
@@ -223,6 +316,7 @@ export type CompactExtendedSpecies = readonly [
   shapeId: number,
   flavorEntries: readonly (readonly [versionId: number, text: string])[],
   model3dFormIds: readonly number[],
+  moveGameMasks?: string,
 ];
 
 /** Compact wire format of `data/pokedex-extended.json`. */
@@ -253,6 +347,13 @@ export function artworkUrl(id: number, shiny = false): string {
   return shiny
     ? `${ARTWORK_BASE_URL}/shiny/${String(id)}.png`
     : `${ARTWORK_BASE_URL}/${String(id)}.png`;
+}
+
+/** Builds the official shiny pixel sprite URL for one species. */
+export function shinySpriteUrl(id: number, back = false): string {
+  return back
+    ? `${SPRITE_BASE_URL}/back/shiny/${String(id)}.png`
+    : `${SPRITE_BASE_URL}/shiny/${String(id)}.png`;
 }
 
 /** Builds the official audio cry URL for one species. */
@@ -333,6 +434,7 @@ export function decodeExtendedSnapshot(raw: unknown): ExtendedPokedexData {
       shapeId,
       flavorTuples,
       modelFormIds,
+      moveGameMasks = '',
     ] = tuple;
 
     const resolvedAbilities: SpeciesAbilityRef[] = abilityRefs.map(
@@ -397,8 +499,11 @@ export function decodeExtendedSnapshot(raw: unknown): ExtendedPokedexData {
       models3d,
       artwork: artworkUrl(id, false),
       artworkShiny: artworkUrl(id, true),
+      spriteFrontShiny: shinySpriteUrl(id, false),
+      spriteBackShiny: shinySpriteUrl(id, true),
       cryLatest: cryUrl(id, false),
       cryLegacy: id <= 649 ? cryUrl(id, true) : null,
+      moveGameMasks,
     };
     species.set(id, record);
   }
