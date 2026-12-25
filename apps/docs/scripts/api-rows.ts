@@ -203,8 +203,8 @@ export const SECTIONS: readonly SectionDefinition[] = [
     title: '@flamme-graphql/cli',
     entry: 'packages/cli/src/index.ts',
     blurb:
-      'The `flamme` executable and its programmatic surface: generate, check, explain, refs, init, ' +
-      'and lsp.',
+      'The AcidCat-powered `flamme` CLI and MCP stdio server: generate, check, explain, refs, ' +
+      'init, lsp, and mcp.',
   },
   {
     key: 'router',

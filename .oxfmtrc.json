@@ -27,6 +27,7 @@
     ".tmp",
     ".worktrees",
     "**/.flamme/**",
+    "**/acidcatgen/**",
     "**/.output/**",
     "**/.nuxt/**",
     "**/.content/**",

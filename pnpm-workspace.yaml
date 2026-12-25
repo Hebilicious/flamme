@@ -104,3 +104,4 @@ minimumReleaseAgeExclude:
   - vize@0.419.0
   - '@nuxt/schema@4.6.2'
   - cf@1.2.0
+  - '@acid-cat/*'

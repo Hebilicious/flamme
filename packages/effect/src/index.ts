@@ -32,6 +32,8 @@ export type {
 } from './queue.js';
 
 export { incremental, mutate, prefetch, query, subscribe } from './fns.js';
+export { streamSubscriptionTransport } from './streams.js';
+export type { StreamSubscriptionTransportOptions } from './streams.js';
 export type {
   FlammeMutationOptions,
   FlammeMutationResult,
