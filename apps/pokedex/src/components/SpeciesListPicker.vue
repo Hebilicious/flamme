@@ -5,7 +5,7 @@ import type { DexNode } from '../dex-types.js';
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { inFavorites } from '../favorite-machine.js';
 import { useFavoriteWrite } from '../favorite-write.js';
-import { recordLocalRead } from '../telemetry.js';
+import { useFlammeTelemetry } from '../telemetry.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import InstrumentIcon from './InstrumentIcon.vue';
 import TypeBadge from './TypeBadge.vue';
@@ -68,7 +68,8 @@ function followScroll() {
   else if (cursor.value > last) highlight(last, -1, false);
   if (cursor.value < first || cursor.value > last) cursor.value = -1;
 }
-watch([search, favorites], recordLocalRead);
+const telemetry = useFlammeTelemetry();
+watch([search, favorites], () => telemetry.recordLocalRead());
 watch(results, reset, { immediate: true, flush: 'post' });
 watch(active, (node) => emit('highlight', node?.id ?? null), { immediate: true });
 watch(

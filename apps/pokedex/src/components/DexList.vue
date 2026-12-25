@@ -22,7 +22,7 @@ import { sameQuery } from '../query-value.js';
 import { preloadRest, preloadWindow } from '../sprite-preload.js';
 import { SPRITE_SLOT_NAME, spriteSlotSource, spriteSlotTarget } from '../sprite-slot.js';
 import { useTeams } from '../teams.js';
-import { recordLocalRead, setActiveSpecimenTypes } from '../telemetry.js';
+import { useFlammeTelemetry } from '../telemetry.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import DexFacets from './DexFacets.vue';
 import DexRow from './DexRow/DexRow.vue';
@@ -90,13 +90,15 @@ const headings = computed(() =>
   }),
 );
 
+const telemetry = useFlammeTelemetry();
+
 function commit(change: Partial<DexView>, mode: 'push' | 'replace' = 'push'): void {
   const next = dexQueryFromFilter(query.value, { ...filter.value, ...change });
   if (sameQuery(query.value, next)) return;
   const navigation =
     mode === 'replace' ? router.replace({ query: next }) : router.push({ query: next });
   void navigation.then((failure) => {
-    if (!failure && props.nodes.length && change.view === undefined) recordLocalRead();
+    if (!failure && props.nodes.length && change.view === undefined) telemetry.recordLocalRead();
     return failure;
   });
 }
@@ -303,7 +305,7 @@ watch([virtual.firstVisible, geometry], ([first, { pitch, columns }]) => {
 watch(
   () => rows.value[activeIndex.value],
   (entry) => {
-    if (entry) setActiveSpecimenTypes(entry.types[0] ?? null, entry.types[1] ?? null);
+    if (entry) telemetry.setActiveSpecimenTypes(entry.types[0] ?? null, entry.types[1] ?? null);
   },
   { immediate: true },
 );

@@ -1,15 +1,15 @@
 <script setup vapor lang="ts">
 import { computed } from 'vue';
-import { useFragment } from '@flamme-graphql/vue';
-import { learnersOf, useRecordSpecies } from '../record-species.js';
+import { createFragmentRef, useFragment } from '@flamme-graphql/vue';
 import MoveLearners from './MoveLearners.gql';
 import SpeciesRoster from './SpeciesRoster.vue';
 
 const props = defineProps<{ readonly slug: string; readonly count: number }>();
-const { data, pending } = useFragment(() => learnersOf(props.slug), MoveLearners, {
-  fetchMissing: true,
-});
-const { retry } = useRecordSpecies('move');
+const { data, pending, refetch } = useFragment(
+  () => createFragmentRef(MoveLearners, props.slug),
+  MoveLearners,
+  { fetchMissing: true },
+);
 const groups = computed(() =>
   data.value ? [{ label: 'Learners', members: data.value.learners }] : null,
 );
@@ -22,6 +22,6 @@ const groups = computed(() =>
     :groups="groups"
     :loading="pending"
     :to="(id) => ({ path: '/' + id, query: { move: slug }, hash: '#moves' })"
-    @retry="retry(slug)"
+    @retry="refetch()"
   />
 </template>

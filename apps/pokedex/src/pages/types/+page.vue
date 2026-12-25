@@ -21,9 +21,10 @@ import TypeMatchups from '../../components/TypeMatchups.vue';
 import TypeChart from '../../documents/TypeChart.gql';
 import { queryValue } from '../../query-value.js';
 import { useSheets } from '../../sheet.js';
-import { recordLocalRead, setActiveSpecimenTypes } from '../../telemetry.js';
+import { useFlammeTelemetry } from '../../telemetry.js';
 
 const { data, errors, refetch } = useQuery(TypeChart);
+const telemetry = useFlammeTelemetry();
 const route = useRoute();
 const router = useRouter();
 const chart = buildFullTypeChart();
@@ -129,7 +130,8 @@ const active = computed(() =>
 );
 watch(
   [active, second, view],
-  () => setActiveSpecimenTypes(active.value, view.value === 'chart' ? null : second.value),
+  () =>
+    telemetry.setActiveSpecimenTypes(active.value, view.value === 'chart' ? null : second.value),
   {
     immediate: true,
   },
@@ -151,7 +153,7 @@ function commit(
       },
     })
     .then((failure) => {
-      if (!failure) recordLocalRead();
+      if (!failure) telemetry.recordLocalRead();
       return failure;
     });
 }

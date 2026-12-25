@@ -8,7 +8,7 @@ import { queryValue, withoutQueryKeys } from '../query-value.js';
 import { useRecordSpecies } from '../record-species.js';
 import { useSheets } from '../sheet.js';
 import { typeFromQuery } from '../dex-query.js';
-import { recordLocalRead, setActiveSpecimenTypes } from '../telemetry.js';
+import { useFlammeTelemetry } from '../telemetry.js';
 import type { ItemsIndex$result } from '../documents/ItemsIndex.gql';
 import CatalogList, { type CatalogRow } from './CatalogList.vue';
 import RecordBar from './RecordBar.vue';
@@ -43,6 +43,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ retry: [] }>();
 const route = useRoute();
+const telemetry = useFlammeTelemetry();
 const router = useRouter();
 const moves = props.kind === 'move';
 const bag = props.kind === 'item';
@@ -206,7 +207,7 @@ const accent = computed(() => {
   if (item && 'group' in item) return pockets[item.group][2];
   return moves ? filters.value.type : 'psychic';
 });
-watch(accent, (value) => setActiveSpecimenTypes(value || 'water'), { immediate: true });
+watch(accent, (value) => telemetry.setActiveSpecimenTypes(value || 'water'), { immediate: true });
 watch(current, () => {
   if (detail.value) detail.value.scrollTop = 0;
 });
@@ -216,7 +217,7 @@ watch(selected, () => {
 function filter(query: LocationQueryRaw) {
   preview.value = '';
   void router.replace({ query: { ...query, [props.kind]: undefined } }).then((failure) => {
-    if (!failure && props.records) recordLocalRead();
+    if (!failure && props.records) telemetry.recordLocalRead();
     return failure;
   });
 }

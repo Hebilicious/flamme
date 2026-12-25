@@ -1,7 +1,7 @@
 <script setup vapor lang="ts">
 import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed, watch } from 'vue';
-import { setActiveSpecimenTypes } from '../../telemetry.js';
+import { useFlammeTelemetry } from '../../telemetry.js';
 
 import SpeciesTypes from './SpeciesTypes.gql';
 import TypeBadge from '../TypeBadge.vue';
@@ -11,6 +11,7 @@ const props = defineProps({
 });
 
 const { data, pending } = useFragment(() => props.species, SpeciesTypes);
+const telemetry = useFlammeTelemetry();
 
 /**
  * The types to render, or `[]` while the species is absent or the fragment is still a loading frame.
@@ -28,7 +29,7 @@ const types = computed<readonly string[]>(() => {
 watch(
   types,
   ([primary, secondary]) => {
-    if (primary) setActiveSpecimenTypes(primary, secondary ?? null);
+    if (primary) telemetry.setActiveSpecimenTypes(primary, secondary ?? null);
   },
   { immediate: true, flush: 'sync' },
 );

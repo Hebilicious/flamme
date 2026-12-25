@@ -1,13 +1,14 @@
 /**
  * Real-time Flamme OS telemetry tracker for the Pokédex hardware HUD.
  *
- * Wraps the app's GraphQL transport to record wire requests, response sizes, incremental `@defer`
- * streams, and latency without perturbing transport semantics or adding overhead to cache hits.
+ * Telemetry state is scoped per Flamme `Client` via a `WeakMap` so SSR requests and multi-client
+ * tests never leak counters across instances, while falling back to the active store for direct
+ * unit tests that inspect telemetry outside a Vue setup scope.
  */
-import { ref, shallowRef } from 'vue';
+import { hasInjectionContext, ref, shallowRef, type Ref, type ShallowRef } from 'vue';
 import type { LocalEvent } from '@flamme-graphql/local';
-
-import type { ClientPlugin, TransportFn } from '@flamme-graphql/runtime';
+import type { Client, ClientPlugin, TransportFn } from '@flamme-graphql/runtime';
+import { useFlamme } from '@flamme-graphql/vue';
 
 /** One recorded GraphQL wire request for the telemetry feed. */
 export interface TelemetryEvent {
@@ -21,24 +22,91 @@ export interface TelemetryEvent {
   readonly timestamp: number;
 }
 
+/** Reactive telemetry state owned by one Flamme client instance. */
+export interface TelemetryStore {
+  readonly events: ShallowRef<readonly TelemetryEvent[]>;
+  readonly activeRequests: ShallowRef<readonly { id: number; name: string }[]>;
+  readonly syncEvent: Ref<string>;
+  readonly totalRequests: Ref<number>;
+  readonly totalBytes: Ref<number>;
+  readonly localCacheReads: Ref<number>;
+  readonly cacheHits: Ref<number>;
+  readonly activeType: Ref<string>;
+  readonly activeSecondaryType: Ref<string | null>;
+  /** Records one committed lookup against an index already held in memory for this client. */
+  recordLocalRead(): void;
+  /** Updates the active specimen typing for this client's ambient lighting. */
+  setActiveSpecimenTypes(primary: string | null, secondary?: string | null): void;
+}
+
 const MAX_EVENTS = 16;
 
 let nextEventId = 1;
-const events = shallowRef<readonly TelemetryEvent[]>([]);
-const activeRequests = shallowRef<readonly { id: number; name: string }[]>([]);
-const syncEvent = ref('');
-const totalRequests = ref(0);
-const totalBytes = ref(0);
-const localCacheReads = ref(0);
-const cacheHits = ref(0);
-const activeType = ref<string>('normal');
-const activeSecondaryType = ref<string | null>(null);
+const byClient = new WeakMap<Client, TelemetryStore>();
+
+function makeStore(): TelemetryStore {
+  const localCacheReads = ref(0);
+  const activeType = ref<string>('normal');
+  const activeSecondaryType = ref<string | null>(null);
+  return {
+    events: shallowRef<readonly TelemetryEvent[]>([]),
+    activeRequests: shallowRef<readonly { id: number; name: string }[]>([]),
+    syncEvent: ref(''),
+    totalRequests: ref(0),
+    totalBytes: ref(0),
+    localCacheReads,
+    cacheHits: ref(0),
+    activeType,
+    activeSecondaryType,
+    recordLocalRead() {
+      localCacheReads.value += 1;
+    },
+    setActiveSpecimenTypes(primary: string | null, secondary: string | null = null) {
+      activeType.value = primary?.toLowerCase() ?? 'fire';
+      activeSecondaryType.value = secondary?.toLowerCase() ?? null;
+    },
+  };
+}
+
+let activeStore: TelemetryStore = makeStore();
+
+/** Creates a fresh per-client telemetry store and registers it as the fallback store. */
+export function createTelemetryStore(): TelemetryStore {
+  const store = makeStore();
+  activeStore = store;
+  return store;
+}
+
+/** Binds a telemetry store to its owning Flamme `Client` instance. */
+export function attachTelemetry(client: Client, store: TelemetryStore): void {
+  byClient.set(client, store);
+}
+
+/** Returns the telemetry store bound to `client`, falling back to the active store. */
+export function telemetryFor(client: Client): TelemetryStore {
+  return byClient.get(client) ?? activeStore;
+}
+
+function currentStore(): TelemetryStore {
+  if (hasInjectionContext()) {
+    try {
+      const bound = byClient.get(useFlamme());
+      if (bound !== undefined) {
+        return bound;
+      }
+    } catch {
+      return activeStore;
+    }
+  }
+  return activeStore;
+}
 
 /** One end callback belongs to a single request, even when stores reuse request numbers. */
-export function createTelemetryPlugin(): ClientPlugin {
+export function createTelemetryPlugin(store?: TelemetryStore): ClientPlugin {
   return {
     name: 'pokedex-telemetry',
-    end({ artifact, setup, signal, result }) {
+    end({ client, artifact, setup, signal, result }) {
+      const target = store ?? byClient.get(client) ?? activeStore;
       if (
         artifact.kind === 'query' &&
         !setup &&
@@ -51,23 +119,24 @@ export function createTelemetryPlugin(): ClientPlugin {
         !result.hasNext &&
         !result.errors?.length
       ) {
-        cacheHits.value += 1;
+        target.cacheHits.value += 1;
       }
     },
   };
 }
 
 /** Only expose the operation name and its queue transition. */
-export function recordSyncEvent(event: LocalEvent): void {
-  if (event.type === 'queued') syncEvent.value = event.payload.artifact.name + ' · queued';
+export function recordSyncEvent(event: LocalEvent, store?: TelemetryStore): void {
+  const target = store ?? activeStore;
+  if (event.type === 'queued') target.syncEvent.value = event.payload.artifact.name + ' · queued';
   if (event.type === 'confirmed' || event.type === 'parked') {
-    syncEvent.value = event.payload.mutation.artifact.name + ' · ' + event.type;
+    target.syncEvent.value = event.payload.mutation.artifact.name + ' · ' + event.type;
   }
 }
 
 /** Records one committed lookup against an index already held in memory. */
 export function recordLocalRead(): void {
-  localCacheReads.value += 1;
+  currentStore().recordLocalRead();
 }
 
 /** Updates the active specimen typing so the Pokédex ambient lighting reflects it. */
@@ -75,31 +144,35 @@ export function setActiveSpecimenTypes(
   primary: string | null,
   secondary: string | null = null,
 ): void {
-  activeType.value = primary?.toLowerCase() ?? 'fire';
-  activeSecondaryType.value = secondary?.toLowerCase() ?? null;
+  currentStore().setActiveSpecimenTypes(primary, secondary);
 }
 
 /** Resets telemetry counters (used in tests). */
 export function resetTelemetry(): void {
-  events.value = [];
-  activeRequests.value = [];
-  syncEvent.value = '';
-  totalRequests.value = 0;
-  totalBytes.value = 0;
-  localCacheReads.value = 0;
-  cacheHits.value = 0;
-  activeType.value = 'fire';
-  activeSecondaryType.value = null;
+  activeStore.events.value = [];
+  activeStore.activeRequests.value = [];
+  activeStore.syncEvent.value = '';
+  activeStore.totalRequests.value = 0;
+  activeStore.totalBytes.value = 0;
+  activeStore.localCacheReads.value = 0;
+  activeStore.cacheHits.value = 0;
+  activeStore.activeType.value = 'fire';
+  activeStore.activeSecondaryType.value = null;
 }
 
 /** Wraps a Flamme transport to collect live wire metrics for the Telemetry HUD. */
-export function instrumentTransport(base: TransportFn, prefetch = false): TransportFn {
+export function instrumentTransport(
+  base: TransportFn,
+  prefetch = false,
+  store?: TelemetryStore,
+): TransportFn {
   return async (request, signal) => {
+    const target = store ?? activeStore;
     const start = performance.now();
     const id = nextEventId++;
     const { operationName } = request;
-    activeRequests.value = [...activeRequests.value, { id, name: operationName }];
-    totalRequests.value += 1;
+    target.activeRequests.value = [...target.activeRequests.value, { id, name: operationName }];
+    target.totalRequests.value += 1;
     let bytes = 0;
     let incremental = false;
     let status: TelemetryEvent['status'] = 'error';
@@ -107,11 +180,11 @@ export function instrumentTransport(base: TransportFn, prefetch = false): Transp
       const response = await base(request, signal);
       incremental = response.hasNext === true || response.patches !== undefined;
       bytes = incremental ? 0 : new TextEncoder().encode(JSON.stringify(response)).length;
-      totalBytes.value += bytes;
+      target.totalBytes.value += bytes;
       if (!response.errors?.length) status = 'ok';
       return response;
     } finally {
-      activeRequests.value = activeRequests.value.filter((item) => item.id !== id);
+      target.activeRequests.value = target.activeRequests.value.filter((item) => item.id !== id);
       const entry: TelemetryEvent = {
         id,
         operationName,
@@ -122,22 +195,12 @@ export function instrumentTransport(base: TransportFn, prefetch = false): Transp
         prefetch,
         timestamp: Date.now(),
       };
-      events.value = [entry, ...events.value].slice(0, MAX_EVENTS);
+      target.events.value = [entry, ...target.events.value].slice(0, MAX_EVENTS);
     }
   };
 }
 
 /** Reactive telemetry snapshot for the Flamme OS HUD. */
-export function useFlammeTelemetry() {
-  return {
-    events,
-    activeRequests,
-    syncEvent,
-    totalRequests,
-    totalBytes,
-    localCacheReads,
-    cacheHits,
-    activeType,
-    activeSecondaryType,
-  };
+export function useFlammeTelemetry(): TelemetryStore {
+  return currentStore();
 }

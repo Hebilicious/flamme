@@ -5,10 +5,9 @@
  * frame and `NonNullable` removes `null`, which is exactly the shape a panel can read
  * (`spec/spec.md` §8.3, §8.9).
  */
-import type { Info$result } from './pages/[[id]]/+page.gql';
+import type { LoadedBranchOf } from '@flamme-graphql/vue';
 
-/** Strips `@loading` frame branches from a document result union. */
-type LoadedBranchOf<T> = Exclude<T, { readonly ' $loadingFrame': true }>;
+import type { Info$result } from './pages/[[id]]/+page.gql';
 
 /** The loaded form of `Info.species`. */
 export type InfoSpecies = NonNullable<LoadedBranchOf<Info$result['species']>>;
