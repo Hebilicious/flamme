@@ -54,4 +54,15 @@ describe('a throwing config hook', () => {
     expect(text).toContain('broken-config');
     expect(text).not.toContain('FLM2001');
   });
+
+  it('still names the requested client in the check report', async () => {
+    const project = await brokenProject();
+
+    expect(await run(['check', '--client', 'shop'], project.io)).toBe(1);
+    expect(JSON.parse(project.out.join('\n'))).toMatchObject({
+      ok: false,
+      client: 'shop',
+      diagnostics: [{ code: 'FLM2005' }],
+    });
+  });
 });

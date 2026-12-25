@@ -1,7 +1,7 @@
 /**
  * A4: `init` is all-or-nothing. When one of its files cannot be written it
- * restores the ones it already changed and reports a single diagnostic line,
- * instead of leaving a half-initialized project behind an exit-4 stack trace.
+ * restores the ones it already changed and reports a typed `ConfigError`
+ * failure without leaving a half-initialized project behind.
  */
 
 import { chmod, readFile } from 'node:fs/promises';
@@ -30,7 +30,7 @@ function hasStack(lines: readonly string[]): boolean {
 }
 
 describe('init when a target cannot be written', () => {
-  it('removes the files it created and exits 2 without a stack', async () => {
+  it('removes the files it created and exits 1 with ConfigError without a stack', async () => {
     const project = await fixture({
       'flamme.config.ts': null,
       'tsconfig.json': '{\n  "compilerOptions": {}\n}\n',
@@ -38,8 +38,9 @@ describe('init when a target cannot be written', () => {
     const tsconfig = join(project.root, 'tsconfig.json');
     await chmod(tsconfig, 0o444);
     try {
-      expect(await run(['init'], project.io)).toBe(2);
+      expect(await run(['init'], project.io)).toBe(1);
       const text = [...project.out, ...project.err].join('\n');
+      expect(text).toContain('ConfigError');
       expect(text).toContain('tsconfig.json');
       expect(text).not.toContain('internal error');
       expect(hasStack([...project.out, ...project.err])).toBe(false);
@@ -60,7 +61,7 @@ describe('init when a target cannot be written', () => {
     const gitignore = join(project.root, '.gitignore');
     await chmod(gitignore, 0o444);
     try {
-      expect(await run(['init'], project.io)).toBe(2);
+      expect(await run(['init'], project.io)).toBe(1);
       expect(await project.exists('flamme.config.ts')).toBe(false);
       expect(await readFile(join(project.root, 'tsconfig.json'), 'utf8')).toBe(originalTsconfig);
       expect(await readFile(gitignore, 'utf8')).toBe('node_modules\n');
