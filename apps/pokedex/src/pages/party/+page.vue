@@ -215,6 +215,25 @@ async function select(id: number) {
       : '[data-member="' + id + '"] .loadout-key';
   squad.value?.querySelector<HTMLElement>(focus)?.focus();
 }
+let press: PointerEvent | undefined;
+/** Only the card itself lifts: a press on one of its keys stays a press, however far it slides. */
+function lift(event: DragEvent, slot: number) {
+  if (press?.target instanceof Element && press.target.closest('.loadout-key, .controls, a')) {
+    event.preventDefault();
+    return;
+  }
+  dragging.value = slot;
+}
+/** A card let go where it was picked up was pressed, not moved. */
+function drop(event: DragEvent, slot: number) {
+  if (
+    dragging.value === slot &&
+    press &&
+    Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < 24
+  )
+    dialog.value = slot;
+  void reorder(dragging.value, slot);
+}
 async function reorder(from: number | null, to: number) {
   dragging.value = null;
   if (from === null || to === from || to < 0 || to >= count.value) return;
@@ -302,10 +321,11 @@ async function reorder(from: number | null, to: number) {
               :data-type="species?.types[0]?.toLowerCase()"
               :data-affected="multiplier !== null && multiplier !== 1"
               :draggable="!!id"
-              @dragstart="dragging = i"
+              @pointerdown="press = $event"
+              @dragstart="lift($event, i)"
               @dragend="dragging = null"
               @dragover.prevent
-              @drop.prevent="reorder(dragging, i)"
+              @drop.prevent="drop($event, i)"
             >
               <button
                 type="button"

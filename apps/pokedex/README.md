@@ -226,10 +226,8 @@ participate. The WebGL surface and the foil card have no transition name.
   the direction of travel, unless offline or using Data Saver. The route still warms one neighbour
   on either side, after the browser captures the view transition.
 
-- **`root` does not animate.** It used to cross-fade (the old snapshot out over 130ms, the new one in
-  over 170ms) and mid-animation both were partly transparent, so the page's own background showed
-  through the device: measured, 33% of the composite inside the LCD. Both snapshots are painted opaque
-  with no animation, and the probe reads both opacities on every frame.
+- **`root` is not captured.** Only the sprite travels, so the page needs no snapshot. With one, every
+  press during the animation went to the snapshot and was lost.
 
 A **favourite toggle starts no view transition**. It used
 to: the write ran inside `document.startViewTransition` under a `favorite-toggle` name, which captured
