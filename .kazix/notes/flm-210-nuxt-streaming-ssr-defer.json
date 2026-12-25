@@ -1,0 +1,8 @@
+{
+  "summary": "Integrate streaming SSR @defer in @flamme-graphql/nuxt: defer per-request disposal past app:rendered when deferred streams remain pending, forward CSP nonces via Nitro render:response streaming plugin, listen to Web Request.signal on disconnect, and auto-attach attachDeferredStream on app:mounted.",
+  "kind": "feature",
+  "changes": {
+    "nuxt": "minor",
+    "tooling": "patch"
+  }
+}

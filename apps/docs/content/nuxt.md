@@ -116,7 +116,8 @@ const { data } = await useAwaitedQuery(DexSize);
 
 The runtime plugin handles [Server rendering](/ssr) isolation automatically:
 
-- **Per-request client:** Creates one client per SSR request and disposes it when rendering or streaming ends (`FLM4021` if a loader runs outside an app context).
+- **Per-request client:** Creates one client per SSR request and disposes it when rendering ends—or, when `@defer` streams remain pending after `app:rendered`, keeps the client alive until all deferred patches finish or the client disconnects (Node `res` `finish`/`close` or Web `Request.signal` `abort`, `FLM4021` if a loader runs outside an app context).
+- **Streaming `@defer` SSR:** Registers a Nitro `render:response` server plugin that streams CSP nonce-aware (`event.context.nonce`) `<script>` patch chunks after the initial HTML shell and auto-attaches `attachDeferredStream` on `app:mounted` in the browser (0 Vapor hydration warnings, 0 duplicate GraphQL requests).
 - **Zero-refetch hydration:** Serializes `client.serialize()` into `nuxtApp.payload.flamme` on `app:rendered` and hydrates synchronously before initial client navigation (**0 client requests**).
 - **Origin-safe headers:** Forwards `cookie` and `authorization` (`forwardHeaders`) through `$fetch` only to same-origin endpoints by default; allowlist external origins explicitly with `forwardHeadersTo`.
 
@@ -173,4 +174,4 @@ Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `usePagina
 
 ## Current limitations
 
-Page queries must live beside `.vue` pages (`FLM1027` for inline operations; `FLM3017` for `.ts`/`.tsx` pages). `@flamme-graphql/local` persistence is browser-only and configured manually, there is no Nitro server helper yet, and route-loader `@defer` settles on the initial payload during SSR ([Server rendering](/ssr#defer-during-ssr)).
+Page queries must live beside `.vue` pages (`FLM1027` for inline operations; `FLM3017` for `.ts`/`.tsx` pages). `@flamme-graphql/local` persistence is browser-only and configured manually, and `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).
