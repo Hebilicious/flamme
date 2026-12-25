@@ -298,7 +298,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
   padding: 0.36rem 0.5rem 0.36rem 1.05rem;
   transition: color 150ms ease;
 }
-.outline .nested .outline-link {
+:where(.outline .nested) .outline-link {
   padding-left: 1.85rem;
   font-size: 0.78rem;
   color: var(--text-faint);
