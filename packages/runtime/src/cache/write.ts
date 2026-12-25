@@ -486,11 +486,11 @@ function forgetEmbeddedLists(
 /**
  * Seeds `@list` membership from a written payload (§6.7).
  *
- * On the base layer the payload *adds* to the membership instead of replacing it: the ids a
- * payload lists are the server's confirmed membership, while ids already in the base came from a
- * confirmed mutation operation. Overwriting would drop an id the server confirmed (the
- * `optimistic` + response flow of §7.4, `review-slice34-adversarial.md` M2/M3), so the payload's
- * ids keep their order and any confirmed id the payload does not mention follows them.
+ * A non-paginated write (`direction === null`) for a single-parent list (or `SinglePage`) carries
+ * the server's authoritative membership for that layer, so it replaces the stored ids and drops any
+ * member the server no longer lists. Multi-parent lists (`@allLists` connections shared across
+ * distinct parent records) and paginated writes (`direction === 'append'` or `'prepend'`) merge
+ * into the base layer's stored membership without duplicating ids.
  *
  * The declaring field's arguments are resolved against this write's variables and remembered with
  * the registration: a mutation operation's `@when`/`@when_not` compares the mutation's own
@@ -511,7 +511,12 @@ function seedMembership(
   if (parentId !== undefined) {
     state.context.lists.rememberParent(list.name, parentId);
   }
-  if (spec.pagination?.mode === 'SinglePage' && direction === null) {
+  const parents = state.context.lists.parents(list.name);
+  const singleParent =
+    parentId === undefined ||
+    parents === undefined ||
+    (parents.length === 1 && parents[0] === parentId);
+  if (direction === null && (singleParent || spec.pagination?.mode === 'SinglePage')) {
     state.context.lists.seed(list.name, [...ids], state.layer);
     return;
   }

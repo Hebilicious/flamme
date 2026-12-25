@@ -62,26 +62,15 @@ function writeTopLayer(
 }
 
 /**
- * Mirrors `seedMembership` (§6.7): writing a `@list` field onto the base layer merges payload ids
- * ahead of any previously confirmed base ids; writing onto an optimistic layer overrides that layer.
+ * Mirrors `seedMembership` (§6.7): writing a full `@list` payload replaces the target layer's
+ * membership with the server's ids.
  */
 function seedTopLayer(
   layers: readonly (readonly number[] | null)[],
   ids: readonly number[],
 ): readonly (readonly number[] | null)[] {
   const copy = [...layers];
-  if (copy.length === 1) {
-    const stored = copy[0] ?? [];
-    const merged = [...ids];
-    for (const id of stored) {
-      if (!merged.includes(id)) {
-        merged.push(id);
-      }
-    }
-    copy[0] = merged;
-  } else {
-    copy[copy.length - 1] = [...ids];
-  }
+  copy[copy.length - 1] = [...ids];
   return copy;
 }
 
