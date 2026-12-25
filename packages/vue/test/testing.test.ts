@@ -179,10 +179,49 @@ describe('@flamme-graphql/vue/testing', () => {
     mock.dispose();
   });
 
-  it('creates an isolated testing plugin for custom app/test-utils mounting', () => {
+  it('creates an isolated testing plugin, selects defaultClient mock, and preserves caller-owned clients across unmount', () => {
     const testing = createFlammeTestingPlugin();
     expect(testing.mock).toBeDefined();
     expect(testing.client).toBe(testing.mock?.client);
     testing.dispose();
+
+    const alpha = createMockClient();
+    const beta = createMockClient();
+    const multi = createFlammeTestingPlugin({
+      clients: { alpha, beta },
+      defaultClient: 'beta',
+    });
+    expect(multi.client).toBe(beta.client);
+    expect(multi.mock).toBe(beta);
+    alpha.dispose();
+    beta.dispose();
+
+    const shared = createMockClient({ keys: { Species: ['id'] } });
+    const cardKey = mockFragment(shared, SpeciesCardArtifact, {
+      id: 7,
+      name: 'Squirtle',
+      badge: 'Water',
+    });
+    const SimpleView = defineComponent({
+      props: {
+        species: {
+          type: Object as PropType<CardKey>,
+          required: true,
+        },
+      },
+      setup(props) {
+        const card = useFragment(() => props.species, SpeciesCardArtifact);
+        return () => h('span', card.data.value?.name ?? 'empty');
+      },
+    });
+
+    const first = mountWithFlamme(SimpleView, { client: shared, props: { species: cardKey } });
+    expect(first.text()).toBe('Squirtle');
+    first.unmount();
+
+    const second = mountWithFlamme(SimpleView, { client: shared, props: { species: cardKey } });
+    expect(second.text()).toBe('Squirtle');
+    second.unmount();
+    shared.dispose();
   });
 });

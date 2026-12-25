@@ -5323,7 +5323,14 @@ twice, once under `vize()` and once under `@vitejs/plugin-vue` (D8, REQ-5.5). Th
 same fixture through `configurePreviewServer`, so the smoke test is genuinely end to end (real HTTP, real
 bundle) without depending on an external service.
 
-### 13.5 Mock transport
+### 13.5 Mock transport and public testing harness
+
+Public server-free testing utilities ship as zero-production-byte subpath exports (`sideEffects: false`):
+
+- `@flamme-graphql/runtime/testing`: `createMockClient` (a real `Client` wired to a deterministic mock transport supporting FIFO queues, dynamic handlers, fail-fast unmatched requests or explicit parking, `AbortSignal` propagation, `@defer` incremental parts, async-generator subscriptions, and full `reset()`) and `mockFragment` (strict selection validation reusing pre-merge omission detection, cache normalization, and branded `$key` creation via `createFragmentRef`).
+- `@flamme-graphql/vue/testing`: `mountWithFlamme` and `createFlammeTestingPlugin` (zero extra test dependencies; preserves caller-owned clients across `unmount()` unless `disposeClient: true`).
+
+Internal runtime tests also retain `packages/runtime/test/helpers/mockTransport.ts` for low-level transport tests:
 
 ```ts
 // packages/runtime/test/helpers/mockTransport.ts

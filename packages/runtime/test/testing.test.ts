@@ -106,6 +106,14 @@ const MessageSubArtifact: Artifact<
   pluginData: {},
 };
 
+async function waitUntil(predicate: () => boolean, turns = 12): Promise<void> {
+  if (predicate() || turns <= 0) {
+    return;
+  }
+  await Promise.resolve();
+  return waitUntil(predicate, turns - 1);
+}
+
 describe('createMockClient', () => {
   it('serves deterministic queued FIFO responses and falls back to handlers', async () => {
     const mock = createMockClient({ keys: KEYS, defaultKeys: DEFAULT_KEYS });
@@ -170,7 +178,7 @@ describe('createMockClient', () => {
       variables: INFO_VARIABLES,
       signal: controller.signal,
     });
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await waitUntil(() => mock.inFlight === 1);
     expect(mock.inFlight).toBe(1);
     controller.abort(new Error('cancelled-by-test'));
     await expect(pending).rejects.toThrow('cancelled-by-test');
@@ -292,6 +300,70 @@ describe('createMockClient', () => {
     unsubscribe();
     await cleanedUp;
     expect(signalAborted).toBe(true);
+    mock.dispose();
+  });
+
+  it('cancels pending async handlers, incremental patch streams, and throwing parked handlers cleanly on reset', async () => {
+    const mock = createMockClient({ keys: KEYS, defaultKeys: DEFAULT_KEYS, unmatched: 'park' });
+
+    let releaseHandler!: (value: { readonly data: ReturnType<typeof infoPayload> }) => void;
+    const deferredResponse = new Promise<{ readonly data: ReturnType<typeof infoPayload> }>(
+      (resolve) => {
+        releaseHandler = resolve;
+      },
+    );
+    mock.respond('Info', () => deferredResponse);
+
+    const inflight = mock.client.query(infoArtifact(), { variables: INFO_VARIABLES });
+    await waitUntil(() => mock.inFlight === 1);
+    mock.reset({ clearCache: false });
+    await expect(inflight).rejects.toBeInstanceOf(NetworkError);
+    expect(mock.inFlight).toBe(0);
+
+    releaseHandler({ data: infoPayload({ name: 'StaleAfterReset' }) });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mock.client.readQuery(infoArtifact(), INFO_VARIABLES).data).toBeNull();
+
+    let releasePatch!: () => void;
+    const waitPatch = new Promise<void>((resolve) => {
+      releasePatch = resolve;
+    });
+    mock.respond(DeferredSpeciesArtifact, {
+      data: { species: { __typename: 'Species', id: 25, name: 'Pikachu' } },
+      incremental: (async function* () {
+        await waitPatch;
+        yield {
+          label: 'bio',
+          path: ['species'],
+          data: { bio: 'StalePatchAfterReset' },
+          hasNext: false,
+        };
+      })(),
+    });
+    let sawFirst!: () => void;
+    const firstPayloadReady = new Promise<void>((resolve) => {
+      sawFirst = resolve;
+    });
+    const deferredQuery = mock.client.query(DeferredSpeciesArtifact, {
+      onFirstPayload: () => sawFirst(),
+    });
+    await firstPayloadReady;
+    mock.reset();
+    releasePatch();
+    await deferredQuery.catch(() => undefined);
+    expect(mock.client.readQuery(DeferredSpeciesArtifact, {}).data).toBeNull();
+
+    const parked = mock.client.query(infoArtifact(), { variables: INFO_VARIABLES });
+    await waitUntil(() => mock.inFlight === 1);
+    expect(mock.inFlight).toBe(1);
+    expect(() =>
+      mock.respond('Info', () => {
+        throw new Error('sync-handler-boom');
+      }),
+    ).not.toThrow();
+    await expect(parked).rejects.toBeInstanceOf(NetworkError);
+    expect(mock.inFlight).toBe(0);
     mock.dispose();
   });
 });

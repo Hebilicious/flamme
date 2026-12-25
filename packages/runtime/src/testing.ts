@@ -149,8 +149,9 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
     ) => Iterable<TransportResponse> | AsyncIterable<TransportResponse>
   >();
   const parked: ParkedRequest[] = [];
-  const activeTimers = new Set<() => void>();
+  const activeCancels = new Set<() => void>();
   const activeSubscriptions = new Set<() => void>();
+  let resetController = new AbortController();
   let inFlightCount = 0;
   let abortedCount = 0;
 
@@ -162,7 +163,16 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
     }
   };
 
-  const deliverMockResponse = (entry: ParkedRequest, response: MockResponse): void => {
+  const deliverMockResponse = (
+    entry: ParkedRequest,
+    response: MockResponse,
+    resetSignal: AbortSignal,
+  ): void => {
+    if (resetSignal.aborted) {
+      inFlightCount -= 1;
+      entry.reject(new Error('MockClient: reset'));
+      return;
+    }
     if (entry.signal.aborted) {
       abortedCount += 1;
       inFlightCount -= 1;
@@ -193,6 +203,11 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
     }
 
     const resolveNow = (): void => {
+      if (resetSignal.aborted) {
+        inFlightCount -= 1;
+        entry.reject(new Error('MockClient: reset'));
+        return;
+      }
       if (entry.signal.aborted) {
         abortedCount += 1;
         inFlightCount -= 1;
@@ -204,7 +219,7 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
       const patches =
         incremental === undefined
           ? undefined
-          : toPatchIterable(incremental, entry.signal, () => {
+          : toPatchIterable(incremental, entry.signal, resetSignal, () => {
               abortedCount += 1;
             });
       const hasNext =
@@ -234,7 +249,7 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
       }
       settled = true;
       clearTimeout(timer);
-      activeTimers.delete(cancel);
+      activeCancels.delete(cancel);
       entry.signal.removeEventListener('abort', onAbort);
       abortedCount += 1;
       inFlightCount -= 1;
@@ -246,7 +261,7 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
       }
       settled = true;
       clearTimeout(timer);
-      activeTimers.delete(cancel);
+      activeCancels.delete(cancel);
       entry.signal.removeEventListener('abort', onAbort);
       inFlightCount -= 1;
       entry.reject(new Error('MockClient: reset'));
@@ -256,20 +271,21 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
         return;
       }
       settled = true;
-      activeTimers.delete(cancel);
+      activeCancels.delete(cancel);
       entry.signal.removeEventListener('abort', onAbort);
       resolveNow();
     }, response.delayMs);
-    activeTimers.add(cancel);
+    activeCancels.add(cancel);
     entry.signal.addEventListener('abort', onAbort, { once: true });
   };
 
   const dispatchResponse = (
     entry: ParkedRequest,
     resolved: MockResponse | Promise<MockResponse>,
+    resetSignal: AbortSignal,
   ): void => {
     if (!isPromiseLike(resolved)) {
-      deliverMockResponse(entry, resolved);
+      deliverMockResponse(entry, resolved, resetSignal);
       return;
     }
     let settled = false;
@@ -278,10 +294,22 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
         return;
       }
       settled = true;
+      activeCancels.delete(cancel);
       abortedCount += 1;
       inFlightCount -= 1;
       entry.reject(abortErrorOf(entry.signal));
     };
+    const cancel = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      activeCancels.delete(cancel);
+      entry.signal.removeEventListener('abort', onAbort);
+      inFlightCount -= 1;
+      entry.reject(new Error('MockClient: reset'));
+    };
+    activeCancels.add(cancel);
     entry.signal.addEventListener('abort', onAbort, { once: true });
     void (async () => {
       try {
@@ -290,13 +318,15 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
           return;
         }
         settled = true;
+        activeCancels.delete(cancel);
         entry.signal.removeEventListener('abort', onAbort);
-        deliverMockResponse(entry, value);
+        deliverMockResponse(entry, value, resetSignal);
       } catch (error) {
         if (settled) {
           return;
         }
         settled = true;
+        activeCancels.delete(cancel);
         entry.signal.removeEventListener('abort', onAbort);
         inFlightCount -= 1;
         entry.reject(error);
@@ -323,18 +353,28 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
   };
 
   const pump = (): void => {
+    const resetSignal = resetController.signal;
     for (const entry of parked.slice()) {
-      const outcome = matchOperation(entry.request, entry.signal);
+      let outcome: ReturnType<typeof matchOperation>;
+      try {
+        outcome = matchOperation(entry.request, entry.signal);
+      } catch (error) {
+        unpark(entry);
+        inFlightCount -= 1;
+        entry.reject(error);
+        continue;
+      }
       if (!outcome.matched) {
         continue;
       }
       unpark(entry);
-      dispatchResponse(entry, outcome.result);
+      dispatchResponse(entry, outcome.result, resetSignal);
     }
   };
 
   const fetch: TransportFn = (request, signal) =>
     new Promise<TransportResponse>((resolve, reject) => {
+      const resetSignal = resetController.signal;
       requests.push(request);
       if (signal.aborted) {
         abortedCount += 1;
@@ -365,7 +405,7 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
         return;
       }
       if (outcome.matched) {
-        dispatchResponse(entry, outcome.result);
+        dispatchResponse(entry, outcome.result, resetSignal);
         return;
       }
       if (unmatched === 'throw') {
@@ -478,16 +518,18 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
   });
 
   const resetTransport = (): void => {
+    resetController.abort();
+    resetController = new AbortController();
     requests.length = 0;
     subscriptionRequests.length = 0;
     responseQueues.clear();
     responseHandlers.clear();
     subscriptionQueues.clear();
     subscriptionHandlers.clear();
-    for (const cancel of Array.from(activeTimers)) {
+    for (const cancel of Array.from(activeCancels)) {
       cancel();
     }
-    activeTimers.clear();
+    activeCancels.clear();
     for (const stopSub of Array.from(activeSubscriptions)) {
       stopSub();
     }
@@ -688,40 +730,68 @@ async function* emitIncrementalParts(
   parts: readonly MockIncrementalPart[],
   index: number,
   signal: AbortSignal,
+  resetSignal: AbortSignal,
   onAbort: () => void,
 ): AsyncGenerator<IncrementalPatch, void, undefined> {
-  if (index >= parts.length) {
+  if (index >= parts.length || resetSignal.aborted) {
     return;
   }
   const part = parts[index]!;
   if (part.delayMs !== undefined && part.delayMs > 0) {
-    await delayWithSignal(part.delayMs, signal, onAbort);
+    const cancelledByReset = await delayWithSignal(part.delayMs, signal, resetSignal, onAbort);
+    if (cancelledByReset) {
+      return;
+    }
   } else if (signal.aborted) {
     onAbort();
     throw abortErrorOf(signal);
+  }
+  if (resetSignal.aborted) {
+    return;
   }
   const { delayMs: _delay, ...rest } = part;
   yield {
     ...rest,
     hasNext: part.hasNext ?? index < parts.length - 1,
   };
-  yield* emitIncrementalParts(parts, index + 1, signal, onAbort);
+  yield* emitIncrementalParts(parts, index + 1, signal, resetSignal, onAbort);
 }
 
 function toPatchIterable(
   incremental: readonly MockIncrementalPart[] | AsyncIterable<IncrementalPatch>,
   signal: AbortSignal,
+  resetSignal: AbortSignal,
   onAbort: () => void,
 ): AsyncIterable<IncrementalPatch> {
   if (!isMockIncrementalParts(incremental)) {
     return {
       async *[Symbol.asyncIterator]() {
-        for await (const patch of incremental) {
-          if (signal.aborted) {
-            onAbort();
-            throw abortErrorOf(signal);
+        const iterator = incremental[Symbol.asyncIterator]();
+        const onReset = (): void => {
+          if (typeof iterator.return === 'function') {
+            void Promise.resolve(iterator.return()).catch(() => undefined);
           }
-          yield patch;
+        };
+        resetSignal.addEventListener('abort', onReset, { once: true });
+        try {
+          const drain = async function* (): AsyncGenerator<IncrementalPatch, void, undefined> {
+            if (resetSignal.aborted) {
+              return;
+            }
+            const step = await iterator.next();
+            if (resetSignal.aborted || step.done === true) {
+              return;
+            }
+            if (signal.aborted) {
+              onAbort();
+              throw abortErrorOf(signal);
+            }
+            yield step.value;
+            yield* drain();
+          };
+          yield* drain();
+        } finally {
+          resetSignal.removeEventListener('abort', onReset);
         }
       },
     };
@@ -729,29 +799,49 @@ function toPatchIterable(
   const parts = incremental;
   return {
     [Symbol.asyncIterator]() {
-      return emitIncrementalParts(parts, 0, signal, onAbort);
+      return emitIncrementalParts(parts, 0, signal, resetSignal, onAbort);
     },
   };
 }
 
-function delayWithSignal(ms: number, signal: AbortSignal, onAbort: () => void): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
+function delayWithSignal(
+  ms: number,
+  signal: AbortSignal,
+  resetSignal: AbortSignal,
+  onAbort: () => void,
+): Promise<boolean> {
+  return new Promise<boolean>((resolve, reject) => {
+    if (resetSignal.aborted) {
+      resolve(true);
+      return;
+    }
     if (signal.aborted) {
       onAbort();
       reject(abortErrorOf(signal));
       return;
     }
-    const finish = (): void => {
+    const cleanup = (): void => {
       signal.removeEventListener('abort', handleAbort);
-      resolve();
+      resetSignal.removeEventListener('abort', handleReset);
+    };
+    const finish = (): void => {
+      cleanup();
+      resolve(false);
     };
     const handleAbort = (): void => {
       clearTimeout(timer);
+      cleanup();
       onAbort();
       reject(abortErrorOf(signal));
     };
+    const handleReset = (): void => {
+      clearTimeout(timer);
+      cleanup();
+      resolve(true);
+    };
     const timer = setTimeout(finish, ms);
     signal.addEventListener('abort', handleAbort, { once: true });
+    resetSignal.addEventListener('abort', handleReset, { once: true });
   });
 }
 

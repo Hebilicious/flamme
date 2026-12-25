@@ -1086,6 +1086,7 @@ interface FlammeTestingPluginOptions {
   readonly mock?: MockClientOptions;
   readonly local?: FlammeLocalOptions;
   readonly devtools?: boolean;
+  readonly disposeClient?: boolean;
 }
 ```
 
@@ -1117,7 +1118,6 @@ interface MountWithFlammeOptions<
   readonly provide?: ReadonlyMap<string | symbol, unknown> | Readonly<Record<string, unknown>>;
   readonly attachTo?: HTMLElement;
   readonly attachToDocument?: boolean;
-  readonly disposeClient?: boolean;
 }
 ```
 

@@ -6,6 +6,7 @@
  */
 import { createApp, h, nextTick, type App, type Component, type Plugin } from 'vue';
 import type { Client } from '@flamme-graphql/runtime';
+import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
 import {
   createMockClient,
   mockFragment,
@@ -20,6 +21,8 @@ import {
 } from '@flamme-graphql/runtime/testing';
 
 import {
+  FLAMME_CLIENTS_KEY,
+  FLAMME_KEY,
   createFlamme,
   type FlammeApp,
   type FlammeClientOptions,
@@ -52,6 +55,8 @@ export interface FlammeTestingPluginOptions {
   readonly local?: FlammeLocalOptions;
   /** Enable Vue DevTools in tests. Default `false`. */
   readonly devtools?: boolean;
+  /** Dispose the client on app unmount. Defaults to `true` only when the harness created the client. */
+  readonly disposeClient?: boolean;
 }
 
 /** Result of {@link createFlammeTestingPlugin}, ready to pass into Vue `app.use(...)` or test-utils `global.plugins`. */
@@ -84,8 +89,6 @@ export interface MountWithFlammeOptions<
   readonly attachTo?: HTMLElement;
   /** Append the created container to `document.body` until `unmount()`. Default `false`. */
   readonly attachToDocument?: boolean;
-  /** Dispose the client on `unmount()`. Defaults to `true` when `mountWithFlamme` created the client. */
-  readonly disposeClient?: boolean;
 }
 
 /** Handle returned by {@link mountWithFlamme}. */
@@ -115,6 +118,8 @@ export interface MountedFlamme {
 export function createFlammeTestingPlugin(
   options: FlammeTestingPluginOptions = {},
 ): FlammeTestingPlugin {
+  const ownsClient = options.client === undefined && options.clients === undefined;
+  const disposeOnUnmount = options.disposeClient ?? ownsClient;
   let ownedMock: MockClient | undefined;
   let mock: MockClient | undefined;
   let flamme: FlammeApp;
@@ -123,9 +128,11 @@ export function createFlammeTestingPlugin(
     const resolvedClients: Record<string, FlammeClientOptions> = {};
     for (const [name, entry] of Object.entries(options.clients)) {
       resolvedClients[name] = { client: isMockClient(entry) ? entry.client : entry };
-      if (mock === undefined && isMockClient(entry)) {
-        mock = entry;
-      }
+    }
+    const defaultName = options.defaultClient ?? Object.keys(options.clients)[0];
+    const defaultEntry = defaultName === undefined ? undefined : options.clients[defaultName];
+    if (defaultEntry !== undefined && isMockClient(defaultEntry)) {
+      mock = defaultEntry;
     }
     flamme = createFlamme({
       clients: resolvedClients,
@@ -152,8 +159,30 @@ export function createFlammeTestingPlugin(
     });
   }
 
+  const plugin: Plugin = disposeOnUnmount
+    ? flamme.plugin
+    : {
+        install(app: App): void {
+          app.provide(FLAMME_KEY, flamme.client);
+          if (options.clients !== undefined) {
+            app.provide(FLAMME_CLIENTS_KEY, flamme.resolver);
+          }
+          if (options.clients === undefined) {
+            if (flamme.local !== null) {
+              app.provide(LOCAL_KEY, flamme.local);
+            }
+          } else {
+            for (const [name, local] of Object.entries(flamme.locals)) {
+              if (local !== null) {
+                app.provide(localFirstKey(name), local);
+              }
+            }
+          }
+        },
+      };
+
   return {
-    plugin: flamme.plugin,
+    plugin,
     flamme,
     client: flamme.client,
     mock,
@@ -216,9 +245,10 @@ export function mountWithFlamme<TProps extends Record<string, unknown> = Record<
     html: () => container.innerHTML,
     text: () => container.textContent ?? '',
     async flush() {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
+      await drainMicrotasks();
+      testing.client.flushNow();
+      await nextTick();
+      await drainMicrotasks();
       testing.client.flushNow();
       await nextTick();
     },
@@ -237,6 +267,14 @@ export function mountWithFlamme<TProps extends Record<string, unknown> = Record<
       }
     },
   };
+}
+
+async function drainMicrotasks(turns = 12): Promise<void> {
+  if (turns <= 0) {
+    return;
+  }
+  await Promise.resolve();
+  return drainMicrotasks(turns - 1);
 }
 
 function isMockClient(value: Client | MockClient): value is MockClient {
