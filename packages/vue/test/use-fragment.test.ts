@@ -5,10 +5,12 @@
  * parent never spread the fragment (with one dev warning), tracks the reference's identity so a new
  * record re-reads and re-registers, and composes one level down through the marker.
  */
+import { Client } from '@flamme-graphql/runtime';
 import { flushPromises, mount } from '@vue/test-utils';
+import { defineComponent, h } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createFlamme, isPending } from '../src/index.js';
+import { createFlamme, isPending, useFragment } from '../src/index.js';
 import {
   Info,
   SpeciesPreview,
@@ -16,7 +18,7 @@ import {
   registerFragments,
   speciesPayload,
 } from './fakes/artifacts.js';
-import type { SpeciesPreview$key } from './fakes/artifacts.js';
+import type { SpeciesPreview$key, SpriteInfo$key } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import { resetWarnings } from '../src/dev.js';
 import FragmentInspector from './fixtures/FragmentInspector.vue';
@@ -185,5 +187,58 @@ describe('useFragment', () => {
     expect(wrapper.get('[data-testid="front"]').text()).toBe('/ivysaur.png');
     expect(wrapper.get('[data-testid="preview"]').text()).toBe('Bulbasaur');
     wrapper.unmount();
+  });
+
+  it('preserves nested === identity and initial synchronous data through the real Client', () => {
+    const client = new Client({
+      keys: { Species: ['id'] },
+      fetch: async () => ({ data: null }),
+    });
+    registerFragments(client.cache);
+    client.cache.write({
+      selection: Info.selection,
+      data: { species: speciesPayload() },
+      variables: { id: 1 },
+    });
+    const plugin = createFlamme({ client }).plugin;
+    const speciesKey: SpriteInfo$key | null =
+      client.readQuery(Info, { id: 1 }).data?.species ?? null;
+    expect(speciesKey).not.toBeNull();
+
+    let handle!: ReturnType<typeof useFragment<typeof SpriteInfo>>;
+    const Host = defineComponent({
+      setup() {
+        handle = useFragment(() => speciesKey, SpriteInfo);
+        return () => {
+          const front = handle.data.value?.sprites.front;
+          return h('div', typeof front === 'string' ? front : '');
+        };
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [plugin] } });
+    const initial = handle.data.value;
+    expect(initial?.name).toBe('Bulbasaur');
+    expect(initial?.sprites).toEqual({ front: '/bulbasaur.png' });
+
+    client.cache.write({
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id' },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        },
+      },
+      parent: 'Species:1',
+      data: { __typename: 'Species', id: 1, name: 'Ivysaur' },
+      variables: {},
+    });
+    client.flushNow();
+
+    expect(handle.data.value?.name).toBe('Ivysaur');
+    expect(handle.data.value?.sprites).toBe(initial?.sprites);
+
+    wrapper.unmount();
+    client.dispose();
   });
 });

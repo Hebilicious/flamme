@@ -574,10 +574,12 @@ export class Client {
     assertAlive(this, 'subscribeFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
     let retained: TData | null = null;
+    let previous: TData | null = null;
     const partialOk = artifact.partial === true;
     const emit = (): void => {
       const read = readDocument<TData>(this.cache, artifact, reference.variables, {
         parent: reference.parent,
+        ...(previous === null ? {} : { previous }),
         ...(reference.deferredOccurrence === undefined
           ? {}
           : {
@@ -594,6 +596,7 @@ export class Client {
         artifactName: artifact.name,
       });
       retained = exposed.nextRetained;
+      previous = exposed.data;
       listener(
         freezeResult<TData>({
           data: exposed.data,
@@ -612,6 +615,7 @@ export class Client {
     emit();
     const stopClear = this.cache.onDataCleared(() => {
       retained = null;
+      previous = null;
       emit();
     });
     const stopSub = this.cache.subscribe({
