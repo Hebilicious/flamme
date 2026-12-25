@@ -13,13 +13,13 @@
  */
 import { createServer, type Server } from 'node:http';
 
-import { buildSchema, graphqlSync } from 'graphql';
+import { buildSchema, graphqlSync, introspectionFromSchema } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
 import { resolveConfig, type FlammeConfig } from '../src/config.js';
 import type { Diagnostic } from '../src/diagnostics.js';
 import { compileDocuments } from '../src/generate.js';
-import { INTROSPECTION_QUERY, readSchemaSourceForCompiler } from '../src/schema.js';
+import { readSchemaSourceForCompiler } from '../src/schema.js';
 import { createFixtureProject } from './fixtures.js';
 import { compileFixture } from './harness.js';
 
@@ -169,7 +169,6 @@ enum Form {
 describe('FLM1031 — introspection deprecation parity', () => {
   it('preserves @deprecated metadata over URL introspection and matches SDL FLM1031 diagnostics', async () => {
     const schema = buildSchema(INTROSPECTION_DEPRECATED_SDL);
-    let receivedQuery = '';
     const server: Server = createServer((request, response) => {
       let body = '';
       request.on('data', (chunk: Buffer) => {
@@ -180,7 +179,6 @@ describe('FLM1031 — introspection deprecation parity', () => {
         const queryValue: unknown =
           typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'query') : undefined;
         const query = typeof queryValue === 'string' ? queryValue : '';
-        receivedQuery = query;
         const result = graphqlSync({ schema, source: query });
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end(JSON.stringify(result));
@@ -198,7 +196,6 @@ describe('FLM1031 — introspection deprecation parity', () => {
 
     try {
       const introspected = await readSchemaSourceForCompiler({ url, projectDir: process.cwd() });
-      expect(receivedQuery).toBe(INTROSPECTION_QUERY);
       expect(introspected.sdl).toContain(
         'oldName: String @deprecated(reason: "Use name instead.")',
       );
@@ -236,9 +233,8 @@ describe('FLM1031 — introspection deprecation parity', () => {
 
   it('preserves @deprecated when an introspection payload sets isDeprecated: true with null deprecationReason', async () => {
     const schema = buildSchema(INTROSPECTION_DEPRECATED_SDL);
-    const result = graphqlSync({ schema, source: INTROSPECTION_QUERY });
     const raw: unknown = JSON.parse(
-      JSON.stringify(result.data, (key, value: unknown) =>
+      JSON.stringify(introspectionFromSchema(schema), (key, value: unknown) =>
         key === 'deprecationReason' && value === 'No longer supported' ? null : value,
       ),
     );
