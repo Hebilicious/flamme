@@ -76,6 +76,9 @@ describe('buildTocRailGeometry', () => {
     for (let i = 1; i < points.length; i += 1) {
       expect(points[i]?.y).toBeGreaterThanOrEqual(points[i - 1]?.y ?? 0);
     }
+    for (const id of ['a', 'b', 'c']) {
+      expect(geom.spans[id]?.top).toBeLessThanOrEqual(geom.spans[id]?.bottom ?? -1);
+    }
     expect(geom.spans['a']?.bottom).toBeLessThanOrEqual(geom.spans['b']?.top ?? -1);
     expect(geom.spans['b']?.bottom).toBeLessThanOrEqual(geom.spans['c']?.top ?? -1);
   });
