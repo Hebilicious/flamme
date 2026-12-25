@@ -516,3 +516,53 @@ describe('the read boundary owns the values it hands out (M8)', () => {
     expect(second.data?.['sprites']).toBe(sprites);
   });
 });
+
+describe('Cache.fieldRefs — document ownership includes fragment fields', () => {
+  it('includes masked fragment fields and registered spreads with bound arguments', () => {
+    const cache = seededCache();
+    cache.registerFragment('LocalizedLabel', {
+      fields: {
+        label: {
+          type: 'String',
+          modifiers: 'String!',
+          keyRaw: 'label(locale: $locale)',
+          visible: true,
+        },
+      },
+    });
+    cache.storage.set(SPECIES, 'favorite', true, cache.storage.baseLayer());
+    cache.storage.set(SPECIES, 'label(locale: "fr")', 'Bulbizarre', cache.storage.baseLayer());
+
+    const selection = {
+      fields: {
+        species: {
+          type: 'Species',
+          modifiers: 'Species',
+          keyRaw: 'species(id: $id, delay: 500)',
+          visible: true,
+          selection: {
+            fields: {
+              id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true },
+              favorite: {
+                type: 'Boolean',
+                modifiers: 'Boolean!',
+                keyRaw: 'favorite',
+                visible: false,
+              },
+            },
+            fragments: {
+              LocalizedLabel: {
+                arguments: { locale: { kind: 'StringValue' as const, value: 'fr' } },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const refs = cache.fieldRefs({ selection, parent: ROOT, variables: VARIABLES });
+    expect(refs).toContainEqual([SPECIES, 'id']);
+    expect(refs).toContainEqual([SPECIES, 'favorite']);
+    expect(refs).toContainEqual([SPECIES, 'label(locale: "fr")']);
+  });
+});

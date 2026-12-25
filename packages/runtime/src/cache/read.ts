@@ -17,7 +17,7 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
-import { evaluateValue, isIncluded } from '../directives.js';
+import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
 import { isClientDeferredReference, markClientDeferredReference } from '../missing.js';
@@ -31,6 +31,7 @@ import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './lists.js';
 interface ReadState {
   readonly context: ReadContext;
   readonly mask: boolean;
+  readonly includeFragments: boolean;
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
   readonly scalars: ScalarCodecs | undefined;
@@ -132,6 +133,35 @@ export function readForSubscription(
   const state = createState(context, options, (record, field) => refs.push([record, field]));
   const data = readRecord(state, options.selection, parent, options.previous).value;
   return { data, refs };
+}
+
+/**
+ * Resolves every `(record, field)` pair owned by a selection, including masked fields selected
+ * through spread fragments and registered fragment spreads with bound arguments.
+ */
+export function collectFieldRefs(
+  context: ReadContext,
+  options: {
+    readonly selection: SubscriptionSelection;
+    readonly parent: RecordId;
+    readonly variables: Variables;
+  },
+): readonly FieldRef[] {
+  const refs: FieldRef[] = [];
+  const seen = new Set<string>();
+  const state = createState(
+    context,
+    { ...options, mask: false, includeFragments: true },
+    (record, field) => {
+      const key = `${record}\0${field}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        refs.push([record, field]);
+      }
+    },
+  );
+  readRecord(state, options.selection, options.parent, undefined);
+  return refs;
 }
 
 /**
@@ -265,6 +295,10 @@ function readRecord(
     }
   }
 
+  if (state.includeFragments) {
+    walkSpreadFragments(state, selection, recordId);
+  }
+
   if (cascade) {
     return { value: null, cascaded: true };
   }
@@ -272,6 +306,47 @@ function readRecord(
     return { value: null, cascaded: false };
   }
   return { value: reuse(previous, out), cascaded: false };
+}
+
+/** Walks registered fragment spreads on `recordId` to track owned fields. */
+function walkSpreadFragments(
+  state: ReadState,
+  selection: SubscriptionSelection,
+  recordId: RecordId,
+): void {
+  for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
+    if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
+      continue;
+    }
+    if (!isIncluded(spread, state.variables)) {
+      continue;
+    }
+    const fragment = state.context.fragments.get(name);
+    if (fragment === undefined) {
+      continue;
+    }
+    readRecord(spreadReadState(state, spread), fragment, recordId, undefined);
+  }
+}
+
+/** Derives a child read state whose variables reflect a fragment spread's bound and unbound args. */
+function spreadReadState(
+  state: ReadState,
+  spread: Pick<FragmentSpec, 'arguments' | 'defaults' | 'unbound'>,
+): ReadState {
+  const unbound = spread.unbound ?? [];
+  if (Object.keys(spread.arguments).length === 0 && unbound.length === 0) {
+    return state;
+  }
+  const cleared = Object.fromEntries(unbound.map((name) => [name, undefined]));
+  return {
+    ...state,
+    variables: {
+      ...state.variables,
+      ...cleared,
+      ...evaluateArguments(spread.arguments, state.variables, spread.defaults),
+    },
+  };
 }
 
 /**
@@ -1158,6 +1233,7 @@ function createState(
   context: ReadContext,
   options: {
     readonly mask?: boolean;
+    readonly includeFragments?: boolean;
     readonly variables?: Variables;
     readonly layer?: CacheLayer;
     readonly scalars?: ScalarCodecs;
@@ -1167,6 +1243,7 @@ function createState(
   return {
     context,
     mask: options.mask ?? true,
+    includeFragments: options.includeFragments === true,
     variables: options.variables ?? {},
     top: options.layer,
     scalars: mergeScalars(options.scalars, context.config.scalars),
