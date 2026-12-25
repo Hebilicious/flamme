@@ -28,6 +28,7 @@ import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
 import { computed } from 'vue';
 
 import SpeciesTypes from './SpeciesTypes.gql';
+import TypeBadge from '../TypeBadge.vue';
 
 const props = defineProps({
   species: fragmentProp(SpeciesTypes, { nullable: true }),
@@ -51,8 +52,8 @@ const types = computed<readonly string[]>(() => {
 
 <template>
   <ul class="species-types" data-testid="species-types">
-    <li v-for="type in types" :key="type" class="type-badge" :data-type="type.toLowerCase()">
-      {{ type }}
+    <li v-for="type in types" :key="type">
+      <TypeBadge :type="type" size="md" />
     </li>
   </ul>
 </template>
@@ -64,21 +65,6 @@ const types = computed<readonly string[]>(() => {
   padding: 0;
   margin: 0.4rem 0 0;
   list-style: none;
-  min-height: calc(1.3em + 0.28rem + 2px);
-}
-.type-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.14rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--type-color, #a8a878) 70%, black);
-  border-radius: 0.25rem;
-  background: var(--type-color, #a8a878);
-  color: white;
-  font-family: var(--readout);
-  font-size: 1rem;
-  line-height: 1.3;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  text-shadow: 0 1px 0 rgb(0 0 0 / 25%);
+  min-height: 1.875rem;
 }
 </style>

@@ -1,254 +1,262 @@
 /**
- * The app's global stylesheet: the device palette, the reset, the type colours, and the
- * view-transition policy.
- *
- * ## The look
- *
- * The target is the Houdini Pokédex example (`HoudiniGraphql/example-react-pokedex`, the example the
- * docs link to): a red clamshell with a blue lens and three lights on its lid, black-outlined panels,
- * green LCD readouts, pixelated sprites on a light framed panel, black navigation slabs, and VT323
- * for every readout. `pokedex.org` is the second reference, and what this app takes from it is the
- * *behaviour* of its list: it never animates a filter, a search or a scroll — only the detail view
- * travels (see the View Transitions section below).
- *
- * Two things in the original cannot be copied literally. It is a fixed 800x600 box with no media
- * queries, and it never scrolls. This app has 1025 species, a windowed list and a phone layout, so
- * the device here is a *frame*: the same materials and readouts, sized to the viewport, with the LCD
- * as the one scrolling surface.
- *
- * ## The shell is a device, and its geometry is fixed
- *
- * Every layout decision here serves one rule: **the chrome never moves**. The device is exactly one
- * viewport tall at every size (`+layout.vue`), the document never scrolls, and every strip has a
- * reserved height whether or not it has something to say. That is what makes a navigation, a
- * favourite toggle or a connectivity change contribute **zero** layout shift: nothing is
- * conditionally mounted, and no element's height depends on state.
- *
- * ## Why media queries and not container queries
- *
- * Everything that switches at 48rem is a property of the *viewport*, not of a container: the device
- * is the viewport on a phone (the controls become the bottom tab bar, the lid shrinks to one line)
- * and a fixed-size object on a desk otherwise. A container query would answer "how wide is my
- * parent", and none of these decisions depends on that. Container queries stay available for a
- * component that must reflow inside a narrow panel; the breakpoint that switches the shell is
- * written down once, here.
- *
- * ## View Transitions
- *
- * There is **one** transition and it names **one** element: the sprite's plate, on both ends of the
- * move. The list row's framed sprite square and the species screen's framed sprite panel both wear
- * `sprite-slot` (`src/sprite-slot.ts`), so the browser interpolates the group's box between the two
- * boxes: the plate the reader pressed travels to the panel's position and grows into it, sprite and
- * all, in one movement. Every trigger reaches the same place (`src/view-transition.ts`: a row click, the
- * lid's slabs, a move's prev/next, the arrow keys, the swipe, the random button, a history move), so the
- * trigger never changes the animation.
- *
- * The group's animation is the browser's own: an `animation` stated here would replace it, and that
- * animation is also what positions the group (Chrome lays a group at the viewport origin). An earlier
- * version stated a keyframe and wrote the coordinates in by hand, which painted the sprite over the
- * lid until the numbers were right. Only the duration and the easing are ours.
- *
- * The `root` group does not animate: the shell is the same shell before and after, so the new snapshot
- * simply covers the old one and the chrome never moves or fades. The cross-fade that used to live there
- * left up to 33% of the composite inside the LCD showing the page's own background through the device.
- *
- * A favourite toggle starts **no** view transition: it is a state change of one control, and a
- * document transition snapshots the page and fades it, which is what made every toggle blink. The
- * star's feedback is its own keyframe (`.favorite-pop` below) plus a colour transition on its glyph,
- * applied by `src/favorite-feedback.ts`; nothing outside the star is captured or repainted.
- *
- * Nothing else animates. A filter or a search change does not start a view transition at all: the
- * rows are simply there, in the new order, at full opacity.
- *
- * `data-vt-direction` records how an update travels (`src/view-transition.ts`: `forward` for a push,
- * `back` for a return) and times the morph: a return settles faster than a push.
+ * Why media queries and not container queries for the shell? The viewport determines how
+ * the controls can be reached. Each screen measures its own available space within it.
  */
-
+@font-face {
+  font-family: 'Space Grotesk';
+  font-weight: 700;
+  font-display: optional;
+  src: url('/fonts/space-grotesk-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-display: optional;
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 600;
+  font-display: optional;
+  src: url('/fonts/inter-latin-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 500;
+  font-display: optional;
+  src: url('/fonts/ibm-plex-mono-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-weight: 600;
+  font-display: optional;
+  src: url('/fonts/ibm-plex-mono-latin-600.woff2') format('woff2');
+}
 @font-face {
   font-family: 'VT323';
-  font-style: normal;
   font-weight: 400;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/vt323-latin.woff2') format('woff2');
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
-    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
-
-:root {
+@font-face {
+  font-family: 'Grotesk Fallback';
+  font-weight: 700;
+  src: local('Arial Bold'), local('Liberation Sans Bold');
+  size-adjust: 99.62%;
+  ascent-override: 98.77%;
+  descent-override: 29.31%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Inter Fallback';
+  font-weight: 400;
+  src: local('Arial'), local('Liberation Sans');
+  size-adjust: 105.02%;
+  ascent-override: 92.25%;
+  descent-override: 22.97%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Inter Fallback';
+  font-weight: 600;
+  src: local('Arial Bold'), local('Liberation Sans Bold');
+  size-adjust: 100.24%;
+  ascent-override: 96.64%;
+  descent-override: 24.06%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Mono Fallback';
+  font-weight: 500 600;
+  src: local('Courier New'), local('Liberation Mono');
+  size-adjust: 99.98%;
+  ascent-override: 102.52%;
+  descent-override: 27.51%;
+  line-gap-override: 0%;
+}
+:root,
+:root[data-theme='crimson'] {
   color-scheme: light;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-
-  --pokedex-red: #e61515;
-  --pokedex-shadow: #891313;
-  --shell-mid: #b31818;
-  --shell-deep: #5f1010;
-  --shell-dark: #460f0f;
-  --shell-darker: #2d0d0d;
-  --shell-light: #fd5555;
-  --lens: #429bd3;
-  --lens-ring: #d8d8d8;
-  --lens-highlight: #90c3e2;
-  --light-red: rgb(167 3 3);
-  --light-yellow: rgb(250 226 10);
-  --light-green: rgb(16 145 33);
-  --outline: black;
-
-  --lcd: rgb(165 205 83);
-  --lcd-light: rgb(193 217 144);
-  --lcd-dim: rgb(213 243 153);
-  --lcd-border: #879a65;
-  --sprite-panel: #cad5b5;
-  --sprite-panel-light: #dde2d4;
-  --sprite-border: #9aa28b;
-  --sky: #09a8ff;
-
-  --ink: #101010;
-  --ink-soft: #3a3a3a;
-  --ink-faint: #727272;
-  --readout: 'VT323', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  --label: 'VT323', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-
-  --control-plate: rgb(0 0 0 / 12%);
-  --control-plate-light: rgb(255 255 255 / 45%);
+  --deck: #eeefe9;
+  --panel: #fffef8;
+  --inset: #e2e5de;
+  --ink: #15202a;
+  --muted: #455361;
+  --rule: #6c797b;
+  --housing: #b31434;
+  --on-housing: #ffffff;
+  --edge: #ff5259;
+  --rail: #121d29;
+  --on-rail: #f5fafc;
+  --rail-muted: #adbcc8;
+  --key: #b31434;
+  --on-key: #ffffff;
+  --focus: #0347b9;
+  --contact: #73e9ff;
+  --aura-strength: 24%;
+  --foil-strength: 0.22;
 }
-
-[data-type='grass'] {
-  --type-color: #78c850;
+:root[data-theme='obsidian'] {
+  color-scheme: dark;
+  --deck: #0b1119;
+  --panel: #16202d;
+  --inset: #202d3c;
+  --ink: #f4f7fc;
+  --muted: #b2c1d0;
+  --rule: #73899d;
+  --housing: #242a38;
+  --on-housing: #f5f8ff;
+  --edge: #ff714b;
+  --rail: #080e16;
+  --on-rail: #f5fafc;
+  --rail-muted: #adbcc8;
+  --key: #ff9268;
+  --on-key: #171a22;
+  --focus: #91edff;
+  --contact: #77ede8;
+  --aura-strength: 32%;
+  --foil-strength: 0.26;
 }
-[data-type='poison'] {
-  --type-color: #a040a0;
+:root[data-theme='olive'] {
+  color-scheme: light;
+  --deck: #cfd59e;
+  --panel: #e5e9b8;
+  --inset: #c1cb8c;
+  --ink: #172312;
+  --muted: #35451f;
+  --rule: #536138;
+  --housing: #384527;
+  --on-housing: #f8f9d0;
+  --edge: #bbc86d;
+  --rail: #1d2919;
+  --on-rail: #f5f8cd;
+  --rail-muted: #c4ce98;
+  --key: #273714;
+  --on-key: #f6f9ce;
+  --focus: #243983;
+  --contact: #dcfc80;
+  --aura-strength: 16%;
+  --foil-strength: 0.12;
 }
-[data-type='fire'] {
-  --type-color: #f08030;
-}
-[data-type='flying'] {
-  --type-color: #a890f0;
-}
-[data-type='water'] {
-  --type-color: #6890f0;
-}
-[data-type='bug'] {
-  --type-color: #a8b820;
+:root {
+  --chip-ink: #101720;
+  --lens-core: #0457b5;
+  --lens-glint: #90faff;
+  --offline: #ff8582;
+  --queued: #ffd464;
+  --synced: #72e7a0;
+  --display: 'Space Grotesk', 'Grotesk Fallback', 'Avenir Next', system-ui, sans-serif;
+  --body: 'Inter', 'Inter Fallback', system-ui, sans-serif;
+  --digits: 'IBM Plex Mono', 'Mono Fallback', ui-monospace, monospace;
+  --jp: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans CJK JP', sans-serif;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s12: 48px;
+  --cut: 12px;
+  --radius: 6px;
+  --hit: 44px;
+  --plate: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+  --rim: linear-gradient(135deg, #faffff 0%, #8b9da8 35%, #54606b 70%, #ebf3f6 100%);
+  --glass: linear-gradient(153deg, #ffffff29 0%, #ffffff03 33%, transparent 34%);
+  --seam: inset 0 1px #ffffff42, inset 0 -2px #090e1938;
+  --lift: 0 2px 0 #0a131c2b, 0 6px 16px #0a131c12;
+  --float: 0 16px 48px #03102147, 0 3px 10px #03102133;
+  --scrim: #07101db3;
+  --snap: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --travel: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 [data-type='normal'] {
-  --type-color: #a8a878;
+  --type-color: #d6d4c8;
+  --type-deep: #42423a;
+}
+[data-type='fire'] {
+  --type-color: #ff925e;
+  --type-deep: #80270b;
+}
+[data-type='water'] {
+  --type-color: #73bbff;
+  --type-deep: #104376;
 }
 [data-type='electric'] {
-  --type-color: #f8d030;
+  --type-color: #ffdb43;
+  --type-deep: #604500;
 }
-[data-type='ground'] {
-  --type-color: #e0c068;
-}
-[data-type='fairy'] {
-  --type-color: #ee99ac;
-}
-[data-type='fighting'] {
-  --type-color: #c03028;
-}
-[data-type='psychic'] {
-  --type-color: #f85888;
-}
-[data-type='rock'] {
-  --type-color: #b8a038;
-}
-[data-type='steel'] {
-  --type-color: #b8b8d0;
+[data-type='grass'] {
+  --type-color: #8ddd77;
+  --type-deep: #1f541b;
 }
 [data-type='ice'] {
-  --type-color: #98d8d8;
+  --type-color: #78ebec;
+  --type-deep: #004e53;
+}
+[data-type='fighting'] {
+  --type-color: #ff8179;
+  --type-deep: #7d212c;
+}
+[data-type='poison'] {
+  --type-color: #d598f5;
+  --type-deep: #632078;
+}
+[data-type='ground'] {
+  --type-color: #eab872;
+  --type-deep: #683b0d;
+}
+[data-type='flying'] {
+  --type-color: #adbcff;
+  --type-deep: #303d81;
+}
+[data-type='psychic'] {
+  --type-color: #ff8eba;
+  --type-deep: #811742;
+}
+[data-type='bug'] {
+  --type-color: #c5dd58;
+  --type-deep: #3f5100;
+}
+[data-type='rock'] {
+  --type-color: #d5bf92;
+  --type-deep: #544224;
 }
 [data-type='ghost'] {
-  --type-color: #705898;
+  --type-color: #ae9bf2;
+  --type-deep: #4b2b7b;
 }
 [data-type='dragon'] {
-  --type-color: #7038f8;
+  --type-color: #928cff;
+  --type-deep: #342997;
 }
 [data-type='dark'] {
-  --type-color: #705848;
+  --type-color: #bda8a1;
+  --type-deep: #493439;
 }
-
-* {
-  box-sizing: border-box;
+[data-type='steel'] {
+  --type-color: #a9ccd9;
+  --type-deep: #234955;
 }
-
-html,
-body {
-  height: 100%;
+[data-type='fairy'] {
+  --type-color: #ffb3e2;
+  --type-deep: #73205f;
 }
-
-body {
-  margin: 0;
-  overflow: hidden;
-  background:
-    linear-gradient(
-      15deg,
-      rgb(41 41 41) 4%,
-      rgb(49 49 49) 24%,
-      rgb(128 128 128) 64%,
-      rgb(138 138 138) 70%,
-      rgb(230 230 230) 81%,
-      rgb(255 255 255) 86%,
-      rgb(220 220 220) 89%,
-      rgb(230 230 230) 100%
-    ),
-    var(--sky);
-  background-blend-mode: overlay;
-  color: var(--ink);
+[data-type] {
+  --type-fg: var(--type-deep);
+  --aura: color-mix(in srgb, var(--type-color) var(--aura-strength), transparent);
 }
-
-#app {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+[data-theme='obsidian'] [data-type] {
+  --type-fg: var(--type-color);
 }
-
-img {
-  max-width: 100%;
+.type-badge {
+  color: var(--chip-ink);
+  background: var(--type-color);
+  border: 1px solid var(--chip-ink);
 }
-
-button {
-  font: inherit;
-  color: inherit;
+.type-label {
+  color: var(--type-fg);
 }
-
-:focus-visible {
-  outline: 3px solid var(--light-yellow);
-  outline-offset: 1px;
-}
-
-.lcd-panel {
-  background: linear-gradient(14deg, var(--lcd) 60%, var(--lcd-light) 65%);
-  border: inset var(--lcd-border) 3px;
-  border-radius: 3px;
-  color: var(--ink);
-  font-family: var(--readout);
-}
-
-.sprite-panel {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: inset var(--sprite-border) 3px;
-  border-radius: 5px;
-  background: linear-gradient(
-    15deg,
-    var(--sprite-panel) 64%,
-    var(--sprite-panel-light) 70%,
-    var(--sprite-panel-light) 81%,
-    #fff 86%,
-    var(--sprite-panel-light) 89%,
-    var(--sprite-panel-light) 100%
-  );
-}
-
-.device-label {
-  font-family: var(--label);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .nav-slab,
 .device-title,
 .tab,
@@ -276,17 +284,17 @@ button {
 
 @keyframes favorite-pop {
   0% {
-    transform: scale(0.55);
+    transform: scale(0.7);
   }
   55% {
-    transform: scale(1.25);
+    transform: scale(1.16);
   }
   100% {
     transform: scale(1);
   }
 }
 .favorite-pop {
-  animation: favorite-pop 240ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation: favorite-pop 240ms var(--travel);
 }
 
 ::view-transition-old(root),
@@ -297,7 +305,7 @@ button {
 
 ::view-transition-group(sprite-slot) {
   animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-timing-function: var(--travel);
 }
 ::view-transition-old(sprite-slot) {
   animation: none;
@@ -313,14 +321,299 @@ button {
   animation-duration: 190ms;
 }
 
+:root {
+  --light-yellow: var(--queued);
+  --stat-low: #ff8582;
+  --stat-fair: #ffb15e;
+  --stat-average: #ffdb43;
+  --stat-good: #8ddd77;
+  --stat-high: #78ebec;
+  --stat-elite: #c0a4ff;
+  --divider: color-mix(in srgb, var(--rule) 22%, var(--panel));
+  --gutter: 24px;
+  --crown: 64px;
+  --dock: 64px;
+  --screen-title: 1.875rem/2.25rem;
+  --section-size: 1.125rem;
+  --readout: var(--digits);
+  --label: var(--display);
+  --outline: var(--rail);
+  --ink-soft: color-mix(in srgb, var(--rail) 80%, var(--on-rail));
+  --ink-faint: var(--muted);
+  --shell-deep: color-mix(in srgb, var(--rail) 75%, black);
+  --shell-light: var(--edge);
+  --pokedex-red: var(--housing);
+  --lcd: var(--inset);
+  --lcd-light: var(--panel);
+  --lcd-dim: var(--deck);
+  --lcd-border: var(--rule);
+  --sprite-panel: var(--inset);
+  --sprite-panel-light: var(--panel);
+  --sprite-border: var(--rule);
+  --control-plate: color-mix(in srgb, var(--ink) 10%, transparent);
+  --control-plate-light: color-mix(in srgb, var(--panel) 32%, transparent);
+  font: 400 100%/1.4 var(--body);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--housing);
+  accent-color: var(--key);
+}
+@media (min-width: 85rem) and (min-height: 50rem) {
+  :root {
+    --crown: 72px;
+    --dock: 72px;
+    --gutter: 32px;
+    --screen-title: 2.125rem/2.5rem;
+    --section-size: 1.25rem;
+  }
+}
+@media (max-width: 69.99rem) {
+  :root {
+    --crown: 60px;
+    --dock: 56px;
+    --gutter: 20px;
+  }
+}
+@media (max-width: 48rem) {
+  :root {
+    --crown: 56px;
+    --dock: 44px;
+    --gutter: 14px;
+    --screen-title: 1.5rem/1.75rem;
+    --section-size: 1rem;
+  }
+}
+@media (max-width: 22.49rem) {
+  :root {
+    --gutter: 10px;
+  }
+}
+@media (max-height: 31.24rem) {
+  :root {
+    --crown: 48px;
+    --dock: 0px;
+  }
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+#app {
+  container: device / inline-size;
+}
+body {
+  font-size: 0.9375rem;
+}
+img,
+svg,
+canvas,
+video {
+  max-width: 100%;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+input,
+select,
+textarea {
+  font-size: 1rem;
+}
+button {
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+button:disabled {
+  cursor: default;
+}
+a {
+  color: inherit;
+}
+:focus-visible {
+  --light-yellow: var(--ring, var(--focus));
+  outline: 3px solid var(--light-yellow);
+  outline-offset: var(--ring-offset, 2px);
+  box-shadow: 0 0 0 2px var(--ring-gap, var(--deck));
+}
+.rail {
+  --ring-gap: var(--rail);
+  --ring: var(--contact);
+  background: var(--rail);
+  color: var(--on-rail);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.device-label,
+.legend {
+  font: 500 0.75rem/1rem var(--digits);
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+.lcd-panel {
+  background: var(--inset);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-family: var(--digits);
+}
+.sprite-panel {
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.key,
+.icon-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  border-radius: var(--radius);
+  min-height: var(--hit);
+  min-width: var(--hit);
+  font: 600 0.875rem/1.25rem var(--body);
+  text-decoration: none;
+}
+.key {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  padding-inline: 0.75rem;
+  box-shadow: var(--seam);
+}
+.key:hover {
+  background: var(--inset);
+}
+.key.primary,
+.key[aria-pressed='true'] {
+  color: var(--on-key);
+  background: var(--key);
+  border-color: var(--key);
+}
+.icon-key:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+:is(.key, .icon-key) > svg {
+  transition: transform 110ms var(--snap);
+}
+:is(.key, .icon-key):active > svg {
+  transform: translateY(1px);
+  transition-duration: 70ms;
+}
+[data-tip] {
+  position: relative;
+}
+[data-tip]:is(:hover, :focus-visible)::after {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 5;
+  content: attr(data-tip);
+  padding: 0.375rem 0.625rem;
+  color: var(--on-rail);
+  background: var(--rail);
+  border: 1px solid var(--rail-muted);
+  border-radius: var(--radius);
+  font: 500 0.75rem/1rem var(--digits);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.field {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  min-height: var(--hit);
+  padding: 0 var(--s3);
+  min-width: 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  color: var(--muted);
+}
+.field:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.field input {
+  border: 0;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+  color: var(--ink);
+  min-width: 0;
+  width: 100%;
+  line-height: 1.5rem;
+}
+.field input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.field svg {
+  flex: none;
+}
+.aura {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  background: radial-gradient(ellipse 52% 58% at 50% 52%, var(--aura), transparent);
+}
+.aura:has(+ .aura) {
+  background: radial-gradient(ellipse 52% 58% at 36% 62%, var(--aura), transparent);
+}
+.aura + .aura {
+  background: radial-gradient(ellipse 52% 58% at 74% 30%, var(--aura), transparent);
+  opacity: 0.6;
+}
+:root[data-effects='off'] *,
+:root[data-effects='off'] *::before,
+:root[data-effects='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
     animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
-  .favorite-pop,
-  .settles {
-    animation: none !important;
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 3px solid Highlight !important;
+  }
+  button,
+  .key,
+  .type-badge {
+    border: 1px solid ButtonText;
+  }
+  [aria-pressed='true'],
+  [aria-current='page'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
   }
 }

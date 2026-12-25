@@ -1,22 +1,4 @@
-/**
- * The dex list's three filters as **URL state**: `/dex?q=<search>&type=<type>&gen=<generation>`.
- *
- * The search box, the type chips and the generation chips used to live in the component's own state
- * (and the generation in a module-level ref), which meant a filtered view could not be shared,
- * bookmarked or restored by a reload: the reader had to rebuild it by hand. The route's query is now
- * the one source of truth — the inputs read it, a change writes it, and a pasted URL reproduces the
- * view exactly.
- *
- * What is **not** in the URL is anything the reader did not choose: an empty search and the default
- * (`all types`, `all gens`) are omitted rather than written as `q=&type=&gen=`, so the canonical URL
- * of the unfiltered dex is `/dex`. A value the URL carries and the app does not recognise is treated
- * as no choice, and the URL is left exactly as it was: nothing here ever writes back what it read.
- *
- * The module is deliberately about the *mapping* and nothing else: it does not know what a valid type
- * is (the API's own enum does, and the loaded dex is what says which of them exist), it does not
- * filter, and it does not navigate. The list view owns the navigation (`router.replace` while the
- * reader types, `router.push` for a chip) so the history holds views rather than keystrokes.
- */
+/** The shareable, committed Dex view. The default order and empty facets have no URL key. */
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 
 import type { DexFilter } from '../shared/dex-search.js';
@@ -27,73 +9,148 @@ import {
 } from './generation-filter.js';
 import { queryValue, withoutQueryKeys } from './query-value.js';
 
-/** The search box's query key. */
 export const SEARCH_QUERY_KEY = 'q';
-
-/** The type chips' query key. */
 export const TYPE_QUERY_KEY = 'type';
+export const DEX_FILTER_KEYS = [
+  SEARCH_QUERY_KEY,
+  TYPE_QUERY_KEY,
+  GENERATION_QUERY_KEY,
+  'type2',
+  'flags',
+  'fav',
+  'favorite',
+  'party',
+  'view',
+  'sort',
+] as const;
 
-/** The three keys this module owns, and the only ones a filter write touches. */
-export const DEX_FILTER_KEYS = [SEARCH_QUERY_KEY, TYPE_QUERY_KEY, GENERATION_QUERY_KEY] as const;
+export const categories = [
+  { id: 'starter', label: 'Starter', field: 'isStarter' },
+  { id: 'legendary', label: 'Legendary', field: 'isLegendary' },
+  { id: 'mythical', label: 'Mythical', field: 'isMythical' },
+  { id: 'baby', label: 'Baby', field: 'isBaby' },
+  { id: 'ultra-beast', label: 'Ultra Beast', field: 'isUltraBeast' },
+  { id: 'paradox', label: 'Paradox', field: 'isParadox' },
+  { id: '3d', label: '3D', field: 'has3d' },
+] as const;
 
-/** The reader's search text, or `''` for no search. */
+export const statColumns = [
+  { key: 'hp', label: 'HP', field: 'hp' },
+  { key: 'atk', label: 'Atk', field: 'attack' },
+  { key: 'def', label: 'Def', field: 'defense' },
+  { key: 'spa', label: 'SpA', field: 'special-attack' },
+  { key: 'spd', label: 'SpD', field: 'special-defense' },
+  { key: 'spe', label: 'Spe', field: 'speed' },
+] as const;
+
+export const sortColumns = [
+  { key: 'id', label: '#' },
+  { key: 'name', label: 'Name' },
+  { key: 'gen', label: 'Gen' },
+  { key: 'bst', label: 'BST' },
+  ...statColumns,
+] as const;
+
+export type Category = (typeof categories)[number]['id'];
+export type SortKey = (typeof sortColumns)[number]['key'];
+export interface SortTerm {
+  readonly key: SortKey;
+  readonly desc: boolean;
+}
+export interface DexView extends DexFilter {
+  readonly type2: string | null;
+  readonly flags: readonly Category[];
+  readonly fav: boolean;
+  readonly party: boolean;
+  readonly view: 'grid' | 'table';
+  readonly sort: readonly SortTerm[];
+}
+
+export const defaultOrder: readonly SortTerm[] = [{ key: 'id', desc: false }];
+export const emptyFacets = {
+  type: null,
+  type2: null,
+  generation: null,
+  flags: [],
+  fav: false,
+  party: false,
+} as const;
+
 export function searchFromQuery(value: unknown): string {
   return queryValue(value) ?? '';
 }
 
-/**
- * The type a query value names, or `null` for "no choice".
- *
- * The comparison folds case (the API sends the enum's `Grass`, the dataset stores `grass`) and is
- * measured against the types the loaded dex actually offers: a value the chips cannot show, like
- * `?type=Banana`, is no choice rather than a filter that keeps nothing.
- */
 export function typeFromQuery(value: unknown, offered: readonly string[]): string | null {
-  const raw = queryValue(value);
-  if (raw === null) {
-    return null;
-  }
-  return offered.find((type) => type.toLowerCase() === raw.toLowerCase()) ?? null;
+  const raw = queryValue(value)?.toLowerCase();
+  return offered.find((type) => type.toLowerCase() === raw) ?? null;
 }
 
-/**
- * The list's filter, read from the route's query.
- *
- * The type and the generation are measured against what the loaded dex offers, which is why they are
- * arguments and not constants: a value the screen has no chip for is no choice, so an unknown value
- * in a pasted URL leaves the reader on the whole dex instead of an empty list.
- */
+function orderFromQuery(value: unknown): readonly SortTerm[] {
+  const order: SortTerm[] = [];
+  for (const term of queryValue(value)?.toLowerCase().split(',') ?? []) {
+    const name = term.replace(/^-/, '');
+    const column = sortColumns.find(({ key }) => key === name);
+    if (column && !order.some(({ key }) => key === column.key)) {
+      order.push({ key: column.key, desc: term.startsWith('-') });
+    }
+  }
+  return order.length ? order : defaultOrder;
+}
+
 export function dexFilterFromQuery(
   query: LocationQuery,
   options: { readonly types: readonly string[]; readonly generations: readonly number[] },
-): DexFilter {
+): DexView {
+  const first = typeFromQuery(query[TYPE_QUERY_KEY], options.types);
+  const second = typeFromQuery(query['type2'], options.types);
+  const flags = new Set(queryValue(query['flags'])?.toLowerCase().split(','));
   return {
     search: searchFromQuery(query[SEARCH_QUERY_KEY]),
-    type: typeFromQuery(query[TYPE_QUERY_KEY], options.types),
+    type: first ?? second,
+    type2: first === null || first === second ? null : second,
     generation: offeredGeneration(
       generationFromQuery(query[GENERATION_QUERY_KEY]),
       options.generations,
     ),
+    flags: categories.filter(({ id }) => flags.has(id)).map(({ id }) => id),
+    fav: queryValue(query['fav'] ?? query['favorite']) === '1',
+    party: queryValue(query['party']) === '1',
+    view: queryValue(query['view']) === 'grid' ? 'grid' : 'table',
+    sort: orderFromQuery(query['sort']),
   };
 }
 
-/**
- * The query that spells `filter`, with every other key (the mobile bar's `focus=search`) untouched.
- *
- * Empty and default values are dropped, which is what makes the canonical URLs short and a reload
- * exact: writing `q=` for an empty box would put a key in the URL that means nothing.
- */
-export function dexQueryFromFilter(query: LocationQuery, filter: DexFilter): LocationQueryRaw {
+export function dexQueryFromFilter(
+  query: LocationQuery,
+  filter: DexFilter & Partial<DexView>,
+): LocationQueryRaw {
   const next = withoutQueryKeys(query, DEX_FILTER_KEYS);
-  const search = filter.search.trim();
-  if (search !== '') {
-    next[SEARCH_QUERY_KEY] = filter.search;
-  }
-  if (filter.type !== null) {
-    next[TYPE_QUERY_KEY] = filter.type;
-  }
-  if (filter.generation !== null) {
-    next[GENERATION_QUERY_KEY] = String(filter.generation);
-  }
+  if (filter.search.trim()) next[SEARCH_QUERY_KEY] = filter.search;
+  if (filter.type) next[TYPE_QUERY_KEY] = filter.type;
+  if (filter.type2) next['type2'] = filter.type2;
+  if (filter.generation !== null) next[GENERATION_QUERY_KEY] = String(filter.generation);
+  if (filter.flags?.length) next['flags'] = filter.flags.join(',');
+  if (filter.fav) next['fav'] = '1';
+  if (filter.party) next['party'] = '1';
+  if (filter.view === 'grid') next['view'] = filter.view;
+  const order = filter.sort?.map(({ key, desc }) => (desc ? '-' + key : key)).join(',');
+  if (order && order !== 'id') next['sort'] = order;
   return next;
+}
+
+export function changeOrder(order: readonly SortTerm[], key: SortKey, append: boolean): SortTerm[] {
+  const selected = order.find((term) => term.key === key);
+  const desc = selected ? !selected.desc : key !== 'id' && key !== 'name' && key !== 'gen';
+  if (!append) return [{ key, desc }];
+  if (!selected) return [...order, { key, desc }];
+  return order.map((term) => (term.key === key ? { key, desc } : term));
+}
+
+export function orderLabel(order: readonly SortTerm[]): string {
+  return order
+    .map((term) => {
+      const column = sortColumns.find(({ key }) => key === term.key);
+      return (column?.label ?? term.key) + (term.desc ? ' ↓' : ' ↑');
+    })
+    .join(' · ');
 }

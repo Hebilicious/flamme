@@ -32,7 +32,8 @@
 import { nextTick } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
 
-import { speciesPath } from './species-path.js';
+import { generationFromQuery } from './generation-filter.js';
+import { speciesLocation } from './species-path.js';
 import { prepareSpriteMorph } from './sprite-slot.js';
 import {
   runViewTransition,
@@ -101,7 +102,10 @@ export function useDexNavigation(): DexNavigation {
     async openSpecies(id: number, direction: TransitionDirection = 'forward'): Promise<void> {
       prepareSpriteMorph(id);
       await nextTick();
-      await open(speciesPath(id), direction);
+      await open(
+        speciesLocation(id, generationFromQuery(router.currentRoute.value.query['gen'])),
+        direction,
+      );
     },
   };
 }

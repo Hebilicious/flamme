@@ -7,9 +7,7 @@
  * needs is the container's `clientHeight` and `scrollTop`, and both are plain numbers a test can
  * write.
  *
- * The row height is a constant (72px) rather than a measured value, because the rows are
- * fixed-height by design: a variable-height row would make the window's arithmetic wrong the moment
- * a name wrapped, and the design keeps every row to one line per field.
+ * A row has one fixed pitch within a layout. The Dex changes it with the view and breakpoint.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref, type ShallowRef } from 'vue';
 
@@ -21,6 +19,8 @@ export interface VirtualWindowOptions {
   readonly count: Ref<number>;
   /** The fixed row height in pixels. */
   readonly rowHeight: number;
+  /** Space kept by the sticky headings inside the scroll container. */
+  readonly obstruction?: number;
   /** Rows rendered above and below the viewport. */
   readonly overscan?: number;
   /**
@@ -59,7 +59,6 @@ export interface VirtualWindow {
  * `scroll` on the container (passive, so it cannot block the scroll) and `resize` on the window.
  */
 export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
-  const overscan = options.overscan ?? 6;
   const fallbackHeight = options.fallbackHeight ?? 640;
   const start = ref(0);
   const end = ref(0);
@@ -71,7 +70,7 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
   function measure(): number {
     const element = options.container.value;
     const height = element === null ? 0 : element.clientHeight;
-    viewport.value = height > 0 ? height : fallbackHeight;
+    viewport.value = height > 0 ? Math.max(1, height - (options.obstruction ?? 0)) : fallbackHeight;
     return viewport.value;
   }
 
@@ -80,6 +79,7 @@ export function useVirtualWindow(options: VirtualWindowOptions): VirtualWindow {
     const scrollTop = element === null ? 0 : element.scrollTop;
     const height = measure();
     const count = options.count.value;
+    const overscan = options.overscan ?? 6;
     const visibleFirst = Math.max(0, Math.floor(scrollTop / options.rowHeight));
     const visibleLast = Math.min(count, Math.ceil((scrollTop + height) / options.rowHeight));
     firstVisible.value = Math.min(visibleFirst, Math.max(0, count - 1));

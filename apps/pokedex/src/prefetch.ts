@@ -112,3 +112,16 @@ function chainSprites(
   } catch {}
   return urls;
 }
+
+export function canWarmSpecies(): boolean {
+  const connection = 'connection' in navigator ? navigator.connection : null;
+  return (
+    navigator.onLine &&
+    !(
+      connection &&
+      typeof connection === 'object' &&
+      'saveData' in connection &&
+      connection.saveData
+    )
+  );
+}

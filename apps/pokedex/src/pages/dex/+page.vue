@@ -12,8 +12,9 @@
  * nothing, online or off. Rows render through their own `DexRow` fragment and hover prefetches their
  * page, so opening a species from here is at most one request.
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
+import { useSyncStatus } from '@flamme-graphql/vue';
 import { usePageQuery } from '@flamme-graphql/router/auto';
 import SpeciesList from './+page.gql';
 import { useRoute } from 'vue-router';
@@ -33,6 +34,7 @@ import { useFavoriteWrite } from '../../favorite-write.js';
 const { data, errors, fetching, refetch } = usePageQuery(SpeciesList);
 
 const route = useRoute();
+const { online } = useSyncStatus();
 const navigation = useDexNavigation();
 
 /**
@@ -95,11 +97,13 @@ function selectSpecies(id: number): void {
   void navigation.openSpecies(id);
 }
 
-onMounted(() => {
-  if (route.query['focus'] === 'search') {
-    dex.value?.focusSearch?.();
-  }
-});
+watch(
+  [dex, () => route.query['focus']],
+  ([list, focus]) => {
+    if (focus === 'search') list?.focusSearch?.();
+  },
+  { flush: 'post' },
+);
 
 onBeforeUnmount(() => {
   clearDeviceMessages();
@@ -107,7 +111,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
+  <section v-if="failed">
+    <h1 v-if="!online">Dex not saved on this device</h1>
+    <ErrorPanel :errors="errors ?? []" :retry="refetch" />
+  </section>
   <section v-else class="list-page">
     <DexList
       ref="dex"
@@ -128,6 +135,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  min-height: 0;
+  min-width: 0;
 }
 </style>

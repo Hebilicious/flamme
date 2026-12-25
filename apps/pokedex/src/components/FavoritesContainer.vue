@@ -1,193 +1,220 @@
 <script setup vapor lang="ts">
-/**
- * The favourites ribbon (`FavoritesContainer.tsx`). The query lives in the layout, not the page, so
- * the ribbon outlives navigation between species (spec §14.1 row 8). Its `favorites @list(name:
- * "FavoriteSpecies")` field is what the favourite write's `...FavoriteSpecies_insert`/`_remove`
- * spreads update in place, with no refetch (behaviour 5).
- *
- * This is the app's one **component-level** read, and deliberately so: the ribbon is rendered by the
- * layout, which is the record for `/` and outlives the page, so the document has no route of its own
- * to hang a generated loader on. A layout that *does* want a loader puts its document in
- * `+layout.gql` beside the file, which the generator picks up exactly like a page's `+page.gql`.
- *
- * The document is a `.gql` file imported here. It is also the **membership read** of the favourite
- * state machine (`src/favorite-machine.ts`): the ids it answers with are what the stars and this
- * drawer both derive from, so the drawer is a view of one state rather than a second source of it.
- *
- * The ribbon is also where a favourite is **removed**: a right-click on an entry removes that one
- * favourite (a plain click follows the link, as before). The write is the shared one
- * (`src/favorite-write.ts`): idempotent, optimistic, durable and replayed exactly once.
- *
- * The ribbon is a **fixed-height** strip on the device, and its three states (loading, empty, some)
- * are laid out inside that height. Favouriting the first species therefore changes words, not
- * geometry: the old `min-height` let the row grow by 17px the moment it filled, which moved the whole
- * list under it.
- */
-import { computed, watch } from 'vue';
-
-import { useQuery } from '@flamme-graphql/vue';
-
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { useFlamme, useQuery } from '@flamme-graphql/vue';
+import { useRoute } from 'vue-router';
+import { formatDexNumber, matchesDexSearch } from '../../shared/dex-search.js';
 import FavoritesQuery from '../documents/Favorites.gql';
 import { inFavorites, reconcileFavorites } from '../favorite-machine.js';
 import { useFavoriteWrite } from '../favorite-write.js';
+import { generationFromQuery } from '../generation-filter.js';
+import { speciesLocation } from '../species-path.js';
+import FavoriteFragment from './FavoritePreview/FavoritePreview.gql';
 import FavoritePreview from './FavoritePreview/FavoritePreview.vue';
+import InstrumentIcon from './InstrumentIcon.vue';
+import InstrumentSheet from './InstrumentSheet.vue';
+import NavLink from './NavLink.vue';
 import Shimmer from './Shimmer.vue';
 
+const route = useRoute();
+const client = useFlamme();
 const { data, fetching, source } = useQuery(FavoritesQuery);
-
-/**
- * The membership **read**: the ids the server's favourites list holds. It is the transition that
- * makes the list the truth about membership (`src/favorite-machine.ts`): a per-species boolean that
- * says "not a favourite" while this list holds the id is ignored, which is the reported bug's exact
- * shape (a star untoggled while the species sat in this drawer).
- */
+const favoriteWrite = useFavoriteWrite();
 const allFavorites = computed(() => {
   const value = data.value?.favorites;
   return Array.isArray(value) ? value : [];
 });
-
-watch(
-  () => allFavorites.value.map((entry) => entry.id),
-  (ids) => {
-    reconcileFavorites(ids);
-  },
-  { immediate: true },
+watch(() => allFavorites.value.map((entry) => entry.id), reconcileFavorites, { immediate: true });
+const favorites = computed(() => allFavorites.value.filter((entry) => inFavorites(entry.id)));
+const count = computed(() => favorites.value.length);
+const tray = shallowRef<HTMLElement | null>(null);
+const capacity = ref(6);
+const open = ref(false);
+const search = ref('');
+const entries = computed(() =>
+  favorites.value.map((favorite) => {
+    const preview = client.readFragment(
+      FavoriteFragment,
+      favorite[' $fragments'].FavoritePreview,
+    ).data;
+    const name = typeof preview?.name === 'string' ? preview.name : formatDexNumber(favorite.id);
+    return {
+      id: favorite.id,
+      name,
+      src: typeof preview?.sprites.front === 'string' ? preview.sprites.front : null,
+    };
+  }),
+);
+const matches = computed(() =>
+  entries.value.filter((item) => matchesDexSearch(item, search.value)),
 );
 
-/**
- * The entry's own write: the same idempotent `setFavorite(id, false)` the stars use, through the
- * same machine (`src/favorite-write.ts`). The right-click is one direction: the drawer removes, it
- * never stars.
- */
-const favoriteWrite = useFavoriteWrite();
-
-/**
- * The rendered list: the membership read filtered by the machine, so the drawer is a **view** of the
- * favourite state rather than a second source of it. A species the machine says is off (an in-flight
- * removal, a parked removal) leaves the drawer in the same frame the star empties, and one it says is
- * on cannot be missing from the list's own order.
- */
-const favorites = computed(() => allFavorites.value.filter((entry) => inFavorites(entry.id)));
-
-/**
- * Removes one favourite, local-first: the optimistic layer clears `favorite` and drops the entry from
- * `FavoriteSpecies` before anything is sent, so it works with the network gone, is queued durably and
- * is replayed exactly once when the server is reachable again. The machine is what the drawer and the
- * stars both read while that happens.
- */
 async function removeFavorite(id: number): Promise<void> {
   await favoriteWrite.write(id, false);
 }
 
-/**
- * `source` is `null` until a result exists, which is what separates "the ribbon has not answered yet"
- * from "the ribbon answered and nothing is selected". Without it the empty state can flash (and be
- * acted on) before the first response.
- */
-const settled = computed(() => source.value !== null);
+let observer: ResizeObserver | undefined;
+onMounted(() => {
+  if (typeof ResizeObserver !== 'function' || !tray.value) return;
+  observer = new ResizeObserver(([entry]) => {
+    if (entry) capacity.value = Math.floor(entry.contentRect.width / 44);
+  });
+  observer.observe(tray.value);
+});
+onBeforeUnmount(() => observer?.disconnect());
+watch(
+  () => route.path,
+  () => {
+    open.value = false;
+  },
+);
 
-/** The slot counter, chrome on the ribbon's right edge. */
-const count = computed(() => favorites.value.length);
+function show(): void {
+  search.value = '';
+  open.value = true;
+}
+defineExpose({ show });
 </script>
 
 <template>
-  <section id="favorites" class="favorites" aria-label="Favourites">
-    <p class="favorites-title device-label">Favourites</p>
-    <div class="favorites-slot">
+  <section id="favorites" class="favorites" aria-label="Favorites">
+    <span class="legend title">Favorites</span>
+    <div ref="tray" class="favorites-slot">
       <div
-        v-if="!settled || (fetching && favorites.length === 0)"
+        v-if="!source || (fetching && !count)"
         class="favorites-row"
         data-testid="favorites-loading"
       >
-        <Shimmer v-for="slot in 3" :key="slot" width="2.75rem" height="2.75rem" />
+        <Shimmer width="100%" height="2.75rem" />
       </div>
-      <p v-else-if="favorites.length === 0" class="favorites-empty" data-testid="favorites-empty">
-        No Favorites Selected
-      </p>
+      <span v-else-if="!count" class="favorites-empty" data-testid="favorites-empty"
+        >No Favorites Selected</span
+      >
       <ul v-else class="favorites-row" data-testid="favorites-list">
-        <li v-for="(favorite, index) in favorites" :key="index" class="favorites-item">
+        <li
+          v-for="favorite in favorites.slice(0, capacity)"
+          :key="favorite.id"
+          class="favorites-item"
+        >
           <FavoritePreview :species="favorite" @remove="removeFavorite" />
         </li>
       </ul>
     </div>
-    <p class="favorites-count device-label" data-testid="favorites-count">{{ count }} / 12</p>
+    <button
+      type="button"
+      class="icon-key favorites-count"
+      aria-haspopup="dialog"
+      :aria-label="`Favorites, ${count} saved`"
+      data-testid="favorites-count"
+      @click="show"
+    >
+      <InstrumentIcon name="star" :size="18" :filled="count > 0" />{{ count }}
+    </button>
   </section>
+  <InstrumentSheet v-if="open" title="Favorites" @close="open = false">
+    <label class="field">
+      <InstrumentIcon name="search" :size="20" />
+      <input
+        v-model="search"
+        type="search"
+        autofocus
+        placeholder="Search favorites"
+        aria-label="Search favorites"
+      />
+    </label>
+    <p v-if="!count">Use the star on a species to save it here.</p>
+    <p v-else-if="!matches.length">No matching favorites</p>
+    <div v-for="item in matches" :key="item.id" class="favorite-row">
+      <NavLink
+        :to="speciesLocation(item.id, generationFromQuery(route.query['gen']))"
+        @click="open = false"
+      >
+        <img v-if="item.src" :src="item.src" alt="" width="44" height="44" />
+        <small>{{ formatDexNumber(item.id) }}</small> {{ item.name }}
+      </NavLink>
+      <button
+        type="button"
+        class="icon-key"
+        :aria-label="'Remove ' + item.name"
+        title="Remove favorite"
+        @click="removeFavorite(item.id)"
+      >
+        <InstrumentIcon name="star" filled :size="20" />
+      </button>
+    </div>
+  </InstrumentSheet>
 </template>
 
 <style scoped>
 .favorites {
-  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.625rem;
   height: 4.25rem;
-  padding: 0 1.25rem;
-  background: linear-gradient(180deg, rgb(0 0 0 / 30%), rgb(0 0 0 / 14%));
-  border-bottom: 1px solid rgb(0 0 0 / 30%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
-}
-.favorites-title,
-.favorites-count {
-  flex: 0 0 auto;
-  margin: 0;
-  color: rgb(255 255 255 / 72%);
-}
-.favorites-count {
-  font-variant-numeric: tabular-nums;
+  max-height: var(--dock);
+  min-width: 0;
+  color: var(--rail-muted);
 }
 .favorites-slot {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.favorites-slot::-webkit-scrollbar {
-  display: none;
-}
-.favorites-row {
+.favorites-row,
+.favorites-empty {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  height: 3.4rem;
+  height: 44px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.favorites-item {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 3.1rem;
-  height: 3.1rem;
-  border-radius: 0.4rem;
-  background: rgb(255 255 255 / 12%);
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 15%),
-    0 1px 2px rgb(0 0 0 / 30%);
-}
 .favorites-empty {
-  margin: 0;
-  padding: 0.9rem 0;
-  color: rgb(255 255 255 / 70%);
-  font-size: 0.8rem;
-  font-style: italic;
+  font: 400 0.8125rem/1.125rem var(--body);
+  white-space: nowrap;
 }
-@media (max-width: 48rem) {
+.favorites-item {
+  width: 44px;
+  height: 44px;
+}
+.favorites-count {
+  min-width: 4.25rem;
+  font: 600 0.875rem/1rem var(--digits);
+  color: var(--on-rail);
+}
+.favorites-count svg {
+  color: var(--queued);
+}
+.favorite-row,
+.favorite-row a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.favorite-row {
+  padding-block: 0.375rem;
+  border-bottom: 1px solid var(--divider);
+}
+.favorite-row a {
+  flex: 1;
+  font-weight: 600;
+}
+.favorite-row small {
+  color: var(--muted);
+  font: 500 0.8125rem var(--digits);
+}
+.favorite-row img {
+  image-rendering: pixelated;
+}
+@media (max-width: 79rem) {
+  .title {
+    display: none;
+  }
+}
+@media (max-width: 69.99rem) {
+  .favorites-slot {
+    display: none;
+  }
   .favorites {
-    height: 3.2rem;
-    gap: 0.5rem;
-    padding: 0 0.75rem;
-  }
-  .favorites-title,
-  .favorites-count {
-    font-size: 0.52rem;
-  }
-  .favorites-row {
-    height: 2.5rem;
-  }
-  .favorites-item {
-    width: 2.3rem;
-    height: 2.3rem;
+    justify-content: end;
   }
 }
 </style>

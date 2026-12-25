@@ -2,18 +2,61 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- `viewport-fit=cover` is what makes `env(safe-area-inset-*)` resolve to the real insets on a
-         notched phone, which the mobile shell pads the header and the tab bar with. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Pokédex</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <title>Flamme · Pokédex</title>
     <meta
       name="description"
       content="Every Pokémon through Gen 9, offline-first, with View Transitions."
     />
-    <meta name="theme-color" content="#e3350d" />
+    <meta name="theme-color" content="#b31434" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <!-- The readout face is preloaded: it is used above the fold, and a late swap would reflow the
-         readouts it draws (the device's LCD labels and the dex rows). -->
+    <script>
+      try {
+        const finish = localStorage.getItem('flamme.pokedex.theme.v1');
+        if (finish === 'obsidian' || finish === 'olive')
+          document.documentElement.dataset.theme = finish;
+        if (localStorage.getItem('flamme.pokedex.effects') === 'off')
+          document.documentElement.dataset.effects = 'off';
+      } catch {}
+    </script>
+    <link
+      rel="preload"
+      href="/fonts/space-grotesk-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
+    <link
+      rel="preload"
+      href="/fonts/inter-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
+    <link
+      rel="preload"
+      href="/fonts/inter-latin-600.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
+    <link
+      rel="preload"
+      href="/fonts/ibm-plex-mono-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
+    <link
+      rel="preload"
+      href="/fonts/ibm-plex-mono-latin-600.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin="anonymous"
+    />
     <link
       rel="preload"
       href="/fonts/vt323-latin.woff2"

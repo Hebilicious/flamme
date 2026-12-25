@@ -6,6 +6,21 @@ query SpeciesList @loading {
     name
     types
     generation
+    baseStatTotal
+    base_stats
+    classification {
+      genus
+      japaneseName
+      isStarter
+      isLegendary
+      isMythical
+      isBaby
+      isUltraBeast
+      isParadox
+    }
+    media {
+      has3d
+    }
     ...DexRow
   }
 }
