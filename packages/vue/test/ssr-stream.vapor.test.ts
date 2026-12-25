@@ -106,6 +106,9 @@ async function setupVaporStreamingSession(
   });
   app.use(flamme.plugin);
   app.mount(host);
+  const immediateDetach = preBufferPatch
+    ? attachDeferredStream(browserClient, { target: streamHost })
+    : null;
 
   return {
     patches,
@@ -119,6 +122,7 @@ async function setupVaporStreamingSession(
       await nextTick();
     },
     cleanup: () => {
+      immediateDetach?.();
       app.unmount();
       host.remove();
       flamme.dispose();
@@ -179,7 +183,6 @@ describe('Vue 3.6 Vapor streaming SSR @defer hydration', () => {
       { id: 8, name: 'Wartortle' },
       true,
     );
-    const detach = attachDeferredStream(session.browserClient, { target: session.streamHost });
     await session.settle();
 
     expect(warn).not.toHaveBeenCalled();
@@ -187,7 +190,6 @@ describe('Vue 3.6 Vapor streaming SSR @defer hydration', () => {
     expect(session.host.querySelector('h1')?.textContent).toBe('Squirtle');
     expect(session.host.querySelector('.boundary')?.textContent).toBe('ready:Wartortle');
 
-    detach();
     session.cleanup();
   });
 });
