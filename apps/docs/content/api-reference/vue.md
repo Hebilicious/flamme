@@ -1105,6 +1105,17 @@ const DEFAULT_STREAM_GLOBAL_KEY = "__FLAMME_STREAM__";
 function escapeJsonForScript(value: unknown): string;
 ```
 
+### `iterateHtmlShell`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function iterateHtmlShell(
+  shell: HtmlShellStream,
+  signal: AbortSignal | undefined,
+): AsyncIterable<string>;
+```
+
 ### `mergeDeferredStreams`
 
 `function` · `src/ssr-stream.ts`
@@ -1146,14 +1157,6 @@ function renderPatchScriptChunk(
   patch: SerializedStreamPatch,
   options?: StreamScriptOptions,
 ): string;
-```
-
-### `renderStreamRuntimeScript`
-
-`function` · `src/ssr-stream.ts`
-
-```ts
-function renderStreamRuntimeScript(options?: StreamScriptOptions): string;
 ```
 
 ### `streamDeferredChunks`

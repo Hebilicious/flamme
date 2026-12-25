@@ -91,33 +91,6 @@ interface SentBaseline {
   readonly links: Map<RecordId, Map<string, string>>;
 }
 
-function recordBaseline(
-  baseline: SentBaseline,
-  records: Readonly<Record<RecordId, SerializedRecordFields>>,
-  links: Readonly<Record<RecordId, SerializedRecordLinks>>,
-): void {
-  for (const [recordId, fields] of Object.entries(records)) {
-    let sent = baseline.records.get(recordId);
-    if (sent === undefined) {
-      sent = new Map();
-      baseline.records.set(recordId, sent);
-    }
-    for (const [field, value] of Object.entries(fields)) {
-      sent.set(field, JSON.stringify(value));
-    }
-  }
-  for (const [recordId, recordLinks] of Object.entries(links)) {
-    let sent = baseline.links.get(recordId);
-    if (sent === undefined) {
-      sent = new Map();
-      baseline.links.set(recordId, sent);
-    }
-    for (const [field, value] of Object.entries(recordLinks)) {
-      sent.set(field, JSON.stringify(value));
-    }
-  }
-}
-
 function diffRecordEntries<V>(
   incoming: Iterable<readonly [RecordId, Readonly<Record<string, V>> | null]>,
   sentMap: Map<RecordId, Map<string, string>>,
@@ -309,7 +282,8 @@ export function createSsrDeferredStream(
     void client.serializeChanges();
     const snapshot = client.serialize();
     const pendingDeferred = client.serializePendingDeferred();
-    recordBaseline(baseline, snapshot.records, snapshot.links);
+    diffRecordEntries(Object.entries(snapshot.records), baseline.records);
+    diffRecordEntries(Object.entries(snapshot.links), baseline.links);
     initial = { snapshot, pendingDeferred };
     if (state === 'buffering') {
       if (pendingDeferred.length === 0 || options.signal?.aborted === true) {

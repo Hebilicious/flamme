@@ -9,211 +9,149 @@
 import { createVaporSSRApp, nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  createClient,
-  type Artifact,
-  type FieldSpec,
-  type SerializedStreamPatch,
-  type SubscriptionSelection,
-} from '@flamme-graphql/runtime';
+import { createClient, type SerializedStreamPatch } from '@flamme-graphql/runtime';
 import { createFlamme } from '../src/index.js';
 import { attachDeferredStream, type ClientDeferredStreamQueue } from '../src/ssr.js';
 import VaporSsrStreamPage from './fixtures/VaporSsrStreamPage.vue';
+import { chainSelection, gate, pageArtifact } from './fixtures/ssr-stream-fixture.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const TYPENAME: FieldSpec = {
-  type: 'String',
-  modifiers: 'String!',
-  keyRaw: '__typename',
-};
-
-const CHAIN_DEFER = {
-  label: 'chain',
-  path: ['species'],
-  kind: 'fragment' as const,
-  fragment: 'EvolutionChain',
-};
-
-const chainSelection: SubscriptionSelection = {
-  fields: {
-    __typename: TYPENAME,
-    evolution_chain: {
-      type: 'Species',
-      modifiers: '[Species!]!',
-      keyRaw: 'evolution_chain',
-      visible: true,
-      selection: {
-        fields: {
-          __typename: TYPENAME,
-          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-        },
-      },
-    },
-  },
-};
-
-const pageArtifact: Artifact<
-  'query',
-  { species?: ({ id: number; name: string } & Record<string, unknown>) | null }
-> = {
-  name: 'SpeciesPage',
-  kind: 'query',
-  hash: 'vapor-ssr-page-hash',
-  raw: 'query SpeciesPage { species { id name ...EvolutionChain @defer(label: "chain") } }',
-  rootType: 'Query',
-  stripVariables: [],
-  pluginData: {},
-  policy: 'CacheOrNetwork',
-  deferred: [CHAIN_DEFER],
-  selection: {
-    fields: {
-      __typename: TYPENAME,
-      species: {
-        type: 'Species',
-        modifiers: 'Species',
-        keyRaw: 'species',
-        nullable: true,
-        visible: true,
-        selection: {
-          fields: {
-            __typename: TYPENAME,
-            id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-            evolution_chain: {
-              type: 'Species',
-              modifiers: '[Species!]!',
-              keyRaw: 'evolution_chain',
-              visible: false,
-              defer: CHAIN_DEFER,
-              ...(chainSelection.fields?.['evolution_chain']?.selection === undefined
-                ? {}
-                : { selection: chainSelection.fields['evolution_chain'].selection }),
-            },
+async function setupVaporStreamingSession(
+  speciesName: string,
+  evolution: { readonly id: number; readonly name: string },
+  preBufferPatch: boolean,
+) {
+  const firstPayload = gate();
+  const deferGate = gate();
+  const serverClient = createClient({
+    fetch: async () => ({
+      data: { species: { __typename: 'Species', id: 1, name: speciesName } },
+      hasNext: true,
+      patches: (async function* () {
+        await deferGate.promise;
+        yield {
+          path: ['species'],
+          label: 'chain',
+          data: {
+            __typename: 'Species',
+            evolution_chain: [{ __typename: 'Species', ...evolution }],
           },
-          fragments: { EvolutionChain: { arguments: {}, defer: CHAIN_DEFER } },
-        },
-      },
-    },
-  },
-};
-
-function gate(): { readonly promise: Promise<void>; readonly resolve: () => void } {
-  let resolve!: () => void;
-  const promise = new Promise<void>((res) => {
-    resolve = res;
+          hasNext: false,
+        };
+      })(),
+    }),
+    keys: { Species: ['id'] },
+    defaultKeys: ['id'],
   });
-  return { promise, resolve };
+  serverClient.cache.registerFragment('EvolutionChain', chainSelection);
+
+  const ssrStream = serverClient.createSsrStream();
+  const serverQuery = serverClient.query(pageArtifact, {
+    variables: {},
+    onFirstPayload: () => firstPayload.resolve(),
+  });
+  await firstPayload.promise;
+  const bootstrap = ssrStream.captureInitial();
+
+  const patches: SerializedStreamPatch[] = [];
+  const draining = (async () => {
+    for await (const patch of ssrStream.patches) {
+      patches.push(patch);
+    }
+  })();
+  deferGate.resolve();
+  await Promise.all([serverQuery, draining]);
+
+  const streamHost: Record<string, unknown> = {};
+  const queue: ClientDeferredStreamQueue = {
+    bootstrap,
+    queue: preBufferPatch ? [patches[0]!] : [],
+    sink: null,
+    push(patch) {
+      if (this.sink !== null) {
+        this.sink(patch);
+      } else {
+        this.queue.push(patch);
+      }
+    },
+  };
+  streamHost['__FLAMME_STREAM__'] = queue;
+
+  let clientGraphqlCalls = 0;
+  const browserClient = createClient({
+    fetch: async () => {
+      clientGraphqlCalls += 1;
+      return { data: {} };
+    },
+    keys: { Species: ['id'] },
+    defaultKeys: ['id'],
+  });
+  browserClient.cache.registerFragment('EvolutionChain', chainSelection);
+  browserClient.hydrate(bootstrap.snapshot);
+  browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+  const flamme = createFlamme({ client: browserClient });
+
+  const host = document.createElement('div');
+  host.innerHTML = `<main><h1>${speciesName}</h1><div class="boundary">fallback:loading-chain</div></main>`;
+  document.body.append(host);
+
+  let settleQuery: (() => Promise<void>) | undefined;
+  const app = createVaporSSRApp(VaporSsrStreamPage, {
+    onReady: (settled: () => Promise<void>) => {
+      settleQuery = settled;
+    },
+  });
+  app.use(flamme.plugin);
+  app.mount(host);
+
+  return {
+    patches,
+    streamHost,
+    queue,
+    browserClient,
+    host,
+    getClientCalls: () => clientGraphqlCalls,
+    settle: async () => {
+      await settleQuery?.();
+      await nextTick();
+    },
+    cleanup: () => {
+      app.unmount();
+      host.remove();
+      flamme.dispose();
+      serverClient.dispose();
+    },
+  };
 }
 
 describe('Vue 3.6 Vapor streaming SSR @defer hydration', () => {
   it('hydrates with 0 Vapor warnings, 0 duplicate GraphQL requests, and preserves post-mount Vapor reactivity', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const firstPayload = gate();
-    const deferGate = gate();
-
-    const serverClient = createClient({
-      fetch: async () => ({
-        data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
-        hasNext: true,
-        patches: (async function* () {
-          await deferGate.promise;
-          yield {
-            path: ['species'],
-            label: 'chain',
-            data: {
-              __typename: 'Species',
-              evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }],
-            },
-            hasNext: false,
-          };
-        })(),
-      }),
-      keys: { Species: ['id'] },
-      defaultKeys: ['id'],
-    });
-    serverClient.cache.registerFragment('EvolutionChain', chainSelection);
-
-    const ssrStream = serverClient.createSsrStream();
-    const serverQuery = serverClient.query(pageArtifact, {
-      variables: {},
-      onFirstPayload: () => firstPayload.resolve(),
-    });
-    await firstPayload.promise;
-    const bootstrap = ssrStream.captureInitial();
-
-    const serverPatches: SerializedStreamPatch[] = [];
-    const draining = (async () => {
-      for await (const patch of ssrStream.patches) {
-        serverPatches.push(patch);
-      }
-    })();
-    deferGate.resolve();
-    await Promise.all([serverQuery, draining]);
-    expect(serverPatches).toHaveLength(1);
-
-    const streamHost: Record<string, unknown> = {};
-    const queue: ClientDeferredStreamQueue = {
-      bootstrap,
-      queue: [],
-      sink: null,
-      push(patch) {
-        if (this.sink !== null) {
-          this.sink(patch);
-        } else {
-          this.queue.push(patch);
-        }
-      },
-    };
-    streamHost['__FLAMME_STREAM__'] = queue;
-
-    let clientGraphqlCalls = 0;
-    const browserClient = createClient({
-      fetch: async () => {
-        clientGraphqlCalls += 1;
-        return { data: {} };
-      },
-      keys: { Species: ['id'] },
-      defaultKeys: ['id'],
-    });
-    browserClient.cache.registerFragment('EvolutionChain', chainSelection);
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
-    const flamme = createFlamme({ client: browserClient });
-
-    const host = document.createElement('div');
-    host.innerHTML =
-      '<main><h1>Bulbasaur</h1><div class="boundary">fallback:loading-chain</div></main>';
-    document.body.append(host);
-
-    let settleQuery: (() => Promise<void>) | undefined;
-    const app = createVaporSSRApp(VaporSsrStreamPage, {
-      onReady: (settled: () => Promise<void>) => {
-        settleQuery = settled;
-      },
-    });
-    app.use(flamme.plugin);
-    app.mount(host);
-    await settleQuery?.();
-    await nextTick();
+    const session = await setupVaporStreamingSession(
+      'Bulbasaur',
+      { id: 2, name: 'Ivysaur' },
+      false,
+    );
+    expect(session.patches).toHaveLength(1);
+    await session.settle();
 
     expect(warn).not.toHaveBeenCalled();
-    expect(clientGraphqlCalls).toBe(0);
-    expect(host.querySelector('h1')?.textContent).toBe('Bulbasaur');
-    expect(host.querySelector('.boundary')?.textContent).toBe('fallback:loading-chain');
+    expect(session.getClientCalls()).toBe(0);
+    expect(session.host.querySelector('h1')?.textContent).toBe('Bulbasaur');
+    expect(session.host.querySelector('.boundary')?.textContent).toBe('fallback:loading-chain');
 
-    const detach = attachDeferredStream(browserClient, { target: streamHost });
-    queue.push(serverPatches[0]!);
+    const detach = attachDeferredStream(session.browserClient, { target: session.streamHost });
+    session.queue.push(session.patches[0]!);
     await nextTick();
 
-    expect(host.querySelector('.boundary')?.textContent).toBe('ready:Ivysaur');
-    expect(clientGraphqlCalls).toBe(0);
+    expect(session.host.querySelector('.boundary')?.textContent).toBe('ready:Ivysaur');
+    expect(session.getClientCalls()).toBe(0);
     expect(warn).not.toHaveBeenCalled();
 
-    browserClient.cache.write({
+    session.browserClient.cache.write({
       selection: chainSelection,
       parent: 'Species:1',
       data: {
@@ -225,117 +163,31 @@ describe('Vue 3.6 Vapor streaming SSR @defer hydration', () => {
       },
       variables: {},
     });
-    browserClient.flushNow();
+    session.browserClient.flushNow();
     await nextTick();
-    expect(host.querySelector('.boundary')?.textContent).toBe('ready:Ivysaur,Venusaur');
-    expect(clientGraphqlCalls).toBe(0);
+    expect(session.host.querySelector('.boundary')?.textContent).toBe('ready:Ivysaur,Venusaur');
+    expect(session.getClientCalls()).toBe(0);
 
     detach();
-    app.unmount();
-    host.remove();
-    flamme.dispose();
-    serverClient.dispose();
+    session.cleanup();
   });
 
   it('catches up cleanly when attachDeferredStream runs synchronously right after app.mount()', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const firstPayload = gate();
-    const deferGate = gate();
-
-    const serverClient = createClient({
-      fetch: async () => ({
-        data: { species: { __typename: 'Species', id: 1, name: 'Squirtle' } },
-        hasNext: true,
-        patches: (async function* () {
-          await deferGate.promise;
-          yield {
-            path: ['species'],
-            label: 'chain',
-            data: {
-              __typename: 'Species',
-              evolution_chain: [{ __typename: 'Species', id: 8, name: 'Wartortle' }],
-            },
-            hasNext: false,
-          };
-        })(),
-      }),
-      keys: { Species: ['id'] },
-      defaultKeys: ['id'],
-    });
-    serverClient.cache.registerFragment('EvolutionChain', chainSelection);
-
-    const ssrStream = serverClient.createSsrStream();
-    const serverQuery = serverClient.query(pageArtifact, {
-      variables: {},
-      onFirstPayload: () => firstPayload.resolve(),
-    });
-    await firstPayload.promise;
-    const bootstrap = ssrStream.captureInitial();
-
-    const patches: SerializedStreamPatch[] = [];
-    const draining = (async () => {
-      for await (const patch of ssrStream.patches) {
-        patches.push(patch);
-      }
-    })();
-    deferGate.resolve();
-    await Promise.all([serverQuery, draining]);
-
-    const streamHost: Record<string, unknown> = {};
-    const queue: ClientDeferredStreamQueue = {
-      bootstrap,
-      queue: [patches[0]!],
-      sink: null,
-      push(patch) {
-        if (this.sink !== null) {
-          this.sink(patch);
-        } else {
-          this.queue.push(patch);
-        }
-      },
-    };
-    streamHost['__FLAMME_STREAM__'] = queue;
-
-    let clientGraphqlCalls = 0;
-    const browserClient = createClient({
-      fetch: async () => {
-        clientGraphqlCalls += 1;
-        return { data: {} };
-      },
-      keys: { Species: ['id'] },
-      defaultKeys: ['id'],
-    });
-    browserClient.cache.registerFragment('EvolutionChain', chainSelection);
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
-    const flamme = createFlamme({ client: browserClient });
-
-    const host = document.createElement('div');
-    host.innerHTML =
-      '<main><h1>Squirtle</h1><div class="boundary">fallback:loading-chain</div></main>';
-    document.body.append(host);
-
-    let settleQuery: (() => Promise<void>) | undefined;
-    const app = createVaporSSRApp(VaporSsrStreamPage, {
-      onReady: (settled: () => Promise<void>) => {
-        settleQuery = settled;
-      },
-    });
-    app.use(flamme.plugin);
-    app.mount(host);
-    const detach = attachDeferredStream(browserClient, { target: streamHost });
-    await settleQuery?.();
-    await nextTick();
+    const session = await setupVaporStreamingSession(
+      'Squirtle',
+      { id: 8, name: 'Wartortle' },
+      true,
+    );
+    const detach = attachDeferredStream(session.browserClient, { target: session.streamHost });
+    await session.settle();
 
     expect(warn).not.toHaveBeenCalled();
-    expect(clientGraphqlCalls).toBe(0);
-    expect(host.querySelector('h1')?.textContent).toBe('Squirtle');
-    expect(host.querySelector('.boundary')?.textContent).toBe('ready:Wartortle');
+    expect(session.getClientCalls()).toBe(0);
+    expect(session.host.querySelector('h1')?.textContent).toBe('Squirtle');
+    expect(session.host.querySelector('.boundary')?.textContent).toBe('ready:Wartortle');
 
     detach();
-    app.unmount();
-    host.remove();
-    flamme.dispose();
-    serverClient.dispose();
+    session.cleanup();
   });
 });

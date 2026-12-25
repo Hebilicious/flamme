@@ -118,15 +118,6 @@ function queueInitExpression(globalKey: string): string {
 }
 
 /**
- * Renders a minimal `<script>` chunk that initializes the client patch buffer without embedding a
- * snapshot (for frameworks like Nuxt that serialize the initial snapshot through their own payload).
- */
-export function renderStreamRuntimeScript(options: StreamScriptOptions = {}): string {
-  const globalKey = options.globalKey ?? DEFAULT_STREAM_GLOBAL_KEY;
-  return `${scriptOpenTag(options.nonce)}${queueInitExpression(globalKey)}</script>`;
-}
-
-/**
  * Renders the initial shell `<script>` chunk defining the post-hydration patch buffer and initial
  * `{ snapshot, pendingDeferred }` bootstrap payload.
  */
@@ -155,7 +146,11 @@ function isReadableStream(value: HtmlShellStream): value is ReadableStream<Uint8
   return typeof Reflect.get(value, 'getReader') === 'function';
 }
 
-function iterateShell(
+/**
+ * Streams UTF-8 text chunks from a Web `ReadableStream<Uint8Array>` or `AsyncIterable` HTML shell,
+ * cancelling parked reads immediately when `signal` aborts.
+ */
+export function iterateHtmlShell(
   shell: HtmlShellStream,
   signal: AbortSignal | undefined,
 ): AsyncIterable<string> {
@@ -422,7 +417,7 @@ export async function* streamDeferredChunks(
     if (prefix.length > 0) {
       yield prefix;
     }
-    for await (const chunk of iterateShell(options.shell, options.signal)) {
+    for await (const chunk of iterateHtmlShell(options.shell, options.signal)) {
       if (isAborted()) {
         cancelOnce();
         return;
