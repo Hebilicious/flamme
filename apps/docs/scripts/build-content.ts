@@ -920,7 +920,6 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
         ` aria-selected="${active}"` +
         ` aria-controls="${groupId}-panel-${index}"` +
         ` tabindex="${active ? 0 : -1}"` +
-        ` data-file-index="${index}"` +
         ` title="${escapeAttr(spec.caption)}">` +
         `<span class="files-tab-dot" data-lang="${escapeAttr(spec.lang ?? 'text')}" aria-hidden="true"></span>` +
         `<span class="files-tab-name">${escapeHtml(shortName)}</span></button>`

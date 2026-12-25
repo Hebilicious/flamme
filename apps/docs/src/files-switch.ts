@@ -6,11 +6,11 @@
  * viewer without re-installing across client-side navigations.
  */
 
-function activateFileTab(viewer: Element, index: number): void {
+function activateFileTab(viewer: Element, targetTab: HTMLButtonElement): void {
   const tabs = [...viewer.querySelectorAll<HTMLButtonElement>(':scope > .files-header .files-tab')];
+  const index = tabs.indexOf(targetTab);
+  if (index === -1) return;
   const panels = [...viewer.querySelectorAll<HTMLElement>(':scope > .files-panel')];
-  const targetTab = tabs[index];
-  if (targetTab === undefined) return;
   for (let i = 0; i < tabs.length; i += 1) {
     const tab = tabs[i];
     const active = i === index;
@@ -33,11 +33,8 @@ function onFilesClick(event: MouseEvent): void {
   if (!(target instanceof Element)) return;
   const tab = target.closest<HTMLButtonElement>('.files-tab');
   const viewer = tab?.closest('.files-viewer');
-  const rawIndex = tab?.dataset['fileIndex'];
-  if (!viewer || rawIndex === undefined) return;
-  const index = Number(rawIndex);
-  if (Number.isInteger(index) && index >= 0) {
-    activateFileTab(viewer, index);
+  if (tab && viewer) {
+    activateFileTab(viewer, tab);
   }
 }
 
