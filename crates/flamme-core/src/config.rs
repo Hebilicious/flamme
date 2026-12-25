@@ -43,6 +43,12 @@ pub struct ResolveQueryConfig {
     /// Optional key field on the type read from cache; defaults to the type's configured key field.
     #[serde(default)]
     pub key: Option<String>,
+    /// Optional list-returning root `Query` field for bulk resolution (e.g. `"moves"`).
+    #[serde(rename = "batchField", default)]
+    pub batch_field: Option<String>,
+    /// Optional list argument name on `Query.<batchField>`; defaults to `"ids"`.
+    #[serde(rename = "batchArg", default)]
+    pub batch_arg: Option<String>,
 }
 
 /// Per-type cache-key, embedded-merge, and entity-resolution configuration.

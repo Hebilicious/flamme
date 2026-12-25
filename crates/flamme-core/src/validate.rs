@@ -736,7 +736,7 @@ fn is_routing_document(document: &RawDocument, document_files: &[String]) -> boo
 }
 
 /// Every fragment name a selection set spreads, in source order.
-fn collect_spread_names(selection_set: &SelectionSet) -> Vec<String> {
+pub(crate) fn collect_spread_names(selection_set: &SelectionSet) -> Vec<String> {
     fn visit(set: &SelectionSet, names: &mut Vec<String>) {
         for selection in &set.selections {
             match selection {
@@ -2277,7 +2277,7 @@ fn directive_def(node: &crate::graphql::ast::DirectiveDefinition) -> DirectiveDe
 }
 
 /// The `@deprecated(reason:)` reason of a member, when it is deprecated.
-fn deprecation_reason(directives: &[Directive]) -> Option<String> {
+pub(crate) fn deprecation_reason(directives: &[Directive]) -> Option<String> {
     let directive = find_directive(directives, "deprecated")?;
     Some(
         directive_string_argument(Some(directive), "reason")
@@ -4112,6 +4112,102 @@ impl<'a> ValidationDocument<'a> {
             }
         }
         fragments
+    }
+}
+
+/// One plain-GraphQL diagnostic message with resolved 1-based source location.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PlainDiagnostic {
+    pub message: String,
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+}
+
+/// Plain GraphQL validator over a compiled [`SchemaIndex`], excluding Flamme-specific
+/// ownership, naming, and directive rules (used by schema impact analysis).
+pub(crate) struct PlainValidator<'a> {
+    view: SchemaView<'a>,
+}
+
+impl<'a> PlainValidator<'a> {
+    /// Builds a plain GraphQL validator for `schema`, failing when `schema` itself is invalid.
+    pub(crate) fn new(schema: &'a SchemaIndex) -> Result<Self, String> {
+        let view = SchemaView::build(schema);
+        let schema_errors = schema_validation_errors(&view);
+        if !schema_errors.is_empty() {
+            return Err(format!("Invalid schema: {}", schema_errors.join("\n\n")));
+        }
+        Ok(Self { view })
+    }
+
+    /// Validates a standalone parsed GraphQL document (e.g. a persisted manifest body),
+    /// returning `(rule_errors, deprecation_warnings)`.
+    pub(crate) fn validate_document(
+        &self,
+        document: &crate::graphql::ast::Document,
+    ) -> (Vec<String>, Vec<String>) {
+        let definitions = document
+            .definitions
+            .iter()
+            .map(|node| ValidationDefinition { node, source: 0 })
+            .collect();
+        let vdoc = ValidationDocument { definitions, base_source: 0 };
+        let (rules, deprecations) = self.run_raw_passes(&vdoc);
+        (
+            rules.into_iter().map(|e| e.message).collect(),
+            deprecations.into_iter().map(|e| e.message).collect(),
+        )
+    }
+
+    /// Validates one extracted source document together with its transitively spread fragments,
+    /// returning `(rule_errors, deprecation_warnings)` with resolved source locations.
+    pub(crate) fn validate_raw_document(
+        &self,
+        document: &RawDocument,
+        documents: &[RawDocument],
+        index: &DocumentIndex,
+    ) -> (Vec<PlainDiagnostic>, Vec<PlainDiagnostic>) {
+        let vdoc = document_with_fragments(document, documents, index);
+        let (rules, deprecations) = self.run_raw_passes(&vdoc);
+        let resolve = |errors: Vec<GqlError>| -> Vec<PlainDiagnostic> {
+            errors
+                .into_iter()
+                .map(|err| {
+                    let (file, line, column) = match err.site {
+                        Some(site) => {
+                            let source = documents.get(site.source).unwrap_or(document);
+                            let (l, c) = line_column_of(source, site.offset);
+                            let loc = location_at(
+                                &source.source,
+                                &source.relative_path,
+                                local_offset(source, l, c),
+                                1,
+                            );
+                            (loc.file, loc.line, loc.column)
+                        }
+                        None => (document.relative_path.clone(), 1, 1),
+                    };
+                    PlainDiagnostic {
+                        message: err.message,
+                        file,
+                        line,
+                        column,
+                    }
+                })
+                .collect()
+        };
+        (resolve(rules), resolve(deprecations))
+    }
+
+    fn run_raw_passes(&self, vdoc: &ValidationDocument<'_>) -> (Vec<GqlError>, Vec<GqlError>) {
+        let mut rules = Validator::new(&self.view, vdoc, Pass::Rules);
+        let _ = rules.run();
+
+        let mut deprecations = Validator::new(&self.view, vdoc, Pass::Deprecations);
+        let _ = deprecations.run();
+
+        (rules.errors, deprecations.errors)
     }
 }
 

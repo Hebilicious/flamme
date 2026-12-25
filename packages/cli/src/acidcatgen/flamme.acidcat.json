@@ -14,6 +14,9 @@
             "check": {
               "capability": "project.check"
             },
+            "diff": {
+              "capability": "operations.diff"
+            },
             "explain": {
               "arguments": [
                 "name"
@@ -22,6 +25,12 @@
             },
             "generate": {
               "capability": "project.generate"
+            },
+            "impact": {
+              "arguments": [
+                "nextSchema"
+              ],
+              "capability": "schema.impact"
             },
             "init": {
               "capability": "project.init"
@@ -37,6 +46,12 @@
                 "fragment"
               ],
               "capability": "fragment.refs"
+            },
+            "usage": {
+              "arguments": [
+                "type"
+              ],
+              "capability": "schema.usage"
             }
           },
           "flagCase": "kebab"
@@ -51,6 +66,80 @@
     }
   },
   "$defs": {
+    "AffectedDeployedOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "deployedOnly": {
+          "type": "boolean"
+        },
+        "errors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "manifest",
+        "operation",
+        "deployedOnly",
+        "errors"
+      ],
+      "type": "object"
+    },
+    "AffectedSourceSite": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "document": {
+          "type": "string"
+        },
+        "errors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "file": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document",
+        "kind",
+        "file",
+        "line",
+        "column",
+        "operations",
+        "errors"
+      ],
+      "type": "object"
+    },
     "ArtifactKind": {
       "enum": [
         "query",
@@ -58,6 +147,69 @@
         "subscription",
         "fragment"
       ]
+    },
+    "CardinalityBound": {
+      "additionalProperties": false,
+      "properties": {
+        "argument": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "literal",
+            "default",
+            "variable",
+            "unbounded"
+          ]
+        },
+        "value": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "CardinalityEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "connection": {
+          "type": "boolean"
+        },
+        "depth": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "effectiveBound": {
+          "$ref": "#/$defs/CardinalityBound"
+        },
+        "fieldType": {
+          "type": "string"
+        },
+        "ownBound": {
+          "$ref": "#/$defs/CardinalityBound"
+        },
+        "path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "fieldType",
+        "connection",
+        "depth",
+        "ownBound",
+        "effectiveBound"
+      ],
+      "type": "object"
     },
     "CompileFailed": {
       "additionalProperties": false,
@@ -154,8 +306,87 @@
       ],
       "type": "object"
     },
+    "DiffOperationEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCardinality": {
+          "$ref": "#/$defs/DocumentCardinality"
+        },
+        "beforeCardinality": {
+          "$ref": "#/$defs/DocumentCardinality"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "regression": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "added",
+            "removed",
+            "changed"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "status"
+      ],
+      "type": "object"
+    },
+    "DocumentCardinality": {
+      "additionalProperties": false,
+      "properties": {
+        "defaultCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lists": {
+          "items": {
+            "$ref": "#/$defs/CardinalityEntry"
+          },
+          "type": "array"
+        },
+        "literalCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxDepth": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unboundedCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "variableCount": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worstBound": {
+          "$ref": "#/$defs/CardinalityBound"
+        }
+      },
+      "required": [
+        "lists",
+        "maxDepth",
+        "literalCount",
+        "defaultCount",
+        "variableCount",
+        "unboundedCount"
+      ],
+      "type": "object"
+    },
     "DocumentExplanation": {
       "properties": {
+        "cardinality": {
+          "$ref": "#/$defs/DocumentCardinality"
+        },
         "hash": {
           "type": "string"
         },
@@ -246,6 +477,7 @@
         "lists",
         "paginated",
         "variables",
+        "cardinality",
         "types"
       ],
       "type": "object"
@@ -450,6 +682,26 @@
       ],
       "type": "object"
     },
+    "GitError": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "GitError"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
     "GraphQLValue": {
       "oneOf": [
         {
@@ -551,6 +803,92 @@
         }
       ]
     },
+    "ImpactChange": {
+      "additionalProperties": false,
+      "properties": {
+        "affectedDeployed": {
+          "items": {
+            "$ref": "#/$defs/AffectedDeployedOperation"
+          },
+          "type": "array"
+        },
+        "affectedSource": {
+          "items": {
+            "$ref": "#/$defs/AffectedSourceSite"
+          },
+          "type": "array"
+        },
+        "coordinate": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "breaking",
+            "risk",
+            "deprecated",
+            "safe"
+          ]
+        }
+      },
+      "required": [
+        "severity",
+        "kind",
+        "coordinate",
+        "message",
+        "affectedSource",
+        "affectedDeployed"
+      ],
+      "type": "object"
+    },
+    "ImpactSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "breaking": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deployedOnlyOperations": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deployedOperations": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "deprecated": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "risk": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "safe": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sourceDocuments": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "breaking",
+        "risk",
+        "deprecated",
+        "safe",
+        "sourceDocuments",
+        "deployedOperations",
+        "deployedOnlyOperations"
+      ],
+      "type": "object"
+    },
     "InitChange": {
       "additionalProperties": false,
       "properties": {
@@ -634,6 +972,26 @@
       ],
       "type": "object"
     },
+    "ManifestError": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "ManifestError"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
     "NativeUnavailable": {
       "additionalProperties": false,
       "properties": {
@@ -669,7 +1027,8 @@
         "kind": {
           "enum": [
             "document",
-            "fragment"
+            "fragment",
+            "type"
           ]
         },
         "name": {
@@ -681,6 +1040,49 @@
         "kind",
         "name",
         "available"
+      ],
+      "type": "object"
+    },
+    "OperationsDiffSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regressions": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "removed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "renamed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unbounded": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unchanged": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "added",
+        "removed",
+        "changed",
+        "unchanged",
+        "renamed",
+        "regressions",
+        "unbounded"
       ],
       "type": "object"
     },
@@ -799,6 +1201,76 @@
       ],
       "type": "object"
     },
+    "RootFieldOverlap": {
+      "additionalProperties": false,
+      "properties": {
+        "canonicalArgs": {
+          "type": "string"
+        },
+        "client": {
+          "type": "string"
+        },
+        "equality": {
+          "enum": [
+            "exact",
+            "conditional"
+          ]
+        },
+        "field": {
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "$ref": "#/$defs/RootFieldSelectionSite"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "field",
+        "equality",
+        "canonicalArgs",
+        "operations"
+      ],
+      "type": "object"
+    },
+    "RootFieldSelectionSite": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "args": {
+          "type": "string"
+        },
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "hasVariables": {
+          "type": "boolean"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "operation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation",
+        "file",
+        "line",
+        "column",
+        "args",
+        "hasVariables"
+      ],
+      "type": "object"
+    },
     "SchemaError": {
       "additionalProperties": false,
       "properties": {
@@ -816,6 +1288,124 @@
         "_tag",
         "code",
         "message"
+      ],
+      "type": "object"
+    },
+    "UsageEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "client": {
+          "type": "string"
+        },
+        "coordinate": {
+          "type": "string"
+        },
+        "deprecated": {
+          "type": "boolean"
+        },
+        "deprecationReason": {
+          "type": "string"
+        },
+        "memberKind": {
+          "enum": [
+            "field",
+            "inputField",
+            "enumValue",
+            "unionMember"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "parentKind": {
+          "enum": [
+            "object",
+            "interface",
+            "union",
+            "enum",
+            "input"
+          ]
+        },
+        "parentType": {
+          "type": "string"
+        },
+        "sites": {
+          "items": {
+            "$ref": "#/$defs/UsageSite"
+          },
+          "type": "array"
+        },
+        "type": {
+          "type": "string"
+        },
+        "used": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "coordinate",
+        "parentType",
+        "parentKind",
+        "name",
+        "memberKind",
+        "type",
+        "deprecated",
+        "used",
+        "aliases",
+        "operations",
+        "sites"
+      ],
+      "type": "object"
+    },
+    "UsageSite": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "document": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document",
+        "kind",
+        "file",
+        "line",
+        "column",
+        "operations"
       ],
       "type": "object"
     }
@@ -1020,6 +1610,125 @@
         "cli"
       ]
     },
+    "operations.diff": {
+      "description": "Compare current compiled operations against a git merge-base (in-memory compile or base persisted.json) and report static list-cardinality regressions.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "Git ref to compare against (defaults to origin/main, main, origin/master, or master).",
+            "minLength": 1,
+            "type": "string"
+          },
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "failOn": {
+            "description": "Condition that returns an AcidCat negative verdict (exit 1). Defaults to none.",
+            "enum": [
+              "none",
+              "regression",
+              "unbounded",
+              "removed",
+              "any"
+            ]
+          },
+          "markdown": {
+            "description": "Include a PR-comment-ready Markdown summary table.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "baseRef": {
+            "type": "string"
+          },
+          "baseSource": {
+            "enum": [
+              "persisted",
+              "compiled"
+            ]
+          },
+          "client": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "failOn": {
+            "enum": [
+              "none",
+              "regression",
+              "unbounded",
+              "removed",
+              "any"
+            ]
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "mergeBase": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/$defs/DiffOperationEntry"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/$defs/OperationsDiffSummary"
+          }
+        },
+        "required": [
+          "ok",
+          "baseRef",
+          "mergeBase",
+          "baseSource",
+          "failOn",
+          "summary",
+          "operations",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "GitError": {
+          "$ref": "#/$defs/GitError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
+      "idempotent": true
+    },
     "project.check": {
       "description": "Validate GraphQL documents and schema without writing generated files.",
       "audience": [
@@ -1204,6 +1913,210 @@
         }
       },
       "destructive": true,
+      "idempotent": true
+    },
+    "schema.impact": {
+      "description": "Compare the current workspace schema against a proposed next schema and optional deployed persisted.json manifests.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "failOn": {
+            "description": "Minimum severity that produces a negative verdict (exit 1). Defaults to breaking.",
+            "enum": [
+              "breaking",
+              "risk",
+              "deprecated",
+              "none"
+            ]
+          },
+          "manifest": {
+            "description": "Deployed persisted.json manifest path(s) to validate against the proposed schema (repeatable).",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nextSchema": {
+            "description": "Proposed next schema as an SDL file path, introspection JSON path, inline SDL, or GraphQL URL.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "nextSchema"
+        ],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/$defs/ImpactChange"
+            },
+            "type": "array"
+          },
+          "client": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "failOn": {
+            "enum": [
+              "breaking",
+              "risk",
+              "deprecated",
+              "none"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/$defs/ImpactSummary"
+          }
+        },
+        "required": [
+          "ok",
+          "failOn",
+          "summary",
+          "changes",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "ManifestError": {
+          "$ref": "#/$defs/ManifestError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
+      "idempotent": true
+    },
+    "schema.usage": {
+      "description": "Index authored GraphQL usage of schema types, fields, enums, inputs, and unions, plus optional same-client Query root overlaps.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "overlaps": {
+            "description": "Include non-failing same-client Query root-field overlaps with canonicalized arguments.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Optional schema type name (e.g. Species) or coordinate (e.g. Species.name) to filter by.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "unused": {
+            "description": "Return only coordinates unselected by analyzed documents (not a global safe-to-delete proof).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "clients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "documents": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/$defs/UsageEntry"
+            },
+            "type": "array"
+          },
+          "overlaps": {
+            "items": {
+              "$ref": "#/$defs/RootFieldOverlap"
+            },
+            "type": "array"
+          },
+          "unusedNote": {
+            "type": "string"
+          },
+          "unusedOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documents",
+          "unusedOnly",
+          "entries",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "NotFound": {
+          "$ref": "#/$defs/NotFound"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
       "idempotent": true
     }
   }

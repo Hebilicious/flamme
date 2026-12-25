@@ -44,3 +44,25 @@ export async function useAwaitedQuery<A extends Artifact<'query'>>(
 
 /** Vue's SSR-context injection key: `Symbol.for('v-scx')`, the same one `useSSRContext()` reads. */
 const SSR_CONTEXT_KEY: symbol = Symbol.for('v-scx');
+
+export {
+  attachDeferredStream,
+  DEFAULT_STREAM_GLOBAL_KEY,
+  escapeJsonForScript,
+  iterateHtmlShell,
+  mergeDeferredStreams,
+  readDeferredBootstrap,
+  renderBootstrapScript,
+  renderPatchScriptChunk,
+  streamDeferredChunks,
+  streamDeferredHtml,
+} from './ssr-stream.js';
+export type {
+  AttachDeferredStreamOptions,
+  ClientDeferredStreamQueue,
+  HtmlShellStream,
+  MultiClientSsrBootstrap,
+  ReadDeferredBootstrapOptions,
+  StreamDeferredHtmlOptions,
+  StreamScriptOptions,
+} from './ssr-stream.js';

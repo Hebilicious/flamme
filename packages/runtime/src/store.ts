@@ -14,6 +14,8 @@ import type {
   Variables,
 } from './artifact.js';
 import type { Client, QueryOptions } from './client.js';
+import type { RequestCause } from './causality.js';
+import { DEV } from './dev.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import { isStoreLifecycle } from './lifecycle.js';
 import type { ClientPlugin } from './pipeline.js';
@@ -166,6 +168,8 @@ export interface SendOptions {
   readonly optimistic?: Readonly<Record<string, unknown>>;
   /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
   readonly persistMaxAge?: number;
+  /** DEV-only causal trigger tag describing why this request was sent. */
+  readonly cause?: RequestCause;
 }
 
 /** The `QueryOptions` one `send` builds; `sendOptions` carries the store-level §5.3 fields. */
@@ -181,6 +185,7 @@ function queryOptionsOf(options: SendOptions, policy: CachePolicy | undefined): 
     ...(options.variables === undefined ? {} : { variables: options.variables }),
     ...(effective === undefined ? {} : { policy: effective }),
     ...(options.setup === true ? { setup: true } : {}),
+    ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
     ...(Object.keys(sendOptions).length === 0 ? {} : { sendOptions }),
   };
 }

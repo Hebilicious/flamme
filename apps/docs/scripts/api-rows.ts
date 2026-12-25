@@ -173,6 +173,14 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'One-shot queries and mutations with masked fragment reads, cache subscriptions and optional SSR snapshots.',
   },
   {
+    key: 'runtime/testing',
+    pkg: 'runtime',
+    title: '@flamme-graphql/runtime/testing',
+    entry: 'packages/runtime/src/testing.ts',
+    blurb:
+      'Server-free deterministic mock client (`createMockClient`), strict fragment seeder (`mockFragment`), and causal request logger (`requestLog`). Zero bytes in production bundles.',
+  },
+  {
     key: 'vue',
     pkg: 'vue',
     title: '@flamme-graphql/vue',
@@ -187,6 +195,23 @@ export const SECTIONS: readonly SectionDefinition[] = [
     blurb:
       'Vue DevTools and Nuxt DevTools inspector and operations timeline plugin. Tree-shaken to 0 ' +
       'bytes in production builds.',
+  },
+  {
+    key: 'vue/ssr',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/ssr',
+    entry: 'packages/vue/src/ssr.ts',
+    blurb:
+      'Streaming SSR `@defer` HTML chunk transforms, CSP nonce-aware script serialization, and ' +
+      'post-hydration client patch buffer helpers.',
+  },
+  {
+    key: 'vue/testing',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/testing',
+    entry: 'packages/vue/src/testing.ts',
+    blurb:
+      'Thin Vue component testing helpers (`mountWithFlamme`, `createFlammeTestingPlugin`) backed by `@flamme-graphql/runtime/testing`. Zero bytes in production bundles.',
   },
   {
     key: 'vite',
@@ -297,6 +322,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it " +
       "is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it " +
       'stamps on each page record.',
+  },
+  {
+    key: 'nuxt/runtime/nitro-middleware',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt/runtime/nitro-middleware',
+    entry: 'packages/nuxt/src/runtime/nitro-middleware.ts',
+    blurb:
+      'H3 v2 / Nitro 3 server middleware registered by `@flamme-graphql/nuxt` to stream CSP ' +
+      'nonce-aware `@defer` `<script>` patch chunks before `</body>`.',
   },
   {
     key: 'nuxt/runtime/plugin',

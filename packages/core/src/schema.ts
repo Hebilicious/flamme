@@ -83,10 +83,10 @@ export const INTROSPECTION_QUERY = `query IntrospectionQuery {
 }
 fragment FullType on __Type {
   kind name
-  fields(includeDeprecated: true) { name args { ...InputValue } type { ...TypeRef } }
+  fields(includeDeprecated: true) { name args { ...InputValue } type { ...TypeRef } isDeprecated deprecationReason }
   inputFields { ...InputValue }
   interfaces { ...TypeRef }
-  enumValues(includeDeprecated: true) { name }
+  enumValues(includeDeprecated: true) { name isDeprecated deprecationReason }
   possibleTypes { ...TypeRef }
 }
 fragment InputValue on __InputValue { name type { ...TypeRef } defaultValue }
@@ -200,10 +200,53 @@ async function fromIntrospection(
     throw new SchemaError(`Introspection payload from "${file}" has no __schema field.`);
   }
   try {
-    const { buildClientSchema, printSchema } = await import('graphql');
-    const schema = buildClientSchema(inner);
+    const { DEFAULT_DEPRECATION_REASON, buildClientSchema, printSchema } = await import('graphql');
+    const normalized = normalizeIntrospectionDeprecations(inner, DEFAULT_DEPRECATION_REASON);
+    const schema = buildClientSchema(normalized);
     return { sdl: printSchema(schema), file };
   } catch (error) {
     throw new SchemaError(`Invalid introspection payload from "${file}": ${errorMessage(error)}`);
   }
+}
+
+/**
+ * Fills in `DEFAULT_DEPRECATION_REASON` when an introspection field or enum value sets
+ * `isDeprecated: true` with a null or omitted `deprecationReason`, because `buildClientSchema`
+ * ignores `isDeprecated` when `deprecationReason` is nullish.
+ */
+function normalizeIntrospectionDeprecations(
+  query: IntrospectionQuery,
+  defaultReason: string,
+): IntrospectionQuery {
+  const schema = query['__schema'];
+  if (!Array.isArray(schema.types)) {
+    return query;
+  }
+  const types = [];
+  for (const type of schema.types) {
+    if ((type.kind === 'OBJECT' || type.kind === 'INTERFACE') && Array.isArray(type.fields)) {
+      const fields = [];
+      for (const field of type.fields) {
+        fields.push(
+          field.isDeprecated
+            ? { ...field, deprecationReason: field.deprecationReason ?? defaultReason }
+            : field,
+        );
+      }
+      types.push({ ...type, fields });
+    } else if (type.kind === 'ENUM' && Array.isArray(type.enumValues)) {
+      const enumValues = [];
+      for (const value of type.enumValues) {
+        enumValues.push(
+          value.isDeprecated
+            ? { ...value, deprecationReason: value.deprecationReason ?? defaultReason }
+            : value,
+        );
+      }
+      types.push({ ...type, enumValues });
+    } else {
+      types.push(type);
+    }
+  }
+  return { ...query, __schema: { ...schema, types } };
 }

@@ -273,17 +273,6 @@
   }
  },
  {
-  "code": "FLM1008",
-  "severity": "error",
-  "message": "Directive \"@defer\" is not supported inside a fragment definition; the directive belongs on the spread in the operation that requests the data.",
-  "location": {
-   "file": "src/broken/DeferInFragment.gql",
-   "line": 2,
-   "column": 16,
-   "length": 1
-  }
- },
- {
   "code": "FLM1026",
   "severity": "error",
   "message": "The @defer label \"same\" is used twice in \"DeferLabel\"; labels must be unique across a document so a patch can be attributed.",
@@ -1087,6 +1076,127 @@
    "file": "src/components/species.ts",
    "line": 4,
    "column": 3,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"CacheFragment\" in \"src/broken/CacheFragment.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"CacheFragment.vue\" file.",
+  "location": {
+   "file": "src/broken/CacheFragment.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"Collide\" in \"src/broken/CollideFragment.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"CollideFragment.vue\" file.",
+  "location": {
+   "file": "src/broken/CollideFragment.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"CycleA\" in \"src/broken/CycleA.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"CycleA.vue\" file.",
+  "location": {
+   "file": "src/broken/CycleA.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"CycleB\" in \"src/broken/CycleB.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"CycleB.vue\" file.",
+  "location": {
+   "file": "src/broken/CycleB.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"DeferInFragment\" in \"src/broken/DeferInFragment.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"DeferInFragment.vue\" file.",
+  "location": {
+   "file": "src/broken/DeferInFragment.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"NonComposite\" in \"src/broken/NonComposite.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"NonComposite.vue\" file.",
+  "location": {
+   "file": "src/broken/NonComposite.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"StreamInFragment\" in \"src/broken/StreamInFragment.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"StreamInFragment.vue\" file.",
+  "location": {
+   "file": "src/broken/StreamInFragment.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"UnknownThing\" in \"src/broken/UnknownThing.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"UnknownThing.vue\" file.",
+  "location": {
+   "file": "src/broken/UnknownThing.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"PageInfoFields\" in \"src/fragments/PageInfoFields.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"PageInfoFields.vue\" file.",
+  "location": {
+   "file": "src/fragments/PageInfoFields.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"SpeciesId\" in \"src/fragments/SpeciesId.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"SpeciesId.vue\" file.",
+  "location": {
+   "file": "src/fragments/SpeciesId.gql",
+   "line": 1,
+   "column": 1,
+   "length": 1
+  }
+ },
+ {
+  "code": "FLM1075",
+  "severity": "error",
+  "message": "Fragment \"UserName\" in \"src/fragments/UserName.gql\" has no owning Vue component. Place it in a single-component subfolder or beside a matching \"UserName.vue\" file.",
+  "location": {
+   "file": "src/fragments/UserName.gql",
+   "line": 1,
+   "column": 1,
    "length": 1
   }
  }

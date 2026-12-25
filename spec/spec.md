@@ -92,7 +92,7 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 | `@flamme-graphql/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `FlammeConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, the compiler plugin host (`definePlugin`, `createCompilerHost`, `defaultPlugins`, the six built-in factories `artifactsPlugin`/`propsPlugin`/`schemaPlugin`/`tsconfigPlugin`/`runtimePlugin`/`persistedPlugin`, `CompilerPlugin`, `PluginContext`, `EmitBag`, `PLUGIN_ERROR_CODE`), error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
 | `@flamme-graphql/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
 | `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `SnapshotScopeMismatchError`, `SnapshotLimitExceededError`). Cache internals (`InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `DisposalStack`, `RequestRegistry`) are internal to `Cache` and `Client` and are not exported from the public barrel. |
-| `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
+| `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useFragments`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `FragmentsHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
 | `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
 | `@flamme-graphql/cli` | no | `@acid-cat/core-ts`, `@acid-cat/spec-ts` | `flamme` (AcidCat App), `run(argv, io)`, `cliVersion`, `CliIo`, `RunOptions` (bin: `flamme`) |
 | `@flamme-graphql/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
@@ -1423,7 +1423,7 @@ export interface TypeConfig {
   /** Opts an unkeyed embedded value object into field-level merging (`cacheMerge` / `mergeTypes`). Cannot combine with non-empty `keys`. */
   readonly merge?: boolean
   /** Root `Query` field resolving one record of this type on schemas without `Query.node(id: ID!)`. */
-  readonly resolveQuery?: string | { readonly field: string; readonly arg?: string; readonly key?: string }
+  readonly resolveQuery?: string | { readonly field: string; readonly arg?: string; readonly key?: string; readonly batchField?: string; readonly batchArg?: string }
 }
 
 /** One extracted document surface, before parsing: `raw` is the document text, not yet validated. */
@@ -3506,7 +3506,7 @@ After `write()` returns `(records, fields, dirty)`:
 | 6 | Applying an optimistic layer marks the union of keys the layer's writes touch dirty; rolling it back marks the same union again. | Subscribers see optimistic values then real values with no special-casing `[houdini-architecture.md D]`. |
 | 7 | `refresh(ids)` ignores the field test and dirties every key touching those records, including masked parents. | Used by `@refetch` and by mutations that need broad invalidation `[houdini-architecture.md D]`. |
 | 8 | `markTypeStale(T)` marks every record of `T` stale and dirties the keys that read them. | A type-level invalidation is expressible without knowing record ids. |
-| 9 | After rebuilding a key's snapshot, if the new snapshot is `Object.is`-equal to the previous one the listener is **not** called; the version counter still advances. | Over-triggering costs selector re-evaluation, not re-render `[vue-reactivity-ssr.md A.0]`. |
+| 9 | After rebuilding a key's snapshot, if the new snapshot is `Object.is`-equal to the previous one and its `stale` flag is unchanged, the listener is **not** called; the version counter still advances. | Over-triggering costs selector re-evaluation, not re-render `[vue-reactivity-ssr.md A.0]`, while `refresh`/`markTypeStale` still surface fresh→stale transitions. |
 | 10 | Exactly one notification per key per microtask; `flushNow()` forces the pending set out early. | N writes in one tick produce one render `[vue-reactivity-ssr.md E.1]`. |
 
 Fragment keys are therefore `dirty` exactly when a field they selected changed. As a worked case, after the
@@ -4086,7 +4086,7 @@ ordinary `computed`s (not `isPending` calls inside the template), because a `v-i
 only what it directly tests. The `species` computed is where the narrowing happens, once, and every
 consumer downstream (the child prop, the dex number, the favourite button) sees the loaded branch.
 
-### 8.4 `useFragment`
+### 8.4 `useFragment` and `useFragments`
 
 ```ts
 export interface FragmentHandle<TData> {
@@ -4106,7 +4106,24 @@ export function useFragment<A extends Artifact<'fragment', unknown, unknown, unk
   artifact: A,
   options?: UseFragmentOptions,
 ): ThenableFragmentHandle<ArtifactData<A>>
+
+export interface FragmentsHandle<TData> {
+  readonly data: ComputedRef<readonly (TData | null)[]>
+  readonly pending: ComputedRef<boolean>
+  readonly partial: ComputedRef<boolean>
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>
+  /** Batches a `NetworkOnly` refetch of all deduplicated active `(parent, variables)` targets. */
+  refetch(): Promise<void>
+}
+
+export function useFragments<A extends Artifact<'fragment', unknown, unknown, unknown>>(
+  references: MaybeRefOrGetter<readonly (ArtifactKey<A> | null | undefined)[] | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): FragmentsHandle<ArtifactData<A>>
 ```
+
+`useFragments` is the reactive list-of-references counterpart to `useFragment`: it preserves strict 1:1 positional alignment, returns a stable frozen `[]` for `null`/`undefined`/empty lists, maps `null`/`undefined`/`@include`-`@skip`-excluded/malformed entries to `null` (emitting `FLM4002` once per fragment name for malformed non-null objects and never on `@loading` frames), deduplicates subscriptions by `(parent, artifact.hash, stableVariables, deferredOccurrence, clientDefer)` while preserving original reference objects, reconciles add-before-remove for zero churn on reorder, reuses unchanged slot and outer-array identities across cache flushes, batches `fetchMissing` across partial targets in one tick, and batches `NetworkOnly` `refetch()` across deduplicated `(parent, variables)` targets with abort-on-supersede and dispose cancellation.
 
 Semantics (D3, `[houdini-architecture.md C]`):
 
@@ -4518,6 +4535,7 @@ assignable; it is the reason a frame is typed `FragmentRef` rather than `Loading
 | First render | Loader writes → `cache.read` in `setup` returns data; no `watch`, so SSR's "default-flush watches are no-ops" rule never applies `[vue-reactivity-ssr.md A.6, E.4]` | The same `setup` code path reads the hydrated cache, so the first client render produces the same values |
 | Notifications | Microtasks do not run during a synchronous render; the SSR path reads directly `[vue-reactivity-ssr.md B.3 failure 4]` | Normal coalesced notifications resume after mount |
 | Payload | After render: `toRaw(client).serialize()` into the SSR context, emitted as `<script type="application/json" id="__FLAMME__">` | Parsed before `createFlamme({ hydrate })` |
+| Streaming `@defer` | `client.createSsrStream({ signal, onAbort })` + `@flamme-graphql/vue/ssr` (`streamDeferredHtml` / `streamDeferredChunks`) flushes the initial HTML shell + `{ snapshot, pendingDeferred }` bootstrap script, then streams CSP-nonce-aware `<script>` chunks carrying normalized `SerializedStreamPatch` deltas | Pre-mount chunks buffer in `window.__FLAMME_STREAM__` without touching DOM/cache; `attachDeferredStream(client)` after `app.mount()` drains and applies deltas via `client.applyStreamPatch` (preserve-existing-field base merge) with 0 Vapor warnings and 0 duplicate requests |
 | Multi-client (§4.10) | One payload **per client**, keyed by the generated name; every client is built, awaited and rendered with | Each client hydrates its own slice; a payload never crosses a schema, because two schemas can share a type name |
 | Freshness | `fetchedAt` is preserved so hydrated records are not immediately stale `[vue-reactivity-ssr.md D.3 rule 5]` | A hydrated read does not refetch on the first tick |
 | Teardown | Explicit `client.dispose()` after `renderToString` | `app.onUnmount` |
@@ -4775,6 +4793,9 @@ flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--d
 flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
 flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
+flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
+flamme impact   <next-schema> [--manifest <path>] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
+flamme diff     [--base <ref>] [--markdown] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
 flamme init     [--dry-run] [--human]                                        # create config, tsconfig extends, .gitignore entry
 flamme lsp      [--config <path>] [--client <name>] [--stdio]                # GraphQL Language Server over stdio
 flamme mcp                                                                   # MCP stdio server over the same AcidCat catalog
@@ -4782,17 +4803,20 @@ flamme listCatalog                                                           # l
 flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
-`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/impact/diff verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
 
 | Command | Behaviour |
 |---|---|
 | `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file. Cancelling the call before it starts to write or delete exits `130` (`1` when the compile already failed) and leaves the project unchanged; after that the command finishes writing and reports its real outcome, unless a second `SIGINT` or the end of the interrupt grace period stops the process |
 | `check` | the same pipeline without writing; emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
-| `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, types, and printed wire GraphQL |
+| `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, static list cardinality, types, and printed wire GraphQL |
 | `refs` | find the definition and every spread site of a fragment |
+| `usage` | build a read-only per-client usage index over authored schema coordinates (objects, interfaces, unions, enums, inputs); `--unused` lists coordinates unselected by analyzed documents (not a global safe-to-delete proof); `--overlaps` lists non-failing same-client Query root-field overlaps |
+| `impact` | compare the current workspace schema against a proposed next schema (SDL, introspection JSON, or URL) across source documents and repeatable `--manifest` `persisted.json` files (using plain GraphQL validation, marking manifest-only operations as `deployedOnly: true`); classifies `breaking`, `risk`, `deprecated`, and `safe`, returning a negative verdict on `--fail-on` (default `breaking`) |
+| `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both
@@ -5135,7 +5159,7 @@ expressions) are not statically composed and use `await useAwaitedQuery()`. `@fl
 | Class | Codes | Where it surfaces | What the user sees |
 |---|---|---|---|
 | **Compile-time** | FLM1001–FLM1074 | `CompileError.diagnostics`, the Vite overlay, `moon run :codegen` stderr | `file:line:col  FLM1005  Type "Species" declares key fields [id] but the selection for "species" provides none of them; …` with a hint. The build fails; nothing is emitted for the failing document |
-| **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 config module load, FLM2005 plugin hook, FLM2006–FLM2008 multi-client, FLM2009 graphql<17, FLM2010 native addon load, FLM2011 invalid native request, FLM2012 SFC analyzer or Vize seam | thrown `ConfigError` / `SchemaError` / `EmitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
+| **Config / IO** | FLM2001 invalid option, FLM2002 schema load, FLM2003 artifact write, FLM2004 config module load, FLM2005 plugin hook, FLM2006–FLM2008 multi-client, FLM2009 graphql<17, FLM2010 native addon load, FLM2011 invalid native request, FLM2012 SFC analyzer or Vize seam, FLM2013 persisted manifest load or parse, FLM2014 git base resolution | thrown `ConfigError` / `SchemaError` / `EmitError` / `ManifestError` / `GitError` / `VizeSeamError` from the CLI or the plugin | a single-line error with the config key and the expected shape; `vite` fails the build rather than serving a half-generated tree |
 | **Transport** | FLM3001 `NetworkError` (fetch rejected), FLM3002 `HttpError` (non-2xx, carries `status` and `body`), FLM3003 `GraphQLHttpError` (2xx with a non-JSON body or a `errors`-only body), FLM3004 `SubscriptionTransportError` | `QueryResult.errors`, and a rejected promise when `throwOnError` is enabled | the error view (§12.3); the store keeps its previous data and sets `fetching: false` |
 | **GraphQL execution** | no code of ours; the server's `errors[]` | `QueryResult.errors` with `data` present or `null` | `errors.length > 0 && data !== null` → render the data and an inline warning row; `data === null` → the error view |
 | **Cache / runtime misuse** | FLM4001 `MissingRecordError` (warn), FLM4002 `MissingFragmentSpreadError` (warn once per key), FLM4003 `UnknownListError` (warn), FLM4004 `UnknownPaginationError` (warn), FLM4005 `SnapshotVersionMismatchError` (throw), FLM4006 `ClientDisposedError` (**throw in every build**), FLM4007 failed mutation rollback (warn), FLM4008 shared SSR client (warn), FLM4022 `SnapshotScopeMismatchError` (throw), FLM4023 `SnapshotLimitExceededError` (throw), FLM4024 unresolved `@optimisticKey` (warn) | per code, as listed | a developer-facing message, never a user-facing one |
@@ -5332,7 +5356,14 @@ twice, once under `vize()` and once under `@vitejs/plugin-vue` (D8, REQ-5.5). Th
 same fixture through `configurePreviewServer`, so the smoke test is genuinely end to end (real HTTP, real
 bundle) without depending on an external service.
 
-### 13.5 Mock transport
+### 13.5 Mock transport and public testing harness
+
+Public server-free testing utilities ship as zero-production-byte subpath exports (`sideEffects: false`):
+
+- `@flamme-graphql/runtime/testing`: `createMockClient` (a real `Client` wired to a deterministic mock transport supporting FIFO queues, dynamic handlers, fail-fast unmatched requests or explicit parking, `AbortSignal` propagation, `@defer` incremental parts, async-generator subscriptions, and full `reset()`), `mockFragment` (strict selection validation reusing pre-merge omission detection, cache normalization, and branded `$key` creation via `createFragmentRef`), and `requestLog` (DEV/test causal request trace logger capturing per-client correlation IDs, trigger causes, merged causes on deduped/batched requests, parent `after` links, and outcomes).
+- `@flamme-graphql/vue/testing`: `mountWithFlamme` and `createFlammeTestingPlugin` (zero extra test dependencies; preserves caller-owned clients across `unmount()` unless `disposeClient: true`), plus re-exports of `createMockClient`, `mockFragment`, and `requestLog`.
+
+Internal runtime tests also retain `packages/runtime/test/helpers/mockTransport.ts` for low-level transport tests:
 
 ```ts
 // packages/runtime/test/helpers/mockTransport.ts
@@ -5482,7 +5513,7 @@ error message.
 |---|---|---|
 | **Fragment-level pagination** | `@paginate` inside a `fragment` definition is rejected at compile time with **FLM1008** and the message names the companion document it would generate (`<FragmentName>_Pagination_Query`, §7.3). Query-level pagination is fully supported, which is what the PoC uses | A paginated fragment needs a generated companion query artifact, a per-array-slot subscription, and a page store composable. The naming decision is fixed now so enabling it later changes no generated path or type name |
 | Editor language-service plugin | not shipped; `vue-tsc` and `vize check` are the type authorities | `vue-tsc` ignores `compilerOptions.plugins`, so an editor-only mechanism is invisible to CI (D7, `[extraction-and-vite.md D.2]`) |
-| `@defer` / `@stream` | not supported; a document using them is FLM1007 (unknown directive) | Incremental delivery changes the result type (`Incremental<T>`) and the SSR payload contract; the mask reference would have to be allowed to exist while its fields are still absent `[fragments-first-class.md F risk 9]` |
+| `@defer` / `@stream` | `@defer` (server multipart, client-mode companion, targeted per-occurrence retry, and streaming SSR via `@flamme-graphql/vue/ssr`) and `@stream` client delivery are supported; `@stream` SSR list-chunk HTML streaming awaits completion | Streaming SSR HTML chunking for `@stream` list items can build on the `SerializedStreamPatch` protocol |
 | Persisted-query manifest | not emitted; `hash` is on every artifact and in `manifest.json` | Needs a server-side contract the PoC does not have; the enabling identifier is already in place (§4.6) |
 | Reserved directives | the set in §7.11 is rejected with **FLM1008** | Each one changes what data is fetched or written; silently ignoring it would under-fetch |
 | Second cache backend | none; `InMemoryStorage` only | The storage interface is internal so a backend can be added without touching the cache facade (§6.1) |

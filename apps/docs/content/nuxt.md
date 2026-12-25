@@ -126,7 +126,8 @@ const { data } = useQuery(DefaultChrome);
 
 The runtime plugin handles [Server rendering](/ssr) isolation automatically:
 
-- **Per-request client:** Creates one client per SSR request and disposes it when rendering or streaming ends (`FLM4021` if a loader runs outside an app context).
+- **Per-request client:** Creates one client per SSR request and disposes it when rendering ends, or keeps the client alive when `@defer` streams remain pending after `app:rendered` until all deferred patches finish or the client disconnects (Node `res` `finish`/`close` or Web `Request.signal` `abort`, `FLM4021` if a loader runs outside an app context).
+- **Streaming `@defer` SSR:** Registers an H3 v2 / Nitro 3 server middleware (`addServerHandler({ middleware: true })`) that wraps SSR HTML `Response` objects with a streaming `ReadableStream<Uint8Array>`, injects CSP nonce-aware (`event.context.nonce`) `<script>` patch chunks before `</body>`, and auto-attaches `attachDeferredStream` on `app:mounted` in the browser (0 Vapor hydration warnings, 0 duplicate GraphQL requests).
 - **Zero-refetch hydration:** Serializes `client.serialize()` into `nuxtApp.payload.flamme` on `app:rendered` and hydrates synchronously before initial client navigation (**0 client requests**).
 - **Origin-safe headers:** Forwards `cookie` and `authorization` (`forwardHeaders`) through `$fetch` only to same-origin endpoints by default; allowlist external origins explicitly with `forwardHeadersTo`.
 
@@ -179,8 +180,8 @@ Failed reads write nothing to the serialized cache, so the client retries failed
 | `devtools`         | `true`                        | Register Vue/Nuxt DevTools panels in dev                      |
 | `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                      |
 
-Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
+Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
 
 ## Current limitations
 
-Page queries must live beside `.vue` pages (`FLM1027` for inline operations; `FLM3017` for `.ts`/`.tsx` pages). `@flamme-graphql/local` persistence is browser-only and configured manually, there is no Nitro server helper yet, and route-loader `@defer` settles on the initial payload during SSR ([Server rendering](/ssr#defer-during-ssr)).
+Page queries must live beside `.vue` pages (`FLM1027` for inline operations; `FLM3017` for `.ts`/`.tsx` pages). `@flamme-graphql/local` persistence is browser-only and configured manually, and `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).

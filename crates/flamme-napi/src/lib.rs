@@ -87,6 +87,93 @@ pub fn compile_project(request_json: String) -> napi::Result<String> {
     guarded(&request_json, flamme_core::compile_project)
 }
 
+/// Builds the schema-coordinate usage index and optional same-client Query root overlaps.
+#[napi]
+pub fn analyze_usage(request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::usage::UsageRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid usage request: {error}"),
+                )
+            })?;
+        let response = flamme_core::usage::analyze_usage(&request);
+        serde_json::to_string(&response).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize usage response: {error}"),
+            )
+        })
+    })
+}
+
+/// Compares the current workspace schema against a proposed next schema across source documents and deployed manifests.
+#[napi]
+pub fn analyze_impact(request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::impact::ImpactRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid impact request: {error}"),
+                )
+            })?;
+        let response = flamme_core::impact::analyze_impact(&request);
+        serde_json::to_string(&response).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize impact response: {error}"),
+            )
+        })
+    })
+}
+
+/// Computes static list-cardinality bounds for one GraphQL operation or fragment.
+#[napi]
+pub fn analyze_cardinality(request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::cardinality::CardinalityRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid cardinality request: {error}"),
+                )
+            })?;
+        let response = flamme_core::cardinality::analyze_cardinality_request(&request).map_err(
+            |error| napi::Error::new(napi::Status::InvalidArg, error),
+        )?;
+        serde_json::to_string(&response).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize cardinality response: {error}"),
+            )
+        })
+    })
+}
+
+/// Compares current compiled operations against base-revision operations with list cardinality regressions.
+#[napi]
+pub fn analyze_diff(request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::diff::OperationsDiffRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid diff request: {error}"),
+                )
+            })?;
+        let response = flamme_core::diff::analyze_diff(&request)
+            .map_err(|error| napi::Error::new(napi::Status::InvalidArg, error))?;
+        serde_json::to_string(&response).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize diff response: {error}"),
+            )
+        })
+    })
+}
+
 /// Creates a new in-process [`flamme_lsp::LspServer`] session from an optional
 /// [`flamme_lsp::WorkspacePreset`] JSON string and returns its numeric session id.
 #[napi]

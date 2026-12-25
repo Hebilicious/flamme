@@ -382,6 +382,112 @@ describe('the client surface', () => {
     off();
   });
 
+  it('subscribeFragment preserves nested === identity, suppresses unchanged first dirty flush, and resets on clearData', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    const document = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
+    document.subscribe(() => {});
+    await document.send({ variables: INFO_VARIABLES });
+
+    const sprite = spriteInfoArtifact();
+    const seen: Array<{ readonly name?: string; readonly sprites?: unknown } | null> = [];
+    const off = client.subscribeFragment(sprite, reference, (result) => {
+      seen.push(result.data);
+    });
+    expect(seen).toHaveLength(1);
+    const initial = seen[0];
+    expect(initial?.name).toBe('Bulbasaur');
+    expect(initial?.sprites).toEqual({ front: 'front-1.png', back: 'back-1.png' });
+
+    const layer = client.cache.createLayer(true);
+    client.cache.storage.set(SPECIES_1, 'favorite', false, layer);
+    client.cache.clearLayer(layer, { resolve: true });
+    client.flushNow();
+    expect(seen).toHaveLength(1);
+
+    client.cache.write({
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id' },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        },
+      },
+      parent: SPECIES_1,
+      data: { __typename: 'Species', id: 1, name: 'Ivysaur' },
+      variables: {},
+    });
+    client.flushNow();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.name).toBe('Ivysaur');
+    expect(seen[1]?.sprites).toBe(initial?.sprites);
+
+    const partialSprite = {
+      ...sprite,
+      hash: 'sprite-partial-hash',
+      partial: true,
+      selection: {
+        ...sprite.selection,
+        fields: {
+          ...sprite.selection.fields,
+          missingExtra: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'missingExtra',
+            visible: true,
+          },
+        },
+      },
+    };
+    const partialSeen: Array<{ readonly name?: string; readonly sprites?: unknown } | null> = [];
+    const offPartial = client.subscribeFragment(partialSprite, reference, (result) => {
+      partialSeen.push(result.data);
+    });
+    expect(partialSeen).toHaveLength(1);
+    const partialInitialSprites = partialSeen[0]?.sprites;
+
+    client.cache.write({
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id' },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        },
+      },
+      parent: SPECIES_1,
+      data: { __typename: 'Species', id: 1, name: 'Venusaur' },
+      variables: {},
+    });
+    client.flushNow();
+    expect(partialSeen).toHaveLength(2);
+    expect(partialSeen[1]?.name).toBe('Venusaur');
+    expect(partialSeen[1]?.sprites).toBe(partialInitialSprites);
+
+    const beforeClear = seen.at(-1);
+    client.cache.clearData();
+    expect(seen.at(-1)).toBeNull();
+
+    client.cache.write({
+      selection: sprite.selection,
+      parent: SPECIES_1,
+      data: {
+        __typename: 'Species',
+        id: 1,
+        name: 'Venusaur',
+        sprites: { __typename: 'SpeciesSprites', front: 'front-1.png', back: 'back-1.png' },
+      },
+      variables: {},
+    });
+    client.flushNow();
+    expect(seen.at(-1)?.sprites).not.toBe(beforeClear?.sprites);
+
+    offPartial();
+    off();
+  });
+
   it('invalidate marks the store stale and the next CacheOrNetwork send refetches', async () => {
     const { client, mock } = subject();
     mock.respond('Info', { data: infoPayload() });

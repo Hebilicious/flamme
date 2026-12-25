@@ -58,6 +58,10 @@ export interface ResolveQueryConfig {
   readonly arg?: string;
   /** Key field on the type read from cache. Defaults to the type's first configured key field (`'id'`). */
   readonly key?: string;
+  /** Optional list-returning root `Query` field for bulk resolution (e.g. `'moves'` or `'abilities'`). */
+  readonly batchField?: string;
+  /** Argument name on `batchField` accepting a list of keys (e.g. `'slugs'`). Defaults to `'ids'` when `batchField` is set. */
+  readonly batchArg?: string;
 }
 
 /** Per-type cache-key, embedded-merge, and entity-resolution configuration. */
@@ -468,10 +472,28 @@ function assertTypes(types: Readonly<Record<string, TypeConfig>>, prefix: string
         if (type.resolveQuery.key !== undefined) {
           assertNonEmptyString(type.resolveQuery.key, `${prefix}.${name}.resolveQuery.key`);
         }
+        if (type.resolveQuery.batchField !== undefined) {
+          assertNonEmptyString(
+            type.resolveQuery.batchField,
+            `${prefix}.${name}.resolveQuery.batchField`,
+          );
+        }
+        if (type.resolveQuery.batchArg !== undefined) {
+          assertNonEmptyString(
+            type.resolveQuery.batchArg,
+            `${prefix}.${name}.resolveQuery.batchArg`,
+          );
+          if (type.resolveQuery.batchField === undefined) {
+            throw new ConfigError(
+              'FLM2001',
+              `"${prefix}.${name}.resolveQuery.batchArg" requires "batchField".`,
+            );
+          }
+        }
       } else {
         throw new ConfigError(
           'FLM2001',
-          `"${prefix}.${name}.resolveQuery" must be a Query field name string or { field, arg?, key? }.`,
+          `"${prefix}.${name}.resolveQuery" must be a Query field name string or { field, arg?, key?, batchField?, batchArg? }.`,
         );
       }
     }

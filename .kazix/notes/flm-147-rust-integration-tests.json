@@ -1,0 +1,8 @@
+{
+  "summary": "Repair the flamme-core Rust integration tests and run the full integration suite in CI.",
+  "kind": "fix",
+  "changes": {
+    "core": "patch",
+    "tooling": "patch"
+  }
+}

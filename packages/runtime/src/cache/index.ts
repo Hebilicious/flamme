@@ -41,6 +41,8 @@ import {
   type SerializedChanges,
   type SerializedList,
   type SerializedPage,
+  type SerializedRecordFields,
+  type SerializedRecordLinks,
   type SnapshotLimits,
 } from '../serialize.js';
 import { GarbageCollector } from './gc.js';
@@ -73,7 +75,7 @@ import {
   toSerializedPage,
 } from './pages.js';
 import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
-import { detectPayloadOmissions } from '../omissions.js';
+import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
 import type { GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
 import { InMemoryStorage } from './storage.js';
@@ -227,8 +229,16 @@ export class Cache {
     data: unknown,
     variables: Variables,
     existingErrors?: readonly GraphQLResponseError[] | null,
+    options?: DetectPayloadOmissionsOptions,
   ): readonly GraphQLResponseError[] {
-    return detectPayloadOmissions(selection, data, variables, existingErrors, this.#fragments);
+    return detectPayloadOmissions(
+      selection,
+      data,
+      variables,
+      existingErrors,
+      this.#fragments,
+      options,
+    );
   }
 
   /**
@@ -627,7 +637,11 @@ export class Cache {
     this.#restorePreserve(validated, 'record');
   }
 
-  #restorePreserve(validated: ValidatedSnapshot, granularity: 'field' | 'record'): void {
+  #restorePreserve(
+    validated: ValidatedSnapshot,
+    granularity: 'field' | 'record',
+    touched?: Set<RecordId>,
+  ): void {
     const base = this.storage.baseLayer();
     const hadRecords = this.storage.knownRecords().size > 0;
 
@@ -637,17 +651,20 @@ export class Cache {
       for (const [recordId, fields] of Object.entries(validated.storage.records)) {
         if (!this.storage.hasRecord(recordId, base)) {
           records[recordId] = fields;
+          touched?.add(recordId);
         }
       }
       for (const [recordId, fields] of Object.entries(validated.storage.links)) {
         if (!this.storage.hasRecord(recordId, base)) {
           links[recordId] = fields;
+          touched?.add(recordId);
         }
       }
     } else {
       for (const [recordId, fields] of Object.entries(validated.storage.records)) {
         if (!this.storage.hasRecord(recordId, base)) {
           records[recordId] = fields;
+          touched?.add(recordId);
           continue;
         }
         const missing: Record<string, unknown> = {};
@@ -660,11 +677,13 @@ export class Cache {
         }
         if (hasMissing) {
           records[recordId] = missing;
+          touched?.add(recordId);
         }
       }
       for (const [recordId, fields] of Object.entries(validated.storage.links)) {
         if (!this.storage.hasRecord(recordId, base)) {
           links[recordId] = fields;
+          touched?.add(recordId);
           continue;
         }
         const missing: Record<string, string | readonly (string | null)[] | null> = {};
@@ -677,6 +696,7 @@ export class Cache {
         }
         if (hasMissing) {
           links[recordId] = missing;
+          touched?.add(recordId);
         }
       }
     }
@@ -687,9 +707,15 @@ export class Cache {
       this.lists.register(name, spec);
       if (list.parents !== undefined) {
         this.lists.restoreParents(name, list.parents, 'preserve');
+        if (touched !== undefined) {
+          for (const parentId of list.parents) {
+            touched.add(parentId);
+          }
+        }
       }
       if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
         this.lists.seed(name, list.ids, base, { preservePositions: true });
+        touched?.add(listRecordId(name));
       }
     }
 
@@ -708,8 +734,48 @@ export class Cache {
       this.#trackPage(key);
     }
 
-    if (!hadRecords) {
+    if (!hadRecords && touched === undefined) {
       this.stale.setSnapshotTime(validated.fetchedAt);
+    }
+  }
+
+  /**
+   * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`) into the base
+   * layer with preserve-existing-field semantics (never overwriting committed browser writes or
+   * touching optimistic layers), then marks touched records dirty for the caller to flush.
+   */
+  applyStreamDelta(
+    delta: {
+      readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
+      readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
+      readonly lists?: Readonly<Record<string, SerializedList>>;
+      readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly fetchedAt?: number;
+    },
+    options: Omit<HydrateOptions, 'merge'> = {},
+  ): void {
+    const limits = resolveLimits(options.limits);
+    const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
+    const fetchedAt =
+      typeof delta.fetchedAt === 'number' && Number.isFinite(delta.fetchedAt)
+        ? delta.fetchedAt
+        : undefined;
+    const validated: ValidatedSnapshot = {
+      storage: {
+        records: delta.records === undefined ? {} : validateRecords(delta.records, limits, budget),
+        links: delta.links === undefined ? {} : validateLinks(delta.links, limits, budget),
+      },
+      lists: delta.lists === undefined ? {} : validateLists(delta.lists, limits, budget),
+      pages: delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget),
+      fetchedAt: fetchedAt ?? 0,
+    };
+    const touched = new Set<RecordId>();
+    this.#restorePreserve(validated, 'field', touched);
+    if (fetchedAt !== undefined) {
+      this.stale.setSnapshotTime(fetchedAt);
+    }
+    if (touched.size > 0) {
+      this.#markRecordsDirty(touched);
     }
   }
 

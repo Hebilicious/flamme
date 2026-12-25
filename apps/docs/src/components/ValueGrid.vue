@@ -238,8 +238,9 @@ const pillars = [
           <code>.gql</code> file. The parent passes a key without reading the fragment’s fields.
         </p>
         <p v-else-if="pillar.id === 'agents-and-ci'">
-          <code>flamme check --json</code> returns deterministic diagnostics with stable FLM codes.
-          Trace queries and spreads with <code>flamme explain</code> and <code>flamme refs</code>.
+          <code>flamme check</code> returns deterministic diagnostics with stable FLM codes. Trace
+          and govern schemas with <code>flamme explain</code>, <code>flamme refs</code>,
+          <code>flamme usage</code>, <code>flamme impact</code>, and <code>flamme diff</code>.
         </p>
         <p v-else>{{ pillar.body }}</p>
       </div>

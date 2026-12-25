@@ -11,6 +11,8 @@ import { cliFailureFormat, cliFormat, type CliOutput } from '@acid-cat/core-ts';
 import {
   FailureCompileFailed,
   FailureConfigError,
+  FailureGitError,
+  FailureManifestError,
   FailureNativeUnavailable,
   FailureNotFound,
   FailureSchemaError,
@@ -20,11 +22,20 @@ import {
 import {
   documentExplain,
   fragmentRefs,
+  operationsDiff,
   projectCheck,
   projectGenerate,
   projectInit,
+  schemaImpact,
+  schemaUsage,
 } from './app.js';
-import { formatExplanation, formatReferences } from './inspect-output.js';
+import {
+  formatDiff,
+  formatExplanation,
+  formatImpact,
+  formatReferences,
+  formatUsage,
+} from './inspect-output.js';
 
 /** Renders one JSON diagnostic record in `file:line:col  FLMxxxx  message` form. */
 function formatDiagnosticRecord(diagnostic: Diagnostic): string {
@@ -95,6 +106,27 @@ export const flammeCliOutput: CliOutput = {
         return lines.join('\n');
       },
     }),
+    cliFormat(schemaUsage, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatUsage(report));
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(schemaImpact, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatImpact(report));
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(operationsDiff, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatDiff(report));
+        return lines.join('\n');
+      },
+    }),
     cliFormat(projectInit, {
       value: (report) => {
         if (report.changes.length === 0) {
@@ -126,6 +158,16 @@ export const flammeCliOutput: CliOutput = {
     cliFailureFormat(
       'SchemaError',
       FailureSchemaError,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat(
+      'ManifestError',
+      FailureManifestError,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat(
+      'GitError',
+      FailureGitError,
       (failure) => `flamme: ${failure.code}: ${failure.message}`,
     ),
     cliFailureFormat(
