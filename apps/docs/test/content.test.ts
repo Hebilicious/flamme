@@ -55,16 +55,24 @@ describe('the generated content module', () => {
     }
   });
 
-  it('walks the reading order with prev and next', () => {
+  it('walks the reading order with prev and next scoped within Docs and Guides', () => {
     const first = docs.pages[0];
     expect(first?.prev).toBeNull();
     expect(first?.next?.slug).toBe(docs.pages[1]?.slug);
     const last = docs.pages.at(-1);
     expect(last?.next).toBeNull();
+    const firstGuide = docs.pages.find((page) => page.group === 'Guides');
+    expect(firstGuide?.prev).toBeNull();
     for (const page of docs.pages) {
       labeled(page.slug, () => {
         expect(page.prev?.slug ?? null).not.toBe(page.slug);
         expect(page.next?.slug ?? null).not.toBe(page.slug);
+        expect(
+          page.prev === null || (page.prev.group === 'Guides') === (page.group === 'Guides'),
+        ).toBe(true);
+        expect(
+          page.next === null || (page.next.group === 'Guides') === (page.group === 'Guides'),
+        ).toBe(true);
       });
     }
   });

@@ -490,11 +490,30 @@ function highlight(page: PageRender, code: string, spec: FenceSpec): string {
   return html;
 }
 
+/** Renders a file path with muted directory segments, emphasized filename, and an optional `excerpt` pill. */
+function renderStyledFilePath(caption: string): string {
+  const isExcerpt = /\s+\(excerpt\)$/u.test(caption);
+  const rawPath = isExcerpt ? caption.replace(/\s+\(excerpt\)$/u, '') : caption;
+  const slash = rawPath.lastIndexOf('/');
+  const pathHtml =
+    slash === -1
+      ? `<span class="code-path-file">${escapeHtml(rawPath)}</span>`
+      : `<span class="code-path-dir">${escapeHtml(rawPath.slice(0, slash + 1))}</span><span class="code-path-file">${escapeHtml(rawPath.slice(slash + 1))}</span>`;
+  const excerptHtml = isExcerpt ? '<span class="code-excerpt">excerpt</span>' : '';
+  return `<span class="code-path"><span class="code-path-text">${pathHtml}</span>${excerptHtml}</span>`;
+}
+
 function codeFrame(body: string, spec: FenceSpec, action = COPY_CODE): string {
-  const badge = spec.label === '' ? '' : `<span class="code-lang">${escapeHtml(spec.label)}</span>`;
-  const caption =
-    spec.caption === '' ? '' : `<span class="code-caption">${escapeHtml(spec.caption)}</span>`;
-  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${badge}${caption}${body}${action}</div>`;
+  const hasHeader = spec.caption !== '' || action !== '';
+  let head = '';
+  if (hasHeader) {
+    const meta =
+      spec.caption !== ''
+        ? renderStyledFilePath(spec.caption)
+        : `<span class="code-lang-name">${escapeHtml(spec.label)}</span>`;
+    head = `<header class="code-head"><span class="code-meta">${fileLangIcon(spec.lang)}${meta}</span>${action}</header>`;
+  }
+  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${head}${body}</div>`;
 }
 
 /**
@@ -953,7 +972,7 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
         `<div class="files-panel" role="tabpanel"` +
         ` id="${groupId}-panel-${index}"` +
         ` aria-labelledby="${groupId}-tab-${index}"${hiddenAttr}>` +
-        `<div class="files-bar"><span class="files-path">${escapeHtml(spec.caption)}</span>${COPY_CODE}</div>` +
+        `<div class="files-bar">${renderStyledFilePath(spec.caption)}${COPY_CODE}</div>` +
         `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${html}</div>` +
         `</div>`
       );
@@ -1704,12 +1723,30 @@ export async function buildContent(): Promise<{
 
   const ordered = rendered.toSorted(compareReadingOrder);
   const items = ordered.map((page) => navItemOf(page));
-  const pages = ordered.map((page, index) =>
-    Object.assign(page, {
-      prev: items[index - 1] ?? null,
-      next: items[index + 1] ?? null,
-    }),
-  );
+  const trackPositions = new Map<boolean, number[]>([
+    [false, []],
+    [true, []],
+  ]);
+  for (let index = 0; index < ordered.length; index += 1) {
+    const page = ordered[index];
+    if (page === undefined) continue;
+    trackPositions.get(page.group === 'Guides')?.push(index);
+  }
+  for (const positions of trackPositions.values()) {
+    for (let pos = 0; pos < positions.length; pos += 1) {
+      const index = positions[pos];
+      if (index === undefined) continue;
+      const page = ordered[index];
+      if (page === undefined) continue;
+      const prevIdx = positions[pos - 1];
+      const nextIdx = positions[pos + 1];
+      Object.assign(page, {
+        prev: prevIdx === undefined ? null : (items[prevIdx] ?? null),
+        next: nextIdx === undefined ? null : (items[nextIdx] ?? null),
+      });
+    }
+  }
+  const pages = ordered;
 
   const sourceBySlug = new Map(sourcePages.map((page) => [page.slug, page]));
   const pageMarkdowns: PageMarkdownAsset[] = pages.flatMap((page) => {

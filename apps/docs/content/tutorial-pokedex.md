@@ -214,13 +214,6 @@ export async function createAppRouter(options: AppRouterOptions) {
 
 The generated record for `src/pages/[[id]]/+page.vue` coerces `params.id` into `$id: Int!`. Hovering a species card calls `prefetchRoute(client, router, speciesPath(id))` so the destination query starts before click and joins the navigation loader with zero duplicate requests.
 
-```proof
-id: one-request-per-navigation
-claim: Navigating to a page issues one request for its route document, and returning to an already-loaded page issues zero.
-check: one-request-per-navigation
-expected: The first navigation to a species page sends one request; navigating back to a previously visited species sends zero.
-```
-
 ## 5. Root `@loading` frames with `isLoaded` and `LoadedBranchOf`
 
 `src/pages/dex/+page.gql` declares a root `@loading` query with a counted skeleton list:
