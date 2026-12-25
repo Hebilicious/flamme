@@ -293,11 +293,19 @@ export default defineConfig({
     },
     Product: {
       keys: ['slug'],
-      resolveQuery: { field: 'product', arg: 'handle', key: 'slug' },
+      resolveQuery: {
+        field: 'product',
+        arg: 'handle',
+        key: 'slug',
+        batchField: 'products',
+        batchArg: 'handles',
+      },
     },
   },
 });
 ```
+
+Set `batchField` and `batchArg` (defaults to `'ids'`) when your schema exposes a list-returning bulk root field such as `products(handles: [String!]!): [Product!]!`. Missing-field recovery and batched `refetch()` send a single list query instead of aliased root fields and match returned rows by normalized entity key so reordered or omitted rows never misassign fields.
 
 ## Fragment props: `fragmentProp()` and runtime validation
 

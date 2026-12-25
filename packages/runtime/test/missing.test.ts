@@ -895,6 +895,107 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     }
   });
 
+  it('matches batchField results by normalized entity key across reordered and omitted rows', async () => {
+    const moveTarget: RefetchTargetSpec = {
+      field: 'move',
+      argName: 'slug',
+      argType: 'String!',
+      keyField: 'slug',
+      targetType: 'Move',
+      inlineFragment: false,
+      batchField: 'moves',
+      batchArg: 'slugs',
+      batchArgType: '[String!]',
+    };
+    const moveSelection = {
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        slug: { type: 'String', modifiers: 'String!', keyRaw: 'slug', visible: true },
+        power: { type: 'Int', modifiers: 'Int', keyRaw: 'power', visible: true },
+      },
+    };
+    const moveCompanion: Artifact<'query'> = {
+      name: 'MoveCard_Refetch_Query',
+      kind: 'query',
+      hash: 'move-card-refetch',
+      raw: 'query MoveCard_Refetch_Query($slug: String!) { move(slug: $slug) { __typename slug power } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: moveTarget,
+      selection: {
+        fields: {
+          move: {
+            type: 'Move',
+            modifiers: 'Move',
+            keyRaw: 'move(slug: $slug)',
+            visible: true,
+            selection: moveSelection,
+          },
+        },
+      },
+    };
+    const moveFragment: Artifact<'fragment'> = {
+      name: 'MoveCard',
+      kind: 'fragment',
+      hash: 'move-card-frag',
+      raw: 'fragment MoveCard on Move { slug power }',
+      rootType: 'Move',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: moveTarget,
+      refetchArtifact: moveCompanion,
+      selection: moveSelection,
+    };
+
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { Move: ['slug'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            moves: [
+              { __typename: 'Move', slug: 'surf', power: 90 },
+              { __typename: 'Move', slug: 'tackle', power: 40 },
+            ],
+          },
+          errors: [{ message: 'Surf power note', path: ['moves', 0, 'power'] }],
+        });
+      },
+    });
+    writeFields(client, 'Move:tackle', { __typename: 'Move', slug: 'tackle' });
+    writeFields(client, 'Move:missing-move', { __typename: 'Move', slug: 'missing-move' });
+    writeFields(client, 'Move:surf', { __typename: 'Move', slug: 'surf' });
+
+    const [tackleErr, missingErr, surfErr] = await Promise.all([
+      client.fetchMissingFields(moveFragment, { parent: 'Move:tackle', variables: {} }),
+      client.fetchMissingFields(moveFragment, { parent: 'Move:missing-move', variables: {} }),
+      client.fetchMissingFields(moveFragment, { parent: 'Move:surf', variables: {} }),
+    ]);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain('moves(slugs: $ids)');
+    expect(requests[0]?.variables).toEqual({ ids: ['tackle', 'missing-move', 'surf'] });
+    expect(
+      client.readFragment(moveFragment, { parent: 'Move:tackle', variables: {} }).data,
+    ).toEqual({
+      slug: 'tackle',
+      power: 40,
+    });
+    expect(
+      client.readFragment(moveFragment, { parent: 'Move:missing-move', variables: {} }).partial,
+    ).toBe(true);
+    expect(client.readFragment(moveFragment, { parent: 'Move:surf', variables: {} }).data).toEqual({
+      slug: 'surf',
+      power: 90,
+    });
+    expect(tackleErr).toEqual([]);
+    expect(missingErr).toEqual([]);
+    expect(surfErr).toEqual([{ message: 'Surf power note', path: ['moves', 0, 'power'] }]);
+    client.dispose();
+  });
+
   it('sha256Hex matches Web Crypto SHA-256 across arbitrary UTF-8 strings and block padding boundaries', async () => {
     const boundarySamples = [0, 1, 55, 56, 63, 64, 65, 119, 120, 128].map((length) =>
       'a'.repeat(length),

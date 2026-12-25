@@ -1423,7 +1423,7 @@ export interface TypeConfig {
   /** Opts an unkeyed embedded value object into field-level merging (`cacheMerge` / `mergeTypes`). Cannot combine with non-empty `keys`. */
   readonly merge?: boolean
   /** Root `Query` field resolving one record of this type on schemas without `Query.node(id: ID!)`. */
-  readonly resolveQuery?: string | { readonly field: string; readonly arg?: string; readonly key?: string }
+  readonly resolveQuery?: string | { readonly field: string; readonly arg?: string; readonly key?: string; readonly batchField?: string; readonly batchArg?: string }
 }
 
 /** One extracted document surface, before parsing: `raw` is the document text, not yet validated. */

@@ -24,8 +24,26 @@ export default defineConfig({
   include: ['src/**/*.{gql,graphql,vue}'],
   runtimeDir: '.flamme',
   types: {
-    Move: { keys: ['slug'], resolveQuery: { field: 'move', arg: 'slug', key: 'slug' } },
-    Ability: { keys: ['slug'], resolveQuery: { field: 'ability', arg: 'slug', key: 'slug' } },
+    Move: {
+      keys: ['slug'],
+      resolveQuery: {
+        field: 'move',
+        arg: 'slug',
+        key: 'slug',
+        batchField: 'moves',
+        batchArg: 'slugs',
+      },
+    },
+    Ability: {
+      keys: ['slug'],
+      resolveQuery: {
+        field: 'ability',
+        arg: 'slug',
+        key: 'slug',
+        batchField: 'abilities',
+        batchArg: 'slugs',
+      },
+    },
     Item: { keys: ['slug'] },
     SpeciesMove: {
       keys: ['learned_at', 'method', 'generation', 'move'],
@@ -45,7 +63,7 @@ export default defineConfig({
 Four decisions in this file shape the rest of the app:
 
 - **Composite and slug keys (`keys`):** `Move`, `Ability`, and `Item` key by `slug` instead of `id`. `SpeciesMove` keys by all four learnset coordinates (`learned_at`, `method`, `generation`, `move`) so each learnset row normalizes without colliding across generations.
-- **Non-`Node` resolution (`resolveQuery`):** `Move` and `Ability` point missing-field recovery and `useFragment().refetch()` at `Query.move(slug:)` and `Query.ability(slug:)` without requiring Relay's `Node` interface.
+- **Non-`Node` resolution (`resolveQuery`):** `Move` and `Ability` point single-record `refetch()` at `Query.move(slug:)` and `Query.ability(slug:)`, and bulk missing-field recovery at `Query.moves(slugs:)` and `Query.abilities(slugs:)` via `batchField` / `batchArg`, without requiring Relay's `Node` interface.
 - **Embedded value-object merging (`merge: true`):** `SpeciesSprites`, `SpeciesMedia`, `SpeciesClassification`, and `SpeciesChampions` have no ID of their own, yet different routes select different subsets of their fields (for example, `SpeciesList` selects `media { has3d }` while `Info` selects `media { artwork artworkShiny }`). Marking them `merge: true` emits them into `cacheMerge` so overlapping writes merge cleanly without dev warnings.
 - **Background loaders (`loaders: 'background'`):** Navigation commits immediately so the next page paints its `@loading` frame while the loader fetches in flight.
 

@@ -25,8 +25,16 @@ import type {
   SubscriptionSelection,
   Variables,
 } from './artifact.js';
-import type { Cache } from './cache.js';
-import { asRecord, evaluateKey, fieldNameOf, isRecord, keyFieldsForType } from './cache/keys.js';
+import type { Cache, CacheConfig } from './cache.js';
+import {
+  asRecord,
+  evaluateKey,
+  fieldNameOf,
+  isRecord,
+  keyFieldsForType,
+  recordIdFor,
+  responseKeyFor,
+} from './cache/keys.js';
 import { evaluateArguments } from './cache/read.js';
 import {
   clientMissingBatcher,
@@ -195,6 +203,7 @@ function findMissingSelection(
   excludedKeys?: ReadonlySet<string>,
   pathPrefix = '',
   force = false,
+  target?: RefetchTargetSpec,
 ): MissingSelection | null {
   const fields = selection.fields;
   if (fields === undefined) {
@@ -281,6 +290,21 @@ function findMissingSelection(
     const keySpec = fields[keyField];
     if (keySpec !== undefined && missingFields[keyField] === undefined) {
       missingFields[keyField] = keySpec;
+    }
+  }
+  if (
+    target !== undefined &&
+    responseKeyFor({ fields: missingFields }, target.keyField) === undefined
+  ) {
+    const keySpec = fields[target.keyField];
+    if (keySpec !== undefined) {
+      missingFields[target.keyField] = keySpec;
+    } else {
+      missingFields[target.keyField] = {
+        type: target.argType.replace(/!$/u, ''),
+        modifiers: target.argType,
+        keyRaw: target.keyField,
+      };
     }
   }
 
@@ -599,33 +623,72 @@ function extraVariableDefinitions(
   return { decls, values };
 }
 
+/** Derives the normalized cache record id for one item returned from a bulk `batchField` list. */
+function batchNodeRecordId(
+  config: CacheConfig,
+  target: RefetchTargetSpec,
+  node: Readonly<Record<string, unknown>>,
+  keyResponseName: string,
+): RecordId | null {
+  const typename =
+    typeof node['__typename'] === 'string' && node['__typename'].length > 0
+      ? node['__typename']
+      : target.targetType;
+  const keyValue = node[keyResponseName] ?? node[target.keyField];
+  const candidate =
+    keyValue !== undefined && keyValue !== null && keyResponseName !== target.keyField
+      ? { ...node, [target.keyField]: keyValue }
+      : node;
+  if (
+    keyFieldsForType(config, typename).every(
+      (field) => candidate[field] !== undefined && candidate[field] !== null,
+    )
+  ) {
+    return recordIdFor(config, typename, candidate);
+  }
+  if (
+    typeof keyValue === 'string' ||
+    typeof keyValue === 'number' ||
+    typeof keyValue === 'boolean'
+  ) {
+    return `${typename}:${String(keyValue)}`;
+  }
+  return null;
+}
+
 /** Partitions batched GraphQL errors by record index without duplicating top-level errors. */
 function attributeGroupErrors(
   errors: readonly GraphQLResponseError[],
   count: number,
   useBatchNodes: boolean,
   batchField: string | undefined,
+  batchIndexMap?: ReadonlyMap<number, readonly number[]>,
 ): readonly (readonly GraphQLResponseError[])[] {
   const buckets: GraphQLResponseError[][] = Array.from({ length: count }, () => []);
   for (const error of errors) {
     const path = error.path;
-    let targetIndex = 0;
+    let targetIndices: readonly number[] = [0];
     if (Array.isArray(path) && path.length > 0) {
       if (useBatchNodes && path[0] === batchField && typeof path[1] === 'number') {
-        if (path[1] >= 0 && path[1] < count) {
-          targetIndex = path[1];
+        const mapped = batchIndexMap?.get(path[1]);
+        if (mapped !== undefined && mapped.length > 0) {
+          targetIndices = mapped;
+        } else if (path[1] >= 0 && path[1] < count) {
+          targetIndices = [path[1]];
         }
       } else if (!useBatchNodes && count > 1 && typeof path[0] === 'string') {
         const match = /^_n(\d+)$/u.exec(path[0]);
         if (match?.[1] !== undefined) {
           const parsed = Number(match[1]);
           if (parsed >= 0 && parsed < count) {
-            targetIndex = parsed;
+            targetIndices = [parsed];
           }
         }
       }
     }
-    buckets[targetIndex]?.push(error);
+    for (const targetIndex of targetIndices) {
+      buckets[targetIndex]?.push(error);
+    }
   }
   return buckets;
 }
@@ -772,6 +835,7 @@ export class MissingFieldBatcher {
       attempted,
       '',
       options?.force === true,
+      target,
     );
     if (missing === null) {
       return Promise.resolve([]);
@@ -1137,16 +1201,48 @@ export class MissingFieldBatcher {
       const responseErrors: readonly GraphQLResponseError[] = response.errors ?? [];
       const data = asRecord(response.data);
       let wroteAny = false;
+      const batchIndexMap = new Map<number, readonly number[]>();
       if (data !== null) {
         if (useBatchNodes && target.batchField !== undefined) {
           const list = data[target.batchField];
           if (Array.isArray(list)) {
+            const indicesByParent = new Map<RecordId, number[]>();
             for (let index = 0; index < group.length; index += 1) {
               const entry = group[index];
-              const node = asRecord(list[index]);
-              if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
-                this.#writeRecovered(entry, node, scalars);
-                wroteAny = true;
+              if (entry === undefined) {
+                continue;
+              }
+              const bucket = indicesByParent.get(entry.parent);
+              if (bucket === undefined) {
+                indicesByParent.set(entry.parent, [index]);
+              } else {
+                bucket.push(index);
+              }
+            }
+            const keyResponseName =
+              responseKeyFor(first.missing.selection, target.keyField) ?? target.keyField;
+            for (let listIndex = 0; listIndex < list.length; listIndex += 1) {
+              const node = asRecord(list[listIndex]);
+              if (node === null) {
+                continue;
+              }
+              const recordId = batchNodeRecordId(
+                this.#client.cache.config,
+                target,
+                node,
+                keyResponseName,
+              );
+              const matched = recordId === null ? undefined : indicesByParent.get(recordId);
+              if (matched === undefined) {
+                continue;
+              }
+              batchIndexMap.set(listIndex, matched);
+              for (const groupIndex of matched) {
+                const entry = group[groupIndex];
+                if (entry !== undefined && entry.signal?.aborted !== true) {
+                  this.#writeRecovered(entry, node, scalars);
+                  wroteAny = true;
+                }
               }
             }
           }
@@ -1170,6 +1266,7 @@ export class MissingFieldBatcher {
         group.length,
         useBatchNodes,
         target.batchField,
+        batchIndexMap,
       );
       if (DEV) {
         const errorMessages = responseErrors.map((err) => err.message);
