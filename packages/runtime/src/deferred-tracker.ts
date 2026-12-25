@@ -26,6 +26,7 @@ import type {
   SubscriptionSelection,
 } from './artifact.js';
 import type { Cache } from './cache.js';
+import { evaluateKey } from './cache/keys.js';
 import type { GraphQLResponseError } from './client.js';
 import { evaluateValue } from './directives.js';
 import { NO_DEFERRED } from './incremental.js';
@@ -679,7 +680,7 @@ export class DeferredOccurrenceTracker {
         continue;
       }
       const sourceLabel = spec.sourceLabel ?? spec.label;
-      const targetRecords = resolveQueryTargetRecords(cache, artifact, spec.path);
+      const targetRecords = resolveQueryTargetRecords(cache, artifact, spec.path, variables);
 
       const activeEntries =
         activeMap === undefined
@@ -840,6 +841,12 @@ export class DeferredOccurrenceTracker {
     label: string,
     currentErrors: readonly GraphQLResponseError[] | null,
     nextErrors: readonly GraphQLResponseError[] | undefined,
+    target?: {
+      readonly recordIds: ReadonlySet<RecordId>;
+      readonly path: readonly string[];
+      readonly ownerFragment?: string;
+      readonly status: 'ready' | 'failed';
+    },
   ): readonly GraphQLResponseError[] | null {
     const byLabel = this.#queryLabelErrors.get(queryKey);
     const owned = new Set<string>(byLabel?.get(label));
@@ -855,17 +862,27 @@ export class DeferredOccurrenceTracker {
       }
     }
     const matchedStreamedKeys: string[] = [];
-    for (const [key, entry] of this.#streamedSettled) {
-      const sameOwner = entry.label === label || entry.wireLabel === label;
-      if (sameOwner) {
-        matchedStreamedKeys.push(key);
-      }
-      if (entry.errors === null) {
-        continue;
-      }
-      const target = sameOwner ? owned : siblingOwned;
-      for (const error of entry.errors) {
-        target.add(errorSignature(error));
+    if (target !== undefined) {
+      for (const [key, entry] of this.#streamedSettled) {
+        if (!target.recordIds.has(entry.recordId)) {
+          continue;
+        }
+        const sameOwner =
+          (entry.label === label || entry.wireLabel === label) &&
+          matchesDeferredPath(entry.path, target.path) &&
+          (target.ownerFragment === undefined ||
+            entry.ownerFragment === undefined ||
+            entry.ownerFragment === target.ownerFragment);
+        if (sameOwner) {
+          matchedStreamedKeys.push(key);
+        }
+        if (entry.errors === null) {
+          continue;
+        }
+        const bucket = sameOwner ? owned : siblingOwned;
+        for (const error of entry.errors) {
+          bucket.add(errorSignature(error));
+        }
       }
     }
     const kept: GraphQLResponseError[] = [];
@@ -885,16 +902,18 @@ export class DeferredOccurrenceTracker {
     }
     const updatedErrors =
       nextErrors !== undefined && nextErrors.length > 0 ? Object.freeze([...nextErrors]) : null;
-    for (const key of matchedStreamedKeys) {
-      const entry = this.#streamedSettled.get(key);
-      if (entry === undefined) {
-        continue;
+    if (target !== undefined) {
+      for (const key of matchedStreamedKeys) {
+        const entry = this.#streamedSettled.get(key);
+        if (entry === undefined) {
+          continue;
+        }
+        this.#streamedSettled.set(key, {
+          ...entry,
+          status: target.status,
+          errors: updatedErrors,
+        });
       }
-      this.#streamedSettled.set(key, {
-        ...entry,
-        status: updatedErrors === null ? 'ready' : 'failed',
-        errors: updatedErrors,
-      });
     }
     if (updatedErrors !== null) {
       this.recordQueryLabelErrors(queryKey, label, updatedErrors);
@@ -1287,6 +1306,7 @@ function resolveQueryTargetRecords(
   cache: Cache,
   artifact: Artifact,
   path: readonly string[],
+  variables: Readonly<Record<string, unknown>>,
 ): ReadonlySet<RecordId> | undefined {
   let selection: SubscriptionSelection | undefined = artifact.selection;
   let currentIds: RecordId[] = ['_ROOT_'];
@@ -1295,9 +1315,10 @@ function resolveQueryTargetRecords(
     if (field === undefined) {
       return undefined;
     }
+    const fieldKey = evaluateKey(field.keyRaw, variables);
     const nextIds: RecordId[] = [];
     for (const currentId of currentIds) {
-      const link = cache.storage.getLink(currentId, field.keyRaw);
+      const link = cache.storage.getLink(currentId, fieldKey);
       if (typeof link === 'string') {
         nextIds.push(link);
       } else if (Array.isArray(link)) {

@@ -810,4 +810,109 @@ describe('streaming SSR @defer runtime protocol', () => {
     off();
     browserClient.dispose();
   });
+
+  it('scopes streamed retry updates to targeted records and preserves failed status when fields stay missing with 0 errors', async () => {
+    const paramArtifact: Artifact<
+      'query',
+      { species?: { id: number; name: string } | null },
+      { id: number }
+    > = {
+      name: 'SpeciesByIdPage',
+      kind: 'query',
+      hash: 'species-by-id-hash',
+      raw: 'query SpeciesByIdPage($id: Int!) { species(id: $id) { id name ...EvolutionChain @defer(label: "chain") } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      deferred: pageArtifact.deferred!,
+      clientDeferredArtifacts: pageArtifact.clientDeferredArtifacts!,
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          species: {
+            ...pageArtifact.selection.fields!['species']!,
+            keyRaw: 'species(id: $id)',
+          },
+        },
+      },
+      input: { fields: { id: 'Int!' }, types: {}, defaults: {}, runtimeScalars: {} },
+    };
+
+    let mode: 'empty' | 'complete' = 'empty';
+    const browserClient = createClient({
+      fetch: async () =>
+        mode === 'empty'
+          ? { data: { node: { __typename: 'Species', id: 1 } } }
+          : {
+              data: {
+                node: {
+                  __typename: 'Species',
+                  id: 1,
+                  evolution_chain: [{ __typename: 'Species', id: 26, name: 'Raichu' }],
+                },
+              },
+            },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    browserClient.cache.registerFragment('EvolutionChain', chainSelection);
+    browserClient.cache.registerFragment('SpeciesStats', statsSelection);
+    browserClient.cache.write({
+      selection: paramArtifact.selection,
+      data: { species: { __typename: 'Species', id: 1, name: 'Pikachu' } },
+      variables: { id: 1 },
+    });
+    browserClient.cache.write({
+      selection: paramArtifact.selection,
+      data: { species: { __typename: 'Species', id: 2, name: 'Eevee' } },
+      variables: { id: 2 },
+    });
+    browserClient.hydratePendingDeferred([
+      { recordId: 'Species:1', label: 'chain', path: ['species'] },
+      { recordId: 'Species:2', label: 'chain', path: ['species'] },
+    ]);
+
+    const store1 = browserClient.observe({ artifact: paramArtifact, variables: { id: 1 } });
+    const off1 = store1.subscribe(() => undefined);
+    await store1.send({ variables: { id: 1 } });
+
+    browserClient.applyStreamPatch({
+      v: 2,
+      deferred: [
+        {
+          recordId: 'Species:1',
+          label: 'chain',
+          path: ['species'],
+          status: 'failed',
+          errors: [{ message: 'species 1 failed' }],
+        },
+        {
+          recordId: 'Species:2',
+          label: 'chain',
+          path: ['species'],
+          status: 'failed',
+          errors: [{ message: 'species 2 failed' }],
+        },
+      ],
+      hasNext: false,
+    });
+
+    await browserClient.retryQueryDeferred(store1, paramArtifact, { id: 1 }, 'chain');
+    expect(store1.state.deferred['chain']).toBe('failed');
+    expect(browserClient.readQuery(paramArtifact, { id: 1 }).deferred['chain']).toBe('failed');
+    expect(browserClient.readQuery(paramArtifact, { id: 2 }).deferred['chain']).toBe('failed');
+
+    mode = 'complete';
+    await browserClient.retryQueryDeferred(store1, paramArtifact, { id: 1 }, 'chain');
+    expect(store1.state.deferred['chain']).toBe('ready');
+    expect(browserClient.readQuery(paramArtifact, { id: 1 }).deferred['chain']).toBe('ready');
+    expect(browserClient.readQuery(paramArtifact, { id: 2 }).deferred['chain']).toBe('failed');
+    expect(
+      browserClient.readQuery(paramArtifact, { id: 2 }).errors?.map((error) => error.message),
+    ).toEqual(['species 2 failed']);
+
+    off1();
+    browserClient.dispose();
+  });
 });
