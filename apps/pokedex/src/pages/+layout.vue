@@ -513,6 +513,7 @@ onBeforeUnmount(() => {
 .lid::after {
   content: '';
   position: absolute;
+  z-index: -1;
   inset: auto 0 0;
   height: 19px;
   pointer-events: none;
@@ -530,7 +531,7 @@ onBeforeUnmount(() => {
 .crown {
   display: grid;
   height: 100%;
-  padding-bottom: 6px;
+  padding-bottom: 9px;
   gap: 12px;
   align-items: center;
   grid-template-columns: 212px minmax(0, 1fr) 48px 48px;
@@ -708,7 +709,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   align-self: flex-start;
-  margin-top: calc((var(--crown) - 59px) / 2);
+  margin-top: calc((var(--crown) - 62px) / 2);
   height: 50px;
   padding: 4px;
   border-radius: 10px;
@@ -915,8 +916,7 @@ onBeforeUnmount(() => {
   background: linear-gradient(#ffffff0f, transparent 45%, #0002), var(--rail);
   box-shadow:
     inset 0 1px #ffffff55,
-    inset 0 3px #0008,
-    inset 0 -2px #0007;
+    inset 0 -1px #0007;
 }
 .dock-content {
   display: grid;
@@ -1053,6 +1053,11 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 5rem;
 }
+.tools-grid .key:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  min-height: var(--hit);
+}
 @media (hover: hover) and (pointer: fine) {
   .sensor:hover::before {
     opacity: 1;
@@ -1115,6 +1120,9 @@ onBeforeUnmount(() => {
   }
   .brand-model {
     font-size: 1.375rem;
+  }
+  .device-title {
+    margin-top: 2px;
   }
   .sensor {
     width: 52px;
@@ -1305,10 +1313,13 @@ onBeforeUnmount(() => {
   }
   .crown {
     grid-template-columns: minmax(0, 1fr) 44px;
-    padding-bottom: 2px;
+    padding-bottom: 3px;
   }
   .sensor {
     width: 44px;
+    height: 44px;
+  }
+  .device-title a {
     height: 44px;
   }
   .optic {
@@ -1320,7 +1331,7 @@ onBeforeUnmount(() => {
   }
   .dock-content {
     grid-template-columns: 90px minmax(0, 1fr) 72px;
-    gap: 4px;
+    gap: 8px;
   }
   .dock-content :deep(.favorites) {
     grid-column: 3;
@@ -1354,7 +1365,7 @@ onBeforeUnmount(() => {
     grid-row: 1;
     grid-column: 2;
     gap: 6px;
-    justify-content: start;
+    justify-content: center;
     font-size: 0.75rem;
     padding: 0 0.5rem;
   }
@@ -1376,11 +1387,12 @@ onBeforeUnmount(() => {
   }
   .dock-content {
     grid-template-columns: 86px minmax(0, 1fr) 64px;
+    gap: 4px;
   }
 }
 @media (max-height: 31.24rem) {
   .crown {
-    padding: 0;
+    padding-bottom: 3px;
   }
   .sensor,
   .device-title a {
@@ -1395,15 +1407,15 @@ onBeforeUnmount(() => {
   }
   .app-nav {
     height: 44px;
-    margin: 0;
+    margin-top: 3px;
   }
 }
 @media (max-width: 62rem) and (max-height: 31.24rem) {
   .dock {
     display: block;
     position: absolute;
-    top: calc(env(safe-area-inset-top) + 3px);
-    right: calc(env(safe-area-inset-right) + var(--gutter) + 112px);
+    top: calc(env(safe-area-inset-top) + 6px);
+    right: calc(env(safe-area-inset-right) + var(--gutter) + var(--hit) + 8px);
     z-index: 9;
     height: 44px;
     background: transparent;
@@ -1432,13 +1444,14 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 25rem) and (max-height: 31.24rem) {
-  .dock {
+  .dock-content :deep(.favorites) {
     display: none;
   }
 }
 @media (width <= 48rem) and (31.25rem <= height < 49rem) {
   .shell {
-    --crown: 50px;
+    --crown: 56px;
+    --dock: 48px;
   }
 }
 </style>

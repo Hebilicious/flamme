@@ -94,7 +94,7 @@ function search(event: MouseEvent): void {
     align-items: center;
     height: 60px;
     background: linear-gradient(#ffffff0a, transparent 50%), var(--rail);
-    color: var(--on-rail);
+    color: var(--rail-muted);
     box-shadow:
       inset 0 1px color-mix(in srgb, var(--rail-muted) 35%, transparent),
       0 env(safe-area-inset-bottom, 0px) var(--rail);
@@ -125,20 +125,10 @@ function search(event: MouseEvent): void {
     color: var(--signal);
     filter: drop-shadow(0 0 5px var(--glow));
   }
-  .search {
-    color: var(--signal);
-    box-shadow:
-      inset 0 1px #ffffff30,
-      inset 0 -2px #0006;
-    background: var(--ink-soft);
-    margin-inline: 2px;
-  }
 }
 @media (hover: hover) and (pointer: fine) {
-  .search:hover {
+  .tab:hover:not(:focus, .is-on) {
     color: var(--on-rail);
-  }
-  .tab:hover:not(:focus) {
     background: #ffffff12;
     box-shadow: inset 0 0 0 1px var(--signal);
   }

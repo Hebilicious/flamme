@@ -320,7 +320,7 @@
   --light-yellow: var(--queued);
   --divider: color-mix(in srgb, var(--rule) 22%, var(--panel));
   --gutter: 24px;
-  --crown: 64px;
+  --crown: 70px;
   --dock: 0px;
   --screen-title: 1.875rem/2.25rem;
   --section-size: 1.125rem;
@@ -348,22 +348,20 @@
 }
 @media (min-width: 85rem) and (min-height: 50rem) {
   :root {
-    --crown: 66px;
-    --gutter: 24px;
     --screen-title: 2.125rem/2.5rem;
     --section-size: 1.25rem;
   }
 }
 @media (max-width: 69.99rem) {
   :root {
-    --crown: 60px;
+    --crown: 68px;
     --gutter: 20px;
   }
 }
 @media (max-width: 48rem) {
   :root {
-    --crown: 56px;
-    --dock: 44px;
+    --crown: 62px;
+    --dock: 56px;
     --gutter: 14px;
     --screen-title: 1.5rem/1.75rem;
     --section-size: 1rem;
@@ -376,7 +374,7 @@
 }
 @media (max-height: 31.24rem) {
   :root {
-    --crown: 48px;
+    --crown: 56px;
     --dock: 0px;
   }
 }

@@ -713,6 +713,15 @@ async function jump(to: string, focus = false) {
   z-index: 6;
   margin-top: var(--rail-gap);
 }
+.container:not(.paged) .chapter-rail::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  height: calc(var(--rail-gap) - 1px);
+  background: linear-gradient(color-mix(in srgb, var(--deck) 86%, transparent), var(--deck));
+  pointer-events: none;
+}
 .specimen-bar {
   --bar-height: 56px;
   height: var(--bar-height);
@@ -818,13 +827,9 @@ async function jump(to: string, focus = false) {
 @media (max-width: 48rem) {
   .container {
     --rail-gap: 6px;
-    padding-bottom: 0;
-  }
-  .chapter-rail {
-    bottom: 1px;
   }
   .specimen-bar {
-    padding-inline: 4px;
+    padding-inline: 6px;
     --bar-height: 52px;
   }
   .identity {
@@ -856,7 +861,7 @@ async function jump(to: string, focus = false) {
 }
 @container lcd (width < 33rem) {
   .specimen-bar:not(.floating) {
-    --bar-height: 62px;
+    --bar-height: 56px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: 1fr 1fr;
@@ -891,13 +896,13 @@ async function jump(to: string, focus = false) {
 }
 @media (max-width: 24rem) {
   .specimen-bar:not(.floating) h1 {
-    margin-inline-start: 4px;
+    margin-inline-start: 8px;
   }
   .identity img {
     display: none;
   }
   .identity {
-    padding-inline-start: 4px;
+    padding-inline-start: 8px;
   }
   .identity-text strong {
     font-size: 0.875rem;
@@ -915,17 +920,26 @@ async function jump(to: string, focus = false) {
     padding-top: 6px;
   }
 }
-@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+@media (width <= 48rem) and (height < 49rem), (width <= 62rem) and (height < 31.25rem) {
   .container {
     --rail-gap: 4px;
     --min-pad: 5px;
     padding-top: 4px;
   }
+  .container #stats {
+    padding-block: 2px;
+  }
   .chapter-rail {
     padding-block: 2px;
   }
   .specimen-bar:not(.floating) {
-    --bar-height: 48px;
+    --bar-height: var(--hit);
+  }
+}
+@container lcd (width >= 38rem) and (height < 22rem) {
+  .container #moves {
+    flex-basis: 8.5rem;
+    padding-block: 5px;
   }
 }
 </style>

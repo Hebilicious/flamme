@@ -60,6 +60,25 @@ const PROBES: Readonly<Record<string, string>> = {
       if (fit.bar > fit.screen) failed.push(width + ': the bar ends at ' + fit.bar + ' of ' + fit.screen);
       if (fit.dock.width > fit.dock.height) failed.push(width + ': the dock is horizontal');
     }`,
+  'the theme switch focus ring and first move fit in both phone orientations': `
+    for (const [width, height] of [[360, 640], [667, 375], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(ORIGIN + '/342#moves');
+      const first = page.locator('.learnset .result').first();
+      await first.waitFor();
+      const toggle = page.getByRole('switch', { name: 'Dark mode' });
+      await toggle.focus();
+      const clear = await toggle.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        return box.top >= ring && box.right + ring <= innerWidth &&
+          box.bottom + ring <= document.querySelector('main').getBoundingClientRect().top;
+      });
+      if (!clear) failed.push(width + ': theme switch focus ring crossed the edge of the lid');
+      if (!(await first.evaluate(el => el.getBoundingClientRect().bottom <= el.closest('.scene-view').getBoundingClientRect().bottom)))
+        failed.push(width + ': filters pushed the first move off the screen');
+    }`,
   'phones have no sideways scroll': `
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
@@ -447,6 +466,41 @@ const PROBES: Readonly<Record<string, string>> = {
       failed.push(...seen.map((state) => path + ': ' + state));
       if (batches.length > 2 || Math.max(...batches) > 40) failed.push(path + ': read in batches of ' + batches.join(', '));
     }`,
+  'browsing saved species on touch keeps the keyboard closed until search is requested': `
+    await page.setViewportSize({ width: 360, height: 800 });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page.goto(ORIGIN + '/6#moves');
+    const favorites = page.getByRole('dialog', { name: 'Favorites' });
+    const check = async (source) => {
+      await page.waitForURL('**/6?sheet=favorites#moves');
+      if (await favorites.evaluate(el => !el.contains(document.activeElement) || document.activeElement.matches('input')))
+        failed.push(source + ' did not keep focus in Favorites and off the keyboard');
+    };
+    await page.getByTestId('favorites-count').click();
+    await check('dock');
+    await page.keyboard.press('Escape');
+    await page.waitForURL('**/6#moves');
+    await page.getByRole('button', { name: 'Add favorite' }).click();
+    await page.getByRole('button', { name: 'Tools', exact: true }).click();
+    await page.getByRole('button', { name: 'Favorites', exact: true }).click();
+    await favorites.getByRole('link').waitFor();
+    await check('Tools');
+    const search = favorites.getByRole('searchbox');
+    await search.click();
+    await page.setViewportSize({ width: 360, height: 440 });
+    if (!(await search.isVisible()) || !(await search.evaluate(el => el === document.activeElement)))
+      failed.push('Favorites disappeared when the keyboard reduced the viewport');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await search.fill('char');
+    await favorites.getByRole('link', { name: /Charizard/ }).click();
+    await page.waitForURL('**/6');
+    await page.goBack();
+    await page.waitForURL('**/6#moves');
+    if (await favorites.isVisible()) failed.push('Back reopened Favorites');
+    await page.locator('.party-label').click();
+    const picker = page.getByRole('combobox', { name: 'Search species' });
+    if (await picker.evaluate(el => el === document.activeElement)) failed.push('Battle Box opened the keyboard');`,
   'dialogs open from their URL, and Back closes them': `
     await page.setViewportSize({ width: 934, height: 880 });
     await page.addInitScript(() => {
