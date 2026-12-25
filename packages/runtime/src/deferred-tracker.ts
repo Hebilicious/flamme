@@ -870,9 +870,7 @@ export class DeferredOccurrenceTracker {
         const sameOwner =
           (entry.label === label || entry.wireLabel === label) &&
           matchesDeferredPath(entry.path, target.path) &&
-          (target.ownerFragment === undefined ||
-            entry.ownerFragment === undefined ||
-            entry.ownerFragment === target.ownerFragment);
+          entry.ownerFragment === target.ownerFragment;
         if (sameOwner) {
           matchedStreamedKeys.push(key);
         }
@@ -1092,11 +1090,7 @@ export class DeferredOccurrenceTracker {
       if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
         continue;
       }
-      if (
-        ownerFragment !== undefined &&
-        entry.ownerFragment !== undefined &&
-        entry.ownerFragment !== ownerFragment
-      ) {
+      if (entry.ownerFragment !== ownerFragment) {
         continue;
       }
       count += 1;
@@ -1122,11 +1116,7 @@ export class DeferredOccurrenceTracker {
       if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
         continue;
       }
-      if (
-        ownerFragment !== undefined &&
-        entry.ownerFragment !== undefined &&
-        entry.ownerFragment !== ownerFragment
-      ) {
+      if (entry.ownerFragment !== ownerFragment) {
         continue;
       }
       matched.push(entry);

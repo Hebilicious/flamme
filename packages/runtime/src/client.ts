@@ -950,7 +950,9 @@ export class Client {
     const retryTarget = (status: 'ready' | 'failed') => ({
       recordIds: targetRecordIds,
       path: resolved.spec.path,
-      ...(resolved.spec.fragment === undefined ? {} : { ownerFragment: resolved.spec.fragment }),
+      ...(resolved.spec.ownerFragment === undefined
+        ? {}
+        : { ownerFragment: resolved.spec.ownerFragment }),
       status,
     });
 
