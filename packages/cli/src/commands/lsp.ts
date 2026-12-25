@@ -1,17 +1,12 @@
 /**
- * `flamme lsp`: runs the Flamme GraphQL Language Server over stdio using the
- * native `flamme-lsp` engine backed by `crates/flamme-core`.
- *
- * Loading `flamme.config.ts` and the schema in Node lets the language server
- * support TypeScript configs, introspection JSON files, and HTTP schema URLs
- * without requiring a separate Rust toolchain.
+ * `lsp.serve` (`flamme lsp`): runs the Flamme GraphQL Language Server over stdio
+ * using the native `flamme-lsp` engine backed by `crates/flamme-core`.
  */
 
 import type { Readable, Writable } from 'node:stream';
 
+import { fail, ok, type Outcome } from '@acid-cat/core-ts';
 import {
-  CompileError,
-  createDiagnostic,
   findConfigFile,
   loadNativeModule,
   missingCompilerMessage,
@@ -20,24 +15,22 @@ import {
   type ResolvedConfig,
 } from '@flamme-graphql/core';
 
+import type {
+  FailureCompileFailed,
+  FailureConfigError,
+  FailureNativeUnavailable,
+  FailureSchemaError,
+  LspServeInput,
+} from '../acidcatgen/catalog.js';
 import { clientScopeOf } from '../client-scope.js';
-import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
-import type { ResolvedIo } from '../io.js';
+import { mapCoreError } from '../errors.js';
 import { loadProjectConfig } from './project.js';
 
-/** Everything `flamme lsp` needs from the parsed command line. */
-export interface LspContext {
-  /** Resolved output sinks and working directory. */
-  readonly io: ResolvedIo;
-  /** Explicit `--config` path, if any. */
-  readonly configFile: string | undefined;
-  /** `--client <name>`: scope the server to one client of a multi-client project. */
-  readonly client: string | undefined;
-  /** Optional abort signal for stopping the stdio loop. */
+/** Runtime streams and cancellation for {@link executeLsp}. */
+export interface LspRuntime {
+  readonly cwd: string;
   readonly signal?: AbortSignal | undefined;
-  /** Input byte stream (defaults to `process.stdin`). */
   readonly input?: Readable | undefined;
-  /** Output byte stream (defaults to `process.stdout`). */
   readonly output?: Writable | undefined;
 }
 
@@ -70,12 +63,12 @@ function serializeNativeConfig(config: ResolvedConfig): Record<string, unknown> 
 }
 
 /** Builds the optional `WorkspacePreset` JSON when a project config is present. */
-async function buildWorkspacePreset(context: LspContext): Promise<string> {
-  if (context.configFile === undefined && findConfigFile(context.io.cwd) === undefined) {
+async function buildWorkspacePreset(cwd: string, input: LspServeInput): Promise<string> {
+  if (input.config === undefined && findConfigFile(cwd) === undefined) {
     return '{}';
   }
-  const project = await loadProjectConfig(context.io, context.configFile);
-  const scope = clientScopeOf(project, context.client);
+  const project = await loadProjectConfig(cwd, input.config);
+  const scope = clientScopeOf(project, input.client);
   const schema = await readSchemaSourceForCompiler(scope);
   return JSON.stringify({
     config: serializeNativeConfig(scope),
@@ -148,21 +141,32 @@ function hasLspBindings(native: NativeModule | undefined): native is NativeLspMo
   );
 }
 
-/** Runs `flamme lsp` over stdio and returns its exit code. */
-export async function runLsp(context: LspContext): Promise<ExitCode> {
+/** Runs `lsp.serve` over stdio and returns its AcidCat outcome. */
+export async function executeLsp(
+  runtime: LspRuntime,
+  input: LspServeInput,
+): Promise<
+  Outcome<
+    null,
+    FailureConfigError | FailureSchemaError | FailureCompileFailed | FailureNativeUnavailable
+  >
+> {
   const native = loadNativeModule();
   if (!hasLspBindings(native)) {
-    throw new CompileError([
-      createDiagnostic({
-        code: 'FLM2010',
-        severity: 'error',
-        message: missingCompilerMessage(),
-        location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
-      }),
-    ]);
+    return fail({
+      _tag: 'NativeUnavailable',
+      code: 'FLM2010',
+      message: missingCompilerMessage(),
+    });
   }
 
-  const presetJson = await buildWorkspacePreset(context);
+  let presetJson: string;
+  try {
+    presetJson = await buildWorkspacePreset(runtime.cwd, input);
+  } catch (error) {
+    return fail(mapCoreError(error));
+  }
+
   const sessionId = native.lspCreateSession(presetJson);
   const handleMessage = (id: number, message: string): string =>
     native.lspHandleMessage(id, message);
@@ -170,53 +174,54 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
     native.lspCloseSession(id);
   };
 
-  const input = context.input ?? process.stdin;
-  const output = context.output ?? process.stdout;
+  const inputStream = runtime.input ?? process.stdin;
+  const outputStream = runtime.output ?? process.stdout;
 
   try {
-    const exitCode = await new Promise<ExitCode>((resolve, reject) => {
+    type LspExitReason = 'ok' | 'negative';
+    const exitReason = await new Promise<LspExitReason>((resolve, reject) => {
       type TransportState = 'active' | 'draining' | 'closed';
       let state: TransportState = 'active';
       let pendingWrites = 0;
-      let pendingExit: ExitCode = EXIT_CODES.success;
+      let pendingReason: LspExitReason = 'ok';
       let buffer: Buffer = Buffer.alloc(0);
 
       const detachInput = (): void => {
-        input.off('data', onData);
-        input.off('end', onEnd);
-        input.off('error', onError);
-        input.pause();
-        const unrefable: unknown = Reflect.get(input, 'unref');
+        inputStream.off('data', onData);
+        inputStream.off('end', onEnd);
+        inputStream.off('error', onError);
+        inputStream.pause();
+        const unrefable: unknown = Reflect.get(inputStream, 'unref');
         if (typeof unrefable === 'function') {
-          Reflect.apply(unrefable, input, []);
+          Reflect.apply(unrefable, inputStream, []);
         }
-        context.signal?.removeEventListener('abort', onAbort);
+        runtime.signal?.removeEventListener('abort', onEnd);
       };
 
       const close = (): void => {
         detachInput();
-        output.off('error', onOutputError);
+        outputStream.off('error', onOutputError);
       };
 
       const settleIfDrained = (): void => {
         if (state === 'draining' && pendingWrites === 0) {
           state = 'closed';
           close();
-          resolve(pendingExit);
+          resolve(pendingReason);
         }
       };
 
-      const finish = (code: ExitCode): void => {
+      const finish = (reason: LspExitReason): void => {
         if (state !== 'active') {
           return;
         }
         state = 'draining';
-        pendingExit = code;
+        pendingReason = reason;
         detachInput();
         settleIfDrained();
       };
 
-      const fail = (error: unknown, keepOutputErrorListener = false): void => {
+      const failTransport = (error: unknown, keepOutputErrorListener = false): void => {
         if (state === 'closed') {
           return;
         }
@@ -227,10 +232,6 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
           close();
         }
         reject(error);
-      };
-
-      const onAbort = (): void => {
-        finish(EXIT_CODES.success);
       };
 
       const onData = (chunk: Buffer | string): void => {
@@ -248,7 +249,7 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
             const headerText = buffer.subarray(0, boundary.index).toString('ascii');
             const contentLength = parseContentLength(headerText);
             if (contentLength === undefined) {
-              fail(new Error('flamme lsp: missing Content-Length header'));
+              failTransport(new Error('flamme lsp: missing Content-Length header'));
               return;
             }
             const bodyStart = boundary.index + boundary.length;
@@ -262,56 +263,56 @@ export async function runLsp(context: LspContext): Promise<ExitCode> {
             const parsed: NativeLspResponse = JSON.parse(handleMessage(sessionId, body));
             for (const outgoing of parsed.messages) {
               pendingWrites += 1;
-              writeFramedMessage(output, outgoing, (writeError) => {
+              writeFramedMessage(outputStream, outgoing, (writeError) => {
                 pendingWrites -= 1;
                 if (writeError !== undefined && writeError !== null) {
-                  fail(writeError, true);
+                  failTransport(writeError, true);
                   return;
                 }
                 if (state === 'closed' && pendingWrites === 0) {
-                  output.off('error', onOutputError);
+                  outputStream.off('error', onOutputError);
                   return;
                 }
                 settleIfDrained();
               });
             }
             if (parsed.exitCode !== null) {
-              finish(parsed.exitCode === 0 ? EXIT_CODES.success : EXIT_CODES.compileError);
+              finish(parsed.exitCode === 0 ? 'ok' : 'negative');
               return;
             }
           }
         } catch (error) {
-          fail(error);
+          failTransport(error);
         }
       };
 
       const onEnd = (): void => {
-        finish(EXIT_CODES.success);
+        finish('ok');
       };
 
       const onError = (error: Error): void => {
-        fail(error);
+        failTransport(error);
       };
 
       const onOutputError = (error: Error): void => {
         if (state === 'closed') {
-          output.off('error', onOutputError);
+          outputStream.off('error', onOutputError);
           return;
         }
-        fail(error);
+        failTransport(error);
       };
 
-      if (context.signal?.aborted === true) {
-        finish(EXIT_CODES.success);
+      if (runtime.signal?.aborted === true) {
+        onEnd();
         return;
       }
-      context.signal?.addEventListener('abort', onAbort, { once: true });
-      input.on('data', onData);
-      input.on('end', onEnd);
-      input.on('error', onError);
-      output.on('error', onOutputError);
+      runtime.signal?.addEventListener('abort', onEnd, { once: true });
+      inputStream.on('data', onData);
+      inputStream.on('end', onEnd);
+      inputStream.on('error', onError);
+      outputStream.on('error', onOutputError);
     });
-    return exitCode;
+    return exitReason === 'ok' ? ok(null) : ok(null, { verdict: 'negative' });
   } finally {
     closeSession(sessionId);
   }

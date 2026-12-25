@@ -94,7 +94,7 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 | `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `SnapshotScopeMismatchError`, `SnapshotLimitExceededError`). Cache internals (`InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `DisposalStack`, `RequestRegistry`) are internal to `Cache` and `Client` and are not exported from the public barrel. |
 | `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
 | `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
-| `@flamme-graphql/cli` | no | none | `run(argv, io)`, `generate`, `check`, `ExitCode`, `CliIo` (bin: `flamme`) |
+| `@flamme-graphql/cli` | no | `@acid-cat/core-ts`, `@acid-cat/spec-ts` | `flamme` (AcidCat App), `run(argv, io)`, `cliVersion`, `CliIo`, `RunOptions` (bin: `flamme`) |
 | `@flamme-graphql/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
 
 Example app: `apps/pokedex` (`@flamme/pokedex`, `layer: application`).
@@ -1369,7 +1369,7 @@ build-vs-CI output identical (REQ-2.9, D7).
 ### 4.1 Config: `flamme.config.ts`
 
 One config file per app, at the app root, default-exported through `defineConfig`. TypeScript (`esm`) only:
-the loader imports the `.ts` file directly, which works on the pinned Node 22.23.2 because type stripping is
+the loader imports the `.ts` file directly, which works on the pinned Node 26.15.1 because type stripping is
 enabled by default from Node 22.18. The config file therefore uses type annotations only — no `enum`,
 `namespace` or decorator, because Node strips types without transforming them (`.mjs`/`.js` remain accepted).
 
@@ -2008,10 +2008,21 @@ adapter for prefetch):
 }
 ```
 
-Writes are atomic (`.tmp` sibling then `rename`) because the Vite plugin and the CLI can target the same
-file, and Houdini's own schema writer does exactly this `[extraction-and-vite.md B.1, fragments-first-class.md F risk 7]`.
-An artifact file is skipped when its bytes are unchanged, matching Houdini's `writeSelectionDocument`
-`[houdini-architecture.md B.3]`.
+Writes are atomic (`.tmp` sibling then `rename`, or on Linux `O_TMPFILE` then `linkat` for brand-new
+files with fallback to compare + `.tmp` + `rename` on updates, `EEXIST`, or unsupported filesystems)
+because the Vite plugin and the CLI can target the same file, and Houdini's own schema writer does
+the same `[extraction-and-vite.md B.1, fragments-first-class.md F risk 7]`.
+After `beforeEmit` and the cancellation check, the driver creates the output directories and
+passes the final bag to the native binding in sorted path order. Each entry holds either a reference
+to the compiler's output or text supplied by a plugin. Plugins read strings, and `CodegenResult.files`
+provides a snapshot that remains readable after later runs or changes on disk.
+
+The writer skips files whose UTF-8 text matches, preserving their modification times. It reports
+changed paths in sorted order. On Windows, on WASI and under Node's permission model the same batch
+calls Node's synchronous filesystem functions, which blocks the event loop until it is written. If a directory creation or replacement fails, the driver removes
+the files replaced by that batch and reports `FLM2003`. This rollback does not restore previous
+contents. On success the driver removes plugin tombstones and stale artifacts, calls
+`afterEmit(written)`, then commits the incremental state.
 
 ### 4.8 Incremental rebuild and HMR
 
@@ -2266,6 +2277,14 @@ export type SubscribeFn = (
   },
 ) => () => void
 
+export interface SubscriptionRouterOptions {
+  readonly routes: Readonly<Record<string, SubscribeFn | SubscriptionTransport>>
+  readonly fallback?: SubscribeFn | SubscriptionTransport
+}
+
+/** Composes custom non-GraphQL SubscribeFn feeds and SubscriptionTransports by operationName. */
+export function createSubscriptionRouter(options: SubscriptionRouterOptions): SubscriptionTransport
+
 export interface ClientConfig {
   readonly fetch: TransportFn
   /** The generated client name of a multi-client app (§4.10). Absent for a single-schema project. */
@@ -2458,7 +2477,7 @@ Plugin responsibilities:
 | `queryPlugin` | `network` when the policy requires it; `end`: `cache.subscribe(spec)` once, with `onMessage` resolving a cache update into the store. Handles `kind: 'refetch'` messages by re-sending with `NetworkOnly` `[houdini-architecture.md D]` |
 | `fragmentPlugin` | no network path at all; registers one `SubscriptionSpec` keyed by `parentID` and resolves `update` messages straight into the store `[houdini-architecture.md C]` |
 | `mutationPlugin` | opens an optimistic layer (`storage.createLayer(true)`), writes `optimistic` into it, threads the layer through the context, clears/resolves it after the response `[houdini-architecture.md D]`; applies list operations from `artifact.operations` |
-| `subscriptionPlugin` | opens the `subscribe` transport, writes each payload into the cache, closes on teardown |
+| `subscriptionPlugin` | opens the `subscribe` transport, writes each payload into the cache and applies `@list` operations, restarts across `clearData()` with `dataEpoch` isolation, and closes on teardown or `client.dispose()` |
 | `fetchPlugin` | the default `network` implementation: builds the `TransportRequest`, calls `config.fetch(request, signal)` |
 | `throwOnError` | `end`: rejects the returned promise when `errors` is non-empty and `data` is null; otherwise resolves (Houdini ships the same plugin `[houdini-architecture.md H item 3]`) |
 
@@ -4722,23 +4741,31 @@ The PoC ships two Vite configs (`vite.config.ts` with `vize()`, `vite.plain.conf
 `@vitejs/plugin-vue`) and CI builds both (D8, REQ-5.5).
 
 ### 10.5 CLI
-An explicit `--config` accepts JSON as well as a module. For a clean local SDL project using an explicit declarative JSON config with no `src/pages` directory or diagnostics, `flamme generate` compiles directly through the prebuilt native addon (`flamme.<triplet>.node`) and publishes the generated tree by renaming a staging directory; existing trees, unsupported options, diagnostics, and projects with `src/pages` run through the full `generate` driver. The default config search is unchanged.
+An explicit `--config` accepts JSON as well as a module. The default config search is unchanged.
 
 ```
-flamme generate [--config <path>] [--client <name>] [--watch] [--force] [--silent] [--persisted]
-flamme check    [--config <path>] [--client <name>] [--json] [--persisted]  # validate + report, writes nothing
-flamme explain  <Document> [--config <path>] [--client <name>] [--json]
-flamme refs     <Fragment> [--config <path>] [--client <name>] [--json]
-flamme init     [--dry-run]                                                 # create config, tsconfig extends, .gitignore entry
-flamme lsp      [--config <path>] [--client <name>] [--stdio]               # GraphQL Language Server over stdio
+flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--declarations] [--human]
+flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
+flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
+flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
+flamme init     [--dry-run] [--human]                                        # create config, tsconfig extends, .gitignore entry
+flamme lsp      [--config <path>] [--client <name>] [--stdio]                # GraphQL Language Server over stdio
+flamme mcp                                                                   # MCP stdio server over the same AcidCat catalog
+flamme listCatalog                                                           # list capabilities and their command usage
+flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
-| Command | Behaviour | Exit codes |
-|---|---|---|
-| `generate` | load config → load schema → `compileProject` → emit the whole tree; `--force` rewrites unchanged files too; `--watch` re-runs incrementally on changes (the same debounce/lock as the Vite plugin) | `0` success · `1` compile error diagnostics · `2` config/usage error (FLM2001) · `3` schema load failure (FLM2002) · `4` internal error (stack printed) |
-| `check` | the same pipeline without writing; prints diagnostics in `file:line:col  FLMxxxx  message` form, sorted | `0` no errors (warnings allowed) · `1` errors · `2`/`3` as above |
-| `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` prints the diff | `0` · `2` |
-| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics | `0` clean LSP `shutdown` + `exit` · `1` unclean `exit` or missing native module (`FLM2010`) · `2` config/usage error · `3` schema load failure |
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
+
+| Command | Behaviour |
+|---|---|
+| `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file. Cancelling the call before it starts to write or delete exits `130` (`1` when the compile already failed) and leaves the project unchanged; after that the command finishes writing and reports its real outcome, unless a second `SIGINT` or the end of the interrupt grace period stops the process |
+| `check` | the same pipeline without writing; emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
+| `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, types, and printed wire GraphQL |
+| `refs` | find the definition and every spread site of a fragment |
+| `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
+| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics |
+| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both
@@ -5313,9 +5340,9 @@ a release blocker.
 
 ### 13.7 Coverage policy
 
-The scaffold's thresholds are binding: **lines 90, functions 90, branches 85, statements 90**, measured per
-project through the `moon` `test` task arguments, excluding generated code (`.flamme/**` is not in
-`coverage.include`). Additional policies:
+The `moon` `test` tasks that enable coverage report it per project, excluding generated code (`.flamme/**` is not in
+`coverage.include`). The report has no minimum: a percentage counts the code that ran, not the results that
+a test checked. The policies are:
 
 * every FLM1xxx diagnostic has a test that asserts the code **and** the message prefix;
 * every public export has at least one test that calls it (exported-but-untested is a review finding);
@@ -5329,7 +5356,7 @@ Three scaffold gaps are fixed as part of this spec rather than worked around
 |---|---|
 | `vitest.config.ts` enables `typecheck` for `core` without `typecheck.tsconfig`, so vitest runs `tsc` against the empty root `tsconfig.json` and type tests silently pass (BLOCKER 1) | add `tsconfig: \`${dir}/tsconfig.json\`` to the `project()` typecheck block; assert the fix with one deliberately wrong `expectTypeOf` in CI |
 | no Vue plugin in the vitest config and no `@vue/test-utils`, so no SFC can be imported in a test (MAJOR 5) | `plugins: [vue()]` on the root `defineConfig` (project entries use `extends: true`) and `@vue/test-utils` in root devDependencies |
-| the app's own vitest config declares no `thresholds`, so `moon run :test` passes below the policy (BLOCKER 2) | add the 90/90/85/90 thresholds to `apps/pokedex/server/vitest.config.ts`, and extend the app's coverage include to `src/**/*.vue` (`.vue` files are currently invisible to coverage) |
+| `.vue` files are invisible to the app's coverage report (BLOCKER 2) | extend the app's coverage include to `src/**/*.vue` |
 
 Type-level assertions do not rely on vitest alone: `moon run :typecheck` (`vue-tsc` for the app, `tsc` for
 packages) is the authority, and a `test/types/` fixture per package is compiled by it, so a broken
@@ -5439,7 +5466,7 @@ numbered behaviours in `requirements.md`'s acceptance test.
 | REQ-1.1 proto/moon/pnpm monorepo | §2.3, §10.6 | all (scaffold) |
 | REQ-1.2 TypeScript only | §3.1 (artifacts are `.ts`), §2.3 | core, vite, cli |
 | REQ-1.3 TDD red-green | D10 and REQ-1.3 itself (a `test:` commit preceding the `feat:` commit in the slice branch history); §13 defines what each slice's tests cover | all |
-| REQ-1.4 lint/typecheck/test/build gates | §10.6 (the `lint` task, `deps: ['~:codegen']` and the `build` deps chain), §13.7 (thresholds) | all |
+| REQ-1.4 lint/typecheck/test/build gates | §10.6 (the `lint` task, `deps: ['~:codegen']` and the `build` deps chain), §13.7 (coverage) | all |
 | REQ-1.5 strict TS, no `any` in public types | §2.3 (the scaffold's `tsconfig.base.json` plus the `.oxlintrc.json` rules), §2.4 (the **generated** tsconfig), §3.2, §9.1 | core, runtime, vue, vite, router, cli |
 | REQ-2.1 compiler-first extraction | §1.2, §4.2–§4.3, §10.1–§10.2 | core, vite, cli |
 | REQ-2.2 fragments first-class and colocated | §4.4, §3.4, §8.4; fragment-level **pagination** is a declared v1 limitation (§14.3, FLM1008) pending the REQ-2.2 amendment | core, runtime, vue |

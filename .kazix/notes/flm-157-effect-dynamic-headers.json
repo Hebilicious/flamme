@@ -1,0 +1,8 @@
+{
+  "summary": "Widen FlammeEndpointConfig.headers in @flamme-graphql/effect to accept dynamic FetchHeaders functions for per-request auth token rotation.",
+  "kind": "feature",
+  "changes": {
+    "effect": "minor",
+    "tooling": "patch"
+  }
+}
