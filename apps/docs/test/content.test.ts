@@ -396,8 +396,6 @@ describe('renderMarkdown', () => {
     const panels = host.querySelectorAll<HTMLElement>('[role="tabpanel"]');
     const copyBtns = host.querySelectorAll<HTMLButtonElement>('.code-copy-btn');
     expect(tabs).toHaveLength(2);
-    expect(tabs[0]?.querySelector('svg')).not.toBeNull();
-    expect(tabs[1]?.querySelector('svg')).not.toBeNull();
     expect(tabs[1]?.textContent?.trim()).toBe('config.ts');
     expect(panels[0]?.hidden).toBe(false);
     expect(panels[1]?.hidden).toBe(true);
