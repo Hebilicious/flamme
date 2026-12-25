@@ -466,18 +466,18 @@ describe('Species dossier with the fixture schema', () => {
     const app = await mountApp({ transport: api().transport, path: '/6?gen=1' });
     onTestFinished(() => app.dispose());
     const view = app.wrapper;
-    await waitFor(() => view.find('.learnset tbody').exists(), app.client);
+    await waitFor(() => view.find('.learnset .result').exists(), app.client);
     await view.find('[aria-label="Search learnset"]').setValue('Fly');
     const tm = view.find('.methods button[aria-label="TM"]');
     expect(tm.text()).toContain('1');
-    expect(view.find('.learnset tbody .codes').text()).toBe('Y');
-    expect(view.findAll('.learnset tbody .codes .game-mark')).toHaveLength(1);
+    expect(view.find('.learnset .result .codes').text()).toBe('Y');
+    expect(view.findAll('.learnset .result .codes .game-mark')).toHaveLength(1);
     expect(view.findAll('.games .game-mark')).toHaveLength(3);
     await button(view, 'Red / Blue', '.games').trigger('click');
-    expect(view.find('.learnset tbody').exists()).toBe(false);
+    expect(view.find('.learnset .result').exists()).toBe(false);
     expect(tm.attributes('disabled')).toBeDefined();
     await button(view, 'Yellow', '.games').trigger('click');
-    expect(view.find('.learnset tbody').text()).toContain('Fly');
+    expect(view.find('.learnset .result').text()).toContain('Fly');
     expect(tm.attributes('disabled')).toBeUndefined();
     await view.find('[data-testid="species-gen-4"]').trigger('click');
     await waitFor(() => view.find('.games').text().includes('Platinum'), app.client);
@@ -515,6 +515,7 @@ describe('Species dossier with the fixture schema', () => {
     ]);
     await button(view, 'Use Water Stone').trigger('click');
     expect(view.find('.sheet-content').text()).toBe('Use Water Stone');
+    expect(view.find('.sheet-content a').attributes('href')).toBe('/items?item=water-stone');
   });
 
   it('keeps both of Nincada’s actual conditions and the two ancestors of Venusaur', async ({
@@ -536,28 +537,31 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.findAll('.condition').map((node) => node.text())).toEqual(['Lv. 16', 'Lv. 32']);
   });
 
-  it('pages and sorts the learnset, filters by class, method, type and name, and expands STAB detail', async ({
+  it('scrolls and sorts the learnset, filters by class, method, type and name, and expands STAB detail', async ({
     onTestFinished,
   }) => {
     const app = await mountApp({ transport: api().transport, path: '/6?gen=9' });
     onTestFinished(() => app.dispose());
     const view = app.wrapper;
-    const rows = () => view.findAll('.learnset tbody');
-    await waitFor(() => rows().length === 12, app.client);
+    const rows = () => view.findAll('.learnset .result');
+    await waitFor(() => rows().length > 12, app.client);
+    const initial = rows().length;
     expect(view.findAll('.move-generations button')).toHaveLength(9);
     const first = rows()[0]!.text();
-    await view.find('[aria-label="Next page"]').trigger('click');
+    await rows()[0]!.trigger('keydown', { key: 'End' });
     expect(rows()[0]!.text()).not.toBe(first);
-    await view.find('[aria-label="First page"]').trigger('click');
+    await rows().at(-1)!.trigger('keydown', { key: 'Home' });
     expect(rows()[0]!.text()).toBe(first);
-    await button(view, 'All', '.pages').trigger('click');
+    expect(view.find('.learnset .pages').exists()).toBe(false);
     expect(rows().length).toBeGreaterThan(12);
-    await button(view, 'Power', '.learnset').trigger('click');
-    await button(view, 'Power ↑', '.learnset').trigger('click');
-    const power = rows().map((row) => row.find('td:nth-child(5)').text());
+    await view.find('button[aria-label="Sort moves"]').trigger('click');
+    await button(view, 'Power', '[role="listbox"][aria-label="Sort moves"]').trigger('click');
+    await view.find('[aria-label="Ascending"]').trigger('click');
+    const power = rows().map((row) => row.find('.power').text().replace('Pow', '').trim());
     const known = power.filter((value) => value !== '—').map(Number);
     expect(known).toEqual(known.toSorted((a, b) => b - a));
-    expect(power.at(-1)).toBe('—');
+    await rows()[0]!.trigger('keydown', { key: 'End' });
+    expect(rows().at(-1)?.find('.power').text()).toContain('—');
     await button(view, 'Special', '.filters').trigger('click');
     await view.find('.methods button[aria-label="TM"]').trigger('click');
     await view.find('button[aria-label="Move type"]').trigger('click');
@@ -566,14 +570,14 @@ describe('Species dossier with the fixture schema', () => {
     expect(rows()).toHaveLength(1);
     expect(rows()[0]!.find('.stab').text()).toContain('STAB');
     expect(rows()[0]!.find('.class-icon svg').exists()).toBe(true);
-    await rows()[0]!.find('button').trigger('click');
-    expect(view.find('td.effect').text()).toContain('Target');
-    expect(view.find('td.effect a').attributes('href')).toBe('/moves?move=fire-blast');
-    await view.find('td.effect a').trigger('click');
+    await rows()[0]!.trigger('click');
+    expect(view.find('.learnset .effect').text()).toContain('Target');
+    expect(view.find('.learnset .effect a').attributes('href')).toBe('/moves?move=fire-blast');
+    await view.find('.learnset .effect a').trigger('click');
     await waitFor(() => app.router.currentRoute.value.path === '/moves', app.client);
     app.router.back();
     await waitFor(
-      () => app.router.currentRoute.value.path === '/6' && view.find('td.effect').exists(),
+      () => app.router.currentRoute.value.path === '/6' && view.find('.learnset .effect').exists(),
       app.client,
     );
     expect(app.router.currentRoute.value.query['gen']).toBe('9');
@@ -581,9 +585,9 @@ describe('Species dossier with the fixture schema', () => {
       'value',
       'FIRE BLAST',
     );
-    expect(view.find('td.effect a').attributes('href')).toBe('/moves?move=fire-blast');
+    expect(view.find('.learnset .effect a').attributes('href')).toBe('/moves?move=fire-blast');
     await button(view, 'Reset', '.learnset').trigger('click');
-    expect(rows()).toHaveLength(12);
+    expect(rows()).toHaveLength(initial);
     await button(view, 'Status', '.filters').trigger('click');
     expect(rows().length).toBeGreaterThan(0);
     expect(view.find('.learnset .stab').exists()).toBe(false);

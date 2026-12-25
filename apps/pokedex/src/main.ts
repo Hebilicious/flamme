@@ -58,7 +58,7 @@ async function start(): Promise<void> {
   installHistoryTransitions(router, { history });
 
   if (import.meta.env.PROD && serviceWorkersSupported()) {
-    const tools = ['/party', '/types', '/moves', '/abilities'];
+    const tools = ['/party', '/types', '/moves', '/abilities', '/items'];
     let warmedCore = false;
     const warmCore = () => {
       if (warmedCore || !canWarmSpecies()) return;

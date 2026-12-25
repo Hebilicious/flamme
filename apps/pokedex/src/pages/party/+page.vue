@@ -19,7 +19,11 @@ import TypeBadge from '../../components/TypeBadge.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
 import MovesIndex from '../../documents/MovesIndex.gql';
 import AbilitiesIndex from '../../documents/AbilitiesIndex.gql';
-import ChampionsItems from '../../documents/ChampionsItems.gql';
+import { useTeamItems } from '../../team-items.js';
+import ScreenScene from '../../components/ScreenScene.vue';
+import SpecimenDial from '../../components/SpecimenDial.vue';
+import ItemIcon from '../../components/ItemIcon.vue';
+import NavLink from '../../components/NavLink.vue';
 import PartyRoster from '../../documents/PartyRoster.gql';
 import SetParty from '../../documents/SetParty.gql';
 import {
@@ -102,14 +106,7 @@ watch(
   },
   { immediate: true },
 );
-const { data: championsItems } = useQuery(
-  ChampionsItems,
-  {},
-  { enabled: () => activeMembers.value.some((member) => member.item !== null) },
-);
-const itemNames = computed(
-  () => new Map(championsItems.value?.items.map(({ slug, name }) => [slug, name])),
-);
+const { inventory, warning, duplicates } = useTeamItems();
 const index = computed(() => new Map(data.value?.speciesList?.map((s) => [s.id, s])));
 const slots = computed(() =>
   Array.from({ length: MAX_PARTY_SLOTS }, (_, i) => {
@@ -124,7 +121,7 @@ const slots = computed(() =>
     const ability = member?.ability
       ? (abilityNames.value.get(member.ability) ?? member.ability.replaceAll('-', ' '))
       : null;
-    const item = member?.item ? (itemNames.value.get(member.item) ?? member.item) : null;
+    const item = member?.item ? inventory.value.get(member.item) : null;
     return { id, name, species, multiplier, member, ability, item };
   }),
 );
@@ -137,9 +134,7 @@ watch(
 const teamTypes = computed(() =>
   slots.value.flatMap((slot) => (slot.species ? [slot.species.types] : [])),
 );
-const rows = computed(() =>
-  computePartyTypeCoverage(teamTypes.value).toSorted((a, b) => a.score - b.score),
-);
+const rows = computed(() => computePartyTypeCoverage(teamTypes.value));
 const offenseSource = computed(() => {
   const types: string[] = [];
   let chosen = 0;
@@ -207,11 +202,18 @@ function retry() {
   if (parked.value) void sync.retry();
   else void submit();
 }
-function select(id: number) {
+async function select(id: number) {
   if (typeof dialog.value !== 'number') return;
   const next = [...partyIds.value];
+  const adding = dialog.value >= next.length;
   next.splice(dialog.value, 1, id);
   save(next, (index.value.get(id)?.name ?? formatDexNumber(id)) + ' joined the party');
+  await nextTick();
+  const focus =
+    adding && next.length < MAX_PARTY_SLOTS
+      ? '.slot:not([data-member]) .choose'
+      : '[data-member="' + id + '"] .loadout-key';
+  squad.value?.querySelector<HTMLElement>(focus)?.focus();
 }
 async function reorder(from: number | null, to: number) {
   dragging.value = null;
@@ -287,197 +289,219 @@ async function reorder(from: number | null, to: number) {
         </button>
       </template>
     </div>
-    <div class="workbench">
-      <section aria-label="Party slots" class="roster">
-        <div class="squad" ref="squad">
-          <div
-            v-for="({ id, name, species, multiplier, member, ability, item }, i) in slots"
-            :key="id ?? 'empty' + i"
-            class="slot"
-            :data-member="id"
-            :data-type="species?.types[0]?.toLowerCase()"
-            :data-affected="multiplier !== null && multiplier !== 1"
-            :draggable="!!id"
-            @dragstart="dragging = i"
-            @dragend="dragging = null"
-            @dragover.prevent
-            @drop.prevent="reorder(dragging, i)"
-          >
-            <button
-              type="button"
-              class="choose"
-              :aria-label="id ? 'Replace ' + name : 'Add member to slot ' + (i + 1)"
-              @click="dialog = i"
+    <ScreenScene>
+      <div class="workbench" :class="{ empty: !count }">
+        <p v-if="warning" class="warning" role="alert">{{ warning }}</p>
+        <section aria-label="Party slots" class="roster">
+          <div class="squad" ref="squad">
+            <div
+              v-for="({ id, name, species, multiplier, member, ability, item }, i) in slots"
+              :key="id ?? 'empty' + i"
+              class="slot"
+              :data-member="id"
+              :data-type="species?.types[0]?.toLowerCase()"
+              :data-affected="multiplier !== null && multiplier !== 1"
+              :draggable="!!id"
+              @dragstart="dragging = i"
+              @dragend="dragging = null"
+              @dragover.prevent
+              @drop.prevent="reorder(dragging, i)"
             >
-              <span class="number" :class="{ measured: multiplier !== null }">0{{ i + 1 }}</span>
-              <template v-if="id">
-                <img
-                  class="sprite-icon"
-                  width="48"
-                  height="48"
-                  alt=""
-                  draggable="false"
-                  :src="species?.sprites.front ?? '/sprites/' + id + '.png'"
-                />
-                <span class="member"
-                  ><strong>{{ name }}</strong>
-                  <span class="type-line"
-                    ><TypeBadge v-for="type in species?.types" :key="type" :type="type"
-                  /></span>
-                </span>
-                <b v-if="multiplier !== null" class="hit" :data-factor="multiplier">{{
-                  formatMultiplier(multiplier)
-                }}</b>
-              </template>
-              <template v-else
-                ><span class="socket"><InstrumentIcon name="plus" :size="18" /></span
-                ><span>Add member</span></template
+              <button
+                type="button"
+                class="choose"
+                :aria-label="id ? 'Replace ' + name : 'Add member to slot ' + (i + 1)"
+                @click="dialog = i"
               >
-            </button>
-            <button
-              type="button"
-              v-if="member"
-              class="loadout-key"
-              :aria-label="'Edit ' + name + ' loadout'"
-              aria-haspopup="dialog"
-              @click="editing = member.id"
-            >
-              <span class="badges">
-                <span :title="ability ?? 'Ability'"
-                  ><InstrumentIcon name="abilities" :size="15" />{{ ability ?? 'Ability' }}</span
+                <span class="number" :class="{ measured: multiplier !== null && multiplier !== 1 }"
+                  >0{{ i + 1 }}</span
                 >
-                <span><InstrumentIcon name="shiny" :size="15" />{{ item ?? 'Item' }}</span>
-              </span>
-              <span class="move-grid">
-                <MoveChip
-                  v-for="n in MAX_MEMBER_MOVES"
-                  :key="n"
-                  :move="catalog.get(member.moves[n - 1] ?? '')"
-                  :slug="member.moves[n - 1]"
-                />
-              </span>
-              <span class="open-label"
-                ><InstrumentIcon name="moves" :size="17" />Loadout
-                <InstrumentIcon name="chevron-right" :size="15"
-              /></span>
-            </button>
-            <div v-if="id" class="controls">
-              <button
-                type="button"
-                class="icon-key"
-                :disabled="i === 0"
-                :aria-label="'Move up ' + name"
-                title="Move up"
-                @click="reorder(i, i - 1)"
-              >
-                <InstrumentIcon name="arrow-up" :size="18" />
+                <template v-if="id">
+                  <SpecimenDial :id="id" />
+                  <span class="member">
+                    <strong>{{ name }}</strong>
+                    <span class="type-line"
+                      ><TypeBadge v-for="type in species?.types" :key="type" :type="type"
+                    /></span>
+                  </span>
+                  <b
+                    v-if="multiplier !== null && multiplier !== 1"
+                    class="hit"
+                    :data-factor="multiplier"
+                    >{{ formatMultiplier(multiplier) }}</b
+                  >
+                </template>
+                <template v-else>
+                  <span class="socket"><InstrumentIcon name="plus" :size="21" /></span>
+                  <span v-if="i === count">Add a member</span>
+                </template>
               </button>
-              <button
-                type="button"
-                class="icon-key"
-                :disabled="i === count - 1"
-                :aria-label="'Move down ' + name"
-                title="Move down"
-                @click="reorder(i, i + 1)"
-              >
-                <InstrumentIcon name="arrow-down" :size="18" />
-              </button>
-              <button
-                type="button"
-                class="icon-key"
-                :aria-label="'Remove ' + name"
-                title="Remove"
-                @click="
-                  save(
-                    partyIds.filter((x) => x !== id),
-                    'Removed ' + name,
-                  )
-                "
-              >
-                <InstrumentIcon name="close" :size="18" />
-              </button>
+              <template v-if="member">
+                <div class="badges">
+                  <NavLink
+                    v-if="member.item"
+                    class="gear"
+                    :class="{ conflict: duplicates.has(member.item) }"
+                    :to="{ path: '/items', query: { item: member.item } }"
+                  >
+                    <ItemIcon v-if="item" :icon="item.icon" />
+                    {{ item?.name ?? member.item.replaceAll('-', ' ') }}
+                  </NavLink>
+                  <span v-else><InstrumentIcon name="items" :size="16" />No item</span>
+                  <span
+                    ><InstrumentIcon name="profile" :size="16" />{{
+                      member.alignment ?? 'Neutral'
+                    }}</span
+                  >
+                  <span v-if="ability"
+                    ><InstrumentIcon name="abilities" :size="16" />{{ ability }}</span
+                  >
+                </div>
+                <button
+                  type="button"
+                  class="loadout-key"
+                  :aria-label="'Edit ' + name + ' loadout'"
+                  aria-haspopup="dialog"
+                  @click="editing = member.id"
+                >
+                  <span v-if="member.moves.length" class="move-grid">
+                    <MoveChip
+                      v-for="n in MAX_MEMBER_MOVES"
+                      :key="n"
+                      :move="catalog.get(member.moves[n - 1] ?? '')"
+                      :slug="member.moves[n - 1]"
+                    />
+                  </span>
+                  <span class="open-label"
+                    ><InstrumentIcon name="moves" :size="17" />Loadout<InstrumentIcon
+                      name="chevron-right"
+                      :size="15"
+                  /></span>
+                </button>
+              </template>
+              <div v-if="id" class="controls">
+                <button
+                  type="button"
+                  class="icon-key"
+                  :disabled="i === 0"
+                  :aria-label="'Move up ' + name"
+                  title="Move up"
+                  @click="reorder(i, i - 1)"
+                >
+                  <InstrumentIcon name="arrow-up" :size="18" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-key"
+                  :disabled="i === count - 1"
+                  :aria-label="'Move down ' + name"
+                  title="Move down"
+                  @click="reorder(i, i + 1)"
+                >
+                  <InstrumentIcon name="arrow-down" :size="18" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-key"
+                  :aria-label="'Remove ' + name"
+                  title="Remove"
+                  @click="
+                    save(
+                      partyIds.filter((x) => x !== id),
+                      'Removed ' + name,
+                    )
+                  "
+                >
+                  <InstrumentIcon name="close" :size="18" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-      <section class="tool-paper coverage">
-        <div class="tool-switch" role="group" aria-label="Coverage">
-          <button type="button" :aria-pressed="!offense" @click="offense = false">Defense</button>
-          <button type="button" :aria-pressed="offense" @click="offense = true">Offense</button>
-        </div>
-        <div class="tool-empty" v-if="!data?.speciesList && errors?.length">
-          Roster unavailable.<button class="key" type="button" @click="refetch()">Retry</button>
-        </div>
-        <div class="tool-empty" v-else-if="!data?.speciesList">Loading roster…</div>
-        <div v-else-if="!count" class="tool-empty">
-          <InstrumentIcon name="party" :size="48" />
-          <h2>No members</h2>
-          <button class="key primary" type="button" @click="dialog = 0">Add a member</button>
-        </div>
-        <div class="tool-empty" v-else-if="offense && waitingForMoves">
-          <template v-if="moveErrors?.length">
-            Moves unavailable.
-            <button type="button" class="key" @click="retryMoves()">Retry</button>
-          </template>
-          <template v-else>Loading moves…</template>
-        </div>
-        <template v-else-if="offense">
-          <div class="sources legend">
-            <span v-if="offenseSource.chosen">Moves ({{ offenseSource.chosen }})</span>
-            <span v-if="offenseSource.fallback">STAB fallback · {{ offenseSource.fallback }}</span>
+        </section>
+        <section class="coverage">
+          <div v-if="count" class="tool-switch" role="group" aria-label="Coverage">
+            <button type="button" :aria-pressed="!offense" @click="offense = false">Defense</button>
+            <button type="button" :aria-pressed="offense" @click="offense = true">Offense</button>
           </div>
-          <section class="attack" v-for="group in attacks" :key="group.label">
-            <h3>
-              <b :data-factor="group.value">{{ formatMultiplier(group.value) }}</b>
-              {{ group.label }} · {{ group.types.length }}
-            </h3>
-            <div class="type-line">
-              <TypeBadge v-for="type in group.types" :key="type" :type="type" size="md" />
-            </div>
-          </section>
-        </template>
-        <template v-else>
-          <div class="breakdown" aria-live="polite">
-            <template v-if="selected">
-              <span v-for="slot in slots.slice(0, count)" :key="slot.id">
-                <span :title="slot.species?.name">{{ slot.species?.name }}</span> <b>{{
-                  formatMultiplier(slot.multiplier ?? 1)
-                }}</b>
-              </span>
+          <div class="tool-empty" v-if="!data?.speciesList && errors?.length">
+            Roster unavailable.<button class="key" type="button" @click="refetch()">Retry</button>
+          </div>
+          <div class="tool-empty" v-else-if="!data?.speciesList">Loading roster…</div>
+          <div v-else-if="!count" class="standby" aria-hidden="true">
+            <InstrumentIcon name="species" :size="220" />
+          </div>
+          <div class="tool-empty" v-else-if="offense && waitingForMoves">
+            <template v-if="moveErrors?.length">
+              Moves unavailable.
+              <button type="button" class="key" @click="retryMoves()">Retry</button>
             </template>
-            <span v-else class="tool-note">Select an incoming type</span>
+            <template v-else>Loading moves…</template>
           </div>
-          <div class="counts tool-meta">
-            <span>Incoming</span><span>Weak</span><span>4×</span><span>Resist</span
-            ><span>Immune</span>
-          </div>
-          <template v-for="row in rows" :key="row.attackType">
-            <button
-              class="counts"
-              type="button"
-              :aria-pressed="selected === row.attackType"
-              :data-type="row.attackType"
-              @click="selected = selected === row.attackType ? null : row.attackType"
-            >
-              <span class="type-line"
-                ><TypeEmblem :type="row.attackType" :size="20" />{{ row.attackType }}</span
+          <template v-else-if="offense">
+            <div class="sources legend">
+              <span v-if="offenseSource.chosen">Moves ({{ offenseSource.chosen }})</span>
+              <span v-if="offenseSource.fallback"
+                >STAB fallback · {{ offenseSource.fallback }}</span
               >
-              <span
-                v-for="(n, j) in [
-                  row.weakCount,
-                  row.quadWeakCount,
-                  row.resistCount,
-                  row.immuneCount,
-                ]"
-                :key="j"
-                :data-factor="n ? [2, 4, 0.5, 0][j] : undefined"
-                >{{ n }}</span
-              >
-            </button>
+            </div>
+            <section class="attack" v-for="group in attacks" :key="group.label">
+              <h3>
+                <b v-if="group.value !== 1" :data-factor="group.value">{{
+                  formatMultiplier(group.value)
+                }}</b>
+                {{ group.label }} · {{ group.types.length }}
+              </h3>
+              <div class="type-line">
+                <TypeBadge v-for="type in group.types" :key="type" :type="type" size="md" />
+              </div>
+            </section>
           </template>
-        </template>
-      </section>
-    </div>
+          <template v-else>
+            <div class="breakdown" aria-live="polite">
+              <strong>{{ selected ? selected + ' attacks' : 'Incoming attacks' }}</strong>
+              <span v-if="selected"
+                >{{ rows.find((row) => row.attackType === selected)?.weakCount }} weak</span
+              >
+              <span v-else>Weak / Resist</span>
+            </div>
+            <div class="board">
+              <button
+                v-for="row in rows"
+                :key="row.attackType"
+                class="counts"
+                type="button"
+                :aria-label="
+                  row.attackType +
+                  ': ' +
+                  row.weakCount +
+                  ' weak, ' +
+                  row.quadWeakCount +
+                  ' at 4×, ' +
+                  row.resistCount +
+                  ' resist, ' +
+                  row.immuneCount +
+                  ' immune'
+                "
+                :aria-pressed="selected === row.attackType"
+                :data-type="row.attackType"
+                @click="selected = selected === row.attackType ? null : row.attackType"
+              >
+                <TypeEmblem :type="row.attackType" :size="23" />
+                <strong>{{ row.attackType }}</strong>
+                <span>
+                  <b :data-factor="row.weakCount ? 2 : undefined">{{ row.weakCount }}</b>
+                  <b :data-factor="row.resistCount ? 0.5 : undefined">{{ row.resistCount }}</b>
+                </span>
+                <small>
+                  {{ row.quadWeakCount ? row.quadWeakCount + ' at 4×' : '' }}
+                  {{ row.immuneCount ? row.immuneCount + ' immune' : '' }}
+                </small>
+              </button>
+            </div>
+          </template>
+        </section>
+      </div>
+    </ScreenScene>
     <MemberLoadoutSheet
       v-if="editor?.member"
       :name="editor.name"
@@ -531,419 +555,522 @@ async function reorder(from: number | null, to: number) {
 </template>
 <style src="../../tools.css"></style>
 <style scoped>
-.counts {
-  display: grid;
-  grid-template-columns: minmax(92px, 1.6fr) repeat(4, minmax(0, 1fr));
-  width: 100%;
-  align-items: center;
-  text-align: center;
-  min-height: 32px;
-}
-.counts span:first-child {
-  text-align: left;
-}
-button.counts {
-  border-top: 1px solid var(--divider);
-  min-height: 44px;
-  font: 500 0.875rem var(--digits);
-}
-button.counts span:first-child {
-  font: 600 0.875rem var(--body);
-}
-.counts svg {
-  color: var(--type-fg);
-}
-.counts [data-factor],
-.attack b {
-  padding: 4px 8px;
-  border-radius: 4px;
-  justify-self: center;
-}
-.counts[aria-pressed='true'] {
-  box-shadow: inset 0 -2px var(--key);
-  background: var(--inset);
-}
 .builder {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  padding-block: 8px 10px;
+  height: 100cqh;
   container: box / inline-size;
 }
+.builder .tool-head {
+  margin-bottom: 6px;
+}
 .box-bar,
-.workbench {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(25rem, 36%);
-  gap: 16px;
-  align-items: start;
-}
-.box-bar {
-  align-items: center;
-}
 .team-actions,
 .sync,
-.controls,
 .badges,
-.badges > span,
+.badges > *,
+.controls,
 .open-label,
-.sources {
+.sources,
+.breakdown {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.team-actions .key {
-  flex: auto;
-  padding-inline: 6px;
-  white-space: nowrap;
+.box-bar {
+  gap: 12px;
 }
-.delete {
+.box-bar :deep(.team-rail) {
+  flex: 1;
+}
+.team-actions .key {
+  padding-inline: 10px;
+}
+.delete,
+.warning,
+.conflict {
   color: var(--key);
 }
 .sync {
-  min-height: 2rem;
+  min-height: 30px;
+  justify-content: space-between;
   gap: 8px;
 }
 .sync span {
-  flex: 1;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  overflow: hidden;
+  flex: 1;
 }
-.sync b {
-  min-width: 12ch;
+.workbench {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(21rem, 34%);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 12px;
+  gap: 16px;
 }
-.roster {
+.warning {
+  grid-column: 1/-1;
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-weight: 600;
+}
+.workbench:has(.warning) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.roster,
+.coverage {
   min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
   container: roster / inline-size;
+  padding: 3px;
 }
 .squad {
   display: grid;
+  align-content: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+  min-height: 100%;
 }
 .slot {
+  --pitch: clamp(130px, (100cqh - 224px) / 3, 206px);
   display: grid;
-  grid-template-rows: 64px minmax(0, 1fr);
-  min-width: 0;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
   position: relative;
+  min-width: 0;
   background:
     radial-gradient(
-      ellipse 85% 100% at 10% 0,
-      color-mix(in srgb, var(--type-color) 25%, transparent),
-      transparent
+      ellipse at 0 0,
+      color-mix(in srgb, var(--type-color) 30%, transparent),
+      transparent 70%
     ),
-    var(--panel);
-  border: 1px solid var(--divider);
+    var(--glass-face);
+  border: 1px solid var(--rule);
   box-shadow: var(--seam), var(--lift);
-  border-radius: 12px;
-  padding: 6px;
-  height: 14rem;
+  border-radius: 16px;
+  padding: 5px;
+  min-height: var(--pitch);
 }
 .slot:not([data-member]) {
-  background: color-mix(in srgb, var(--panel) 36%, transparent);
+  background: color-mix(in srgb, var(--glass-face) 42%, transparent);
   border: 1px dashed var(--rule);
-  box-shadow: none;
+  box-shadow: inset 0 2px 6px #0001;
 }
 .slot[data-affected='true'] {
   border-color: var(--key);
-  box-shadow: inset 3px 0 var(--key);
+  box-shadow: inset 4px 0 var(--key);
 }
 .choose {
-  min-width: 0;
-  text-align: left;
-  display: grid;
-  position: relative;
-  grid-template-columns: 22px 48px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding-inline: 4px;
-  font: 600 0.9375rem var(--body);
-  border-radius: var(--radius);
+  gap: 5px;
+  min-width: 0;
+  position: relative;
+  padding: 0 6px;
+  border-radius: 10px;
+  font: 650 1rem var(--display);
+  text-align: start;
 }
 .slot:not([data-member]) .choose {
+  grid-column: 1/-1;
   grid-row: 1/-1;
-  justify-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
+  align-self: stretch;
+  justify-content: center;
   color: var(--muted);
-}
-.slot:not([data-member]) .number {
-  position: absolute;
-  top: 8px;
-  left: 6px;
-}
-.slot[data-member] .choose {
-  cursor: grab;
+  font: 600 1rem var(--body);
 }
 .socket {
   display: grid;
   place-items: center;
-  border: 1px dashed var(--rule);
-  border-radius: 50%;
   width: 44px;
   height: 44px;
+  flex: none;
+  box-shadow:
+    inset 0 2px 4px #0004,
+    0 1px #fff5;
+  border-radius: 50%;
+  background: var(--inset);
 }
 .number {
-  color: var(--muted);
   font: 500 0.75rem var(--digits);
-  text-align: center;
+  color: var(--muted);
 }
-.member {
-  display: grid;
-  grid-template-rows: 20px 24px;
-  gap: 4px;
-  min-width: 0;
+.slot:not([data-member]) .number {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+}
+.choose .specimen-dial {
+  width: clamp(50px, 10cqw, 68px);
+  margin: 0;
+  flex: none;
 }
 .member strong {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font: 700 clamp(1rem, 4.25cqw, 1.125rem)/1.15 var(--display);
 }
 .member .type-line {
-  flex-wrap: nowrap;
   gap: 3px;
+  margin-top: 4px;
 }
 .member :deep(.type-badge) {
   font-size: 0.6875rem;
-  padding-inline: 3px;
+  padding-inline: 4px;
   gap: 2px;
 }
-.member :deep(.type-emblem) {
-  width: 13px;
+.number.measured {
+  visibility: hidden;
 }
 .hit {
   position: absolute;
-  right: 4px;
-  top: 6px;
-  font-size: 0.8125rem;
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-.loadout-key {
-  display: grid;
-  grid-template-rows: 28px minmax(0, 1fr) var(--hit);
-  gap: 6px;
-  min-width: 0;
-  border-radius: var(--radius);
+  inset-inline-start: 0;
+  font-size: 0.75rem;
+  padding: 2px;
+  border-radius: 6px;
 }
 .badges {
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: start;
+  min-width: 0;
+  gap: 2px;
+  padding-inline: 4px;
+  font: 600 0.75rem/1.3 var(--body);
   color: var(--muted);
-  font: 600 0.75rem/1rem var(--body);
-  text-transform: capitalize;
 }
-.badges > span {
+.badges > * {
   gap: 4px;
-  background: var(--inset);
-  border-radius: 5px;
-  padding: 4px 6px;
+  text-wrap: balance;
 }
-.badges > span[data-type] {
-  color: var(--type-fg);
-  background: color-mix(in srgb, var(--type-color) 24%, var(--panel));
+.badges svg {
+  flex: none;
+}
+.gear {
+  --item-size: 32px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--accent-ink) 64%, var(--ink));
+  min-height: 32px;
+  margin-inline-start: -7px;
+}
+.gear.conflict {
+  color: var(--key);
+  text-decoration: underline;
+}
+.loadout-key {
+  align-self: end;
+  grid-column: 1/-1;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 4px;
+  border-radius: 10px;
 }
 .move-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  gap: 3px;
 }
 .open-label {
   min-height: var(--hit);
-  margin-inline-end: calc(3 * var(--hit) + 6px);
-  padding-inline: 10px;
-  color: var(--accent-ink);
+  margin-right: calc(3 * var(--hit) + 4px);
+  padding: 0 6px;
   justify-content: center;
   background: var(--panel);
-  border-radius: var(--radius);
+  color: var(--accent-ink);
+  border-radius: 10px;
   border: 1px solid var(--rule);
   box-shadow: var(--seam);
-  font: 600 0.875rem var(--body);
+  font: 650 0.875rem var(--body);
 }
 .controls {
   position: absolute;
-  bottom: 6px;
-  right: 6px;
+  right: 5px;
+  bottom: 5px;
   gap: 0;
 }
 .coverage {
-  padding: 12px;
-  min-height: 24rem;
-  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  container: coverage / inline-size;
 }
 .coverage .tool-switch {
+  flex: none;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-.breakdown,
-.sources {
-  padding: 6px 8px;
-  border-radius: var(--radius);
-  background: var(--inset);
-  margin-top: 8px;
-  min-height: 3.75rem;
-}
-.breakdown {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-content: center;
-  gap: 6px;
-  font-size: 0.8125rem;
-}
-.breakdown .tool-note {
-  grid-column: 1/-1;
-}
-.breakdown > span {
-  display: flex;
-  gap: 4px;
-}
-.breakdown span span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sources {
-  flex-wrap: wrap;
-  justify-content: center;
-}
-.sources span {
+  grid-template-columns: repeat(2, 1fr);
   background: var(--rail);
   color: var(--on-rail);
-  padding: 6px 8px;
-  border-radius: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  box-shadow: var(--lift);
+}
+.coverage .tool-switch button {
+  border-radius: 9px;
+}
+.coverage .tool-switch button:hover:not([aria-pressed='true']) {
+  background-color: #ffffff13;
+}
+.coverage .tool-switch button[aria-pressed='true'] {
+  background: var(--signal);
+  color: var(--rail);
+}
+.breakdown {
+  justify-content: space-between;
+  min-height: 44px;
+  padding-inline: 4px;
+  text-transform: capitalize;
+  font: 600 0.875rem var(--body);
+}
+.breakdown span {
+  font: 500 0.75rem var(--digits);
+}
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  flex: 1;
+}
+.counts {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  text-transform: capitalize;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  gap: 2px 4px;
+  align-items: center;
+  background: linear-gradient(120deg, var(--aura), transparent), var(--glass-face);
+  border: 1px solid var(--divider);
+  box-shadow: var(--seam);
+  border-radius: 12px;
+  min-height: 72px;
+  font: 600 0.8125rem var(--body);
+}
+.counts svg {
+  color: var(--type-fg);
+}
+.counts span,
+.counts small {
+  grid-column: 1/-1;
+}
+.counts span {
+  display: flex;
+  gap: 5px;
+  font: 600 0.8125rem var(--digits);
+}
+.counts b {
+  min-width: 26px;
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+.counts small {
+  min-height: 14px;
+  font-size: 0.6875rem;
+  text-transform: none;
+}
+.counts[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--type-fg);
+  background: var(--inset);
+}
+.sources {
+  justify-content: center;
+  flex-wrap: wrap;
+  padding-block: 14px;
 }
 .attack {
   padding-block: 12px;
-  border-bottom: 1px solid var(--divider);
+  border-block-start: 1px solid var(--rule);
+}
+.attack b {
+  padding: 3px 6px;
+  border-radius: 6px;
 }
 .attack .type-line {
   margin-top: 10px;
 }
-@container box (max-width: 61rem) {
-  .workbench {
+.standby {
+  display: grid;
+  place-items: center;
+  margin: auto;
+  aspect-ratio: 1;
+  width: min(100%, 320px);
+  color: var(--accent-ink);
+  background: repeating-radial-gradient(circle, var(--aura) 0 2px, transparent 2px 20px);
+  border-radius: 50%;
+}
+.standby svg {
+  width: 80%;
+  height: auto;
+  opacity: 0.65;
+}
+@container roster (width < 37rem) {
+  .squad {
     grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
   }
-  .box-bar {
-    gap: 8px;
-    grid-template-columns: minmax(0, 1fr) minmax(21rem, 47%);
+  .slot {
+    --pitch: 122px;
+  }
+  .squad {
+    grid-auto-rows: auto;
+    align-content: start;
+  }
+  .slot:not([data-member]) .number {
+    top: 50%;
+    transform: translateY(-50%);
   }
 }
-@container box (max-width: 43rem) {
-  .box-bar {
+@container scene (width < 48rem) {
+  .workbench {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    min-height: auto;
+    padding: 6px;
+    gap: 8px;
+  }
+  .workbench:has(.warning) {
+    grid-template-rows: auto auto auto;
+  }
+  .coverage,
+  .roster {
+    overflow: visible;
+  }
+  .empty .coverage {
+    display: none;
+  }
+  .empty .roster {
+    height: 100%;
+  }
+  .empty.workbench {
+    grid-template-rows: 1fr;
+  }
+  .counts {
+    min-height: 78px;
+  }
+}
+@container box (width < 42rem) {
+  .box-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
   }
   .team-actions {
-    display: grid;
-    grid-template-columns: 1.2fr 1fr 1.12fr 0.88fr;
     gap: 4px;
   }
   .team-actions .key {
-    padding: 2px;
-    gap: 2px;
+    flex: auto;
+    padding-inline: 4px;
     font-size: 0.8125rem;
+  }
+  .tool-heading .tool-meta,
+  .new-team svg {
+    display: none;
   }
   .builder .tool-head {
     gap: 4px;
   }
-  .builder .tool-head .tool-row {
-    gap: 6px;
+  .builder .tool-heading {
+    gap: 5px;
   }
-  .coverage {
-    padding: 8px;
-  }
-  .counts.tool-meta {
-    font: 600 0.6875rem var(--body);
-  }
-}
-@container roster (max-width: 36rem) {
-  .squad {
-    gap: 6px;
-  }
-  .slot {
-    height: 21.5rem;
-    grid-template-rows: 64px minmax(0, 1fr) var(--hit);
-    padding: 4px;
-  }
-  .slot[data-member] .choose {
-    grid-template-columns: 40px minmax(0, 1fr);
-    grid-template-rows: 38px 24px;
-    gap: 2px 3px;
-    padding-inline: 0;
-    font-size: 0.8125rem;
-  }
-  .slot[data-member] .number {
-    position: absolute;
-    bottom: 6px;
-    left: 3px;
-    font-size: 0.625rem;
-  }
-  .number.measured {
-    visibility: hidden;
-  }
-  .member {
-    display: contents;
-  }
-  .member .type-line {
-    grid-column: 1/-1;
-    justify-self: end;
-  }
-  .slot .sprite-icon {
-    width: 38px;
-    height: 38px;
-  }
-  .loadout-key {
-    grid-template-rows: 48px minmax(0, 1fr) var(--hit);
-    gap: 4px;
-  }
-  .badges {
-    flex-direction: column;
-    justify-content: center;
-    gap: 0;
-  }
-  .badges > span {
-    background: transparent;
-    padding-block: 3px;
-  }
-  .move-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 3px;
-  }
-  .move-grid :deep(.move-chip) {
-    min-height: 0;
-    font-size: 0.75rem;
-  }
-  .controls {
-    position: static;
-    justify-content: center;
-  }
-  .open-label {
-    margin: 0;
-  }
-  .hit {
-    top: auto;
-    bottom: 4px;
-    left: 0;
-    right: auto;
+  .sync {
     font-size: 0.6875rem;
   }
+  .sync:has(button) {
+    flex-wrap: wrap;
+  }
 }
-@container box (max-width: 22rem) {
+@container roster (width < 22rem) {
+  .slot {
+    padding: 4px;
+  }
+  .choose {
+    gap: 4px;
+    padding-inline: 2px;
+  }
+  .number {
+    font-size: 0.6875rem;
+  }
+  .badges {
+    gap: 2px;
+    padding-inline: 3px;
+    font-size: 0.75rem;
+  }
+  .member :deep(.type-badge) {
+    font-size: 0.625rem;
+    padding-inline: 2px;
+    gap: 1px;
+  }
+  .member :deep(.type-badge .type-emblem) {
+    width: 12px;
+  }
+  .member strong {
+    font-size: 0.9375rem;
+  }
+  .choose .specimen-dial {
+    width: 44px;
+  }
+  .slot {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  }
+  .slot[data-member] .number {
+    display: none;
+  }
+  .slot .hit {
+    bottom: -2px;
+  }
+  .gear {
+    --item-size: 25px;
+    margin-inline-start: -4px;
+  }
+  .open-label {
+    gap: 4px;
+  }
+  .controls {
+    bottom: 4px;
+    right: 4px;
+  }
+  .move-grid :deep(.move-chip) {
+    font-size: 0.75rem;
+  }
+}
+@container roster (width < 19rem) {
+  .slot {
+    --pitch: 144px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .slot[data-member] .number {
+    display: block;
+  }
+  .slot .hit {
+    bottom: auto;
+  }
+  .badges {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 9px;
+  }
+  .gear {
+    margin: 0;
+  }
+  .member :deep(.type-badge) {
+    font-size: 0.6875rem;
+  }
+  .open-label svg:last-child {
+    display: none;
+  }
+}
+@container coverage (width < 20rem) {
   .counts {
-    grid-template-columns: 84px repeat(3, minmax(0, 1fr)) 50px;
-  }
-  button.counts .type-line:first-child {
+    grid-template-columns: 1fr;
     font-size: 0.75rem;
-  }
-  .coverage {
-    padding: 5px;
-  }
-  .team-actions .key {
-    font-size: 0.75rem;
-  }
-  .new-team svg {
-    display: none;
-  }
-  .member :deep(.type-emblem) {
-    display: none;
-  }
-  .breakdown {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    min-height: 5rem;
+    min-height: 86px;
   }
 }
 </style>

@@ -153,6 +153,16 @@ it('builds four unique moves from a real learnset and covers attacks per member'
   expect(wrapper.find('dialog .notice').exists()).toBe(false);
   await pick(app, 'Held item', 'Charizardite Y');
   await pick(app, 'Stat alignment', 'Jolly+Spe / −SpA');
+  const hp = wrapper.find('input[aria-label="HP Stat Points"]');
+  expect(wrapper.find('output[aria-label="HP at level 50"]').text()).toBe('153');
+  await hp.setValue('32');
+  await wrapper.find('input[aria-label="Atk Stat Points"]').setValue('32');
+  await wrapper.find('input[aria-label="Spe Stat Points"]').setValue('32');
+  expect(wrapper.find('output[aria-label="HP at level 50"]').text()).toBe('185');
+  expect(wrapper.find('output[aria-label="Spe at level 50"]').text()).toBe('134');
+  expect(wrapper.find('.budget').text()).toContain('0 / 66 left');
+  expect(wrapper.find('[aria-label="Increase Spe"]').attributes('disabled')).toBeDefined();
+  expect(wrapper.find('dialog a[href="/items?item=charizardite-y"]').exists()).toBe(true);
   await pick(app, 'Move type', 'Fire');
   expect((await find('Flamethrower')).text()).toContain('STAB');
   expect(wrapper.findAll('dialog .move-choice')).toHaveLength(1);
@@ -185,6 +195,7 @@ it('builds four unique moves from a real learnset and covers attacks per member'
             ability: 'solar-power',
             item: 'charizardite-y',
             alignment: 'Jolly',
+            points: [32, 32, 0, 0, 0, 2],
           },
           { id: 9, moves: [] },
         ],
@@ -245,7 +256,8 @@ it('previews a replacement without writing, preserves order offline and drains o
   await waitFor(() => wrapper.find('.counts[data-type="rock"]').exists(), client);
   expect(wrapper.findAll('button.counts')).toHaveLength(18);
   await wrapper.find('.counts[data-type="rock"]').trigger('click');
-  expect(wrapper.find('.breakdown').text()).toMatch(/Charizard 4×.*Blastoise 1×/);
+  expect(wrapper.find('.slot[data-member="6"] .hit').text()).toBe('4×');
+  expect(wrapper.find('.slot[data-member="9"] .hit').exists()).toBe(false);
   expect(wrapper.findAll('.slot[data-affected=true]')).toHaveLength(1);
   await button(app, 'Offense').trigger('click');
   expect(wrapper.find('.attack').text()).toContain('grass');
@@ -255,11 +267,10 @@ it('previews a replacement without writing, preserves order offline and drains o
   const hud = useFlammeTelemetry();
   const wire = hud.totalRequests.value;
   await wrapper.find('dialog input').setValue('#0025');
-  await wrapper.find('[aria-label="Choose Pikachu"]').trigger('click');
   expect(wrapper.find('.coverage-preview').text()).toContain('rock');
   expect(context.party).toEqual([6, 9]);
   expect(hud.totalRequests.value).toBe(wire);
-  await button(app, 'Replace', 'dialog').trigger('click');
+  await wrapper.find('[aria-label="Choose Pikachu"]').trigger('click');
   await waitFor(() => context.party[0] === 25 && app.local.status.pending === 0, client);
   online = false;
   window.dispatchEvent(new Event('offline'));
@@ -296,38 +307,46 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
   });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
-  await waitFor(() => wrapper.find('.chart .tool-head').text().includes('324 / 324'), client);
+  await waitFor(() => wrapper.find('.chart .tool-meta').text() === '', client);
+  expect(wrapper.find('.reading').text()).toBe('4×');
+  expect(wrapper.find('.keypad [aria-label="normal against fire / flying Neutral"]').text()).toBe(
+    'normal',
+  );
+  expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=fire&type2=flying');
+  expect(wrapper.find('.keypad [data-type="ground"]').text()).toContain('0×');
+  await button(app, 'Full chart').trigger('click');
   const labels = wrapper.findAll('.type-grid .cell').map((b) => b.attributes('aria-label'));
   expect(labels).toEqual(
     buildFullTypeChart().map(
       ({ attack, defense, multiplier }) =>
-        attack + ' against ' + defense + ' ' + formatMultiplier(multiplier),
+        attack +
+        ' against ' +
+        defense +
+        ' ' +
+        (multiplier === 1 ? 'Neutral' : formatMultiplier(multiplier)),
     ),
   );
-  expect(wrapper.find('.reading').text()).toContain('Total 4×');
-  expect(wrapper.find('.cell[aria-label="normal against fire 1×"]').text()).toBe('');
+  expect(wrapper.find('.cell[aria-label="normal against fire Neutral"]').text()).toBe('');
   expect(wrapper.find('.cell[aria-label="water against fire 2×"]').text()).toBe('2×');
-  expect(
-    wrapper.find('.sandbox-results [aria-label="normal against fire / flying 1×"]').text(),
-  ).toBe('normal');
-  expect(wrapper.find('.sandbox a').attributes('href')).toBe('/dex?type=fire&type2=flying');
-  expect(wrapper.find('.sandbox-results [data-type="ground"]').text()).toContain('0×');
   const cursor = wrapper.find('.cell[tabindex="0"]');
   await cursor.trigger('keydown', { key: 'ArrowDown' });
   expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^steel against fire/);
   await wrapper.find('.cell[tabindex="0"]').trigger('keydown', { key: 'Enter' });
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'steel', client);
-  expect(wrapper.find('.reading').text()).toContain('Total ½×');
+  expect(wrapper.find('.calculation').text()).toContain('= ½×');
   await wrapper.find('.cell[tabindex="0"]').trigger('keydown', { key: 'Escape' });
   await waitFor(() => !app.router.currentRoute.value.query['attack'], client);
   expect(wrapper.find('.cell[aria-pressed=true]').exists()).toBe(false);
   await wrapper.find('[aria-label="water against fire 2×"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'water', client);
-  await pick(app, 'First defending type', 'Ground');
-  await waitFor(() => wrapper.find('.reading').text().includes('ground'), client);
-  await pick(app, 'Second defending type', 'Rock');
-  await waitFor(() => wrapper.find('.reading').text().includes('Total 4×'), client);
-  expect(wrapper.find('.sandbox a').attributes('href')).toBe('/dex?type=ground&type2=rock');
+  await button(app, 'Defense').trigger('click');
+  await wrapper.find('[aria-label="First defending type"]').trigger('click');
+  await button(app, 'ground', 'dialog').trigger('click');
+  await waitFor(() => wrapper.find('.picks').text().includes('ground'), client);
+  await wrapper.find('[aria-label="Second defending type"]').trigger('click');
+  await button(app, 'rock', 'dialog').trigger('click');
+  await waitFor(() => wrapper.find('.reading').text().includes('4×'), client);
+  expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=ground&type2=rock');
 });
 
 it('keeps single attacks and independent chart pages available without a saved query', async ({
@@ -344,62 +363,70 @@ it('keeps single attacks and independent chart pages available without a saved q
   });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
-  await waitFor(() => wrapper.findAll('.single button').length === 18, client);
-  expect(wrapper.find('.single [data-type=ground]').text()).toContain('0×');
-  expect(wrapper.find('.single [aria-label="electric against normal 1×"]').text()).toBe('normal');
-  await pick(app, 'Attacking type', 'Ice');
+  await button(app, 'Offense').trigger('click');
+  await waitFor(() => wrapper.findAll('.keypad button').length === 18, client);
+  expect(wrapper.find('.reading').text()).toContain('0×');
+  expect(wrapper.find('.keypad [aria-label="electric against normal Neutral"]').text()).toBe(
+    'normal',
+  );
+  await wrapper.find('[aria-label="Attacking type"]').trigger('click');
+  await button(app, 'ice', 'dialog').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'ice', client);
-  expect(wrapper.find('.single [data-type=ground]').text()).toContain('2×');
+  expect(wrapper.find('.reading').text()).toContain('2×');
   await button(app, 'Full chart').trigger('click');
-  expect(wrapper.findAll('.cell')).toHaveLength(30);
+  expect(wrapper.findAll('.cell')).toHaveLength(24);
   await wrapper.find('[aria-label="Previous rows"]').trigger('click');
   await wrapper.find('[aria-label="Next columns"]').trigger('click');
   expect(wrapper.find('.cell[tabindex="0"]').attributes('aria-label')).toMatch(
-    /^normal against fighting/,
+    /^normal against rock/,
   );
 });
 
-it('searches effects and filters power, priority, class and type locally, then pages learners by 24', async ({
+it('searches effects and filters power, priority, class and type locally, then searches the whole learner list', async ({
   onTestFinished,
 }) => {
   const app = await mountApp({ transport: fixture().transport, path: '/moves' });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
   const hud = useFlammeTelemetry();
-  await waitFor(() => wrapper.find('.tool-head').text().includes('797 of 797'), client);
+  await waitFor(() => wrapper.find('.tally').text() === '797', client);
   const initial = hud.totalRequests.value;
   async function filter(label: string, key: string, input: string) {
     if (key === 'type' || key === 'class' || key === 'priority') {
-      await pick(app, label, key === 'type' ? 'Electric' : input);
+      await button(app, input, '[role="group"][aria-label="' + label + '"]').trigger('click');
     } else {
       await wrapper.find('[aria-label="' + label + '"]').setValue(input);
     }
     await waitFor(() => app.router.currentRoute.value.query[key] === input, client);
   }
+  await wrapper.find('.filter-toggle').trigger('click');
   await filter('Move type', 'type', 'electric');
   await filter('Damage class', 'class', 'Special');
   await filter('Minimum power', 'min', '90');
   await filter('Maximum power', 'max', '90');
   await filter('Move priority', 'priority', '0');
-  await filter('Search moves', 'q', 'paralyze the target');
   await wrapper.find('[aria-label="Sort by PP"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['sort'] === 'pp', client);
+  await wrapper.find('dialog .primary').trigger('click');
+  await filter('Search moves', 'q', 'paralyze the target');
   const row = wrapper.find('[data-slug="thunderbolt"]');
   await row.trigger('focus');
   expect(wrapper.find('.inspector').text()).toContain('Has a chance to paralyze the target.');
   expect(hud.totalRequests.value).toBe(initial);
   await row.trigger('keydown', { key: 'Enter' });
-  await waitFor(() => wrapper.findAll('.holders a').length === 24, client);
+  await waitFor(() => wrapper.findAll('.holders a').length === 36, client);
   expect(app.router.currentRoute.value.query['move']).toBe('thunderbolt');
   expect(wrapper.find('.parameters').text()).toContain('10%');
-  expect(wrapper.find('.parameters').text()).toContain('selected pokemon');
+  expect(wrapper.find('.parameters').text()).toContain('selected Pokémon');
   const first = wrapper.find('.holders a').attributes('href');
   expect(first).toMatch(/^\/\d+\?move=thunderbolt#moves$/);
-  await wrapper.find('[aria-label="Next learners"]').trigger('click');
-  await waitFor(() => wrapper.find('.holders a').attributes('href') !== first, client);
-  expect(wrapper.findAll('.holders a')).toHaveLength(24);
-  await wrapper.find('[aria-label="Previous learners"]').trigger('click');
-  await waitFor(() => wrapper.find('.holders a').attributes('href') === first, client);
+  const reads = hud.totalRequests.value;
+  await wrapper.find('[aria-label="Search learners"]').setValue('Terapagos');
+  expect(wrapper.findAll('.holders a')).toHaveLength(1);
+  expect(wrapper.find('.holders a').attributes('href')).toBe('/1024?move=thunderbolt#moves');
+  await wrapper.find('[aria-label="Search learners"]').setValue('');
+  expect(wrapper.find('.holders a').attributes('href')).toBe(first);
+  expect(hud.totalRequests.value).toBe(reads);
   await wrapper.find('.holders a').trigger('click');
   await waitFor(() => wrapper.find('.learnset .effect a').exists(), client);
   expect(wrapper.find('.learnset .effect a').attributes('href')).toBe('/moves?move=thunderbolt');
@@ -423,14 +450,15 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   expect(wrapper.findAll('.holders a')).toHaveLength(1);
   await wrapper.find('[aria-label="Close details"]').trigger('click');
   await waitFor(() => !app.router.currentRoute.value.query['ability'], client);
-  await button(app, 'Reset').trigger('click');
-  await waitFor(() => wrapper.find('.tool-head').text().includes('284 of 284'), client);
+  await wrapper.find('.filter-toggle').trigger('click');
+  await button(app, 'Reset', 'dialog').trigger('click');
+  await waitFor(() => wrapper.find('.tally').text() === '284', client);
   await wrapper.find('[aria-label="Sort by Species"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['sort'] === 'speciesCount', client);
   const low = wrapper.find('.item').attributes('data-slug');
   await wrapper.find('[aria-label="Sort by Species"]').trigger('click');
   await waitFor(() => wrapper.find('.item').attributes('data-slug') !== low, client);
-  await pick(app, 'Generation', 'Gen IX');
+  await button(app, 'Gen IX', 'dialog').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['gen'] === '9', client);
   expect(wrapper.findAll('.item').every((n) => n.text().includes('IX'))).toBe(true);
   expect(useFlammeTelemetry().totalRequests.value).toBe(initial);
@@ -442,7 +470,7 @@ it('shows real query completions in the Lens and pauses only its display', async
   const app = await mountApp({ transport: fixture().transport, path: '/types' });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
-  await waitFor(() => wrapper.find('.chart').text().includes('324 / 324'), client);
+  await waitFor(() => wrapper.find('.chart .tool-meta').text() === '', client);
   const hud = useFlammeTelemetry();
   const before = hud.totalRequests.value;
   await wrapper.find('.sensor').trigger('click');
@@ -483,13 +511,12 @@ it('adds a member optimistically and permits undo or retry after rejection', asy
   });
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
-  await waitFor(() => wrapper.find('.tool-empty').text().includes('Add a member'), client);
+  await waitFor(() => wrapper.find('.slot .choose').text().includes('Add a member'), client);
   expect(wrapper.findAll('.slot')).toHaveLength(6);
   const add = async () => {
-    await button(app, 'Add a member').trigger('click');
+    await wrapper.find('[aria-label="Add member to slot 1"]').trigger('click');
     await waitFor(() => wrapper.find('[aria-label="Choose Charizard"]').exists(), client);
     await wrapper.find('[aria-label="Choose Charizard"]').trigger('click');
-    await button(app, 'Add to party', 'dialog').trigger('click');
     await waitFor(() => wrapper.find('.sync').text().includes('Save failed'), client);
     expect(wrapper.find('.slot[data-member="6"]').exists()).toBe(true);
     expect(wrapper.find('.party-label').text()).toContain('1 / 6');
@@ -514,45 +541,36 @@ for (const sheet of ['Battle Box', 'Add a member']) {
     onTestFinished(() => app.dispose());
     const { wrapper, client } = app;
     await waitFor(() => wrapper.find('.slot').exists(), client);
-    let intersect: (() => void) | undefined;
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        constructor(
-          readonly callback: (entries: { isIntersecting: boolean }[]) => void,
-          readonly options: IntersectionObserverInit,
-        ) {}
-        observe(target: Element) {
-          if (
-            this.options.root === wrapper.find('dialog .sheet-content').element &&
-            this.options.root.contains(target)
-          ) {
-            intersect = () => this.callback([{ isIntersecting: true }]);
-          }
-        }
-        disconnect() {}
-      },
-    );
     if (sheet === 'Battle Box') await wrapper.find('.party-label').trigger('click');
-    else await button(app, 'Add a member').trigger('click');
+    else await wrapper.find('[aria-label="Add member to slot 1"]').trigger('click');
     const options = () => wrapper.findAll('dialog button[aria-label^="Choose "]');
     await waitFor(() => wrapper.find('dialog .option').exists(), client);
-    expect(options()).toHaveLength(40);
-    expect(intersect).toBeDefined();
+    const initial = options().length;
+    const input = wrapper.find('dialog input');
+    const panel = wrapper.find('dialog .picker-window');
+    expect(initial).toBeLessThan(40);
+    expect(panel.attributes('aria-rowcount')).toBe('1025');
     const wire = useFlammeTelemetry().totalRequests.value;
-    intersect?.();
-    await waitFor(() => options().length === 80, client);
-    expect(options().at(-1)?.text()).toContain('Slowbro');
-    wrapper.find('dialog .sheet-content').element.scrollTop = 4400;
+    await input.trigger('keydown', { key: 'End' });
+    expect(options().at(-1)?.text()).toContain('Pecharunt');
+    expect(panel.element.scrollTop).toBeGreaterThan(70000);
+    expect(input.attributes('aria-activedescendant')).toBe(
+      wrapper.find('dialog .option[aria-selected=true]').attributes('id'),
+    );
+    await input.trigger('keydown', { key: 'Home' });
+    expect(options()[0]?.text()).toContain('Bulbasaur');
+    panel.element.scrollTop = 4400;
+    await panel.trigger('scroll');
+    expect(options().some((row) => row.text().includes('Poliwrath'))).toBe(true);
     await wrapper.find('dialog input').setValue('ピカチュウ');
     expect(options().map((item) => item.attributes('aria-label'))).toEqual(['Choose Pikachu']);
-    expect(wrapper.find('dialog .sheet-content').element.scrollTop).toBe(0);
+    expect(panel.element.scrollTop).toBe(0);
     await wrapper.find('dialog input').setValue('#1025');
     expect(options().map((item) => item.attributes('aria-label'))).toEqual(['Choose Pecharunt']);
     expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
     await wrapper.find('dialog [aria-label="Favorite Pecharunt"]').trigger('click');
     await wrapper.find('dialog input').setValue('');
-    expect(options()).toHaveLength(40);
+    expect(options()).toHaveLength(initial);
     await button(app, 'Favorites', 'dialog').trigger('click');
     expect(wrapper.find('dialog [aria-label="Choose Pecharunt"]').exists()).toBe(true);
   });
@@ -578,7 +596,7 @@ it('keeps move details readable when a learner request fails and retries just th
   const wire = useFlammeTelemetry().totalRequests.value;
   refused = false;
   await button(app, 'Retry', '.details').trigger('click');
-  await waitFor(() => wrapper.findAll('.holders a').length === 24, client);
+  await waitFor(() => wrapper.findAll('.holders a').length === 36, client);
   expect(useFlammeTelemetry().totalRequests.value).toBe(wire + 1);
 });
 
@@ -625,10 +643,17 @@ it('warms missing tool indexes once and leaves secondary data on demand', async 
       .filter((e) => e.prefetch)
       .map((e) => e.operationName)
       .toSorted(),
-  ).toEqual(['AbilitiesIndex', 'MovesIndex', 'PartyRoster', 'SpeciesList']);
-  expect(hud.totalRequests.value).toBe(5);
+  ).toEqual([
+    'AbilitiesIndex',
+    'ChampionsItems',
+    'ItemsIndex',
+    'MovesIndex',
+    'PartyRoster',
+    'SpeciesList',
+  ]);
+  expect(hud.totalRequests.value).toBe(7);
   await warmToolIndexes(app.client, prefetch);
-  expect(hud.totalRequests.value).toBe(5);
+  expect(hud.totalRequests.value).toBe(7);
   expect(hud.cacheHits.value).toBe(0);
 });
 
@@ -654,6 +679,67 @@ it('rejects one incorrect cell even when the server returns 324 matchups', async
     () => app.wrapper.find('.chart .tool-head').text().includes('mismatch'),
     app.client,
   );
-  expect(app.wrapper.find('.reading').text()).toContain('Total 2×');
+  expect(app.wrapper.find('.reading').text()).toContain('2×');
+  await button(app, 'Full chart').trigger('click');
   expect(app.wrapper.findAll('.cell')).toHaveLength(324);
+});
+
+it('finds Mega Stones, Champions items and linked evolution paths in the Bag without a second read', async ({
+  onTestFinished,
+}) => {
+  const app = await mountApp({
+    transport: fixture().transport,
+    path: '/items?item=charizardite-y',
+  });
+  onTestFinished(() => app.dispose());
+  const { wrapper, client } = app;
+  await waitFor(() => wrapper.find('.bag-detail [href="/6"]').exists(), client);
+  const reads = useFlammeTelemetry().totalRequests.value;
+  expect(wrapper.find('.bag-detail').text()).toContain('Mega Charizard Y');
+  await wrapper.find('[aria-label="Search items"]').setValue('Water Stone');
+  await waitFor(() => wrapper.find('[data-slug="water-stone"]').exists(), client);
+  await wrapper.find('[data-slug="water-stone"]').trigger('click');
+  await waitFor(() => wrapper.find('.bag-detail [href="/134#evolution"]').exists(), client);
+  expect(wrapper.find('.bag-detail [href="/133#evolution"]').text()).toContain('Eevee');
+  expect(wrapper.find('.paths h3').text()).toBe('Use Water Stone');
+  expect(wrapper.findAll('.paths .pair')).toHaveLength(6);
+  expect(
+    wrapper
+      .find('.bag-detail')
+      .text()
+      .match(/Vaporeon/g),
+  ).toHaveLength(1);
+  await wrapper.find('[aria-label="Search items"]').setValue('');
+  await waitFor(() => !app.router.currentRoute.value.query['q'], client);
+  await wrapper.find('[aria-label="Champions only"]').trigger('click');
+  await waitFor(() => wrapper.find('.tally').text().includes('178 of'), client);
+  expect(useFlammeTelemetry().totalRequests.value).toBe(reads);
+});
+
+it('limits Mega Stones by species and marks competing items and Mega Evolutions', async ({
+  onTestFinished,
+}) => {
+  const team = usePartyStore();
+  team.setParty([6, 9]);
+  const app = await mountApp({ transport: fixture().transport, path: '/party' });
+  onTestFinished(() => app.dispose());
+  const { wrapper, client } = app;
+  await waitFor(() => wrapper.find('[aria-label="Edit Charizard loadout"]').exists(), client);
+  await wrapper.find('[aria-label="Edit Charizard loadout"]').trigger('click');
+  await waitFor(
+    () => wrapper.find('dialog [aria-label="Held item"].options').text().includes('Charizardite X'),
+    client,
+  );
+  const stones = wrapper.find('dialog [aria-label="Held item"].options').text();
+  expect(stones).toContain('Charizardite Y');
+  expect(stones).not.toContain('Blastoisinite');
+  team.setMemberItem(6, 'charizardite-x');
+  team.setMemberItem(9, 'blastoisinite');
+  await waitFor(() => wrapper.find('dialog .warning').exists(), client);
+  expect(wrapper.find('dialog .warning').text()).toContain('One Mega Evolution per battle');
+  team.setMemberItem(6, 'leftovers');
+  team.setMemberItem(9, 'leftovers');
+  await waitFor(() => wrapper.findAll('.gear.conflict').length === 2, client);
+  expect(wrapper.find('.workbench .warning').text()).toContain('Leftovers');
+  expect(wrapper.find('dialog .warning').text()).not.toContain('Mega');
 });

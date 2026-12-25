@@ -253,15 +253,15 @@ describe('behaviour 3: the evolution chain and its placeholders', () => {
   });
 });
 
-describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
-  it('shows the whole two-move learnset on one page and inspects either move locally', async () => {
+describe('behaviour 4: the whole learnset in one read, windowed in memory', () => {
+  it('shows the whole two-move learnset in one window and inspects either move locally', async () => {
     const { app, fixture } = await open('/789');
     await waitForDex(app, 789);
-    const rows = app.wrapper.findAll('.learnset tbody th button');
-    expect(rows.map((row) => row.find('span').text())).toEqual(['Splash', 'Teleport']);
+    const rows = app.wrapper.findAll('.learnset .result');
+    expect(rows.map((row) => row.find('strong').text())).toEqual(['Splash', 'Teleport']);
     expect(app.wrapper.find('.learnset .results [role="status"]').text()).toBe('2 moves');
-    expect(app.wrapper.find('[aria-label="Previous page"]').attributes('disabled')).toBeDefined();
-    expect(app.wrapper.find('[aria-label="Next page"]').attributes('disabled')).toBeDefined();
+    expect(app.wrapper.find('[aria-label="Previous page"]').exists()).toBe(false);
+    expect(app.wrapper.find('[aria-label="Next page"]').exists()).toBe(false);
     expect(app.wrapper.find('.move-summary').exists()).toBe(false);
     const reads = fixture.total();
     await rows[1]!.trigger('click');
@@ -274,33 +274,36 @@ describe('behaviour 4: the whole learnset in one read, paged in memory', () => {
     app.dispose();
   });
 
-  it('walks a long learnset with zero requests per page', async () => {
+  it('walks a long learnset with zero requests while scrolling', async () => {
     const { app, fixture } = await open('/1');
     await waitForDex(app, 1);
     const names = () =>
-      app.wrapper.findAll('.learnset tbody th button').map((row) => row.find('span').text());
+      app.wrapper.findAll('.learnset .result').map((row) => row.find('strong').text());
     const first = names();
     expect(first.slice(0, 4)).toEqual(['Growl', 'Tackle', 'Vine Whip', 'Growth']);
     expect(app.wrapper.find('.learnset .results [role="status"]').text()).toBe('48 moves');
-    const next = app.wrapper.find('[aria-label="Next page"]');
-    const previous = app.wrapper.find('[aria-label="Previous page"]');
-    expect(previous.attributes('disabled')).toBeDefined();
+    const window = app.wrapper.find('.learnset .records');
+    const rendered = () => app.wrapper.findAll('.learnset .result');
+    const visited = new Set<string>();
+    const scroll = async (top: number) => {
+      window.element.scrollTop = top;
+      await window.trigger('scroll');
+      for (const row of rendered()) visited.add(row.attributes('data-index')!);
+      return names();
+    };
+    expect(window.element.scrollTop).toBe(0);
     const reads = fixture.total();
-    await next.trigger('click');
-    const second = names();
+    expect(await scroll(0)).toEqual(first);
+    const second = await scroll(800);
     expect(second).not.toEqual(first);
-    await next.trigger('click');
-    const third = names();
+    const third = await scroll(1600);
     expect(third).not.toEqual(second);
-    await next.trigger('click');
-    expect(next.attributes('disabled')).toBeDefined();
-    expect([...first, ...second, ...third, ...names()]).toHaveLength(48);
-    await previous.trigger('click');
-    expect(names()).toEqual(third);
-    await previous.trigger('click');
-    expect(names()).toEqual(second);
-    await previous.trigger('click');
-    expect(names()).toEqual(first);
+    await scroll(2400);
+    expect(rendered().at(-1)?.attributes('data-index')).toBe('47');
+    expect(visited.size).toBe(48);
+    expect(await scroll(1600)).toEqual(third);
+    expect(await scroll(800)).toEqual(second);
+    expect(await scroll(0)).toEqual(first);
     expect(fixture.countFor(COMPOSED_PAGE_OPERATION, 1)).toBe(1);
     expect(fixture.countFor('Info', 1)).toBe(0);
     expect(fixture.infoAfterCursors()).toHaveLength(0);
@@ -431,11 +434,11 @@ describe('behaviour 9: the generation chips choose the learnset', () => {
     await waitForDex(app, 1);
     expect(app.router.currentRoute.value.fullPath).toBe('/1?gen=1');
     const count = () => app.wrapper.find('.learnset .results [role="status"]').text();
-    const rows = () => app.wrapper.findAll('.learnset tbody th button');
+    const rows = () => app.wrapper.findAll('.learnset .result');
     expect(count()).toBe('23 moves');
     expect(rows()[1]!.text()).toContain('Tackle');
-    await app.wrapper.find('[aria-label="Next page"]').trigger('click');
-    expect(rows()).toHaveLength(11);
+    await rows()[0]!.trigger('keydown', { key: 'End' });
+    expect(rows().at(-1)?.attributes('data-index')).toBe('22');
 
     await app.wrapper.find('[data-testid="dex-slab"]').trigger('click');
     await waitFor(
@@ -450,7 +453,7 @@ describe('behaviour 9: the generation chips choose the learnset', () => {
     await waitForDex(app, 1);
     expect(count()).toBe('48 moves');
     expect(rows()[0]!.text()).toContain('Growl');
-    expect(app.wrapper.findAll('table[aria-label="Learnset"]')).toHaveLength(1);
+    expect(app.wrapper.findAll('.records[aria-label="Learnset"]')).toHaveLength(1);
     app.dispose();
   });
 });

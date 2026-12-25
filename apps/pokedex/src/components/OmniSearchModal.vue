@@ -1,6 +1,8 @@
 <script setup vapor lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { useFlamme } from '@flamme-graphql/vue';
+import ItemIcon from './ItemIcon.vue';
+import ItemsIndex from '../documents/ItemsIndex.gql';
+import { useFlamme, useQuery } from '@flamme-graphql/vue';
 import { useRoute, type RouteLocationRaw } from 'vue-router';
 import { TYPE_NAMES } from '../../data/compact.js';
 import { DEX_SIZE, formatDexNumber, normalizeSearchText } from '../../shared/dex-search.js';
@@ -36,6 +38,7 @@ const index = list?.speciesList.map(indexSpecies) ?? [];
 const generation = generationFromQuery(route.query['gen']);
 const search = ref('');
 const active = ref(0);
+const { data: bag } = useQuery(ItemsIndex, {}, { enabled: () => !!search.value.trim() });
 const listId = 'omni-choices';
 
 interface Choice {
@@ -45,6 +48,7 @@ interface Choice {
   readonly to?: RouteLocationRaw;
   readonly id?: number;
   readonly type?: string;
+  readonly itemIcon?: number;
   readonly theme?: HardwareTheme;
 }
 
@@ -97,6 +101,14 @@ const choices = computed(() => {
       });
   }
   if (input) {
+    for (const item of bag.value?.items.filter(({ name }) => matches(name)).slice(0, 8) ?? []) {
+      result.push({
+        label: item.name,
+        group: 'Items',
+        itemIcon: item.icon,
+        to: { path: '/items', query: { item: item.slug } },
+      });
+    }
     for (const type of TYPE_NAMES) {
       if (matches(type))
         result.push({
@@ -179,7 +191,7 @@ function onKey(event: KeyboardEvent): void {
           type="search"
           aria-label="Search Pokédex"
           data-testid="omni-search"
-          placeholder="Name, #, type or tool"
+          placeholder="Name, #, type, item or tool"
           role="combobox"
           autocomplete="off"
           autofocus
@@ -206,6 +218,7 @@ function onKey(event: KeyboardEvent): void {
           @click="close(choice)"
         >
           <img v-if="choice.id" :src="`/sprites/${choice.id}.png`" width="40" height="40" alt="" />
+          <ItemIcon v-else-if="choice.itemIcon !== undefined" :icon="choice.itemIcon" />
           <TypeEmblem v-else-if="choice.type" :type="choice.type" :size="22" class="type-label" />
           <InstrumentIcon v-else :name="choice.icon ?? 'chevron-right'" :size="18" />
           <span>{{ choice.label }}</span>

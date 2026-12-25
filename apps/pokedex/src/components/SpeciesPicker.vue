@@ -53,12 +53,12 @@ const preview = computed(() => {
       v-else
       :species="species"
       :ids="ids"
-      :choice="choice"
-      @choose="choice = $event"
-      @reset="choice = null"
+      :replacing="replacing"
+      @choose="emit('select', $event)"
+      @highlight="choice = $event"
     />
     <template #actions>
-      <section v-if="selected" class="coverage-preview" aria-live="polite">
+      <section v-if="selected" :key="selected.id" class="coverage-preview" aria-live="polite">
         <strong>{{ selected.name }} · Weak members</strong>
         <p v-if="!preview.length">No change in weaknesses</p>
         <div v-else class="type-line">
@@ -69,14 +69,6 @@ const preview = computed(() => {
         </div>
       </section>
       <p v-else class="tool-note">Coverage preview</p>
-      <button
-        class="key primary confirm"
-        type="button"
-        :disabled="!selected"
-        @click="selected && emit('select', selected.id)"
-      >
-        {{ replacing ? 'Replace' : 'Add to party' }}
-      </button>
     </template>
   </InstrumentSheet>
 </template>
@@ -85,14 +77,17 @@ const preview = computed(() => {
   height: min(37.5rem, 86dvh);
 }
 .species-picker :deep(.sheet-content) {
-  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 0 10px;
 }
-.species-picker :deep(.sheet-actions:has(.confirm)) {
+.species-picker :deep(.sheet-actions) {
   height: 6rem;
-}
-.confirm {
   flex: none;
-  max-width: 38%;
+}
+.species-picker[open] {
+  animation: none;
 }
 .coverage-preview {
   max-height: 100%;

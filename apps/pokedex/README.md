@@ -80,34 +80,42 @@ and right arrow keys changes the species and keeps the selected screen.
 - **Defense** at `/6#defense` shows incoming damage before abilities and items. Select an
   attacking type for the contribution of each defending type. Neutral keys have no multiplier.
 - **Evolution** at `/133#evolution` shows all eight paths from Eevee. Focus a species to
-  highlight its ancestors. Choose a condition for the full text and alternate triggers.
+  highlight its ancestors. Choose a condition for its alternate triggers or follow an item to the Bag.
 - **Moves** reads generations I–IX together. Use `/6?gen=1#moves` to link to the first generation.
   A species without that learnset shows its newest one. Pick a game, then filter by method, type,
   damage class or name. Method counts update with the filters. Each row identifies the games
-  that teach the move. STAB marks damaging moves matching either species type. Expand a row
-  for its effect and the link to the move index.
+  that teach the move. STAB marks damaging moves matching either species type. Scroll the whole
+  list, use the arrow keys to preview a move or select one to inspect its effect in the move index.
 
 ## Power Tools
 
 - **Battle Box** at `/party` saves up to 12 teams of six on this device. Create, rename, duplicate
-  or delete teams, and switch teams from the dock. The dock and the **Add a member** and
-  **Replace a member** sheets show 40 species at a time. Scroll to load the next 40. Search
-  and **Favorites** filter the full roster and restart the list at the top. The dock adds a
-  species immediately. The party page previews changes to weaknesses before you confirm.
-  Open **Loadout** to train a member for **Pokémon Champions**: an ability, a held item the game
-  allows, a stat alignment and up to four of the moves it learns there. A Mega Stone is offered only
-  to its own species. When a species is not in Champions, or its move list is not published yet, the
-  editor says so and shows the moves of its newest mainline game. **Defense** shows
-  each member’s damage from an incoming type. **Offense** uses the types of selected damaging
-  moves. For each member without a damaging move, it uses that member’s own types instead.
-  Only the active team’s ordered species IDs sync with the server. Offline writes queue for replay.
-- **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows why Rock deals 4× damage.
-  Blank cells mean normal damage (1×). Select a cell to see its full calculation.
-  The built-in chart works offline. The app checks all 324 matchups against the API when available.
+  or delete teams, and switch teams from the dock. **Defense** shows the team’s weaknesses and
+  resistances. Select an attack type to see which members it affects. **Offense** uses each
+  member’s damaging moves, falling back to its own types if it has none. Only the active team’s
+  ordered species IDs sync with the server. Offline writes queue for replay.
+- **Add a member** and **Replace a member** share the dock’s picker. Type a name, Japanese name
+  or number, or select **Favorites**. Up, Down, Page Up, Page Down, Home and End move the
+  highlight through the full roster while typing stays in search. The party page previews how
+  the choice changes weaknesses. Tap a species or press Enter to choose it. Escape cancels.
+- **Loadout** uses Pokémon Champions rules. Choose an ability, a held item and up to four moves.
+  Only the member’s own Mega Stones appear. The box flags duplicate items and reminds you that
+  only one Pokémon can Mega Evolve per battle. If a species is absent or its Champions moves
+  are unpublished, the editor identifies the fallback to its newest mainline game.
+  In **Training**, choose one of 25 stat alignments and spend 66 Stat Points, at most 32 per stat.
+  Drag a slider, use its arrow keys or press − and + to see the level 50 values with 31 IVs.
+- **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows how two weaknesses to Rock
+  combine to give 4× damage. **Defense** takes one or two types. **Offense** compares an attack
+  with each target. **Find species** takes the selected type or pair to the Dex. **Full chart**
+  keeps all 324 matchups available by keyboard and touch. Blank cells mean normal damage.
+  The app checks the built-in chart against the API when available.
 - **Moves** at `/moves?move=thunderbolt` and **Abilities** at `/abilities?ability=lightning-rod`
-  filter their indexes locally. Open an entry for its full effect summary and links to learners
-  or regular and hidden ability holders. Flamme keys both records by slug and caches each page of
-  24 learners separately.
+  filter and sort locally. Select a move to search all its learners or an ability to see which
+  species have it in a regular or hidden slot. Scroll for more results without changing pages.
+- **Items** opens the Bag at `/items`. Browse nine pockets or search 1,051 items by name or effect.
+  **Champions** limits the list to the game’s held items and Mega Stones. Open
+  `/items?item=charizardite-y` for a Mega Stone’s owner or `/items?item=water-stone` for evolution
+  paths. Global search, evolution conditions and held items all link to the same records.
 
 On the first tool visit, the production app warms the other tool screens and indexes for offline
 use when the service worker is active and Data Saver is off. Detail lists
@@ -250,8 +258,9 @@ answered, so a transition wrapped around a _cold_ navigation held the browser's 
 screen for the whole round trip (500ms against this app's fixture) and the click felt stuck; the app
 answered with a gate — `src/species-cache.ts` asked "can the cache pay for this move?" and
 `NavLink`/`useDexNavigation` skipped the transition when it could not. The gate is gone, along with
-the module: every move animates now, cold or warm, and what the reader sees arrive is the target
-**screen** with its pending state.
+the module: a move animates cold or warm, and what the reader sees arrive is the target **screen**
+with its pending state. The next and previous species inside one chapter swap without a transition,
+so a second swipe is never lost to the first one's snapshot.
 
 The device's status strip no longer reads `loading…` for a cold move either. It reported the router
 holding the navigation, which is exactly what no longer happens; what says "not yet" is the screen
@@ -465,7 +474,11 @@ The browser check serves `dist/` on a free port and runs each probe in its own
 - Table and grid views of the Dex reach the final row at 320, 640, 896, 934, 1280 and 1920 pixels.
   Sandy Shocks fits by name in the table at each width.
 - The longest Pokédex entries fit the space the header keeps for them at four screen sizes.
-- Both party pickers load more on scroll and find a Japanese name.
+- Both pickers reach the last species on scroll and find a Japanese name. The keyboard check
+  adds and replaces a member, verifies the announced row and checks focus on Escape.
+- Training loads an older team, enforces the 32 and 66 point limits, and persists the results.
+- The type chart, moves, abilities and Bag stay below 0.01 layout shift on selection and filtering.
+  The Bag opens offline on its first visit, including the sprite sheet and Mega Stone owner.
 - A species never visited opens offline after a reload, including its moves and game icons.
 
 ## The three document surfaces
@@ -479,7 +492,7 @@ The browser check serves `dist/` on a free port and runs each probe in its own
 `Info` reads the whole move connection with `moves(generation: 0)`. The fixture returns every
 generation in one request. The generation chips on the list filter species. On the species
 screen, the chips select a learnset and write the generation to the URL. `LearnsetTable.vue`
-filters, sorts and pages those rows on the device. The count reflects the current filters.
+filters, sorts and windows those rows on the device. The count reflects the current filters.
 Bulbasaur has 48 moves in Gen 9 and 23 in Gen 1.
 
 ## Route loader and the page's query handle (REQ-4.1)

@@ -1,5 +1,7 @@
 import type { Artifact, Client, TransportFn, Variables } from '@flamme-graphql/runtime';
 import AbilitiesIndex from './documents/AbilitiesIndex.gql';
+import ChampionsItems from './documents/ChampionsItems.gql';
+import ItemsIndex from './documents/ItemsIndex.gql';
 import MovesIndex from './documents/MovesIndex.gql';
 import PartyRoster from './documents/PartyRoster.gql';
 import TypeChart from './documents/TypeChart.gql';
@@ -14,6 +16,8 @@ export async function warmToolIndexes(client: Client, fetch: TransportFn): Promi
   }
   await Promise.allSettled([
     warm(AbilitiesIndex),
+    warm(ChampionsItems),
+    warm(ItemsIndex),
     warm(MovesIndex),
     warm(PartyRoster),
     warm(SpeciesList),

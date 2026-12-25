@@ -47,7 +47,7 @@ function paintOf(app: Awaited<ReturnType<typeof mountApp>>): Paint {
     flavor: wrapper.find('[data-testid="flavor-text"]').exists()
       ? wrapper.find('[data-testid="flavor-text"]').text()
       : '',
-    moves: wrapper.findAll('.learnset tbody th button').map((row) => row.find('span').text()),
+    moves: wrapper.findAll('.learnset .result').map((row) => row.find('strong').text()),
     types: wrapper.findAll('[data-testid="species-types"] li').length,
     chainLinks: wrapper.find('[data-testid="evolution-chain"]').findAll('a').length,
     placeholders: wrapper.findAll('[data-testid="species-preview-placeholder"]').length,

@@ -57,7 +57,7 @@ const PROBES: Readonly<Record<string, string>> = {
   'phones have no sideways scroll': `
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const path of ['/6', '/dex', '/party', '/types']) {
+      for (const path of ['/6', '/dex', '/party', '/types', '/moves', '/abilities', '/items']) {
         await page.goto(ORIGIN + path);
         await page.locator('.strip.display > *').first().waitFor();
         await settle();
@@ -148,6 +148,25 @@ const PROBES: Readonly<Record<string, string>> = {
         return box.top >= panel.top && box.bottom <= panel.bottom && box.bottom <= document.querySelector('.chapter-rail').getBoundingClientRect().top;
       });
       if (!visible) failed.push(width + ': no complete first move');
+      const list = page.locator('.learnset .records');
+      const range = await list.evaluate(e => [e.clientHeight, e.scrollHeight, e.querySelectorAll('.result').length]);
+      if (range[0] >= range[1] || range[2] >= 83) failed.push(width + ': learnset expanded past its viewport');
+      await list.locator('.result').first().focus();
+      await page.keyboard.press('End');
+      const last = list.locator('.result').last();
+      if (!(await last.evaluate(e => e === document.activeElement && e.dataset.index === '82' && e.getBoundingClientRect().bottom <= e.closest('.records').getBoundingClientRect().bottom + 1)))
+        failed.push(width + ': End missed the last move');
+      if (width < 700) {
+        await page.keyboard.press('Enter');
+        await page.locator('.effect .dismiss').waitFor();
+        await settle();
+        if (await page.locator('.cartridge').isVisible()) failed.push(width + ': filters obscure the move inspector');
+        await page.keyboard.press('Escape');
+        await last.waitFor();
+        await settle();
+        if (!(await last.evaluate(e => document.activeElement === e))) failed.push(width + ': Back lost the last move');
+      }
+      await page.keyboard.press('Home');
       const search = page.locator('[aria-label="Search learnset"]');
       for (const query of ['fla', 'flam', 'flamet', 'xyz', 'Fire Blast']) {
         await search.fill(query);
@@ -172,6 +191,14 @@ const PROBES: Readonly<Record<string, string>> = {
       await page.waitForURL('**/7#evolution');
       await page.locator('.specimen-bar .identity:has-text("Squirtle")').waitFor();
     }`,
+  'the scrolled overview names the species after an error screen': `
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(ORIGIN + '/1026');
+    await page.locator('.error-list').waitFor();
+    await page.keyboard.press('ArrowLeft');
+    await page.locator('.hero .nameplate:has-text("Pecharunt")').waitFor();
+    await page.evaluate(() => { document.querySelector('#screen').scrollTop = 2000; });
+    await page.locator('.specimen-bar .identity:has-text("Pecharunt")').waitFor();`,
   'direct chapter links paint once, including sparse moves and eight evolutions': `
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
@@ -278,17 +305,166 @@ const PROBES: Readonly<Record<string, string>> = {
     }`,
   'both party pickers scroll on and find a Japanese name': `
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem('flamme.pokedex.teams.v2', JSON.stringify({ activeTeamId:'first',teams:[{ id:'first',name:'Team',members:[] }] })));
     for (const open of ['.party-label', 'button:has-text("Add a member")']) {
       await page.goto(ORIGIN + '/party');
       await page.locator(open).first().click();
       const rows = page.locator('dialog button[aria-label^="Choose "]');
       await rows.first().waitFor();
-      const first = await rows.count();
-      await page.evaluate(() => { const list = document.querySelector('dialog .sheet-content'); list.scrollTop = list.scrollHeight; });
-      await page.waitForFunction((n) => document.querySelectorAll('dialog button[aria-label^="Choose "]').length > n, first).catch(() => failed.push(open + ' stops at ' + first));
+      await page.evaluate(() => { const list = document.querySelector('dialog .picker-window'); list.scrollTop = list.scrollHeight; });
+      await page.getByRole('button', { name: 'Choose Pecharunt' }).waitFor().catch(() => failed.push(open + ' stops before Pecharunt'));
       await page.locator('dialog input[type="search"]').fill('ピカチュウ');
       await page.getByRole('button', { name: 'Choose Pikachu' }).waitFor().catch(() => failed.push(open + ' does not find ピカチュウ'));
     }`,
+  'keyboard selection follows the full roster and restores the opening slot': `
+    await page.setViewportSize({width:934,height:880});
+    await page.addInitScript(() => localStorage.setItem('flamme.pokedex.teams.v2', JSON.stringify({ activeTeamId:'first',teams:[{ id:'first',name:'Team',members:[] }] })));
+    await page.goto(ORIGIN+'/party');
+    const press = key => page.keyboard.press(key);
+    const active = async (name) => {
+      const input = page.getByRole('combobox', {name:'Search species'});
+      await input.waitFor();
+      const label = await input.evaluate(el => {
+        if (document.activeElement !== el) return 'focus left search';
+        const row=document.getElementById(el.getAttribute('aria-activedescendant'));
+        if (row?.getAttribute('aria-selected') !== 'true') return 'no announced highlight';
+        const bounds=row.closest('.picker-window').getBoundingClientRect();
+        const box=row.getBoundingClientRect();
+        if (box.top < bounds.top-1 || box.bottom > bounds.bottom+1) return 'row outside picker';
+        return row.getAttribute('aria-label');
+      });
+      if (!label?.startsWith(name+', ')) failed.push(name+' expected, got '+label);
+    };
+    const focused = async (label) => {
+      if (!(await page.locator('[aria-label="'+label+'"]').evaluate(el=>document.activeElement===el)))
+        failed.push('focus missed '+label);
+    };
+    await page.locator('[aria-label="Add member to slot 1"]').focus();
+    await press('Enter');
+    await active('Bulbasaur');
+    for(const [key,name] of [['ArrowDown','Ivysaur'],['ArrowUp','Bulbasaur'],['PageDown','Charizard'],['PageUp','Bulbasaur'],['End','Pecharunt'],['Home','Bulbasaur']]){
+      await press(key);
+      await active(name);
+    }
+    await press('Escape');
+    await focused('Add member to slot 1');
+    await press('Enter');
+    await active('Bulbasaur');
+    await page.keyboard.type('chariz');
+    await active('Charizard');
+    await press('Enter');
+    await focused('Add member to slot 2');
+    await settle();
+    if(await shift()>=0.01)failed.push('picker or first addition shifted');
+    await press('Enter');
+    await active('Bulbasaur');
+    if(!(await page.getByRole('button',{name:'Choose Charizard'}).isDisabled()))failed.push('duplicate available');
+    await press('Escape');
+    await focused('Add member to slot 2');
+    await page.locator('[aria-label="Replace Charizard"]').focus();
+    await press('Enter');
+    await active('Bulbasaur');
+    await press('Escape');
+    await focused('Replace Charizard');
+    await press('Enter');
+    await active('Bulbasaur');
+    await page.keyboard.type('pika');
+    await active('Pikachu');
+    await press('Enter');
+    await focused('Edit Pikachu loadout');
+    await page.locator('.party-label').click();
+    await active('Bulbasaur');
+    await press('End');
+    await active('Pecharunt');
+    await press('Enter');
+    await page.locator('dialog [aria-label="Remove #1025"]').waitFor();
+    await active('Bulbasaur');
+    await press('Escape');
+    if (!(await page.locator('.party-label').evaluate(el=>document.activeElement===el)))failed.push('focus missed Battle Box');`,
+  'an older saved team trains at level 50 with the Champions point budget': `
+    await page.setViewportSize({width:934,height:880});
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('flamme.pokedex.teams.v2')) localStorage.setItem('flamme.pokedex.teams.v2',JSON.stringify({
+        activeTeamId:'old',teams:[{id:'old',name:'Original',members:[{id:6,moves:['roost'],ability:'blaze'}]}],
+      }));
+    });
+    await page.goto(ORIGIN+'/party');
+    const open=async()=>{
+      await page.locator('[aria-label="Edit Charizard loadout"]').click();
+      await page.locator('[aria-label="Remove Roost"]').waitFor();
+    };
+    await open();
+    const slider = label=>page.getByRole('slider',{name:label+' Stat Points'});
+    const value = async(label,n,result)=>{
+      const current=await slider(label).inputValue();
+      const total=await page.locator('output[aria-label="'+label+' at level 50"]').innerText();
+      if(current!==String(n)||total!==String(result))failed.push(label+' '+current+' → '+total);
+    };
+    await value('HP',0,153);
+    await slider('HP').press('End');
+    await value('HP',32,185);
+    await page.getByRole('button',{name:'Decrease HP'}).click();
+    await value('HP',31,184);
+    await slider('HP').press('ArrowRight');
+    const rect=await slider('Atk').boundingBox();
+    await page.mouse.move(rect.x+4,rect.y+rect.height/2);
+    await page.mouse.down();
+    await page.mouse.move(rect.x+rect.width-2,rect.y+rect.height/2);
+    await page.mouse.up();
+    await value('Atk',32,136);
+    await slider('Spe').press('End');
+    await value('Spe',2,122);
+    await settle();
+    if(await shift()>=0.01)failed.push('training shifted');
+    if(!(await page.getByRole('button',{name:'Increase Spe'}).isDisabled()))failed.push('exceeded 66');
+    await page.reload();
+    await open();
+    await value('HP',32,185);
+    await value('Spe',2,122);`,
+  'tool screens stay put through selection and local filtering': `
+    for(const [width,height] of [[934,880],[390,844],[320,844]]) {
+      await page.setViewportSize({width,height});
+      for(const [path,term] of [['moves','thunderbolt'],['abilities','air'],['items','stone']]){
+        await page.goto(ORIGIN+'/'+path);
+        const row=page.locator('.result').nth(2);
+        await row.waitFor();
+        await settle();
+        await row.click();
+        await page.locator('.chosen .inspector h2').waitFor();
+        await settle();
+        if(width<700)await page.getByRole('button',{name:'Close details'}).click();
+        await page.locator('.controls input').fill(term);
+        await page.waitForURL(url=>url.searchParams.get('q')===term);
+        await settle();
+        const total=await shift();
+        if(total>=0.01)failed.push(width+' '+path+' moved '+total);
+        const overflow=await page.evaluate(()=>Array.from(document.querySelectorAll('#screen,.scene-view,.records,.inspector,.pockets')).some(e=>e.clientWidth && e.scrollWidth>e.clientWidth));
+        if(overflow)failed.push(width+' '+path+' overflow');
+      }
+      await page.goto(ORIGIN+'/types?type=fire&type2=flying&attack=rock');
+      await page.locator('.reading:has-text("4×")').waitFor();
+      await page.locator('.keypad button[data-type="ground"]').click();
+      await page.locator('.reading:has-text("0×")').waitFor();
+      await settle();
+      if(await shift()>=0.01)failed.push(width+' type chart shifted');
+    }`,
+  'the Bag opens offline on its first visit, with the icon sheet and Mega owner': `
+    await page.goto(ORIGIN+'/types');
+    await page.locator('.keypad').waitFor();
+    await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+    await page.waitForFunction(async()=>!!navigator.serviceWorker.controller && !!await caches.match('/items.webp'));
+    await page.context().setOffline(true);
+    await page.goto(ORIGIN+'/items?item=charizardite-y');
+    await page.locator('.bag-detail h2:has-text("Charizardite Y")').waitFor();
+    await page.locator('.bag-detail a[href="/6"]').waitFor();
+    const size=await page.locator('.tray .item-icon').evaluate(async el=>{
+      const source=getComputedStyle(el).backgroundImage;
+      const img=new Image();
+      img.src=source.slice(5,-2);
+      await img.decode();
+      return img.naturalWidth;
+    });
+    if(size!==32*48)failed.push('item sheet width '+size);`,
   'a species never visited opens offline after a reload': `
     await species('/6');
     await page.evaluate(async () => {

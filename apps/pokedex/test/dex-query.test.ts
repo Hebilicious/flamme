@@ -190,7 +190,7 @@ describe('the dex filters are the URL', () => {
       'the species screen',
     );
     expect(fullPath(app)).toBe('/42?gen=1');
-    await waitFor(() => app.wrapper.find('.learnset tbody').exists(), app.client, 'the learnset');
+    await waitFor(() => app.wrapper.find('.learnset .result').exists(), app.client, 'the learnset');
 
     app.router.back();
     await flushPromises();
@@ -209,10 +209,10 @@ describe('the species screen’s generation is the URL', () => {
   it('reads ?gen=, and a chip press writes it without a request', async () => {
     const mock = createMockTransport({ species: dexFixture(DEX_SIZE) });
     const app = await mountApp({ transport: mock.transport, path: '/1?gen=1' });
-    await waitFor(() => app.wrapper.find('.learnset tbody').exists(), app.client, 'the learnset');
+    await waitFor(() => app.wrapper.find('.learnset .result').exists(), app.client, 'the learnset');
 
     expect(pressed(app, 'species-gen-1')).toBe(true);
-    expect(app.wrapper.findAll('.learnset tbody')).toHaveLength(3);
+    expect(app.wrapper.findAll('.learnset .result')).toHaveLength(3);
 
     const reads = mock.calls.filter(
       (call) => call.operationName === COMPOSED_PAGE_OPERATION && !isWarmRequest(call, 1),
