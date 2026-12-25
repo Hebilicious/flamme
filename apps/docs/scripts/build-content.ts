@@ -287,7 +287,6 @@ function pmSwitchGroup(
   page: PageRender,
   commands: Readonly<Record<PmName, string>>,
   spec: FenceSpec,
-  plainCodeBlocks: boolean,
 ): string {
   const tabs = PM_NAMES.map(
     (pm, index) =>
@@ -295,10 +294,7 @@ function pmSwitchGroup(
   ).join('');
   const panels = PM_NAMES.map((pm) => {
     const code = commands[pm];
-    const body = plainCodeBlocks
-      ? `<pre><code>${escapeHtml(code)}</code></pre>`
-      : highlight(page, code, spec);
-    return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(body, spec, '')}</div>`;
+    return `<div class="pm-switch-panel" data-pm="${pm}">${codeFrame(highlight(page, code, spec), spec, '')}</div>`;
   }).join('');
   return `<div class="pm-switch"><div class="pm-switch-tabs" role="group" aria-label="Package manager">${tabs}<span class="pm-actions">${COPY_CODE}</span></div>${panels}</div>`;
 }
@@ -422,6 +418,8 @@ function plainText(html: string): string {
 interface PageRender {
   readonly source: string;
   readonly highlighted: Map<string, string>;
+  /** `false` colours TypeScript blocks without computing Twoslash hover types. */
+  readonly typeHovers: boolean;
   readonly warnings: string[];
   readonly headings: HeadingContent[];
   readonly proofs: ProofContent[];
@@ -469,15 +467,16 @@ function highlight(page: PageRender, code: string, spec: FenceSpec): string {
   if (cached !== undefined) {
     return cached;
   }
-  const html = isTwoslashLang(spec.lang)
-    ? renderTwoslashHtml(code, spec.lang)
-    : utf8Decoder.decode(
-        codeToHtml(code, {
-          lang,
-          themes: { light: pierreLight, dark: pierreDark },
-          defaultColor: false,
-        }),
-      );
+  const html =
+    page.typeHovers && isTwoslashLang(spec.lang)
+      ? renderTwoslashHtml(code, spec.lang)
+      : utf8Decoder.decode(
+          codeToHtml(code, {
+            lang,
+            themes: { light: pierreLight, dark: pierreDark },
+            defaultColor: false,
+          }),
+        );
   page.highlighted.set(key, html);
   return html;
 }
@@ -591,7 +590,7 @@ export async function renderMarkdown(
     readonly errorMetaByCode?: ReadonlyMap<string, ErrorTooltipMeta>;
     readonly skipErrorCode?: string;
     readonly apiPackages?: readonly ApiPackageContent[];
-    readonly plainCodeBlocks?: boolean;
+    readonly typeHovers?: boolean;
   },
 ): Promise<{
   html: string;
@@ -602,6 +601,7 @@ export async function renderMarkdown(
   const page: PageRender = {
     source: options.origin,
     highlighted: new Map(),
+    typeHovers: options.typeHovers ?? true,
     warnings: [],
     headings: [],
     proofs: [],
@@ -616,23 +616,20 @@ export async function renderMarkdown(
     extensions: [calloutExtension(page, options.errorCodes ?? [], options.apiPackages ?? [])],
   });
   const tokens = marked.lexer(source);
-  const plainCodeBlocks = options.plainCodeBlocks === true;
   for (const token of codeTokens(tokens)) {
     const info = token.lang ?? '';
     if (isProofFence(info)) continue;
     const spec = parseInfo(info, page, token.text);
-    if (!plainCodeBlocks) {
-      if (spec.lang === 'bash' && spec.style === null) {
-        const pmCommands = translatePmCommands(token.text);
-        if (pmCommands !== null) {
-          for (const pm of PM_NAMES) {
-            highlight(page, pmCommands[pm], spec);
-          }
-          continue;
+    if (spec.lang === 'bash' && spec.style === null) {
+      const pmCommands = translatePmCommands(token.text);
+      if (pmCommands !== null) {
+        for (const pm of PM_NAMES) {
+          highlight(page, pmCommands[pm], spec);
         }
+        continue;
       }
-      highlight(page, token.text, spec);
     }
+    highlight(page, token.text, spec);
   }
 
   let insideLink = 0;
@@ -648,11 +645,8 @@ export async function renderMarkdown(
       if (spec.lang === 'bash' && spec.style === null) {
         const pmCommands = translatePmCommands(token.text);
         if (pmCommands !== null) {
-          return pmSwitchGroup(page, pmCommands, spec, plainCodeBlocks);
+          return pmSwitchGroup(page, pmCommands, spec);
         }
-      }
-      if (plainCodeBlocks) {
-        return codeFrame(`<pre><code>${escapeHtml(token.text)}</code></pre>`, spec);
       }
       return codeFrame(highlight(page, token.text, spec), spec);
     },
@@ -1497,7 +1491,7 @@ export async function buildContent(): Promise<{
         origin: entry.file,
         linkFor,
         errorMetaByCode,
-        plainCodeBlocks: true,
+        typeHovers: false,
       });
       warnings.push(...result.warnings);
       return {

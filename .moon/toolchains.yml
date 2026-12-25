@@ -4,7 +4,7 @@ javascript:
   syncProjectWorkspaceDependencies: false
 
 node:
-  version: '22.23.2'
+  version: '26.15.1'
 
 pnpm:
   version: '12.4.1'

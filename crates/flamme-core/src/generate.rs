@@ -9,9 +9,8 @@
 //!   walks, stats and reads the tree itself, on as many threads as the machine has.
 //!
 //! Both accept the previous run's cache (`CompileRequest::cache`), so a run compiles
-//! only what changed and returns the tree it has to land. The plugin host, the
-//! atomic writer with its rollback and tombstones, and route planning stay in
-//! TypeScript.
+//! only what changed and returns the tree it has to land. The TypeScript driver
+//! handles plugins and route planning before the native binding writes the tree.
 
 use crate::diagnostics::{DiagnosticInput, SourceLocation, create_diagnostic};
 use crate::request::{CompileRequest, CompileResponse};

@@ -1,0 +1,7 @@
+{
+  "summary": "Speed up `flamme generate` and `flamme check` by reusing discovery patterns, directive definitions and fragment types within each compilation.",
+  "kind": "improvement",
+  "changes": {
+    "core": "patch"
+  }
+}

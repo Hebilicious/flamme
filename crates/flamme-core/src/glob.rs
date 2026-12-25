@@ -62,40 +62,42 @@ pub fn glob_to_regexp(pattern: &str) -> String {
 
 /// True when the posix path `path` matches the glob `pattern`.
 pub fn matches_glob(pattern: &str, path: &str) -> bool {
-    let candidate = to_posix(path);
-    if let Some(rest) = pattern.strip_prefix('!') {
-        return !expand_braces(rest).iter().any(|one| regexp_matches(one, &candidate));
-    }
-    expand_braces(pattern).iter().any(|one| regexp_matches(one, &candidate))
+    compile_glob(pattern)(&to_posix(path))
 }
 
-/// Matches `candidate` against one expanded glob.
-fn regexp_matches(pattern: &str, candidate: &str) -> bool {
-    match compile(pattern) {
-        Some(regex) => regex.is_match(candidate),
-        None => false,
-    }
-}
-
-/// Compiles a glob to a [`regex`]-free matcher.
-fn compile(pattern: &str) -> Option<SimpleRegex> {
-    SimpleRegex::new(&glob_to_regexp(pattern))
+fn compile_glob(pattern: &str) -> impl Fn(&str) -> bool {
+    let negated = pattern.starts_with('!');
+    let alternatives: Vec<_> = expand_braces(pattern.strip_prefix('!').unwrap_or(pattern))
+        .iter()
+        .filter_map(|one| SimpleRegex::new(&glob_to_regexp(one)))
+        .collect();
+    move |candidate| alternatives.iter().any(|regex| regex.is_match(candidate)) != negated
 }
 
 /// True when any pattern matches; negated patterns subtract from the set.
 pub fn matches_any<S: AsRef<str>>(patterns: &[S], path: &str) -> bool {
-    let mut matched = false;
-    for pattern in patterns {
-        let pattern = pattern.as_ref();
-        if let Some(rest) = pattern.strip_prefix('!') {
-            if matches_glob(rest, path) {
-                matched = false;
+    compile_patterns(patterns)(path)
+}
+
+pub(crate) fn compile_patterns<S: AsRef<str>>(patterns: &[S]) -> impl Fn(&str) -> bool {
+    let rules: Vec<_> = patterns
+        .iter()
+        .map(|pattern| {
+            let pattern = pattern.as_ref();
+            let include = !pattern.starts_with('!');
+            (include, compile_glob(pattern.strip_prefix('!').unwrap_or(pattern)))
+        })
+        .collect();
+    move |path| {
+        let candidate = to_posix(path);
+        let mut matched = false;
+        for (include, matches) in &rules {
+            if matches(&candidate) {
+                matched = *include;
             }
-        } else if matches_glob(pattern, path) {
-            matched = true;
         }
+        matched
     }
-    matched
 }
 
 /// A tiny backtracking matcher for the restricted regexp language
