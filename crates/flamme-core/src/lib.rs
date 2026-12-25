@@ -4,11 +4,9 @@
 //! every discovered source file with its text; [`compile_project`] takes the same
 //! request without the file list and walks, stats and reads the project itself
 //! ([`session`]). Both return the tree the run has to land plus the diagnostics, the
-//! artifact metadata and the cache state the next run continues from. Reading is all
-//! the crate does to the filesystem; the TypeScript side keeps everything that is
-//! orchestration (config loading, the plugin host, the atomic writer with its
-//! rollback and tombstones, and route planning), and `packages/core` keeps the
-//! TypeScript compiler as the parity oracle.
+//! artifact metadata and the cache state the next run continues from. This crate
+//! only reads the filesystem. The TypeScript driver runs the plugin host and
+//! asks the native binding to write the resulting tree.
 
 pub mod companion;
 pub mod config;

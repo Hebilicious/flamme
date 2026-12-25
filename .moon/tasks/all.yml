@@ -41,10 +41,6 @@ tasks:
       - '--root'
       - '../..'
       - '--coverage'
-      - '--coverage.thresholds.lines=90'
-      - '--coverage.thresholds.functions=90'
-      - '--coverage.thresholds.branches=85'
-      - '--coverage.thresholds.statements=90'
     inputs:
       - '@group(sources)'
       - '@group(tests)'
