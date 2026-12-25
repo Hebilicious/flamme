@@ -118,7 +118,7 @@ pnpm exec flamme fixture SearchCard --fragment --type Trainer --seed 7
 ```
 
 - Pass `--fragment` to restrict resolution to fragment definitions.
-- Pass `--type <Name>` to pick a concrete object type for abstract union or interface selections (an invalid type fails with `NotFound` listing `possibleTypes`).
+- Pass `--type <Name>` to pick a concrete object type for abstract union or interface selections (fails with `NotFound` listing `possibleTypes` when the requested type matches none of the document's abstract selections).
 - Pass `--seed <n>` to vary generated values deterministically (defaults to `1`).
 - Cyclic schemas terminate cleanly (`[]` for cyclic lists, `null` for cyclic nullable objects), and materialized custom scalars are listed explicitly under `customScalars`.
 

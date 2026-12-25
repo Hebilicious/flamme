@@ -20,16 +20,17 @@ use crate::diagnostics::{
     Diagnostic, DiagnosticInput, Severity, SourceLocation, create_diagnostic, sort_diagnostics,
 };
 use crate::extract::{DocumentSurface, extract_project};
+use crate::graphql::ast::TypeNode;
 use crate::ir::build_ir;
 use crate::naming::compare_names;
 use crate::request::SchemaInput;
 use crate::schema::{SchemaIndex, SchemaIndexOptions, SchemaTypeKind, build_schema_index};
 use crate::session::load_source_files;
-use crate::validate::{ValidateOptions, prepare_project, validate_project};
+use crate::validate::{ValidateOptions, parse_type_ref, prepare_project, validate_project};
 
 const DEFAULT_SEED: u64 = 1;
 const MAX_TYPE_REVISIT: usize = 2;
-const HARD_MAX_DEPTH: usize = 16;
+const HARD_MAX_DEPTH: usize = 64;
 
 fn default_seed() -> u64 {
     DEFAULT_SEED
@@ -317,33 +318,6 @@ pub fn generate_ir_fixture(
     })
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum TypeShape {
-    NonNull(Box<TypeShape>),
-    List(Box<TypeShape>),
-    Named(String),
-}
-
-impl TypeShape {
-    fn parse(raw: &str) -> Self {
-        let trimmed = raw.trim();
-        if let Some(inner) = trimmed.strip_suffix('!') {
-            return TypeShape::NonNull(Box::new(TypeShape::parse(inner)));
-        }
-        if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            return TypeShape::List(Box::new(TypeShape::parse(inner)));
-        }
-        TypeShape::Named(trimmed.to_string())
-    }
-
-    fn named_type(&self) -> &str {
-        match self {
-            TypeShape::NonNull(inner) | TypeShape::List(inner) => inner.named_type(),
-            TypeShape::Named(name) => name.as_str(),
-        }
-    }
-}
-
 struct FixtureGenerator<'a> {
     schema: &'a SchemaIndex,
     config: &'a RustConfig,
@@ -490,9 +464,9 @@ impl<'a> FixtureGenerator<'a> {
         depth: usize,
     ) -> Value {
         let shape = if spec.modifiers.trim().is_empty() {
-            TypeShape::Named(spec.type_name.clone())
+            parse_type_ref(&spec.type_name)
         } else {
-            TypeShape::parse(&spec.modifiers)
+            parse_type_ref(spec.modifiers.trim())
         };
         let force_non_null = spec.required == Some(true);
         self.build_shaped_value(parent_type, field_key, spec, &shape, force_non_null, depth)
@@ -503,26 +477,33 @@ impl<'a> FixtureGenerator<'a> {
         parent_type: &str,
         field_key: &str,
         spec: &FieldSpec,
-        shape: &TypeShape,
+        shape: &TypeNode,
         non_null: bool,
         depth: usize,
     ) -> Value {
         match shape {
-            TypeShape::NonNull(inner) => {
-                self.build_shaped_value(parent_type, field_key, spec, inner, true, depth)
+            TypeNode::NonNull(inner) => {
+                self.build_shaped_value(parent_type, field_key, spec, &inner.type_node, true, depth)
             }
-            TypeShape::List(inner) => {
-                let target_type = inner.named_type();
+            TypeNode::List(inner) => {
+                let target_type = inner.type_node.named_type().name.value.as_str();
                 if self.should_terminate_cycle(target_type, depth) {
                     return Value::Array(Vec::new());
                 }
                 self.path.push("0".to_string());
-                let element =
-                    self.build_shaped_value(parent_type, field_key, spec, inner, false, depth + 1);
+                let element = self.build_shaped_value(
+                    parent_type,
+                    field_key,
+                    spec,
+                    &inner.type_node,
+                    false,
+                    depth,
+                );
                 self.path.pop();
                 Value::Array(vec![element])
             }
-            TypeShape::Named(type_name) => {
+            TypeNode::Named(named) => {
+                let type_name = named.name.value.as_str();
                 let is_composite = spec.selection.is_some()
                     || spec.abstract_fields.is_some()
                     || self.schema.is_composite(type_name);
@@ -665,51 +646,57 @@ impl<'a> FixtureGenerator<'a> {
             .get(type_name)
             .and_then(|cfg| cfg.type_name.clone());
         let lower = type_name.to_ascii_lowercase();
-        let value = if lower.contains("datetime")
-            || lower.contains("timestamp")
-            || ts_type.as_deref() == Some("Date")
-        {
-            let day = 1 + (hash % 28);
-            let hour = (hash / 28) % 24;
-            let minute = (hash / 672) % 60;
-            Value::String(format!("2026-01-{day:02}T{hour:02}:{minute:02}:00.000Z"))
-        } else if lower == "date" || lower == "naivedate" {
-            let day = 1 + (hash % 28);
-            Value::String(format!("2026-01-{day:02}"))
-        } else if lower == "time" || lower == "naivetime" {
-            let hour = hash % 24;
-            let minute = (hash / 24) % 60;
-            Value::String(format!("{hour:02}:{minute:02}:00Z"))
-        } else if lower == "url" || lower == "uri" {
-            Value::String(format!("https://example.invalid/{}", 1 + (hash % 999)))
-        } else if lower == "email" || lower == "emailaddress" {
-            Value::String(format!("user{}@example.invalid", 1 + (hash % 999)))
-        } else if lower == "uuid" || lower == "guid" {
-            let a = (hash >> 32) as u32;
-            let b = (hash >> 16) as u16;
-            let c = 0x4000 | ((hash as u16) & 0x0fff);
-            let d = 0x8000 | (((hash.rotate_left(13)) as u16) & 0x3fff);
-            let e = hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) & 0xffff_ffff_ffff;
-            Value::String(format!("{a:08x}-{b:04x}-{c:04x}-{d:04x}-{e:012x}"))
-        } else if lower == "json" || lower == "jsonobject" {
-            let mut map = Map::new();
-            map.insert(
-                "key".to_string(),
-                Value::String(format!("value_{}", 1 + (hash % 99))),
-            );
-            Value::Object(map)
-        } else if lower == "bigint"
-            || lower == "long"
-            || lower == "int64"
-            || ts_type.as_deref() == Some("bigint")
-        {
-            Value::String(format!("{}", 1 + (hash % 999_999)))
-        } else if ts_type.as_deref() == Some("number") {
-            Value::Number(serde_json::Number::from(1 + (hash % 1000)))
-        } else if ts_type.as_deref() == Some("boolean") {
-            Value::Bool((hash & 1) == 0)
-        } else {
-            Value::String(format!("{type_name}_{}", 1 + (hash % 999)))
+        let value = match ts_type.as_deref() {
+            Some("number") => Value::Number(serde_json::Number::from(1 + (hash % 1000))),
+            Some("boolean") => Value::Bool((hash & 1) == 0),
+            Some("bigint") => Value::String(format!("{}", 1 + (hash % 999_999))),
+            Some("Date") => {
+                let day = 1 + (hash % 28);
+                let hour = (hash / 28) % 24;
+                let minute = (hash / 672) % 60;
+                Value::String(format!("2026-01-{day:02}T{hour:02}:{minute:02}:00.000Z"))
+            }
+            _ if lower.contains("datetime") || lower.contains("timestamp") => {
+                let day = 1 + (hash % 28);
+                let hour = (hash / 28) % 24;
+                let minute = (hash / 672) % 60;
+                Value::String(format!("2026-01-{day:02}T{hour:02}:{minute:02}:00.000Z"))
+            }
+            _ if lower == "date" || lower == "naivedate" => {
+                let day = 1 + (hash % 28);
+                Value::String(format!("2026-01-{day:02}"))
+            }
+            _ if lower == "time" || lower == "naivetime" => {
+                let hour = hash % 24;
+                let minute = (hash / 24) % 60;
+                Value::String(format!("{hour:02}:{minute:02}:00Z"))
+            }
+            _ if lower == "url" || lower == "uri" => {
+                Value::String(format!("https://example.invalid/{}", 1 + (hash % 999)))
+            }
+            _ if lower == "email" || lower == "emailaddress" => {
+                Value::String(format!("user{}@example.invalid", 1 + (hash % 999)))
+            }
+            _ if lower == "uuid" || lower == "guid" => {
+                let a = (hash >> 32) as u32;
+                let b = (hash >> 16) as u16;
+                let c = 0x4000 | ((hash as u16) & 0x0fff);
+                let d = 0x8000 | (((hash.rotate_left(13)) as u16) & 0x3fff);
+                let e = hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) & 0xffff_ffff_ffff;
+                Value::String(format!("{a:08x}-{b:04x}-{c:04x}-{d:04x}-{e:012x}"))
+            }
+            _ if lower == "json" || lower == "jsonobject" => {
+                let mut map = Map::new();
+                map.insert(
+                    "key".to_string(),
+                    Value::String(format!("value_{}", 1 + (hash % 99))),
+                );
+                Value::Object(map)
+            }
+            _ if lower == "bigint" || lower == "long" || lower == "int64" => {
+                Value::String(format!("{}", 1 + (hash % 999_999)))
+            }
+            _ => Value::String(format!("{type_name}_{}", 1 + (hash % 999))),
         };
 
         self.custom_scalars
@@ -736,7 +723,7 @@ impl<'a> FixtureGenerator<'a> {
             let value = if let Some(default_val) = ir.input.defaults.get(name) {
                 default_val.clone()
             } else {
-                let shape = TypeShape::parse(type_str);
+                let shape = parse_type_ref(type_str.trim());
                 let mut path = vec!["$variables".to_string(), name.to_string()];
                 let mut input_stack = Vec::new();
                 self.build_input_value(name, &shape, false, &mut path, &mut input_stack, 0)
@@ -749,30 +736,37 @@ impl<'a> FixtureGenerator<'a> {
     fn build_input_value(
         &mut self,
         field_name: &str,
-        shape: &TypeShape,
+        shape: &TypeNode,
         non_null: bool,
         path: &mut Vec<String>,
         input_stack: &mut Vec<String>,
         depth: usize,
     ) -> Value {
         match shape {
-            TypeShape::NonNull(inner) => {
-                self.build_input_value(field_name, inner, true, path, input_stack, depth)
+            TypeNode::NonNull(inner) => {
+                self.build_input_value(field_name, &inner.type_node, true, path, input_stack, depth)
             }
-            TypeShape::List(inner) => {
-                let named = inner.named_type();
+            TypeNode::List(inner) => {
+                let named = inner.type_node.named_type().name.value.as_str();
                 if depth >= HARD_MAX_DEPTH
                     || input_stack.iter().filter(|t| t.as_str() == named).count() >= MAX_TYPE_REVISIT
                 {
                     return Value::Array(Vec::new());
                 }
                 path.push("0".to_string());
-                let item =
-                    self.build_input_value(field_name, inner, false, path, input_stack, depth + 1);
+                let item = self.build_input_value(
+                    field_name,
+                    &inner.type_node,
+                    false,
+                    path,
+                    input_stack,
+                    depth,
+                );
                 path.pop();
                 Value::Array(vec![item])
             }
-            TypeShape::Named(type_name) => {
+            TypeNode::Named(named) => {
+                let type_name = named.name.value.as_str();
                 if let Some(fields) = self.schema.input_fields(type_name) {
                     if depth >= HARD_MAX_DEPTH {
                         return Value::Null;
@@ -781,13 +775,13 @@ impl<'a> FixtureGenerator<'a> {
                     if !non_null && visits >= MAX_TYPE_REVISIT {
                         return Value::Null;
                     }
-                    input_stack.push(type_name.clone());
+                    input_stack.push(type_name.to_string());
                     let mut field_names: Vec<&str> = fields.keys();
                     field_names.sort_by(|a, b| compare_names(a, b));
                     let mut obj = Map::new();
                     for child_name in field_names {
                         if let Some(child_type) = fields.get(child_name) {
-                            let child_shape = TypeShape::parse(child_type);
+                            let child_shape = parse_type_ref(child_type.trim());
                             path.push(child_name.to_string());
                             let child_val = self.build_input_value(
                                 child_name,
@@ -860,6 +854,8 @@ scalar DateTime
 scalar URL
 scalar BigInt
 scalar HexColor
+scalar TimestampCount
+scalar JsonFlag
 
 enum ElementType {
   GRASS
@@ -891,6 +887,8 @@ type Species implements Node {
   homepage: URL!
   totalSeen: BigInt!
   color: HexColor!
+  timestampCount: TimestampCount!
+  jsonFlag: JsonFlag!
   tags: [[String!]!]!
 }
 
@@ -989,6 +987,20 @@ input SpeciesFilter {
                 ..Default::default()
             },
         );
+        config.scalars.insert(
+            "TimestampCount",
+            ScalarConfig {
+                type_name: Some("number".to_string()),
+                ..Default::default()
+            },
+        );
+        config.scalars.insert(
+            "JsonFlag",
+            ScalarConfig {
+                type_name: Some("boolean".to_string()),
+                ..Default::default()
+            },
+        );
         config
     }
 
@@ -998,7 +1010,7 @@ input SpeciesFilter {
         let (ir, schema) = compile_ir(
             &[(
                 "src/SpeciesDetail.gql",
-                "query SpeciesDetail($id: ID!, $filter: SpeciesFilter) { species(id: $id, filter: $filter) { id name power weight favorite element createdAt homepage totalSeen color tags } }",
+                "query SpeciesDetail($id: ID!, $filter: SpeciesFilter) { species(id: $id, filter: $filter) { id name power weight favorite element createdAt homepage totalSeen color timestampCount jsonFlag tags } }",
             )],
             "SpeciesDetail",
             false,
@@ -1028,6 +1040,8 @@ input SpeciesFilter {
         );
         assert!(species["totalSeen"].as_str().unwrap().parse::<u64>().is_ok());
         assert!(species["color"].as_str().unwrap().starts_with("HexColor_"));
+        assert!(species["timestampCount"].as_i64().unwrap() >= 1);
+        assert!(species["jsonFlag"].is_boolean());
         assert!(species["tags"][0][0].is_string());
 
         let scalar_names: Vec<&str> = first
@@ -1035,7 +1049,10 @@ input SpeciesFilter {
             .iter()
             .map(|entry| entry.name.as_str())
             .collect();
-        assert_eq!(scalar_names, vec!["BigInt", "DateTime", "HexColor", "URL"]);
+        assert_eq!(
+            scalar_names,
+            vec!["BigInt", "DateTime", "HexColor", "JsonFlag", "TimestampCount", "URL"]
+        );
         assert_eq!(
             first
                 .custom_scalars
