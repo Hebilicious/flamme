@@ -106,9 +106,12 @@ const MessageSubArtifact: Artifact<
   pluginData: {},
 };
 
-async function waitUntil(predicate: () => boolean, turns = 12): Promise<void> {
-  if (predicate() || turns <= 0) {
+async function waitUntil(predicate: () => boolean, turns = 32): Promise<void> {
+  if (predicate()) {
     return;
+  }
+  if (turns <= 0) {
+    throw new Error('waitUntil: condition never became true');
   }
   await Promise.resolve();
   return waitUntil(predicate, turns - 1);
@@ -350,8 +353,10 @@ describe('createMockClient', () => {
     });
     await firstPayloadReady;
     mock.reset();
-    releasePatch();
     await deferredQuery.catch(() => undefined);
+    expect(mock.client.readQuery(DeferredSpeciesArtifact, {}).data).toBeNull();
+    releasePatch();
+    await Promise.resolve();
     expect(mock.client.readQuery(DeferredSpeciesArtifact, {}).data).toBeNull();
 
     const parked = mock.client.query(infoArtifact(), { variables: INFO_VARIABLES });

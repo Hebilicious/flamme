@@ -1134,6 +1134,12 @@ interface MountedFlamme {
   html(): string;
   text(): string;
   flush(): Promise<void>;
+  waitFor(
+    predicate: () => boolean,
+    options?: {
+      readonly turns?: number;
+    },
+  ): Promise<void>;
   unmount(): void;
 }
 ```

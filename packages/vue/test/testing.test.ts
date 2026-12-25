@@ -169,7 +169,7 @@ describe('@flamme-graphql/vue/testing', () => {
     });
 
     const mounted = mountWithFlamme(StatusView, { client: mock });
-    await mounted.flush();
+    await mounted.waitFor(() => mounted.text() === 'Hello Flamme#2');
 
     expect(mounted.text()).toBe('Hello Flamme#2');
     expect(mock.requestsFor(GreetingQuery)).toHaveLength(1);
@@ -216,10 +216,12 @@ describe('@flamme-graphql/vue/testing', () => {
     });
 
     const first = mountWithFlamme(SimpleView, { client: shared, props: { species: cardKey } });
+    expect(first.app.config.globalProperties['$flamme']).toBe(shared.client);
     expect(first.text()).toBe('Squirtle');
     first.unmount();
 
     const second = mountWithFlamme(SimpleView, { client: shared, props: { species: cardKey } });
+    expect(second.app.config.globalProperties['$flamme']).toBe(shared.client);
     expect(second.text()).toBe('Squirtle');
     second.unmount();
     shared.dispose();

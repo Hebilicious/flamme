@@ -757,6 +757,70 @@ async function* emitIncrementalParts(
   yield* emitIncrementalParts(parts, index + 1, signal, resetSignal, onAbort);
 }
 
+function raceNextPatch(
+  nextPromise: Promise<IteratorResult<IncrementalPatch>>,
+  signal: AbortSignal,
+  resetSignal: AbortSignal,
+): Promise<
+  | { readonly kind: 'step'; readonly result: IteratorResult<IncrementalPatch> }
+  | { readonly kind: 'abort' }
+  | { readonly kind: 'reset' }
+> {
+  return new Promise((resolve, reject) => {
+    if (resetSignal.aborted) {
+      resolve({ kind: 'reset' });
+      return;
+    }
+    if (signal.aborted) {
+      resolve({ kind: 'abort' });
+      return;
+    }
+    let settled = false;
+    const cleanup = (): void => {
+      signal.removeEventListener('abort', onAbort);
+      resetSignal.removeEventListener('abort', onReset);
+    };
+    const onAbort = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve({ kind: 'abort' });
+    };
+    const onReset = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      cleanup();
+      resolve({ kind: 'reset' });
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    resetSignal.addEventListener('abort', onReset, { once: true });
+    void nextPromise.then(
+      (result) => {
+        if (settled) {
+          return undefined;
+        }
+        settled = true;
+        cleanup();
+        resolve({ kind: 'step', result });
+        return undefined;
+      },
+      (error: unknown) => {
+        if (settled) {
+          return undefined;
+        }
+        settled = true;
+        cleanup();
+        reject(error);
+        return undefined;
+      },
+    );
+  });
+}
+
 function toPatchIterable(
   incremental: readonly MockIncrementalPart[] | AsyncIterable<IncrementalPatch>,
   signal: AbortSignal,
@@ -767,31 +831,38 @@ function toPatchIterable(
     return {
       async *[Symbol.asyncIterator]() {
         const iterator = incremental[Symbol.asyncIterator]();
-        const onReset = (): void => {
+        let finished = false;
+        const closeProducer = (): void => {
+          if (finished) {
+            return;
+          }
+          finished = true;
           if (typeof iterator.return === 'function') {
             void Promise.resolve(iterator.return()).catch(() => undefined);
           }
         };
-        resetSignal.addEventListener('abort', onReset, { once: true });
         try {
           const drain = async function* (): AsyncGenerator<IncrementalPatch, void, undefined> {
-            if (resetSignal.aborted) {
+            const raced = await raceNextPatch(iterator.next(), signal, resetSignal);
+            if (raced.kind === 'reset') {
+              closeProducer();
               return;
             }
-            const step = await iterator.next();
-            if (resetSignal.aborted || step.done === true) {
-              return;
-            }
-            if (signal.aborted) {
+            if (raced.kind === 'abort') {
+              closeProducer();
               onAbort();
               throw abortErrorOf(signal);
             }
-            yield step.value;
+            if (raced.result.done === true) {
+              finished = true;
+              return;
+            }
+            yield raced.result.value;
             yield* drain();
           };
           yield* drain();
         } finally {
-          resetSignal.removeEventListener('abort', onReset);
+          closeProducer();
         }
       },
     };

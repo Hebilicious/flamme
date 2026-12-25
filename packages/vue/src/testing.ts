@@ -6,7 +6,6 @@
  */
 import { createApp, h, nextTick, type App, type Component, type Plugin } from 'vue';
 import type { Client } from '@flamme-graphql/runtime';
-import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
 import {
   createMockClient,
   mockFragment,
@@ -21,9 +20,7 @@ import {
 } from '@flamme-graphql/runtime/testing';
 
 import {
-  FLAMME_CLIENTS_KEY,
-  FLAMME_KEY,
-  createFlamme,
+  createFlammeWithOwnership,
   type FlammeApp,
   type FlammeClientOptions,
   type FlammeLocalOptions,
@@ -105,8 +102,10 @@ export interface MountedFlamme {
   html(): string;
   /** Current `container.textContent ?? ''`. */
   text(): string;
-  /** Flushes pending cache notifications, microtasks, and Vue DOM updates. */
+  /** Flushes pending cache notifications and Vue DOM updates. */
   flush(): Promise<void>;
+  /** Waits across cache flushes and Vue ticks until `predicate` holds; throws if `turns` expires. */
+  waitFor(predicate: () => boolean, options?: { readonly turns?: number }): Promise<void>;
   /** Unmounts the Vue app, removes any attached container, and disposes owned clients. */
   unmount(): void;
 }
@@ -134,12 +133,15 @@ export function createFlammeTestingPlugin(
     if (defaultEntry !== undefined && isMockClient(defaultEntry)) {
       mock = defaultEntry;
     }
-    flamme = createFlamme({
-      clients: resolvedClients,
-      ...(options.defaultClient === undefined ? {} : { defaultClient: options.defaultClient }),
-      ...(options.local === undefined ? {} : { local: options.local }),
-      devtools: options.devtools ?? false,
-    });
+    flamme = createFlammeWithOwnership(
+      {
+        clients: resolvedClients,
+        ...(options.defaultClient === undefined ? {} : { defaultClient: options.defaultClient }),
+        ...(options.local === undefined ? {} : { local: options.local }),
+        devtools: options.devtools ?? false,
+      },
+      disposeOnUnmount,
+    );
   } else {
     let client: Client;
     if (options.client === undefined) {
@@ -152,37 +154,18 @@ export function createFlammeTestingPlugin(
     } else {
       client = options.client;
     }
-    flamme = createFlamme({
-      client,
-      ...(options.local === undefined ? {} : { local: options.local }),
-      devtools: options.devtools ?? false,
-    });
+    flamme = createFlammeWithOwnership(
+      {
+        client,
+        ...(options.local === undefined ? {} : { local: options.local }),
+        devtools: options.devtools ?? false,
+      },
+      disposeOnUnmount,
+    );
   }
 
-  const plugin: Plugin = disposeOnUnmount
-    ? flamme.plugin
-    : {
-        install(app: App): void {
-          app.provide(FLAMME_KEY, flamme.client);
-          if (options.clients !== undefined) {
-            app.provide(FLAMME_CLIENTS_KEY, flamme.resolver);
-          }
-          if (options.clients === undefined) {
-            if (flamme.local !== null) {
-              app.provide(LOCAL_KEY, flamme.local);
-            }
-          } else {
-            for (const [name, local] of Object.entries(flamme.locals)) {
-              if (local !== null) {
-                app.provide(localFirstKey(name), local);
-              }
-            }
-          }
-        },
-      };
-
   return {
-    plugin,
+    plugin: flamme.plugin,
     flamme,
     client: flamme.client,
     mock,
@@ -245,12 +228,24 @@ export function mountWithFlamme<TProps extends Record<string, unknown> = Record<
     html: () => container.innerHTML,
     text: () => container.textContent ?? '',
     async flush() {
-      await drainMicrotasks();
+      await Promise.resolve();
       testing.client.flushNow();
       await nextTick();
-      await drainMicrotasks();
-      testing.client.flushNow();
-      await nextTick();
+    },
+    async waitFor(predicate, waitOptions = {}) {
+      const attempt = async (remaining: number): Promise<void> => {
+        testing.client.flushNow();
+        await nextTick();
+        if (predicate()) {
+          return;
+        }
+        if (remaining <= 0) {
+          throw new Error('mountWithFlamme.waitFor: condition never became true');
+        }
+        await Promise.resolve();
+        return attempt(remaining - 1);
+      };
+      return attempt(waitOptions.turns ?? 64);
     },
     unmount() {
       if (unmounted) {
@@ -267,14 +262,6 @@ export function mountWithFlamme<TProps extends Record<string, unknown> = Record<
       }
     },
   };
-}
-
-async function drainMicrotasks(turns = 12): Promise<void> {
-  if (turns <= 0) {
-    return;
-  }
-  await Promise.resolve();
-  return drainMicrotasks(turns - 1);
 }
 
 function isMockClient(value: Client | MockClient): value is MockClient {
