@@ -398,7 +398,7 @@ describe('@refetchable(queryName:) and per-type resolveQuery (FLM-69)', () => {
       NON_NODE_SCHEMA,
       {
         'src/ProductCard.gql': `
-          fragment ProductCard on Product @refetchable(queryName: "ProductCardRefetch") {
+          fragment ProductCard on Product {
             slug
             title
           }
@@ -425,6 +425,8 @@ describe('@refetchable(queryName:) and per-type resolveQuery (FLM-69)', () => {
         },
       },
     );
-    expect(badBatch.result.diagnostics.some((d) => d.code === 'FLM1047')).toBe(true);
+    const badBatchDiag = badBatch.result.diagnostics.find((d) => d.code === 'FLM1047');
+    expect(badBatchDiag).toBeDefined();
+    expect(badBatchDiag?.hint).toContain('batchField');
   });
 });
