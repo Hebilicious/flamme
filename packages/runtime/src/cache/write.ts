@@ -167,8 +167,16 @@ function writeField(
   if (value === null) {
     state.context.storage.setLink(recordId, fieldKey, null, state.layer);
     mark(state, recordId, fieldKey, before);
-    if (spec.list !== undefined && state.layer === state.context.storage.baseLayer()) {
-      state.context.lists.forgetSite(spec.list.name, recordId, fieldKey);
+    if (state.layer === state.context.storage.baseLayer()) {
+      if (spec.list !== undefined) {
+        state.context.lists.forgetSite(spec.list.name, recordId, fieldKey);
+      } else if (
+        before.found &&
+        !before.link &&
+        (isRecord(before.value) || Array.isArray(before.value))
+      ) {
+        forgetEmbeddedLists(state, spec.selection, recordId, fieldKey);
+      }
     }
     return;
   }
@@ -189,7 +197,7 @@ function writeField(
   const id = recordIdFor(state.context.config, type, single);
   if (id === null && !needsRecord(spec)) {
     const selection = selectionForWrite(spec, type);
-    const inlined = inlineComposite(state, selection, single);
+    const inlined = inlineComposite(state, selection, single, recordId, fieldKey);
     const merged = mergeInlineSingle(state, selection, before, inlined, type, recordId, fieldKey);
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
     mark(state, recordId, fieldKey, before);
@@ -200,26 +208,37 @@ function writeField(
   state.context.storage.setLink(recordId, fieldKey, target, state.layer);
   mark(state, recordId, fieldKey, before);
   writeRecord(state, selectionForWrite(spec, type), target, single);
+  recordConnectionList(state, spec, recordId, fieldKey, target, single);
+}
 
-  if (spec.list?.connection === true) {
-    const site = {
-      name: spec.list.name,
-      parentId: recordId,
-      fieldKey,
-      connectionId: target,
-      field: spec,
-      variables: state.variables,
-    };
-    const pageIds = connectionNodeIds(state, spec, single, target);
-    const edgesName = responseKeyFor(spec.selection, 'edges');
-    const edgesSpec = edgesName === undefined ? undefined : spec.selection?.fields?.[edgesName];
-    const direction = edgesSpec === undefined ? null : mergeDirection(state, edgesSpec);
-    state.context.lists.rememberConnection(site);
-    seedMembership(state, spec, pageIds, direction, recordId);
-    if (spec.pagination !== undefined) {
-      const bounds = connectionPageBounds(state, spec, target);
-      state.context.lists.reconcilePage(spec.list.name, pageIds, bounds, state.layer, site);
-    }
+function recordConnectionList(
+  state: WriteState,
+  spec: FieldSpec,
+  parentId: RecordId,
+  fieldKey: string,
+  connectionId: RecordId,
+  single: Readonly<Record<string, unknown>>,
+): void {
+  if (spec.list?.connection !== true) {
+    return;
+  }
+  const site = {
+    name: spec.list.name,
+    parentId,
+    fieldKey,
+    connectionId,
+    field: spec,
+    variables: state.variables,
+  };
+  const pageIds = connectionNodeIds(state, spec, single, connectionId);
+  const edgesName = responseKeyFor(spec.selection, 'edges');
+  const edgesSpec = edgesName === undefined ? undefined : spec.selection?.fields?.[edgesName];
+  const direction = edgesSpec === undefined ? null : mergeDirection(state, edgesSpec);
+  state.context.lists.rememberConnection(site);
+  seedMembership(state, spec, pageIds, direction, parentId);
+  if (spec.pagination !== undefined) {
+    const bounds = connectionPageBounds(state, spec, connectionId);
+    state.context.lists.reconcilePage(spec.list.name, pageIds, bounds, state.layer, site);
   }
 }
 
@@ -247,12 +266,18 @@ function writeArrayField(
     !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
 
   if (embedded) {
-    const inlined = value.map((element) => {
+    const inlined = value.map((element, index) => {
       const single = asRecord(element);
       if (single === null) {
         return element;
       }
-      return inlineComposite(state, selectionForWrite(spec, concreteType(spec, single)), single);
+      return inlineComposite(
+        state,
+        selectionForWrite(spec, concreteType(spec, single)),
+        single,
+        recordId,
+        `${fieldKey}[${index}]`,
+      );
     });
     const merged = mergeInlineArray(state, spec, before, inlined, recordId, fieldKey);
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
@@ -295,6 +320,8 @@ function inlineComposite(
   state: WriteState,
   selection: SubscriptionSelection,
   value: Readonly<Record<string, unknown>>,
+  ownerRecordId: RecordId,
+  inlinePath: string,
 ): Readonly<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
@@ -304,7 +331,8 @@ function inlineComposite(
     if (!isIncluded(spec, state.variables)) {
       continue;
     }
-    out[name] = inlineFieldValue(state, spec, value[name]);
+    const fullFieldKey = `${inlinePath}.${evaluateKey(spec.keyRaw, state.variables)}`;
+    out[name] = inlineFieldValue(state, spec, value[name], ownerRecordId, fullFieldKey);
   }
   for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
     if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
@@ -315,22 +343,48 @@ function inlineComposite(
     }
     const fragment = state.context.fragments.get(name);
     if (fragment !== undefined) {
-      Object.assign(out, inlineComposite(spreadState(state, spread), fragment, value));
+      Object.assign(
+        out,
+        inlineComposite(spreadState(state, spread), fragment, value, ownerRecordId, inlinePath),
+      );
     }
   }
   return out;
 }
 
 /** One field of an inlined composite: a leaf verbatim, an embedded value inline, a keyed one a link. */
-function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): unknown {
+function inlineFieldValue(
+  state: WriteState,
+  spec: FieldSpec,
+  value: unknown,
+  ownerRecordId: RecordId,
+  fullFieldKey: string,
+): unknown {
   if (spec.selection === undefined) {
     return marshalOptimistic(state, spec, value);
   }
-  if (value === null || typeof value !== 'object') {
+  if (value === null) {
+    if (state.layer === state.context.storage.baseLayer()) {
+      if (spec.list !== undefined) {
+        state.context.lists.forgetSite(spec.list.name, ownerRecordId, fullFieldKey);
+      } else {
+        forgetEmbeddedLists(state, spec.selection, ownerRecordId, fullFieldKey);
+      }
+    }
+    return null;
+  }
+  if (typeof value !== 'object') {
     return value;
   }
   if (Array.isArray(value)) {
-    return value.map((element) => inlineFieldValue(state, spec, element));
+    const written = value.map((element, index) =>
+      inlineElementValue(state, spec, element, ownerRecordId, `${fullFieldKey}[${index}]`),
+    );
+    if (spec.list !== undefined && !spec.list.connection) {
+      const ids = written.filter((entry): entry is RecordId => typeof entry === 'string');
+      seedMembership(state, spec, ids, mergeDirection(state, spec), ownerRecordId);
+    }
+    return written;
   }
   const single = asRecord(value);
   if (single === null) {
@@ -338,11 +392,95 @@ function inlineFieldValue(state: WriteState, spec: FieldSpec, value: unknown): u
   }
   const type = concreteType(spec, single);
   const id = recordIdFor(state.context.config, type, single);
+  if (id === null && !needsRecord(spec)) {
+    return inlineComposite(
+      state,
+      selectionForWrite(spec, type),
+      single,
+      ownerRecordId,
+      fullFieldKey,
+    );
+  }
+  const target = id ?? `${type}:${ownerRecordId}:${fullFieldKey}`;
+  writeRecord(state, selectionForWrite(spec, type), target, single);
+  recordConnectionList(state, spec, ownerRecordId, fullFieldKey, target, single);
+  return target;
+}
+
+/** One element of an inlined array: keyed elements write records; unkeyed ones stay inline. */
+function inlineElementValue(
+  state: WriteState,
+  spec: FieldSpec,
+  element: unknown,
+  ownerRecordId: RecordId,
+  elementPath: string,
+): unknown {
+  if (element === null || typeof element !== 'object') {
+    return element;
+  }
+  if (Array.isArray(element)) {
+    return element.map((nested, index) =>
+      inlineElementValue(state, spec, nested, ownerRecordId, `${elementPath}[${index}]`),
+    );
+  }
+  const single = asRecord(element);
+  if (single === null) {
+    return element;
+  }
+  const type = concreteType(spec, single);
+  const id = recordIdFor(state.context.config, type, single);
   if (id === null) {
-    return inlineComposite(state, selectionForWrite(spec, type), single);
+    return inlineComposite(
+      state,
+      selectionForWrite(spec, type),
+      single,
+      ownerRecordId,
+      elementPath,
+    );
   }
   writeRecord(state, selectionForWrite(spec, type), id, single);
   return id;
+}
+
+/** Forgets `@list` sites nested inside an embedded wrapper that just became `null`. */
+function forgetEmbeddedLists(
+  state: WriteState,
+  selection: SubscriptionSelection,
+  ownerRecordId: RecordId,
+  rootPath: string,
+): void {
+  for (const spec of Object.values(selection.fields ?? {})) {
+    if (!isIncluded(spec, state.variables)) {
+      continue;
+    }
+    if (spec.list !== undefined) {
+      if (state.context.lists.parents(spec.list.name)?.includes(ownerRecordId)) {
+        state.context.lists.forgetSite(spec.list.name, ownerRecordId, rootPath, true);
+      }
+      continue;
+    }
+    if (
+      spec.selection !== undefined &&
+      (state.context.config.keys?.[spec.type]?.length ?? 0) === 0
+    ) {
+      forgetEmbeddedLists(state, spec.selection, ownerRecordId, rootPath);
+    }
+    for (const branch of Object.values(spec.abstractFields ?? {})) {
+      forgetEmbeddedLists(state, branch, ownerRecordId, rootPath);
+    }
+  }
+  for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
+    if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
+      continue;
+    }
+    if (!isIncluded(spread, state.variables)) {
+      continue;
+    }
+    const fragment = state.context.fragments.get(name);
+    if (fragment !== undefined) {
+      forgetEmbeddedLists(spreadState(state, spread), fragment, ownerRecordId, rootPath);
+    }
+  }
 }
 
 /**

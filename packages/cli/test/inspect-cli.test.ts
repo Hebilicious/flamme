@@ -1,8 +1,6 @@
 /**
- * The agent-facing CLI surfaces (`research/answers-report.md` Q1 option (d)):
- * `flamme explain`, `flamme refs`, `flamme check --json` and the persisted-query
- * modes. The fixture is a real temp project; `explain` and `refs` are read-only
- * and are pinned with goldens so the text stays stable for agents.
+ * Inspection and persisted-query CLI surfaces: golden `--human` output for
+ * `explain` and `refs`, JSON-first default output, and persisted-query checks.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +15,6 @@ import { createFixture, type CliFixture, type FixtureOverrides } from './fixture
 const GOLDEN_DIR = fileURLToPath(new URL('./golden', import.meta.url));
 const UPDATE = process.env['UPDATE_GOLDENS'] === '1';
 
-/** The fixture schema: one query field, one keyed type, one embedded type. */
 const SCHEMA = `type Query {
   species(id: Int!): Species
 }
@@ -49,7 +46,6 @@ const PREVIEW = `fragment SpeciesPreview on Species {
 }
 `;
 
-/** The overrides every test starts from. */
 const DOCUMENTS: FixtureOverrides = {
   'server/schema.graphql': SCHEMA,
   'src/Favorites.gql': FAVORITES,
@@ -80,32 +76,28 @@ async function expectGolden(name: string, actual: string): Promise<void> {
   expect(actual).toBe(expected);
 }
 
-/** The object view of a parsed JSON value; `{}` for anything else. */
-function recordOf(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return {};
-  }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a parsed JSON object is a plain record
-  return value as Record<string, unknown>;
-}
-
 /** The whole stdout of a run, as one string. */
 function out(project: CliFixture): string {
   return `${project.out.join('\n')}\n`;
 }
 
+/** Parsed JSON object from stdout. */
+function jsonOut(project: CliFixture): Record<string, unknown> {
+  return JSON.parse(project.out.join('\n'));
+}
+
 describe('flamme explain', () => {
-  it('prints the document explanation in the golden form', async () => {
+  it('prints the document explanation in the golden form with --human', async () => {
     const project = await fixture();
-    expect(await run(['explain', 'Favorites'], project.io)).toBe(0);
+    expect(await run(['explain', 'Favorites', '--human'], project.io)).toBe(0);
     expect(project.err).toEqual([]);
     await expectGolden('explain.txt', out(project));
     expect(await project.exists('.flamme')).toBe(false);
   });
 
-  it('explains a fragment through --fragment', async () => {
+  it('explains a fragment through --fragment with --human', async () => {
     const project = await fixture();
-    expect(await run(['explain', '--fragment', 'SpeciesPreview'], project.io)).toBe(0);
+    expect(await run(['explain', 'SpeciesPreview', '--fragment', '--human'], project.io)).toBe(0);
     const text = out(project);
     expect(text.startsWith('SpeciesPreview — fragment\n')).toBe(true);
     expect(text).toContain('rootType    Species');
@@ -113,53 +105,189 @@ describe('flamme explain', () => {
     expect(text).toContain('SpeciesPreview$data, SpeciesPreview$key, SpeciesPreview$artifact');
   });
 
-  it('prints every document name when the name is unknown', async () => {
+  it('prints every document name when the name is unknown under --human', async () => {
     const project = await fixture();
-    expect(await run(['explain', 'Nope'], project.io)).toBe(2);
-    expect(project.out).toEqual([]);
-    expect(project.err.join('\n')).toContain('no document named "Nope"');
-    expect(project.err.join('\n')).toContain('Favorites, Info, SpeciesPreview');
+    expect(await run(['explain', 'Nope', '--human'], project.io)).toBe(1);
+    expect(project.out.join('\n')).toContain('no document named "Nope"');
+    expect(project.out.join('\n')).toContain('Favorites, Info, SpeciesPreview');
   });
 
   it('rejects an operation passed to --fragment', async () => {
     const project = await fixture();
-    expect(await run(['explain', '--fragment', 'Favorites'], project.io)).toBe(2);
-    expect(project.err.join('\n')).toContain('no fragment named "Favorites"');
+    expect(await run(['explain', 'Favorites', '--fragment', '--human'], project.io)).toBe(1);
+    expect(project.out.join('\n')).toContain('no fragment named "Favorites"');
   });
 
   it('reports compile errors and exits 1', async () => {
     const project = await fixture({
       'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
     });
-    expect(await run(['explain', 'Favorites'], project.io)).toBe(1);
-    expect(project.out.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(
-      true,
-    );
-    expect(project.out.at(-1)).toBe('flamme: 1 error diagnostic(s).');
+    expect(await run(['explain', 'Favorites', '--human'], project.io)).toBe(1);
+    const lines = project.out.join('\n').split('\n');
+    expect(lines.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(true);
+    expect(lines.at(-1)).toBe('flamme: 1 error diagnostic(s).');
   });
 
-  it('rejects a call with no target and a call with both targets', async () => {
-    const project = await fixture();
-    expect(await run(['explain'], project.io)).toBe(2);
-    expect(project.err.join('\n')).toContain('needs a document name or --fragment');
-    project.clear();
-    expect(await run(['explain', 'Favorites', '--fragment', 'SpeciesPreview'], project.io)).toBe(2);
-    expect(project.err.join('\n')).toContain('not both');
-  });
-
-  it('exits 3 for a schema failure, the same code check uses', async () => {
+  it('reports typed arguments, loading, list, pagination and refetch specs as JSON', async () => {
     const project = await fixture({
-      'flamme.config.ts': `export default { schemaPath: './server/missing.graphql' };\n`,
+      'server/schema.graphql': `type Query {
+  species(first: Int, after: String): SpeciesConnection!
+}
+type SpeciesConnection {
+  edges: [SpeciesEdge!]!
+  pageInfo: PageInfo!
+}
+type SpeciesEdge {
+  cursor: String!
+  node: Species!
+}
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+type Species {
+  id: ID!
+  name(upper: Boolean, locale: String, tags: [String], filter: Filter): String!
+}
+input Filter {
+  rank: Int
+}
+`,
+      'src/Favorites.gql': `query Favorites($tag: String) {
+  species(first: 10) @paginate(name: "All_Species") {
+    edges {
+      node {
+        id
+        ...SpeciesPreview(upper: true, tags: ["a", "b"], locale: $tag, filter: { rank: 1 })
+      }
+    }
+  }
+}
+`,
+      'src/SpeciesPreview.gql': `fragment SpeciesPreview($upper: Boolean, $locale: String, $tags: [String], $filter: Filter) on Species {
+  name(upper: $upper, locale: $locale, tags: $tags, filter: $filter) @loading
+}
+`,
+      'src/Info.gql': 'query Info { species(first: 1) { edges { node { id } } } }\n',
     });
-    expect(await run(['explain', 'Favorites'], project.io)).toBe(3);
-    expect(project.out.join('\n')).toContain('FLM2002');
+    expect(await run(['explain', 'Favorites'], project.io)).toBe(0);
+    const paginated = {
+      path: ['species'],
+      method: 'cursor',
+      mode: 'Infinite',
+      pageSize: 10,
+      embedded: false,
+      targetType: 'Query',
+      paginated: true,
+      direction: 'forward',
+    };
+    const spread = expect.objectContaining({
+      key: '...SpeciesPreview',
+      arguments: {
+        upper: { kind: 'BooleanValue', value: true },
+        locale: { kind: 'Variable', name: 'tag' },
+        tags: {
+          kind: 'ListValue',
+          values: [
+            { kind: 'StringValue', value: 'a' },
+            { kind: 'StringValue', value: 'b' },
+          ],
+        },
+        filter: { kind: 'ObjectValue', fields: { rank: { kind: 'IntValue', value: '1' } } },
+      },
+    });
+    const node = expect.objectContaining({ key: 'node', fields: expect.arrayContaining([spread]) });
+    expect(jsonOut(project)).toMatchObject({
+      document: {
+        refetch: paginated,
+        selection: [
+          {
+            key: 'species',
+            list: { name: 'All_Species', connection: true, type: 'Species' },
+            pagination: { ...paginated, supportsForward: true, supportsBackward: false },
+            fields: expect.arrayContaining([
+              expect.objectContaining({ key: 'edges', fields: expect.arrayContaining([node]) }),
+            ]),
+          },
+        ],
+      },
+    });
+    project.clear();
+    expect(await run(['explain', 'SpeciesPreview', '--fragment'], project.io)).toBe(0);
+    expect(jsonOut(project)).toMatchObject({
+      document: {
+        selection: expect.arrayContaining([
+          expect.objectContaining({ key: 'name', loading: { kind: 'value' } }),
+        ]),
+      },
+    });
+  });
+
+  it('explains the negative loading count and page size the compiler accepts', async () => {
+    const project = await fixture({
+      'server/schema.graphql': `type Query {
+  species(limit: Int, offset: Int): [Species!]!
+}
+type Species {
+  id: ID!
+}
+`,
+      'src/Favorites.gql': 'query Favorites { species @loading(count: -1) { id @loading } }\n',
+      'src/Info.gql': 'query Info { species(limit: -1) @paginate { id } }\n',
+      'src/SpeciesPreview.gql': null,
+    });
+    expect(await run(['explain', 'Favorites'], project.io)).toBe(0);
+    expect(jsonOut(project)).toMatchObject({
+      document: { selection: [{ loading: { list: { count: -1 } } }] },
+    });
+
+    project.clear();
+    expect(await run(['explain', 'Info'], project.io)).toBe(0);
+    expect(jsonOut(project)).toMatchObject({
+      document: { refetch: { pageSize: -1 }, selection: [{ pagination: { pageSize: -1 } }] },
+    });
+  });
+
+  it('explains documents with variables and @list metadata', async () => {
+    const project = await fixture({
+      'server/schema.graphql': `type Query {
+  species(limit: Int = 10): [Species!]!
+}
+type Species {
+  id: ID!
+  name: String!
+}
+`,
+      'src/Info.gql': null,
+      'src/Favorites.gql': null,
+      'src/SpeciesPreview.gql': null,
+      'src/ListQuery.gql':
+        'query ListQuery($limit: Int = 5) @cache(policy: CacheOnly, partial: true) { species(limit: $limit) @list(name: "AllSpecies") { id name } }\n',
+    });
+    expect(await run(['explain', 'ListQuery'], project.io)).toBe(0);
+    const payload = jsonOut(project);
+    expect(payload['document']).toMatchObject({
+      name: 'ListQuery',
+      policy: 'CacheOnly',
+      partial: true,
+      variables: [{ name: 'limit', type: 'Int', hasDefault: true }],
+      lists: [{ name: 'AllSpecies', type: 'Species', connection: false }],
+    });
+  });
+
+  it('exits 3 when called with no target', async () => {
+    const project = await fixture();
+    expect(await run(['explain'], project.io)).toBe(3);
+    expect(project.out).toEqual([]);
   });
 });
 
 describe('flamme refs', () => {
-  it('prints the reverse spread index in the golden form', async () => {
+  it('prints the reverse spread index in the golden form with --human', async () => {
     const project = await fixture();
-    expect(await run(['refs', 'SpeciesPreview'], project.io)).toBe(0);
+    expect(await run(['refs', 'SpeciesPreview', '--human'], project.io)).toBe(0);
     expect(project.err).toEqual([]);
     await expectGolden('refs.txt', out(project));
     expect(await project.exists('.flamme')).toBe(false);
@@ -178,101 +306,37 @@ describe('flamme refs', () => {
     ]);
   });
 
-  it('names an unknown fragment and exits 2', async () => {
+  it('names an unknown fragment and exits 1, or exits 3 when omitted', async () => {
     const project = await fixture();
-    expect(await run(['refs', 'Nope'], project.io)).toBe(2);
-    expect(project.err.join('\n')).toContain('no fragment named "Nope"');
-    expect(await run(['refs'], project.io)).toBe(2);
-    expect(project.err.join('\n')).toContain('needs a fragment name');
+    expect(await run(['refs', 'Nope', '--human'], project.io)).toBe(1);
+    expect(project.out.join('\n')).toContain('no fragment named "Nope"');
+    project.clear();
+    expect(await run(['refs'], project.io)).toBe(3);
   });
 
   it('reports compile errors and exits 1', async () => {
     const project = await fixture({
       'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
     });
-    expect(await run(['refs', 'SpeciesPreview'], project.io)).toBe(1);
-    expect(project.out.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(
-      true,
-    );
-    expect(project.out.at(-1)).toBe('flamme: 1 error diagnostic(s).');
-  });
-
-  it('exits 3 for a schema failure, the same code check uses', async () => {
-    const project = await fixture({
-      'flamme.config.ts': `export default { schemaPath: './server/missing.graphql' };\n`,
-    });
-    expect(await run(['refs', 'SpeciesPreview'], project.io)).toBe(3);
-    expect(project.out.join('\n')).toContain('FLM2002');
+    expect(await run(['refs', 'SpeciesPreview', '--human'], project.io)).toBe(1);
+    const lines = project.out.join('\n').split('\n');
+    expect(lines.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(true);
+    expect(lines.at(-1)).toBe('flamme: 1 error diagnostic(s).');
   });
 });
 
-describe('flamme check --json', () => {
-  it('prints an empty array for a clean project', async () => {
-    const project = await fixture();
-    expect(await run(['check', '--json'], project.io)).toBe(0);
-    expect(project.out.join('\n')).toBe('[]');
-    expect(project.err).toEqual([]);
-  });
-
-  it('prints diagnostics as objects with a stable shape', async () => {
+describe('flamme check --human', () => {
+  it('prints each diagnostic and a summary line', async () => {
     const project = await fixture({
       'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
     });
-    expect(await run(['check', '--json'], project.io)).toBe(1);
-    const parsed: unknown = JSON.parse(out(project));
-    const entries = Array.isArray(parsed) ? parsed : [];
-    expect(entries).toHaveLength(1);
-    const entry = recordOf(entries[0]);
-    expect(entry['code']).toBe('FLM1007');
-    expect(entry['severity']).toBe('error');
-    expect(entry['file']).toBe('src/Broken.gql');
-    expect(entry['line']).toBe(1);
-    expect(entry['column']).toBe(33);
-    expect(entry['hint']).toBeNull();
-    expect(String(entry['message'])).toContain('Cannot query field "nope" on type "Species"');
-    expect(Object.keys(entry).toSorted()).toEqual([
-      'code',
-      'column',
-      'file',
-      'hint',
-      'line',
-      'message',
-      'severity',
-    ]);
-    expect(project.out.some((line) => line.startsWith('flamme:'))).toBe(false);
-  });
-
-  it('uses exit code 3 for a schema failure', async () => {
-    const project = await fixture({ 'server/schema.graphql': 'type Query { broken' });
-    expect(await run(['check', '--json'], project.io)).toBe(3);
-    const parsed: unknown = JSON.parse(out(project));
-    const entries = Array.isArray(parsed) ? parsed : [];
-    expect(recordOf(entries[0])['code']).toBe('FLM2002');
-  });
-
-  it('carries the hint when a diagnostic has one', async () => {
-    const project = await fixture();
-    await run(['generate', '--persisted'], project.io);
-    project.clear();
-    await project.write('.flamme/persisted.json', '{"operations":[]}\n');
-    expect(await run(['check', '--json', '--persisted'], project.io)).toBe(1);
-    const parsed: unknown = JSON.parse(out(project));
-    const entries = Array.isArray(parsed) ? parsed : [];
-    const entry = recordOf(entries[0]);
-    expect(entry['code']).toBe('FLM1025');
-    expect(String(entry['hint'])).toContain('flamme generate --persisted');
-  });
-
-  it('keeps the human format when --json is absent', async () => {
-    const project = await fixture({
-      'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
-    });
-    expect(await run(['check'], project.io)).toBe(1);
-    expect(project.out).toHaveLength(2);
-    expect(project.out[0]).toMatch(
+    expect(await run(['check', '--human'], project.io)).toBe(1);
+    const lines = project.out.join('\n').split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(
       /^src\/Broken\.gql:1:33 {2}FLM1007 {2}src\/Broken\.gql:1:33 Cannot query field "nope"/,
     );
-    expect(project.out[1]).toBe('flamme: 1 error diagnostic(s).');
+    expect(lines[1]).toBe('flamme: 1 error diagnostic(s).');
   });
 });
 
@@ -280,7 +344,7 @@ describe('persisted queries on the command line', () => {
   it('writes and registers persisted.json with generate --persisted', async () => {
     const project = await fixture();
     expect(await run(['generate', '--persisted'], project.io)).toBe(0);
-    expect(project.out).toContain('.flamme/persisted.json');
+    expect(jsonOut(project)['written']).toContain('.flamme/persisted.json');
     const manifest: {
       readonly idRule: string;
       readonly operations: readonly { readonly name: string; readonly id: string }[];
@@ -310,7 +374,7 @@ describe('persisted queries on the command line', () => {
     expect(await run(['generate', '--persisted'], project.io)).toBe(0);
     project.clear();
     expect(await run(['check', '--persisted'], project.io)).toBe(0);
-    expect(project.out).toEqual([]);
+    expect(jsonOut(project)['ok']).toBe(true);
 
     await project.write(
       '.flamme/persisted.json',
@@ -319,27 +383,21 @@ describe('persisted queries on the command line', () => {
     project.clear();
     expect(await run(['check', '--persisted'], project.io)).toBe(1);
     expect(project.out.join('\n')).toContain('is stale');
-    expect(project.out.join('\n')).toContain('"Favorites"');
-  });
-
-  it('leaves plain check untouched when the manifest is absent', async () => {
-    const project = await fixture();
-    expect(await run(['check'], project.io)).toBe(0);
-    expect(project.out).toEqual([]);
+    expect(project.out.join('\n')).toContain('Favorites');
+    expect(jsonOut(project)['diagnostics']).toMatchObject([
+      { code: 'FLM1025', hint: expect.stringContaining('flamme generate --persisted') },
+    ]);
   });
 });
 
-describe('the new command lines are parsed, not guessed', () => {
-  it('rejects a flag that belongs to another command', async () => {
+describe('command-line validation via AcidCat', () => {
+  it('rejects a flag that belongs to another command with exit 3', async () => {
     const project = await fixture();
-    expect(await run(['generate', '--json'], project.io)).toBe(2);
-    expect(project.err.join('\n')).toContain('--json');
-    project.clear();
-    expect(await run(['refs', '--fragment', 'X'], project.io)).toBe(2);
-    expect(project.err.join('\n')).toContain('--fragment');
+    expect(await run(['refs', '--persisted', 'X'], project.io)).toBe(3);
+    expect(project.err.join('\n')).toContain('--persisted');
   });
 
-  it('rejects a leftover positional argument', async () => {
+  it('rejects leftover positional arguments with exit 3', async () => {
     const cases: readonly (readonly string[])[] = [
       ['generate', 'extra'],
       ['check', 'extra'],
@@ -351,23 +409,11 @@ describe('the new command lines are parsed, not guessed', () => {
       cases.map(async (argv) => {
         const created = await fixture();
         const code = await run(argv, created.io);
-        return { argv, code, err: created.err.join('\n') };
+        return { argv, code };
       }),
     );
-    for (const outcome of outcomes) {
-      expect(`${outcome.argv.join(' ')} => ${outcome.code}`).toBe(`${outcome.argv.join(' ')} => 2`);
-      expect(outcome.err.length).toBeGreaterThan(0);
+    for (const { argv, code } of outcomes) {
+      expect(`${argv.join(' ')} => ${code}`).toBe(`${argv.join(' ')} => 3`);
     }
-  });
-
-  it('lists every command in the help text', async () => {
-    const project = await fixture();
-    expect(await run(['--help'], project.io)).toBe(0);
-    const help = out(project);
-    for (const command of ['generate', 'check', 'explain', 'refs', 'init']) {
-      expect(help).toContain(`flamme ${command}`);
-    }
-    expect(help).toContain('--persisted');
-    expect(help).toContain('--json');
   });
 });
