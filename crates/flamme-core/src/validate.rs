@@ -615,8 +615,12 @@ fn index_project(
     }
 
     for name in &operation_order {
-        let Some(position) = operation_names.get(name) else { continue };
-        let Some(fragment) = fragments.get(name) else { continue };
+        let Some(position) = operation_names.get(name) else {
+            continue;
+        };
+        let Some(fragment) = fragments.get(name) else {
+            continue;
+        };
         let operation = &documents[*position];
         let fragment_document = &documents[fragment.document];
         diagnostics.push(
@@ -784,23 +788,30 @@ pub fn compiler_version_major() -> &'static str {
     "0"
 }
 
-/// `@defer`/`@stream` inside a **fragment definition** is FLM1008 (§7.13).
+/// `@defer` inside a fragment definition requires a keyed enclosing object type (`FLM1008`).
 fn check_defer_supported(
-    document: &RawDocument,
+    ctx: &DocCtx<'_>,
+    parent_type: Option<&str>,
     directive: &Directive,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if document.kind != ArtifactKind::Fragment {
+    if ctx.document.kind != ArtifactKind::Fragment {
         return;
     }
-    diagnostics.push(DiagnosticInput::error(
-        "FLM1008",
-        format!(
-            "Directive \"@{}\" is not supported inside a fragment definition; the directive belongs on the spread in the operation that requests the data.",
-            directive.name.value
-        ),
-        document_location(document, directive.loc),
-    ).build());
+    if let Some(ty) = parent_type {
+        if unaddressable_type(ctx.view, ty) {
+            diagnostics.push(
+                DiagnosticInput::error(
+                    "FLM1008",
+                    format!(
+                        "Directive \"@defer\" inside a fragment requires a keyed object type; \"{ty}\" has no cache key."
+                    ),
+                    document_location(ctx.document, directive.loc),
+                )
+                .build(),
+            );
+        }
+    }
 }
 
 /// FLM1026: a `@defer`/`@stream` label must be unique within one document (§7.13).
@@ -1276,9 +1287,10 @@ fn validate_key_availability(
         .iter()
         .filter(|key| {
             !selected.contains(key.as_str())
-                && !ctx.view.field_type(type_name, key).is_some_and(|node| {
-                    ctx.view.is_leaf(&node.named_type().name.value)
-                })
+                && !ctx
+                    .view
+                    .field_type(type_name, key)
+                    .is_some_and(|node| ctx.view.is_leaf(&node.named_type().name.value))
         })
         .collect();
     if missing.is_empty() {
@@ -1315,7 +1327,9 @@ fn validate_reachability(
         }
     }
     for position in &index.operations {
-        let Some(document) = documents.get(*position) else { continue };
+        let Some(document) = documents.get(*position) else {
+            continue;
+        };
         let Some(definition) = document.ast.definitions.first() else {
             continue;
         };
@@ -1673,8 +1687,9 @@ fn register_lists(
         };
         let start = match definition {
             Definition::Fragment(node) => named_type_name(schema, &node.type_condition.name.value),
-            Definition::Operation(node) => root_name_of(schema, node.operation)
-                .and_then(|name| named_type_name(schema, &name)),
+            Definition::Operation(node) => {
+                root_name_of(schema, node.operation).and_then(|name| named_type_name(schema, &name))
+            }
             Definition::TypeSystem(_) => None,
         };
         visit(
@@ -1917,10 +1932,12 @@ impl<'a> SchemaView<'a> {
                 .or_insert_with(|| fallback.1.clone());
         }
         for (name, values) in FALLBACK_ENUMS {
-            view.enum_values.entry((*name).to_string()).or_insert_with(|| {
-                values.iter().map(|value| (*value).to_string()).collect()
-            });
-            view.kinds.entry((*name).to_string()).or_insert(SchemaTypeKind::Enum);
+            view.enum_values
+                .entry((*name).to_string())
+                .or_insert_with(|| values.iter().map(|value| (*value).to_string()).collect());
+            view.kinds
+                .entry((*name).to_string())
+                .or_insert(SchemaTypeKind::Enum);
         }
 
         for entry in &schema.types {
@@ -2494,11 +2511,31 @@ fn fallback_directives() -> Vec<(&'static str, DirectiveDef)> {
             "deprecated",
             directive(
                 "deprecated",
-                vec![arg("reason", "String", Some(Value::StringValue { value: "No longer supported".to_string(), block: false, loc: None }))],
-                &["FIELD_DEFINITION", "ARGUMENT_DEFINITION", "INPUT_FIELD_DEFINITION", "ENUM_VALUE"],
+                vec![arg(
+                    "reason",
+                    "String",
+                    Some(Value::StringValue {
+                        value: "No longer supported".to_string(),
+                        block: false,
+                        loc: None,
+                    }),
+                )],
+                &[
+                    "FIELD_DEFINITION",
+                    "ARGUMENT_DEFINITION",
+                    "INPUT_FIELD_DEFINITION",
+                    "ENUM_VALUE",
+                ],
             ),
         ),
-        ("specifiedBy", directive("specifiedBy", vec![arg("url", "String!", None)], &["SCALAR"])),
+        (
+            "specifiedBy",
+            directive(
+                "specifiedBy",
+                vec![arg("url", "String!", None)],
+                &["SCALAR"],
+            ),
+        ),
         ("oneOf", directive("oneOf", vec![], &["INPUT_OBJECT"])),
     ]
 }
@@ -2907,9 +2944,14 @@ fn walk_selections(
             Selection::FragmentSpread(spread) => {
                 walk_spread(ctx, spread, parent_type, in_list, diagnostics)
             }
-            Selection::InlineFragment(inline) => {
-                walk_inline(ctx, inline, parent_type, loading_state, in_list, diagnostics)
-            }
+            Selection::InlineFragment(inline) => walk_inline(
+                ctx,
+                inline,
+                parent_type,
+                loading_state,
+                in_list,
+                diagnostics,
+            ),
         }
     }
 }
@@ -3296,7 +3338,7 @@ fn walk_spread(
             ).build());
         }
         if directive.name.value == "defer" {
-            check_defer_supported(ctx.document, directive, diagnostics);
+            check_defer_supported(ctx, parent_type, directive, diagnostics);
             check_defer_label(directive, ctx.document, diagnostics, &mut ctx.defer_labels);
         }
     }
@@ -3958,7 +4000,12 @@ fn walk_inline(
     check_inline_condition_scope(ctx, inline, diagnostics);
     for directive in &inline.directives {
         if directive.name.value == "defer" {
-            check_defer_supported(ctx.document, directive, diagnostics);
+            let defer_type = inline
+                .type_condition
+                .as_ref()
+                .map(|entry| entry.name.value.as_str())
+                .or(parent_type);
+            check_defer_supported(ctx, defer_type, directive, diagnostics);
             check_defer_label(directive, ctx.document, diagnostics, &mut ctx.defer_labels);
         }
         if directive.name.value == "optimisticKey" || directive.name.value == "listTarget" {
@@ -4509,22 +4556,18 @@ fn type_from_ast(view: &SchemaView<'_>, node: &TypeNode) -> Option<TypeNode> {
         TypeNode::Named(named) => view
             .named_type_name(&named.name.value)
             .map(|name| named_node(&name)),
-        TypeNode::List(list) => {
-            type_from_ast(view, &list.type_node).map(|inner| {
-                TypeNode::List(crate::graphql::ast::ListType {
-                    type_node: Box::new(inner),
-                    loc: None,
-                })
+        TypeNode::List(list) => type_from_ast(view, &list.type_node).map(|inner| {
+            TypeNode::List(crate::graphql::ast::ListType {
+                type_node: Box::new(inner),
+                loc: None,
             })
-        }
-        TypeNode::NonNull(inner) => {
-            type_from_ast(view, &inner.type_node).map(|inner| {
-                TypeNode::NonNull(crate::graphql::ast::NonNullType {
-                    type_node: Box::new(inner),
-                    loc: None,
-                })
+        }),
+        TypeNode::NonNull(inner) => type_from_ast(view, &inner.type_node).map(|inner| {
+            TypeNode::NonNull(crate::graphql::ast::NonNullType {
+                type_node: Box::new(inner),
+                loc: None,
             })
-        }
+        }),
     }
 }
 
@@ -5064,8 +5107,10 @@ impl<'a> Validator<'a> {
                     Some(name) => format!(
                         "Subscription \"{name}\" must not select an introspection top level field."
                     ),
-                    None => "Anonymous Subscription must not select an introspection top level field."
-                        .to_string(),
+                    None => {
+                        "Anonymous Subscription must not select an introspection top level field."
+                            .to_string()
+                    }
                 };
                 let sites: Vec<Option<crate::graphql::ast::Loc>> =
                     nodes.iter().map(|node| node.loc).collect();
@@ -5079,7 +5124,9 @@ impl<'a> Validator<'a> {
 
     /// Rule 6: `FragmentsOnCompositeTypes`, for an inline fragment.
     fn fragments_on_composite_types_inline(&mut self, node: &'a InlineFragment) {
-        let Some(condition) = &node.type_condition else { return };
+        let Some(condition) = &node.type_condition else {
+            return;
+        };
         let Some(ty) = type_from_ast(self.view, &TypeNode::Named(condition.clone())) else {
             return;
         };
@@ -5173,7 +5220,9 @@ impl<'a> Validator<'a> {
 
     /// Rule 9: `FieldsOnCorrectType`.
     fn fields_on_correct_type(&mut self, node: &'a Field) {
-        let Some(parent) = self.ti.parent_type() else { return };
+        let Some(parent) = self.ti.parent_type() else {
+            return;
+        };
         if self.ti.field_def().is_some() {
             return;
         }
@@ -5303,7 +5352,9 @@ impl<'a> Validator<'a> {
         if !self.view.is_composite(&frag_type.named_type().name.value) {
             return;
         }
-        let Some(parent) = self.ti.parent_type() else { return };
+        let Some(parent) = self.ti.parent_type() else {
+            return;
+        };
         if !self.types_overlap(&frag_type.named_type().name.value, &parent) {
             self.report(
                 format!(
@@ -5616,8 +5667,12 @@ impl<'a> Validator<'a> {
         if self.ti.argument.is_some() {
             return;
         }
-        let Some(field_def) = self.ti.field_def() else { return };
-        let Some(parent) = self.ti.parent_type() else { return };
+        let Some(field_def) = self.ti.field_def() else {
+            return;
+        };
+        let Some(parent) = self.ti.parent_type() else {
+            return;
+        };
         let known: Vec<String> = field_def.args.iter().map(|arg| arg.name.clone()).collect();
         let suggestions = suggestion_list(&node.name.value, &known);
         self.report(
@@ -5671,9 +5726,10 @@ impl<'a> Validator<'a> {
                     return false;
                 };
                 let present: Vec<String> = match node {
-                    Value::ObjectValue { fields, .. } => {
-                        fields.iter().map(|field| field.name.value.clone()).collect()
-                    }
+                    Value::ObjectValue { fields, .. } => fields
+                        .iter()
+                        .map(|field| field.name.value.clone())
+                        .collect(),
                     _ => Vec::new(),
                 };
                 let declared = self.view.input_fields.get(&named).cloned().unwrap_or_default();
@@ -5834,9 +5890,14 @@ impl<'a> Validator<'a> {
 
     /// Rule 23: `ProvidedRequiredArguments`, on a field.
     fn provided_required_arguments_field(&mut self, node: &'a Field) {
-        let Some(field_def) = self.ti.field_def() else { return };
-        let provided: Vec<String> =
-            node.arguments.iter().map(|argument| argument.name.value.clone()).collect();
+        let Some(field_def) = self.ti.field_def() else {
+            return;
+        };
+        let provided: Vec<String> = node
+            .arguments
+            .iter()
+            .map(|argument| argument.name.value.clone())
+            .collect();
         for argument in &field_def.args {
             if provided.contains(&argument.name) {
                 continue;
@@ -5985,8 +6046,12 @@ impl<'a> Validator<'a> {
 
     /// `NoDeprecatedCustomRule`: a deprecated field.
     fn deprecated_field(&mut self, node: &'a Field) {
-        let Some(field_def) = self.ti.field_def() else { return };
-        let Some(reason) = field_def.deprecated.clone() else { return };
+        let Some(field_def) = self.ti.field_def() else {
+            return;
+        };
+        let Some(reason) = field_def.deprecated.clone() else {
+            return;
+        };
         let parent = self.ti.parent_type().unwrap_or_default();
         self.report(
             format!("The field {parent}.{} is deprecated. {reason}", field_def.name),
@@ -5996,8 +6061,12 @@ impl<'a> Validator<'a> {
 
     /// `NoDeprecatedCustomRule`: a deprecated argument.
     fn deprecated_argument(&mut self, node: &'a crate::graphql::ast::Argument) {
-        let Some(argument) = self.ti.argument.clone() else { return };
-        let Some(reason) = argument.deprecated.clone() else { return };
+        let Some(argument) = self.ti.argument.clone() else {
+            return;
+        };
+        let Some(reason) = argument.deprecated.clone() else {
+            return;
+        };
         if let Some(directive) = self.ti.directive.clone() {
             self.report(
                 format!(
@@ -6035,7 +6104,9 @@ impl<'a> Validator<'a> {
         let Some(field) = self.view.input_field_def(&parent, &node.name.value) else {
             return;
         };
-        let Some(reason) = field.deprecated.clone() else { return };
+        let Some(reason) = field.deprecated.clone() else {
+            return;
+        };
         self.report(
             format!("The input field {parent}.{} is deprecated. {reason}", field.name),
             &[node.loc],
@@ -6044,7 +6115,9 @@ impl<'a> Validator<'a> {
 
     /// `NoDeprecatedCustomRule`: a deprecated enum value.
     fn deprecated_enum_value(&mut self, node: &'a Value) {
-        let Some(enum_value) = self.ti.enum_value.clone() else { return };
+        let Some(enum_value) = self.ti.enum_value.clone() else {
+            return;
+        };
         let Some(enum_type) = self
             .ti
             .input_type()
@@ -6225,9 +6298,7 @@ fn same_type_ref(left: &TypeNode, right: &TypeNode) -> bool {
     match (left, right) {
         (TypeNode::Named(a), TypeNode::Named(b)) => a.name.value == b.name.value,
         (TypeNode::List(a), TypeNode::List(b)) => same_type_ref(&a.type_node, &b.type_node),
-        (TypeNode::NonNull(a), TypeNode::NonNull(b)) => {
-            same_type_ref(&a.type_node, &b.type_node)
-        }
+        (TypeNode::NonNull(a), TypeNode::NonNull(b)) => same_type_ref(&a.type_node, &b.type_node),
         _ => false,
     }
 }

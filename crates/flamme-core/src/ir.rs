@@ -28,8 +28,8 @@ use crate::js::JsObject;
 use crate::paginate::{page_argument_plan, print_key_argument, CursorArgumentPlan, CURSOR_ARGUMENTS};
 use crate::schema::{list_depth, type_ref_string, SchemaIndex};
 use crate::validate::{
-    directive_string_argument, find_directive, list_fragment_action, value_node_to_graphql_value,
-    DocumentIndex, PASS_THROUGH_DIRECTIVES,
+    DocumentIndex, PASS_THROUGH_DIRECTIVES, directive_string_argument, find_directive,
+    list_fragment_action, value_node_to_graphql_value,
 };
 
 /// The `__typename` response key.
@@ -96,6 +96,10 @@ struct State<'a> {
     deferred: Vec<DeferredSpec>,
     /// Labels already handed out, so a derived label never collides with an explicit one.
     deferred_labels: Vec<String>,
+    /// Label → owning fragment name (or `""` for the operation) so distinct fragments never collide.
+    deferred_label_owners: std::collections::HashMap<String, String>,
+    /// `(fragment_name, source_label)` → uniquified wire label for `raw` rewriting.
+    fragment_label_rewrites: std::collections::HashMap<(String, String), String>,
     /// `true` once a field marked `@optimisticKey` was built (§7.14).
     optimistic_keys: bool,
     /// The operation's own variable definitions; empty for a fragment.
@@ -179,6 +183,8 @@ pub(crate) fn build_ir_with_types(
         operations: Vec::new(),
         deferred: Vec::new(),
         deferred_labels: Vec::new(),
+        deferred_label_owners: std::collections::HashMap::new(),
+        fragment_label_rewrites: std::collections::HashMap::new(),
         optimistic_keys: false,
         operation_variables: match definition {
             Definition::Operation(node) => node.variable_definitions.clone(),
@@ -209,6 +215,9 @@ pub(crate) fn build_ir_with_types(
         selection = state.inject_keys(selection, &root_type, &[], loading == Some("global"));
     }
 
+    let document_deferred = state.deferred.clone();
+    let document_label_rewrites = state.fragment_label_rewrites.clone();
+
     let mut fragment_selections: Vec<(String, SubscriptionSelection)> = Vec::new();
     for name in transitive_spreads(definition, index) {
         let Some(fragment) = index.fragment_node(documents, &name) else {
@@ -233,7 +242,36 @@ pub(crate) fn build_ir_with_types(
     let paginated = state.paginated.first().cloned();
     let has_client_defer = config.defer == "client"
         && !is_fragment
-        && state.deferred.iter().any(|spec| spec.client == Some(true));
+        && document_deferred
+            .iter()
+            .any(|spec| spec.client == Some(true));
+    let has_label_rewrites = !is_fragment && !document_label_rewrites.is_empty();
+    let wire_documents_owned: Option<Vec<RawDocument>> = if has_client_defer || has_label_rewrites {
+        Some(
+            documents
+                .iter()
+                .map(|doc| {
+                    let mut cloned = doc.clone();
+                    if let Some(Definition::Fragment(frag)) = cloned.ast.definitions.first_mut() {
+                        if has_client_defer {
+                            strip_client_deferred_spreads(&mut frag.selection_set);
+                        }
+                        if has_label_rewrites {
+                            rewrite_fragment_defer_labels(
+                                &frag.name.value,
+                                &mut frag.selection_set,
+                                &document_label_rewrites,
+                            );
+                        }
+                    }
+                    cloned
+                })
+                .collect(),
+        )
+    } else {
+        None
+    };
+    let wire_documents = wire_documents_owned.as_deref().unwrap_or(documents);
     let mut wire: Option<Definition> = None;
     let mut client_defer_stripped_vars: Vec<String> = Vec::new();
     if has_client_defer {
@@ -246,14 +284,18 @@ pub(crate) fn build_ir_with_types(
     if config.inline_leaf_fragments
         && !is_fragment
         && state.paginated.is_empty()
-        && !fragment_arguments::needs_resolution(wire.as_ref().unwrap_or(definition), documents, index)
+        && !fragment_arguments::needs_resolution(
+            wire.as_ref().unwrap_or(definition),
+            wire_documents,
+            index,
+        )
     {
         let target = wire.get_or_insert_with(|| definition.clone());
         if let Definition::Operation(operation) = target {
             inline_leaf_fragments(
                 &mut operation.selection_set,
                 &root_type,
-                documents,
+                wire_documents,
                 index,
                 schema,
             );
@@ -261,7 +303,7 @@ pub(crate) fn build_ir_with_types(
     }
     if has_client_defer {
         if let Some(target) = wire.as_mut() {
-            let used = collect_used_variables(target, documents, index);
+            let used = collect_used_variables(target, wire_documents, index);
             if let Definition::Operation(operation) = target {
                 let mut kept = Vec::with_capacity(operation.variable_definitions.len());
                 for var in operation.variable_definitions.drain(..) {
@@ -279,7 +321,7 @@ pub(crate) fn build_ir_with_types(
     let raw = print_raw(
         document,
         printed,
-        documents,
+        wire_documents,
         index,
         schema,
         if state.paginated.is_empty() { &[] } else { &state.paginated },
@@ -312,7 +354,11 @@ pub(crate) fn build_ir_with_types(
         },
         paginated: paginated_paths,
         lists: state.lists.clone(),
-        deferred: if state.deferred.is_empty() { None } else { Some(state.deferred.clone()) },
+        deferred: if document_deferred.is_empty() {
+            None
+        } else {
+            Some(document_deferred)
+        },
         pagination_companion: None,
         refetch_companion: None,
         refetch_target: None,
@@ -872,7 +918,8 @@ impl State<'_> {
                     let when = when_directives_of(node);
                     let required = find_directive(&node.directives, "required").is_some();
                     let defer = find_directive(&node.directives, "defer").map(|directive| {
-                        fragment_defer_spec(self, directive, &context.path, Some(&name))
+                        let owner = context.inlining.last().map(String::as_str).unwrap_or("");
+                        fragment_defer_spec(self, directive, &context.path, Some(&name), owner)
                     });
                     if let Some(spec) = &defer {
                         self.deferred.push(spec.clone());
@@ -938,9 +985,14 @@ impl State<'_> {
                     }
                 }
                 Selection::InlineFragment(node) => {
-                    let condition = node.type_condition.as_ref().map(|entry| entry.name.value.clone());
-                    let inline_defer = find_directive(&node.directives, "defer")
-                        .map(|directive| fragment_defer_spec(self, directive, &context.path, None));
+                    let condition = node
+                        .type_condition
+                        .as_ref()
+                        .map(|entry| entry.name.value.clone());
+                    let inline_defer = find_directive(&node.directives, "defer").map(|directive| {
+                        let owner = context.inlining.last().map(String::as_str).unwrap_or("");
+                        fragment_defer_spec(self, directive, &context.path, None, owner)
+                    });
                     if let Some(spec) = &inline_defer {
                         self.deferred.push(spec.clone());
                     }
@@ -1324,8 +1376,11 @@ impl State<'_> {
                 .map(|node| node.named_type().name.value.as_str())
                 == Some("Int")
         };
-        let has_argument =
-            |name: &str| schema.argument_type(parent_type, &node.name.value, name).is_some();
+        let has_argument = |name: &str| {
+            schema
+                .argument_type(parent_type, &node.name.value, name)
+                .is_some()
+        };
         let (method, supports_forward, supports_backward) = if connection {
             (
                 "cursor",
@@ -1576,10 +1631,12 @@ fn selection_has_required_child(selection: &SubscriptionSelection) -> bool {
     if selection.fields.values().any(|spec| spec.required == Some(true)) {
         return true;
     }
-    selection
-        .abstract_fields
-        .values()
-        .any(|branch| branch.fields.values().any(|spec| spec.required == Some(true)))
+    selection.abstract_fields.values().any(|branch| {
+        branch
+            .fields
+            .values()
+            .any(|spec| spec.required == Some(true))
+    })
 }
 
 /// True when the spread's fields stay hidden from the parent's own result (D3).
@@ -2071,9 +2128,10 @@ fn merge_fragment_spec(existing: Option<&FragmentSpec>, spec: &FragmentSpec) -> 
     };
     let loading = existing.loading == Some(true) || spec.loading == Some(true);
     let when = match (&existing.when, &spec.when) {
-        (Some(left), Some(right)) => Some(dedupe_by(left.iter().chain(right.iter()).cloned(), |entry| {
-            format!("{}:{}", entry.polarity, entry.variable)
-        })),
+        (Some(left), Some(right)) => Some(dedupe_by(
+            left.iter().chain(right.iter()).cloned(),
+            |entry| format!("{}:{}", entry.polarity, entry.variable),
+        )),
         _ => None,
     };
     FragmentSpec {
@@ -2217,22 +2275,70 @@ fn defer_label_argument(directive: &Directive) -> Option<String> {
     directive_string_argument(Some(directive), "label")
 }
 
-/// The label a patch will carry.
-fn defer_label(state: &mut State, directive: &Directive, fallback: &str) -> String {
+/// The label a patch will carry, plus the original author label when uniquified across fragments.
+fn defer_label_with_owner(
+    state: &mut State,
+    directive: &Directive,
+    fallback: &str,
+    owner: &str,
+) -> (String, Option<String>) {
     if let Some(explicit) = defer_label_argument(directive) {
+        if !owner.is_empty() {
+            if let Some(mapped) = state
+                .fragment_label_rewrites
+                .get(&(owner.to_string(), explicit.clone()))
+            {
+                return (mapped.clone(), Some(explicit));
+            }
+        }
+        if let Some(existing_owner) = state.deferred_label_owners.get(&explicit) {
+            if existing_owner == owner {
+                return (explicit, None);
+            }
+            let mut suffix = 2;
+            let mut candidate = format!("{explicit}_{suffix}");
+            while state.deferred_labels.contains(&candidate)
+                || state.deferred_label_owners.contains_key(&candidate)
+            {
+                suffix += 1;
+                candidate = format!("{explicit}_{suffix}");
+            }
+            state.deferred_labels.push(candidate.clone());
+            state
+                .deferred_label_owners
+                .insert(candidate.clone(), owner.to_string());
+            if !owner.is_empty() {
+                state
+                    .fragment_label_rewrites
+                    .insert((owner.to_string(), explicit.clone()), candidate.clone());
+            }
+            return (candidate, Some(explicit));
+        }
         if !state.deferred_labels.contains(&explicit) {
             state.deferred_labels.push(explicit.clone());
         }
-        return explicit;
+        state
+            .deferred_label_owners
+            .insert(explicit.clone(), owner.to_string());
+        return (explicit, None);
     }
     let mut label = fallback.to_string();
     let mut suffix = 2;
-    while state.deferred_labels.contains(&label) {
+    while state.deferred_labels.contains(&label) || state.deferred_label_owners.contains_key(&label)
+    {
         label = format!("{fallback}_{suffix}");
         suffix += 1;
     }
     state.deferred_labels.push(label.clone());
-    label
+    state
+        .deferred_label_owners
+        .insert(label.clone(), owner.to_string());
+    (label, None)
+}
+
+/// The label a patch will carry (for `@stream`).
+fn defer_label(state: &mut State, directive: &Directive, fallback: &str) -> String {
+    defer_label_with_owner(state, directive, fallback, "").0
 }
 
 /// `true` when `@defer` carries a literal `if: false`, meaning the spread is never deferred.
@@ -2249,6 +2355,7 @@ fn fragment_defer_spec(
     directive: &Directive,
     path: &[String],
     fragment: Option<&str>,
+    owner: &str,
 ) -> DeferredSpec {
     let fallback = match fragment {
         Some(name) => name.to_string(),
@@ -2261,15 +2368,23 @@ fn fragment_defer_spec(
         }
     };
     let if_argument = defer_if_argument(directive);
-    let client =
-        if state.config.defer == "client" && fragment.is_some() && !is_static_false_defer(directive)
-        {
-            Some(true)
-        } else {
-            None
-        };
+    let client = if state.config.defer == "client"
+        && fragment.is_some()
+        && !is_static_false_defer(directive)
+    {
+        Some(true)
+    } else {
+        None
+    };
+    let (label, source_label) = defer_label_with_owner(state, directive, &fallback, owner);
     DeferredSpec {
-        label: defer_label(state, directive, &fallback),
+        label,
+        source_label,
+        owner_fragment: if owner.is_empty() {
+            None
+        } else {
+            Some(owner.to_string())
+        },
         path: path.to_vec(),
         kind: "fragment".to_string(),
         if_value: if_argument,
@@ -2289,6 +2404,8 @@ fn stream_defer_spec(state: &mut State, directive: &Directive, path: &[String]) 
     let if_argument = defer_if_argument(directive);
     DeferredSpec {
         label: defer_label(state, directive, &format!("stream_{}", path.join("_"))),
+        source_label: None,
+        owner_fragment: None,
         path: path.to_vec(),
         kind: "list".to_string(),
         if_value: if_argument,
@@ -2298,15 +2415,62 @@ fn stream_defer_spec(state: &mut State, directive: &Directive, path: &[String]) 
     }
 }
 
+/// Rewrites duplicate `@defer(label:)` literals in a cloned transitive fragment definition.
+fn rewrite_fragment_defer_labels(
+    fragment_name: &str,
+    selection_set: &mut SelectionSet,
+    rewrites: &std::collections::HashMap<(String, String), String>,
+) {
+    fn rewrite_directives(
+        fragment_name: &str,
+        directives: &mut [Directive],
+        rewrites: &std::collections::HashMap<(String, String), String>,
+    ) {
+        for directive in directives {
+            if directive.name.value != "defer" {
+                continue;
+            }
+            for arg in &mut directive.arguments {
+                if arg.name.value != "label" {
+                    continue;
+                }
+                if let Value::StringValue { value, .. } = &mut arg.value {
+                    if let Some(mapped) = rewrites.get(&(fragment_name.to_string(), value.clone()))
+                    {
+                        *value = mapped.clone();
+                    }
+                }
+            }
+        }
+    }
+    for selection in &mut selection_set.selections {
+        match selection {
+            Selection::FragmentSpread(spread) => {
+                rewrite_directives(fragment_name, &mut spread.directives, rewrites);
+            }
+            Selection::InlineFragment(inline) => {
+                rewrite_directives(fragment_name, &mut inline.directives, rewrites);
+                rewrite_fragment_defer_labels(fragment_name, &mut inline.selection_set, rewrites);
+            }
+            Selection::Field(field) => {
+                if let Some(nested) = &mut field.selection_set {
+                    rewrite_fragment_defer_labels(fragment_name, nested, rewrites);
+                }
+            }
+        }
+    }
+}
+
 /// Removes active `@defer`-annotated fragment spreads from a wire operation in `defer: 'client'` mode.
 fn strip_client_deferred_spreads(selection_set: &mut SelectionSet) {
-    selection_set.selections.retain(|selection| match selection {
-        Selection::FragmentSpread(spread) => !spread
-            .directives
-            .iter()
-            .any(|directive| directive.name.value == "defer" && !is_static_false_defer(directive)),
-        _ => true,
-    });
+    selection_set
+        .selections
+        .retain(|selection| match selection {
+            Selection::FragmentSpread(spread) => !spread.directives.iter().any(|directive| {
+                directive.name.value == "defer" && !is_static_false_defer(directive)
+            }),
+            _ => true,
+        });
     for selection in &mut selection_set.selections {
         match selection {
             Selection::Field(field) => {
@@ -2384,7 +2548,7 @@ fn collect_used_variables(
     let mut used = std::collections::HashSet::new();
     visit_directives(definition_directives(definition), &mut used);
     visit_selection(definition_selection_set(definition), &mut used);
-    for name in transitive_spreads(definition, index) {
+    for name in transitive_spreads_from_docs(definition, documents, index) {
         if let Some(fragment) = index.fragment_node(documents, &name) {
             visit_directives(&fragment.directives, &mut used);
             visit_selection(&fragment.selection_set, &mut used);
@@ -2427,15 +2591,23 @@ fn inline_leaf_fragments(
     schema: &SchemaIndex,
 ) {
     for selection in &mut set.selections {
-        let Selection::Field(field) = selection else { continue };
-        let Some(child) = &mut field.selection_set else { continue };
-        let Some(ty) = schema.field_type(parent, &field.name.value) else { continue };
+        let Selection::Field(field) = selection else {
+            continue;
+        };
+        let Some(child) = &mut field.selection_set else {
+            continue;
+        };
+        let Some(ty) = schema.field_type(parent, &field.name.value) else {
+            continue;
+        };
         let name = named_type_of(ty);
         let [Selection::FragmentSpread(spread)] = child.selections.as_slice() else {
             inline_leaf_fragments(child, name, documents, index, schema);
             continue;
         };
-        let Some(fragment) = index.fragment_node(documents, &spread.name.value) else { continue };
+        let Some(fragment) = index.fragment_node(documents, &spread.name.value) else {
+            continue;
+        };
         if spread.directives.is_empty()
             && spread.arguments.is_empty()
             && fragment.type_condition.name.value == name
@@ -2515,7 +2687,7 @@ pub fn print_raw(
         return format!("{}\n", parts.join("\n\n"));
     }
     let mut parts = vec![print_definition(definition, &state, source_order)];
-    for name in transitive_spreads(definition, index) {
+    for name in transitive_spreads_from_docs(definition, documents, index) {
         if let Some(fragment) = index.fragment_node(documents, &name) {
             parts.push(print_definition(
                 &Definition::Fragment(fragment.clone()),
@@ -2525,6 +2697,36 @@ pub fn print_raw(
         }
     }
     format!("{}\n", parts.join("\n\n"))
+}
+
+/// Transitive spreads computed directly from `documents` so stripped client-mode `@defer` spreads
+/// are omitted from the printed wire document.
+fn transitive_spreads_from_docs(
+    definition: &Definition,
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    fn walk(documents: &[RawDocument], index: &DocumentIndex, name: &str, found: &mut Vec<String>) {
+        if found.iter().any(|entry| entry == name) {
+            return;
+        }
+        let Some(fragment) = index.fragment_node(documents, name) else {
+            return;
+        };
+        found.push(name.to_string());
+        for nested in spread_names(&fragment.selection_set) {
+            walk(documents, index, &nested, found);
+        }
+    }
+    for spread in spread_names(definition_selection_set(definition)) {
+        walk(documents, index, &spread, &mut found);
+    }
+    if let Definition::Fragment(node) = definition {
+        found.retain(|name| name != &node.name.value);
+    }
+    found.sort();
+    found
 }
 
 /// Every `<list>_<action>` fragment name the project's lists generate.
@@ -3077,8 +3279,9 @@ mod tests {
 
     #[test]
     fn dedupe_is_first_position_last_value() {
-        let deduped =
-            dedupe_by(vec![("a", 1), ("b", 2), ("a", 3)], |entry| entry.0.to_string());
+        let deduped = dedupe_by(vec![("a", 1), ("b", 2), ("a", 3)], |entry| {
+            entry.0.to_string()
+        });
         assert_eq!(deduped, vec![("a", 3), ("b", 2)]);
     }
 }

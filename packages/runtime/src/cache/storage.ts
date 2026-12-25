@@ -229,7 +229,33 @@ export class InMemoryStorage {
 
   /** `true` when the field is present in either table and not hidden by a delete. */
   has(recordId: RecordId, field: string, top?: CacheLayer): boolean {
-    return this.resolve(recordId, field, top).found;
+    if (top === undefined && this.layers.length === 1) {
+      const base = this.#base;
+      return (
+        base.fields.get(recordId)?.has(field) === true ||
+        base.links.get(recordId)?.has(field) === true
+      );
+    }
+    let index = top === undefined ? this.layers.length - 1 : this.layers.indexOf(top);
+    if (index < 0) {
+      return false;
+    }
+    for (; index >= 0; index -= 1) {
+      const layer = this.layers[index];
+      if (layer === undefined) {
+        continue;
+      }
+      if (
+        layer.fields.get(recordId)?.has(field) === true ||
+        layer.links.get(recordId)?.has(field) === true
+      ) {
+        return true;
+      }
+      if (layer.deleted.has(recordId)) {
+        return false;
+      }
+    }
+    return false;
   }
 
   /** `true` when the record has at least one field or link and is not hidden by a delete. */

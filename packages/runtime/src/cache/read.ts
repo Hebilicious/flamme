@@ -34,10 +34,16 @@ interface ReadState {
   readonly includeFragments: boolean;
   readonly checkFetch: boolean;
   readonly partialDocument: boolean;
+  readonly deferredRequestId: number | undefined;
+  readonly path: (string | number)[];
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
+  readonly baseLayer: CacheLayer | undefined;
   readonly scalars: ScalarCodecs | undefined;
   readonly track: (record: RecordId, field: string) => void;
+  lastPlanSelection?: SubscriptionSelection;
+  lastPlan?: MaskedCheckPlan;
+  lastSpreadsCovered: boolean;
   /**
    * How many levels below a connection field this read is, or `null` outside one.
    *
@@ -51,6 +57,7 @@ interface ReadState {
   fetchPartial: boolean;
   stale: boolean;
   missingField?: string;
+  unannotatedMissing: boolean;
 }
 
 /** The value of one field plus whether it was absent (which is what `partial` means). */
@@ -107,7 +114,9 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
   return {
     data: outcome.value,
     partial: state.partial,
-    ...(options.checkFetch === true ? { fetchPartial: state.partial || state.fetchPartial } : {}),
+    ...(options.checkFetch === true || state.fetchPartial
+      ? { fetchPartial: state.partial || state.fetchPartial }
+      : {}),
     stale: state.stale,
     hasData: outcome.value !== null,
     readFields: Array.isArray(fields) ? fields : [...fields],
@@ -115,6 +124,7 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
       ? {}
       : { requiredNullPath: outcome.requiredNullPath }),
     ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
+    ...(state.unannotatedMissing ? { unannotatedMissing: true } : {}),
   };
 }
 
@@ -137,12 +147,15 @@ export function readData<T>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- T is the generated result of this selection
     data: outcome.value as T | null,
     partial: state.partial,
-    ...(options.checkFetch === true ? { fetchPartial: state.partial || state.fetchPartial } : {}),
+    ...(options.checkFetch === true || state.fetchPartial
+      ? { fetchPartial: state.partial || state.fetchPartial }
+      : {}),
     stale: state.stale,
     ...(outcome.requiredNullPath === undefined
       ? {}
       : { requiredNullPath: outcome.requiredNullPath }),
     ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
+    ...(state.unannotatedMissing ? { unannotatedMissing: true } : {}),
   };
 }
 
@@ -164,23 +177,9 @@ export function readForSubscription(
   return { data, refs };
 }
 
-/** Options for whole-operation fetch completeness checking. */
-export interface CompletenessOptions {
-  readonly selection: SubscriptionSelection;
-  readonly parent?: RecordId;
-  readonly variables?: Variables;
-  readonly layer?: CacheLayer;
-  readonly skipDeferred?: boolean;
-}
-
 const hiddenOrFragmentCache = new WeakMap<SubscriptionSelection, boolean>();
 
-/**
- * `true` when any node in `selection` holds a masked-out non-`__typename` field or a fragment
- * spread/alias. Selections where this returns `false` need no second pass for fetch completeness
- * because the masked read already checked every requested field.
- */
-export function hasHiddenOrFragments(selection: SubscriptionSelection): boolean {
+function hasHiddenOrFragments(selection: SubscriptionSelection): boolean {
   const cached = hiddenOrFragmentCache.get(selection);
   if (cached !== undefined) {
     return cached;
@@ -198,7 +197,7 @@ export function hasHiddenOrFragments(selection: SubscriptionSelection): boolean 
         continue;
       }
       const spec = selection.fields[name]!;
-      if (name !== '__typename' && spec.visible !== true) {
+      if ((name !== '__typename' && spec.visible !== true) || spec.defer !== undefined) {
         result = true;
         break;
       }
@@ -231,22 +230,6 @@ export function hasHiddenOrFragments(selection: SubscriptionSelection): boolean 
   return result;
 }
 
-/**
- * Checks whole-operation fetch completeness (including masked child fields and spread fragments)
- * without allocating objects, short-circuiting on the first missing field.
- */
-export function isSelectionComplete(context: ReadContext, options: CompletenessOptions): boolean {
-  return checkRecordComplete(
-    context,
-    options.selection,
-    options.parent ?? '_ROOT_',
-    options.variables ?? {},
-    options.layer,
-    null,
-    options.skipDeferred === true,
-  );
-}
-
 function checkRecordComplete(
   context: ReadContext,
   selection: SubscriptionSelection,
@@ -254,7 +237,6 @@ function checkRecordComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   if (!context.storage.hasRecord(recordId, top)) {
     return false;
@@ -283,39 +265,13 @@ function checkRecordComplete(
       if (!isIncluded(spec, variables)) {
         continue;
       }
-      if (
-        skipDeferred &&
-        spec.defer !== undefined &&
-        spec.defer.kind === 'fragment' &&
-        isDeferActive(spec.defer, variables)
-      ) {
-        continue;
-      }
-      if (
-        !checkFieldComplete(
-          context,
-          spec,
-          recordId,
-          variables,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      if (!checkFieldComplete(context, spec, recordId, variables, top, stepsFromConnection)) {
         return false;
       }
     }
   }
 
-  return checkSpreadsComplete(
-    context,
-    selection,
-    recordId,
-    variables,
-    top,
-    stepsFromConnection,
-    skipDeferred,
-  );
+  return checkSpreadsComplete(context, selection, recordId, variables, top, stepsFromConnection);
 }
 
 function checkFieldComplete(
@@ -325,7 +281,6 @@ function checkFieldComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const nextStep = nextSteps(stepsFromConnection, spec);
   if (spec.list !== undefined && !spec.list.connection) {
@@ -336,7 +291,7 @@ function checkFieldComplete(
     if (spec.selection !== undefined || spec.abstractFields !== undefined) {
       for (let index = 0; index < ids.length; index += 1) {
         const id = ids[index]!;
-        if (!checkLinkedComplete(context, spec, id, variables, top, nextStep, skipDeferred)) {
+        if (!checkLinkedComplete(context, spec, id, variables, top, nextStep)) {
           return false;
         }
       }
@@ -357,18 +312,203 @@ function checkFieldComplete(
     return true;
   }
   if (Array.isArray(value)) {
-    return checkArrayComplete(context, spec, value, variables, top, nextStep, skipDeferred);
+    return checkArrayComplete(context, spec, value, variables, top, nextStep);
   }
   if (resolved.link) {
     return (
       typeof value !== 'string' ||
-      checkLinkedComplete(context, spec, value, variables, top, nextStep, skipDeferred)
+      checkLinkedComplete(context, spec, value, variables, top, nextStep)
     );
   }
+  return !isRecord(value) || checkInlineComplete(context, spec, value, variables, top, nextStep);
+}
+
+function isPlainMaskedField(spec: FieldSpec): boolean {
   return (
-    !isRecord(value) ||
-    checkInlineComplete(context, spec, value, variables, top, nextStep, skipDeferred)
+    spec.selection === undefined &&
+    spec.abstractFields === undefined &&
+    spec.directives === undefined &&
+    spec.list === undefined &&
+    spec.defer === undefined &&
+    spec.keyRaw !== 'cursor' &&
+    !spec.keyRaw.includes('$')
   );
+}
+
+const coveredSpreadCache = new WeakMap<
+  SubscriptionSelection,
+  WeakMap<SubscriptionSelection, boolean>
+>();
+
+interface MaskedCheckPlan {
+  readonly plainMaskedKeys: readonly string[];
+  readonly hasComplexMasked: boolean;
+  readonly hasFragments: boolean;
+  readonly hasAliases: boolean;
+}
+
+const maskedPlanCache = new WeakMap<SubscriptionSelection, MaskedCheckPlan>();
+
+function getMaskedCheckPlan(selection: SubscriptionSelection): MaskedCheckPlan {
+  const cached = maskedPlanCache.get(selection);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const plainMaskedKeys: string[] = [];
+  let hasComplexMasked = false;
+  const fields = selection.fields;
+  if (fields !== undefined) {
+    for (const name in fields) {
+      if (!Object.hasOwn(fields, name) || name === '__typename') {
+        continue;
+      }
+      const spec = fields[name]!;
+      if (spec.visible === true) {
+        continue;
+      }
+      if (isPlainMaskedField(spec)) {
+        plainMaskedKeys.push(spec.keyRaw);
+      } else {
+        hasComplexMasked = true;
+      }
+    }
+  }
+  const plan: MaskedCheckPlan = {
+    plainMaskedKeys,
+    hasComplexMasked,
+    hasFragments: selection.fragments !== undefined && Object.keys(selection.fragments).length > 0,
+    hasAliases:
+      selection.fragmentAliases !== undefined && Object.keys(selection.fragmentAliases).length > 0,
+  };
+  maskedPlanCache.set(selection, plan);
+  return plan;
+}
+
+const allSpreadsCoveredCache = new WeakMap<
+  ReadonlyMap<string, SubscriptionSelection>,
+  WeakMap<SubscriptionSelection, { readonly version: number; readonly covered: boolean }>
+>();
+
+function allSpreadsCovered(context: ReadContext, selection: SubscriptionSelection): boolean {
+  if (selection.fragmentAliases !== undefined) {
+    return false;
+  }
+  const spreads = selection.fragments;
+  if (spreads === undefined) {
+    return true;
+  }
+  const version = context.fragmentsVersion;
+  let bySelection:
+    | WeakMap<SubscriptionSelection, { readonly version: number; readonly covered: boolean }>
+    | undefined;
+  if (version !== undefined) {
+    bySelection = allSpreadsCoveredCache.get(context.fragments);
+    const cached = bySelection?.get(selection);
+    if (cached !== undefined && cached.version === version) {
+      return cached.covered;
+    }
+  }
+  let covered = true;
+  for (const name in spreads) {
+    if (!Object.hasOwn(spreads, name)) {
+      continue;
+    }
+    const spread = spreads[name]!;
+    if (
+      spread.when !== undefined ||
+      spread.directives !== undefined ||
+      spread.defer !== undefined
+    ) {
+      covered = false;
+      break;
+    }
+    const fragment = context.fragments.get(name);
+    if (fragment !== undefined && !isSpreadCoveredByFields(selection, fragment, spread)) {
+      covered = false;
+      break;
+    }
+  }
+  if (version !== undefined) {
+    if (bySelection === undefined) {
+      bySelection = new WeakMap();
+      allSpreadsCoveredCache.set(context.fragments, bySelection);
+    }
+    bySelection.set(selection, { version, covered });
+  }
+  return covered;
+}
+
+function isSpreadCoveredByFields(
+  selection: SubscriptionSelection,
+  fragment: SubscriptionSelection,
+  spread: FragmentSpec,
+): boolean {
+  let inner = coveredSpreadCache.get(selection);
+  const cached = inner?.get(fragment);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let covered =
+    spread.unbound === undefined &&
+    fragment.fragments === undefined &&
+    fragment.fragmentAliases === undefined &&
+    fragment.abstractFields === undefined &&
+    Object.keys(spread.arguments).length === 0;
+  if (covered) {
+    const parentFields = selection.fields;
+    const fragFields = fragment.fields;
+    if (fragFields !== undefined) {
+      for (const name in fragFields) {
+        if (!Object.hasOwn(fragFields, name) || name === '__typename') {
+          continue;
+        }
+        const fragSpec = fragFields[name]!;
+        const parentSpec = parentFields?.[name];
+        if (
+          parentSpec === undefined ||
+          parentSpec.keyRaw !== fragSpec.keyRaw ||
+          fragSpec.selection !== undefined ||
+          fragSpec.abstractFields !== undefined ||
+          fragSpec.directives !== undefined
+        ) {
+          covered = false;
+          break;
+        }
+      }
+    }
+  }
+  if (inner === undefined) {
+    inner = new WeakMap();
+    coveredSpreadCache.set(selection, inner);
+  }
+  inner.set(fragment, covered);
+  return covered;
+}
+
+function loadStatePlan(state: ReadState, selection: SubscriptionSelection): MaskedCheckPlan {
+  const plan = getMaskedCheckPlan(selection);
+  state.lastPlanSelection = selection;
+  state.lastPlan = plan;
+  state.lastSpreadsCovered =
+    !(plan.hasFragments || plan.hasAliases) || allSpreadsCovered(state.context, selection);
+  return plan;
+}
+
+function selectionHasUnannotatedVisibleField(selection: SubscriptionSelection): boolean {
+  const fields = selection.fields;
+  if (fields === undefined) {
+    return true;
+  }
+  for (const name in fields) {
+    if (!Object.hasOwn(fields, name)) {
+      continue;
+    }
+    const spec = fields[name]!;
+    if (spec.visible === true && spec.loading === undefined) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function checkSpreadsComplete(
@@ -378,9 +518,7 @@ function checkSpreadsComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
-  const fields = selection.fields;
   const spreads = selection.fragments;
   if (spreads !== undefined) {
     for (const name in spreads) {
@@ -394,34 +532,15 @@ function checkSpreadsComplete(
       if (!isIncluded(spread, variables)) {
         continue;
       }
-      if (skipDeferred && spread.defer !== undefined && isDeferActive(spread.defer, variables)) {
-        continue;
-      }
       const fragment = context.fragments.get(name);
       if (fragment === undefined) {
         continue;
       }
-      if (
-        selection.scalarKeys !== undefined &&
-        fragment.fragments === undefined &&
-        fragment.fragmentAliases === undefined &&
-        fragment.scalarKeys !== undefined &&
-        fragment.scalarKeys.every((key) => fields?.[key]?.type === fragment.fields?.[key]?.type)
-      ) {
+      if (isSpreadCoveredByFields(selection, fragment, spread)) {
         continue;
       }
-      const childVars = spreadVariablesForCheck(variables, spread);
-      if (
-        !checkRecordComplete(
-          context,
-          fragment,
-          recordId,
-          childVars,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      const childVars = spreadVariables(variables, spread);
+      if (!checkRecordComplete(context, fragment, recordId, childVars, top, stepsFromConnection)) {
         return false;
       }
     }
@@ -441,18 +560,8 @@ function checkSpreadsComplete(
       if (fragment === undefined) {
         continue;
       }
-      const childVars = spreadVariablesForCheck(variables, spec);
-      if (
-        !checkRecordComplete(
-          context,
-          fragment,
-          recordId,
-          childVars,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      const childVars = spreadVariables(variables, spec);
+      if (!checkRecordComplete(context, fragment, recordId, childVars, top, stepsFromConnection)) {
         return false;
       }
     }
@@ -468,7 +577,6 @@ function checkLinkedComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const branches = spec.abstractFields;
   if (branches !== undefined) {
@@ -476,20 +584,7 @@ function checkLinkedComplete(
     if (typeof typename === 'string') {
       const branch = branches[typename] ?? branches['%other'];
       if (branch !== undefined) {
-        if (
-          !checkRecordComplete(
-            context,
-            branch,
-            recordId,
-            variables,
-            top,
-            stepsFromConnection,
-            skipDeferred,
-          )
-        ) {
-          return false;
-        }
-        return true;
+        return checkRecordComplete(context, branch, recordId, variables, top, stepsFromConnection);
       }
     }
   }
@@ -501,7 +596,6 @@ function checkLinkedComplete(
       variables,
       top,
       stepsFromConnection,
-      skipDeferred,
     );
   }
   return true;
@@ -514,7 +608,6 @@ function checkArrayComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   for (let index = 0; index < value.length; index += 1) {
     const entry = value[index];
@@ -522,32 +615,20 @@ function checkArrayComplete(
       continue;
     }
     if (typeof entry === 'string') {
-      if (
-        !checkLinkedComplete(
-          context,
-          spec,
-          entry,
-          variables,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
-      ) {
+      if (!checkLinkedComplete(context, spec, entry, variables, top, stepsFromConnection)) {
         return false;
       }
       continue;
     }
     if (Array.isArray(entry)) {
-      if (
-        !checkArrayComplete(context, spec, entry, variables, top, stepsFromConnection, skipDeferred)
-      ) {
+      if (!checkArrayComplete(context, spec, entry, variables, top, stepsFromConnection)) {
         return false;
       }
       continue;
     }
     if (
       isRecord(entry) &&
-      !checkInlineComplete(context, spec, entry, variables, top, stepsFromConnection, skipDeferred)
+      !checkInlineComplete(context, spec, entry, variables, top, stepsFromConnection)
     ) {
       return false;
     }
@@ -562,7 +643,6 @@ function checkInlineComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const branches = spec.abstractFields;
   if (branches !== undefined) {
@@ -577,7 +657,6 @@ function checkInlineComplete(
           variables,
           top,
           stepsFromConnection,
-          skipDeferred,
         );
       }
     }
@@ -590,7 +669,6 @@ function checkInlineComplete(
       variables,
       top,
       stepsFromConnection,
-      skipDeferred,
     );
   }
   return true;
@@ -603,7 +681,6 @@ function checkInlineObjectComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   const fields = selection.fields;
   if (fields !== undefined) {
@@ -619,24 +696,7 @@ function checkInlineObjectComplete(
         continue;
       }
       if (
-        skipDeferred &&
-        spec.defer !== undefined &&
-        spec.defer.kind === 'fragment' &&
-        isDeferActive(spec.defer, variables)
-      ) {
-        continue;
-      }
-      if (
-        !checkInlineFieldComplete(
-          context,
-          name,
-          spec,
-          value,
-          variables,
-          top,
-          stepsFromConnection,
-          skipDeferred,
-        )
+        !checkInlineFieldComplete(context, name, spec, value, variables, top, stepsFromConnection)
       ) {
         return false;
       }
@@ -653,7 +713,6 @@ function checkInlineFieldComplete(
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
-  skipDeferred: boolean,
 ): boolean {
   if (!(name in value)) {
     return stepsFromConnection === 1 && evaluateKey(spec.keyRaw, variables) === 'cursor';
@@ -667,18 +726,16 @@ function checkInlineFieldComplete(
   }
   const nextStep = nextSteps(stepsFromConnection, spec);
   if (typeof entry === 'string') {
-    return checkLinkedComplete(context, spec, entry, variables, top, nextStep, skipDeferred);
+    return checkLinkedComplete(context, spec, entry, variables, top, nextStep);
   }
   if (Array.isArray(entry)) {
-    return checkArrayComplete(context, spec, entry, variables, top, nextStep, skipDeferred);
+    return checkArrayComplete(context, spec, entry, variables, top, nextStep);
   }
-  return (
-    !isRecord(entry) ||
-    checkInlineComplete(context, spec, entry, variables, top, nextStep, skipDeferred)
-  );
+  return !isRecord(entry) || checkInlineComplete(context, spec, entry, variables, top, nextStep);
 }
 
-function spreadVariablesForCheck(
+/** Derives child variables for a fragment spread or alias, clearing unbound fragment arguments. */
+export function spreadVariables(
   variables: Variables,
   spread: Pick<FragmentSpec | FragmentAliasSpec, 'arguments' | 'defaults' | 'unbound'>,
 ): Variables {
@@ -739,9 +796,21 @@ function readRecord(
   previous: unknown,
   stamp?: string,
 ): RecordRead {
-  if (!state.context.storage.hasRecord(recordId, state.top)) {
+  const baseLayer = state.baseLayer;
+  const baseFields = baseLayer?.fields.get(recordId);
+  let baseLinks: Map<string, unknown> | undefined;
+  let baseLinksLoaded = false;
+  const hasRecord =
+    baseLayer !== undefined
+      ? baseFields !== undefined ||
+        ((baseLinksLoaded = true), (baseLinks = baseLayer.links.get(recordId)) !== undefined)
+      : state.context.storage.hasRecord(recordId, state.top);
+  if (!hasRecord) {
     pushSelectionRefs(state, selection, recordId);
     state.partial = true;
+    if (selectionHasUnannotatedVisibleField(selection)) {
+      state.unannotatedMissing = true;
+    }
     return { value: null, cascaded: false };
   }
 
@@ -752,6 +821,14 @@ function readRecord(
   const stepsHere = state.stepsFromConnection;
 
   const fields = selection.fields;
+  const plan =
+    state.mask && state.checkFetch
+      ? state.lastPlanSelection === selection
+        ? state.lastPlan
+        : loadStatePlan(state, selection)
+      : undefined;
+  const spreadsCovered = state.lastSpreadsCovered;
+  const checkComplexMasked = plan !== undefined && plan.hasComplexMasked;
   if (selection.scalarKeys !== undefined && stepsHere !== 1) {
     for (const key of selection.scalarKeys) {
       if (state.mask && fields![key]!.visible !== true) {
@@ -779,6 +856,9 @@ function readRecord(
       } else {
         state.partial = true;
         state.missingField ??= key;
+        if (fields![key]!.loading === undefined) {
+          state.unannotatedMissing = true;
+        }
         if (!state.mask) out[key] = null;
       }
     }
@@ -790,19 +870,12 @@ function readRecord(
       const spec = fields[name]!;
       if (state.mask && spec.visible !== true) {
         if (
-          state.checkFetch &&
+          checkComplexMasked &&
           !state.fetchPartial &&
           name !== '__typename' &&
+          !isPlainMaskedField(spec) &&
           isIncluded(spec, state.variables) &&
-          !checkFieldComplete(
-            state.context,
-            spec,
-            recordId,
-            state.variables,
-            state.top,
-            stepsHere,
-            false,
-          )
+          !checkFieldComplete(state.context, spec, recordId, state.variables, state.top, stepsHere)
         ) {
           state.fetchPartial = true;
         }
@@ -817,7 +890,13 @@ function readRecord(
 
       const embeddedCursor = fieldKey === 'cursor' && stepsHere === 1;
       state.stepsFromConnection = nextSteps(stepsHere, spec);
+      if (state.deferredRequestId !== undefined) {
+        state.path.push(name);
+      }
       const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
+      if (state.deferredRequestId !== undefined) {
+        state.path.pop();
+      }
       state.stepsFromConnection = stepsHere;
       if (result.missing && embeddedCursor) {
         if (!state.mask) {
@@ -831,13 +910,14 @@ function readRecord(
           spec.defer.kind === 'fragment' &&
           isDeferActive(spec.defer, state.variables)
         ) {
-          if (state.checkFetch) {
-            state.fetchPartial = true;
-          }
+          state.fetchPartial = true;
           continue;
         }
         state.partial = true;
         state.missingField ??= name;
+        if (spec.loading === undefined) {
+          state.unannotatedMissing = true;
+        }
         if (spec.required === true && !state.partialDocument) {
           warnRequiredMissing(recordId, name);
           cascade = true;
@@ -883,13 +963,21 @@ function readRecord(
     selection.fragments !== undefined &&
     Object.keys(selection.fragments).length > 0
   ) {
+    const occurrence =
+      state.deferredRequestId === undefined
+        ? undefined
+        : freeze({ requestId: state.deferredRequestId, path: freeze([...state.path]) });
     out[fragmentKey] = reuseMarker(
       previousValue(previous, fragmentKey),
-      buildMarker(selection, recordId, state.variables, false),
+      buildMarker(selection, recordId, state.variables, false, occurrence),
     );
     found += 1;
   }
   if (state.mask && selection.fragmentAliases !== undefined) {
+    const occurrence =
+      state.deferredRequestId === undefined
+        ? undefined
+        : freeze({ requestId: state.deferredRequestId, path: freeze([...state.path]) });
     for (const [alias, spec] of Object.entries(selection.fragmentAliases)) {
       out[alias] = aliasReference(
         spec,
@@ -897,6 +985,7 @@ function readRecord(
         state.variables,
         false,
         previousValue(previous, alias),
+        occurrence,
       );
       found += 1;
     }
@@ -904,13 +993,36 @@ function readRecord(
 
   if (state.includeFragments) {
     walkSpreadFragments(state, selection, recordId);
-  } else if (
-    state.checkFetch &&
-    !state.fetchPartial &&
-    !state.partial &&
-    (selection.fragments !== undefined || selection.fragmentAliases !== undefined)
-  ) {
+  } else if (plan !== undefined && !state.fetchPartial && !state.partial) {
+    const plainKeys = plan.plainMaskedKeys;
+    if ((selection.scalarKeys === undefined || stepsHere === 1) && plainKeys.length > 0) {
+      if (baseLayer !== undefined) {
+        for (let index = 0; index < plainKeys.length; index += 1) {
+          const key = plainKeys[index]!;
+          if (baseFields?.has(key) === true) {
+            continue;
+          }
+          if (!baseLinksLoaded) {
+            baseLinksLoaded = true;
+            baseLinks = baseLayer.links.get(recordId);
+          }
+          if (baseLinks?.has(key) !== true) {
+            state.fetchPartial = true;
+            break;
+          }
+        }
+      } else {
+        for (let index = 0; index < plainKeys.length; index += 1) {
+          if (!state.context.storage.has(recordId, plainKeys[index]!, state.top)) {
+            state.fetchPartial = true;
+            break;
+          }
+        }
+      }
+    }
     if (
+      !state.fetchPartial &&
+      !spreadsCovered &&
       !checkSpreadsComplete(
         state.context,
         selection,
@@ -918,7 +1030,6 @@ function readRecord(
         state.variables,
         state.top,
         stepsHere,
-        false,
       )
     ) {
       state.fetchPartial = true;
@@ -986,7 +1097,7 @@ function spreadReadState(
  * bare `@paginate` writes no list spec, and keying the reset off `spec.list` alone left its
  * synthesized edges reporting a missing cursor as partial data (`review-f5e`, §6.7).
  */
-function nextSteps(steps: number | null, spec: FieldSpec): number | null {
+export function nextSteps(steps: number | null, spec: FieldSpec): number | null {
   let next = steps;
   if (next !== null) {
     next = next >= 2 ? null : next + 1;
@@ -1045,9 +1156,10 @@ function readField(
     return MISSING;
   }
 
+  const hasComposite = spec.selection !== undefined || spec.abstractFields !== undefined;
   if (
     Array.isArray(resolved.value) &&
-    spec.selection !== undefined &&
+    hasComposite &&
     (resolved.link || resolved.value.some((entry) => isRecord(entry)))
   ) {
     return readElementArray(state, spec, resolved.value, recordId, previous);
@@ -1055,14 +1167,14 @@ function readField(
 
   if (!resolved.link) {
     const value = resolved.value;
-    if (spec.selection === undefined) {
+    if (!hasComposite) {
       return { missing: false, value: unmarshalField(state, spec, value, previous) };
     }
     return readInline(state, spec, value, recordId, previous);
   }
 
   const link = resolved.value;
-  if (spec.selection === undefined) {
+  if (!hasComposite) {
     return { missing: false, value: unmarshalField(state, spec, link, previous) };
   }
   if (!isLinkValue(link)) {
@@ -1121,10 +1233,16 @@ function readElementArray(
       elements.push(null);
       continue;
     }
+    if (state.deferredRequestId !== undefined) {
+      state.path.push(index);
+    }
     const read =
       typeof entry === 'string'
         ? readRecord(state, selectionFor(state, spec, entry), entry, previousValue(previous, index))
         : readInline(state, spec, entry, ownerRecordId, previousValue(previous, index));
+    if (state.deferredRequestId !== undefined) {
+      state.path.pop();
+    }
     if (read.cascaded === true) {
       if (spec.abstractHasRequired === true) {
         elements.push(poison());
@@ -1207,12 +1325,18 @@ function readListField(
   let requiredNullPath: readonly (string | number)[] | undefined;
   for (let index = 0; index < ids.length; index += 1) {
     const id = ids[index] ?? '';
+    if (state.deferredRequestId !== undefined) {
+      state.path.push(index);
+    }
     const read = readRecord(
       state,
       selectionFor(state, spec, id),
       id,
       previousValue(previous, index),
     );
+    if (state.deferredRequestId !== undefined) {
+      state.path.pop();
+    }
     if (read.cascaded) {
       if (spec.abstractHasRequired === true) {
         elements.push(poison());
@@ -1283,11 +1407,15 @@ function readInline(
   if (!isRecord(value)) {
     return { missing: false, value };
   }
-  const typename = value['__typename'];
-  const branch = typeof typename === 'string' ? spec.abstractFields?.[typename] : undefined;
-  const selection =
-    branch === undefined ? (spec.selection ?? {}) : mergeSelections(spec.selection ?? {}, branch);
-  const read = readInlineObject(state, selection, value, ownerRecordId, previous);
+  const baseSelection = spec.selection ?? {};
+  const branches = spec.abstractFields;
+  const inlineBranch =
+    branches !== undefined && typeof value['__typename'] === 'string'
+      ? (branches[value['__typename']] ?? branches['%other'])
+      : undefined;
+  const effectiveSelection =
+    inlineBranch === undefined ? baseSelection : mergeSelections(baseSelection, inlineBranch);
+  const read = readInlineObject(state, effectiveSelection, value, ownerRecordId, previous);
   if (read.cascaded) {
     return cascadedField(read.requiredNullPath);
   }
@@ -1322,7 +1450,6 @@ function readInlineObject(
           state.variables,
           state.top,
           stepsHere,
-          false,
         )
       ) {
         state.fetchPartial = true;
@@ -1347,13 +1474,14 @@ function readInlineObject(
         spec.defer.kind === 'fragment' &&
         isDeferActive(spec.defer, state.variables)
       ) {
-        if (state.checkFetch) {
-          state.fetchPartial = true;
-        }
+        state.fetchPartial = true;
         continue;
       }
       state.partial = true;
       state.missingField ??= name;
+      if (spec.loading === undefined) {
+        state.unannotatedMissing = true;
+      }
       if (spec.required === true && !state.partialDocument) {
         warnRequiredMissing(inlineOwner(selection, value), name);
         cascade = true;
@@ -1686,8 +1814,9 @@ function buildMarker(
   recordId: RecordId | null,
   variables: Variables,
   loading: boolean,
+  occurrence?: FragmentReference['deferredOccurrence'],
 ): Record<string, MarkerEntry> {
-  return markerOf(selection.fragments ?? {}, recordId, variables, loading);
+  return markerOf(selection.fragments ?? {}, recordId, variables, loading, occurrence);
 }
 
 /** The marker entries of a `fragments` map (a selection's own, or an alias's). */
@@ -1696,6 +1825,7 @@ function markerOf(
   recordId: RecordId | null,
   variables: Variables,
   loading: boolean,
+  occurrence?: FragmentReference['deferredOccurrence'],
 ): Record<string, MarkerEntry> {
   const refs: Record<string, MarkerEntry> = {};
   for (const [name, spec] of Object.entries(fragments)) {
@@ -1709,6 +1839,7 @@ function markerOf(
       const ref: FragmentReference = {
         parent: recordId,
         variables: evaluateArguments(spec.arguments, variables, spec.defaults),
+        ...(occurrence === undefined ? {} : { deferredOccurrence: occurrence }),
       };
       refs[name] = spec.defer?.client === true ? markClientDeferredReference(ref) : ref;
     } else {
@@ -1731,15 +1862,17 @@ function aliasReference(
   variables: Variables,
   loading: boolean,
   previous: unknown,
+  occurrence?: FragmentReference['deferredOccurrence'],
 ): unknown {
   if ((loading && spec.loading !== true) || !isIncluded(spec, variables)) {
     return undefined;
   }
   const marker: Record<string, MarkerEntry> = {
-    ...markerOf(spec.fragments ?? {}, recordId, variables, false),
+    ...markerOf(spec.fragments ?? {}, recordId, variables, false, occurrence),
     [spec.fragment]: {
       parent: recordId,
       variables: evaluateArguments(spec.arguments, variables, spec.defaults),
+      ...(occurrence === undefined ? {} : { deferredOccurrence: occurrence }),
     },
   };
   if (loading) {
@@ -1794,6 +1927,7 @@ function reuseMarker(
     if (
       left.parent !== right.parent ||
       isClientDeferredReference(left) !== isClientDeferredReference(right) ||
+      !sameOccurrence(left.deferredOccurrence, right.deferredOccurrence) ||
       !sameVariables(left.variables, right.variables)
     ) {
       return freeze(next);
@@ -1802,8 +1936,24 @@ function reuseMarker(
   return previous;
 }
 
+function sameOccurrence(
+  left: FragmentReference['deferredOccurrence'],
+  right: FragmentReference['deferredOccurrence'],
+): boolean {
+  if (left === undefined && right === undefined) {
+    return true;
+  }
+  if (left === undefined || right === undefined || left.requestId !== right.requestId) {
+    return false;
+  }
+  if (left.path.length !== right.path.length) {
+    return false;
+  }
+  return left.path.every((segment, index) => segment === right.path[index]);
+}
+
 /** Shallow `Object.is` over a variables record. */
-function sameVariables(left: Variables, right: Variables): boolean {
+export function sameVariables(left: Variables, right: Variables): boolean {
   const leftKeys = Object.keys(left);
   const rightKeys = Object.keys(right);
   if (leftKeys.length !== rightKeys.length) {
@@ -1846,7 +1996,8 @@ function selectionFor(
     return base;
   }
   const typename = state.context.storage.get(recordId, '__typename', state.top);
-  const branch = typeof typename === 'string' ? branches[typename] : undefined;
+  const branch =
+    typeof typename === 'string' ? (branches[typename] ?? branches['%other']) : undefined;
   if (branch === undefined) {
     return base;
   }
@@ -1857,9 +2008,14 @@ function mergeSelections(
   base: SubscriptionSelection,
   extra: SubscriptionSelection,
 ): SubscriptionSelection {
+  const fragmentAliases =
+    base.fragmentAliases === undefined && extra.fragmentAliases === undefined
+      ? undefined
+      : { ...base.fragmentAliases, ...extra.fragmentAliases };
   return {
     fields: { ...base.fields, ...extra.fields },
     fragments: { ...base.fragments, ...extra.fragments },
+    ...(fragmentAliases === undefined ? {} : { fragmentAliases }),
     abstractFields: { ...base.abstractFields, ...extra.abstractFields },
   };
 }
@@ -1928,6 +2084,8 @@ function createState(
     readonly includeFragments?: boolean;
     readonly checkFetch?: boolean;
     readonly partialDocument?: boolean;
+    readonly deferredRequestId?: number;
+    readonly deferredBasePath?: readonly (string | number)[];
     readonly variables?: Variables;
     readonly layer?: CacheLayer;
     readonly scalars?: ScalarCodecs;
@@ -1945,14 +2103,22 @@ function createState(
     includeFragments: options.includeFragments === true,
     checkFetch,
     partialDocument: options.partialDocument === true,
+    deferredRequestId: options.deferredRequestId,
+    path: options.deferredBasePath === undefined ? [] : [...options.deferredBasePath],
     variables: options.variables ?? {},
     top: options.layer,
+    baseLayer:
+      options.layer === undefined && context.storage.layers.length === 1
+        ? context.storage.baseLayer()
+        : undefined,
     scalars: mergeScalars(options.scalars, context.config.scalars),
     track,
+    lastSpreadsCovered: true,
     stepsFromConnection: null,
     partial: false,
     fetchPartial: false,
     stale: false,
+    unannotatedMissing: false,
   };
 }
 

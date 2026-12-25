@@ -44,6 +44,7 @@ export type {
   ArtifactKind,
   CachePolicy,
   DataSource,
+  DeferredOccurrenceId,
   DeferredSpec,
   DeferredState,
   DeferredStatus,
@@ -205,3 +206,4 @@ export type {
 } from './serialize.js';
 
 export type { FlammeRuntimeErrorOptions } from './errors.js';
+export type { FragmentDeferredSnapshot, SerializedDeferredOccurrence } from './deferred-tracker.js';

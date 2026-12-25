@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core"
-exports: 195
+exports: 198
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -447,6 +447,17 @@ type CachePolicy = "CacheOrNetwork" | "NetworkOnly" | "CacheAndNetwork" | "Cache
 type DataSource = "cache" | "network" | "partial" | "optimistic";
 ```
 
+### `DeferredOccurrenceId`
+
+`interface` · `src/artifact.ts`
+
+```ts
+interface DeferredOccurrenceId {
+  readonly requestId: number;
+  readonly path: readonly (string | number)[];
+}
+```
+
 ### `DeferredSpec`
 
 `interface` · `src/artifact.ts`
@@ -454,6 +465,8 @@ type DataSource = "cache" | "network" | "partial" | "optimistic";
 ```ts
 interface DeferredSpec {
   readonly label: string;
+  readonly sourceLabel?: string;
+  readonly ownerFragment?: string;
   readonly path: readonly string[];
   readonly kind: "fragment" | "list";
   readonly if?: GraphQLValue;
@@ -476,7 +489,7 @@ type DeferredState = Readonly<Record<string, DeferredStatus>>;
 `type` · `src/artifact.ts`
 
 ```ts
-type DeferredStatus = "pending" | "ready";
+type DeferredStatus = "pending" | "ready" | "failed";
 ```
 
 ### `DirectiveSpec`
@@ -566,6 +579,7 @@ type FragmentRef = FragmentReference;
 interface FragmentReference {
   readonly parent: RecordId;
   readonly variables: Variables;
+  readonly deferredOccurrence?: DeferredOccurrenceId;
 }
 ```
 
@@ -880,6 +894,21 @@ class Client {
     reference: FragmentReference,
     listener: (status: FragmentStatus) => void,
   ): () => void;
+  fragmentDeferredState(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference | null | undefined,
+  ): FragmentDeferredSnapshot;
+  subscribeFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+    listener: (snapshot: FragmentDeferredSnapshot) => void,
+  ): () => void;
+  async fetchFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+  ): Promise<void>;
+  serializePendingDeferred(): readonly SerializedDeferredOccurrence[];
+  hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
   readQuery<TData>(artifact: Artifact<"query", TData>, variables: Variables): QueryResult<TData>;
   readConnection<TData>(
     artifact: Artifact<"query", TData>,
@@ -1864,6 +1893,7 @@ interface DocumentRead<TData> {
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
+  readonly unannotatedMissing?: boolean;
 }
 ```
 
@@ -1877,6 +1907,8 @@ interface ReadDocumentOptions {
   readonly loading?: boolean;
   readonly previous?: unknown;
   readonly layer?: CacheLayer;
+  readonly deferredRequestId?: number;
+  readonly deferredBasePath?: readonly (string | number)[];
 }
 ```
 
@@ -1922,7 +1954,6 @@ class Cache {
   constructor(config: CacheConfig, clock?: () => number);
   get epoch(): number;
   read<TData>(options: ReadOptions): ReadResult<TData>;
-  isSelectionComplete(options: CompletenessOptions): boolean;
   detectPayloadOmissions(
     selection: SubscriptionSelection,
     data: unknown,
@@ -2249,6 +2280,8 @@ interface ReadOptions {
   readonly loading?: boolean;
   readonly checkFetch?: boolean;
   readonly partialDocument?: boolean;
+  readonly deferredRequestId?: number;
+  readonly deferredBasePath?: readonly (string | number)[];
   readonly previous?: unknown;
   readonly layer?: CacheLayer;
   readonly scalars?: ScalarCodecs;
@@ -2269,6 +2302,7 @@ interface ReadResult<TData> {
   readonly readFields: readonly string[];
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
+  readonly unannotatedMissing?: boolean;
 }
 ```
 
@@ -2524,6 +2558,32 @@ interface SnapshotScopeInput {
 interface FlammeRuntimeErrorOptions {
   readonly hint?: string;
   readonly cause?: unknown;
+}
+```
+
+### `FragmentDeferredSnapshot`
+
+`interface` · `src/deferred-tracker.ts`
+
+```ts
+interface FragmentDeferredSnapshot {
+  readonly deferred: DeferredState;
+  readonly hasNext: boolean;
+  readonly errors: readonly GraphQLResponseError[] | null;
+}
+```
+
+### `SerializedDeferredOccurrence`
+
+`interface` · `src/deferred-tracker.ts`
+
+```ts
+interface SerializedDeferredOccurrence {
+  readonly recordId: RecordId;
+  readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
+  readonly path: readonly (string | number)[];
 }
 ```
 

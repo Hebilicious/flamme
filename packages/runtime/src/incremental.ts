@@ -342,19 +342,28 @@ export function matchDeferred(
   patch: IncrementalPatch,
 ): DeferredSpec | undefined {
   if (patch.label !== undefined) {
-    return specs.find((spec) => spec.label === patch.label);
+    const byLabel = specs.filter((spec) => spec.label === patch.label);
+    if (byLabel.length <= 1) {
+      return byLabel[0];
+    }
+    const fieldSteps = fieldPathSteps(patch.path);
+    return byLabel.find((spec) => samePath(spec.path, fieldSteps)) ?? byLabel[0];
   }
   if (
     patch.items === undefined &&
     patch.data === undefined &&
     (patch.completed === true || patch.failed === true)
   ) {
-    const path = patch.path.map(String);
+    const path = fieldPathSteps(patch.path);
     return specs.find((spec) => samePath(spec.path, path));
   }
   const kind = patch.items === undefined ? 'fragment' : 'list';
-  const path = (patch.items === undefined ? patch.path : listFieldPath(patch.path)).map(String);
+  const path = patch.items === undefined ? fieldPathSteps(patch.path) : listFieldPath(patch.path);
   return specs.find((spec) => spec.kind === kind && samePath(spec.path, path));
+}
+
+function fieldPathSteps(path: readonly (string | number)[]): readonly string[] {
+  return path.filter((segment): segment is string => typeof segment === 'string');
 }
 
 /** The response-key path of the list field an `items` patch belongs to. */
@@ -558,6 +567,69 @@ export function captureIncrementalTargets(
     );
   }
   return { targets, arrayLengths };
+}
+
+/** Looks up the frozen record id captured for `path` in `targets`. */
+export function targetRecordAtPath(
+  targets: IncrementalTargetIndex | undefined,
+  path: readonly (string | number)[],
+): RecordId | undefined {
+  return targets?.targets.get(pathKey(path))?.recordId;
+}
+
+/** Collects every `(path, recordId, wireLabel, sourceLabel)` announced by `artifact` on `targets`. */
+export function announcedDeferredOccurrences(
+  artifact: Artifact,
+  variables: Variables,
+  targets: IncrementalTargetIndex | undefined,
+): readonly {
+  readonly path: readonly (string | number)[];
+  readonly recordId: RecordId;
+  readonly wireLabel: string;
+  readonly sourceLabel?: string;
+}[] {
+  const specs = artifact.deferred;
+  if (specs === undefined || specs.length === 0 || targets === undefined) {
+    return [];
+  }
+  const out: {
+    readonly path: readonly (string | number)[];
+    readonly recordId: RecordId;
+    readonly wireLabel: string;
+    readonly sourceLabel?: string;
+    readonly ownerFragment?: string;
+  }[] = [];
+  for (const spec of specs) {
+    if (spec.kind !== 'fragment') {
+      continue;
+    }
+    if (spec.client === true && spec.ownerFragment !== undefined) {
+      continue;
+    }
+    if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
+      continue;
+    }
+    for (const [key, node] of targets.targets) {
+      const parsed: unknown = JSON.parse(key);
+      if (!Array.isArray(parsed)) {
+        continue;
+      }
+      const path = parsed.filter(
+        (step): step is string | number => typeof step === 'string' || typeof step === 'number',
+      );
+      if (path.length !== parsed.length || !samePath(spec.path, fieldPathSteps(path))) {
+        continue;
+      }
+      out.push({
+        path,
+        recordId: node.recordId,
+        wireLabel: spec.label,
+        ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
+        ...(spec.ownerFragment === undefined ? {} : { ownerFragment: spec.ownerFragment }),
+      });
+    }
+  }
+  return out;
 }
 
 function pathKey(path: readonly (string | number)[]): string {

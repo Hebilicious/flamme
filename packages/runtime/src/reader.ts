@@ -26,6 +26,7 @@ export interface DocumentRead<TData> {
   readonly hasData: boolean;
   readonly requiredNullPath?: readonly (string | number)[];
   readonly missingField?: string;
+  readonly unannotatedMissing?: boolean;
 }
 
 export interface ReadDocumentOptions {
@@ -35,6 +36,10 @@ export interface ReadDocumentOptions {
   /** Previous snapshot for structural sharing (§6.5 rule 1). */
   readonly previous?: unknown;
   readonly layer?: CacheLayer;
+  /** Optional deferred request id stamped onto fragment markers for per-occurrence tracking. */
+  readonly deferredRequestId?: number;
+  /** Base response path when reading a nested fragment within a deferred request. */
+  readonly deferredBasePath?: readonly (string | number)[];
 }
 
 export interface WriteDocumentOptions {
@@ -58,6 +63,12 @@ export function readDocument<TData>(
     variables,
     checkFetch: options.loading !== true,
     ...(artifact.partial === true ? { partialDocument: true } : {}),
+    ...(options.deferredRequestId === undefined
+      ? {}
+      : { deferredRequestId: options.deferredRequestId }),
+    ...(options.deferredBasePath === undefined
+      ? {}
+      : { deferredBasePath: options.deferredBasePath }),
     ...(options.loading === undefined ? {} : { loading: options.loading }),
     ...(options.previous === undefined ? {} : { previous: options.previous }),
     ...(options.layer === undefined ? {} : { layer: options.layer }),
@@ -71,6 +82,7 @@ export function readDocument<TData>(
     hasData: result.hasData,
     ...(result.requiredNullPath === undefined ? {} : { requiredNullPath: result.requiredNullPath }),
     ...(result.missingField === undefined ? {} : { missingField: result.missingField }),
+    ...(result.unannotatedMissing === true ? { unannotatedMissing: true } : {}),
   };
   if (
     options.loading === true ||
@@ -217,7 +229,7 @@ export function resolveExposedData<TData>(options: {
     return { data: null, nextRetained: null };
   }
   const loadingFrame = read.data !== null && isLoadingFrame(read.data);
-  if (allowLoadingFrame && read.data !== null) {
+  if (allowLoadingFrame && read.data !== null && read.unannotatedMissing !== true) {
     if (!read.partial && !loadingFrame) {
       markCompleteSnapshot(read.data);
     }

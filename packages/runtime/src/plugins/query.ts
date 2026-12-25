@@ -56,7 +56,6 @@ export function queryPlugin(): ClientPlugin {
             !optimistic &&
             read.hasData &&
             read.fetchPartial &&
-            !partialAllowed &&
             artifact.enableLoadingState === undefined &&
             !ctx.result.fetching &&
             ctx.client.config.enabled &&

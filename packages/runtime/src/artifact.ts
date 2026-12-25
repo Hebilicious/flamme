@@ -250,6 +250,10 @@ export interface FragmentAliasSpec {
 export interface DeferredSpec {
   /** The label a patch carries: `label:` when the document declared one, else a derived name. */
   readonly label: string;
+  /** The author-written label on the originating fragment when uniquified on the wire. */
+  readonly sourceLabel?: string;
+  /** Owning fragment name when this `@defer` was declared inside a spread fragment. */
+  readonly ownerFragment?: string;
   /**
    * Response-key path from the artifact root: the enclosing object for a `@defer` fragment, the
    * list field itself for a `@stream` field. `[]` is the document root.
@@ -271,7 +275,7 @@ export interface DeferredSpec {
 }
 
 /** The delivery state of one `@defer`/`@stream` target on a result (§7.13). */
-export type DeferredStatus = 'pending' | 'ready';
+export type DeferredStatus = 'pending' | 'ready' | 'failed';
 
 /** Per-label delivery state: `pending` until the patch that completes the target is merged. */
 export type DeferredState = Readonly<Record<string, DeferredStatus>>;
@@ -457,6 +461,12 @@ export type Variables = Readonly<Record<string, unknown>>;
  */
 export type FragmentKey = string;
 
+/** Occurrence identity carried across masked fragment references when a deferred request applies. */
+export interface DeferredOccurrenceId {
+  readonly requestId: number;
+  readonly path: readonly (string | number)[];
+}
+
 /**
  * The payload stored under one ` $fragments` entry. This object plus its key is the entire coupling
  * between a parent's data and a child's fragment read (D2).
@@ -464,6 +474,8 @@ export type FragmentKey = string;
 export interface FragmentReference {
   readonly parent: RecordId;
   readonly variables: Variables;
+  /** Optional deferred occurrence identity preserved across masked reads, rebinding, and hydration. */
+  readonly deferredOccurrence?: DeferredOccurrenceId;
 }
 
 /**

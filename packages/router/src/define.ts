@@ -251,11 +251,18 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
           claim.errors.value = errors.length === 0 ? null : errors;
           claim.occurrence.value = occurrence;
         }
+        const cacheOnlyMiss =
+          artifact.policy === 'CacheOnly' && result.source === 'cache' && errors.length === 0;
+        const fromNetwork = result.source === 'network';
         const participants = matchedParticipants(route, slot);
         if (participants.length === 0) {
           const usable = isUsablePageData(result, artifact.partial === true);
-          if (!usable && errors.length > 0) {
-            return new QueryLoaderError(errors);
+          if (!usable && !cacheOnlyMiss && (errors.length > 0 || fromNetwork)) {
+            return new QueryLoaderError(
+              errors.length > 0
+                ? errors
+                : [{ message: `Query "${artifact.name}" settled with incomplete or empty data.` }],
+            );
           }
           return null;
         }
@@ -266,9 +273,17 @@ export function createComposedPageLoader<A extends Artifact<'query'>>(
           const read = reader.readQuery(participant.artifact, participantVars);
           const attributed = attributeErrorsForSelection(participant.artifact.selection, errors);
           const usable = isUsablePageData(read, participant.artifact.partial === true);
-          if (!usable && attributed.length > 0) {
-            fatalByHash.set(participant.artifact.hash, new QueryLoaderError(attributed));
-            allFatal.push(...attributed);
+          if (!usable && !cacheOnlyMiss && (attributed.length > 0 || fromNetwork)) {
+            const participantErrors =
+              attributed.length > 0
+                ? attributed
+                : [
+                    {
+                      message: `Participant "${participant.artifact.name}" settled with incomplete or empty data.`,
+                    },
+                  ];
+            fatalByHash.set(participant.artifact.hash, new QueryLoaderError(participantErrors));
+            allFatal.push(...participantErrors);
           } else if (attributed.length > 0) {
             recordSsrRouteErrors(rawClient, participant.artifact.hash, participantVars, attributed);
           }

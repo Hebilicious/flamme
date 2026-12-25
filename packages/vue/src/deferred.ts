@@ -109,7 +109,7 @@ export function useDeferred(
     status,
     pending,
     ready: computed(() => status.value === 'ready'),
-    failed: computed(() => pending.value && !state.value.hasNext),
+    failed: computed(() => status.value === 'failed' || (pending.value && !state.value.hasNext)),
   };
 }
 

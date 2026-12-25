@@ -1,7 +1,7 @@
 /**
  * Whole-operation fetch completeness and pre-merge server-omission detection (FLM-161).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   Cache,
@@ -110,14 +110,10 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     const maskedBefore = client.cache.read({
       selection: artifact.selection,
       variables: { id: '1' },
+      checkFetch: true,
     });
     expect(maskedBefore.partial).toBe(false);
-    expect(
-      client.cache.isSelectionComplete({
-        selection: artifact.selection,
-        variables: { id: '1' },
-      }),
-    ).toBe(false);
+    expect(maskedBefore.fetchPartial).toBe(true);
 
     const first = await client.query(artifact, { variables: { id: '1' } });
     expect(requests).toHaveLength(1);
@@ -255,12 +251,10 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
       data: { user: { __typename: 'User', id: '2', name: 'Misty' } },
       variables: { id: '1' },
     });
-    await Promise.resolve();
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-
-    expect(calls).toBe(2);
-    expect(client.cache.storage.get('User:2', 'bio')).toBe('Cerulean');
+    await vi.waitFor(() => {
+      expect(calls).toBe(2);
+      expect(client.cache.storage.get('User:2', 'bio')).toBe('Cerulean');
+    });
     stop();
   });
 
@@ -346,16 +340,16 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     cache.lists.seed('Roster', ['User:1'], cache.storage.baseLayer());
     cache.storage.set('User:1', 'secret', 'pikachu', cache.storage.baseLayer());
 
-    expect(cache.isSelectionComplete({ selection, variables: {} })).toBe(false);
+    expect(cache.read({ selection, variables: {}, checkFetch: true }).fetchPartial).toBe(true);
 
     cache.storage.set('User:1', 'bio(locale: "jp")', 'トレーナー', cache.storage.baseLayer());
-    expect(cache.isSelectionComplete({ selection, variables: {} })).toBe(true);
+    expect(cache.read({ selection, variables: {}, checkFetch: true }).fetchPartial).toBe(false);
 
     cache.storage.set('User:1', 'meta', {}, cache.storage.baseLayer());
-    expect(cache.isSelectionComplete({ selection, variables: {} })).toBe(false);
+    expect(cache.read({ selection, variables: {}, checkFetch: true }).fetchPartial).toBe(true);
   });
 
-  it('handles skipDeferred, @when, unbound args, cold lists, scalarKeys, and inline links in isSelectionComplete', () => {
+  it('handles deferred fields, @when, unbound args, cold lists, scalarKeys, and inline links under checkFetch', () => {
     const cache = new Cache({ defaultKeys: ['id'] });
     cache.registerFragment('ConditionalFrag', {
       fields: {
@@ -443,42 +437,45 @@ describe('whole-operation fetch completeness (FLM-161)', () => {
     cache.storage.set('User:2', 'id', '2', base);
     cache.storage.set('User:2', 'name', 'Brock', base);
 
+    const coldListOnly: SubscriptionSelection = {
+      fields: {
+        user: { type: 'User', modifiers: 'User', keyRaw: 'user', visible: true },
+        coldList: selection.fields!.coldList!,
+      },
+    };
     expect(
-      cache.isSelectionComplete({
-        selection,
-        variables: { includeSecret: false },
-        skipDeferred: true,
-      }),
-    ).toBe(false);
+      cache.read({ selection: coldListOnly, variables: {}, checkFetch: true }).fetchPartial,
+    ).toBe(true);
 
     cache.lists.register('ColdList', { name: 'ColdList', type: 'User', connection: false });
     cache.lists.seed('ColdList', ['User:2'], base);
     expect(
-      cache.isSelectionComplete({
-        selection,
-        variables: { includeSecret: false },
-        skipDeferred: true,
-      }),
-    ).toBe(true);
-    expect(cache.isSelectionComplete({ selection, variables: { includeSecret: false } })).toBe(
-      false,
-    );
+      cache.read({ selection: coldListOnly, variables: {}, checkFetch: true }).fetchPartial,
+    ).toBe(false);
     expect(
-      cache.isSelectionComplete({
+      cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
+    ).toBe(true);
+
+    cache.storage.set('User:1', 'deferredNote', 'arrived', base);
+    expect(
+      cache.read({ selection, variables: { includeSecret: false }, checkFetch: true }).fetchPartial,
+    ).toBe(false);
+    expect(
+      cache.read({
         selection,
         variables: { includeSecret: true, scope: 'ignored' },
-        skipDeferred: true,
-      }),
-    ).toBe(false);
+        checkFetch: true,
+      }).fetchPartial,
+    ).toBe(true);
 
     cache.storage.set('User:1', 'secret(scope: null)', 'ok', base);
     expect(
-      cache.isSelectionComplete({
+      cache.read({
         selection,
         variables: { includeSecret: true, scope: 'ignored' },
-        skipDeferred: true,
-      }),
-    ).toBe(true);
+        checkFetch: true,
+      }).fetchPartial,
+    ).toBe(false);
   });
 });
 

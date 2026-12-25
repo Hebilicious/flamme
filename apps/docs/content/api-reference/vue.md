@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools"
-exports: 102
+exports: 104
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -402,6 +402,8 @@ interface FragmentHandle<TData> {
   readonly pending: ComputedRef<boolean>;
   readonly partial: ComputedRef<boolean>;
   readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
+  readonly deferred: ComputedRef<DeferredState>;
+  readonly hasNext: ComputedRef<boolean>;
 }
 ```
 
@@ -625,7 +627,7 @@ interface SubscriptionHandle<TData> {
 }
 ```
 
-Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Pending`](/api-reference/runtime#pending), [`PendingValue`](/api-reference/runtime#pendingvalue), [`isComplete`](/api-reference/runtime#iscomplete), [`isLoaded`](/api-reference/runtime#isloaded), [`isPending`](/api-reference/runtime#ispending), [`fragmentKey`](/api-reference/runtime#fragmentkey), [`isFragmentRef`](/api-reference/runtime#isfragmentref), [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`ArtifactKey`](/api-reference/runtime#artifactkey), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`Client`](/api-reference/runtime#client), [`CompleteResultOf`](/api-reference/runtime#completeresultof), [`DataSource`](/api-reference/runtime#datasource), [`DeferredState`](/api-reference/runtime#deferredstate), [`DeferredStatus`](/api-reference/runtime#deferredstatus), [`FragmentRef`](/api-reference/runtime#fragmentref), [`FragmentReference`](/api-reference/runtime#fragmentreference), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`LoadedBranchOf`](/api-reference/runtime#loadedbranchof), [`LoadingType`](/api-reference/runtime#loadingtype), [`PageInfo`](/api-reference/runtime#pageinfo), [`PartialResult`](/api-reference/runtime#partialresult), [`QueryResult`](/api-reference/runtime#queryresult), [`SerializedCache`](/api-reference/runtime#serializedcache), [`Variables`](/api-reference/runtime#variables).
+Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Pending`](/api-reference/runtime#pending), [`PendingValue`](/api-reference/runtime#pendingvalue), [`isComplete`](/api-reference/runtime#iscomplete), [`isLoaded`](/api-reference/runtime#isloaded), [`isPending`](/api-reference/runtime#ispending), [`fragmentKey`](/api-reference/runtime#fragmentkey), [`isFragmentRef`](/api-reference/runtime#isfragmentref), [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`ArtifactKey`](/api-reference/runtime#artifactkey), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`Client`](/api-reference/runtime#client), [`CompleteResultOf`](/api-reference/runtime#completeresultof), [`DataSource`](/api-reference/runtime#datasource), [`DeferredOccurrenceId`](/api-reference/runtime#deferredoccurrenceid), [`DeferredState`](/api-reference/runtime#deferredstate), [`DeferredStatus`](/api-reference/runtime#deferredstatus), [`FragmentDeferredSnapshot`](/api-reference/runtime#fragmentdeferredsnapshot), [`FragmentRef`](/api-reference/runtime#fragmentref), [`FragmentReference`](/api-reference/runtime#fragmentreference), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`LoadedBranchOf`](/api-reference/runtime#loadedbranchof), [`LoadingType`](/api-reference/runtime#loadingtype), [`PageInfo`](/api-reference/runtime#pageinfo), [`PartialResult`](/api-reference/runtime#partialresult), [`QueryResult`](/api-reference/runtime#queryresult), [`SerializedCache`](/api-reference/runtime#serializedcache), [`Variables`](/api-reference/runtime#variables).
 
 ## `@flamme-graphql/vue/devtools`
 

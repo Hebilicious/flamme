@@ -259,12 +259,19 @@ describe('@defer / @stream misuse', () => {
     await result.dispose();
   });
 
-  it('rejects @defer inside a fragment definition with FLM1008', async () => {
+  it('rejects @stream inside a fragment definition with FLM1008', async () => {
     const result = await compile({
-      'src/Preview.gql': PREVIEW,
       'src/Wrapper.gql': `fragment Wrapper on Species {
 	id
-	...SpeciesPreview @defer
+	evolution_chain @stream(initialCount: 1) {
+		id
+	}
+}
+`,
+      'src/Page.gql': `query Page($id: Int! = 1) {
+	species(id: $id) {
+		...Wrapper
+	}
 }
 `,
     });

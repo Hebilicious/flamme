@@ -20,10 +20,45 @@ interface HandoffEntry {
   readonly occurrence: number;
 }
 
-const prefetchErrorsByClient = new WeakMap<Client, Map<string, HandoffEntry>>();
-const ssrErrorsByClient = new WeakMap<Client, Map<string, readonly GraphQLResponseError[]>>();
-const clearSubscribedClients = new WeakSet<Client>();
+interface PrefetchSlot {
+  latestToken: number;
+  active: number;
+}
+
+export interface PrefetchHandle {
+  readonly token: number;
+  readonly epoch: number;
+}
+
+interface ClientErrorState {
+  epoch: number;
+  readonly prefetchErrors: Map<string, HandoffEntry>;
+  readonly prefetchSlots: Map<string, PrefetchSlot>;
+  readonly ssrErrors: Map<string, readonly GraphQLResponseError[]>;
+}
+
+const stateByClient = new WeakMap<Client, ClientErrorState>();
 let nextOccurrence = 0;
+
+function stateFor(client: Client): ClientErrorState {
+  let state = stateByClient.get(client);
+  if (state === undefined) {
+    state = {
+      epoch: 0,
+      prefetchErrors: new Map(),
+      prefetchSlots: new Map(),
+      ssrErrors: new Map(),
+    };
+    stateByClient.set(client, state);
+    client.cache.onDataCleared(() => {
+      state!.epoch += 1;
+      state!.prefetchErrors.clear();
+      state!.prefetchSlots.clear();
+      state!.ssrErrors.clear();
+    });
+  }
+  return state;
+}
 
 /** Allocates a monotonic occurrence id for deduplicating merged errors across handoff hops. */
 export function allocateErrorOccurrence(): number {
@@ -173,25 +208,60 @@ function fieldContainsPath(
   return false;
 }
 
-function ensureClearHook(client: Client): void {
-  if (clearSubscribedClients.has(client)) {
-    return;
+function releasePrefetchSlot(
+  client: Client,
+  key: string,
+  handle: PrefetchHandle | undefined,
+): boolean {
+  if (handle === undefined) {
+    return true;
   }
-  clearSubscribedClients.add(client);
-  client.cache?.onDataCleared?.(() => {
-    prefetchErrorsByClient.delete(client);
-    ssrErrorsByClient.delete(client);
-  });
+  const state = stateByClient.get(client);
+  if (state === undefined || handle.epoch !== state.epoch) {
+    return false;
+  }
+  const slot = state.prefetchSlots.get(key);
+  if (slot === undefined) {
+    return false;
+  }
+  slot.active = Math.max(0, slot.active - 1);
+  const current = handle.token >= slot.latestToken;
+  if (slot.active === 0) {
+    state.prefetchSlots.delete(key);
+  }
+  return current;
 }
 
-function prefetchMapFor(client: Client): Map<string, HandoffEntry> {
-  ensureClearHook(client);
-  let map = prefetchErrorsByClient.get(client);
-  if (map === undefined) {
-    map = new Map();
-    prefetchErrorsByClient.set(client, map);
+/**
+ * Reserves an initiation-ordered occurrence handle for a prefetch of `(client, artifactHash, variables)`
+ * so an older request settling late can never overwrite a newer replacement or a cleared cache.
+ */
+export function beginPrefetch(
+  client: Client,
+  artifactHash: string,
+  variables: Variables,
+): PrefetchHandle {
+  const token = allocateErrorOccurrence();
+  const state = stateFor(client);
+  const key = routeErrorKey(artifactHash, variables);
+  const existing = state.prefetchSlots.get(key);
+  if (existing === undefined) {
+    state.prefetchSlots.set(key, { latestToken: token, active: 1 });
+  } else {
+    existing.latestToken = token;
+    existing.active += 1;
   }
-  return map;
+  return { token, epoch: state.epoch };
+}
+
+/** Releases an aborted or failed prefetch handle without recording errors. */
+export function endPrefetch(
+  client: Client,
+  artifactHash: string,
+  variables: Variables,
+  handle: PrefetchHandle,
+): void {
+  releasePrefetchSlot(client, routeErrorKey(artifactHash, variables), handle);
 }
 
 /**
@@ -203,14 +273,20 @@ export function recordPrefetchErrors(
   artifactHash: string,
   variables: Variables,
   errors: readonly GraphQLResponseError[],
+  handle?: PrefetchHandle,
 ): void {
-  if (errors.length === 0) {
-    clearPrefetchErrors(client, artifactHash, variables);
+  const key = routeErrorKey(artifactHash, variables);
+  if (!releasePrefetchSlot(client, key, handle)) {
     return;
   }
-  prefetchMapFor(client).set(routeErrorKey(artifactHash, variables), {
+  if (errors.length === 0) {
+    stateByClient.get(client)?.prefetchErrors.delete(key);
+    return;
+  }
+  const occurrence = handle?.token ?? allocateErrorOccurrence();
+  stateFor(client).prefetchErrors.set(key, {
     errors: Object.freeze([...errors]),
-    occurrence: allocateErrorOccurrence(),
+    occurrence,
   });
 }
 
@@ -220,7 +296,7 @@ export function adoptPrefetchErrors(
   artifactHash: string,
   variables: Variables,
 ): HandoffEntry | null {
-  const map = prefetchErrorsByClient.get(client);
+  const map = stateByClient.get(client)?.prefetchErrors;
   if (map === undefined) {
     return null;
   }
@@ -237,8 +313,25 @@ export function clearPrefetchErrors(
   client: Client,
   artifactHash: string,
   variables: Variables,
+  handle?: PrefetchHandle,
 ): void {
-  prefetchErrorsByClient.get(client)?.delete(routeErrorKey(artifactHash, variables));
+  const key = routeErrorKey(artifactHash, variables);
+  if (handle !== undefined) {
+    if (!releasePrefetchSlot(client, key, handle)) {
+      return;
+    }
+    stateByClient.get(client)?.prefetchErrors.delete(key);
+    return;
+  }
+  const state = stateByClient.get(client);
+  if (state === undefined) {
+    return;
+  }
+  const slot = state.prefetchSlots.get(key);
+  if (slot !== undefined) {
+    slot.latestToken = allocateErrorOccurrence();
+  }
+  state.prefetchErrors.delete(key);
 }
 
 /** Records nonfatal route errors observed during SSR so `serializeRouteErrors` can emit them. */
@@ -248,18 +341,13 @@ export function recordSsrRouteErrors(
   variables: Variables,
   errors: readonly GraphQLResponseError[],
 ): void {
-  ensureClearHook(client);
-  let map = ssrErrorsByClient.get(client);
+  const state = stateFor(client);
   const key = routeErrorKey(artifactHash, variables);
   if (errors.length === 0) {
-    map?.delete(key);
+    state.ssrErrors.delete(key);
     return;
   }
-  if (map === undefined) {
-    map = new Map();
-    ssrErrorsByClient.set(client, map);
-  }
-  map.set(key, Object.freeze([...errors]));
+  state.ssrErrors.set(key, Object.freeze([...errors]));
 }
 
 /**
@@ -267,7 +355,7 @@ export function recordSsrRouteErrors(
  * alongside the cache snapshot. Returns `undefined` when no nonfatal errors were recorded.
  */
 export function serializeRouteErrors(client: Client): SerializedRouteErrors | undefined {
-  const map = ssrErrorsByClient.get(client);
+  const map = stateByClient.get(client)?.ssrErrors;
   if (map === undefined || map.size === 0) {
     return undefined;
   }
@@ -297,24 +385,34 @@ export function serializeRouteErrors(client: Client): SerializedRouteErrors | un
   return out;
 }
 
+function isGraphQLErrorLike(value: unknown): value is GraphQLResponseError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    typeof Reflect.get(value, 'message') === 'string'
+  );
+}
+
 /**
  * Restores SSR-recorded nonfatal route errors onto a browser `client` so hydration preserves
  * `usePageQuery().errors` / `useRouteQuery().errors` on cache hits.
  */
-export function hydrateRouteErrors(
-  client: Client,
-  serialized: SerializedRouteErrors | undefined,
-): void {
-  if (serialized === undefined) {
+export function hydrateRouteErrors(client: Client, serialized: unknown): void {
+  if (typeof serialized !== 'object' || serialized === null || Array.isArray(serialized)) {
     return;
   }
-  const map = prefetchMapFor(client);
-  for (const [key, errors] of Object.entries(serialized)) {
-    if (!Array.isArray(errors) || errors.length === 0) {
+  const map = stateFor(client).prefetchErrors;
+  for (const [key, value] of Object.entries(serialized)) {
+    if (!Array.isArray(value)) {
+      continue;
+    }
+    const valid = value.filter(isGraphQLErrorLike);
+    if (valid.length === 0) {
       continue;
     }
     map.set(key, {
-      errors: Object.freeze([...errors]),
+      errors: Object.freeze(valid),
       occurrence: allocateErrorOccurrence(),
     });
   }

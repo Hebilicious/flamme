@@ -72,13 +72,7 @@ import {
   rewriteCursorArgs,
   toSerializedPage,
 } from './pages.js';
-import {
-  collectFieldRefs,
-  isSelectionComplete,
-  readForSubscription,
-  readSelection,
-  type CompletenessOptions,
-} from './read.js';
+import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { detectPayloadOmissions } from '../omissions.js';
 import type { GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
@@ -148,6 +142,7 @@ export class Cache {
 
   /** Fragment name → selection, so a spread's fields can be written (§6.4). */
   readonly #fragments = new Map<string, SubscriptionSelection>();
+  #fragmentsVersion = 0;
   /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
   readonly #pages = new Map<PageKey, PageEntry>();
   /**
@@ -219,14 +214,6 @@ export class Cache {
   read<TData>(options: ReadOptions): ReadResult<TData> {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- generated $result types are asserted, never checked, at the read boundary
     return readSelection(this.#readContext(), options) as ReadResult<TData>;
-  }
-
-  /**
-   * Checks whole-operation fetch completeness (including masked child fields and registered spread
-   * fragments) without allocating objects, short-circuiting on the first missing field.
-   */
-  isSelectionComplete(options: CompletenessOptions): boolean {
-    return isSelectionComplete(this.#readContext(), options);
   }
 
   /**
@@ -731,7 +718,10 @@ export class Cache {
 
   /** Registers a fragment selection so a spread's fields are written by `write` (§6.4). */
   registerFragment(name: string, selection: SubscriptionSelection): void {
-    this.#fragments.set(name, selection);
+    if (this.#fragments.get(name) !== selection) {
+      this.#fragments.set(name, selection);
+      this.#fragmentsVersion += 1;
+    }
   }
 
   /** Returns a registered fragment's selection, or `undefined` if not yet registered. */
@@ -1178,6 +1168,7 @@ export class Cache {
       lists: this.lists,
       stale: this.stale,
       fragments: this.#fragments,
+      fragmentsVersion: this.#fragmentsVersion,
       staleTime: this.config.staleTime ?? 'infinite',
     };
   }

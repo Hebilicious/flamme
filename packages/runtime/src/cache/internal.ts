@@ -21,6 +21,8 @@ export interface ReadContext {
   readonly stale: StaleManager;
   /** The registered fragment selections, keyed by fragment name (see `Cache.registerFragment`). */
   readonly fragments: ReadonlyMap<string, SubscriptionSelection>;
+  /** Monotonic version bumped when `fragments` changes, for fast spread-coverage memoization. */
+  readonly fragmentsVersion?: number;
   /** `config.staleTime`, resolved once. */
   readonly staleTime: number | 'infinite';
 }

@@ -329,16 +329,22 @@ and `router.resolve` does not follow the redirect, so warm the location the redi
 
 ## Errors and redirects
 
-A query that fails with a transport error, or that settles with any non-`CacheOnly`-miss error,
-throws `QueryLoaderError`, which carries the `errors` list and the original `cause`. A `partial`
-artifact accepts errors next to the data it resolved, so only a non-partial artifact turns a partial
-answer into a failure. vue-router puts the error on the loader's `error` ref and reports it through
-`router.onError`; there is no `onDataLoaderError` in the published API. An aborted navigation rethrows
+A query that fails with a transport error, or that settles without usable page data (incomplete
+data on a non-`@partial` query, or `data: null` on any non-`CacheOnly` query, or a root-cascading
+`@required` failure), throws `QueryLoaderError`, which carries the `errors` list and the original
+`cause`. When a query settles with complete data alongside GraphQL errors (or usable cached data on
+a `@partial` query), the loader resolves and hands those nonfatal errors through to
+`usePageQuery().errors` / `useRouteQuery().errors` across hover prefetch, SSR hydration, and
+streaming `@defer` patches. Whether a thrown `QueryLoaderError` cancels navigation or reports to
+`router.onError` depends on `DataLoaderPlugin`'s `errors` option: Flamme's default configuration
+(`errors: [QueryLoaderError]`) captures `QueryLoaderError` on `loader().error` (`loaderError`) so
+navigation commits without necessarily firing `router.onError`; without that option, vue-router
+cancels the navigation and reports the rejection to `router.onError`. An aborted navigation rethrows
 the signal's own reason unchanged so the loader machinery swallows it, and the loader settles rather
 than staying in a loading state.
 
-By default a thrown loader error also cancels the navigation. An app that renders failures itself (a
-missing record, an error page) passes the error types it expects to `DataLoaderPlugin`:
+An app installing `DataLoaderPlugin` manually can opt into the same expected-error capture by
+passing `QueryLoaderError`:
 
 ```ts
 import { DataLoaderPlugin, QueryLoaderError } from "@flamme-graphql/router";

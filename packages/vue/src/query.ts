@@ -327,14 +327,11 @@ export function useQuery<A extends Artifact<'query'>>(
   );
 
   let unbindClientRefresh: (() => void) | null = null;
-  const stopDataClear =
-    typeof client.cache?.onDataCleared === 'function'
-      ? client.cache.onDataCleared(() => {
-          switchedFrom = null;
-          awaitingSwitchFetch = false;
-          data.value = null;
-        })
-      : null;
+  const stopDataClear = client.cache.onDataCleared(() => {
+    switchedFrom = null;
+    awaitingSwitchFetch = false;
+    data.value = null;
+  });
 
   function dispose(): void {
     stopDataClear?.();

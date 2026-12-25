@@ -6,17 +6,11 @@
  * field that is not already explained by an incoming GraphQL error produces a synthetic
  * `GraphQLResponseError` naming the omitted path.
  */
-import type {
-  FieldSpec,
-  FragmentAliasSpec,
-  FragmentSpec,
-  SubscriptionSelection,
-  Variables,
-} from './artifact.js';
+import type { FieldSpec, SubscriptionSelection, Variables } from './artifact.js';
 import type { GraphQLResponseError } from './client.js';
 import { isDeferActive, isIncluded, whenSatisfied } from './directives.js';
 import { evaluateKey, isRecord } from './cache/keys.js';
-import { evaluateArguments } from './cache/read.js';
+import { nextSteps, spreadVariables } from './cache/read.js';
 
 /** Builds the synthetic error emitted when the server omits a requested field from `data`. */
 export function omittedFieldError(path: readonly (string | number)[]): GraphQLResponseError {
@@ -106,7 +100,7 @@ function walkObject(
       if (value === null || value === undefined) {
         continue;
       }
-      const nextStep = nextConnectionSteps(stepsFromConnection, spec);
+      const nextStep = nextSteps(stepsFromConnection, spec);
       const fieldPath = [...path, name];
       if (Array.isArray(value)) {
         walkArray(
@@ -297,33 +291,6 @@ function walkComposite(
       omitted,
     );
   }
-}
-
-function nextConnectionSteps(steps: number | null, spec: FieldSpec): number | null {
-  let next = steps;
-  if (next !== null) {
-    next = next >= 2 ? null : next + 1;
-  }
-  if (spec.list?.connection === true || spec.pagination?.paginated === true) {
-    next = 0;
-  }
-  return next;
-}
-
-function spreadVariables(
-  variables: Variables,
-  spread: Pick<FragmentSpec | FragmentAliasSpec, 'arguments' | 'defaults' | 'unbound'>,
-): Variables {
-  const unbound = spread.unbound ?? [];
-  if (Object.keys(spread.arguments).length === 0 && unbound.length === 0) {
-    return variables;
-  }
-  const cleared = Object.fromEntries(unbound.map((name) => [name, undefined]));
-  return {
-    ...variables,
-    ...cleared,
-    ...evaluateArguments(spread.arguments, variables, spread.defaults),
-  };
 }
 
 function coveredByError(

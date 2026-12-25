@@ -39,6 +39,8 @@ import {
   type ArtifactInput,
   type ArtifactKey,
   type CachePolicy,
+  type DeferredState,
+  type FragmentDeferredSnapshot,
   type FragmentReference,
   type FragmentStatus,
   type GraphQLResponseError,
@@ -73,6 +75,10 @@ export interface FragmentHandle<TData> {
   readonly partial: ComputedRef<boolean>;
   /** GraphQL or transport errors from the request that should have supplied this fragment's fields, or `null`. */
   readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
+  /** Per-occurrence deferred status map for `@defer` spreads inside this fragment (`<Deferred :result="handle" label="..." />`). */
+  readonly deferred: ComputedRef<DeferredState>;
+  /** `true` while any `@defer` spread inside this fragment is still streaming or fetching. */
+  readonly hasNext: ComputedRef<boolean>;
 }
 
 /**
@@ -109,9 +115,29 @@ function excludedSpread(value: unknown, name: string): boolean {
   return isRecord(marker) && Object.hasOwn(marker, name) && marker[name] === undefined;
 }
 
-/** `true` when two references address the same record with the same variables. */
+function sameDeferredOccurrence(
+  left: FragmentReference['deferredOccurrence'],
+  right: FragmentReference['deferredOccurrence'],
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (left === undefined || right === undefined) {
+    return false;
+  }
+  if (left.requestId !== right.requestId || left.path.length !== right.path.length) {
+    return false;
+  }
+  return left.path.every((step, index) => step === right.path[index]);
+}
+
+/** `true` when two references address the same record, variables, and deferred occurrence. */
 function sameReference(left: FragmentReference, right: FragmentReference): boolean {
-  return left.parent === right.parent && sameVariables(left.variables, right.variables);
+  return (
+    left.parent === right.parent &&
+    sameVariables(left.variables, right.variables) &&
+    sameDeferredOccurrence(left.deferredOccurrence, right.deferredOccurrence)
+  );
 }
 
 /** A parent record id for the diagnostic, or `unknown` when the value carries none. */
@@ -131,6 +157,8 @@ interface FragmentSubscriptionCore<TData> {
   readonly pending: ComputedRef<boolean>;
   readonly partial: ComputedRef<boolean>;
   readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
+  readonly deferred: ComputedRef<DeferredState>;
+  readonly hasNext: ComputedRef<boolean>;
   readonly bindTarget: (target: FragmentReference) => void;
   readonly refreshTarget: (target: FragmentReference) => void;
   readonly detach: () => void;
@@ -142,26 +170,14 @@ interface FragmentSubscriptionCore<TData> {
 }
 
 const IDLE_FRAGMENT_STATUS: FragmentStatus = Object.freeze({ pending: false, errors: null });
+const IDLE_FRAGMENT_DEFERRED: FragmentDeferredSnapshot = Object.freeze({
+  deferred: Object.freeze({}),
+  hasNext: false,
+  errors: null,
+});
 
-function readClientFragmentStatus(
-  client: ReturnType<typeof useClientFor>,
-  name: string,
-  target: FragmentReference,
-): FragmentStatus {
-  return typeof client.fragmentStatus === 'function'
-    ? client.fragmentStatus(name, target)
-    : IDLE_FRAGMENT_STATUS;
-}
-
-function subscribeClientFragmentStatus(
-  client: ReturnType<typeof useClientFor>,
-  name: string,
-  target: FragmentReference,
-  listener: (status: FragmentStatus) => void,
-): (() => void) | null {
-  return typeof client.subscribeFragmentStatus === 'function'
-    ? client.subscribeFragmentStatus(name, target, listener)
-    : null;
+function hasClientDeferredSpreads(artifact: Artifact<'fragment'>): boolean {
+  return artifact.deferred?.some((spec) => spec.client === true) === true;
 }
 
 function mergeFragmentErrors(
@@ -209,11 +225,13 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const result = shallowRef<QueryResult<TData> | null>(null);
   const status = shallowRef<FragmentStatus>(IDLE_FRAGMENT_STATUS);
+  const deferredSnapshot = shallowRef<FragmentDeferredSnapshot>(IDLE_FRAGMENT_DEFERRED);
   const recoveryErrors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const recovering = shallowRef(false);
   let active: FragmentReference | null = null;
   let unsubscribe: (() => void) | null = null;
   let unsubscribeStatus: (() => void) | null = null;
+  let unsubscribeDeferred: (() => void) | null = null;
   let recovery: Promise<void> = Promise.resolve();
   let recoveryGeneration = 0;
 
@@ -231,7 +249,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   }
 
   function hasOpenOptimisticLayer(): boolean {
-    return (client.cache?.storage?.layers?.length ?? 1) > 1;
+    return client.cache.storage.layers.length > 1;
   }
 
   function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {
@@ -264,19 +282,28 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     unsubscribe = null;
     unsubscribeStatus?.();
     unsubscribeStatus = null;
+    unsubscribeDeferred?.();
+    unsubscribeDeferred = null;
     active = null;
     recoveryGeneration += 1;
     recovering.value = false;
     recoveryErrors.value = null;
     status.value = IDLE_FRAGMENT_STATUS;
+    deferredSnapshot.value = IDLE_FRAGMENT_DEFERRED;
     recovery = Promise.resolve();
   }
 
   function bindTarget(target: FragmentReference): void {
     detach();
     active = target;
-    status.value = readClientFragmentStatus(client, artifact.name, target);
-    unsubscribeStatus = subscribeClientFragmentStatus(client, artifact.name, target, (next) => {
+    const hasDeferred = artifact.deferred !== undefined && artifact.deferred.length > 0;
+    const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
+    result.value = initial;
+    status.value = client.fragmentStatus(artifact.name, target);
+    deferredSnapshot.value = hasDeferred
+      ? client.fragmentDeferredState(artifact, target)
+      : IDLE_FRAGMENT_DEFERRED;
+    unsubscribeStatus = client.subscribeFragmentStatus(artifact.name, target, (next) => {
       status.value = next;
       if (!next.pending && next.errors === null) {
         recoveryErrors.value = null;
@@ -291,11 +318,20 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
         triggerMissingRecovery(active, result.value);
       }
     });
-    const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
-    result.value = initial;
+    unsubscribeDeferred = hasDeferred
+      ? client.subscribeFragmentDeferred(artifact, target, (next) => {
+          deferredSnapshot.value = next;
+        })
+      : null;
     triggerMissingRecovery(target, initial);
+    if (hasClientDeferredSpreads(artifact)) {
+      void client.fetchFragmentDeferred(artifact, target).catch(() => undefined);
+    }
     unsubscribe = client.subscribeFragment<TData, ArtifactKey<A>>(document, target, (value) => {
       result.value = value;
+      if (active !== null && hasDeferred) {
+        deferredSnapshot.value = client.fragmentDeferredState(artifact, active);
+      }
       if (!value.partial) {
         recoveryErrors.value = null;
       }
@@ -307,6 +343,10 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
 
   function refreshTarget(target: FragmentReference): void {
     result.value = client.readFragment<TData, ArtifactKey<A>>(document, target);
+    deferredSnapshot.value =
+      artifact.deferred !== undefined && artifact.deferred.length > 0
+        ? client.fragmentDeferredState(artifact, target)
+        : IDLE_FRAGMENT_DEFERRED;
   }
 
   function clear(): void {
@@ -353,8 +393,13 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     return data.value !== null && isPending(data.value);
   });
   const partial = computed(() => result.value?.partial ?? false);
+  const deferred = computed(() => deferredSnapshot.value.deferred);
+  const hasNext = computed(() => deferredSnapshot.value.hasNext);
   const errors = computed<readonly GraphQLResponseError[] | null>(() =>
-    mergeFragmentErrors(status.value.errors, recoveryErrors.value),
+    mergeFragmentErrors(
+      mergeFragmentErrors(status.value.errors, deferredSnapshot.value.errors),
+      recoveryErrors.value,
+    ),
   );
 
   return {
@@ -363,6 +408,8 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     pending,
     partial,
     errors,
+    deferred,
+    hasNext,
     bindTarget,
     refreshTarget,
     detach,
@@ -414,6 +461,8 @@ export function useFragment<A extends Artifact<'fragment'>>(
     pending: core.pending,
     partial: core.partial,
     errors: core.errors,
+    deferred: core.deferred,
+    hasNext: core.hasNext,
   };
 
   return {
@@ -421,6 +470,8 @@ export function useFragment<A extends Artifact<'fragment'>>(
     pending: core.pending,
     partial: core.partial,
     errors: core.errors,
+    deferred: core.deferred,
+    hasNext: core.hasNext,
     // oxlint-disable-next-line unicorn/no-thenable -- intentional PromiseLike handle so `await useFragment(...)` suspends under <Suspense>
     then<TResult1 = FragmentHandle<TData>, TResult2 = never>(
       onfulfilled?: ((value: FragmentHandle<TData>) => TResult1 | PromiseLike<TResult1>) | null,
@@ -661,6 +712,8 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     data: core.data,
     pending: core.pending,
     partial: core.partial,
+    deferred: core.deferred,
+    hasNext: core.hasNext,
     refetching: computed(() => refetching.value),
     errors: combinedErrors,
     refetch,
@@ -848,6 +901,8 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
     pending: fragment.pending,
     partial: fragment.partial,
     errors: fragment.errors,
+    deferred: fragment.deferred,
+    hasNext: fragment.hasNext,
     pageInfo,
     hasNextPage,
     loadingNextPage: computed(() => loadingNext.value),

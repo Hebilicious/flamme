@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Client,
   type Artifact,
+  type FragmentReference,
   type FragmentStatus,
   type SubscriptionSelection,
 } from '../src/index.js';
@@ -298,5 +299,105 @@ describe('FragmentStatusTracker — pending, settled errors, superseding, and ca
     expect(client.fragmentStatus('UserBio', ref)).toEqual({ pending: false, errors: null });
     expect(observed.some((entry) => entry.pending)).toBe(true);
     stop();
+  });
+
+  it('isolates sibling fragment errors by selected fields and holds back unannotated missing fields under @loading', async () => {
+    const bioSel: SubscriptionSelection = {
+      fields: { __typename: TYPENAME, bio: BIO },
+    };
+    const avatarSel: SubscriptionSelection = {
+      fields: {
+        __typename: TYPENAME,
+        avatar: { type: 'String', modifiers: 'String', keyRaw: 'avatar', visible: true },
+      },
+    };
+    const siblingQuery: Artifact<'query'> = {
+      name: 'SiblingQuery',
+      kind: 'query',
+      hash: 'sibling-query',
+      raw: 'query SiblingQuery { user { ...Bio ...Avatar } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'NetworkOnly',
+      partial: false,
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          user: {
+            type: 'User',
+            modifiers: 'User',
+            keyRaw: 'user',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: ID,
+                bio: { ...BIO, visible: false },
+                avatar: { type: 'String', modifiers: 'String', keyRaw: 'avatar', visible: false },
+              },
+              fragments: {
+                Bio: { arguments: {} },
+                Avatar: { arguments: {} },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const client = new Client({
+      fetch: async () => ({
+        data: { user: { __typename: 'User', id: '1', bio: null, avatar: 'a.png' } },
+        errors: [{ message: 'Bio failed', path: ['user', 'bio'] }],
+      }),
+    });
+
+    await client.query(siblingQuery);
+    client.cache.registerFragment('Bio', bioSel);
+    client.cache.registerFragment('Avatar', avatarSel);
+    const ref: FragmentReference = { parent: 'User:1', variables: {} };
+    expect(client.fragmentStatus('Bio', ref).errors).toEqual([
+      { message: 'Bio failed', path: ['user', 'bio'] },
+    ]);
+    expect(client.fragmentStatus('Avatar', ref).errors).toBeNull();
+
+    const loadingFragment: Artifact<'fragment', { name: string; bio: string }> = {
+      name: 'PartialLoadingFrag',
+      kind: 'fragment',
+      hash: 'partial-loading-frag',
+      raw: 'fragment PartialLoadingFrag on User { name @loading bio }',
+      rootType: 'User',
+      stripVariables: [],
+      pluginData: {},
+      enableLoadingState: 'local',
+      partial: false,
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          name: { ...NAME, loading: { kind: 'value' } },
+          bio: BIO,
+        },
+      },
+    };
+    client.cache.clearData();
+    client.cache.write({
+      selection: {
+        fields: {
+          user: {
+            type: 'User',
+            modifiers: 'User',
+            keyRaw: 'user',
+            selection: { fields: { __typename: TYPENAME, id: ID } },
+          },
+        },
+      },
+      data: { user: { __typename: 'User', id: '2' } },
+      variables: {},
+    });
+    expect(
+      client.readFragment(loadingFragment, { parent: 'User:2', variables: {} }).data,
+    ).toBeNull();
+    client.dispose();
   });
 });

@@ -297,7 +297,7 @@ function usePendingNavigation(router?: Router): ComputedRef<RouteLocation | null
 `function` · `src/error-handoff.ts`
 
 ```ts
-function hydrateRouteErrors(client: Client, serialized: SerializedRouteErrors | undefined): void;
+function hydrateRouteErrors(client: Client, serialized: unknown): void;
 ```
 
 ### `serializeRouteErrors`

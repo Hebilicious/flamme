@@ -366,8 +366,8 @@ pub fn build_companions(
     }
 }
 
-/// Validates that every `@defer` fragment spread in client mode targets a resolvable entity
-/// (`FLM1047`, shared with pagination and refetch companions).
+/// Validates that every `@defer` spread in client mode (including transitively inside fragments)
+/// targets a resolvable entity (`FLM1047`) and rejects inline `@defer` in client mode (`FLM1008`).
 fn validate_client_defer_targets(
     documents: &[RawDocument],
     index: &DocumentIndex,
@@ -375,69 +375,155 @@ fn validate_client_defer_targets(
     config: &RustConfig,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    fn is_active_defer(directive: &crate::graphql::ast::Directive) -> bool {
+        directive.name.value == "defer"
+            && !matches!(
+                directive.argument("if").map(|arg| &arg.value),
+                Some(Value::BooleanValue { value: false, .. })
+            )
+    }
+
     fn walk(
-        document: &RawDocument,
+        owner: &RawDocument,
         selection_set: &SelectionSet,
         documents: &[RawDocument],
         index: &DocumentIndex,
         schema: &SchemaIndex,
         config: &RustConfig,
+        visited: &mut std::collections::HashSet<String>,
+        reported: &mut std::collections::HashSet<(String, u32)>,
         diagnostics: &mut Vec<Diagnostic>,
     ) {
         for selection in &selection_set.selections {
             match selection {
                 Selection::FragmentSpread(spread) => {
-                    if spread
-                        .directives
-                        .iter()
-                        .any(|directive| directive.name.value == "defer")
-                    {
-                        if let Some(fragment) = index.fragment_node(documents, &spread.name.value) {
+                    let deferred = spread.directives.iter().any(is_active_defer);
+                    if let Some(fragment) = index.fragment_node(documents, &spread.name.value) {
+                        if deferred {
                             let condition = &fragment.type_condition.name.value;
                             if resolve_entity(schema, config, condition).is_none() {
-                                diagnostics.push(companion_unresolvable(
-                                    document,
-                                    condition,
-                                    fragment,
-                                    "client-mode @defer",
-                                ));
+                                let key =
+                                    (owner.name.clone(), spread.loc.map(|l| l.start).unwrap_or(0));
+                                if reported.insert(key) {
+                                    diagnostics.push(companion_unresolvable(
+                                        owner,
+                                        condition,
+                                        fragment,
+                                        "client-mode @defer",
+                                    ));
+                                }
                             }
+                        }
+                        if visited.insert(fragment.name.value.clone()) {
+                            walk(
+                                owner,
+                                &fragment.selection_set,
+                                documents,
+                                index,
+                                schema,
+                                config,
+                                visited,
+                                reported,
+                                diagnostics,
+                            );
                         }
                     }
                 }
                 Selection::InlineFragment(inline) => {
+                    if let Some(directive) = inline.directives.iter().find(|d| is_active_defer(d)) {
+                        let key = (
+                            owner.name.clone(),
+                            directive.loc.map(|l| l.start).unwrap_or(0),
+                        );
+                        if reported.insert(key) {
+                            let location = directive
+                                .loc
+                                .map(|loc| {
+                                    crate::offsets::location_at(
+                                        &owner.source,
+                                        &owner.relative_path,
+                                        loc.start as Offset,
+                                        loc.end.saturating_sub(loc.start).max(1),
+                                    )
+                                })
+                                .unwrap_or_else(|| SourceLocation {
+                                    file: owner.relative_path.clone(),
+                                    line: 1,
+                                    column: 1,
+                                    length: 1,
+                                });
+                            diagnostics.push(
+                                DiagnosticInput::error(
+                                    "FLM1008",
+                                    "Inline @defer is not supported under defer: 'client'; extract the deferred selection into a named fragment on a resolvable entity.",
+                                    location,
+                                )
+                                .build(),
+                            );
+                        }
+                    }
                     walk(
-                        document,
+                        owner,
                         &inline.selection_set,
                         documents,
                         index,
                         schema,
                         config,
+                        visited,
+                        reported,
                         diagnostics,
                     );
                 }
                 Selection::Field(field) => {
                     if let Some(nested) = &field.selection_set {
-                        walk(document, nested, documents, index, schema, config, diagnostics);
+                        walk(
+                            owner,
+                            nested,
+                            documents,
+                            index,
+                            schema,
+                            config,
+                            visited,
+                            reported,
+                            diagnostics,
+                        );
                     }
                 }
             }
         }
     }
+    let mut reported: std::collections::HashSet<(String, u32)> = std::collections::HashSet::new();
     for document in documents {
-        if document.kind == ArtifactKind::Fragment {
-            continue;
-        }
-        if let Some(Definition::Operation(operation)) = document.ast.definitions.first() {
-            walk(
-                document,
-                &operation.selection_set,
-                documents,
-                index,
-                schema,
-                config,
-                diagnostics,
-            );
+        let mut visited: std::collections::HashSet<String> = std::collections::HashSet::new();
+        match document.ast.definitions.first() {
+            Some(Definition::Operation(operation)) => {
+                walk(
+                    document,
+                    &operation.selection_set,
+                    documents,
+                    index,
+                    schema,
+                    config,
+                    &mut visited,
+                    &mut reported,
+                    diagnostics,
+                );
+            }
+            Some(Definition::Fragment(fragment)) => {
+                visited.insert(fragment.name.value.clone());
+                walk(
+                    document,
+                    &fragment.selection_set,
+                    documents,
+                    index,
+                    schema,
+                    config,
+                    &mut visited,
+                    &mut reported,
+                    diagnostics,
+                );
+            }
+            _ => {}
         }
     }
 }

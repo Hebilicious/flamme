@@ -13,7 +13,7 @@ import {
   serializeRouteErrors,
   type SerializedRouteErrors,
 } from '@flamme-graphql/router';
-import type { SerializedCache } from '@flamme-graphql/runtime';
+import type { SerializedCache, SerializedDeferredOccurrence } from '@flamme-graphql/runtime';
 import {
   createFlamme,
   type FlammeApp,
@@ -238,21 +238,30 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
   nuxtApp.vueApp.use(flamme.plugin);
 
   const errorPayloadKey = `${input.payloadKey}:errors`;
+  const deferredPayloadKey = `${input.payloadKey}:deferred`;
   if (!input.server) {
     const savedErrors: unknown = nuxtApp.payload[errorPayloadKey];
     if (typeof savedErrors === 'object' && savedErrors !== null) {
       if (single) {
-        const entry: unknown = Reflect.get(savedErrors, '');
-        if (typeof entry === 'object' && entry !== null) {
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated record of GraphQL errors per key
-          hydrateRouteErrors(flamme.client, entry as SerializedRouteErrors);
+        hydrateRouteErrors(flamme.client, Reflect.get(savedErrors, ''));
+      } else {
+        for (const [name, client] of Object.entries(flamme.clients)) {
+          hydrateRouteErrors(client, Reflect.get(savedErrors, name));
+        }
+      }
+    }
+    const savedDeferred: unknown = nuxtApp.payload[deferredPayloadKey];
+    if (typeof savedDeferred === 'object' && savedDeferred !== null) {
+      if (single) {
+        const entry: unknown = Reflect.get(savedDeferred, '');
+        if (Array.isArray(entry)) {
+          flamme.client.hydratePendingDeferred(entry);
         }
       } else {
         for (const [name, client] of Object.entries(flamme.clients)) {
-          const entry: unknown = Reflect.get(savedErrors, name);
-          if (typeof entry === 'object' && entry !== null) {
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated record of GraphQL errors per key
-            hydrateRouteErrors(client, entry as SerializedRouteErrors);
+          const entry: unknown = Reflect.get(savedDeferred, name);
+          if (Array.isArray(entry)) {
+            client.hydratePendingDeferred(entry);
           }
         }
       }
@@ -273,11 +282,16 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
       }
       const snapshots: Record<string, SerializedCache> = {};
       const routeErrors: Record<string, SerializedRouteErrors> = {};
+      const pendingDeferred: Record<string, readonly SerializedDeferredOccurrence[]> = {};
       if (single) {
         snapshots[''] = flamme.client.serialize();
         const serialized = serializeRouteErrors(flamme.client);
         if (serialized !== undefined) {
           routeErrors[''] = serialized;
+        }
+        const pending = flamme.client.serializePendingDeferred();
+        if (pending.length > 0) {
+          pendingDeferred[''] = pending;
         }
       } else {
         for (const [name, client] of Object.entries(flamme.clients)) {
@@ -286,11 +300,18 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
           if (serialized !== undefined) {
             routeErrors[name] = serialized;
           }
+          const pending = client.serializePendingDeferred();
+          if (pending.length > 0) {
+            pendingDeferred[name] = pending;
+          }
         }
       }
       nuxtApp.payload[input.payloadKey] = snapshots;
       if (Object.keys(routeErrors).length > 0) {
         nuxtApp.payload[errorPayloadKey] = routeErrors;
+      }
+      if (Object.keys(pendingDeferred).length > 0) {
+        nuxtApp.payload[deferredPayloadKey] = pendingDeferred;
       }
       dispose();
     });

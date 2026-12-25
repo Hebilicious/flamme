@@ -36,6 +36,7 @@ import {
   serializeRouteErrors,
   useRouteQuery,
 } from '../src/index.js';
+import { waitFor } from './harness.js';
 import { createFlammeRouter, usePageQuery } from '../src/auto.js';
 import { createComposedPageLoader, createPageLoader, type FlammeRoute } from '../src/define.js';
 
@@ -424,13 +425,147 @@ describe('settled page-error rule and continuous handoff (FLM-162)', () => {
     expect(mounted.root.querySelector('div')?.getAttribute('data-errors')).toBe('');
 
     releasePatch();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    await nextTick();
+    await waitFor(
+      () =>
+        mounted.root.querySelector('div')?.getAttribute('data-errors') === 'Deferred note failed',
+    );
     expect(mounted.root.querySelector('div')?.getAttribute('data-errors')).toBe(
       'Deferred note failed',
     );
 
     mounted.unmount();
     flamme.dispose();
+  });
+
+  it('rejects non-CacheOnly loader when server returns data: null with no errors, and drops superseded prefetch errors', async () => {
+    const nullQuery: Artifact<'query', { species?: { id: string } | null }> = {
+      name: 'NullPage',
+      kind: 'query',
+      hash: 'null-page-hash',
+      raw: 'query NullPage { species { id } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'NetworkOnly',
+      partial: false,
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const nullClient = createClient({
+      fetch: async () => ({ data: null }),
+    });
+    const nullLoader = queryLoader({
+      artifact: nullQuery,
+      client: nullClient,
+      variables: () => ({}),
+    });
+    const NullPage = defineComponent({
+      setup() {
+        const result = useRouteQuery(nullLoader);
+        return () =>
+          h('div', {
+            'data-loader-err': result.loaderError.value?.message ?? '',
+          });
+      },
+    });
+    const nullRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/null', component: NullPage, meta: { loaders: [nullLoader] } }],
+    });
+    const nullFlamme = createFlamme({ client: nullClient });
+    const nullMounted = mountHost((app) => {
+      app.use(DataLoaderPlugin, { router: nullRouter, errors: [QueryLoaderError] });
+      app.use(nullRouter);
+      app.use(nullFlamme.plugin);
+    });
+    await nullRouter.push('/null');
+    await nullRouter.isReady();
+    await nextTick();
+    expect(nullMounted.root.querySelector('div')?.getAttribute('data-loader-err')).toContain(
+      'incomplete or empty data',
+    );
+    nullMounted.unmount();
+    nullFlamme.dispose();
+
+    let call = 0;
+    let releaseFirst!: () => void;
+    const raceClient = createClient({
+      fetch: async () => {
+        call += 1;
+        if (call === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+          return {
+            data: { species: { __typename: 'Species', id: '1' } },
+            errors: [{ message: 'stale prefetch error', path: ['species'] }],
+          };
+        }
+        return {
+          data: { species: { __typename: 'Species', id: '1' } },
+        };
+      },
+    });
+    const raceQuery: Artifact<'query', { species?: { id: string } | null }> = {
+      ...nullQuery,
+      name: 'RacePage',
+      hash: 'race-page-hash',
+      policy: 'CacheOrNetwork',
+      pluginData: { dedupe: { cancelFirst: true, match: 'variables' } },
+    };
+    const raceLoader = queryLoader({
+      artifact: raceQuery,
+      client: raceClient,
+      variables: () => ({}),
+      policy: 'NetworkOnly',
+    });
+    const RacePage = defineComponent({
+      setup() {
+        const result = useRouteQuery(raceLoader);
+        return () =>
+          h('div', {
+            'data-errors': result.errors.value?.map((e) => e.message).join('|') ?? '',
+          });
+      },
+    });
+    const raceRouter = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/race', component: RacePage, meta: { loaders: [raceLoader] } }],
+    });
+    const firstPrefetch = prefetchRoute(raceClient, raceRouter, '/race').catch(() => []);
+    await waitFor(() => call === 1);
+    const secondPrefetch = prefetchRoute(raceClient, raceRouter, '/race');
+    await secondPrefetch;
+    releaseFirst();
+    await firstPrefetch;
+
+    const raceFlamme = createFlamme({ client: raceClient });
+    const raceMounted = mountHost((app) => {
+      app.use(DataLoaderPlugin, { router: raceRouter, errors: [QueryLoaderError] });
+      app.use(raceRouter);
+      app.use(raceFlamme.plugin);
+    });
+    await raceRouter.push('/race');
+    await raceRouter.isReady();
+    await nextTick();
+    expect(raceMounted.root.querySelector('div')?.getAttribute('data-errors')).toBe('');
+    raceMounted.unmount();
+    raceFlamme.dispose();
   });
 });

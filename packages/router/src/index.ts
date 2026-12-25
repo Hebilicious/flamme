@@ -66,6 +66,5 @@ export type { RouteQueryHandle, UseRouteQueryOptions } from './query.js';
 /** Query-only replace loader skipping and reactive in-flight navigation accessor. */
 export { installFlammeNavigation, usePendingNavigation } from './navigation.js';
 
-/** SSR serialization and hydration of per-navigation nonfatal route errors. */
 export { hydrateRouteErrors, serializeRouteErrors } from './error-handoff.js';
 export type { SerializedRouteErrors } from './error-handoff.js';

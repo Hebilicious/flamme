@@ -263,15 +263,14 @@ fn literal_to_text(value: &serde_json::Value, depth: usize) -> Lit {
         serde_json::Value::Number(number) => Lit::Num(number.as_f64().unwrap_or(0.0)),
         serde_json::Value::Bool(value) => bool_lit(*value),
         serde_json::Value::Null => raw("null"),
-        serde_json::Value::Array(items) => {
-            arr(items.iter().map(|item| literal_to_text(item, depth)).collect())
-        }
-        serde_json::Value::Object(fields) => obj(
-            fields
-                .iter()
-                .map(|(key, entry)| entry_of(key, literal_to_text(entry, depth + 1)))
-                .collect(),
-        ),
+        serde_json::Value::Array(items) => arr(items
+            .iter()
+            .map(|item| literal_to_text(item, depth))
+            .collect()),
+        serde_json::Value::Object(fields) => obj(fields
+            .iter()
+            .map(|(key, entry)| entry_of(key, literal_to_text(entry, depth + 1)))
+            .collect()),
     }
 }
 
@@ -450,7 +449,12 @@ fn fragment_alias_lit(spec: &FragmentAliasSpec) -> Lit {
         "arguments",
         obj(keys
             .into_iter()
-            .map(|name| entry_of(name, graphql_value_lit(spec.arguments.get(name).expect("key from keys()"))))
+            .map(|name| {
+                entry_of(
+                    name,
+                    graphql_value_lit(spec.arguments.get(name).expect("key from keys()")),
+                )
+            })
             .collect()),
     ));
     if spec.loading == Some(true) {
@@ -812,6 +816,12 @@ fn deferred_lit(spec: &DeferredSpec) -> Lit {
             arr(spec.path.iter().map(|part| str_lit(part.clone())).collect()),
         ),
     ];
+    if let Some(source_label) = &spec.source_label {
+        entries.push(entry("sourceLabel", str_lit(source_label.clone())));
+    }
+    if let Some(owner_fragment) = &spec.owner_fragment {
+        entries.push(entry("ownerFragment", str_lit(owner_fragment.clone())));
+    }
     if let Some(fragment) = &spec.fragment {
         entries.push(entry("fragment", str_lit(fragment.clone())));
     }
@@ -913,9 +923,7 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
             .client_deferred_companions
             .iter()
             .enumerate()
-            .map(|(index, (fragment, _))| {
-                entry(fragment, raw(format!("clientDeferred_{index}")))
-            })
+            .map(|(index, (fragment, _))| entry(fragment, raw(format!("clientDeferred_{index}"))))
             .collect();
         entries.push(sep_entry("clientDeferredArtifacts", obj(map_entries)));
     }
@@ -1258,6 +1266,10 @@ fn render_artifact(
         lines.push(String::new());
         if !input_block.is_empty() {
             lines.push(input_block);
+            lines.push(String::new());
+        }
+        if !deferred_block.is_empty() {
+            lines.push(deferred_block);
             lines.push(String::new());
         }
         lines.push(handle_block);
@@ -1977,9 +1989,7 @@ fn inline_selection(
 /// The `__typename` type of a selection on `typeName`: a literal for concrete types (§9.2).
 fn typename_type(type_name: &str, context: &TypeContext) -> String {
     match context.schema.possible_types.get(type_name) {
-        Some(possible) if possible.len() == 1 && possible[0] == type_name => {
-            json_string(type_name)
-        }
+        Some(possible) if possible.len() == 1 && possible[0] == type_name => json_string(type_name),
         _ => "string".to_string(),
     }
 }
@@ -2655,11 +2665,11 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
     if document.input.fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)) {
         return true;
     }
-    document
-        .input
-        .types
-        .values()
-        .any(|fields| fields.values().any(|ty| type_string_uses(ty, &runtime_scalars)))
+    document.input.types.values().any(|fields| {
+        fields
+            .values()
+            .any(|ty| type_string_uses(ty, &runtime_scalars))
+    })
 }
 
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).

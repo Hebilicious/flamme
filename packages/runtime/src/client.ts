@@ -34,6 +34,11 @@ import { RequestRegistry, resolveCachePolicy } from './requests.js';
 import { cachePlugin, fetchPlugin, throwOnError, defaultPlugins } from './plugins/index.js';
 import { readDocument, reportPartial, resolveExposedData, type DocumentRead } from './reader.js';
 import { FragmentStatusTracker, type FragmentStatus } from './fragment-status.js';
+import {
+  DeferredOccurrenceTracker,
+  type FragmentDeferredSnapshot,
+  type SerializedDeferredOccurrence,
+} from './deferred-tracker.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentSubscriptionKey, isFragmentRef } from './mask.js';
@@ -271,6 +276,7 @@ export class Client {
     const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
     const missingBatcher = new MissingFieldBatcher(this);
     const fragmentStatus = new FragmentStatusTracker();
+    const deferredTracker = new DeferredOccurrenceTracker();
     const windowRefetch = createWindowRefetchCoordinator({
       client: this,
       stores,
@@ -279,6 +285,7 @@ export class Client {
     cache.onDataCleared(() => {
       missingBatcher.reset();
       fragmentStatus.clear();
+      deferredTracker.clear();
       requests.abortAll();
       for (const store of Array.from(stores)) {
         store.clearRetainedData();
@@ -298,6 +305,7 @@ export class Client {
         windowRefetch,
         missingBatcher,
         fragmentStatus,
+        deferredTracker,
         disposed: false,
       } satisfies ClientInternals,
       enumerable: false,
@@ -497,6 +505,12 @@ export class Client {
     }
     const read = readDocument<TData>(this.cache, artifact, reference.variables, {
       parent: reference.parent,
+      ...(reference.deferredOccurrence === undefined
+        ? {}
+        : {
+            deferredRequestId: reference.deferredOccurrence.requestId,
+            deferredBasePath: reference.deferredOccurrence.path,
+          }),
     });
     const partialOk = artifact.partial === true;
     const exposed = resolveExposedData({
@@ -534,6 +548,12 @@ export class Client {
     const emit = (): void => {
       const read = readDocument<TData>(this.cache, artifact, reference.variables, {
         parent: reference.parent,
+        ...(reference.deferredOccurrence === undefined
+          ? {}
+          : {
+              deferredRequestId: reference.deferredOccurrence.requestId,
+              deferredBasePath: reference.deferredOccurrence.path,
+            }),
       });
       const exposed = resolveExposedData({
         read,
@@ -585,7 +605,11 @@ export class Client {
     reference: FragmentReference | null | undefined,
   ): FragmentStatus {
     assertAlive(this, 'fragmentStatus');
-    return internalsOf(this, 'fragmentStatus').fragmentStatus.status(fragmentName, reference);
+    return internalsOf(this, 'fragmentStatus').fragmentStatus.status(
+      fragmentName,
+      reference,
+      this.cache,
+    );
   }
 
   /** Subscribes to in-flight pending and settled error changes for one fragment reference. */
@@ -599,19 +623,139 @@ export class Client {
       fragmentName,
       reference,
       listener,
+      this.cache,
     );
+  }
+
+  /** Reads per-occurrence deferred state (`deferred`, `hasNext`, `errors`) for a fragment. */
+  fragmentDeferredState(
+    artifact: Artifact<'fragment'>,
+    reference: FragmentReference | null | undefined,
+  ): FragmentDeferredSnapshot {
+    assertAlive(this, 'fragmentDeferredState');
+    return internalsOf(this, 'fragmentDeferredState').deferredTracker.statusForFragment(
+      this.cache,
+      artifact,
+      reference,
+    );
+  }
+
+  /** Subscribes to per-occurrence deferred state changes for one fragment reference. */
+  subscribeFragmentDeferred(
+    artifact: Artifact<'fragment'>,
+    reference: FragmentReference,
+    listener: (snapshot: FragmentDeferredSnapshot) => void,
+  ): () => void {
+    assertAlive(this, 'subscribeFragmentDeferred');
+    const tracker = internalsOf(this, 'subscribeFragmentDeferred').deferredTracker;
+    const emit = (): void => {
+      listener(tracker.statusForFragment(this.cache, artifact, reference));
+    };
+    return tracker.subscribe(reference.parent, emit);
+  }
+
+  /** Fetches active client-mode `@defer` spreads owned by a fragment artifact on `reference.parent`. */
+  async fetchFragmentDeferred(
+    artifact: Artifact<'fragment'>,
+    reference: FragmentReference,
+  ): Promise<void> {
+    assertAlive(this, 'fetchFragmentDeferred');
+    const internals = internalsOf(this, 'fetchFragmentDeferred');
+    const tracker = internals.deferredTracker;
+    const basePath = reference.deferredOccurrence?.path;
+    const parentRequestId = reference.deferredOccurrence?.requestId;
+    const entryPathOf = (specPath: readonly (string | number)[]): readonly (string | number)[] =>
+      basePath === undefined || basePath.length === 0
+        ? specPath
+        : specPath.length === 0
+          ? basePath
+          : [...basePath, ...specPath];
+    const snapshot = tracker.statusForFragment(this.cache, artifact, reference);
+    const specs = (artifact.deferred ?? []).filter(
+      (spec) =>
+        spec.client === true &&
+        spec.fragment !== undefined &&
+        artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined &&
+        snapshot.deferred[spec.label] === 'pending' &&
+        !tracker.isPending(
+          reference.parent,
+          spec.sourceLabel ?? spec.label,
+          artifact.name,
+          basePath === undefined ? undefined : entryPathOf(spec.path),
+          parentRequestId,
+        ),
+    );
+    if (specs.length === 0) {
+      return;
+    }
+    const batcher = internals.missingBatcher;
+    const requestId = tracker.allocateRequestId();
+    const announcements = specs.map((spec) => ({
+      path: entryPathOf(spec.path),
+      recordId: reference.parent,
+      wireLabel: spec.label,
+      ownerFragment: artifact.name,
+      ...(parentRequestId === undefined ? {} : { parentRequestId }),
+      ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
+    }));
+    tracker.announce(requestId, announcements);
+    await Promise.all(
+      specs.map(async (spec) => {
+        const companion =
+          spec.fragment === undefined
+            ? undefined
+            : artifact.clientDeferredArtifacts?.[spec.fragment];
+        if (companion === undefined) {
+          return;
+        }
+        const entryPath = entryPathOf(spec.path);
+        try {
+          const errors = await batcher.enqueue(companion, {
+            parent: reference.parent,
+            variables: reference.variables,
+          });
+          if (errors.length > 0) {
+            tracker.fail(requestId, entryPath, reference.parent, spec.label, errors);
+          } else {
+            tracker.deliver(requestId, entryPath, reference.parent, spec.label);
+          }
+        } catch (error) {
+          const err = error instanceof Error ? error : new Error(String(error));
+          tracker.fail(requestId, entryPath, reference.parent, spec.label, [err]);
+        }
+      }),
+    );
+    tracker.finish(requestId);
+  }
+
+  /** Serializes still-pending `@defer` occurrences for SSR-to-browser handoff. */
+  serializePendingDeferred(): readonly SerializedDeferredOccurrence[] {
+    assertAlive(this, 'serializePendingDeferred');
+    return internalsOf(this, 'serializePendingDeferred').deferredTracker.serializePending();
+  }
+
+  /** Hydrates SSR-pending `@defer` occurrences so the browser sees them as `'pending'` until fetched. */
+  hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void {
+    assertAlive(this, 'hydratePendingDeferred');
+    internalsOf(this, 'hydratePendingDeferred').deferredTracker.hydratePending(entries);
   }
 
   /** The masked cache read of a document, as a `QueryResult` a composable can seed from. */
   readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData> {
     assertAlive(this, 'readQuery');
     const resolved = marshalInputs(artifact, variables, this.config.scalars);
-    const read = readDocument<TData>(this.cache, artifact, resolved);
+    const hydratedRequestId = internalsOf(this, 'readQuery').deferredTracker.hydratedRequestId();
+    const read = readDocument<TData>(
+      this.cache,
+      artifact,
+      resolved,
+      hydratedRequestId === undefined ? undefined : { deferredRequestId: hydratedRequestId },
+    );
     const partialOk = artifact.partial === true;
     const exposed = resolveExposedData({
       read,
       partialAllowed: partialOk,
-      allowLoadingFrame: artifact.enableLoadingState !== undefined,
+      allowLoadingFrame: false,
       retained: null,
       optimistic: this.cache.storage.layers.length > 1,
       artifactName: artifact.name,
@@ -807,6 +951,8 @@ export class Client {
     internals.disposed = true;
     internals.missingBatcher.dispose();
     internals.windowRefetch.dispose();
+    internals.fragmentStatus.clear();
+    internals.deferredTracker.clear();
     for (const store of Array.from(internals.stores)) {
       store.cleanup();
     }
@@ -995,6 +1141,7 @@ interface ClientInternals {
   readonly windowRefetch: WindowRefetchCoordinator;
   readonly missingBatcher: MissingFieldBatcher;
   readonly fragmentStatus: FragmentStatusTracker;
+  readonly deferredTracker: DeferredOccurrenceTracker;
   disposed: boolean;
 }
 
@@ -1335,9 +1482,12 @@ export function clientMissingBatcher(client: Client): MissingFieldBatcher {
   return internalsOf(client, 'fetchMissingFields').missingBatcher;
 }
 
-/** Returns the client's internal per-fragment request/error tracker. */
 export function clientFragmentStatus(client: Client): FragmentStatusTracker {
   return internalsOf(client, 'fragmentStatus').fragmentStatus;
+}
+
+export function clientDeferredTracker(client: Client): DeferredOccurrenceTracker {
+  return internalsOf(client, 'fragmentDeferredState').deferredTracker;
 }
 
 /** The `QueryOptions` a one-shot call builds from its own options. */

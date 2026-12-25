@@ -2,7 +2,7 @@
  * `@partial` read semantics, `isComplete(data)` runtime WeakSet tracking, and `ClientConfig.partial`
  * removal (FLM-163).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   Client,
@@ -234,5 +234,81 @@ describe('@partial and isComplete(data) (FLM-163)', () => {
     const nullRead = client.readQuery(artifact, { id: '1' });
     expect(nullRead.data?.species).toBeNull();
     expect(isComplete(nullRead.data)).toBe(true);
+  });
+
+  it('still fetches missing fields on a live @partial query when a cache write links an incomplete record', async () => {
+    let calls = 0;
+    const artifact: Artifact<
+      'query',
+      { species?: { id?: string; bio?: string | null } | null },
+      { id: string }
+    > = {
+      name: 'PartialLiveSpecies',
+      kind: 'query',
+      hash: 'partial-live-species',
+      raw: 'query PartialLiveSpecies($id: ID!) @partial { species(id: $id) { id bio } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      partial: true,
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id: $id)',
+            visible: true,
+            selection: {
+              fields: { __typename: TYPENAME, id: ID, bio: BIO },
+            },
+          },
+        },
+      },
+    };
+
+    const client = new Client({
+      fetch: async () => {
+        calls += 1;
+        return {
+          data: {
+            species: {
+              __typename: 'Species',
+              id: calls === 1 ? '1' : '2',
+              bio: calls === 1 ? 'First bio' : 'Recovered bio',
+            },
+          },
+        };
+      },
+    });
+
+    const store = client.observe({ artifact, variables: { id: '1' } });
+    const stop = store.subscribe(() => {});
+    await store.send({ variables: { id: '1' } });
+    expect(calls).toBe(1);
+
+    client.cache.write({
+      selection: {
+        fields: {
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species(id: $id)',
+            visible: true,
+            selection: { fields: { __typename: TYPENAME, id: ID } },
+          },
+        },
+      },
+      data: { species: { __typename: 'Species', id: '2' } },
+      variables: { id: '1' },
+    });
+
+    await vi.waitFor(() => {
+      expect(calls).toBe(2);
+      expect(client.cache.storage.get('Species:2', 'bio')).toBe('Recovered bio');
+    });
+    stop();
+    client.dispose();
   });
 });

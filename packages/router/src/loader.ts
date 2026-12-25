@@ -538,9 +538,17 @@ export function buildQueryLoader<A extends Artifact<'query'>>(
       return;
     }
     const usable = isUsablePageData(result, query.partial === true);
-    if (!usable && errors.length > 0) {
+    const cacheOnlyMiss =
+      (options.policy ?? query.policy) === 'CacheOnly' &&
+      result.source === 'cache' &&
+      errors.length === 0;
+    if (!usable && !cacheOnlyMiss && (errors.length > 0 || result.source === 'network')) {
       read.nonfatal.value = null;
-      throw new QueryLoaderError(errors);
+      throw new QueryLoaderError(
+        errors.length > 0
+          ? errors
+          : [{ message: `Query "${query.name}" settled with incomplete or empty data.` }],
+      );
     }
     read.nonfatal.value = errors.length === 0 ? null : { errors, occurrence };
     recordSsrRouteErrors(read.rawClient, query.hash, variables, errors);

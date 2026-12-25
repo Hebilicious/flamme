@@ -3651,8 +3651,8 @@ PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query an
 |---|---|
 | Syntax | `query Info($id: Int! = 1) @cache(policy: CacheOnly) { … }` |
 | Locations | `QUERY`, `MUTATION`, `SUBSCRIPTION` (policy only affects queries; on the others a `logLevel: 'warn'` diagnostic is emitted and the directive is recorded) |
-| Semantics | Overrides the artifact's `policy`/`partial` (§5.5). |
-| Artifact | `policy: "<CachePolicy>"` and `partial: <boolean>` (queries only). |
+| Semantics | Overrides the artifact's `policy` (§5.5). (`@cache(partial:)` was removed in favor of `@partial`, emitting `FLM1077`.) |
+| Artifact | `policy: "<CachePolicy>"` (queries only). |
 | Runtime | The cache plugin reads `artifact.policy` as the default for every send of that document; `send({ policy })` still wins. This is the same single precedence order as §5.5 (`send({policy})` > `artifact.policy` > `config.cachePolicy`); `@cache` and `defaultCachePolicy` occupy the same compiler-baked slot by design. |
 | Generated types | None. |
 | Misuse | An unknown policy value is FLM1007; `@cache` on a fragment is FLM1008. |
@@ -3709,7 +3709,8 @@ unacceptable" argument, applied to the compiler).
 | `@key` | schema object/interface | (injected key fields) | `computeID` | none |
 | `@include` / `@skip` | field, spread, inline fragment | `directives` | read-time skip | field optional |
 | `@mask_enable` / `@mask_disable` | spread | inlined selection or ` $fragments` entry | read-time field visibility | fragment fields in `$result` or not |
-| `@cache` | operation | `policy`, `partial` | policy selection | none |
+| `@cache` | operation | `policy` | policy selection | none |
+| `@partial` | query, fragment definition | `partial` | renders incomplete cached snapshots instead of holding back `null` | `PartialResult<..., Name$complete>` narrowed by `isComplete(data)` |
 | `@dedupe` | query, mutation | `pluginData.dedupe` | share or cancel in-flight | none |
 | `@prepend` / `@append` | spread | `operations[].position` | list insert position | none |
 | `@as` | spread | `fragmentAliases.<alias>`, aliased clone fields | a reference property per alias | `<alias>: <Name>$key`-shaped |

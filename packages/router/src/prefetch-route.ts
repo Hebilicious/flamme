@@ -27,7 +27,9 @@ import { marshalInputs, type Client, type QueryResult } from '@flamme-graphql/ru
 import type { RouteLocation, RouteLocationNormalized, RouteLocationRaw, Router } from 'vue-router';
 
 import {
+  beginPrefetch,
   clearPrefetchErrors,
+  endPrefetch,
   isUsablePageData,
   realResponseErrors,
   recordPrefetchErrors,
@@ -78,16 +80,25 @@ export function prefetchRoute(
       const resolvedClient = clientForLoader(client, loader.artifact);
       const rawVariables = loader.variables(target);
       const variables = marshalInputs(loader.artifact, rawVariables);
-      const result = await resolvedClient.query(loader.artifact, {
-        variables: rawVariables,
-        ...(loader.policy === undefined ? {} : { policy: loader.policy }),
-        ...(options.signal === undefined ? {} : { signal: options.signal }),
-      });
+      const handle = beginPrefetch(resolvedClient, loader.artifact.hash, variables);
+      let result: QueryResult;
+      try {
+        result = await resolvedClient.query(loader.artifact, {
+          variables: rawVariables,
+          ...(loader.policy === undefined ? {} : { policy: loader.policy }),
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+        });
+      } catch (error) {
+        endPrefetch(resolvedClient, loader.artifact.hash, variables, handle);
+        throw error;
+      }
       const real = realResponseErrors(result.errors);
       if (real.length > 0 && isUsablePageData(result, loader.artifact.partial === true)) {
-        recordPrefetchErrors(resolvedClient, loader.artifact.hash, variables, real);
+        recordPrefetchErrors(resolvedClient, loader.artifact.hash, variables, real, handle);
       } else if (real.length === 0 && result.source === 'network') {
-        clearPrefetchErrors(resolvedClient, loader.artifact.hash, variables);
+        clearPrefetchErrors(resolvedClient, loader.artifact.hash, variables, handle);
+      } else {
+        endPrefetch(resolvedClient, loader.artifact.hash, variables, handle);
       }
       return result;
     }),
