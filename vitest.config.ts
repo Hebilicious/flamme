@@ -54,6 +54,7 @@ const project = (
     environment,
     ...(name === 'cli' ? { testTimeout: 60_000, hookTimeout: 60_000 } : {}),
     include: [`${dir}/test/**/*.test.ts`],
+    ...(name === 'vue' ? { exclude: [`${dir}/test/**/*.vapor.test.ts`] } : {}),
     typecheck: {
       enabled: true,
       include: [`${dir}/test/**/*.test-d.ts`],
@@ -62,6 +63,35 @@ const project = (
     },
   },
 });
+
+const vueVaporProject: TestProjectConfiguration = {
+  extends: true,
+  resolve: {
+    alias: [
+      { find: /^vue$/, replacement: 'vue/dist/vue.runtime.esm-bundler.js' },
+      {
+        find: /^@vue\/runtime-core$/,
+        replacement: '@vue/runtime-core/dist/runtime-core.esm-bundler.js',
+      },
+      {
+        find: /^@vue\/runtime-dom$/,
+        replacement: '@vue/runtime-dom/dist/runtime-dom.esm-bundler.js',
+      },
+      { find: '@flamme-graphql/runtime', replacement: fromRoot('./packages/runtime/src/index.ts') },
+      { find: '@flamme-graphql/vue', replacement: fromRoot('./packages/vue/src/index.ts') },
+    ],
+  },
+  test: {
+    name: 'vue-vapor',
+    environment: 'jsdom',
+    server: {
+      deps: {
+        inline: ['vue', /^@vue\//],
+      },
+    },
+    include: ['packages/vue/test/**/*.vapor.test.ts'],
+  },
+};
 
 export default defineConfig({
   plugins: [vue()],
@@ -92,6 +122,7 @@ export default defineConfig({
       project('core', 'packages/core', 'node'),
       project('runtime', 'packages/runtime', 'node'),
       project('vue', 'packages/vue', 'jsdom'),
+      vueVaporProject,
       project('effect', 'packages/effect', 'node'),
       project('vite', 'packages/vite', 'node'),
       project('router', 'packages/router', 'node'),

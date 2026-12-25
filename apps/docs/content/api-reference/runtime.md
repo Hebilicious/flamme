@@ -919,6 +919,29 @@ class Client {
     artifact: Artifact<"fragment">,
     reference: FragmentReference,
   ): Promise<void>;
+  canRetryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference | null | undefined,
+    label: string,
+  ): boolean;
+  async retryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
+  canRetryQueryDeferred(artifact: Artifact<"query">, variables: Variables, label: string): boolean;
+  async retryQueryDeferred<TData>(
+    store: DocumentStore<TData>,
+    artifact: Artifact<"query", TData>,
+    variables: Variables,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
   serializePendingDeferred(): readonly SerializedDeferredOccurrence[];
   hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
   readQuery<TData>(artifact: Artifact<"query", TData>, variables: Variables): QueryResult<TData>;

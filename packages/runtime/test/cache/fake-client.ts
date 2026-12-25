@@ -110,6 +110,10 @@ export function createFakeClient(cache: Cache): FakeClient {
     fragmentDeferredState: () => ({ deferred: {}, hasNext: false, errors: null }),
     subscribeFragmentDeferred: () => () => {},
     fetchFragmentDeferred: async (): Promise<void> => undefined,
+    canRetryFragmentDeferred: () => false,
+    retryFragmentDeferred: async (): Promise<void> => undefined,
+    canRetryQueryDeferred: () => false,
+    retryQueryDeferred: async (): Promise<void> => undefined,
     serializePendingDeferred: () => [],
     hydratePendingDeferred: (): void => {},
     readQuery: <TData>(

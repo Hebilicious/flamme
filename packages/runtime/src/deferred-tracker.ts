@@ -68,6 +68,8 @@ interface OccurrenceEntry {
   readonly ownerFragment?: string;
   state: 'pending' | 'ready' | 'failed';
   errors: readonly GraphQLResponseError[] | null;
+  previousCompanion?: OccurrenceEntry | undefined;
+  previousLatest?: OccurrenceEntry | undefined;
 }
 
 interface HydratedPendingEntry {
@@ -132,6 +134,8 @@ export class DeferredOccurrenceTracker {
   readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
   readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
+  readonly #queryRequestIds = new Map<string, number>();
+  readonly #queryLabelErrors = new Map<string, Map<string, Set<string>>>();
 
   /** Allocates a client-unique monotonic request id for occurrence identity. */
   allocateRequestId(): number {
@@ -173,15 +177,26 @@ export class DeferredOccurrenceTracker {
         errors: null,
       };
       if (item.parentRequestId !== undefined) {
-        this.#companionByOccurrence.set(
-          companionKey(item.parentRequestId, pk, item.recordId, item.ownerFragment, label),
-          entry,
+        const cKey = companionKey(
+          item.parentRequestId,
+          pk,
+          item.recordId,
+          item.ownerFragment,
+          label,
         );
+        const prevCompanion = this.#companionByOccurrence.get(cKey);
+        if (prevCompanion !== undefined && prevCompanion.state !== 'pending') {
+          entry.previousCompanion = prevCompanion;
+        }
+        this.#companionByOccurrence.set(cKey, entry);
       }
       map.set(key, entry);
       const olKey = ownerLabelKey(item.recordId, item.ownerFragment, label);
       const prev = this.#latestByOwnerLabel.get(olKey);
       if (prev === undefined || requestId >= prev.requestId) {
+        if (prev !== undefined && prev.state !== 'pending') {
+          entry.previousLatest = prev;
+        }
         this.#latestByOwnerLabel.set(olKey, entry);
       }
       affected.add(item.recordId);
@@ -204,6 +219,8 @@ export class DeferredOccurrenceTracker {
     for (const entry of entries) {
       entry.state = 'ready';
       entry.errors = null;
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
@@ -228,6 +245,8 @@ export class DeferredOccurrenceTracker {
     for (const entry of entries) {
       entry.state = 'failed';
       entry.errors = frozenErrors;
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
@@ -250,7 +269,11 @@ export class DeferredOccurrenceTracker {
       }
       const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
       if (this.#latestByOwnerLabel.get(olKey) === entry) {
-        this.#latestByOwnerLabel.delete(olKey);
+        if (entry.previousLatest !== undefined) {
+          this.#latestByOwnerLabel.set(olKey, entry.previousLatest);
+        } else {
+          this.#latestByOwnerLabel.delete(olKey);
+        }
       }
       if (entry.parentRequestId !== undefined) {
         const cKey = companionKey(
@@ -261,9 +284,15 @@ export class DeferredOccurrenceTracker {
           entry.label,
         );
         if (this.#companionByOccurrence.get(cKey) === entry) {
-          this.#companionByOccurrence.delete(cKey);
+          if (entry.previousCompanion !== undefined) {
+            this.#companionByOccurrence.set(cKey, entry.previousCompanion);
+          } else {
+            this.#companionByOccurrence.delete(cKey);
+          }
         }
       }
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       affected.add(entry.recordId);
     }
     if (settled.size > 0) {
@@ -290,6 +319,8 @@ export class DeferredOccurrenceTracker {
       if (entry.errors === null && frozenErrors !== null) {
         entry.errors = frozenErrors;
       }
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
     }
@@ -454,7 +485,99 @@ export class DeferredOccurrenceTracker {
     this.#settledEntriesByRequest.clear();
     this.#latestByOwnerLabel.clear();
     this.#hydratedPending.clear();
+    this.#queryRequestIds.clear();
+    this.#queryLabelErrors.clear();
     this.#notify(affected);
+  }
+
+  /** Associates a query cache key with its latest active `deferredRequestId`. */
+  setQueryRequestId(queryKey: string, requestId: number): void {
+    this.#queryRequestIds.set(queryKey, requestId);
+  }
+
+  /** Returns the latest `deferredRequestId` associated with `queryKey`, if any. */
+  queryRequestId(queryKey: string): number | undefined {
+    return this.#queryRequestIds.get(queryKey);
+  }
+
+  /** Resets per-label error ownership for a fresh query execution. */
+  resetQueryLabels(queryKey: string): void {
+    this.#queryLabelErrors.delete(queryKey);
+  }
+
+  /** Records GraphQL/transport error keys attributed to `label` on `queryKey`. */
+  recordQueryLabelErrors(
+    queryKey: string,
+    label: string,
+    errors: readonly GraphQLResponseError[] | undefined,
+  ): void {
+    if (errors === undefined || errors.length === 0) {
+      return;
+    }
+    let byLabel = this.#queryLabelErrors.get(queryKey);
+    if (byLabel === undefined) {
+      byLabel = new Map();
+      this.#queryLabelErrors.set(queryKey, byLabel);
+    }
+    let bucket = byLabel.get(label);
+    if (bucket === undefined) {
+      bucket = new Set();
+      byLabel.set(label, bucket);
+    }
+    for (const error of errors) {
+      bucket.add(errorSignature(error));
+    }
+  }
+
+  /**
+   * Replaces errors owned exclusively by `label` on `queryKey` with `nextErrors`, preserving
+   * sibling label errors and unscoped query errors.
+   */
+  replaceQueryLabelErrors(
+    queryKey: string,
+    label: string,
+    currentErrors: readonly GraphQLResponseError[] | null,
+    nextErrors: readonly GraphQLResponseError[] | undefined,
+  ): readonly GraphQLResponseError[] | null {
+    const byLabel = this.#queryLabelErrors.get(queryKey);
+    const owned = byLabel?.get(label);
+    const siblingOwned = new Set<string>();
+    if (byLabel !== undefined) {
+      for (const [otherLabel, keys] of byLabel) {
+        if (otherLabel === label) {
+          continue;
+        }
+        for (const key of keys) {
+          siblingOwned.add(key);
+        }
+      }
+    }
+    const kept: GraphQLResponseError[] = [];
+    const seen = new Set<string>();
+    for (const error of currentErrors ?? []) {
+      const sig = errorSignature(error);
+      if (owned?.has(sig) === true && !siblingOwned.has(sig)) {
+        continue;
+      }
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        kept.push(error);
+      }
+    }
+    if (byLabel !== undefined) {
+      byLabel.delete(label);
+    }
+    if (nextErrors !== undefined && nextErrors.length > 0) {
+      this.recordQueryLabelErrors(queryKey, label, nextErrors);
+      for (const error of nextErrors) {
+        const sig = errorSignature(error);
+        if (!seen.has(sig)) {
+          seen.add(sig);
+          kept.push(error);
+        }
+      }
+    }
+    return kept.length === 0 ? null : kept;
   }
 
   /** `true` when an in-flight request is already tracking `(recordId, label)` for `ownerFragment`. */
@@ -501,33 +624,39 @@ export class DeferredOccurrenceTracker {
       const map =
         this.#byRequest.get(occurrence.requestId) ??
         this.#settledEntriesByRequest.get(occurrence.requestId);
+      let directMatch: OccurrenceEntry | undefined;
       if (map !== undefined) {
         const direct = map.get(entryKey(pk, recordId, spec.label));
         if (
           direct !== undefined &&
           (direct.ownerFragment === undefined || direct.ownerFragment === ownerFragment)
         ) {
-          return direct;
-        }
-        for (const candidate of map.values()) {
-          if (
-            candidate.pathKey === pk &&
-            candidate.recordId === recordId &&
-            candidate.label === label &&
-            (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
-          ) {
-            return candidate;
+          directMatch = direct;
+        } else {
+          for (const candidate of map.values()) {
+            if (
+              candidate.pathKey === pk &&
+              candidate.recordId === recordId &&
+              candidate.label === label &&
+              (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
+            ) {
+              directMatch = candidate;
+              break;
+            }
           }
         }
       }
-      return (
+      const companionMatch =
         this.#companionByOccurrence.get(
           companionKey(occurrence.requestId, pk, recordId, ownerFragment, label),
         ) ??
         this.#companionByOccurrence.get(
           companionKey(occurrence.requestId, pk, recordId, undefined, label),
-        )
-      );
+        );
+      if (companionMatch !== undefined && directMatch !== undefined) {
+        return companionMatch.requestId >= directMatch.requestId ? companionMatch : directMatch;
+      }
+      return companionMatch ?? directMatch;
     }
     return (
       this.#latestByOwnerLabel.get(ownerLabelKey(recordId, ownerFragment, label)) ??
@@ -654,6 +783,10 @@ export class DeferredOccurrenceTracker {
   }
 }
 
+function errorSignature(error: GraphQLResponseError): string {
+  return `${JSON.stringify(error.path ?? [])}\0${error.message}`;
+}
+
 function appendUniqueErrors(
   target: GraphQLResponseError[] | null,
   seen: Set<string>,
@@ -661,7 +794,7 @@ function appendUniqueErrors(
 ): GraphQLResponseError[] {
   const out = target ?? [];
   for (const error of incoming) {
-    const key = `${JSON.stringify(error.path ?? [])}\0${error.message}`;
+    const key = errorSignature(error);
     if (!seen.has(key)) {
       seen.add(key);
       out.push(error);
