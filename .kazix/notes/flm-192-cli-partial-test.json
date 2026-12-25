@@ -1,0 +1,7 @@
+{
+  "summary": "Update inspect-cli test fixture from removed @cache(partial: true) to @partial.",
+  "kind": "internal",
+  "changes": {
+    "cli": "patch"
+  }
+}
