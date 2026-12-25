@@ -501,6 +501,7 @@ function collectErrorClassMap(
     'packages/runtime/src/errors.ts',
     'packages/core/src/diagnostics.ts',
     'packages/vite/src/errors.ts',
+    'packages/cli/src/commands/fix.ts',
   ];
   for (const rel of errorFiles) {
     const full = join(root, rel);
@@ -916,6 +917,7 @@ const REPRESENTATIVE_TEMPLATE_CODES = new Set<string>([
   'FLM2012',
   'FLM2013',
   'FLM2014',
+  'FLM2015',
 ]);
 
 /** Extracts all emitted codes and compares them against `apps/docs/content/errors/`. */
