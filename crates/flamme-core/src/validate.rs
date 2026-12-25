@@ -264,8 +264,11 @@ pub fn prepare_project(
         .into_iter()
         .chain(config.routing.document_file_names("layout"))
         .collect();
-    let exempt_prefix = if config.routing.is_nuxt() {
-        Some(crate::page_module::routing_pages_prefix(config))
+    let nuxt_prefixes = if config.routing.is_nuxt() {
+        Some((
+            crate::page_module::routing_pages_prefix(config),
+            crate::page_module::routing_layouts_prefix(config),
+        ))
     } else {
         None
     };
@@ -274,7 +277,8 @@ pub fn prepare_project(
         schema,
         &mut diagnostics,
         &exempt_documents,
-        exempt_prefix.as_deref(),
+        &config.routing,
+        nuxt_prefixes.as_ref(),
     );
     register_lists(documents, schema, &mut index, &mut diagnostics);
     PreparedProject { index, diagnostics }
@@ -511,14 +515,15 @@ pub fn field_response_key(field: &Field) -> &str {
 /// Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1020.
 ///
 /// FLM1010 skips the routing convention's own documents, which nothing imports by path: the
-/// colocated `+page.gql`/`+layout.gql` names, and every document under a Nuxt pages directory
-/// (`exempt_prefix`), where two pages named `[id].vue` each carry an `[id].gql`.
+/// colocated `+page.gql`/`+layout.gql` names, and Nuxt `*.page.<ext>`/`*.layout.<ext>` documents
+/// under the configured pages/layouts directories.
 fn index_project(
     documents: &[RawDocument],
     _schema: &SchemaIndex,
     diagnostics: &mut Vec<Diagnostic>,
     exempt_documents: &[String],
-    exempt_prefix: Option<&str>,
+    routing: &crate::config::RoutingConfig,
+    nuxt_prefixes: Option<&(String, Option<String>)>,
 ) -> DocumentIndex {
     let mut operations: Vec<usize> = Vec::new();
     let mut fragments: HashMap<String, FragmentDefinition> = HashMap::new();
@@ -649,7 +654,13 @@ fn index_project(
         if document.surface != DocumentSurface::File
             || document.surface == DocumentSurface::Composed
             || is_routing_document(document, exempt_documents)
-            || exempt_prefix.is_some_and(|prefix| document.relative_path.starts_with(prefix))
+            || nuxt_prefixes.is_some_and(|(pages_prefix, layouts_prefix)| {
+                routing.is_nuxt_routing_document(
+                    &document.relative_path,
+                    pages_prefix,
+                    layouts_prefix.as_deref(),
+                )
+            })
         {
             continue;
         }

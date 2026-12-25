@@ -66,6 +66,9 @@ pub struct RoutingConfig {
     /// Directory that holds the pages, relative to `projectDir`.
     #[serde(default = "default_pages_dir")]
     pub pages_dir: String,
+    /// Directory that holds Nuxt layouts, relative to `projectDir`.
+    #[serde(default)]
+    pub layouts_dir: Option<String>,
     /// The colocated page document file name.
     #[serde(default = "default_page_document_file")]
     pub document_file: String,
@@ -111,6 +114,7 @@ impl Default for RoutingConfig {
     fn default() -> Self {
         Self {
             pages_dir: default_pages_dir(),
+            layouts_dir: None,
             document_file: default_page_document_file(),
             layout_document_file: default_layout_document_file(),
             document: default_document_surface(),
@@ -170,9 +174,38 @@ impl RoutingConfig {
     }
 
     /// `true` when the pages directory is a Nuxt `pages/` tree, whose page documents sit beside the
-    /// page they belong to (`quotes/[id].gql`) and are never imported by path.
+    /// page they belong to (`quotes/[id].page.gql`) and layout documents sit beside the layout
+    /// (`default.layout.gql`).
     pub fn is_nuxt(&self) -> bool {
         self.convention == "nuxt"
+    }
+
+    /// `true` when `relative_path` is a Nuxt routing document (`*.page.<ext>` under `pages_prefix`
+    /// or `*.layout.<ext>` under `layouts_prefix`), which nothing imports by path.
+    pub fn is_nuxt_routing_document(
+        &self,
+        relative_path: &str,
+        pages_prefix: &str,
+        layouts_prefix: Option<&str>,
+    ) -> bool {
+        let lower = relative_path.to_ascii_lowercase();
+        let file = lower.rsplit('/').next().unwrap_or(lower.as_str());
+        let extensions = self.document_extensions();
+        if relative_path.starts_with(pages_prefix) {
+            return extensions.iter().any(|extension| {
+                let suffix = format!(".page{extension}");
+                file.ends_with(&suffix) && file.len() > suffix.len()
+            });
+        }
+        if let Some(prefix) = layouts_prefix {
+            if relative_path.starts_with(prefix) {
+                return extensions.iter().any(|extension| {
+                    let suffix = format!(".layout{extension}");
+                    file.ends_with(&suffix) && file.len() > suffix.len()
+                });
+            }
+        }
+        false
     }
 
     /// `true` when `path`'s extension is one of the configured document extensions.

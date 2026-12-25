@@ -99,29 +99,69 @@ fn two_hand_written_documents_of_one_basename_are_still_ambiguous() {
     dispose(&root);
 }
 
-/// Under a Nuxt pages directory (`routing.convention: "nuxt"`) a page's document sits beside the
-/// page with the page's own name, so two `[id].vue` pages carry two `[id].gql` documents. Nothing
-/// imports them by path, so they are not ambiguous; outside the pages directory the rule still holds.
+/// Under a Nuxt pages/layouts tree (`routing.convention: "nuxt"`), only `*.page.<ext>` under
+/// `pages_dir` and `*.layout.<ext>` under `layouts_dir` are exempt from `FLM1010`; plain `.gql`
+/// documents in `app/pages/` are standalone queries/fragments and still report `FLM1010` when two
+/// share a basename.
 #[test]
 fn two_nuxt_page_documents_of_one_basename_are_not_ambiguous() {
     let root = scratch("nuxt-pages");
     fs::create_dir_all(root.join("app/pages/species")).expect("mkdir species");
     fs::create_dir_all(root.join("app/pages/moves")).expect("mkdir moves");
-    fs::write(root.join("app/pages/species/[id].gql"), "query NuxtA {\n  species(id: 5) {\n    id\n  }\n}\n")
-        .expect("write species");
-    fs::write(root.join("app/pages/moves/[id].gql"), "query NuxtB {\n  species(id: 6) {\n    id\n  }\n}\n")
-        .expect("write moves");
+    fs::create_dir_all(root.join("app/layouts/admin")).expect("mkdir layouts/admin");
+    fs::create_dir_all(root.join("app/layouts/marketing")).expect("mkdir layouts/marketing");
+    fs::write(
+        root.join("app/pages/species/[id].page.gql"),
+        "query NuxtA {\n  species(id: 5) {\n    id\n  }\n}\n",
+    )
+    .expect("write species");
+    fs::write(
+        root.join("app/pages/moves/[id].page.gql"),
+        "query NuxtB {\n  species(id: 6) {\n    id\n  }\n}\n",
+    )
+    .expect("write moves");
+    fs::write(
+        root.join("app/layouts/admin/index.layout.gql"),
+        "query AdminLayout {\n  species(id: 7) {\n    id\n  }\n}\n",
+    )
+    .expect("write admin layout");
+    fs::write(
+        root.join("app/layouts/marketing/index.layout.gql"),
+        "query MarketingLayout {\n  species(id: 8) {\n    id\n  }\n}\n",
+    )
+    .expect("write marketing layout");
     let mut nuxt = request(&root);
     nuxt.config.include = vec!["app/**/*.gql".into()];
     nuxt.config.routing.pages_dir = "app/pages".into();
     nuxt.config.routing.convention = "nuxt".into();
     let response = flamme_core::compile_project(&nuxt);
-    assert!(response.diagnostics.is_empty(), "no FLM1010 for page documents: {:?}", codes(&response));
+    assert!(
+        response.diagnostics.is_empty(),
+        "no FLM1010 for *.page.gql or *.layout.gql: {:?}",
+        codes(&response)
+    );
+
+    fs::write(
+        root.join("app/pages/species/Card.gql"),
+        "query CardA {\n  species(id: 9) {\n    id\n  }\n}\n",
+    )
+    .expect("write card a");
+    fs::write(
+        root.join("app/pages/moves/Card.gql"),
+        "query CardB {\n  species(id: 10) {\n    id\n  }\n}\n",
+    )
+    .expect("write card b");
+    let response = flamme_core::compile_project(&nuxt);
+    assert_eq!(
+        codes(&response),
+        vec!["FLM1010"],
+        "plain standalone .gql files in app/pages/ still report FLM1010"
+    );
 
     let mut flamme = request(&root);
     flamme.config.include = vec!["app/**/*.gql".into()];
     flamme.config.routing.pages_dir = "app/pages".into();
     let response = flamme_core::compile_project(&flamme);
-    assert_eq!(codes(&response), vec!["FLM1010"], "Flamme's own convention still reports them");
+    assert!(codes(&response).contains(&"FLM1010"), "Flamme's own convention still reports them");
     dispose(&root);
 }

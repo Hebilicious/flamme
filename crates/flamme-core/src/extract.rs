@@ -2545,21 +2545,6 @@ fn group_page_diagnostic(relative: &str, group: &str, source: &SourceText) -> Di
     )
 }
 
-/// The existing sibling path of any document file name (`+page.gql`, `+page.graphql`).
-fn colocated_document_any(relative_path: &str, file_names: &[String]) -> Option<String> {
-    file_names.iter().find_map(|name| colocated_document(relative_path, name))
-}
-
-fn colocated_document(relative_path: &str, file_name: &str) -> Option<String> {
-    if file_name.is_empty() || file_name.contains('/') {
-        return None;
-    }
-    match relative_path.rfind('/') {
-        Some(at) => Some(format!("{}/{}", &relative_path[..at], file_name)),
-        None => Some(file_name.to_string()),
-    }
-}
-
 /// Resolves one `<script src="…">` target to an in-project path, or reports FLM1011.
 fn resolve_script_target(
     src: &str,
@@ -2924,30 +2909,30 @@ pub fn extract_project_cached(
         let Some(module_source) = residues[index].source.as_ref() else {
             continue;
         };
-        if !entry.relative.starts_with(&pages_prefix) {
-            continue;
-        }
-        let Some(role) = crate::page_module::page_module_role(&entry.relative) else {
+        let Some(role) = crate::page_module::page_module_role_for(config, &entry.relative) else {
             continue;
         };
-        let sibling =
-            colocated_document_any(&entry.relative, &config.routing.document_file_names(role));
+        let sibling = crate::page_module::colocated_documents_for_module(
+            config,
+            &entry.relative,
+            role,
+        )
+        .into_iter()
+        .find(|candidate| file_set.contains(candidate.as_str()));
         if let Some(sibling) = sibling {
-            if file_set.contains(sibling.as_str()) {
-                diagnostics.push(create_diagnostic(DiagnosticInput::error(
-                    "FLM1030",
-                    format!(
-                        "{}: this directory declares both \"{}\" and \"{}\"; \"{}\" is the {}'s loader. Delete one of them.",
-                        entry.relative,
-                        basename(&sibling),
-                        basename(&entry.relative),
-                        basename(&sibling),
-                        role
-                    ),
-                    location_at(module_source, &entry.relative, 0, 1),
-                )));
-                continue;
-            }
+            diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                "FLM1030",
+                format!(
+                    "{}: this directory declares both \"{}\" and \"{}\"; \"{}\" is the {}'s loader. Delete one of them.",
+                    entry.relative,
+                    basename(&sibling),
+                    basename(&entry.relative),
+                    basename(&sibling),
+                    role
+                ),
+                location_at(module_source, &entry.relative, 0, 1),
+            )));
+            continue;
         }
         let resolution = resolve_page_module(config, entry, &documents);
         if let Some(diagnostic) = resolution.diagnostic {

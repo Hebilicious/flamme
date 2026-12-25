@@ -48,7 +48,7 @@ export default defineConfig({
 });
 ```
 
-The module automatically sets `routing.pagesDir` to Nuxt's pages folder and `routing.convention` to `'nuxt'`, while honoring your `routing.loaders`, `routing.compose`, and `routing.params`.
+The module automatically sets `routing.pagesDir` to Nuxt's pages folder, `routing.layoutsDir` to Nuxt's layouts folder, and `routing.convention` to `'nuxt'`, ignores `**/*.page.ts` and `**/*.layout.ts` from Nuxt's route/layout scanners, and honors your `routing.loaders`, `routing.compose`, and `routing.params`.
 
 ### 3. Register `DataLoaderPlugin`
 
@@ -75,20 +75,21 @@ export default defineNuxtPlugin({
 
 ## Pages and colocated queries
 
-Place a `.gql` (or `.graphql`) file beside any Nuxt page with the same basename:
+Place a `<name>.page.gql` (or `.page.graphql`, or programmatic `<name>.page.ts` exporting `Page`) beside any Nuxt page with the same basename. Plain `.gql` files inside `app/pages/` stay standalone queries (`useQuery`) or fragments (`useFragment`), matching Vite's `+page.gql` boundary:
 
-| Nuxt page                        | Colocated query                  | Route                      |
-| -------------------------------- | -------------------------------- | -------------------------- |
-| `app/pages/index.vue`            | `app/pages/index.gql`            | `/`                        |
-| `app/pages/species/[id].vue`     | `app/pages/species/[id].gql`     | `/species/:id`             |
-| `app/pages/generation.vue`       | `app/pages/generation.gql`       | `/generation` (parent)     |
-| `app/pages/generation/[gen].vue` | `app/pages/generation/[gen].gql` | `/generation/:gen` (child) |
+| Nuxt page                        | Page loader                           | Route                      |
+| -------------------------------- | ------------------------------------- | -------------------------- |
+| `app/pages/index.vue`            | `app/pages/index.page.gql`            | `/`                        |
+| `app/pages/species/[id].vue`     | `app/pages/species/[id].page.gql`     | `/species/:id`             |
+| `app/pages/about.vue`            | `app/pages/about.page.ts` (`Page`)    | `/about`                   |
+| `app/pages/generation.vue`       | `app/pages/generation.page.gql`       | `/generation` (parent)     |
+| `app/pages/generation/[gen].vue` | `app/pages/generation/[gen].page.gql` | `/generation/:gen` (child) |
 
-Route parameters map and coerce automatically (`$id: Int!` turns `params.id` into an integer). Use `routing.params` to remap differing names. Import the `.gql` file directly and pass it to the auto-imported `usePageQuery(Doc)`:
+Route parameters map and coerce automatically (`$id: Int!` turns `params.id` into an integer). Use `routing.params` to remap differing names. Import the `.page.gql` file directly and pass it to the auto-imported `usePageQuery(Doc)`:
 
 ```vue:app/pages/species/[id].vue
 <script setup vapor lang="ts">
-import Species from './[id].gql';
+import Species from './[id].page.gql';
 
 const { data, errors } = usePageQuery(Species);
 </script>
@@ -98,19 +99,28 @@ const { data, errors } = usePageQuery(Species);
 </template>
 ```
 
-At build time, Flamme injects `export { useFlammePage }` into each page with a colocated query so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write in `<script lang="ts">`.
+At build time, Flamme injects `export { useFlammePage }` into each page with a colocated or inherited loader so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write in `<script lang="ts">`.
 
-## Nested pages vs Nuxt layouts
+## Static layouts, dynamic layouts, and nested pages
 
-Nuxt's `app/layouts/` are not Vue Router records, so they cannot carry route loaders. For shared route data that composes into one request, use a parent page (`app/pages/generation.vue` rendering `<NuxtPage />` with `generation.gql`). For data inside `app/layouts/`, await a standalone `.gql` document with `useAwaitedQuery()`:
+Place `<name>.layout.gql` (or `.layout.graphql` / `.layout.ts` exporting `Page`) beside a Nuxt layout in `app/layouts/` to compose shared chrome data with every page that statically selects that layout:
 
 ```vue:app/layouts/default.vue
 <script setup vapor lang="ts">
-import DexSize from '~/documents/DexSize.gql';
+import DefaultChrome from './default.layout.gql';
 
-const { data } = await useAwaitedQuery(DexSize);
+const { data } = useQuery(DefaultChrome);
 </script>
+
+<template>
+  <header>{{ data?.site }}</header>
+  <slot />
+</template>
 ```
+
+- **Static layouts compose into 1 request:** Pages with no `definePageMeta({ layout })` compose with `app/layouts/default.layout.gql`, and pages with a static string literal (`definePageMeta({ layout: 'admin' })`) compose with `app/layouts/admin.layout.gql`. The layout reads the already-warm cache via `useQuery(LayoutDoc)` with zero extra requests.
+- **Runtime-dynamic layouts do not statically compose:** Layouts switched at runtime via `setPageLayout()` or a reactive `<NuxtLayout :name="...">` (or a non-literal `definePageMeta({ layout: expr })`) cannot be merged at build time. Read their data inside the layout with `await useAwaitedQuery(Doc)` (separate request).
+- **Multi-level nested shared data:** Nuxt allows one `app/layouts/<name>.vue` per page, and `(group)/` folders only strip URL segments without auto-attaching a layout. Use static `app/layouts/*.layout.gql` for pathless shared chrome, and use Nuxt nested parent pages (`app/pages/generation.vue` rendering `<NuxtPage />` with `generation.page.gql`) for multi-level nested composition.
 
 ## Server rendering, payload, and header forwarding
 
@@ -125,7 +135,7 @@ The runtime plugin handles [Server rendering](/ssr) isolation automatically:
 ```vue:app/pages/species/[id].vue
 <script setup vapor lang="ts">
 import { HttpError } from '@flamme-graphql/runtime';
-import Species from './[id].gql';
+import Species from './[id].page.gql';
 
 const { data, errors, loaderError } = usePageQuery(Species);
 const event = useRequestEvent();

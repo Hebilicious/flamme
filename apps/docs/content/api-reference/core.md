@@ -259,6 +259,7 @@ interface ResolveQueryConfig {
 ```ts
 interface RoutingConfig {
   readonly pagesDir?: string;
+  readonly layoutsDir?: string;
   readonly documentFile?: string;
   readonly layoutDocumentFile?: string;
   readonly documentExtensions?: readonly string[];
