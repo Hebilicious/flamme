@@ -435,6 +435,69 @@ try {
   writeExportsCheck(consumerDir, 'exports.ts', strictSpecifiers, runtimeExports);
   writeExportsCheck(consumerDir, 'exports-nuxt.ts', nuxtSpecifiers, runtimeExports);
 
+  const observerCheckSource = [
+    "import { attachObserverPlugin, createClient, type Artifact } from '@flamme-graphql/runtime';",
+    '',
+    'export async function verifyTarballObservers(): Promise<string[]> {',
+    '  const client = createClient({',
+    '    fetch: async () => ({ data: { ping: "pong" } }),',
+    '    subscribe: (_req, handlers) => {',
+    '      handlers.next({ data: { ping: "pong" } });',
+    '      handlers.complete();',
+    '      return () => undefined;',
+    '    },',
+    '  });',
+    '  const events: string[] = [];',
+    '  const detach = attachObserverPlugin(client, {',
+    '    name: "tarball-observer",',
+    '    start(context) {',
+    '      events.push(`${context.artifact.kind}:${context.artifact.name}`);',
+    '    },',
+    '  });',
+    '  const pingQuery: Artifact<"query"> = {',
+    '    name: "Ping",',
+    '    kind: "query",',
+    '    hash: "tarball-ping-query",',
+    '    raw: "query Ping { ping }",',
+    '    rootType: "Query",',
+    '    selection: { fields: { ping: { type: "String", modifiers: "String!", keyRaw: "ping" } } },',
+    '    stripVariables: [],',
+    '    pluginData: {},',
+    '  };',
+    '  const pingMutation: Artifact<"mutation"> = {',
+    '    name: "PingMut",',
+    '    kind: "mutation",',
+    '    hash: "tarball-ping-mut",',
+    '    raw: "mutation PingMut { ping }",',
+    '    rootType: "Mutation",',
+    '    selection: { fields: { ping: { type: "String", modifiers: "String!", keyRaw: "ping" } } },',
+    '    stripVariables: [],',
+    '    pluginData: {},',
+    '  };',
+    '  const pingSub: Artifact<"subscription"> = {',
+    '    name: "PingSub",',
+    '    kind: "subscription",',
+    '    hash: "tarball-ping-sub",',
+    '    raw: "subscription PingSub { ping }",',
+    '    rootType: "Subscription",',
+    '    selection: { fields: { ping: { type: "String", modifiers: "String!", keyRaw: "ping" } } },',
+    '    stripVariables: [],',
+    '    pluginData: {},',
+    '  };',
+    '  await client.query(pingQuery);',
+    '  await client.query(pingQuery);',
+    '  await client.mutate(pingMutation, { variables: {} });',
+    '  await new Promise<void>((resolve) => {',
+    '    client.subscribe(pingSub, {}, { next: () => undefined, close: resolve });',
+    '  });',
+    '  detach();',
+    '  client.dispose();',
+    '  return events;',
+    '}',
+    '',
+  ].join('\n');
+  writeFileSync(join(consumerDir, 'observer-check.ts'), observerCheckSource);
+
   const smokeSource = [
     "import { buildSchema, introspectionFromSchema } from 'graphql';",
     "import { createClient, readDocument } from '@flamme-graphql/runtime';",
@@ -448,7 +511,12 @@ try {
     "import { cliVersion, flamme as flammeCli } from '@flamme-graphql/cli';",
     "import { flammeLayer, query } from '@flamme-graphql/effect';",
     "import { createFlammeAtoms } from '@flamme-graphql/effect/vue';",
+    "import { verifyTarballObservers } from './observer-check.ts';",
     '',
+    'const observedEvents = await verifyTarballObservers();',
+    'if (observedEvents.join(",") !== "query:Ping,query:Ping,mutation:PingMut,subscription:PingSub") {',
+    '  throw new Error(`Expected observer events in plain Node ESM, got: ${observedEvents.join(",")}`);',
+    '}',
     'const client = createClient({',
     '  fetch: async () => ({ data: null }),',
     '});',
@@ -509,9 +577,10 @@ try {
           strict: true,
           skipLibCheck: false,
           noEmit: true,
+          allowImportingTsExtensions: true,
           types: ['node'],
         },
-        include: ['exports.ts', 'smoke.ts'],
+        include: ['exports.ts', 'observer-check.ts', 'smoke.ts'],
       },
       null,
       2,
@@ -539,12 +608,36 @@ try {
     )}\n`,
   );
 
+  const vitestObserverSource = [
+    "import { describe, expect, it } from 'vitest';",
+    "import { verifyTarballObservers } from './observer-check.ts';",
+    '',
+    "describe('installed @flamme-graphql/runtime tarball observers', () => {",
+    "  it('dispatches query, cache hit, mutation, and subscription observer events in Vitest', async () => {",
+    '    expect(await verifyTarballObservers()).toEqual([',
+    '      "query:Ping",',
+    '      "query:Ping",',
+    '      "mutation:PingMut",',
+    '      "subscription:PingSub",',
+    '    ]);',
+    '  });',
+    '});',
+    '',
+  ].join('\n');
+  writeFileSync(join(consumerDir, 'vitest.config.mjs'), 'export default {};\n');
+  writeFileSync(join(consumerDir, 'observer.test.ts'), vitestObserverSource);
+
   runBin(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', '.'], { cwd: consumerDir });
   runBin(join(ROOT, 'node_modules', '.bin', 'tsc'), ['-p', 'tsconfig.nuxt.json'], {
     cwd: consumerDir,
   });
   run(process.execPath, ['--experimental-strip-types', 'smoke.ts'], consumerDir);
   run(process.execPath, ['--experimental-strip-types', 'smoke-nuxt.ts'], consumerDir);
+  runBin(
+    join(ROOT, 'node_modules', '.bin', 'vitest'),
+    ['run', '--config', 'vitest.config.mjs', 'observer.test.ts'],
+    { cwd: consumerDir },
+  );
   runBin(join(consumerDir, 'node_modules', '.bin', 'flamme'), ['--version'], { cwd: consumerDir });
 
   if (hostTarget !== undefined) {
