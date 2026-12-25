@@ -19,7 +19,8 @@ const level = ref(50);
 const active = ref('attack');
 const sheets = useSheets();
 const rules = computed(() => sheets.sheet.value === 'stat-rules');
-const training = ref(statColumns.map(() => ({ iv: 31, ev: 0 })));
+const limits = { iv: 31, ev: 252 };
+const training = ref(statColumns.map(() => ({ iv: limits.iv, ev: 0 })));
 const natureStats = statColumns.filter(({ field }) => field !== 'hp');
 const natures = [
   ['Hardy', 'Lonely', 'Adamant', 'Naughty', 'Brave'],
@@ -57,6 +58,7 @@ const rows = computed(() =>
       label,
       base,
       settings,
+      multiplier,
       min,
       max,
       result: calculateStat(field, base, level.value, settings.iv, settings.ev, multiplier),
@@ -68,10 +70,7 @@ const bst = computed(() => props.total ?? rows.value.reduce((sum, row) => sum + 
 function update(event: Event, settings: { iv: number; ev: number }, key: 'iv' | 'ev') {
   const input = event.target;
   if (!(input instanceof HTMLInputElement)) return;
-  const value = Math.min(
-    key === 'iv' ? 31 : 252,
-    Math.max(0, Math.trunc(input.valueAsNumber || 0)),
-  );
+  const value = Math.min(limits[key], Math.max(0, Math.trunc(input.valueAsNumber || 0)));
   settings[key] = value;
   if (input.value) input.value = String(value);
 }
@@ -141,9 +140,9 @@ function tune(event: Event, key: 'iv' | 'ev') {
           </tr>
         </tbody>
       </table>
-      <div v-if="selected" class="tuning rail">
+      <div v-if="selected" class="tuning">
         <div class="tune-head">
-          <output>{{ selected.label }} {{ selected.result }}</output>
+          <output><span>{{ selected.label }}</span> {{ selected.result }}</output>
           <button
             type="button"
             class="icon-key help"
@@ -154,6 +153,18 @@ function tune(event: Event, key: 'iv' | 'ev') {
           >
             <span>?</span>
           </button>
+          <div class="nature">
+            Nature
+            <b :data-factor="selected.multiplier">{{
+              selected.field === 'hp'
+                ? 'No effect'
+                : selected.multiplier > 1
+                  ? '+10%'
+                  : selected.multiplier < 1
+                    ? '−10%'
+                    : 'Neutral'
+            }}</b>
+          </div>
           <DexSelect
             aria-label="Nature"
             :model-value="chosen"
@@ -163,26 +174,42 @@ function tune(event: Event, key: 'iv' | 'ev') {
             @update:model-value="chosen = String($event)"
           />
         </div>
-        <div class="slider" v-for="key in ['iv', 'ev'] as const" :key="key">
+        <div class="slider" v-for="(max, key) in limits" :key="key">
           <label :for="'points-' + key">{{ key.toUpperCase() }}</label>
           <input
             type="number"
+            inputmode="numeric"
             :id="'points-' + key"
             min="0"
-            :max="key === 'iv' ? 31 : 252"
+            :max="max"
             :value="selected.settings[key]"
             @input="tune($event, key)"
           />
+          <button
+            type="button"
+            :aria-label="'Set ' + key.toUpperCase() + ' to 0'"
+            @click="selected.settings[key] = 0"
+          >
+            0
+          </button>
           <input
             type="range"
+            :style="{ '--fill': (selected.settings[key] / max) * 100 + '%' }"
             min="0"
-            :max="key === 'iv' ? 31 : 252"
+            :max="max"
             :aria-label="'Adjust ' + key.toUpperCase()"
             :value="selected.settings[key]"
             @input="tune($event, key)"
             @touchstart.stop
             @touchend.stop
           />
+          <button
+            type="button"
+            :aria-label="'Set ' + key.toUpperCase() + ' to ' + max"
+            @click="selected.settings[key] = max"
+          >
+            {{ max }}
+          </button>
         </div>
       </div>
     </div>
@@ -212,10 +239,10 @@ function tune(event: Event, key: 'iv' | 'ev') {
 .profile-view {
   display: grid;
   align-content: center;
-  gap: 20px;
+  gap: clamp(10px, 2cqh, 20px);
 }
 .profile-view :deep(.stat-radar) {
-  width: min(100%, 58cqh, 30rem);
+  width: min(100%, 54cqh, 100cqh - 9.5rem, 28rem);
   border-radius: 50%;
   background:
     radial-gradient(circle closest-side, var(--glass-face) 50%, transparent 95%),
@@ -265,17 +292,13 @@ footer strong {
 header .segments {
   background: var(--glass-face);
 }
-header .segments button[aria-pressed='true'] {
-  background: var(--rail);
-  color: var(--signal);
-}
 table {
   table-layout: fixed;
   text-align: end;
-  border-spacing: 0 4px;
+  border-spacing: 0 clamp(2px, 0.5cqh, 4px);
   width: 100%;
   font: 500 0.875rem/1.2 var(--digits);
-  margin-block: 6px 12px;
+  margin-block: 4px clamp(6px, 1.2cqh, 10px);
 }
 thead th {
   height: 24px;
@@ -307,6 +330,7 @@ tbody :is(th, td) {
   background: var(--glass-face);
 }
 tbody.selected tr {
+  --ring: var(--contact);
   color: var(--on-rail);
 }
 tbody.selected :is(th, td) {
@@ -325,7 +349,7 @@ tbody td:last-child {
   border-radius: 0 10px 10px 0;
 }
 tbody button {
-  height: clamp(44px, 6.25cqh, 60px);
+  height: clamp(34px, calc((100cqh - 24rem) / 6), 54px);
   min-width: var(--hit);
   text-align: start;
   font: 700 1rem var(--display);
@@ -339,8 +363,10 @@ tbody button::after {
 tbody button:active {
   transform: none;
 }
-tbody:has(button:active) tr {
-  transform: scale(0.99);
+@media (prefers-reduced-motion: no-preference) {
+  tbody:has(button:active) tr {
+    transform: scale(0.99);
+  }
 }
 td strong {
   font: 600 1.25rem var(--digits);
@@ -354,33 +380,86 @@ td strong {
   --step: 5%;
 }
 .tuning {
+  --ring-offset: 1px;
+  container: tuning / inline-size;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
-  gap: 8px 18px;
-  padding: 14px 18px;
+  gap: clamp(4px, 0.9cqh, 8px) 22px;
+  padding: clamp(8px, 1.4cqh, 12px) 16px;
   border-radius: 16px;
-  box-shadow: var(--seam), var(--lift);
-  background: linear-gradient(135deg, var(--ink-soft), var(--rail) 62%);
+  border: 1px solid color-mix(in srgb, var(--type-fg) 38%, var(--panel));
+  background:
+    linear-gradient(
+      110deg,
+      color-mix(in srgb, var(--type-color) 13%, transparent),
+      transparent 75%
+    ),
+    var(--glass-face);
+  box-shadow:
+    inset 0 1px #ffffff30,
+    var(--lift);
 }
 .tune-head {
   grid-column: 1/-1;
+  gap: 8px;
+  padding-bottom: clamp(4px, 0.8cqh, 8px);
+  border-bottom: 1px solid var(--divider);
 }
 .tune-head :deep(.dex-select) {
-  margin-inline-start: auto;
-  width: min(43%, 13rem);
-  color: var(--ink);
+  width: min(34%, 11rem);
 }
 .tune-head :deep(.trigger) {
   --ring-offset: 1px;
+  box-shadow: none;
+  border-radius: 10px;
+  background-color: var(--glass-face);
 }
-output {
-  color: var(--signal);
-  font: 700 1.625rem/1.2 var(--display);
+.tune-head :deep(.trigger:disabled) {
+  opacity: 1;
+  color: var(--muted);
+  border-color: var(--divider);
+  background: var(--inset);
+}
+.nature {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  font: 600 0.75rem/1.2 var(--body);
+  color: var(--muted);
   white-space: nowrap;
 }
+.nature b {
+  font: 600 0.75rem/1.2 var(--digits);
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--inset);
+}
+.nature [data-factor='1.1'] {
+  color: var(--damage-resist);
+  background: color-mix(in srgb, currentColor 7%, var(--panel));
+}
+.nature [data-factor='0.9'] {
+  color: var(--damage-weak);
+  background: color-mix(in srgb, currentColor 7%, var(--panel));
+}
+output {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 1.625rem/1.2 var(--digits);
+  white-space: nowrap;
+}
+output span {
+  padding: 5px 10px;
+  font: 700 1rem/1.2 var(--display);
+  color: var(--chip-ink);
+  border-radius: 8px;
+  background: var(--glass), var(--type-color);
+}
 .help {
-  color: var(--rail-muted);
+  color: var(--muted);
 }
 .help span {
   display: grid;
@@ -403,35 +482,135 @@ output {
   margin-top: 8px;
 }
 .slider {
+  min-width: 0;
   font: 600 0.875rem var(--digits);
-  gap: 6px;
+  gap: 7px;
 }
 .slider input[type='number'] {
-  width: 4rem;
-  padding: 4px;
+  width: 3.25rem;
   text-align: center;
   font-family: var(--digits);
-  --ring-offset: 1px;
+  appearance: textfield;
+}
+.slider input::-webkit-inner-spin-button,
+.slider input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.slider button {
+  min-width: 2rem;
+  min-height: 32px;
+  padding-inline: 6px;
+  border-radius: 10px;
+  background: var(--inset);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--rule) 58%, var(--panel));
+  font-size: 0.8125rem;
 }
 .slider input[type='range'] {
+  --track: linear-gradient(
+    to right,
+    var(--type-color) var(--fill),
+    var(--control-plate) var(--fill)
+  );
+  --thumb: radial-gradient(circle, var(--type-color) 47%, var(--type-deep) 52%);
   flex: 1;
-  width: 100%;
+  min-width: 0;
+  height: clamp(36px, 5cqh, var(--hit));
   margin: 0;
   padding: 0;
+  appearance: none;
   background: none;
-  border: 0;
   cursor: pointer;
-  accent-color: var(--signal);
   touch-action: pan-y;
+}
+.slider input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 8px;
+  background: var(--track);
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.slider input::-moz-range-track {
+  height: 8px;
+  border-radius: 8px;
+  background: var(--track);
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--lift);
+}
+.slider input::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--lift);
+}
+.slider input[type='range']:focus-visible {
+  outline: none;
+}
+.slider input:focus-visible::-webkit-slider-thumb {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.slider input:focus-visible::-moz-range-thumb {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
 }
 @media (hover: hover) and (pointer: fine) {
   tbody:not(.selected):hover :is(th, td) {
     background: var(--panel);
     color: var(--accent-ink);
   }
-  .slider input:hover {
-    outline: 2px solid var(--signal);
-    outline-offset: 1px;
+  .slider button:hover {
+    color: var(--accent-ink);
+    background: var(--panel);
+    border-color: currentColor;
+  }
+}
+@container tuning (width < 34rem) {
+  .slider {
+    gap: 4px;
+  }
+  .slider button {
+    min-width: 28px;
+    padding-inline: 4px;
+  }
+  .slider input[type='number'] {
+    width: 3rem;
+  }
+}
+@container tuning (width < 22rem) {
+  .tune-head {
+    gap: 4px;
+  }
+  .tune-head :deep(.trigger) {
+    gap: 2px;
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+  output {
+    font-size: 1.125rem;
+    gap: 5px;
+  }
+  output span {
+    padding: 4px 6px;
+    font-size: 0.875rem;
+  }
+  .nature,
+  .nature b {
+    font-size: 0.6875rem;
+    padding-inline: 2px;
+  }
+  .help {
+    min-width: 30px;
   }
 }
 @container scene (width < 60rem) {
@@ -460,15 +639,15 @@ output {
 }
 @container lcd (height < 45rem) {
   .tuning {
-    padding: 7px 12px;
-    gap: 3px 12px;
+    padding: 5px 10px;
+    gap: 3px 14px;
+  }
+  .tune-head {
+    padding-bottom: 2px;
   }
   table {
     margin-block: 0 5px;
     border-spacing: 0 2px;
-  }
-  tbody button {
-    height: 40px;
   }
   .profile-view :deep(.stat-radar) {
     width: min(100%, 57cqh, 100cqh - 17rem);
@@ -491,7 +670,7 @@ output {
   }
   .tuning {
     padding: 10px;
-    gap: 4px;
+    gap: 4px 16px;
   }
   .bar {
     gap: 3px;
@@ -501,7 +680,10 @@ output {
   table {
     font-size: 0.8125rem;
     border-spacing: 0 2px;
-    margin-block: 0 6px;
+    margin-block: 0 4px;
+  }
+  tbody button {
+    height: clamp(34px, calc((100cqh - 26.5rem) / 6), 44px);
   }
   th,
   td {
@@ -523,46 +705,59 @@ output {
   td strong {
     font-size: 1.0625rem;
   }
-  .tuning {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tune-head {
-    gap: 6px;
-  }
-  output {
-    font-size: 1.125rem;
-  }
   .bar .segment-meter {
     --step: 20%;
-  }
-  .slider {
-    gap: 3px;
-  }
-  .slider input[type='range'] {
-    min-width: 0;
-    min-height: 40px;
   }
   footer {
     margin-bottom: 4px;
   }
   .tuning {
-    gap: 2px 8px;
-    padding: 7px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px 8px;
+    padding: 6px 8px;
   }
-  tbody button {
-    height: 42px;
+  .tune-head {
+    padding-bottom: 4px;
   }
   .slider input[type='number'] {
-    width: 3.25rem;
+    min-height: 36px;
+    padding-block: 2px;
+  }
+  .slider input[type='range'] {
+    height: 36px;
   }
 }
-@container lcd (height < 41rem) {
+@container lcd (height < 36rem) and (width < 30rem) {
+  .console header .segments button {
+    min-height: 34px;
+  }
+  .console thead th {
+    height: 18px;
+  }
+  .console tbody button {
+    height: 28px;
+  }
+  .console .tuning {
+    padding: 4px 8px;
+    gap: 2px 6px;
+  }
+  .console .tune-head {
+    padding-bottom: 2px;
+  }
+  .console .tune-head :deep(.trigger) {
+    min-height: 34px;
+  }
+  .console .slider input[type='number'] {
+    min-height: 30px;
+  }
+  .console .slider input[type='range'] {
+    height: 30px;
+  }
+}
+@container lcd (height < 41rem) or (width < 32rem) {
   .calculator footer {
     margin-bottom: 0;
     padding-block: 4px;
-  }
-  .console tbody button {
-    height: clamp(32px, (100cqh - 23rem) / 6, 40px);
   }
   .console table {
     border-spacing: 0 1px;
@@ -572,16 +767,38 @@ output {
     padding-block: 5px;
     row-gap: 2px;
   }
+  @container scene (36rem <= width < 48rem) {
+    .calculator {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-content: center;
+      gap: 0 12px;
+    }
+    .console,
+    header {
+      display: contents;
+    }
+    .profile-view {
+      grid-area: 1 / 2;
+    }
+    header .eyebrow {
+      grid-area: 1 / 1;
+    }
+    .tuning,
+    table {
+      grid-column: 1 / -1;
+    }
+    .console table {
+      margin-bottom: 0;
+    }
+    tbody button {
+      height: clamp(40px, 100cqh - 32rem, 44px);
+    }
+  }
 }
 @media (width <= 48rem) and (31.25rem <= height < 49rem) {
-  .console header .segments button {
-    min-height: 36px;
-  }
   .console td strong {
     line-height: 1.2;
-  }
-  .console tbody button {
-    height: clamp(30px, (100cqh - 21rem) / 6, 40px);
   }
 }
 </style>

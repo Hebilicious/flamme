@@ -238,7 +238,7 @@ watch(
   .entry {
     order: 3;
     margin: 12px 16px 0;
-    min-height: 15rem;
+    min-height: 14rem;
   }
 }
 @media (max-width: 23rem) {

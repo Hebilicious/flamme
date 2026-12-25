@@ -349,13 +349,14 @@ function turn(key: KeyboardEvent) {
   --ring-offset: -3px;
 }
 .mode {
+  --ring: var(--contact);
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   width: min(100%, 424px);
   height: 46px;
   margin: 3px auto;
-  padding-inline: 5px;
+  padding-inline: 4px;
   border-radius: 16px;
   color: var(--on-rail);
   background: linear-gradient(#ffffff10, transparent), var(--rail);
@@ -372,7 +373,7 @@ function turn(key: KeyboardEvent) {
   gap: 7px;
   font: 600 0.875rem var(--body);
   color: var(--rail-muted);
-  border-radius: var(--radius);
+  border-radius: 12px;
 }
 .mode button[aria-selected='true'] {
   color: var(--signal);
@@ -525,6 +526,13 @@ function turn(key: KeyboardEvent) {
   .mode button {
     font-size: 0.8125rem;
     gap: 4px;
+  }
+}
+@container well (height < 13rem) {
+  .species-sprite-frame :deep(.species-sprite),
+  .art.pixel {
+    width: 100%;
+    height: 100%;
   }
 }
 @media (max-width: 22rem) {

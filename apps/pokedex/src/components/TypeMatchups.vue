@@ -2,6 +2,7 @@
 import { computed, shallowRef } from 'vue';
 import { TYPE_NAMES } from '../../data/compact.js';
 import {
+  effectivenessBucket,
   formatMultiplier,
   typeEffectiveness,
   type PokemonTypeName,
@@ -110,10 +111,11 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
           v-for="group in groups"
           :key="group.value"
           class="group"
-          :data-damage="group.value"
+          :data-bucket="effectivenessBucket(group.value)"
         >
           <h3>
-            <b v-if="group.value !== 1">{{ formatMultiplier(group.value) }}</b>{{ group.title }}
+            <b v-if="group.value !== 1" class="damage-badge">{{ formatMultiplier(group.value) }}</b
+            >{{ group.title }}
           </h3>
           <div class="targets">
             <button
@@ -182,6 +184,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   color: var(--rail-muted);
 }
 .direction [aria-pressed='true'] {
+  --ring: var(--chip-ink);
   background: var(--glass), var(--type-color);
   color: var(--chip-ink);
   box-shadow: var(--seam);
@@ -194,6 +197,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
 }
 .selector button,
 .cell {
+  --ring-offset: 1px;
   border: 1px solid color-mix(in srgb, var(--type-color) 60%, var(--ink));
   text-transform: capitalize;
   color: var(--ink);
@@ -211,7 +215,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   gap: 5px;
 }
 .selector svg,
-[data-damage='1'] .cell svg {
+[data-bucket='neutral'] .cell svg {
   color: var(--type-fg);
 }
 .selector [aria-pressed='true'],
@@ -219,7 +223,6 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   border-color: var(--chip-ink);
   box-shadow:
     inset 0 0 0 2px var(--chip-ink),
-    0 0 0 2px var(--on-rail),
     var(--lift);
   background: var(--glass), var(--type-color);
   color: var(--chip-ink);
@@ -267,20 +270,8 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   font: 700 clamp(1rem, 1.5cqw, 1.3rem)/1.35 var(--display);
 }
 .group h3 b {
-  background: var(--damage);
-  color: var(--on-damage);
-  border-radius: 8px;
-  padding: 2px 10px;
-  font: 600 1.2em/1.32 var(--digits);
-}
-[data-damage='2'] {
-  --damage: var(--damage-weak);
-}
-[data-damage='0'] {
-  --damage: var(--damage-immune);
-}
-[data-damage='0.5'] {
-  --damage: var(--damage-resist);
+  font-size: 1.2em;
+  padding: 3px 10px;
 }
 .targets {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -291,7 +282,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   color: var(--chip-ink);
   background: var(--glass), var(--type-color);
 }
-[data-damage='1'] .cell:not([aria-pressed='true']) {
+[data-bucket='neutral'] .cell:not([aria-pressed='true']) {
   color: var(--ink);
   background: var(--glass-face);
   box-shadow: var(--seam);
@@ -390,10 +381,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
   }
   .direction {
     padding: 3px;
-    border-radius: 13px;
-  }
-  .direction button {
-    min-height: 40px;
+    border-radius: 14px;
   }
   .answers h2 {
     font-size: 1.375rem;
@@ -472,7 +460,7 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
     }
     .selector button,
     .cell {
-      min-height: 37px;
+      min-height: clamp(40px, 100cqh - 33rem, 44px);
       border-radius: 7px;
     }
     .selector button:not([aria-pressed='true']),
@@ -502,9 +490,6 @@ function navigate(event: KeyboardEvent, type: PokemonTypeName) {
     }
     .answers h2 {
       font-size: 1.125rem;
-    }
-    .direction button {
-      min-height: 36px;
     }
     .atlas {
       padding-block: 5px;

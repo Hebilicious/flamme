@@ -25,7 +25,10 @@ const { data: move } = useFragment(() => props.move, MoveTag);
       <span class="visually-hidden">{{ move.type }} {{ move.damageClass }}</span>
       <span>{{ move.name }}</span>
     </template>
-    <template v-else-if="slug"><span>{{ slug.replaceAll('-', ' ') }}</span></template>
+    <template v-else-if="slug">
+      <InstrumentIcon name="moves" :size="16" />
+      <span>{{ slug.replaceAll('-', ' ') }}</span>
+    </template>
     <template v-else><InstrumentIcon name="plus" :size="14" />Move</template>
   </span>
 </template>
@@ -36,7 +39,7 @@ const { data: move } = useFragment(() => props.move, MoveTag);
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding-inline: 6px;
+  padding-inline: 8px 6px;
   min-height: 1.75rem;
   border-radius: 5px;
   background: var(--inset);
@@ -49,7 +52,6 @@ const { data: move } = useFragment(() => props.move, MoveTag);
   box-shadow:
     inset 4px 0 var(--type-color),
     inset 0 0 0 1px var(--divider);
-  padding-inline-start: 8px;
   background: color-mix(in srgb, var(--type-color) 12%, var(--panel));
   color: var(--ink);
 }

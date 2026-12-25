@@ -39,14 +39,11 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .power-tool
-    :is(button:enabled, a, .slot, .specimen, .move-chip, .attack .type-badge):hover:not(
+    :is(button:enabled, a, .move-chip, .attack .type-badge):hover:not(
+      [aria-pressed='true'],
       :focus-visible
     ) {
-    outline: 1px solid var(--type-fg, var(--focus));
-    outline-offset: -1px;
-  }
-  .power-tool :is(button:enabled, a, .move-chip, .attack .type-badge):hover {
-    background-image: linear-gradient(#ffffff12, #ffffff08);
+    filter: brightness(1.07);
   }
   .power-tool
     :is(
@@ -65,7 +62,7 @@
     border-color: var(--type-fg);
     background-color: color-mix(in srgb, var(--type-color) 8%, var(--panel));
   }
-  .power-tool .tool-switch button:hover {
+  .power-tool .tool-switch button:hover:not([aria-pressed='true']) {
     box-shadow: var(--seam);
   }
 }
@@ -107,6 +104,7 @@
 .power-tool .tool-switch button[aria-pressed='true'] {
   background: var(--key);
   color: var(--on-key);
+  --ring: currentColor;
   box-shadow: var(--seam);
 }
 .power-tool .type-line {

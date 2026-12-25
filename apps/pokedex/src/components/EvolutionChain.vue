@@ -387,8 +387,10 @@ const path = computed(() => {
       var(--lift);
   }
 }
-.branch :deep(.preview:active .preview-sprite) {
-  transform: scale(0.96);
+@media (prefers-reduced-motion: no-preference) {
+  .branch :deep(.preview:active .preview-sprite) {
+    transform: scale(0.96);
+  }
 }
 @container lcd (height < 45rem) {
   .family {
@@ -399,7 +401,6 @@ const path = computed(() => {
     font-size: 0.9375rem;
   }
   .family.radial .condition {
-    min-height: 31px;
     font-size: 0.8125rem;
   }
   .family.radial .branch :deep(.preview) {
@@ -410,7 +411,11 @@ const path = computed(() => {
   .family:not(.radial, .single) {
     --across: var(--rows);
     --down: var(--columns);
-    --pad: clamp(3.5rem, min(68cqw / var(--across), (100cqh - 10rem) / var(--down) - 5rem), 13rem);
+    --pad: clamp(
+      3.5rem,
+      min(68cqw / var(--across), (100cqh - 10rem) / var(--down) - 6.75rem),
+      13rem
+    );
   }
   .family:not(.radial) .wiring g {
     transform: matrix(0, 1, 1, 0, 0, 0);
@@ -420,17 +425,19 @@ const path = computed(() => {
     top: var(--x);
   }
   .family {
-    min-height: calc(var(--down) * 8.5rem);
+    min-height: calc(var(--down) * (var(--pad) + 6.75rem));
   }
   .family.radial {
-    --pad: min(22cqw, clamp(3.5rem, (100cqh - 10rem) / 3 - 5.5rem, 7rem));
-    min-height: 25.5rem;
+    --pad: min(22cqw, clamp(3.5rem, (100cqh - 10rem) / 3 - 6.75rem, 7rem));
+    min-height: calc(3 * (var(--pad) + 6.75rem));
   }
   .branch :deep(.preview-name) {
     font-size: 0.875rem;
     padding-inline: 0.65em;
   }
   .condition {
+    min-width: var(--hit);
+    min-height: var(--hit);
     font-size: 0.8125rem;
     padding: 4px 8px;
   }
@@ -443,8 +450,6 @@ const path = computed(() => {
   .condition {
     padding-inline: 5px;
     font-size: 0.75rem;
-  }
-  .condition {
     line-height: 1.17;
   }
   .family:not(.radial) .condition span {
@@ -458,17 +463,17 @@ const path = computed(() => {
     font-size: 0.625rem;
   }
 }
+@container lcd (height < 41rem) {
+  @container scene (36rem <= width < 48rem) {
+    .family.radial {
+      --pad: 3rem;
+      min-height: calc(3 * (var(--pad) + 5.75rem));
+    }
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .pulse {
     animation: none;
-  }
-}
-@media (width <= 48rem) and (31.25rem <= height < 49rem) {
-  .family:not(.single) {
-    min-height: calc(var(--down) * 7.875rem);
-  }
-  .family.radial {
-    min-height: 23.625rem;
   }
 }
 </style>

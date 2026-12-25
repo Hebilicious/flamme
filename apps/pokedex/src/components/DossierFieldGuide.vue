@@ -643,6 +643,12 @@ dd,
     font-size: 0.875rem;
     min-height: 0;
   }
+  .abilities a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--hit);
+    vertical-align: middle;
+  }
   .slots {
     margin-block: 0 4px;
     gap: 4px;

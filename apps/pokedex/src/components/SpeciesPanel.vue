@@ -18,10 +18,6 @@ fragment SpeciesOverview on Species {
     japaneseName
     habitat
   }
-  typeDefenses {
-    type
-    multiplier
-  }
   media {
     cryLatest
     cryLegacy
@@ -32,7 +28,7 @@ fragment SpeciesOverview on Species {
 <script setup vapor lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { generationLabel, generationRegion, habitatName } from '../../shared/dex-search.js';
-import { formatHeight, formatWeight, formatMultiplier } from '../../shared/type-chart.js';
+import { formatHeight, formatWeight } from '../../shared/type-chart.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import { useFragment } from '@flamme-graphql/vue';
 import TeamToggle from './TeamToggle.vue';
@@ -103,9 +99,6 @@ onBeforeUnmount(() => {
 const cry = shallowRef<{ play: () => void; stop: () => void } | null>(null);
 const cryOpen = ref(false);
 const habitat = computed(() => species.value?.classification.habitat ?? null);
-const weakness = computed(
-  () => species.value?.typeDefenses.toSorted((a, b) => b.multiplier - a.multiplier)[0],
-);
 watch(active, (shown) => {
   if (!shown) {
     cry.value?.stop();
@@ -245,15 +238,6 @@ function toggleCry() {
         <span><small>Height</small>{{ species ? formatHeight(species.height).metric : '—' }}</span>
         <span><small>Weight</small>{{ species ? formatWeight(species.weight).metric : '—' }}</span>
       </div>
-      <div class="danger">
-        <template v-if="weakness && weakness.multiplier > 1">
-          <small>Weakness</small>
-          <strong :data-type="weakness.type.toLowerCase()"
-            >{{ weakness.type }} {{ formatMultiplier(weakness.multiplier) }}</strong
-          >
-        </template>
-        <span v-else>No weakness</span>
-      </div>
       <div class="audio" :class="{ open: cryOpen, pending: !species }">
         <CryOscilloscope
           ref="cry"
@@ -295,7 +279,6 @@ function toggleCry() {
 .actions,
 .total,
 .dimensions,
-.danger,
 .taxonomy {
   display: flex;
   align-items: center;
@@ -323,12 +306,13 @@ function toggleCry() {
   font: inherit;
 }
 .nameplate {
+  --name-size: clamp(2.625rem, 4.15vw, 3.75rem);
   display: flex;
   align-items: center;
   min-height: 66px;
 }
 .nameplate :deep(.display) {
-  font: 700 clamp(2.625rem, 4.15vw, 3.75rem)/1.1 var(--display);
+  font: 700 var(--name-size)/1.1 var(--display);
   letter-spacing: -0.052em;
   overflow-wrap: anywhere;
   text-transform: none;
@@ -550,25 +534,13 @@ function toggleCry() {
 .brief :deep(.stat-radar tspan) {
   font-size: 16px;
 }
-.dimensions,
-.danger {
-  border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
-  min-height: 46px;
-}
 .dimensions {
+  border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
   font-size: 1rem;
   min-height: 60px;
 }
 .dimensions span:last-child {
   text-align: end;
-}
-.danger strong {
-  background: var(--type-color);
-  color: var(--chip-ink);
-  font: 600 0.8125rem/1.3 var(--body);
-  padding: 4px 10px;
-  border-radius: 18px;
-  text-transform: capitalize;
 }
 .audio {
   min-width: 0;
@@ -597,7 +569,7 @@ function toggleCry() {
   .brief :deep(.stat-radar),
   .chart-slot {
     grid-column: 2;
-    grid-row: 1/4;
+    grid-row: 1/3;
     width: 100%;
   }
   .total {
@@ -609,7 +581,6 @@ function toggleCry() {
     text-align: start;
   }
   .dimensions,
-  .danger,
   .audio {
     grid-column: 3;
   }
@@ -653,13 +624,10 @@ function toggleCry() {
     grid-column: 1;
     grid-row: 2;
   }
-  .danger {
-    border: 0;
-  }
 }
 @media (min-width: 48.01rem) and (max-height: 52rem), (48rem < width < 62rem) {
   .nameplate {
-    min-height: 50px;
+    min-height: max(50px, var(--name-size) * 1.1);
   }
   .taxonomy {
     margin-block-end: 4px;
@@ -667,6 +635,7 @@ function toggleCry() {
 }
 @media (max-width: 48rem) {
   .hero {
+    --name-height: 132px;
     grid-template-columns: minmax(0, 1fr);
     padding: 0;
     border-radius: 16px;
@@ -675,7 +644,7 @@ function toggleCry() {
     display: contents;
   }
   .name-block {
-    min-height: 132px;
+    min-height: var(--name-height);
     padding: 12px 62px 6px 16px;
   }
   .serial {
@@ -738,7 +707,7 @@ function toggleCry() {
     bottom: auto;
   }
   .paddles {
-    top: calc(132px + var(--well-height) / 2 + var(--stage-rail) - 22px);
+    top: calc(var(--name-height) + var(--well-height) / 2 + var(--stage-rail) - 22px);
     inset-inline: 6px;
   }
   .paddles :deep(.nav-link) {
@@ -779,9 +748,6 @@ function toggleCry() {
   .dimensions span:last-child {
     text-align: start;
   }
-  .danger {
-    grid-column: 1/-1;
-  }
   .audio {
     display: none;
   }
@@ -790,19 +756,39 @@ function toggleCry() {
     align-items: center;
     position: fixed;
     z-index: 7;
-    bottom: calc(var(--dock) + 68px);
-    left: 10px;
-    right: 10px;
+    bottom: calc(var(--dock) + 8rem + env(safe-area-inset-bottom));
+    inset-inline: var(--gutter);
     background: var(--rail);
     color: var(--on-rail);
-    border-radius: 12px;
+    border-radius: 16px;
     box-shadow: var(--float);
   }
   .audio :deep(.cry) {
     flex: 1;
+    padding-inline: 8px;
+    box-shadow: none;
   }
   .close {
     display: inline-flex;
+  }
+}
+@media (max-width: 48rem) and (max-height: 40rem) {
+  .hero {
+    --name-height: 115px;
+    --well-height: clamp(164px, 100cqh - 14rem, 244px);
+  }
+  .name-block {
+    padding-block: 6px 4px;
+  }
+  .nameplate {
+    min-height: 31px;
+  }
+  .taxonomy {
+    margin-bottom: 3px;
+  }
+  .name-block :deep(.type-badge) {
+    min-height: 26px;
+    font-size: 0.8125rem;
   }
 }
 @media (max-width: 22.99rem) {
@@ -829,10 +815,7 @@ function toggleCry() {
   }
   .brief :deep(.stat-radar),
   .chart-slot {
-    max-width: 222px;
-  }
-  .brief :deep(.stat-radar text) {
-    font-size: 14px;
+    max-width: clamp(11rem, 100cqh - 14.5rem, 222px);
   }
 }
 </style>

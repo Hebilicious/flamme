@@ -2,8 +2,8 @@
  * What the app shows about the records a team links to.
  *
  * The device knows a member only by keys. The cache joins them to whatever the app already holds,
- * and a screen whose fragment reads partial asks for the rest here: every species, move, ability
- * and item of every team, in one request.
+ * and a screen whose `@partial` fragment data is not yet `isComplete(data)` asks for the rest here:
+ * every species, move, ability and item of every team, in one request.
  */
 import { computed, type ComputedRef } from 'vue';
 import { useQuery } from '@flamme-graphql/vue';
@@ -27,14 +27,14 @@ function linkedKeys(teams: ReturnType<typeof useTeams>['teams']['value']) {
   };
 }
 
-/** Loads the linked records while `partial` says that the caller's fragment lacks some. */
-export function useTeamRecords(partial: ComputedRef<boolean>) {
+/** Loads the linked records while `incomplete` says that the caller's `@partial` fragment lacks some. */
+export function useTeamRecords(incomplete: ComputedRef<boolean>) {
   const { teams } = useTeams();
   const keys = computed<ReturnType<typeof linkedKeys>>((before) => {
     const next = linkedKeys(teams.value);
     return before !== undefined && JSON.stringify(before) === JSON.stringify(next) ? before : next;
   });
-  const query = useQuery(TeamRecords, keys, { enabled: partial });
+  const query = useQuery(TeamRecords, keys, { enabled: incomplete });
   return { errors: query.errors, fetching: query.fetching, refetch: () => query.refetch() };
 }
 

@@ -68,8 +68,7 @@ onBeforeUnmount(() => sheet.value?.close?.());
     0 -1px 0 3px var(--signal),
     var(--float);
   border-radius: 0.75rem;
-  --ring: var(--accent-ink);
-  --ring-gap: var(--panel);
+  --ring: var(--focus);
 }
 .sheet[open] {
   animation: open 180ms var(--snap);
@@ -93,8 +92,7 @@ onBeforeUnmount(() => sheet.value?.close?.());
   border-bottom: 1px solid var(--divider);
 }
 .sheet-head {
-  --ring: var(--signal);
-  --ring-gap: var(--rail);
+  --ring: var(--contact);
   background: linear-gradient(#ffffff0f, transparent), var(--rail);
   color: var(--on-rail);
   box-shadow: inset 0 -2px var(--glow);

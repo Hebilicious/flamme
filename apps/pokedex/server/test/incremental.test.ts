@@ -220,6 +220,23 @@ describe('with the accept header', () => {
     expect(typeof patch?.incremental?.[0]?.data?.['flavor_text']).toBe('string');
   });
 
+  it('streams the Champions learnset inside a named fragment after the species is ready', async () => {
+    const { parts } = await post(
+      `query Loadout {
+        member: species(id: 1) { ...Training }
+      }
+      fragment Training on Species {
+        name
+        ... @defer(label: "champions") { champions { moves { name } } }
+      }`,
+      { accept: ACCEPT },
+    );
+    expect(parts[0]?.data).toEqual({ member: { name: 'Bulbasaur' } });
+    expect(parts[1]?.incremental).toMatchObject([
+      { path: ['member'], label: 'champions', data: { champions: { moves: expect.any(Array) } } },
+    ]);
+  });
+
   it('sends one patch per element for a defer inside a list', async () => {
     const response = await post(
       `query Info($id: Int! = 1) {

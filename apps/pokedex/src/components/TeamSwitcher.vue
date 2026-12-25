@@ -75,8 +75,7 @@ watch(activeTeamId, reveal, { flush: 'post' });
   scroll-snap-type: x proximity;
   scroll-padding-inline: 4px;
   scrollbar-width: none;
-  --ring: var(--signal);
-  --ring-gap: var(--rail);
+  --ring: var(--contact);
 }
 .team-choice {
   position: relative;
@@ -115,7 +114,7 @@ watch(activeTeamId, reveal, { flush: 'post' });
     scrollbar-width: thin;
     scrollbar-color: var(--rail-muted) transparent;
   }
-  .team-choice:hover {
+  .team-choice:hover:not(:focus) {
     box-shadow: inset 0 0 0 1px var(--signal);
     background: #ffffff0d;
     color: var(--on-rail);

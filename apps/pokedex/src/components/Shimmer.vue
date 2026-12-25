@@ -27,7 +27,7 @@ const style = {
 </script>
 
 <template>
-  <div class="shimmer" data-testid="shimmer" :style="style"></div>
+  <span class="shimmer" data-testid="shimmer" :style="style"></span>
 </template>
 
 <style scoped>

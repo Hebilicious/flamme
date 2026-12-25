@@ -125,7 +125,7 @@ function onKey(event: KeyboardEvent) {
         autofocus
         autocomplete="off"
         aria-label="Search species"
-        placeholder="Name or number"
+        placeholder="Name or #"
         role="combobox"
         aria-autocomplete="list"
         aria-expanded="true"
@@ -279,7 +279,7 @@ function onKey(event: KeyboardEvent) {
   box-shadow:
     inset 4px 0 var(--signal),
     var(--seam);
-  --ring: var(--signal);
+  --ring: var(--contact);
 }
 .option[aria-selected='true'] small,
 .option[aria-selected='true'] .instrument {
@@ -297,7 +297,8 @@ function onKey(event: KeyboardEvent) {
   margin-block-start: 4px;
 }
 .option button:disabled {
-  opacity: 0.55;
+  color: var(--muted);
+  opacity: 1;
 }
 .option .icon-key[aria-pressed='true'] {
   color: var(--key);

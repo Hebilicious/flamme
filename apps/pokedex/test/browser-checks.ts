@@ -734,6 +734,7 @@ const PROBES: Readonly<Record<string, string>> = {
       await page.locator('.keypad button[data-type=grass]').click();
       await page.locator('.match a[href="/dex?type=grass"]').waitFor();
       await example('grass');
+      await page.locator('[aria-label="Add a second type"]').click();
       await page.locator('.keypad button[data-type=fighting]').click();
       await page.locator('.match a[href="/dex?type=grass&type2=fighting"]').waitFor();
       await example('fighting/grass');

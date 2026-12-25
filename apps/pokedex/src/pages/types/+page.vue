@@ -23,12 +23,12 @@ import { queryValue } from '../../query-value.js';
 import { useSheets } from '../../sheet.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../../telemetry.js';
 
-const { data, partial, errors, refetch } = useQuery(TypeChart);
+const { data, errors, refetch } = useQuery(TypeChart);
 const route = useRoute();
 const router = useRouter();
 const chart = buildFullTypeChart();
 const verified = computed(() => {
-  const cells = partial.value ? null : data.value?.typeChart;
+  const cells = data.value?.typeChart;
   if (cells?.length !== chart.length) return false;
   const lookup = new Map(
     cells.map((cell) => [
@@ -93,7 +93,6 @@ function pick(type: PokemonTypeName) {
     select(first.value, type);
   } else {
     void commit(attack.value, type, null);
-    add.value = true;
   }
 }
 const partners = computed(() => {
@@ -190,7 +189,11 @@ async function show(id: string, keyboard: boolean, move = attack.value) {
   }
 }
 function editSlot(secondary: boolean) {
-  if (secondary && second.value) void commit(attack.value, first.value, null);
+  if (secondary && second.value) {
+    add.value = false;
+    void commit(attack.value, first.value, null);
+    return;
+  }
   add.value = secondary;
   root.value
     ?.querySelector<HTMLElement>('.keypad [data-type="' + first.value + '"]')
@@ -264,7 +267,8 @@ function testAttack(type: PokemonTypeName) {
                   v-for="cell in group.cells"
                   :key="cell.type"
                   type="button"
-                  class="hit"
+                  class="hit damage-key"
+                  :data-bucket="cell.bucket"
                   :data-type="cell.type"
                   :aria-label="
                     cell.type + ' against ' + types.join(' / ') + ' ' + damage(cell.multiplier)
@@ -273,7 +277,7 @@ function testAttack(type: PokemonTypeName) {
                   @click="testAttack(cell.type)"
                 >
                   <TypeEmblem :type="cell.type" :size="23" /><span>{{ cell.type }}</span>
-                  <b>{{ damage(cell.multiplier) }}</b>
+                  <b class="damage-badge">{{ damage(cell.multiplier) }}</b>
                 </button>
               </div>
             </section>
@@ -316,12 +320,9 @@ function testAttack(type: PokemonTypeName) {
       />
     </ScreenScene>
     <footer>
-      <span
-        class="tool-meta"
-        :class="{ pending: !errors?.length && (!data || partial) }"
-        role="status"
-        >{{ verified ? '' : data && !partial ? 'Chart mismatch · Local' : 'Local' }}</span
-      >
+      <span class="tool-meta" :class="{ pending: !errors?.length && !data }" role="status">{{
+        verified ? '' : data ? 'Chart mismatch · Local' : 'Local'
+      }}</span>
       <button v-if="errors?.length" type="button" class="key retry" @click="refetch()">
         Retry
       </button>
@@ -358,9 +359,13 @@ function testAttack(type: PokemonTypeName) {
             ></span
           >
           <span class="remaining"
-            ><span v-for="entry in option.remaining" :key="entry.type" :data-type="entry.type"
+            ><span
+              v-for="entry in option.remaining"
+              :key="entry.type"
+              :data-type="entry.type"
+              :data-bucket="entry.bucket"
               ><TypeEmblem :type="entry.type" :size="17" />{{ entry.type
-              }}<b v-if="entry.multiplier === 4">4×</b></span
+              }}<b class="damage-badge">{{ damage(entry.multiplier) }}</b></span
             ></span
           >
         </button>
@@ -379,6 +384,7 @@ function testAttack(type: PokemonTypeName) {
 }
 .chart :deep(.scene-view) {
   scrollbar-gutter: auto;
+  background: color-mix(in srgb, var(--paper) 24%, transparent);
 }
 footer {
   display: flex;
@@ -436,7 +442,6 @@ footer .tool-meta {
 }
 .pair button,
 .source,
-.hit,
 .choice {
   background: var(--glass), var(--type-color);
   color: var(--chip-ink);
@@ -469,15 +474,16 @@ footer .tool-meta {
 .pair button:nth-child(2) {
   border-radius: 3px 10px 10px 3px;
 }
+.pair button[data-type]:not(.reading) {
+  --ring: var(--chip-ink);
+}
 .pair button:not([data-type]) {
   background: var(--ink-soft);
   color: var(--on-rail);
   border: 1px dashed var(--rail-muted);
 }
 .pair button[aria-pressed='true'] {
-  box-shadow:
-    inset 0 -3px var(--chip-ink),
-    inset 0 -5px var(--on-rail);
+  box-shadow: inset 0 -4px var(--chip-ink);
 }
 .pair button:not([data-type])[aria-pressed='true'] {
   color: var(--signal);
@@ -485,7 +491,6 @@ footer .tool-meta {
   box-shadow: none;
 }
 .pair b,
-.hit b,
 .reading strong {
   font-family: var(--digits);
   font-weight: 600;
@@ -539,15 +544,26 @@ footer .tool-meta {
   padding-inline: 10px;
   font: 700 clamp(0.875rem, 1.3cqw, 1.125rem)/1.2 var(--display);
 }
+.hit {
+  position: relative;
+  text-transform: capitalize;
+  white-space: nowrap;
+  border-radius: 11px;
+}
 .hit b {
   margin-inline-start: auto;
-  white-space: nowrap;
+  font-size: 1.1em;
 }
-.hit[aria-pressed='true'] {
-  box-shadow:
-    inset 0 0 0 2px var(--chip-ink),
-    0 0 0 2px var(--panel),
-    var(--lift);
+.hit[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  height: 4px;
+  width: min(38%, 3rem);
+  bottom: 0;
+  border-radius: 4px;
+  background: currentColor;
+  left: 50%;
+  translate: -50% 0;
 }
 
 .line {
@@ -628,6 +644,12 @@ footer .tool-meta {
 .partners span span {
   flex-wrap: nowrap;
 }
+.remaining > span {
+  min-height: 24px;
+}
+.remaining b {
+  font-size: 0.9375rem;
+}
 @container scene (width >= 65rem) {
   .hits:has(> :nth-child(9)) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -674,8 +696,8 @@ footer .tool-meta {
     font-size: 0.8125rem;
   }
 }
-@container scene (43rem <= width < 55rem) {
-  .hits:has(:nth-child(4)) .hit {
+@container scene (43rem <= width < 65rem) {
+  .hits:has(:nth-child(3)) .hit {
     display: grid;
     grid-template-columns: auto auto;
     grid-template-rows: 20px auto;
@@ -684,7 +706,7 @@ footer .tool-meta {
     padding: 3px;
     font-size: 0.75rem;
   }
-  .hits:has(:nth-child(4)) .hit span {
+  .hits:has(:nth-child(3)) .hit span {
     grid-row: 2;
     grid-column: 1/-1;
   }
@@ -729,6 +751,7 @@ footer .tool-meta {
   }
   .pair {
     padding: 4px;
+    border-radius: 14px;
   }
   .pair button {
     min-height: 44px;
@@ -763,6 +786,8 @@ footer .tool-meta {
   }
   .hit b {
     margin: 0;
+    font-size: 0.9375rem;
+    padding: 1px 4px;
   }
   .source {
     width: 20%;
@@ -784,6 +809,10 @@ footer .tool-meta {
   .line {
     gap: 2px;
   }
+  .hits:has(> :nth-child(5)):not(:has(> :nth-child(7))) .damage-badge::before,
+  .hits:has(> :nth-child(9)) .damage-badge::before {
+    display: none;
+  }
   .hits:has(> :nth-child(7)) .hit {
     flex-basis: calc((100% - 9px) / 4);
   }
@@ -796,7 +825,6 @@ footer .tool-meta {
     gap: 3px;
     .hit {
       padding: 1px;
-      min-height: 37px;
       grid-template-rows: 17px auto;
       gap: 1px;
     }
@@ -819,9 +847,23 @@ footer .tool-meta {
   }
 }
 @container scene (width < 22rem) {
+  .matchups {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .pair {
+    padding: 3px;
+    border-radius: 13px;
+  }
+  .line + .line {
+    margin-top: 3px;
+  }
   .hits .hit {
     gap: 2px;
     flex-basis: calc((100% - 12px) / 5);
+  }
+  .hits:has(> :nth-child(6):last-child) .hit {
+    flex-basis: calc((100% - 6px) / 3);
   }
   .opponent {
     font-size: 0.625rem;
@@ -877,6 +919,9 @@ footer .tool-meta {
     gap: 5px;
     font-size: 0.75rem;
   }
+  .remaining b {
+    font-size: 0.8125rem;
+  }
   .choice {
     font-size: 0.8125rem;
     flex-direction: column;
@@ -912,17 +957,12 @@ footer .tool-meta {
     .outcomes {
       gap: 4px;
     }
-    .pair button {
-      min-height: 38px;
-    }
     .pair {
       padding: 3px;
+      border-radius: 13px;
     }
     .pair b {
       font-size: 0.75rem;
-    }
-    .source {
-      min-height: 38px;
     }
     .line + .line {
       margin-top: 3px;
@@ -939,16 +979,21 @@ footer .tool-meta {
     .line .type-emblem {
       height: 18px;
     }
-    .group .hit:not([aria-pressed='true']),
     .source {
       box-shadow: var(--lift);
       border-radius: 7px;
     }
     .group .hits .hit {
-      min-height: 37px;
       gap: 1px;
       padding: 1px;
       grid-template-rows: 17px auto;
+    }
+    .group .hit .damage-badge {
+      padding-inline: 3px;
+      font-size: 0.8125rem;
+    }
+    .group .hit .damage-badge::before {
+      display: none;
     }
     .group .hits .hit svg {
       height: 17px;

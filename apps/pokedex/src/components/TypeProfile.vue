@@ -32,19 +32,15 @@ const emit = defineEmits<{
 }>();
 const sheets = useSheets();
 const lookup = computed(() => sheets.sheet.value === 'lookup');
-const { data, partial, errors, refetch } = useQuery(TypeExamples);
+const { data, errors, refetch } = useQuery(TypeExamples);
 const roster = useQuery(SpeciesList, undefined, { enabled: lookup });
-const species = computed(() =>
-  roster.partial.value ? null : loadedSpeciesList(roster.data.value)?.speciesList,
-);
+const species = computed(() => loadedSpeciesList(roster.data.value)?.speciesList ?? null);
 const matches = computed(() =>
-  partial.value
-    ? undefined
-    : data.value?.speciesList.filter(
-        (node) =>
-          node.types.some((t) => t.toLowerCase() === props.primary) &&
-          (!props.secondary || node.types.some((t) => t.toLowerCase() === props.secondary)),
-      ),
+  data.value?.speciesList.filter(
+    (node) =>
+      node.types.some((t) => t.toLowerCase() === props.primary) &&
+      (!props.secondary || node.types.some((t) => t.toLowerCase() === props.secondary)),
+  ),
 );
 const exact = computed(
   () => matches.value?.filter((node) => node.types.length === (props.secondary ? 2 : 1)) ?? [],
@@ -319,6 +315,7 @@ function choose(id: number) {
   gap: 6px;
 }
 .keypad button {
+  --ring-offset: 1px;
   flex-direction: column;
   gap: 3px;
   min-height: clamp(50px, 8cqh, 72px);
@@ -563,7 +560,7 @@ function choose(id: number) {
     font-size: 0.6875rem;
   }
   .keypad {
-    gap: 3px;
+    gap: 2px;
   }
   .keypad button {
     font-size: 0.625rem;
@@ -600,7 +597,6 @@ function choose(id: number) {
       gap: 4px;
     }
     .keypad button {
-      min-height: 38px;
       border-radius: 7px;
     }
     .keypad button:not([aria-pressed='true']) {
@@ -614,6 +610,9 @@ function choose(id: number) {
     }
   }
   @container scene (width < 43rem) {
+    .keypad button {
+      min-height: clamp(39px, 100cqh - 33rem, 44px);
+    }
     .portrait {
       min-height: 44px;
     }

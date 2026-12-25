@@ -150,6 +150,7 @@ li + li {
   color: var(--accent-ink);
 }
 .library button[aria-pressed='true'] {
+  --ring: var(--contact);
   color: var(--on-rail);
   background: var(--rail);
   box-shadow:

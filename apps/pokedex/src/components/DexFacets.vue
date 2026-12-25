@@ -167,7 +167,7 @@ function selectFlag(flag: Category): void {
 }
 .reset {
   --ring-offset: -4px;
-  --ring: var(--signal);
+  --ring: var(--contact);
   min-height: var(--hit);
   padding-inline: 0.75rem;
   border-radius: var(--radius);
@@ -292,7 +292,7 @@ function selectFlag(flag: Category): void {
   .type-key:hover {
     z-index: 2;
   }
-  .type-key:hover > span:first-child {
+  .type-key:hover:not(:focus) > span:first-child {
     transform: translateY(-1px);
     box-shadow:
       var(--seam),

@@ -572,6 +572,7 @@ const current = computed(
   }
   .methods {
     padding-inline: 2px;
+    grid-template-columns: 1fr 1.25fr 1fr 1fr 1fr 1.05fr;
   }
   .methods button span {
     font-size: 0.6875rem;

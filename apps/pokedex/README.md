@@ -18,8 +18,8 @@ Each component that shows data declares it in a `<fragment lang="graphql">` bloc
 template: `SpeciesOverview`, `FieldGuideSpecies`, `EntryArchive`, `DefenseProfile` and
 `EvolutionFamily` for the species screens, `MoveRow`, `AbilityRow`, `ItemRow`, `MoveFacts` and
 `BagItem` for the lists and their records. A page selects only what it filters, sorts or links by,
-and `TypeExample` reads the name and number for the portrait on the Types screen. A read can start
-from a cached part of a record, so a component that uses `useQuery` directly checks `partial` first.
+and `TypeExample` reads the name and number for the portrait on the Types screen. A read withholds incomplete data until its fields are cached; only screens marked `@partial`
+(`PartyBoard` and `PartyPreview`) opt into partial frames and check `isComplete(data)`.
 
 | What                                                    | Where                                                                                               |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -77,8 +77,9 @@ and right arrow keys changes the species and keeps the selected screen.
 
 - **Overview** opens at `/6`. Switch between artwork, sprites, the model and the card here.
 - **Stats** at `/6#stats` shows all six ranges and trained values. Select a row or a point on
-  the radar and change IVs and EVs with the sliders or number fields. Pick a nature for any
-  stat except HP and compare levels 50 and 100. **?** explains the minimum and maximum.
+  the radar and change IVs and EVs with the sliders or number fields. Tap either end value
+  to set the minimum or maximum. Pick a nature to see its effect on the selected stat and
+  compare levels 50 and 100. Nature leaves HP unchanged. **?** explains the stat ranges.
 - **Field** at `/6#field` compares height with a 1.7 m trainer. Select an ability to see its
   effect and the other species with that ability. The capture gauge assumes a Poké Ball, full
   HP and no status condition. Friendship, training yields, growth and breeding follow.
@@ -86,8 +87,9 @@ and right arrow keys changes the species and keeps the selected screen.
   the entry. A species with just one entry opens directly to the text.
 - **Defense** at `/6#defense` shows incoming damage before abilities and items. Read clockwise
   from the top, or across the keys on a small screen. Weaknesses come first, strongest first.
-  Arrows point to weaknesses, a double bar marks immunity and a single bar marks resistance.
-  Neutral keys have no multiplier. Select an attack to see how each defending type contributes.
+  Arrows point inward for weaknesses and outward for resistances. Double arrows and solid
+  badges mark 4× and ¼×. Two bars mark immunity. Neutral keys have no multiplier.
+  Select an attack to see how each defending type contributes.
 - **Evolution** at `/133#evolution` shows all eight paths from Eevee. Focus a species to
   highlight its ancestors. Choose a condition for its alternate triggers or follow an item to the Bag.
 - **Moves** reads generations I–IX together. Use `/6?gen=1#moves` to link to the first generation.
@@ -121,8 +123,10 @@ out of view. The same holds for a move opened from a species.
 - **Add a member** and **Replace a member** share the dock’s picker. Type a name, Japanese name
   or number, or select **Favorites**. Up, Down, Page Up, Page Down, Home and End move the
   highlight through the full roster while typing stays in search. The party page previews how
-  the choice changes weaknesses. Tap a species or press Enter to choose it. Escape cancels.
+  many more (+1) or fewer (−1) members would be weak to each attack. The 4× marker flags a
+  change in double weaknesses. Tap a species or press Enter to choose it. Escape cancels.
 - **Loadout** uses Pokémon Champions rules. Choose an ability, a held item and up to four moves.
+  Training is available while the move list loads. If the list fails to load, choose **Retry**.
   Only the member’s own Mega Stones appear. The box flags duplicate items and reminds you that
   only one Pokémon can Mega Evolve per battle. If a species is absent or its Champions moves
   are unpublished, the editor identifies the fallback to its newest mainline game.
@@ -335,11 +339,12 @@ The blue lens opens telemetry. The three lamps indicate offline or a warning (re
 progress (yellow) and ready (green). The sun and moon switch toggles **Light · Crimson Field**
 and **Dark · Rotom Obsidian**. The dark finish pairs a deep crimson shell with a graphite display
 tinted by the active species. The app remembers the choice on this device and respects the
-system’s reduced motion preference. The dice button rolls as it opens a random species.
+system’s reduced motion preference. Type buttons release a brief burst of sparks, leaves,
+droplets or other particles matching the type. The dice button rolls as it opens a random species.
 
 CSS Forge generates both finishes and the 18 type swatches from `cssforge.config.ts`. The active
-species’ primary and secondary types tint the display. The bezel, focus ring and active section
-pick up the primary colour. `RouteIndicator.vue` measures the selected tab and slides the highlight
+species’ primary and secondary types tint the display. The bezel and active section pick up
+the primary colour. `RouteIndicator.vue` measures the selected tab and slides the highlight
 without moving the tabs.
 
 Choose the magnifying glass or press **⌘K** or **Ctrl+K** to find a species, type, tool or theme
@@ -538,9 +543,9 @@ component ── fragment ──▶ normalized cache ◀── keys ── devic
 ```
 
 - **Links.** The device returns only the keys of a member's species, moves, ability and item. The
-  cache joins them to records the app already holds. When a screen's fragment reads `partial`,
-  `useTeamRecords()` asks for the rest of every team in one request: 3 KB for a full team, where the
-  four index lists it replaced are 488 KB.
+  cache joins them to records the app already holds. When a screen's `@partial` fragment data is not
+  yet `isComplete(data)`, `useTeamRecords()` asks for the rest of every team in one request: 3 KB
+  for a full team, where the four index lists it replaced are 488 KB.
 - **Writes.** `useTeams()` sends mutations with an optimistic result through `client.mutate`.
   `useMutation` would put them in the local-first queue, which waits for a network the device does
   not need, so a team edited offline never counts as waiting to sync.

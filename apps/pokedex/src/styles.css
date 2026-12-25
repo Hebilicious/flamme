@@ -113,7 +113,7 @@
   --lift: 0 2px 0 #0a131c2b, 0 6px 16px #0a131c12;
   --float: 0 16px 48px #03102147, 0 3px 10px #03102133;
   --scrim: #07101db3;
-  --snap: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --snap: cubic-bezier(0.25, 1, 0.5, 1);
   --travel: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 [data-type] {
@@ -135,6 +135,100 @@
 }
 .type-label {
   color: var(--type-fg);
+}
+[data-bucket$='weak'] {
+  --damage: var(--damage-weak);
+}
+[data-bucket$='resist'] {
+  --damage: var(--damage-resist);
+}
+[data-bucket='immune'] {
+  --damage: var(--damage-immune);
+}
+.damage-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16em;
+  padding: 0.08em 0.36em;
+  white-space: nowrap;
+  border-radius: 0.45em;
+  font: 700 1em/1.12 var(--display);
+  color: var(--on-damage);
+  background: var(--damage);
+}
+:is([data-bucket='weak'], [data-bucket='resist']) .damage-badge {
+  background: color-mix(in srgb, var(--damage) 5%, var(--panel));
+  color: var(--damage);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+[data-bucket^='quad-'] .damage-badge::before {
+  content: '';
+  width: 0.6em;
+  height: 0.75em;
+  background: currentColor;
+  clip-path: polygon(
+    0 28%,
+    50% 0,
+    100% 28%,
+    100% 50%,
+    50% 22%,
+    0 50%,
+    0 78%,
+    50% 50%,
+    100% 78%,
+    100% 100%,
+    50% 72%,
+    0 100%
+  );
+}
+[data-bucket='quad-resist'] .damage-badge::before {
+  rotate: 180deg;
+}
+[data-bucket='immune'] .damage-badge::before {
+  content: '';
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  border: 0.1em solid currentColor;
+  background: linear-gradient(135deg, transparent 40%, currentColor 40% 60%, transparent 60%);
+}
+.damage-key {
+  --ring-offset: 1px;
+  --face: var(--type-color);
+  --edge-tone: var(--damage);
+  color: var(--chip-ink);
+  background: var(--glass), var(--face);
+  border: 1px solid var(--edge-tone);
+  box-shadow: var(--lift), var(--seam);
+}
+.damage-key[data-bucket='neutral'] {
+  --face: var(--glass-face);
+  --edge-tone: var(--divider);
+  color: var(--ink);
+  box-shadow: var(--seam);
+}
+.damage-key[data-bucket='neutral'] svg {
+  color: var(--type-fg);
+}
+.damage-key[data-bucket='resist'] {
+  --face: color-mix(in srgb, var(--type-color) 28%, var(--panel));
+  color: var(--ink);
+}
+.damage-key[data-bucket='resist'] svg {
+  color: color-mix(in srgb, var(--type-fg) 82%, var(--ink));
+}
+.damage-key[data-bucket^='quad-'] {
+  border: 3px double var(--damage);
+}
+.damage-key[data-bucket='quad-weak'] {
+  box-shadow:
+    var(--seam),
+    0 2px 12px color-mix(in srgb, var(--damage) 46%, transparent);
+}
+.damage-key[data-bucket='immune'] {
+  border-width: 2px;
+  background: repeating-linear-gradient(-45deg, #ffffff38 0 4px, transparent 4px 9px), var(--face);
 }
 .nav-slab,
 .device-title,
@@ -248,7 +342,6 @@
   --control-plate: color-mix(in srgb, var(--ink) 10%, transparent);
   --control-plate-light: color-mix(in srgb, var(--panel) 32%, transparent);
   font: 400 100%/1.4 var(--body);
-  font-variant-numeric: tabular-nums;
   color: var(--ink);
   background: var(--housing);
   accent-color: var(--key);
@@ -291,6 +384,7 @@
 *::before,
 *::after {
   box-sizing: border-box;
+  font-variant-numeric: tabular-nums !important;
 }
 html,
 body,
@@ -341,8 +435,11 @@ button {
   padding: 0;
   background: none;
 }
-button:enabled:active {
-  transform: scale(0.97);
+@media (prefers-reduced-motion: no-preference) {
+  button:enabled:active {
+    transform: scale(0.97);
+    transition-duration: 70ms;
+  }
 }
 button:disabled {
   cursor: default;
@@ -354,11 +451,9 @@ a {
   --light-yellow: var(--ring, var(--focus));
   outline: 3px solid var(--light-yellow);
   outline-offset: var(--ring-offset, 2px);
-  box-shadow: 0 0 0 2px var(--ring-gap, var(--deck));
 }
 .rail {
-  --ring-gap: var(--rail);
-  --ring: var(--signal, var(--contact));
+  --ring: var(--contact);
   background: var(--rail);
   color: var(--on-rail);
 }
@@ -419,8 +514,8 @@ a {
   transition: transform 120ms var(--snap);
 }
 @media (hover: hover) and (pointer: fine) {
-  .key:not(:disabled):hover,
-  .field:hover {
+  .key:not(:disabled, :focus-visible):hover,
+  .field:hover:not(:focus-within) {
     border-color: var(--accent-ink, var(--focus));
     box-shadow:
       var(--seam),
@@ -430,7 +525,7 @@ a {
   .key:not(.primary, :disabled, [aria-pressed='true']):hover {
     background: color-mix(in srgb, var(--type-color) 12%, var(--panel));
   }
-  .icon-key:enabled:hover {
+  .icon-key:enabled:hover:not(:focus-visible) {
     background: color-mix(in srgb, currentColor 12%, transparent);
     box-shadow: inset 0 0 0 1px currentColor;
   }
@@ -499,7 +594,7 @@ a {
   background: var(--panel);
   color: var(--muted);
 }
-.field:focus-within {
+.field:has(input:focus-visible) {
   outline: 3px solid var(--ring, var(--focus));
   outline-offset: 2px;
 }
@@ -512,6 +607,12 @@ a {
   min-width: 0;
   width: 100%;
   line-height: 1.5rem;
+}
+@media (max-width: 48rem) {
+  .field input {
+    min-height: var(--hit);
+    margin-block: -1px;
+  }
 }
 .field input::placeholder {
   color: var(--muted);
@@ -543,6 +644,10 @@ a {
   transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
+  :is(button, a, summary, [role='button']):active,
+  :is(.key, .icon-key):active > svg {
+    transform: none !important;
+  }
   *,
   *::before,
   *::after,

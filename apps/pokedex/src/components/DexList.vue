@@ -850,10 +850,10 @@ defineExpose({ focusSearch });
     color: var(--accent-ink);
     background: var(--inset);
   }
-  .dex :deep(.dex-chip:hover:enabled) {
+  .dex :deep(.dex-chip:hover:enabled:not(:focus)) {
     box-shadow: inset 0 0 0 1px var(--accent-ink);
   }
-  .view-switch button:hover {
+  .view-switch button:hover:not(:focus) {
     box-shadow: inset 0 0 0 1px currentColor;
   }
 }
@@ -933,7 +933,7 @@ kbd {
   grid-area: view;
   display: flex;
   background: var(--inset);
-  border-radius: 9px;
+  border-radius: 8px;
   padding: 2px;
   box-shadow:
     inset 0 1px 3px #0003,
@@ -1003,7 +1003,7 @@ th button {
   gap: 0.1875rem;
   color: var(--on-rail);
   position: relative;
-  --ring: var(--signal);
+  --ring: var(--contact);
   --ring-offset: -4px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -1182,6 +1182,10 @@ th button span {
   }
   .view-switch {
     justify-self: end;
+    padding-block: 0;
+  }
+  .view-switch button {
+    min-height: var(--hit);
   }
   .dex-count {
     font-size: 0.75rem;

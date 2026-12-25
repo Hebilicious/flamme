@@ -6,12 +6,12 @@ import MoveLearners from './MoveLearners.gql';
 import SpeciesRoster from './SpeciesRoster.vue';
 
 const props = defineProps<{ readonly slug: string; readonly count: number }>();
-const { data, partial, pending } = useFragment(() => learnersOf(props.slug), MoveLearners, {
+const { data, pending } = useFragment(() => learnersOf(props.slug), MoveLearners, {
   fetchMissing: true,
 });
 const { retry } = useRecordSpecies('move');
 const groups = computed(() =>
-  data.value && !partial.value ? [{ label: 'Learners', members: data.value.learners }] : null,
+  data.value ? [{ label: 'Learners', members: data.value.learners }] : null,
 );
 </script>
 

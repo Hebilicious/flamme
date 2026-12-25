@@ -1,5 +1,5 @@
 <fragment lang="graphql">
-fragment PartyPreview on TeamBox {
+fragment PartyPreview on TeamBox @partial {
   activeTeam {
     id
   }
@@ -32,7 +32,7 @@ fragment PartyPreview on TeamBox {
 
 <script setup vapor lang="ts">
 import { computed, nextTick, shallowRef } from 'vue';
-import { useFragment, useQuery } from '@flamme-graphql/vue';
+import { isComplete, useFragment, useQuery } from '@flamme-graphql/vue';
 import { useRoute } from 'vue-router';
 import { formatDexNumber } from '../../shared/dex-search.js';
 import { loadedSpeciesList } from '../dex-types.js';
@@ -52,10 +52,14 @@ import NavLink from './NavLink.vue';
 const emit = defineEmits<{ readonly close: [] }>();
 const route = useRoute();
 const { box, partyIds, toggleMember, isFull } = useTeams();
-const { data: preview, partial } = useFragment(box, PartyPreview);
-useTeamRecords(partial);
+const { data: preview } = useFragment(box, PartyPreview);
+const incomplete = computed(() => preview.value !== null && !isComplete(preview.value));
+const { fetching } = useTeamRecords(incomplete);
 const members = computed(
-  () => preview.value?.teams.find(({ id }) => id === preview.value?.activeTeam.id)?.members ?? [],
+  () =>
+    preview.value?.teams
+      ?.find((team) => team?.id === preview.value?.activeTeam?.id)
+      ?.members?.flatMap((member) => (member ? [member] : [])) ?? [],
 );
 const warning = computed(() => heldItemWarning(members.value.map(({ item }) => item)).warning);
 const tools = shallowRef<HTMLElement | null>(null);
@@ -71,7 +75,12 @@ const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
 <template>
   <InstrumentSheet title="Battle Box" class="party-sheet" @close="emit('close')">
     <TeamSwitcher />
-    <div v-if="members.length" class="members" :class="{ full: isFull }">
+    <div
+      v-if="members.length"
+      class="members"
+      :class="{ full: isFull }"
+      :aria-busy="incomplete && fetching"
+    >
       <div v-for="{ id, species, item, moves, alignment } in members" :key="id" class="member">
         <NavLink
           :to="speciesLocation(species.id, generationFromQuery(route.query['gen']), route.query)"
@@ -85,6 +94,7 @@ const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
         </NavLink>
         <NavLink v-if="item" :to="{ path: '/items', query: { item: item.slug } }" class="gear">
           <ItemIcon v-if="item.name" :icon="item.icon" />
+          <InstrumentIcon v-else name="items" :size="16" />
           {{ item.name ?? item.slug.replaceAll('-', ' ') }}
         </NavLink>
         <span v-else class="gear">No item</span>
@@ -107,9 +117,14 @@ const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
     <button type="button" class="key" v-else-if="errors?.length" @click="refetch()">
       Retry species
     </button>
-    <p v-else-if="!loadedSpeciesList(data)" class="legend">Loading species…</p>
+    <p v-else-if="!loadedSpeciesList(data)" class="legend loading" role="status">
+      Loading species…
+    </p>
     <NavLink v-else to="/dex?focus=search" class="key">Open Dex</NavLink>
     <template #actions>
+      <span v-if="incomplete && fetching" class="hydrating" role="status"
+        >Loading team details…</span
+      >
       <div ref="tools">
         <NavLink class="key primary" to="/party">Party tools</NavLink>
       </div>
@@ -134,6 +149,16 @@ const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
 }
 .party-sheet :deep(.team-rail) {
   flex: none;
+}
+.loading {
+  flex: 1;
+  margin: 0;
+  padding: 1rem 0.25rem;
+}
+.hydrating {
+  margin-inline-end: auto;
+  color: var(--muted);
+  font: 500 0.75rem/1.3 var(--digits);
 }
 .members {
   order: 2;
@@ -169,8 +194,13 @@ const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
 }
 .gear {
   --item-size: 32px;
+  text-transform: capitalize;
   font-size: 0.8125rem;
   color: var(--muted);
+}
+.gear > svg {
+  flex: none;
+  width: var(--item-size);
 }
 .trainer small {
   display: block;
@@ -182,6 +212,8 @@ const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
 }
 .preview-moves {
   display: grid;
+  min-height: var(--hit);
+  align-content: center;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   grid-column: 1/-1;
@@ -210,6 +242,17 @@ const index = computed(() => loadedSpeciesList(data.value)?.speciesList ?? []);
   }
   .gear {
     --item-size: 26px;
+  }
+}
+@media (max-height: 41rem) {
+  .party-sheet :deep(.sheet-body) {
+    height: calc(100dvh - 4px);
+  }
+  .party-sheet :deep(.sheet-actions) {
+    padding-block: 6px;
+  }
+  .party-sheet :deep(.picker-window) {
+    flex-basis: 4.5rem;
   }
 }
 </style>

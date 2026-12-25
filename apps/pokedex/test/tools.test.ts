@@ -392,6 +392,7 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
   expect(wrapper.find('.reading strong').text()).toBe('2×');
   await wrapper.find('.keypad [data-type="ground"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['type'] === 'ground', client);
+  await wrapper.find('[aria-label="Add a second type"]').trigger('click');
   await wrapper.find('.keypad [data-type="rock"]').trigger('click');
   await waitFor(() => wrapper.find('.reading').text().includes('4×'), client);
   expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=ground&type2=rock');
@@ -469,6 +470,12 @@ it('keeps a single type when the second repeats and lets the player test its own
   const { wrapper, client } = app;
   expect(wrapper.find('.match a').attributes('href')).toBe('/dex?type=water');
   expect(wrapper.find('.reading strong').text()).toBe('2×');
+  await wrapper.find('.keypad button[data-type="fire"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'fire', client);
+  expect(app.router.currentRoute.value.query['type2']).toBeUndefined();
+  await wrapper.find('.keypad button[data-type="water"]').trigger('click');
+  await waitFor(() => app.router.currentRoute.value.query['type'] === 'water', client);
+  expect(app.router.currentRoute.value.query['type2']).toBeUndefined();
   await wrapper.find('[aria-label="Add a second type"]').trigger('click');
   await wrapper.find('.keypad button[data-type="ground"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['type2'] === 'ground', client);
