@@ -81,6 +81,8 @@ loading     global
 policy      CacheOrNetwork
 partial     false
 pagination  species.moves (cursor, SinglePage, pageSize 1)
+cardinality default(1) (maxDepth 1, 1 list(s))
+            species.moves  MoveConnection!  default(1)
 keys        species  Species  id
 ```
 
