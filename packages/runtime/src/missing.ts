@@ -89,6 +89,7 @@ interface PendingEntry {
   readonly force: boolean;
   readonly startedSeq: number;
   readonly signal?: AbortSignal;
+  promise?: Promise<readonly GraphQLResponseError[]>;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -794,8 +795,9 @@ export class MissingFieldBatcher {
     const force = options?.force === true;
     const startedSeq = ++this.#seq;
 
+    let entry!: PendingEntry;
     const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
-      this.#pending.push({
+      entry = {
         artifact,
         companion,
         target,
@@ -815,10 +817,12 @@ export class MissingFieldBatcher {
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
-      });
+      };
+      this.#pending.push(entry);
       this.#schedule();
     });
 
+    entry.promise = promise;
     if (!force) {
       this.#inFlight.set(dedupeKey, promise);
     }
@@ -827,9 +831,8 @@ export class MissingFieldBatcher {
 
   #clearInFlight(entry: PendingEntry): void {
     if (
-      !entry.force &&
       entry.generation === this.#resetGeneration &&
-      (this.#lastWrittenSeq.get(entry.targetKey) ?? 0) <= entry.startedSeq
+      this.#inFlight.get(entry.dedupeKey) === entry.promise
     ) {
       this.#inFlight.delete(entry.dedupeKey);
     }
@@ -1212,8 +1215,8 @@ export class MissingFieldBatcher {
     node: Readonly<Record<string, unknown>>,
     scalars: ScalarCodecs | undefined,
   ): void {
-    this.#lastWrittenSeq.set(entry.targetKey, entry.startedSeq);
     if (entry.force) {
+      this.#lastWrittenSeq.set(entry.targetKey, entry.startedSeq);
       const prefix = `${entry.targetKey}::`;
       for (const key of this.#inFlight.keys()) {
         if (key.startsWith(prefix)) {
