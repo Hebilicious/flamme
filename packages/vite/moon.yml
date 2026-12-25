@@ -18,6 +18,8 @@ tasks:
       - '/packages/runtime/package.json'
       - '/packages/local/src/**/*'
       - '/packages/local/package.json'
+      - '/packages/router/src/**/*'
+      - '/packages/router/package.json'
     args:
       [
         '--project',

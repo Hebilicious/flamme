@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 139
+exports: 174
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -547,6 +547,28 @@ class EmitError extends Error {
 }
 ```
 
+### `GitError`
+
+`class` · `src/diagnostics.ts`
+
+```ts
+class GitError extends Error {
+  readonly code: "FLM2014";
+  constructor(message: string);
+}
+```
+
+### `ManifestError`
+
+`class` · `src/diagnostics.ts`
+
+```ts
+class ManifestError extends Error {
+  readonly code: "FLM2013";
+  constructor(message: string);
+}
+```
+
 ### `SchemaError`
 
 `class` · `src/diagnostics.ts`
@@ -1071,6 +1093,7 @@ interface DocumentExplanation {
   readonly paginated: readonly (readonly string[])[];
   readonly refetch?: RefetchSpec;
   readonly variables: readonly ExplainVariable[];
+  readonly cardinality: DocumentCardinality;
   readonly types: readonly string[];
 }
 ```
@@ -1194,6 +1217,431 @@ interface FragmentSpreadSite {
 ```ts
 interface ReferencesResult extends FragmentReferences {
   readonly diagnostics: readonly Diagnostic[];
+}
+```
+
+### `analyzeSchemaUsage`
+
+`function` · `src/usage.ts`
+
+```ts
+async function analyzeSchemaUsage(
+  config: ResolvedConfig,
+  options?: SchemaUsageOptions,
+): Promise<SchemaUsageReport>;
+```
+
+### `OverlapEquality`
+
+`type` · `src/usage.ts`
+
+```ts
+type OverlapEquality = "exact" | "conditional";
+```
+
+### `RootFieldOverlap`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface RootFieldOverlap {
+  readonly field: string;
+  readonly equality: OverlapEquality;
+  readonly canonicalArgs: string;
+  readonly operations: readonly RootFieldSelectionSite[];
+  readonly client?: string;
+}
+```
+
+### `RootFieldSelectionSite`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface RootFieldSelectionSite {
+  readonly operation: string;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly alias?: string;
+  readonly args: string;
+  readonly hasVariables: boolean;
+}
+```
+
+### `SchemaUsageOptions`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface SchemaUsageOptions {
+  readonly type?: string | undefined;
+  readonly unused?: boolean | undefined;
+  readonly overlaps?: boolean | undefined;
+  readonly client?: string | undefined;
+}
+```
+
+### `SchemaUsageReport`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface SchemaUsageReport {
+  readonly client?: string;
+  readonly clients?: readonly string[];
+  readonly documents: number;
+  readonly unusedOnly: boolean;
+  readonly unusedNote?: string;
+  readonly entries: readonly UsageEntry[];
+  readonly overlaps?: readonly RootFieldOverlap[];
+  readonly diagnostics: readonly Diagnostic[];
+  readonly typeFilterMatched: boolean;
+  readonly availableTypes: readonly string[];
+}
+```
+
+### `UsageEntry`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface UsageEntry {
+  readonly coordinate: string;
+  readonly parentType: string;
+  readonly parentKind: UsageTypeKind;
+  readonly name: string;
+  readonly memberKind: UsageMemberKind;
+  readonly type: string;
+  readonly deprecated: boolean;
+  readonly deprecationReason?: string;
+  readonly used: boolean;
+  readonly aliases: readonly string[];
+  readonly operations: readonly string[];
+  readonly sites: readonly UsageSite[];
+  readonly client?: string;
+}
+```
+
+### `UsageMemberKind`
+
+`type` · `src/usage.ts`
+
+```ts
+type UsageMemberKind = "field" | "inputField" | "enumValue" | "unionMember";
+```
+
+### `UsageSite`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface UsageSite {
+  readonly document: string;
+  readonly kind: ArtifactKind;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly alias?: string;
+  readonly operations: readonly string[];
+}
+```
+
+### `UsageTypeKind`
+
+`type` · `src/usage.ts`
+
+```ts
+type UsageTypeKind = "object" | "interface" | "union" | "enum" | "input";
+```
+
+### `analyzeSchemaImpact`
+
+`function` · `src/impact.ts`
+
+```ts
+async function analyzeSchemaImpact(
+  config: ResolvedConfig,
+  options: SchemaImpactOptions,
+): Promise<SchemaImpactReport>;
+```
+
+### `AffectedDeployedOperation`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface AffectedDeployedOperation {
+  readonly manifest: string;
+  readonly operation: string;
+  readonly id?: string;
+  readonly deployedOnly: boolean;
+  readonly errors: readonly string[];
+}
+```
+
+### `AffectedSourceSite`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface AffectedSourceSite {
+  readonly document: string;
+  readonly kind: ArtifactKind;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly operations: readonly string[];
+  readonly errors: readonly string[];
+}
+```
+
+### `ImpactChange`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface ImpactChange {
+  readonly severity: ImpactSeverity;
+  readonly kind: string;
+  readonly coordinate: string;
+  readonly message: string;
+  readonly affectedSource: readonly AffectedSourceSite[];
+  readonly affectedDeployed: readonly AffectedDeployedOperation[];
+}
+```
+
+### `ImpactFailOn`
+
+`type` · `src/impact.ts`
+
+```ts
+type ImpactFailOn = "breaking" | "risk" | "deprecated" | "none";
+```
+
+### `ImpactSeverity`
+
+`type` · `src/impact.ts`
+
+```ts
+type ImpactSeverity = "breaking" | "risk" | "deprecated" | "safe";
+```
+
+### `ImpactSummary`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface ImpactSummary {
+  readonly breaking: number;
+  readonly risk: number;
+  readonly deprecated: number;
+  readonly safe: number;
+  readonly sourceDocuments: number;
+  readonly deployedOperations: number;
+  readonly deployedOnlyOperations: number;
+}
+```
+
+### `SchemaImpactOptions`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface SchemaImpactOptions {
+  readonly nextSchema: string;
+  readonly manifests?: readonly string[] | undefined;
+  readonly failOn?: ImpactFailOn | undefined;
+  readonly client?: string | undefined;
+  readonly cwd?: string | undefined;
+}
+```
+
+### `SchemaImpactReport`
+
+`interface` · `src/impact.ts`
+
+```ts
+interface SchemaImpactReport {
+  readonly ok: boolean;
+  readonly failOn: ImpactFailOn;
+  readonly client?: string;
+  readonly summary: ImpactSummary;
+  readonly changes: readonly ImpactChange[];
+  readonly diagnostics: readonly Diagnostic[];
+}
+```
+
+### `analyzeDocumentCardinality`
+
+`function` · `src/cardinality.ts`
+
+```ts
+function analyzeDocumentCardinality(
+  schemaSdl: string,
+  documentRaw: string,
+  options?: DocumentCardinalityOptions,
+): DocumentCardinality;
+```
+
+### `CardinalityBound`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface CardinalityBound {
+  readonly kind: CardinalityBoundKind;
+  readonly value?: number;
+  readonly argument?: string;
+  readonly variable?: string;
+}
+```
+
+### `CardinalityBoundKind`
+
+`type` · `src/cardinality.ts`
+
+```ts
+type CardinalityBoundKind = "literal" | "default" | "variable" | "unbounded";
+```
+
+### `CardinalityEntry`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface CardinalityEntry {
+  readonly path: readonly string[];
+  readonly fieldType: string;
+  readonly connection: boolean;
+  readonly depth: number;
+  readonly ownBound: CardinalityBound;
+  readonly effectiveBound: CardinalityBound;
+}
+```
+
+### `DocumentCardinality`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface DocumentCardinality {
+  readonly lists: readonly CardinalityEntry[];
+  readonly maxDepth: number;
+  readonly worstBound?: CardinalityBound;
+  readonly literalCount: number;
+  readonly defaultCount: number;
+  readonly variableCount: number;
+  readonly unboundedCount: number;
+}
+```
+
+### `DocumentCardinalityOptions`
+
+`interface` · `src/cardinality.ts`
+
+```ts
+interface DocumentCardinalityOptions {
+  readonly documentName?: string | undefined;
+  readonly variableDefaults?: Readonly<Record<string, number>> | undefined;
+}
+```
+
+### `analyzeOperationsDiff`
+
+`function` · `src/diff.ts`
+
+```ts
+async function analyzeOperationsDiff(
+  config: ResolvedConfig,
+  options?: OperationsDiffOptions,
+): Promise<OperationsDiffReport>;
+```
+
+### `DiffBaseSource`
+
+`type` · `src/diff.ts`
+
+```ts
+type DiffBaseSource = "persisted" | "compiled";
+```
+
+### `DiffFailOn`
+
+`type` · `src/diff.ts`
+
+```ts
+type DiffFailOn = "none" | "regression" | "unbounded" | "removed" | "any";
+```
+
+### `DiffOperationEntry`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface DiffOperationEntry {
+  readonly name: string;
+  readonly kind: ArtifactKind;
+  readonly status: DiffOperationStatus;
+  readonly beforeCardinality?: DocumentCardinality;
+  readonly afterCardinality?: DocumentCardinality;
+  readonly regression?: string;
+}
+```
+
+### `DiffOperationStatus`
+
+`type` · `src/diff.ts`
+
+```ts
+type DiffOperationStatus = "added" | "removed" | "changed";
+```
+
+### `OperationsDiffOptions`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface OperationsDiffOptions {
+  readonly base?: string | undefined;
+  readonly markdown?: boolean | undefined;
+  readonly failOn?: DiffFailOn | undefined;
+  readonly client?: string | undefined;
+}
+```
+
+### `OperationsDiffReport`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface OperationsDiffReport {
+  readonly ok: boolean;
+  readonly baseRef: string;
+  readonly mergeBase: string;
+  readonly baseSource: DiffBaseSource;
+  readonly failOn: DiffFailOn;
+  readonly client?: string;
+  readonly summary: OperationsDiffSummary;
+  readonly operations: readonly DiffOperationEntry[];
+  readonly markdown?: string;
+  readonly diagnostics: readonly Diagnostic[];
+}
+```
+
+### `OperationsDiffSummary`
+
+`interface` · `src/diff.ts`
+
+```ts
+interface OperationsDiffSummary {
+  readonly added: number;
+  readonly removed: number;
+  readonly changed: number;
+  readonly unchanged: number;
+  readonly renamed: number;
+  readonly regressions: number;
+  readonly unbounded: number;
 }
 ```
 
@@ -1333,6 +1781,10 @@ interface NativeModule {
   version(): string;
   compile(requestJson: string): string;
   compileProject(requestJson: string): string;
+  analyzeUsage?(requestJson: string): string;
+  analyzeImpact?(requestJson: string): string;
+  analyzeCardinality?(requestJson: string): string;
+  analyzeDiff?(requestJson: string): string;
   lspCreateSession?(presetJson: string): number;
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   lspCloseSession?(sessionId: number): void;

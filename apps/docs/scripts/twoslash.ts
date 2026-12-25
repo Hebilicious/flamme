@@ -264,6 +264,70 @@ declare module 'virtual:flamme/routes' {
 declare module 'virtual:flamme/manifest' {
   export const documents: readonly string[];
 }
+declare module '$flamme' {
+  import type { Artifact, FragmentRef, KeyConfig } from '@flamme-graphql/runtime';
+  export const cacheKeys: KeyConfig;
+  export const cacheMerge: Readonly<Record<string, boolean>>;
+  export const defaultKeys: readonly string[];
+  export function graphql(
+    source: string,
+  ): Artifact<'query', Record<string, unknown>, Record<string, unknown>>;
+  export interface SpeciesCard$key {
+    readonly ' $fragments': { readonly SpeciesCard: FragmentRef };
+  }
+  export interface SpriteInfo$key {
+    readonly ' $fragments': { readonly SpriteInfo: FragmentRef };
+  }
+  export interface Info$result {
+    readonly species: ({ readonly id: number; readonly name: string } & SpriteInfo$key) | null;
+  }
+  export const SpeciesDetail: Artifact<
+    'query',
+    { readonly species: { readonly id: number; readonly name: string } | null },
+    { readonly id: number }
+  >;
+  export const SpeciesWithBio: Artifact<
+    'query',
+    { readonly species: { readonly id: number; readonly name: string; readonly bio?: string } | null },
+    { readonly id?: number }
+  >;
+  export const SpeciesCard: Artifact<
+    'fragment',
+    {
+      readonly id: number;
+      readonly name: string;
+      readonly sprites: { readonly front: string };
+    },
+    never,
+    SpeciesCard$key
+  >;
+  export const OnMessage: Artifact<
+    'subscription',
+    { readonly messageAdded: { readonly id: string; readonly body: string } }
+  >;
+  export const Info: Artifact<'query', Info$result, { readonly id: number }>;
+  export const SpriteInfo: Artifact<
+    'fragment',
+    { readonly id: number; readonly name: string; readonly sprites: { readonly front: string } },
+    never,
+    SpriteInfo$key
+  >;
+}
+declare module '$flamme/routes' {
+  import type { FlammeRoute } from '@flamme-graphql/router/auto';
+  export const records: readonly FlammeRoute[];
+  export const pages: Readonly<Record<string, unknown>>;
+}
+declare module '$flamme/clients' {
+  export type ClientName = 'shop' | 'cms';
+}
+declare module '$flamme/*' {
+  import type { KeyConfig, ScalarCodec } from '@flamme-graphql/runtime';
+  export const cacheKeys: KeyConfig;
+  export const cacheMerge: Readonly<Record<string, boolean>>;
+  export const defaultKeys: readonly string[];
+  export const scalars: Readonly<Record<string, ScalarCodec>>;
+}
 declare module 'vue-router/experimental/vapor' {
   import type { DefineComponent } from 'vue';
   export const RouterLink: DefineComponent<{ readonly to: string | Record<string, unknown> }>;
@@ -284,7 +348,11 @@ let cachedHost: TwoslashHost | undefined;
 
 const PACKAGE_PATHS: Readonly<Record<string, readonly string[]>> = {
   '@flamme-graphql/runtime': ['packages/runtime/dist/public.d.ts'],
+  '@flamme-graphql/runtime/core': ['packages/runtime/dist/core.d.ts'],
+  '@flamme-graphql/runtime/testing': ['packages/runtime/dist/testing.public.d.ts'],
   '@flamme-graphql/vue': ['packages/vue/dist/index.d.ts'],
+  '@flamme-graphql/vue/devtools': ['packages/vue/dist/devtools.d.ts'],
+  '@flamme-graphql/vue/testing': ['packages/vue/dist/testing.d.ts'],
   '@flamme-graphql/core': ['packages/core/dist/index.d.ts'],
   '@flamme-graphql/router': ['packages/router/dist/index.d.ts'],
   '@flamme-graphql/router/auto': ['packages/router/dist/auto.d.ts'],

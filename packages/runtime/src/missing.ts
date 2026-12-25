@@ -36,6 +36,13 @@ import {
   type ResolvedPersistedQueryConfig,
   type TransportRequest,
 } from './client.js';
+import {
+  allocateCorrelationId,
+  emitRequestTrace,
+  safeErrorMessage,
+  type RequestCause,
+  type RequestOutcomeKind,
+} from './causality.js';
 import { devWarn } from './dev.js';
 import { isIncluded } from './directives.js';
 import { isPending } from './loading.js';
@@ -44,7 +51,69 @@ import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
 import { mergeScalars, type ScalarCodecs } from './scalars.js';
 
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
+
 const clientDeferredReferences = new WeakSet<FragmentReference>();
+
+interface PendingJoinTrace {
+  readonly operationName: string;
+  readonly hash: string;
+  readonly cause: RequestCause;
+  readonly startedAt: number;
+}
+
+interface InFlightBatchMeta {
+  correlationId: number | null;
+  causes: RequestCause[];
+  readonly pendingJoiners: PendingJoinTrace[];
+}
+
+const batcherInFlightMeta = new WeakMap<MissingFieldBatcher, Map<string, InFlightBatchMeta>>();
+
+function batchMetaMapOf(batcher: MissingFieldBatcher): Map<string, InFlightBatchMeta> {
+  let map = batcherInFlightMeta.get(batcher);
+  if (map === undefined) {
+    map = new Map();
+    batcherInFlightMeta.set(batcher, map);
+  }
+  return map;
+}
+
+function emitMissingTrace(
+  client: Client,
+  params: {
+    readonly correlationId: number;
+    readonly operationName: string;
+    readonly hash: string;
+    readonly cause: RequestCause;
+    readonly causes: readonly RequestCause[];
+    readonly outcome: RequestOutcomeKind;
+    readonly after?: number;
+    readonly startedAt: number;
+    readonly endedAt: number;
+    readonly errors?: readonly string[];
+  },
+): void {
+  emitRequestTrace(client, {
+    correlationId: params.correlationId,
+    operationName: params.operationName,
+    kind: 'query',
+    hash: params.hash,
+    policy: 'NetworkOnly',
+    cause: params.cause,
+    causes: params.causes,
+    outcome: params.outcome,
+    ...(params.after === undefined ? {} : { after: params.after }),
+    startedAt: params.startedAt,
+    endedAt: params.endedAt,
+    durationMs: Math.max(0, params.endedAt - params.startedAt),
+    errors: params.errors ?? [],
+  });
+}
 
 /** Tags a fragment reference produced by a client-mode `@defer` spread (`defer: 'client'`). */
 export function markClientDeferredReference(reference: FragmentReference): FragmentReference {
@@ -78,6 +147,7 @@ interface PendingEntry {
   readonly dedupeKey: string;
   readonly epoch: number;
   readonly generation: number;
+  readonly cause?: RequestCause;
   readonly signal?: AbortSignal;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
@@ -589,14 +659,55 @@ export class MissingFieldBatcher {
     }
     this.#controllers.clear();
     const queued = this.#pending.splice(0);
-    for (const entry of queued) {
-      entry.resolve([]);
+    const queuedMetaMap = DEV ? batcherInFlightMeta.get(this) : undefined;
+    if (DEV) {
+      batcherInFlightMeta.delete(this);
     }
     this.#inFlight.clear();
     this.#attempted.clear();
     this.#warned.clear();
     if (this.#state !== 'disposed') {
       this.#state = 'idle';
+    }
+    for (const entry of queued) {
+      entry.resolve([]);
+    }
+    if (DEV && queued.length > 0) {
+      const now = Date.now();
+      for (const entry of queued) {
+        const queuedMeta = queuedMetaMap?.get(entry.dedupeKey);
+        const primaryCause = queuedMeta?.causes[0] ??
+          entry.cause ?? { reason: 'missing-fields', detail: entry.artifact.name };
+        const causes = queuedMeta?.causes ?? [primaryCause];
+        const correlationId = allocateCorrelationId(this.#client);
+        emitMissingTrace(this.#client, {
+          correlationId,
+          operationName: `${entry.artifact.name}_Missing_Query`,
+          hash: entry.companion.hash,
+          cause: primaryCause,
+          causes: [...causes],
+          outcome: 'aborted',
+          ...(primaryCause.after === undefined ? {} : { after: primaryCause.after }),
+          startedAt: now,
+          endedAt: now,
+        });
+        if (queuedMeta !== undefined) {
+          for (const joiner of queuedMeta.pendingJoiners) {
+            emitMissingTrace(this.#client, {
+              correlationId: allocateCorrelationId(this.#client),
+              operationName: joiner.operationName,
+              hash: joiner.hash,
+              cause: joiner.cause,
+              causes: [joiner.cause],
+              outcome: 'aborted',
+              after: correlationId,
+              startedAt: joiner.startedAt,
+              endedAt: now,
+            });
+          }
+          queuedMeta.pendingJoiners.length = 0;
+        }
+      }
     }
   }
 
@@ -627,7 +738,11 @@ export class MissingFieldBatcher {
   enqueue(
     artifact: Artifact,
     reference: FragmentReference,
-    options?: { readonly signal?: AbortSignal; readonly force?: boolean },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly force?: boolean;
+      readonly cause?: RequestCause;
+    },
   ): Promise<readonly GraphQLResponseError[]> {
     if (
       this.#state === 'disposed' ||
@@ -674,6 +789,37 @@ export class MissingFieldBatcher {
     if (options?.force !== true) {
       const existing = this.#inFlight.get(dedupeKey);
       if (existing !== undefined) {
+        if (DEV) {
+          const joinCause: RequestCause = options?.cause ?? {
+            reason: 'missing-fields',
+            detail: artifact.name,
+          };
+          const batchMeta = batcherInFlightMeta.get(this)?.get(dedupeKey);
+          const now = Date.now();
+          if (batchMeta !== undefined) {
+            batchMeta.causes.push(joinCause);
+            if (batchMeta.correlationId === null) {
+              batchMeta.pendingJoiners.push({
+                operationName: companion.name,
+                hash: companion.hash,
+                cause: joinCause,
+                startedAt: now,
+              });
+            } else {
+              emitMissingTrace(this.#client, {
+                correlationId: allocateCorrelationId(this.#client),
+                operationName: companion.name,
+                hash: companion.hash,
+                cause: joinCause,
+                causes: [joinCause],
+                outcome: 'deduped',
+                after: batchMeta.correlationId,
+                startedAt: now,
+                endedAt: now,
+              });
+            }
+          }
+        }
         return existing;
       }
     }
@@ -687,6 +833,9 @@ export class MissingFieldBatcher {
     const extra = extraVariableDefinitions(companion, target, reference.variables, usedVars);
     const epoch = this.#client.cache.dataEpoch;
     const generation = this.#resetGeneration;
+    const entryCause: RequestCause | undefined = DEV
+      ? (options?.cause ?? { reason: 'missing-fields', detail: artifact.name })
+      : undefined;
 
     const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
       this.#pending.push({
@@ -704,6 +853,7 @@ export class MissingFieldBatcher {
         dedupeKey,
         epoch,
         generation,
+        ...(entryCause === undefined ? {} : { cause: entryCause }),
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
@@ -713,6 +863,13 @@ export class MissingFieldBatcher {
 
     if (options?.force !== true) {
       this.#inFlight.set(dedupeKey, promise);
+      if (DEV && entryCause !== undefined) {
+        batchMetaMapOf(this).set(dedupeKey, {
+          correlationId: null,
+          causes: [entryCause],
+          pendingJoiners: [],
+        });
+      }
     }
     return promise;
   }
@@ -720,6 +877,9 @@ export class MissingFieldBatcher {
   #clearInFlight(entry: PendingEntry): void {
     if (entry.generation === this.#resetGeneration) {
       this.#inFlight.delete(entry.dedupeKey);
+      if (DEV) {
+        batcherInFlightMeta.get(this)?.delete(entry.dedupeKey);
+      }
     }
   }
 
@@ -880,9 +1040,74 @@ export class MissingFieldBatcher {
       hash: queryHash,
       raw: query,
     };
+    const batchCorrelationId = DEV ? allocateCorrelationId(this.#client) : 0;
+    const batchStartedAt = DEV ? Date.now() : 0;
+    const batchCauses: RequestCause[] = [];
+    if (DEV) {
+      const metaMap = batchMetaMapOf(this);
+      const pendingJoiners: PendingJoinTrace[] = [];
+      for (const entry of group) {
+        const queuedMeta = metaMap.get(entry.dedupeKey);
+        if (queuedMeta !== undefined) {
+          batchCauses.push(...queuedMeta.causes);
+          pendingJoiners.push(...queuedMeta.pendingJoiners);
+          queuedMeta.pendingJoiners.length = 0;
+        } else {
+          batchCauses.push(
+            entry.cause ?? { reason: 'missing-fields', detail: entry.artifact.name },
+          );
+        }
+      }
+      const meta: InFlightBatchMeta = {
+        correlationId: batchCorrelationId,
+        causes: batchCauses,
+        pendingJoiners: [],
+      };
+      for (const entry of group) {
+        metaMap.set(entry.dedupeKey, meta);
+      }
+      const now = Date.now();
+      for (const joiner of pendingJoiners) {
+        emitMissingTrace(this.#client, {
+          correlationId: allocateCorrelationId(this.#client),
+          operationName: joiner.operationName,
+          hash: joiner.hash,
+          cause: joiner.cause,
+          causes: [joiner.cause],
+          outcome: 'deduped',
+          after: batchCorrelationId,
+          startedAt: joiner.startedAt,
+          endedAt: now,
+        });
+      }
+    }
+    const primaryCause: RequestCause | undefined = DEV
+      ? (batchCauses[0] ?? { reason: 'missing-fields' })
+      : undefined;
+    const batchAfter = primaryCause?.after;
+    const emitBatch = (outcome: RequestOutcomeKind, errors: readonly string[] = []): void => {
+      if (!DEV || primaryCause === undefined) {
+        return;
+      }
+      emitMissingTrace(this.#client, {
+        correlationId: batchCorrelationId,
+        operationName,
+        hash: first.companion.hash,
+        cause: primaryCause,
+        causes: [...batchCauses],
+        outcome,
+        ...(batchAfter === undefined ? {} : { after: batchAfter }),
+        startedAt: batchStartedAt,
+        endedAt: Date.now(),
+        errors,
+      });
+    };
 
     try {
       if (this.#isStaleBatch(first.epoch, first.generation, controller.signal)) {
+        if (DEV) {
+          emitBatch('aborted');
+        }
         for (const entry of group) {
           this.#clearInFlight(entry);
           entry.resolve([]);
@@ -900,6 +1125,9 @@ export class MissingFieldBatcher {
         controller.signal,
       );
       if (this.#isStaleBatch(first.epoch, first.generation, controller.signal)) {
+        if (DEV) {
+          emitBatch('aborted');
+        }
         for (const entry of group) {
           this.#clearInFlight(entry);
           entry.resolve([]);
@@ -943,6 +1171,10 @@ export class MissingFieldBatcher {
         useBatchNodes,
         target.batchField,
       );
+      if (DEV) {
+        const errorMessages = responseErrors.map((err) => err.message);
+        emitBatch(errorMessages.length > 0 ? 'failed' : 'network', errorMessages);
+      }
       for (let index = 0; index < group.length; index += 1) {
         const entry = group[index];
         if (entry === undefined) {
@@ -958,11 +1190,17 @@ export class MissingFieldBatcher {
       }
     } catch (error) {
       if (this.#isStaleBatch(first.epoch, first.generation, controller.signal)) {
+        if (DEV) {
+          emitBatch('aborted');
+        }
         for (const entry of group) {
           this.#clearInFlight(entry);
           entry.resolve([]);
         }
         return;
+      }
+      if (DEV) {
+        emitBatch('failed', [safeErrorMessage(error)]);
       }
       for (const entry of group) {
         this.#clearInFlight(entry);
@@ -1294,6 +1532,7 @@ export async function fetchClientDeferredSpec(
   spec: DeferredSpec,
   variables: Variables,
   signal: AbortSignal,
+  parentCorrelationId?: number,
 ): Promise<{ readonly errors: readonly GraphQLResponseError[] }> {
   const fragmentName = spec.fragment;
   if (fragmentName === undefined) {
@@ -1309,7 +1548,22 @@ export async function fetchClientDeferredSpec(
   }
   const batcher = clientMissingBatcher(client);
   const perRef = await Promise.all(
-    refs.map((reference) => batcher.enqueue(companion, reference, { signal })),
+    refs.map((reference) =>
+      batcher.enqueue(
+        companion,
+        reference,
+        DEV
+          ? {
+              signal,
+              cause: {
+                reason: 'client-defer',
+                detail: fragmentName,
+                ...(parentCorrelationId === undefined ? {} : { after: parentCorrelationId }),
+              },
+            }
+          : { signal },
+      ),
+    ),
   );
   const errors: GraphQLResponseError[] = [];
   for (const list of perRef) {

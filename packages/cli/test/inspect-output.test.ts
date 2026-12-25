@@ -89,6 +89,24 @@ function richExplanation(): DocumentExplanation {
       { name: 'a', type: 'Int!', hasDefault: true },
       { name: 'b', type: 'String', hasDefault: false },
     ],
+    cardinality: {
+      lists: [
+        {
+          path: ['items'],
+          fieldType: '[Item!]!',
+          connection: true,
+          depth: 1,
+          ownBound: { kind: 'default', value: 10, argument: 'first', variable: 'first' },
+          effectiveBound: { kind: 'default', value: 10, argument: 'first', variable: 'first' },
+        },
+      ],
+      maxDepth: 1,
+      worstBound: { kind: 'default', value: 10, argument: 'first', variable: 'first' },
+      literalCount: 0,
+      defaultCount: 1,
+      variableCount: 0,
+      unboundedCount: 0,
+    },
     types: ['Doc$result', 'Doc$input', 'Doc$unmasked', 'Doc$artifact'],
   };
 }
@@ -107,6 +125,14 @@ function bareExplanation(): DocumentExplanation {
     lists: [],
     paginated: [],
     variables: [],
+    cardinality: {
+      lists: [],
+      maxDepth: 0,
+      literalCount: 0,
+      defaultCount: 0,
+      variableCount: 0,
+      unboundedCount: 0,
+    },
     types: ['Bare$data', 'Bare$key', 'Bare$artifact'],
   };
 }

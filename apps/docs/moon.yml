@@ -31,10 +31,13 @@ tasks:
     args:
       - '--experimental-strip-types'
       - 'scripts/build-content.ts'
+    deps:
+      - '^:build'
     inputs:
       - 'scripts/build-content.ts'
       - 'scripts/content-plugin.ts'
       - 'scripts/figures.mjs'
+      - 'scripts/twoslash.ts'
       - 'content-source/**/*'
       - 'content/**/*'
       - '/brand/favicon.*'
