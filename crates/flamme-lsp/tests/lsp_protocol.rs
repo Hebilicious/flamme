@@ -1290,15 +1290,20 @@ export const List = graphql(`
             }
         }),
     );
-    let type_locs = locations_of(&type_refs_from_vue[0]);
-    assert!(type_locs.contains(&(
-        card_vue_uri.clone(),
-        0,
-        species_on_start,
-        0,
-        species_on_start + 7,
-    )));
-    assert!(type_locs.iter().any(|(uri, ..)| uri == &schema_uri));
+    let mut expected_type_refs = vec![
+        (schema_uri.clone(), 4, 33, 4, 40),
+        (schema_uri.clone(), 6, 14, 6, 21),
+        (schema_uri.clone(), 14, 11, 14, 18),
+        (
+            card_vue_uri.clone(),
+            0,
+            species_on_start,
+            0,
+            species_on_start + 7,
+        ),
+    ];
+    expected_type_refs.sort();
+    assert_eq!(locations_of(&type_refs_from_vue[0]), expected_type_refs);
 
     let schema_species_line = TEST_SCHEMA
         .lines()
@@ -1317,21 +1322,16 @@ export const List = graphql(`
             }
         }),
     );
-    let type_locs_with_decl = locations_of(&type_refs_with_decl[0]);
-    assert!(type_locs_with_decl.contains(&(
+    let mut expected_type_with_decl = expected_type_refs;
+    expected_type_with_decl.push((
         schema_uri.clone(),
         schema_species_line,
         5,
         schema_species_line,
         12,
-    )));
-    assert!(type_locs_with_decl.contains(&(
-        card_vue_uri,
-        0,
-        species_on_start,
-        0,
-        species_on_start + 7,
-    )));
+    ));
+    expected_type_with_decl.sort();
+    assert_eq!(locations_of(&type_refs_with_decl[0]), expected_type_with_decl);
 }
 
 #[test]

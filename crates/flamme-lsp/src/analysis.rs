@@ -950,6 +950,64 @@ fn loc_contains(loc: Option<Loc>, offset: Offset) -> bool {
     loc.is_some_and(|span| span.start <= offset && offset <= span.end)
 }
 
+/// Visits every non-declaration named type reference inside one schema definition.
+fn visit_schema_type_refs(def: &TypeSystemDefinition, mut visit: impl FnMut(&str, Loc)) {
+    let mut emit = |named: &flamme_core::graphql::ast::NamedType| {
+        if let Some(loc) = named.name.loc {
+            visit(&named.name.value, loc);
+        }
+    };
+    match def {
+        TypeSystemDefinition::Schema(schema_def) => {
+            for op in &schema_def.operation_types {
+                if let Some(loc) = op.type_name.loc {
+                    visit(&op.type_name.value, loc);
+                }
+            }
+        }
+        TypeSystemDefinition::Type(type_def) => match type_def {
+            TypeDefinition::Object(node) => {
+                for iface in &node.interfaces {
+                    emit(iface);
+                }
+                for field in &node.fields {
+                    emit(field.type_node.named_type());
+                    for arg in &field.arguments {
+                        emit(arg.type_node.named_type());
+                    }
+                }
+            }
+            TypeDefinition::Interface(node) => {
+                for iface in &node.interfaces {
+                    emit(iface);
+                }
+                for field in &node.fields {
+                    emit(field.type_node.named_type());
+                    for arg in &field.arguments {
+                        emit(arg.type_node.named_type());
+                    }
+                }
+            }
+            TypeDefinition::InputObject(node) => {
+                for field in &node.fields {
+                    emit(field.type_node.named_type());
+                }
+            }
+            TypeDefinition::Union(node) => {
+                for member in &node.types {
+                    emit(member);
+                }
+            }
+            TypeDefinition::Enum(_) | TypeDefinition::Scalar(_) => {}
+        },
+        TypeSystemDefinition::Directive(dir) => {
+            for arg in &dir.arguments {
+                emit(arg.type_node.named_type());
+            }
+        }
+    }
+}
+
 /// Resolves the symbol target for `textDocument/references` inside the schema SDL file.
 pub fn schema_reference_target_at_cursor(
     schema_source: &SourceText,
@@ -961,144 +1019,75 @@ pub fn schema_reference_target_at_cursor(
     let user_sdl_len = schema_source.utf16_len();
 
     for def in &schema.document.definitions {
-        let TypeSystemDefinition::Type(type_def) = def else {
+        if user_sdl_len > 0 && def.loc().is_some_and(|loc| loc.start >= user_sdl_len) {
             continue;
-        };
-        if let Some(loc) = type_def.loc() {
-            if loc.start >= user_sdl_len {
-                continue;
+        }
+        if let TypeSystemDefinition::Type(type_def) = def {
+            let (type_name, name_loc) = match type_def {
+                TypeDefinition::Object(node) => (&node.name.value, node.name.loc),
+                TypeDefinition::Interface(node) => (&node.name.value, node.name.loc),
+                TypeDefinition::InputObject(node) => (&node.name.value, node.name.loc),
+                TypeDefinition::Enum(node) => (&node.name.value, node.name.loc),
+                TypeDefinition::Union(node) => (&node.name.value, node.name.loc),
+                TypeDefinition::Scalar(node) => (&node.name.value, node.name.loc),
+            };
+            if loc_contains(name_loc, offset) {
+                return Some(ReferenceTarget::SchemaType {
+                    name: type_name.clone(),
+                });
+            }
+            match type_def {
+                TypeDefinition::Object(node) => {
+                    for field in &node.fields {
+                        if loc_contains(field.name.loc, offset) {
+                            return Some(ReferenceTarget::SchemaMember {
+                                parent_type: node.name.value.clone(),
+                                name: field.name.value.clone(),
+                            });
+                        }
+                    }
+                }
+                TypeDefinition::Interface(node) => {
+                    for field in &node.fields {
+                        if loc_contains(field.name.loc, offset) {
+                            return Some(ReferenceTarget::SchemaMember {
+                                parent_type: node.name.value.clone(),
+                                name: field.name.value.clone(),
+                            });
+                        }
+                    }
+                }
+                TypeDefinition::InputObject(node) => {
+                    for field in &node.fields {
+                        if loc_contains(field.name.loc, offset) {
+                            return Some(ReferenceTarget::SchemaMember {
+                                parent_type: node.name.value.clone(),
+                                name: field.name.value.clone(),
+                            });
+                        }
+                    }
+                }
+                TypeDefinition::Enum(node) => {
+                    for val in &node.values {
+                        if loc_contains(val.name.loc, offset) {
+                            return Some(ReferenceTarget::SchemaMember {
+                                parent_type: node.name.value.clone(),
+                                name: val.name.value.clone(),
+                            });
+                        }
+                    }
+                }
+                TypeDefinition::Union(_) | TypeDefinition::Scalar(_) => {}
             }
         }
-        match type_def {
-            TypeDefinition::Object(node) => {
-                if loc_contains(node.name.loc, offset) {
-                    return Some(ReferenceTarget::SchemaType {
-                        name: node.name.value.clone(),
-                    });
-                }
-                for iface in &node.interfaces {
-                    if loc_contains(iface.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaType {
-                            name: iface.name.value.clone(),
-                        });
-                    }
-                }
-                for field in &node.fields {
-                    if loc_contains(field.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaMember {
-                            parent_type: node.name.value.clone(),
-                            name: field.name.value.clone(),
-                        });
-                    }
-                    let ret = field.type_node.named_type();
-                    if loc_contains(ret.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaType {
-                            name: ret.name.value.clone(),
-                        });
-                    }
-                    for arg in &field.arguments {
-                        let arg_ty = arg.type_node.named_type();
-                        if loc_contains(arg_ty.name.loc, offset) {
-                            return Some(ReferenceTarget::SchemaType {
-                                name: arg_ty.name.value.clone(),
-                            });
-                        }
-                    }
-                }
+        let mut matched_type: Option<String> = None;
+        visit_schema_type_refs(def, |name, loc| {
+            if matched_type.is_none() && loc_contains(Some(loc), offset) {
+                matched_type = Some(name.to_string());
             }
-            TypeDefinition::Interface(node) => {
-                if loc_contains(node.name.loc, offset) {
-                    return Some(ReferenceTarget::SchemaType {
-                        name: node.name.value.clone(),
-                    });
-                }
-                for iface in &node.interfaces {
-                    if loc_contains(iface.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaType {
-                            name: iface.name.value.clone(),
-                        });
-                    }
-                }
-                for field in &node.fields {
-                    if loc_contains(field.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaMember {
-                            parent_type: node.name.value.clone(),
-                            name: field.name.value.clone(),
-                        });
-                    }
-                    let ret = field.type_node.named_type();
-                    if loc_contains(ret.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaType {
-                            name: ret.name.value.clone(),
-                        });
-                    }
-                    for arg in &field.arguments {
-                        let arg_ty = arg.type_node.named_type();
-                        if loc_contains(arg_ty.name.loc, offset) {
-                            return Some(ReferenceTarget::SchemaType {
-                                name: arg_ty.name.value.clone(),
-                            });
-                        }
-                    }
-                }
-            }
-            TypeDefinition::InputObject(node) => {
-                if loc_contains(node.name.loc, offset) {
-                    return Some(ReferenceTarget::SchemaType {
-                        name: node.name.value.clone(),
-                    });
-                }
-                for field in &node.fields {
-                    if loc_contains(field.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaMember {
-                            parent_type: node.name.value.clone(),
-                            name: field.name.value.clone(),
-                        });
-                    }
-                    let field_ty = field.type_node.named_type();
-                    if loc_contains(field_ty.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaType {
-                            name: field_ty.name.value.clone(),
-                        });
-                    }
-                }
-            }
-            TypeDefinition::Enum(node) => {
-                if loc_contains(node.name.loc, offset) {
-                    return Some(ReferenceTarget::SchemaType {
-                        name: node.name.value.clone(),
-                    });
-                }
-                for val in &node.values {
-                    if loc_contains(val.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaMember {
-                            parent_type: node.name.value.clone(),
-                            name: val.name.value.clone(),
-                        });
-                    }
-                }
-            }
-            TypeDefinition::Union(node) => {
-                if loc_contains(node.name.loc, offset) {
-                    return Some(ReferenceTarget::SchemaType {
-                        name: node.name.value.clone(),
-                    });
-                }
-                for member in &node.types {
-                    if loc_contains(member.name.loc, offset) {
-                        return Some(ReferenceTarget::SchemaType {
-                            name: member.name.value.clone(),
-                        });
-                    }
-                }
-            }
-            TypeDefinition::Scalar(node) => {
-                if loc_contains(node.name.loc, offset) {
-                    return Some(ReferenceTarget::SchemaType {
-                        name: node.name.value.clone(),
-                    });
-                }
-            }
+        });
+        if let Some(name) = matched_type {
+            return Some(ReferenceTarget::SchemaType { name });
         }
     }
 
@@ -1113,110 +1102,14 @@ pub fn schema_type_usage_locs(
 ) -> Vec<Loc> {
     let mut locs = Vec::new();
     for def in &schema.document.definitions {
-        match def {
-            TypeSystemDefinition::Schema(schema_def) => {
-                if schema_def.loc.is_some_and(|l| l.start >= user_sdl_len) {
-                    continue;
-                }
-                for op in &schema_def.operation_types {
-                    if op.type_name.value == type_name {
-                        if let Some(loc) = op.type_name.loc {
-                            locs.push(loc);
-                        }
-                    }
-                }
-            }
-            TypeSystemDefinition::Type(type_def) => {
-                if type_def.loc().is_some_and(|l| l.start >= user_sdl_len) {
-                    continue;
-                }
-                match type_def {
-                    TypeDefinition::Object(node) => {
-                        for iface in &node.interfaces {
-                            if iface.name.value == type_name {
-                                if let Some(loc) = iface.name.loc {
-                                    locs.push(loc);
-                                }
-                            }
-                        }
-                        for field in &node.fields {
-                            let ret = field.type_node.named_type();
-                            if ret.name.value == type_name {
-                                if let Some(loc) = ret.name.loc {
-                                    locs.push(loc);
-                                }
-                            }
-                            for arg in &field.arguments {
-                                let arg_ty = arg.type_node.named_type();
-                                if arg_ty.name.value == type_name {
-                                    if let Some(loc) = arg_ty.name.loc {
-                                        locs.push(loc);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    TypeDefinition::Interface(node) => {
-                        for iface in &node.interfaces {
-                            if iface.name.value == type_name {
-                                if let Some(loc) = iface.name.loc {
-                                    locs.push(loc);
-                                }
-                            }
-                        }
-                        for field in &node.fields {
-                            let ret = field.type_node.named_type();
-                            if ret.name.value == type_name {
-                                if let Some(loc) = ret.name.loc {
-                                    locs.push(loc);
-                                }
-                            }
-                            for arg in &field.arguments {
-                                let arg_ty = arg.type_node.named_type();
-                                if arg_ty.name.value == type_name {
-                                    if let Some(loc) = arg_ty.name.loc {
-                                        locs.push(loc);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    TypeDefinition::InputObject(node) => {
-                        for field in &node.fields {
-                            let field_ty = field.type_node.named_type();
-                            if field_ty.name.value == type_name {
-                                if let Some(loc) = field_ty.name.loc {
-                                    locs.push(loc);
-                                }
-                            }
-                        }
-                    }
-                    TypeDefinition::Union(node) => {
-                        for member in &node.types {
-                            if member.name.value == type_name {
-                                if let Some(loc) = member.name.loc {
-                                    locs.push(loc);
-                                }
-                            }
-                        }
-                    }
-                    TypeDefinition::Enum(_) | TypeDefinition::Scalar(_) => {}
-                }
-            }
-            TypeSystemDefinition::Directive(dir) => {
-                if dir.loc.is_some_and(|l| l.start >= user_sdl_len) {
-                    continue;
-                }
-                for arg in &dir.arguments {
-                    let arg_ty = arg.type_node.named_type();
-                    if arg_ty.name.value == type_name {
-                        if let Some(loc) = arg_ty.name.loc {
-                            locs.push(loc);
-                        }
-                    }
-                }
-            }
+        if user_sdl_len > 0 && def.loc().is_some_and(|loc| loc.start >= user_sdl_len) {
+            continue;
         }
+        visit_schema_type_refs(def, |name, loc| {
+            if name == type_name {
+                locs.push(loc);
+            }
+        });
     }
     locs
 }

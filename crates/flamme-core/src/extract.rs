@@ -340,28 +340,6 @@ fn relative_path(from: &str, to: &str) -> String {
     out
 }
 
-/// Byte ↔ UTF-16 offset conversion for one text, delegating to [`SourceText`].
-pub(crate) struct Utf16Map {
-    source: SourceText,
-}
-
-impl Utf16Map {
-    /// Builds the map for one text.
-    pub(crate) fn new(text: &str) -> Self {
-        Self { source: SourceText::new(text) }
-    }
-
-    /// The UTF-16 offset of a byte offset.
-    pub(crate) fn to_utf16(&self, byte: usize) -> Offset {
-        self.source.to_utf16(byte)
-    }
-
-    /// `text.slice(start, end)` in UTF-16 units.
-    pub(crate) fn slice(&self, _text: &str, start: Offset, end: Offset) -> String {
-        self.source.slice_utf16(start, end)
-    }
-}
-
 /// One string literal discovered by the scanner, before parsing.
 #[derive(Clone, Debug)]
 pub(crate) struct Candidate {
@@ -676,7 +654,7 @@ enum Pass {
 /// The scanner state for one code block.
 struct CodeScanner<'a> {
     /// The block's byte to UTF-16 conversion.
-    code_map: Utf16Map,
+    code_map: SourceText,
     /// Absolute offset of the block's first character in the file.
     base: Offset,
     /// Absolute path of the file the block came from.
@@ -685,8 +663,6 @@ struct CodeScanner<'a> {
     relative_path: &'a str,
     /// The file's full text, for diagnostics and for the candidates' source slices.
     source: &'a SourceText,
-    /// The file's byte to UTF-16 conversion.
-    source_map: Utf16Map,
     result: ScanResult,
     bound: HashSet<String>,
     declarations: Vec<DocDeclaration>,
@@ -1241,10 +1217,7 @@ impl<'a> CodeScanner<'a> {
                 Argument::StringLiteral(literal) => {
                     let start = self.at(literal.span.start) + 1;
                     let end = self.at(literal.span.end) - 1;
-                    let cooked = cook_template(
-                        &self.source_map.slice(self.source.as_str(), start, end),
-                        start,
-                    );
+                    let cooked = cook_template(&self.source.slice_utf16(start, end), start);
                     let at = self.start_of(node);
                     self.candidate_at.insert(at, self.result.candidates.len());
                     self.result.candidates.push(cooked.into_candidate(start));
@@ -1276,8 +1249,7 @@ impl<'a> CodeScanner<'a> {
         }
         let start = self.at(quasi.span.start) + 1;
         let end = self.at(quasi.span.end) - 1;
-        let cooked =
-            cook_template(&self.source_map.slice(self.source.as_str(), start, end), start);
+        let cooked = cook_template(&self.source.slice_utf16(start, end), start);
         Some(cooked.into_candidate(start))
     }
 
@@ -2008,12 +1980,11 @@ pub(crate) fn scan_code_with_extensions(
     document_extensions: &[String],
 ) -> ScanResult {
     let mut scanner = CodeScanner {
-        code_map: Utf16Map::new(code),
+        code_map: SourceText::new(code),
         base: offset,
         file,
         relative_path,
         source,
-        source_map: Utf16Map::new(source.as_str()),
         result: ScanResult::new(),
         bound: HashSet::new(),
         declarations: Vec::new(),
@@ -2046,10 +2017,9 @@ pub(crate) fn scan_code_with_extensions(
     if let Some(failure) = failure {
         let message = match failure.labels.as_ref().and_then(|labels| labels.first()) {
             Some(label) => {
-                let code_map = Utf16Map::new(code);
                 let code_text = SourceText::new(code);
                 let where_ =
-                    location_at(&code_text, relative_path, code_map.to_utf16(label.offset()), 1);
+                    location_at(&code_text, relative_path, code_text.to_utf16(label.offset()), 1);
                 format!("{} ({}:{})", failure.message, where_.line, where_.column)
             }
             None => failure.message.to_string(),
