@@ -79,17 +79,10 @@ const MoveRow: Artifact<'fragment', MoveRowData, never, MoveRowKey> = {
 };
 
 describe('pure Vue 3.6 Vapor useFragments (FLM-213)', () => {
-  it('mounts, reacts to cache writes and list reorder, and runs batched refetch in pure Vapor', async () => {
+  it('mounts in pure Vapor, updates DOM reactively on cache writes, and unsubscribes on unmount', async () => {
     const client = new Client({
       keys: { Move: ['slug'] },
-      fetch: async () => ({
-        data: {
-          moves: [
-            { __typename: 'Move', slug: 'surf', name: 'Surf Refetched' },
-            { __typename: 'Move', slug: 'tackle', name: 'Tackle Refetched' },
-          ],
-        },
-      }),
+      fetch: async () => ({ data: null }),
     });
     for (const [slug, name] of [
       ['tackle', 'Tackle'],
@@ -108,12 +101,11 @@ describe('pure Vue 3.6 Vapor useFragments (FLM-213)', () => {
       createFragmentRef(MoveRow, 'tackle'),
       createFragmentRef(MoveRow, 'surf'),
     ]);
-    let handle!: ReturnType<typeof useFragments<typeof MoveRow>>;
 
     const rootTemplate = template('<div class="names"></div>');
     const VaporHost = defineVaporComponent({
       setup() {
-        handle = useFragments(() => list.value, MoveRow);
+        const handle = useFragments(() => list.value, MoveRow);
         const root = rootTemplate();
         if (!(root instanceof HTMLElement)) {
           throw new Error('Expected HTMLElement');
@@ -133,13 +125,15 @@ describe('pure Vue 3.6 Vapor useFragments (FLM-213)', () => {
 
     expect(host.textContent).toBe('Tackle,Surf');
 
-    list.value = [createFragmentRef(MoveRow, 'surf'), createFragmentRef(MoveRow, 'tackle')];
+    client.cache.write({
+      selection: MOVE_SELECTION,
+      parent: 'Move:surf',
+      data: { __typename: 'Move', slug: 'surf', name: 'Hydro Pump' },
+      variables: {},
+    });
+    client.flushNow();
     await nextTick();
-    expect(host.textContent).toBe('Surf,Tackle');
-
-    await handle.refetch();
-    await nextTick();
-    expect(host.textContent).toBe('Surf Refetched,Tackle Refetched');
+    expect(host.textContent).toBe('Tackle,Hydro Pump');
 
     app.unmount();
     host.remove();

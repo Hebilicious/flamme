@@ -236,6 +236,12 @@ export interface FragmentsHandle<TData> {
   refetch(): Promise<void>;
 }
 
+type SlotRecoveryState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'recovering'; readonly generation: number }
+  | { readonly kind: 'failed'; readonly errors: readonly GraphQLResponseError[] }
+  | { readonly kind: 'disposed' };
+
 interface FragmentSlot<TData> {
   readonly target: FragmentReference;
   result: QueryResult<TData> | null;
@@ -245,7 +251,7 @@ interface FragmentSlot<TData> {
   recovery: Promise<void>;
   triggerRecovery(): void;
   refresh(): void;
-  clearRecoveryErrors(): void;
+  cancelRecovery(): void;
   dispose(): void;
 }
 
@@ -333,7 +339,7 @@ function bindSlot<TData, TKey>(options: {
   readonly autoRecoverOnInit?: boolean;
 }): FragmentSlot<TData> {
   const { client, document, target, fragmentOptions, onChange, onResult } = options;
-  let disposed = false;
+  let recoveryState: SlotRecoveryState = { kind: 'idle' };
   let initializing = true;
   let recoveryGeneration = 0;
 
@@ -346,15 +352,24 @@ function bindSlot<TData, TKey>(options: {
     recovery: Promise.resolve(),
     triggerRecovery,
     refresh,
-    clearRecoveryErrors,
+    cancelRecovery,
     dispose,
   };
 
+  function transitionRecovery(next: SlotRecoveryState): void {
+    recoveryState = next;
+    slot.recovering = next.kind === 'recovering';
+    slot.recoveryErrors = next.kind === 'failed' ? next.errors : null;
+  }
+
+  function isCurrentRecovery(generation: number): boolean {
+    return recoveryState.kind === 'recovering' && recoveryState.generation === generation;
+  }
+
   function triggerRecovery(): void {
     if (
-      disposed ||
+      recoveryState.kind !== 'idle' ||
       slot.result?.partial !== true ||
-      slot.recovering ||
       !shouldFetchMissingFor(client, document, target, fragmentOptions)
     ) {
       return;
@@ -362,68 +377,64 @@ function bindSlot<TData, TKey>(options: {
     if (
       slot.status.pending ||
       slot.status.errors !== null ||
-      slot.recoveryErrors !== null ||
       isOptimisticallyBlocked(client, target.parent)
     ) {
       return;
     }
     const generation = ++recoveryGeneration;
-    slot.recovering = true;
-    slot.recoveryErrors = null;
+    transitionRecovery({ kind: 'recovering', generation });
     if (!initializing) {
       onChange();
     }
     slot.recovery = client
       .fetchMissingFields(document, target)
       .then((errors) => {
-        if (!disposed && generation === recoveryGeneration && errors.length > 0) {
-          slot.recoveryErrors = errors;
-          onChange();
+        if (!isCurrentRecovery(generation)) {
+          return undefined;
         }
+        transitionRecovery(errors.length > 0 ? { kind: 'failed', errors } : { kind: 'idle' });
+        onChange();
         return undefined;
       })
       .catch((error: unknown) => {
-        if (!disposed && generation === recoveryGeneration) {
-          slot.recoveryErrors = normalizeRefetchErrors(error);
-          onChange();
+        if (!isCurrentRecovery(generation)) {
+          return;
         }
-      })
-      .finally(() => {
-        if (!disposed && generation === recoveryGeneration) {
-          slot.recovering = false;
-          onChange();
-        }
+        transitionRecovery({ kind: 'failed', errors: normalizeRefetchErrors(error) });
+        onChange();
       });
   }
 
   function refresh(): void {
-    if (disposed) {
+    if (recoveryState.kind === 'disposed') {
       return;
     }
     slot.result = client.readFragment<TData, TKey>(document, target);
     onChange();
   }
 
-  function clearRecoveryErrors(): void {
-    if (slot.recoveryErrors !== null) {
-      slot.recoveryErrors = null;
+  function cancelRecovery(): void {
+    if (recoveryState.kind === 'disposed') {
+      return;
     }
+    recoveryGeneration += 1;
+    transitionRecovery({ kind: 'idle' });
   }
 
   const unsubscribeStatus = client.subscribeFragmentStatus(document.name, target, (next) => {
-    if (disposed) {
+    if (recoveryState.kind === 'disposed') {
       return;
     }
     slot.status = next;
-    if (!next.pending && next.errors === null) {
-      slot.recoveryErrors = null;
+    if (!next.pending && next.errors === null && recoveryState.kind === 'failed') {
+      transitionRecovery({ kind: 'idle' });
     }
     onChange();
     if (
       !next.pending &&
       next.errors === null &&
       slot.result?.partial === true &&
-      !slot.recovering
+      recoveryState.kind === 'idle'
     ) {
       triggerRecovery();
     }
@@ -431,18 +442,18 @@ function bindSlot<TData, TKey>(options: {
 
   let receivedSync = false;
   const unsubscribe = client.subscribeFragment<TData, TKey>(document, target, (value) => {
-    if (disposed) {
+    if (recoveryState.kind === 'disposed') {
       return;
     }
     receivedSync = true;
     slot.result = value;
-    if (!value.partial) {
-      slot.recoveryErrors = null;
+    if (!value.partial && recoveryState.kind === 'failed') {
+      transitionRecovery({ kind: 'idle' });
     }
     if (!initializing) {
       onResult?.(value);
       onChange();
-      if (value.partial && !slot.recovering) {
+      if (value.partial && recoveryState.kind === 'idle') {
         triggerRecovery();
       }
     }
@@ -458,15 +469,13 @@ function bindSlot<TData, TKey>(options: {
   }
 
   function dispose(): void {
-    if (disposed) {
+    if (recoveryState.kind === 'disposed') {
       return;
     }
-    disposed = true;
     recoveryGeneration += 1;
+    transitionRecovery({ kind: 'disposed' });
     unsubscribe();
     unsubscribeStatus();
-    slot.recovering = false;
-    slot.recoveryErrors = null;
     slot.status = IDLE_FRAGMENT_STATUS;
     slot.recovery = Promise.resolve();
   }
@@ -499,9 +508,26 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   const manualRefetchErrors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   let activeSlot: FragmentSlot<TData> | null = null;
   let unsubscribeDeferred: (() => void) | null = null;
+  let refetchState: RefetchMachineState = { kind: 'idle' };
   let refetchGeneration = 0;
-  let refetchController: AbortController | null = null;
   const deferredRetryControllers = new Map<string, AbortController>();
+
+  function transitionRefetch(next: RefetchMachineState): void {
+    if (refetchState.kind === 'refetching') {
+      refetchState.controller.abort();
+    }
+    refetchState = next;
+    manualRefetching.value = next.kind === 'refetching';
+  }
+
+  function isCurrentRefetch(generation: number, controller: AbortController): boolean {
+    return (
+      refetchState.kind === 'refetching' &&
+      refetchState.generation === generation &&
+      refetchState.controller === controller &&
+      !controller.signal.aborted
+    );
+  }
 
   function abortDeferredRetries(): void {
     for (const controller of deferredRetryControllers.values()) {
@@ -525,13 +551,11 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     activeSlot = null;
     unsubscribeDeferred?.();
     unsubscribeDeferred = null;
-    refetchController?.abort();
-    refetchController = null;
-    abortDeferredRetries();
     refetchGeneration += 1;
+    transitionRefetch({ kind: 'idle' });
+    abortDeferredRetries();
     recovering.value = false;
     recoveryErrors.value = null;
-    manualRefetching.value = false;
     manualRefetchErrors.value = null;
     status.value = IDLE_FRAGMENT_STATUS;
     deferredSnapshot.value = IDLE_FRAGMENT_DEFERRED;
@@ -635,14 +659,12 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       );
       return;
     }
-    refetchController?.abort();
     abortDeferredRetries();
     const controller = new AbortController();
-    refetchController = controller;
     const generation = ++refetchGeneration;
-    manualRefetching.value = true;
+    transitionRefetch({ kind: 'refetching', generation, controller });
     manualRefetchErrors.value = null;
-    slot.clearRecoveryErrors();
+    slot.cancelRecovery();
     syncFromSlot();
     try {
       const outcome = await client.refetchFragment(
@@ -654,7 +676,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
           signal: controller.signal,
         },
       );
-      if (generation !== refetchGeneration || controller.signal.aborted) {
+      if (!isCurrentRefetch(generation, controller)) {
         return;
       }
       if (outcome.errors !== null && outcome.errors.length > 0) {
@@ -663,18 +685,15 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       if (activeSlot !== null) {
         refreshTarget(activeSlot.target);
       }
+      refetchState = { kind: 'idle' };
+      manualRefetching.value = false;
     } catch (error) {
-      if (generation !== refetchGeneration || controller.signal.aborted) {
+      if (!isCurrentRefetch(generation, controller)) {
         return;
       }
       manualRefetchErrors.value = normalizeRefetchErrors(error);
-    } finally {
-      if (refetchController === controller) {
-        refetchController = null;
-      }
-      if (generation === refetchGeneration) {
-        manualRefetching.value = false;
-      }
+      refetchState = { kind: 'idle' };
+      manualRefetching.value = false;
     }
   }
 
@@ -940,7 +959,7 @@ export function useFragments<A extends Artifact<'fragment'>>(
     }
     refetchErrors = null;
     for (const slot of slots.values()) {
-      slot.clearRecoveryErrors();
+      slot.cancelRecovery();
     }
     bump();
   });
@@ -1051,7 +1070,7 @@ export function useFragments<A extends Artifact<'fragment'>>(
     transitionRefetch({ kind: 'refetching', generation, controller });
     refetchErrors = null;
     for (const slot of slots.values()) {
-      slot.clearRecoveryErrors();
+      slot.cancelRecovery();
     }
     bump();
 

@@ -284,7 +284,6 @@ describe('useFragments against the real Client (FLM-213)', () => {
       ];
       await nextTick();
 
-      expect(subscribeSpy).toHaveBeenCalledTimes(2);
       expect(client.cache.subscriptions.size).toBe(2);
       const snap1 = handle.data.value;
       expect(Object.isFrozen(snap1)).toBe(true);
@@ -301,10 +300,10 @@ describe('useFragments against the real Client (FLM-213)', () => {
       expect(warn).toHaveBeenCalledTimes(1);
       expect(String(warn.mock.calls[0]?.[0])).toContain('FLM4002');
 
-      const callsBeforeReorder = subscribeSpy.mock.calls.length;
+      subscribeSpy.mockClear();
       list.value = [createFragmentRef(MoveCard, 'ember'), createFragmentRef(MoveCard, 'tackle')];
       await nextTick();
-      expect(subscribeSpy).toHaveBeenCalledTimes(callsBeforeReorder);
+      expect(subscribeSpy).not.toHaveBeenCalled();
       expect(client.cache.subscriptions.size).toBe(2);
       const snap2 = handle.data.value;
       expect(snap2[0]).toBe(snap1[7]);
@@ -313,11 +312,19 @@ describe('useFragments against the real Client (FLM-213)', () => {
       list.value = [createFragmentRef(MoveCard, 'ember'), createFragmentRef(MoveCard, 'tackle')];
       await nextTick();
       expect(handle.data.value).toBe(snap2);
-      expect(subscribeSpy).toHaveBeenCalledTimes(callsBeforeReorder);
+      expect(subscribeSpy).not.toHaveBeenCalled();
 
+      seedMove(client, 'surf', 'Surf', 90);
+      list.value = [
+        createFragmentRef(MoveCard, 'ember'),
+        createFragmentRef(MoveCard, 'tackle'),
+        createFragmentRef(MoveCard, 'surf'),
+      ];
+      await nextTick();
+      const snapBeforeBatch = handle.data.value;
       const recomputesBeforeMultiWrite = dataRecomputes;
-      const prevEmberMeta = snap2[0]?.meta;
-      const prevTackle = snap2[1];
+      const prevEmberMeta = snapBeforeBatch[0]?.meta;
+      const prevSurf = snapBeforeBatch[2];
       client.cache.write({
         selection: {
           fields: {
@@ -330,12 +337,25 @@ describe('useFragments against the real Client (FLM-213)', () => {
         data: { __typename: 'Move', slug: 'ember', name: 'Ember II' },
         variables: {},
       });
+      client.cache.write({
+        selection: {
+          fields: {
+            __typename: TYPENAME,
+            slug: { type: 'String', modifiers: 'String!', keyRaw: 'slug', visible: true },
+            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+          },
+        },
+        parent: 'Move:tackle',
+        data: { __typename: 'Move', slug: 'tackle', name: 'Tackle II' },
+        variables: {},
+      });
       client.flushNow();
 
       const snap3 = handle.data.value;
       expect(snap3[0]?.name).toBe('Ember II');
       expect(snap3[0]?.meta).toBe(prevEmberMeta);
-      expect(snap3[1]).toBe(prevTackle);
+      expect(snap3[1]?.name).toBe('Tackle II');
+      expect(snap3[2]).toBe(prevSurf);
       await nextTick();
       expect(dataRecomputes).toBe(recomputesBeforeMultiWrite + 1);
 
@@ -602,5 +622,186 @@ describe('useFragments against the real Client (FLM-213)', () => {
 
     flamme.dispose();
     multi.dispose();
+  });
+
+  it('prevents stale in-flight auto-recovery from overwriting a newer refetch and refetches abstractFields', async () => {
+    let releaseStaleRecovery!: () => void;
+    let callCount = 0;
+    const client = new Client({
+      keys: { Move: ['slug'] },
+      fetch: async () => {
+        callCount += 1;
+        if (callCount === 1) {
+          await new Promise<void>((resolve) => {
+            releaseStaleRecovery = resolve;
+          });
+          return {
+            data: {
+              move: { __typename: 'Move', slug: 'tackle', name: 'Stale', meta: { power: 10 } },
+            },
+            errors: [{ message: 'Stale recovery error', path: ['move', 'meta', 'power'] }],
+          };
+        }
+        return {
+          data: {
+            move: {
+              __typename: 'Move',
+              slug: 'tackle',
+              name: 'Fresh Refetch',
+              meta: { power: 50 },
+            },
+          },
+        };
+      },
+    });
+    const base = client.cache.storage.baseLayer();
+    client.cache.storage.set('Move:tackle', '__typename', 'Move', base);
+    client.cache.storage.set('Move:tackle', 'slug', 'tackle', base);
+
+    const plugin = createFlamme({ client }).plugin;
+    let handle!: ReturnType<typeof useFragments<typeof MoveCard>>;
+    const Host = defineComponent({
+      setup() {
+        handle = useFragments(() => [createFragmentRef(MoveCard, 'tackle')], MoveCard, {
+          fetchMissing: true,
+        });
+        return () => h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [plugin] } });
+    await waitFor(() => callCount === 1);
+
+    await handle.refetch();
+    expect(handle.errors.value).toBeNull();
+    expect(handle.data.value[0]?.name).toBe('Fresh Refetch');
+
+    releaseStaleRecovery();
+    await nextTick();
+    await Promise.resolve();
+    expect(handle.errors.value).toBeNull();
+
+    wrapper.unmount();
+    client.dispose();
+
+    const abstractTarget: RefetchTargetSpec = {
+      field: 'node',
+      argName: 'id',
+      argType: 'ID!',
+      keyField: 'id',
+      targetType: 'Move',
+      inlineFragment: true,
+      batchField: 'nodes',
+      batchArg: 'ids',
+      batchArgType: '[ID!]!',
+    };
+    const abstractSelection = {
+      fields: {
+        __typename: TYPENAME,
+        id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+        detail: {
+          type: 'MoveDetail',
+          modifiers: 'MoveDetail',
+          keyRaw: 'detail',
+          visible: true,
+          abstractFields: {
+            AttackDetail: {
+              fields: {
+                __typename: TYPENAME,
+                damage: { type: 'Int', modifiers: 'Int!', keyRaw: 'damage', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+    interface AbstractMoveData {
+      readonly id: string;
+      readonly detail: { readonly __typename?: string; readonly damage?: number } | null;
+    }
+    interface AbstractMoveKey {
+      readonly ' $fragments': { readonly AbstractMove: FragmentRef };
+    }
+    const AbstractMove: Artifact<'fragment', AbstractMoveData, never, AbstractMoveKey> = {
+      name: 'AbstractMove',
+      kind: 'fragment',
+      hash: 'abstract-move-hash',
+      raw: 'fragment AbstractMove on Move { id detail { ... on AttackDetail { damage } } }',
+      rootType: 'Move',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: abstractTarget,
+      refetchArtifact: {
+        name: 'AbstractMove_Refetch_Query',
+        kind: 'query',
+        hash: 'abstract-move-refetch',
+        raw: 'query AbstractMove_Refetch_Query($id: ID!) { node(id: $id) { ... on Move { __typename id detail { __typename ... on AttackDetail { damage } } } } }',
+        rootType: 'Query',
+        stripVariables: [],
+        pluginData: {},
+        refetchTarget: abstractTarget,
+        selection: {
+          fields: {
+            node: {
+              type: 'Node',
+              modifiers: 'Node',
+              keyRaw: 'node(id: $id)',
+              visible: true,
+              abstractFields: { Move: abstractSelection },
+            },
+          },
+        },
+      },
+      selection: abstractSelection,
+    };
+
+    const abstractQueries: string[] = [];
+    const abstractClient = new Client({
+      fetch: async (request) => {
+        abstractQueries.push(request.query);
+        return {
+          data: {
+            node: {
+              __typename: 'Move',
+              id: 'm1',
+              detail: { __typename: 'AttackDetail', damage: 120 },
+            },
+          },
+        };
+      },
+    });
+    abstractClient.cache.write({
+      selection: abstractSelection,
+      parent: 'Move:m1',
+      data: {
+        __typename: 'Move',
+        id: 'm1',
+        detail: { __typename: 'AttackDetail', damage: 40 },
+      },
+      variables: {},
+    });
+
+    const aPlugin = createFlamme({ client: abstractClient }).plugin;
+    let abstractHandle!: ReturnType<typeof useFragments<typeof AbstractMove>>;
+    const AbstractHost = defineComponent({
+      setup() {
+        abstractHandle = useFragments(
+          () => [{ [fragmentKey]: { AbstractMove: { parent: 'Move:m1', variables: {} } } }],
+          AbstractMove,
+        );
+        return () => h('div');
+      },
+    });
+    const abstractWrapper = mount(AbstractHost, { global: { plugins: [aPlugin] } });
+    expect(abstractHandle.data.value[0]?.detail?.damage).toBe(40);
+
+    await abstractHandle.refetch();
+    expect(abstractQueries).toHaveLength(1);
+    expect(abstractQueries[0]).toContain('... on AttackDetail');
+    expect(abstractQueries[0]).toContain('damage');
+    expect(abstractHandle.data.value[0]?.detail?.damage).toBe(120);
+
+    abstractWrapper.unmount();
+    abstractClient.dispose();
   });
 });

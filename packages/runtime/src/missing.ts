@@ -91,7 +91,7 @@ interface PendingEntry {
   readonly reject: (error: unknown) => void;
 }
 
-type BatcherState = 'idle' | 'scheduled' | 'flushing' | 'disposed';
+type BatcherState = 'idle' | 'scheduled' | 'disposed';
 
 /** Extracts the fragment's own selection from either a fragment artifact or its refetch companion. */
 function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
@@ -136,13 +136,15 @@ function findMissingSelection(
   target?: RefetchTargetSpec,
 ): MissingSelection | null {
   const fields = selection.fields;
-  if (fields === undefined) {
+  const abstractFields = selection.abstractFields;
+  if (fields === undefined && abstractFields === undefined) {
     return null;
   }
   const missingFields: Record<string, FieldSpec> = {};
+  const missingAbstractFields: Record<string, SubscriptionSelection> = {};
   const keys: string[] = [];
 
-  for (const [name, spec] of Object.entries(fields)) {
+  for (const [name, spec] of Object.entries(fields ?? {})) {
     if (name === '__typename') {
       continue;
     }
@@ -208,16 +210,67 @@ function findMissingSelection(
     }
   }
 
+  if (abstractFields !== undefined) {
+    if (force) {
+      for (const [branchType, branch] of Object.entries(abstractFields)) {
+        if (branchType === '%other') {
+          continue;
+        }
+        const sub = findMissingSelection(
+          cache,
+          branch,
+          parent,
+          variables,
+          excludedKeys,
+          joinMissingPath(pathPrefix, `...${branchType}`),
+          true,
+        );
+        if (sub !== null) {
+          missingAbstractFields[branchType] = sub.selection;
+          keys.push(...sub.keys);
+        }
+      }
+    } else {
+      const resolvedType = cache.storage.resolve(parent, '__typename');
+      const concreteType =
+        resolvedType.found && typeof resolvedType.value === 'string'
+          ? resolvedType.value
+          : (parent.split(':')[0] ?? '');
+      const branch = concreteType.length > 0 ? abstractFields[concreteType] : undefined;
+      if (branch !== undefined) {
+        const sub = findMissingSelection(
+          cache,
+          branch,
+          parent,
+          variables,
+          excludedKeys,
+          joinMissingPath(pathPrefix, `...${concreteType}`),
+          false,
+        );
+        if (sub !== null) {
+          missingAbstractFields[concreteType] = sub.selection;
+          keys.push(...sub.keys);
+        }
+      }
+    }
+  }
+
   if (keys.length === 0) {
     return null;
   }
 
-  if (fields['__typename'] !== undefined) {
+  if (fields?.['__typename'] !== undefined) {
     missingFields['__typename'] = fields['__typename'];
+  } else if (Object.keys(missingAbstractFields).length > 0) {
+    missingFields['__typename'] = {
+      type: 'String',
+      modifiers: 'String!',
+      keyRaw: '__typename',
+    };
   }
   const typeName = parent.split(':')[0] ?? '';
   for (const keyField of keyFieldsForType(cache.config, typeName)) {
-    const keySpec = fields[keyField];
+    const keySpec = fields?.[keyField];
     if (keySpec !== undefined && missingFields[keyField] === undefined) {
       missingFields[keyField] = keySpec;
     }
@@ -226,7 +279,7 @@ function findMissingSelection(
     target !== undefined &&
     responseKeyFor({ fields: missingFields }, target.keyField) === undefined
   ) {
-    const keySpec = fields[target.keyField];
+    const keySpec = fields?.[target.keyField];
     if (keySpec !== undefined) {
       missingFields[target.keyField] = keySpec;
     } else {
@@ -238,8 +291,15 @@ function findMissingSelection(
     }
   }
 
+  const nextSelection: SubscriptionSelection = {
+    ...(Object.keys(missingFields).length > 0 ? { fields: missingFields } : {}),
+    ...(Object.keys(missingAbstractFields).length > 0
+      ? { abstractFields: missingAbstractFields }
+      : {}),
+  };
+
   return {
-    selection: { fields: missingFields },
+    selection: nextSelection,
     keys: keys.toSorted(),
   };
 }
@@ -325,6 +385,24 @@ function cleanKeyRaw(keyRaw: string): string {
   return keyRaw.endsWith('::paginated') ? keyRaw.slice(0, -'::paginated'.length) : keyRaw;
 }
 
+/** Prints `abstractFields` inline fragment branches as GraphQL syntax. */
+function printAbstractBranchesGql(
+  abstractFields: Readonly<Record<string, SubscriptionSelection>>,
+  variables: Variables,
+): string {
+  const parts: string[] = [];
+  for (const [branchType, branch] of Object.entries(abstractFields)) {
+    if (branchType === '%other') {
+      continue;
+    }
+    const inner = printSelectionGql(branch, variables);
+    if (inner.length > 0) {
+      parts.push(`... on ${branchType} { ${inner} }`);
+    }
+  }
+  return parts.join(' ');
+}
+
 /** Prints a `SubscriptionSelection` as GraphQL field syntax for a batched missing-field query. */
 function printSelectionGql(selection: SubscriptionSelection, variables: Variables): string {
   const parts: string[] = [];
@@ -340,22 +418,31 @@ function printSelectionGql(selection: SubscriptionSelection, variables: Variable
     const cleaned = cleanKeyRaw(spec.keyRaw);
     const fieldName = fieldNameOf(cleaned);
     const header = name === fieldName ? cleaned : `${name}: ${cleaned}`;
-    if (spec.selection !== undefined) {
-      const inner = printSelectionGql(spec.selection, variables);
-      if (inner.length > 0) {
-        parts.push(`${header} { ${inner} }`);
+    if (spec.selection !== undefined || spec.abstractFields !== undefined) {
+      const innerParts: string[] = [];
+      if (spec.selection !== undefined) {
+        const inner = printSelectionGql(spec.selection, variables);
+        if (inner.length > 0) {
+          innerParts.push(inner);
+        }
+      }
+      if (spec.abstractFields !== undefined) {
+        const branches = printAbstractBranchesGql(spec.abstractFields, variables);
+        if (branches.length > 0) {
+          innerParts.push(branches);
+        }
+      }
+      if (innerParts.length > 0) {
+        parts.push(`${header} { ${innerParts.join(' ')} }`);
       }
     } else {
       parts.push(header);
     }
   }
-  for (const [branchType, branch] of Object.entries(selection.abstractFields ?? {})) {
-    if (branchType === '%other') {
-      continue;
-    }
-    const inner = printSelectionGql(branch, variables);
-    if (inner.length > 0) {
-      parts.push(`... on ${branchType} { ${inner} }`);
+  if (selection.abstractFields !== undefined) {
+    const branches = printAbstractBranchesGql(selection.abstractFields, variables);
+    if (branches.length > 0) {
+      parts.push(branches);
     }
   }
   return parts.join(' ');
@@ -801,20 +888,18 @@ export class MissingFieldBatcher {
     }
     this.#state = 'scheduled';
     queueMicrotask(() => {
-      void this.#flush();
+      this.#flush();
     });
   }
 
-  async #flush(): Promise<void> {
+  #flush(): void {
     if (this.#state === 'disposed') {
       return;
     }
+    this.#state = 'idle';
     if (this.#pending.length === 0) {
-      this.#state = 'idle';
       return;
     }
-    this.#state = 'flushing';
-    const flushGeneration = this.#resetGeneration;
     const batch = this.#pending.splice(0);
 
     const groups = new Map<string, PendingEntry[]>();
@@ -837,23 +922,9 @@ export class MissingFieldBatcher {
       }
     }
 
-    await Promise.all([...groups.values()].map((group) => this.#executeGroup(group)));
-
-    if (this.#isDisposed() || flushGeneration !== this.#resetGeneration) {
-      return;
+    for (const group of groups.values()) {
+      void this.#executeGroup(group);
     }
-    if (this.#pending.length > 0) {
-      this.#state = 'scheduled';
-      queueMicrotask(() => {
-        void this.#flush();
-      });
-    } else {
-      this.#state = 'idle';
-    }
-  }
-
-  #isDisposed(): boolean {
-    return this.#state === 'disposed';
   }
 
   #isStaleBatch(epoch: number, generation: number, signal: AbortSignal): boolean {
