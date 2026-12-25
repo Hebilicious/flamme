@@ -51,6 +51,7 @@ import { isPersistedQueryMiss } from './network/transport.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
 import { mergeScalars, type ScalarCodecs } from './scalars.js';
+import { marshalInputs } from './variables.js';
 
 const clientDeferredReferences = new WeakSet<FragmentReference>();
 
@@ -501,28 +502,6 @@ export function sha256Hex(text: string): string {
 }
 
 /** Builds variable values for a compiled companion query from its input declaration and defaults. */
-function companionVariablesFor(entry: PendingEntry): Record<string, unknown> {
-  const variables: Record<string, unknown> = {
-    [entry.target.argName]: entry.keyValue,
-  };
-  const input = entry.companion.input;
-  if (input === undefined) {
-    return variables;
-  }
-  for (const name of Object.keys(input.fields)) {
-    if (name === entry.target.argName) {
-      continue;
-    }
-    const provided = entry.variables[name];
-    if (provided !== undefined) {
-      variables[name] = provided;
-    } else if (Object.hasOwn(input.defaults, name)) {
-      variables[name] = input.defaults[name];
-    }
-  }
-  return variables;
-}
-
 /** Builds variable declarations and values for only the variables referenced by `printed`. */
 function extraVariableDefinitions(
   companion: Artifact<'query'>,
@@ -1099,7 +1078,14 @@ export class MissingFieldBatcher {
       query: entry.companion.raw,
       operationName: entry.companion.name,
       hash: entry.companion.hash,
-      variables: companionVariablesFor(entry),
+      variables:
+        entry.companion.input === undefined
+          ? { [entry.target.argName]: entry.keyValue }
+          : marshalInputs(
+              entry.companion,
+              { ...entry.variables, [entry.target.argName]: entry.keyValue },
+              scalars,
+            ),
       artifact: entry.companion,
       persistedQuery: {
         mode: persisted.mode,
