@@ -21,7 +21,7 @@ import type {
 import { Client as RuntimeClient, createClient } from './client.js';
 import { canonicalJSON, fnv1a32, isRecord, keyFieldsForType } from './cache/keys.js';
 import { HttpError, MissingRecordError } from './errors.js';
-import { createFragmentRef, fragmentKey, isFragmentRef } from './mask.js';
+import { createFragmentRef } from './mask.js';
 import { writeDocument } from './reader.js';
 import { marshalInputs } from './variables.js';
 
@@ -149,7 +149,6 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
     ) => Iterable<TransportResponse> | AsyncIterable<TransportResponse>
   >();
   const parked: ParkedRequest[] = [];
-  const activeCancels = new Set<() => void>();
   const activeSubscriptions = new Set<() => void>();
   let resetController = new AbortController();
   let inFlightCount = 0;
@@ -242,41 +241,21 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
       return;
     }
 
-    let settled = false;
-    const onAbort = (): void => {
-      if (settled) {
+    void (async () => {
+      const outcome = await delayWithSignals(response.delayMs!, entry.signal, resetSignal);
+      if (outcome === 'reset') {
+        inFlightCount -= 1;
+        entry.reject(new Error('MockClient: reset'));
         return;
       }
-      settled = true;
-      clearTimeout(timer);
-      activeCancels.delete(cancel);
-      entry.signal.removeEventListener('abort', onAbort);
-      abortedCount += 1;
-      inFlightCount -= 1;
-      entry.reject(abortErrorOf(entry.signal));
-    };
-    const cancel = (): void => {
-      if (settled) {
+      if (outcome === 'abort') {
+        abortedCount += 1;
+        inFlightCount -= 1;
+        entry.reject(abortErrorOf(entry.signal));
         return;
       }
-      settled = true;
-      clearTimeout(timer);
-      activeCancels.delete(cancel);
-      entry.signal.removeEventListener('abort', onAbort);
-      inFlightCount -= 1;
-      entry.reject(new Error('MockClient: reset'));
-    };
-    const timer = setTimeout(() => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      activeCancels.delete(cancel);
-      entry.signal.removeEventListener('abort', onAbort);
       resolveNow();
-    }, response.delayMs);
-    activeCancels.add(cancel);
-    entry.signal.addEventListener('abort', onAbort, { once: true });
+    })();
   };
 
   const dispatchResponse = (
@@ -288,46 +267,22 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
       deliverMockResponse(entry, resolved, resetSignal);
       return;
     }
-    let settled = false;
-    const onAbort = (): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      activeCancels.delete(cancel);
-      abortedCount += 1;
-      inFlightCount -= 1;
-      entry.reject(abortErrorOf(entry.signal));
-    };
-    const cancel = (): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      activeCancels.delete(cancel);
-      entry.signal.removeEventListener('abort', onAbort);
-      inFlightCount -= 1;
-      entry.reject(new Error('MockClient: reset'));
-    };
-    activeCancels.add(cancel);
-    entry.signal.addEventListener('abort', onAbort, { once: true });
     void (async () => {
       try {
-        const value = await resolved;
-        if (settled) {
+        const outcome = await raceWithSignals(resolved, entry.signal, resetSignal);
+        if (outcome.kind === 'reset') {
+          inFlightCount -= 1;
+          entry.reject(new Error('MockClient: reset'));
           return;
         }
-        settled = true;
-        activeCancels.delete(cancel);
-        entry.signal.removeEventListener('abort', onAbort);
-        deliverMockResponse(entry, value, resetSignal);
+        if (outcome.kind === 'abort') {
+          abortedCount += 1;
+          inFlightCount -= 1;
+          entry.reject(abortErrorOf(entry.signal));
+          return;
+        }
+        deliverMockResponse(entry, outcome.value, resetSignal);
       } catch (error) {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        activeCancels.delete(cancel);
-        entry.signal.removeEventListener('abort', onAbort);
         inFlightCount -= 1;
         entry.reject(error);
       }
@@ -461,35 +416,17 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
         if (iterable === undefined) {
           return;
         }
-        if (isAsyncIterable(iterable)) {
-          const asyncIter = iterable[Symbol.asyncIterator]();
-          iterator = asyncIter;
-          const drain = async (): Promise<void> => {
-            if (closed) {
-              return;
-            }
-            const step = await asyncIter.next();
-            if (closed) {
-              return;
-            }
-            if (step.done === true) {
-              closed = true;
-              activeSubscriptions.delete(close);
-              handlers.complete();
-              return;
-            }
-            handlers.next(step.value);
-            return drain();
-          };
-          await drain();
-          return;
-        }
-        const syncIter = iterable[Symbol.iterator]();
-        iterator = syncIter;
-        while (!closed) {
-          const step = syncIter.next();
+        const iter = isAsyncIterable(iterable)
+          ? iterable[Symbol.asyncIterator]()
+          : iterable[Symbol.iterator]();
+        iterator = iter;
+        const drain = async (): Promise<void> => {
           if (closed) {
-            break;
+            return;
+          }
+          const step = await iter.next();
+          if (closed) {
+            return;
           }
           if (step.done === true) {
             closed = true;
@@ -498,7 +435,9 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
             return;
           }
           handlers.next(step.value);
-        }
+          return drain();
+        };
+        await drain();
       } catch (error) {
         if (!closed) {
           closed = true;
@@ -526,10 +465,6 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
     responseHandlers.clear();
     subscriptionQueues.clear();
     subscriptionHandlers.clear();
-    for (const cancel of Array.from(activeCancels)) {
-      cancel();
-    }
-    activeCancels.clear();
     for (const stopSub of Array.from(activeSubscriptions)) {
       stopSub();
     }
@@ -640,7 +575,10 @@ export function mockFragment<A extends Artifact<'fragment'>>(
   const refArtifact =
     effectiveType === artifact.rootType ? artifact : { ...artifact, rootType: effectiveType };
   const maskedKey = createFragmentRef(refArtifact, keyValue, variables);
-  const parent = extractParentId(maskedKey, artifact.name);
+  const encodedKey = Array.isArray(keyValue)
+    ? keyValue.map((part) => String(part)).join('__')
+    : String(keyValue);
+  const parent = `${effectiveType}:${encodedKey}`;
   const payload =
     artifact.selection.abstractFields === undefined && !Object.hasOwn(data, '__typename')
       ? { __typename: effectiveType, ...data }
@@ -701,21 +639,6 @@ function resolveFragmentKeyValue(
   return `embedded-${fnv1a32(canonicalJSON(data))}`;
 }
 
-function extractParentId(maskedKey: unknown, fragmentName: string): string {
-  if (!isRecord(maskedKey)) {
-    throw new Error(`mockFragment(${fragmentName}) failed to construct a fragment marker.`);
-  }
-  const marker = maskedKey[fragmentKey];
-  if (!isRecord(marker)) {
-    throw new Error(`mockFragment(${fragmentName}) failed to construct a fragment marker.`);
-  }
-  const ref = marker[fragmentName];
-  if (!isFragmentRef(ref)) {
-    throw new Error(`mockFragment(${fragmentName}) failed to construct a fragment reference.`);
-  }
-  return ref.parent;
-}
-
 function isAsyncIterable<T>(value: Iterable<T> | AsyncIterable<T>): value is AsyncIterable<T> {
   return Symbol.asyncIterator in value;
 }
@@ -726,46 +649,16 @@ function isMockIncrementalParts(
   return Array.isArray(value);
 }
 
-async function* emitIncrementalParts(
-  parts: readonly MockIncrementalPart[],
-  index: number,
-  signal: AbortSignal,
-  resetSignal: AbortSignal,
-  onAbort: () => void,
-): AsyncGenerator<IncrementalPatch, void, undefined> {
-  if (index >= parts.length || resetSignal.aborted) {
-    return;
-  }
-  const part = parts[index]!;
-  if (part.delayMs !== undefined && part.delayMs > 0) {
-    const cancelledByReset = await delayWithSignal(part.delayMs, signal, resetSignal, onAbort);
-    if (cancelledByReset) {
-      return;
-    }
-  } else if (signal.aborted) {
-    onAbort();
-    throw abortErrorOf(signal);
-  }
-  if (resetSignal.aborted) {
-    return;
-  }
-  const { delayMs: _delay, ...rest } = part;
-  yield {
-    ...rest,
-    hasNext: part.hasNext ?? index < parts.length - 1,
-  };
-  yield* emitIncrementalParts(parts, index + 1, signal, resetSignal, onAbort);
-}
-
-function raceNextPatch(
-  nextPromise: Promise<IteratorResult<IncrementalPatch>>,
-  signal: AbortSignal,
-  resetSignal: AbortSignal,
-): Promise<
-  | { readonly kind: 'step'; readonly result: IteratorResult<IncrementalPatch> }
+type SignalOutcome<T> =
+  | { readonly kind: 'value'; readonly value: T }
   | { readonly kind: 'abort' }
-  | { readonly kind: 'reset' }
-> {
+  | { readonly kind: 'reset' };
+
+function raceWithSignals<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  resetSignal: AbortSignal,
+): Promise<SignalOutcome<T>> {
   return new Promise((resolve, reject) => {
     if (resetSignal.aborted) {
       resolve({ kind: 'reset' });
@@ -798,14 +691,14 @@ function raceNextPatch(
     };
     signal.addEventListener('abort', onAbort, { once: true });
     resetSignal.addEventListener('abort', onReset, { once: true });
-    void nextPromise.then(
-      (result) => {
+    void promise.then(
+      (value) => {
         if (settled) {
           return undefined;
         }
         settled = true;
         cleanup();
-        resolve({ kind: 'step', result });
+        resolve({ kind: 'value', value });
         return undefined;
       },
       (error: unknown) => {
@@ -819,6 +712,78 @@ function raceNextPatch(
       },
     );
   });
+}
+
+function delayWithSignals(
+  ms: number,
+  signal: AbortSignal,
+  resetSignal: AbortSignal,
+): Promise<'done' | 'abort' | 'reset'> {
+  return new Promise((resolve) => {
+    if (resetSignal.aborted) {
+      resolve('reset');
+      return;
+    }
+    if (signal.aborted) {
+      resolve('abort');
+      return;
+    }
+    const cleanup = (): void => {
+      signal.removeEventListener('abort', onAbort);
+      resetSignal.removeEventListener('abort', onReset);
+    };
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      cleanup();
+      resolve('abort');
+    };
+    const onReset = (): void => {
+      clearTimeout(timer);
+      cleanup();
+      resolve('reset');
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve('done');
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+    resetSignal.addEventListener('abort', onReset, { once: true });
+  });
+}
+
+async function* emitIncrementalParts(
+  parts: readonly MockIncrementalPart[],
+  index: number,
+  signal: AbortSignal,
+  resetSignal: AbortSignal,
+  onAbort: () => void,
+): AsyncGenerator<IncrementalPatch, void, undefined> {
+  if (index >= parts.length || resetSignal.aborted) {
+    return;
+  }
+  const part = parts[index]!;
+  if (part.delayMs !== undefined && part.delayMs > 0) {
+    const outcome = await delayWithSignals(part.delayMs, signal, resetSignal);
+    if (outcome === 'reset') {
+      return;
+    }
+    if (outcome === 'abort') {
+      onAbort();
+      throw abortErrorOf(signal);
+    }
+  } else if (signal.aborted) {
+    onAbort();
+    throw abortErrorOf(signal);
+  }
+  if (resetSignal.aborted) {
+    return;
+  }
+  const { delayMs: _delay, ...rest } = part;
+  yield {
+    ...rest,
+    hasNext: part.hasNext ?? index < parts.length - 1,
+  };
+  yield* emitIncrementalParts(parts, index + 1, signal, resetSignal, onAbort);
 }
 
 function toPatchIterable(
@@ -843,7 +808,7 @@ function toPatchIterable(
         };
         try {
           const drain = async function* (): AsyncGenerator<IncrementalPatch, void, undefined> {
-            const raced = await raceNextPatch(iterator.next(), signal, resetSignal);
+            const raced = await raceWithSignals(iterator.next(), signal, resetSignal);
             if (raced.kind === 'reset') {
               closeProducer();
               return;
@@ -853,11 +818,11 @@ function toPatchIterable(
               onAbort();
               throw abortErrorOf(signal);
             }
-            if (raced.result.done === true) {
+            if (raced.value.done === true) {
               finished = true;
               return;
             }
-            yield raced.result.value;
+            yield raced.value.value;
             yield* drain();
           };
           yield* drain();
@@ -873,47 +838,6 @@ function toPatchIterable(
       return emitIncrementalParts(parts, 0, signal, resetSignal, onAbort);
     },
   };
-}
-
-function delayWithSignal(
-  ms: number,
-  signal: AbortSignal,
-  resetSignal: AbortSignal,
-  onAbort: () => void,
-): Promise<boolean> {
-  return new Promise<boolean>((resolve, reject) => {
-    if (resetSignal.aborted) {
-      resolve(true);
-      return;
-    }
-    if (signal.aborted) {
-      onAbort();
-      reject(abortErrorOf(signal));
-      return;
-    }
-    const cleanup = (): void => {
-      signal.removeEventListener('abort', handleAbort);
-      resetSignal.removeEventListener('abort', handleReset);
-    };
-    const finish = (): void => {
-      cleanup();
-      resolve(false);
-    };
-    const handleAbort = (): void => {
-      clearTimeout(timer);
-      cleanup();
-      onAbort();
-      reject(abortErrorOf(signal));
-    };
-    const handleReset = (): void => {
-      clearTimeout(timer);
-      cleanup();
-      resolve(true);
-    };
-    const timer = setTimeout(finish, ms);
-    signal.addEventListener('abort', handleAbort, { once: true });
-    resetSignal.addEventListener('abort', handleReset, { once: true });
-  });
 }
 
 function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {

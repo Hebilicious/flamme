@@ -244,16 +244,7 @@ function checkRecordComplete(
     return false;
   }
 
-  if (selection.abstractFields !== undefined) {
-    const typename = context.storage.get(recordId, '__typename', top);
-    const branch =
-      typeof typename === 'string'
-        ? (selection.abstractFields[typename] ?? selection.abstractFields['%other'])
-        : undefined;
-    if (branch !== undefined) {
-      selection = mergeRootAbstract(selection, branch);
-    }
-  }
+  selection = resolveRootAbstract(context.storage, selection, recordId, top);
 
   const fields = selection.fields;
   if (selection.scalarKeys !== undefined && stepsFromConnection !== 1) {
@@ -844,16 +835,7 @@ function readRecord(
     state.optimisticTouched = true;
   }
 
-  if (selection.abstractFields !== undefined) {
-    const typename = state.context.storage.get(recordId, '__typename', state.top);
-    const branch =
-      typeof typename === 'string'
-        ? (selection.abstractFields[typename] ?? selection.abstractFields['%other'])
-        : undefined;
-    if (branch !== undefined) {
-      selection = mergeRootAbstract(selection, branch);
-    }
-  }
+  selection = resolveRootAbstract(state.context.storage, selection, recordId, state.top);
 
   const out: Record<string, unknown> = {};
   let found = 0;
@@ -2058,35 +2040,40 @@ function selectionFor(
   return mergeSelections(base, branch);
 }
 
-function mergeRootAbstract(
-  base: SubscriptionSelection,
-  branch: SubscriptionSelection,
+function resolveRootAbstract(
+  storage: ReadContext['storage'],
+  selection: SubscriptionSelection,
+  recordId: RecordId,
+  top: CacheLayer | undefined,
 ): SubscriptionSelection {
-  const fragmentAliases =
-    base.fragmentAliases === undefined && branch.fragmentAliases === undefined
-      ? undefined
-      : { ...base.fragmentAliases, ...branch.fragmentAliases };
-  return {
-    fields: { ...base.fields, ...branch.fields },
-    fragments: { ...base.fragments, ...branch.fragments },
-    ...(fragmentAliases === undefined ? {} : { fragmentAliases }),
-    ...(branch.abstractFields === undefined ? {} : { abstractFields: branch.abstractFields }),
-  };
+  if (selection.abstractFields === undefined) {
+    return selection;
+  }
+  const typename = storage.get(recordId, '__typename', top);
+  const branch =
+    typeof typename === 'string'
+      ? (selection.abstractFields[typename] ?? selection.abstractFields['%other'])
+      : undefined;
+  return branch === undefined ? selection : mergeSelections(selection, branch, false);
 }
 
 function mergeSelections(
   base: SubscriptionSelection,
   extra: SubscriptionSelection,
+  keepBaseAbstract = true,
 ): SubscriptionSelection {
   const fragmentAliases =
     base.fragmentAliases === undefined && extra.fragmentAliases === undefined
       ? undefined
       : { ...base.fragmentAliases, ...extra.fragmentAliases };
+  const abstractFields = keepBaseAbstract
+    ? { ...base.abstractFields, ...extra.abstractFields }
+    : extra.abstractFields;
   return {
     fields: { ...base.fields, ...extra.fields },
     fragments: { ...base.fragments, ...extra.fragments },
     ...(fragmentAliases === undefined ? {} : { fragmentAliases }),
-    abstractFields: { ...base.abstractFields, ...extra.abstractFields },
+    ...(abstractFields === undefined ? {} : { abstractFields }),
   };
 }
 

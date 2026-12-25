@@ -1084,7 +1084,6 @@ interface FlammeTestingPluginOptions {
   readonly clients?: Readonly<Record<string, Client | MockClient>>;
   readonly defaultClient?: string;
   readonly mock?: MockClientOptions;
-  readonly local?: FlammeLocalOptions;
   readonly devtools?: boolean;
   readonly disposeClient?: boolean;
 }

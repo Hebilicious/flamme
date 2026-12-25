@@ -19,12 +19,7 @@ import {
   type MockSubscriptionSource,
 } from '@flamme-graphql/runtime/testing';
 
-import {
-  createFlammeWithOwnership,
-  type FlammeApp,
-  type FlammeClientOptions,
-  type FlammeLocalOptions,
-} from './client.js';
+import { createFlammeWithOwnership, type FlammeApp, type FlammeClientOptions } from './client.js';
 
 export { createMockClient, mockFragment };
 export type {
@@ -48,8 +43,6 @@ export interface FlammeTestingPluginOptions {
   readonly defaultClient?: string;
   /** Options forwarded to `createMockClient` when no `client` or `clients` is supplied. */
   readonly mock?: MockClientOptions;
-  /** Local-first persistence configuration forwarded to `createFlamme`. */
-  readonly local?: FlammeLocalOptions;
   /** Enable Vue DevTools in tests. Default `false`. */
   readonly devtools?: boolean;
   /** Dispose the client on app unmount. Defaults to `true` only when the harness created the client. */
@@ -137,7 +130,6 @@ export function createFlammeTestingPlugin(
       {
         clients: resolvedClients,
         ...(options.defaultClient === undefined ? {} : { defaultClient: options.defaultClient }),
-        ...(options.local === undefined ? {} : { local: options.local }),
         devtools: options.devtools ?? false,
       },
       disposeOnUnmount,
@@ -157,7 +149,6 @@ export function createFlammeTestingPlugin(
     flamme = createFlammeWithOwnership(
       {
         client,
-        ...(options.local === undefined ? {} : { local: options.local }),
         devtools: options.devtools ?? false,
       },
       disposeOnUnmount,
@@ -189,7 +180,6 @@ export function mountWithFlamme<TProps extends Record<string, unknown> = Record<
   component: Component,
   options: MountWithFlammeOptions<TProps> = {},
 ): MountedFlamme {
-  const ownsClient = options.client === undefined && options.clients === undefined;
   const testing = createFlammeTestingPlugin(options);
   const app = createApp({
     render: () => h(component, options.props ?? null, options.slots),
@@ -256,8 +246,7 @@ export function mountWithFlamme<TProps extends Record<string, unknown> = Record<
       if (createdContainer && container.parentNode !== null) {
         container.remove();
       }
-      const shouldDispose = options.disposeClient ?? ownsClient;
-      if (shouldDispose) {
+      if (options.disposeClient !== false) {
         testing.dispose();
       }
     },
