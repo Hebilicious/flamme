@@ -1,22 +1,21 @@
 /**
- * `flamme init`: idempotently create `flamme.config.ts`, add the
- * generated `.flamme/tsconfig.json` to the app's `extends` array and ignore
- * `.flamme/`. `--dry-run` prints a diff and writes nothing.
- *
- * The tsconfig and .gitignore edits are text edits, not `JSON.parse` round
- * trips: tsconfig.json is JSONC (comments and trailing commas are legal) and
- * rewriting it would destroy the user's comments and formatting.
+ * `project.init` (`flamme init`): idempotently create `flamme.config.ts`, add
+ * `.flamme/tsconfig.json` to `tsconfig.json`'s `extends`, and ignore `.flamme/`.
  */
 
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { fail, ok, type Result } from '@acid-cat/core-ts';
 import { ConfigError } from '@flamme-graphql/core';
 
+import type {
+  FailureConfigError,
+  InitChange as CatalogInitChange,
+  ProjectInitInput,
+  ProjectInitOutput,
+} from '../acidcatgen/catalog.js';
 import { errorText } from '../errors.js';
-
-import { EXIT_CODES, type ExitCode } from '../exit-codes.js';
-import type { ResolvedIo } from '../io.js';
 
 /** The config file `init` writes when there is none. */
 export const INIT_CONFIG_FILE = 'flamme.config.ts';
@@ -64,14 +63,6 @@ export interface InitChange {
   readonly before: string;
   /** Contents after `init`. */
   readonly after: string;
-}
-
-/** Everything `init` needs from the parsed command line. */
-export interface InitContext {
-  /** Resolved output sinks and working directory. */
-  readonly io: ResolvedIo;
-  /** `--dry-run`: print the diff and write nothing. */
-  readonly dryRun: boolean;
 }
 
 /** Reads a file, or `undefined` when it does not exist. */
@@ -128,8 +119,7 @@ function insertExtendsProperty(text: string, entry: string): string {
 
 /**
  * Adds `entry` to the `extends` field of a tsconfig, switching a string value to
- * the TypeScript 5 array form and preserving every existing entry. A file that
- * already extends `entry` is returned unchanged.
+ * the array form and preserving every existing entry.
  */
 export function addExtendsEntry(text: string, entry: string): string {
   const match = EXTENDS_PATTERN.exec(text);
@@ -254,55 +244,60 @@ async function revertChange(root: string, change: InitChange): Promise<boolean> 
   }
 }
 
-/** Runs `flamme init` and returns its exit code. */
-export async function runInit(context: InitContext): Promise<ExitCode> {
-  const root = context.io.cwd;
-  const planned = await Promise.all([planConfig(root), planTsconfig(root), planGitignore(root)]);
-  const changes = planned.filter((change): change is InitChange => change !== undefined);
+/** Runs `project.init` and returns its AcidCat outcome. */
+export async function executeInit(
+  cwd: string,
+  input: ProjectInitInput,
+): Promise<Result<ProjectInitOutput, FailureConfigError>> {
+  try {
+    const planned = await Promise.all([planConfig(cwd), planTsconfig(cwd), planGitignore(cwd)]);
+    const changes = planned.filter((change): change is InitChange => change !== undefined);
+    const dryRun = input.dryRun === true;
 
-  if (changes.length === 0) {
-    context.io.stdout('flamme: already initialized; nothing to write.');
-    return EXIT_CODES.success;
-  }
-  if (context.dryRun) {
-    for (const change of changes) {
-      for (const line of diffLines(change)) {
-        context.io.stdout(line);
-      }
+    if (dryRun) {
+      const entries: CatalogInitChange[] = changes.map((change) => ({
+        path: change.path,
+        kind: change.kind,
+        diff: [...diffLines(change)],
+      }));
+      return ok({ dryRun: true, changes: entries });
     }
-    context.io.stdout('flamme: dry run; nothing was written.');
-    return EXIT_CODES.success;
-  }
 
-  const attempts = await Promise.all(
-    changes.map(async (change) => {
-      try {
-        await writeFile(join(root, change.path), change.after, 'utf8');
-        return { change, ok: true as const, error: undefined };
-      } catch (error) {
-        return { change, ok: false as const, error };
-      }
-    }),
-  );
-  const failed = attempts.find((attempt) => !attempt.ok);
-  if (failed !== undefined) {
-    const applied = attempts.filter((attempt) => attempt.ok).map((attempt) => attempt.change);
-    const reverted = await Promise.all(applied.map((change) => revertChange(root, change)));
-    let suffix = 'a partial write could not be restored';
-    if (applied.length === 0) {
-      suffix = 'nothing was written';
-    } else if (reverted.every(Boolean)) {
-      suffix = 'the files this run changed were restored';
-    }
-    throw new ConfigError(
-      'FLM2001',
-      `cannot write "${failed.change.path}": ${errorText(failed.error)} (${suffix})`,
+    const attempts = await Promise.all(
+      changes.map(async (change) => {
+        try {
+          await writeFile(join(cwd, change.path), change.after, 'utf8');
+          return { change, ok: true as const, error: undefined };
+        } catch (error) {
+          return { change, ok: false as const, error };
+        }
+      }),
     );
-  }
+    const failed = attempts.find((attempt) => !attempt.ok);
+    if (failed !== undefined) {
+      const applied = attempts.filter((attempt) => attempt.ok).map((attempt) => attempt.change);
+      const reverted = await Promise.all(applied.map((change) => revertChange(cwd, change)));
+      let suffix = 'a partial write could not be restored';
+      if (applied.length === 0) {
+        suffix = 'nothing was written';
+      } else if (reverted.every(Boolean)) {
+        suffix = 'the files this run changed were restored';
+      }
+      return fail({
+        _tag: 'ConfigError',
+        code: 'FLM2001',
+        message: `cannot write "${failed.change.path}": ${errorText(failed.error)} (${suffix})`,
+      });
+    }
 
-  for (const change of changes) {
-    const verb = change.kind === 'create' ? 'created' : 'updated';
-    context.io.stdout(`flamme: ${verb} ${change.path}`);
+    return ok({
+      dryRun: false,
+      changes: changes.map((change) => ({ path: change.path, kind: change.kind })),
+    });
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      return fail({ _tag: 'ConfigError', code: error.code, message: error.message });
+    }
+    throw error;
   }
-  return EXIT_CODES.success;
 }
