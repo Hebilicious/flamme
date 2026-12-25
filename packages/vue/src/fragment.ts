@@ -267,6 +267,17 @@ function shouldFetchMissingFor(
   return client.config.fetchMissing;
 }
 
+function isOptimisticallyBlocked(client: Client, parent: string): boolean {
+  const storage = client.cache.storage;
+  if (!storage.hasOptimisticOverlay(parent)) {
+    return false;
+  }
+  if (!storage.hasRecord(parent, storage.baseLayer())) {
+    return true;
+  }
+  return storage.layers.some((layer) => layer.optimistic && layer.deleted.has(parent));
+}
+
 function slotKeyOf(target: FragmentReference, hash: string): string {
   const occ = target.deferredOccurrence;
   const occKey = occ === undefined ? '' : `${occ.requestId}:${JSON.stringify(occ.path)}`;
@@ -352,7 +363,7 @@ function bindSlot<TData, TKey>(options: {
       slot.status.pending ||
       slot.status.errors !== null ||
       slot.recoveryErrors !== null ||
-      client.cache.storage.hasOptimisticOverlay(target.parent)
+      isOptimisticallyBlocked(client, target.parent)
     ) {
       return;
     }

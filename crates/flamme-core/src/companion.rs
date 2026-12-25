@@ -351,6 +351,18 @@ pub fn build_companions(
                 target: entity.to_target_spec(&condition),
                 document: synthesized,
             });
+        } else if config
+            .types
+            .get(&condition)
+            .and_then(|type_config| type_config.resolve_query.as_ref())
+            .is_some()
+        {
+            diagnostics.push(companion_unresolvable(
+                document,
+                &condition,
+                node,
+                "types.<T>.resolveQuery",
+            ));
         }
     }
 
@@ -573,7 +585,7 @@ fn companion_unresolvable(
         },
         related: None,
         hint: Some(format!(
-            "make \"{condition}\" implement Node with an `id: ID!` field, or configure `types.{condition}.resolveQuery`"
+            "make \"{condition}\" implement Node with an `id: ID!` field, or configure a valid `types.{condition}.resolveQuery` (`field`, `arg`, `key`, and optional list `batchField`/`batchArg`)"
         )),
     }
     .build()
