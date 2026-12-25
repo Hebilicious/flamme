@@ -508,7 +508,7 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   onTestFinished(() => app.dispose());
   const { wrapper, client } = app;
   await waitFor(() => wrapper.find('[aria-label="Hidden"] a').exists(), client);
-  expect(wrapper.find('.tool-head').text()).toContain('of 284');
+  expect(wrapper.find('.tally').text()).toContain('of 284');
   expect(wrapper.find('[aria-label="Regular"] a[href="/104"]').text()).toContain('Cubone');
   expect(wrapper.find('[aria-label="Hidden"] a[href="/25"]').text()).toContain('Pikachu');
   const initial = useFlammeTelemetry().totalRequests.value;
@@ -762,12 +762,16 @@ it('finds Mega Stones, Champions items and linked evolution paths in the Bag wit
   await waitFor(() => wrapper.find('.bag-detail [href="/6"]').exists(), client);
   const reads = useFlammeTelemetry().totalRequests.value;
   expect(wrapper.find('.bag-detail').text()).toContain('Mega Charizard Y');
+  expect(wrapper.find('.bag-detail .item-facts').text()).not.toContain('Price');
+  expect(wrapper.find('.bag-detail .item-facts').text()).toContain('Fling power');
   await wrapper.find('[aria-label="Search items"]').setValue('Water Stone');
   await waitFor(() => wrapper.find('[data-slug="water-stone"]').exists(), client);
   await wrapper.find('[data-slug="water-stone"]').trigger('click');
   await waitFor(() => wrapper.find('.bag-detail [href="/134#evolution"]').exists(), client);
   expect(wrapper.find('.bag-detail [href="/133#evolution"]').text()).toContain('Eevee');
+  expect(wrapper.find('.bag-detail .display-case + p').text()).toContain('evolve');
   expect(wrapper.find('.paths h3').text()).toBe('Use Water Stone');
+  expect(wrapper.find('.paths + .item-facts').text()).toContain('Price');
   expect(wrapper.findAll('.paths .pair')).toHaveLength(6);
   expect(
     wrapper

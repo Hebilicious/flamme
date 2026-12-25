@@ -89,15 +89,22 @@ and right arrow keys changes the species and keeps the selected screen.
 - **Evolution** at `/133#evolution` shows all eight paths from Eevee. Focus a species to
   highlight its ancestors. Choose a condition for its alternate triggers or follow an item to the Bag.
 - **Moves** reads generations I–IX together. Use `/6?gen=1#moves` to link to the first generation.
-  A species without that learnset shows its newest one. Pick a game, then filter by method, type,
-  damage class or name. Method counts update with the filters. Each row identifies the games
+  The generation key shows the current game and opens both choices. Unavailable generations
+  are disabled. If a link asks for one, the key names it and shows the newest available generation.
+  Search by name or pick a method above the list. **Filters** changes the sort order, move type
+  and damage class. Method counts update with the filters. Each row identifies the games
   that teach the move. STAB marks damaging moves matching either species type. Scroll the whole
   list, use the arrow keys to preview a move or select one to inspect its effect in the move index.
 
 ## Power Tools
 
+On smaller screens the **Tools** tab takes the name and icon of the open tool. Press it to
+switch tools. Moves, abilities and items show a compact name and mark when the heading scrolls
+out of view. The same holds for a move opened from a species.
+
 - **Battle Box** at `/party` saves up to 12 teams of six on this device. Create, rename, duplicate
-  or delete teams, and switch teams from the dock. **Defense** shows the team’s weaknesses and
+  or delete teams. The team count and **Clear party** sit alongside the team switcher.
+  You can also switch teams from the dock. **Defense** shows the team’s weaknesses and
   resistances. Select an attack type to see which members it affects. **Offense** uses each
   member’s damaging moves, falling back to its own types if it has none. Only the active team’s
   ordered species IDs sync with the server. Offline writes queue for replay.
@@ -125,7 +132,8 @@ and right arrow keys changes the species and keeps the selected screen.
   filter and sort locally. Select a move to search all its learners or an ability to see which
   species have it in a regular or hidden slot. Scroll for more results without changing pages.
 - **Items** opens the Bag at `/items`. Browse nine pockets or search 1,052 items by name or effect.
-  **Champions** limits the list to the game’s held items and Mega Stones. Open
+  The item’s effect comes first. Price and Fling power appear below it when applicable.
+  **Champions** beside the search field limits the list to the game’s held items and Mega Stones. Open
   `/items?item=charizardite-y` for a Mega Stone’s owner or `/items?item=water-stone` for evolution
   paths. Global search, evolution conditions and held items all link to the same records.
 
@@ -490,6 +498,10 @@ The browser check serves `dist/` on a free port and runs each probe in its own
 - The type chart, moves, abilities and Bag stay below 0.01 layout shift on selection and filtering.
   The Bag opens offline on its first visit, including the sprite sheet and Mega Stone owner.
 - A species never visited opens offline after a reload, including its moves and game icons.
+- Selected records keep their names in view as the detail panel scrolls. The panel stays in place.
+- Switching generations, games or filters keeps the list in place and layout shift below 0.01 at
+  1440×900, 934×880 and 390×844. The species screens are checked for 1–80 px of overflow
+  across eleven viewport sizes.
 
 ## The three document surfaces
 
@@ -501,7 +513,7 @@ The browser check serves `dist/` on a free port and runs each probe in its own
 
 `Info` reads the whole move connection with `moves(generation: 0)`. The fixture returns every
 generation in one request. The generation chips on the list filter species. On the species
-screen, the chips select a learnset and write the generation to the URL. `LearnsetTable.vue`
+screen, the generation and game picker selects a learnset and writes the generation to the URL. `LearnsetTable.vue`
 filters, sorts and windows those rows on the device. The count reflects the current filters.
 Bulbasaur has 48 moves in Gen 9 and 23 in Gen 1.
 

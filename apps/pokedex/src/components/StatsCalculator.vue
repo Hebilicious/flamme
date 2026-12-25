@@ -469,7 +469,7 @@ output {
     height: 40px;
   }
   .profile-view :deep(.stat-radar) {
-    width: min(100%, 57cqh);
+    width: min(100%, 57cqh, 100cqh - 17rem);
   }
 }
 @container scene (width < 48rem) {
@@ -552,6 +552,34 @@ output {
   }
   .slider input[type='number'] {
     width: 3.25rem;
+  }
+}
+@container lcd (height < 41rem) {
+  .calculator footer {
+    margin-bottom: 0;
+    padding-block: 4px;
+  }
+  .console tbody button {
+    height: clamp(32px, (100cqh - 23rem) / 6, 40px);
+  }
+  .console table {
+    border-spacing: 0 1px;
+    margin-block: 0 4px;
+  }
+  .console .tuning {
+    padding-block: 5px;
+    row-gap: 2px;
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .console header .segments button {
+    min-height: 36px;
+  }
+  .console td strong {
+    line-height: 1.2;
+  }
+  .console tbody button {
+    height: clamp(30px, (100cqh - 21rem) / 6, 40px);
   }
 }
 </style>

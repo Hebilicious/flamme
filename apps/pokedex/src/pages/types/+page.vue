@@ -175,7 +175,8 @@ async function inspect(type: PokemonTypeName) {
 }
 </script>
 <template>
-  <section ref="root" class="power-tool chart">
+  <section ref="root" class="power-tool chart" aria-labelledby="types-title">
+    <h1 class="visually-hidden" tabindex="-1" id="types-title">Types</h1>
     <ScreenScene>
       <section v-show="view === 'matchups'" id="matchups" class="matchups">
         <TypeProfile
@@ -839,7 +840,8 @@ footer .tool-meta {
     flex-basis: calc((100% - 12px) / 5);
   }
   .outcomes:has(.group:first-child .hit:nth-child(6)):has(.group:nth-child(2) .hit:nth-child(6)),
-  .outcomes:has(.hit:nth-child(11)) {
+  .outcomes:has(.hit:nth-child(11)),
+  .outcomes:has(.hits .hit:nth-child(7)) {
     gap: 3px;
     .hit {
       padding: 1px;
@@ -995,6 +997,57 @@ footer .tool-meta {
   }
   .group h2 {
     margin-bottom: 6px;
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .chart {
+    gap: 4px;
+    padding-block: 4px;
+  }
+  .chart .screen-keys {
+    padding-block: 2px;
+  }
+}
+@container lcd (height < 41rem) {
+  @container scene (width < 49rem) {
+    .matchups {
+      padding-block: 4px;
+      gap: 4px;
+    }
+    .report,
+    .outcomes {
+      gap: 4px;
+    }
+    .reading {
+      padding: 4px;
+    }
+    .reading button {
+      min-height: 40px;
+      padding-block: 2px;
+    }
+    .source {
+      min-height: 36px;
+    }
+    .line + .line {
+      margin-top: 3px;
+    }
+    .group h2 {
+      margin-bottom: 2px;
+    }
+  }
+  @container scene (width < 43rem) {
+    .group:has(.hits):not(:has(.hit:nth-child(9))) {
+      display: grid;
+      grid-template-columns: minmax(5.25rem, 30%) minmax(0, 1fr);
+      align-items: center;
+      gap: 4px;
+    }
+    .group h2 {
+      gap: 2px;
+    }
+    .group .hits:not(:has(.hit:nth-child(9))) .hit {
+      flex-basis: calc((100% - 9px) / 4);
+    }
   }
 }
 </style>

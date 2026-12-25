@@ -18,27 +18,6 @@
 .power-tool h3 {
   font: 650 1rem/1.25 var(--display);
 }
-.power-tool .tool-head,
-.power-tool .tool-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-.power-tool .tool-head {
-  min-height: 48px;
-  margin-bottom: 12px;
-}
-.power-tool .tool-heading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.power-tool .tool-heading > svg {
-  color: var(--key);
-  flex: none;
-}
 .power-tool .tool-meta {
   font: 500 0.8125rem/1.4 var(--digits);
   color: var(--muted);
@@ -164,8 +143,5 @@
 @media (max-width: 48rem) {
   .power-tool {
     padding-block: 10px 16px;
-  }
-  .power-tool .tool-head {
-    margin-bottom: 8px;
   }
 }

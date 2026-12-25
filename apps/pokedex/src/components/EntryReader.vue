@@ -222,6 +222,18 @@ watch(
     font-size: 1rem;
   }
 }
+@media (min-width: 48.01rem) and (max-height: 52rem), (48rem < width < 62rem) {
+  .entry {
+    margin-block: 6px;
+  }
+  .entry-head {
+    height: 44px;
+  }
+  .entry .flavor-text {
+    margin-top: 6px;
+    line-height: 1.4;
+  }
+}
 @media (max-width: 48rem) {
   .entry {
     order: 3;
@@ -232,6 +244,11 @@ watch(
 @media (max-width: 23rem) {
   .entry {
     min-height: 16.5rem;
+  }
+}
+@media (48rem < width < 62rem) and (height <= 52rem) {
+  .entry {
+    margin-block: 2px;
   }
 }
 </style>

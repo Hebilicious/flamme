@@ -584,7 +584,7 @@ async function jump(to: string, focus = false) {
           <TypeBadge v-for="type in types" :key="type" :type="type" />
         </div>
       </div>
-      <h1 v-if="shown">{{ selected.label }}</h1>
+      <h1 v-if="shown" tabindex="-1">{{ selected.label }}</h1>
       <div v-if="shown && !overview" class="controls">
         <button
           type="button"
@@ -851,7 +851,16 @@ async function jump(to: string, focus = false) {
     font-size: 1rem;
   }
 }
-@media (max-width: 38rem) {
+@container lcd (width >= 33rem) {
+  .specimen-bar h1 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+@container lcd (width < 33rem) {
   .specimen-bar:not(.floating) {
     --bar-height: 62px;
     display: grid;
@@ -902,6 +911,25 @@ async function jump(to: string, focus = false) {
   }
   .identity-text strong {
     font-size: 0.875rem;
+  }
+}
+@media (48rem < width < 62rem) and (height <= 52rem) {
+  .container {
+    --rail-gap: 6px;
+    padding-top: 6px;
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .container {
+    --rail-gap: 4px;
+    --min-pad: 5px;
+    padding-top: 4px;
+  }
+  .chapter-rail {
+    padding-block: 2px;
+  }
+  .specimen-bar:not(.floating) {
+    --bar-height: 48px;
   }
 }
 </style>

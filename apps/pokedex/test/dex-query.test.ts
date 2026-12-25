@@ -211,6 +211,7 @@ describe('the species screen’s generation is the URL', () => {
     const app = await mountApp({ transport: mock.transport, path: '/1?gen=1' });
     await waitFor(() => app.wrapper.find('.learnset .result').exists(), app.client, 'the learnset');
 
+    await app.wrapper.find('.cartridge').trigger('click');
     expect(pressed(app, 'species-gen-1')).toBe(true);
     expect(app.wrapper.findAll('.learnset .result')).toHaveLength(3);
 
@@ -221,6 +222,7 @@ describe('the species screen’s generation is the URL', () => {
     await app.wrapper.find('[data-testid="species-gen-1"]').trigger('click');
     await flushPromises();
     expect(fullPath(app)).toBe('/1');
+    await app.wrapper.find('.cartridge').trigger('click');
     expect(pressed(app, 'species-gen-1')).toBe(true);
 
     await app.wrapper.find('[data-testid="species-gen-1"]').trigger('click');

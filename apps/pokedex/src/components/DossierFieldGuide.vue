@@ -507,7 +507,7 @@ dd,
 }
 .breeding svg {
   flex: none;
-  width: 13%;
+  width: min(13%, 9cqh);
   height: auto;
 }
 .breeding strong,
@@ -568,14 +568,14 @@ dd,
     gap: 12px;
   }
   .silhouettes {
-    height: 48cqh;
+    height: min(48cqh, 100cqh - 19rem);
   }
   .dimensions dl,
   .breeding {
     padding: 8px 12px;
   }
   .instruments {
-    padding: 16px;
+    padding: 10px 14px;
     gap: 8px 18px;
   }
   .slots {
@@ -585,7 +585,7 @@ dd,
 @container scene (width < 47rem) {
   .guide {
     grid-template-columns: minmax(0, 1fr);
-    gap: 9px;
+    gap: 7px;
     align-content: center;
   }
   .dimensions {
@@ -598,7 +598,7 @@ dd,
     grid-column: 1/-1;
   }
   .silhouettes {
-    height: clamp(108px, 15cqh, 13rem);
+    height: clamp(72px, 100cqh - 34rem, min(15cqh, 13rem));
     margin-block: 4px;
   }
   .dimensions dl {
@@ -637,7 +637,7 @@ dd,
     display: inline;
   }
   .biology {
-    gap: 9px;
+    gap: 7px;
   }
   .abilities p {
     font-size: 0.875rem;
@@ -678,9 +678,13 @@ dd,
   .breeding {
     gap: 4px 10px;
   }
+  .breeding svg {
+    width: min(11%, 46px);
+  }
   .ratio {
     flex-wrap: nowrap;
-    gap: 8px;
+    gap: 6px;
+    flex-basis: 7rem;
     font-size: 0.75rem;
   }
   .gender {
@@ -719,6 +723,71 @@ dd,
   }
   .capture small {
     font-size: 0.6875rem;
+  }
+}
+@container lcd (height < 42rem) {
+  @container scene (width < 47rem) {
+    .dimensions dd small {
+      display: inline;
+    }
+    .dimensions dd {
+      font-size: 1rem;
+    }
+    .dimensions dl {
+      align-items: start;
+    }
+    .breeding,
+    .instruments {
+      padding-block: 5px;
+    }
+    .capture {
+      gap: 2px;
+    }
+  }
+}
+@media (width <= 48rem) and (31.25rem <= height < 49rem) {
+  .guide {
+    padding-inline: 2cqw;
+  }
+  .dimensions dl {
+    align-items: stretch;
+    padding-block: 2px;
+  }
+  .dimensions dl > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .silhouettes {
+    height: clamp(54px, 100cqh - 32rem, 72px);
+    margin-block: 0;
+  }
+  .biology {
+    gap: 4px;
+  }
+  .slots button {
+    min-height: 44px;
+    padding-block: 3px;
+  }
+  .abilities p {
+    line-height: 1.35;
+  }
+  .instruments {
+    gap: 2px 6px;
+  }
+  .breeding {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 5px;
+  }
+  .breeding svg {
+    width: 26px;
+  }
+  .ratio {
+    flex-direction: column;
+    gap: 3px;
+    align-items: start;
   }
 }
 </style>

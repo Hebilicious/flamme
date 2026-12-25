@@ -9,6 +9,7 @@ import { typeFromQuery } from '../dex-query.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../telemetry.js';
 import type { ItemsIndex$result } from '../documents/ItemsIndex.gql';
 import CatalogList, { type CatalogRow } from './CatalogList.vue';
+import RecordBar from './RecordBar.vue';
 import BagDetail from './BagDetail.vue';
 import ItemIcon from './ItemIcon.vue';
 import ScreenScene from './ScreenScene.vue';
@@ -256,50 +257,11 @@ function highlight(slug: string) {
 <template>
   <section
     class="power-tool compendium"
+    aria-labelledby="catalog-title"
     :class="{ bag, chosen: !!selected }"
     @keydown.esc="selected && close()"
   >
-    <header class="tool-head">
-      <div class="tool-heading">
-        <InstrumentIcon :name="moves ? 'moves' : bag ? 'items' : 'abilities'" :size="28" />
-        <h1>{{ bag ? 'Bag' : title }}</h1>
-      </div>
-      <div class="total">
-        <span class="tool-meta tally" role="status">
-          <template v-if="records"
-            >{{ results.length
-            }}<template v-if="results.length !== records.length">
-              of {{ records.length }}</template
-            ></template
-          >
-        </span>
-        <button
-          v-if="bag"
-          type="button"
-          class="key champions"
-          aria-label="Champions only"
-          :aria-pressed="filters.champions"
-          @click="
-            filter({
-              ...route.query,
-              champions: filters.champions ? undefined : '1',
-              group: undefined,
-            })
-          "
-        >
-          <InstrumentIcon name="abilities" :size="18" />Champions
-        </button>
-        <button
-          v-if="selected"
-          type="button"
-          class="key close"
-          aria-label="Close details"
-          @click="close"
-        >
-          <InstrumentIcon name="chevron-left" :size="18" /><span>Back</span>
-        </button>
-      </div>
-    </header>
+    <h1 class="visually-hidden" id="catalog-title" tabindex="-1">{{ bag ? 'Bag' : title }}</h1>
     <ScreenScene>
       <div v-if="bag" class="pockets rail" role="group" aria-label="Bag pockets">
         <button type="button" :aria-pressed="!filters.group" @click="change('group', '')">
@@ -328,14 +290,38 @@ function highlight(slug: string) {
               <input
                 type="search"
                 :aria-label="'Search ' + title.toLowerCase()"
-                placeholder="Name or effect"
+                placeholder="Find"
                 :value="filters.q"
                 @input="input('q', $event)"
                 @keydown.down.prevent="list?.focus(0)"
               />
+              <span class="tool-meta tally" role="status">
+                <template v-if="records"
+                  >{{ results.length
+                  }}<template v-if="results.length !== records.length">
+                    of {{ records.length }}</template
+                  ></template
+                >
+              </span>
             </label>
             <button
-              v-if="!bag"
+              v-if="bag"
+              type="button"
+              class="key champions"
+              aria-label="Champions only"
+              :aria-pressed="filters.champions"
+              @click="
+                filter({
+                  ...route.query,
+                  champions: filters.champions ? undefined : '1',
+                  group: undefined,
+                })
+              "
+            >
+              <InstrumentIcon name="abilities" :size="18" />Champions
+            </button>
+            <button
+              v-else
               type="button"
               class="key filter-toggle"
               aria-label="Filters"
@@ -369,6 +355,19 @@ function highlight(slug: string) {
           </CatalogList>
         </div>
         <aside ref="detail" tabindex="-1" class="inspector">
+          <RecordBar
+            v-if="current || selected"
+            :key="current?.slug"
+            back="Close details"
+            @close="close"
+          >
+            <template v-if="current">
+              <ItemIcon v-if="'icon' in current" :icon="current.icon" />
+              <TypeEmblem v-else-if="'type' in current && current.type" :type="current.type" />
+              <InstrumentIcon v-else :name="moves ? 'moves' : 'abilities'" />
+              {{ current.name }}
+            </template>
+          </RecordBar>
           <template v-if="current">
             <BagDetail
               v-if="'group' in current"
@@ -493,27 +492,13 @@ function highlight(slug: string) {
 <style scoped>
 .compendium {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   padding-block: 10px 12px;
   height: 100cqh;
 }
-.compendium .tool-head {
-  flex-wrap: nowrap;
-  justify-content: start;
-  min-height: 44px;
-  margin-bottom: 8px;
-}
-.total {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex: 1;
-  justify-content: flex-end;
-  min-height: 44px;
-}
 .tally {
+  white-space: nowrap;
   text-align: end;
-  min-width: 12ch;
 }
 .console {
   display: grid;
@@ -545,22 +530,14 @@ function highlight(slug: string) {
   white-space: nowrap;
 }
 .filter-toggle {
-  min-width: 7rem;
+  min-width: 6.75rem;
 }
 .controls .field input {
   width: 100%;
 }
-@media (max-width: 24rem) {
-  .filter-toggle {
-    min-width: 5.5rem;
-  }
-  .controls .field {
-    padding-inline: 6px;
-    gap: 4px;
-  }
-}
 .inspector {
-  container: detail / inline-size;
+  container: detail / size;
+  scroll-padding-block-start: 54px;
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
@@ -574,16 +551,21 @@ function highlight(slug: string) {
   margin: auto;
   color: var(--accent-ink);
 }
-.close {
-  order: 2;
-  padding: 0;
-}
-.close span {
-  display: none;
-}
-@container lcd (width >= 44rem) {
-  .compendium .close {
-    display: none;
+@container scene (width < 58rem) {
+  .controls .field {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .controls .key {
+    padding-inline: 7px;
+    gap: 4px;
+    font-size: 0.8125rem;
+  }
+  .filter-toggle {
+    min-width: 5.75rem;
+  }
+  .controls .tally {
+    font-size: 0.75rem;
   }
 }
 .pockets {
@@ -666,11 +648,7 @@ function highlight(slug: string) {
     font-size: 0.75rem;
   }
 }
-@container lcd (width < 44rem) {
-  .compendium.chosen .tally,
-  .compendium.chosen .champions {
-    display: none;
-  }
+@container scene (width < 44rem) {
   .console {
     display: contents;
   }
@@ -684,14 +662,6 @@ function highlight(slug: string) {
   .chosen .index,
   .chosen .pockets {
     display: none;
-  }
-  .close {
-    flex: none;
-    gap: 6px;
-    padding-inline: 12px;
-  }
-  .close span {
-    display: inline;
   }
   .pockets {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -708,29 +678,8 @@ function highlight(slug: string) {
   }
 }
 @media (max-width: 28rem) {
-  .compendium .tool-head {
-    gap: 6px;
-  }
-  .compendium .champions {
-    font-size: 0.8125rem;
-    padding-inline: 6px;
-    gap: 3px;
-  }
-  .compendium .tally {
-    font-size: 0.75rem;
-  }
-  .compendium .total {
-    gap: 4px;
-  }
-  .compendium .tally {
-    min-width: 0;
-    white-space: nowrap;
-  }
   .compendium {
     padding-block: 6px;
-  }
-  .compendium .tool-heading {
-    gap: 4px;
   }
   .types button {
     flex-direction: column;
@@ -763,8 +712,9 @@ function highlight(slug: string) {
   .pockets {
     margin-inline: 4px;
   }
-  .compendium .champions {
-    min-width: 44px;
+  .controls .field svg,
+  .champions svg {
+    display: none;
   }
 }
 </style>

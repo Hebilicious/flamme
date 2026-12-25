@@ -3,11 +3,8 @@ import { computed } from 'vue';
 
 import type { MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
-import GameMark from './GameMark.vue';
-import { gameNames } from '../game-marks.js';
 import GenerationChips from './GenerationChips.vue';
 import MoveDisplay from './MoveDisplay/MoveDisplay.vue';
-import { generationLabel } from '../../shared/dex-search.js';
 import SpeciesNavigation from './SpeciesNavigation.vue';
 import LearnsetTable from './LearnsetTable.vue';
 import UpButton from './UpButton.vue';
@@ -59,44 +56,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 
 <template>
   <section class="chapter browser" id="moves">
-    <div class="cartridge">
-      <h2 class="eyebrow">Generation</h2>
-      <p
-        class="fallback"
-        v-if="
-          props.speciesGeneration &&
-          props.generation &&
-          props.speciesGeneration !== props.generation
-        "
-      >
-        Generation {{ generationLabel(props.speciesGeneration) }} unavailable. Showing
-        {{ generationLabel(props.generation) }}.
-      </p>
-
-      <GenerationChips
-        :generations="props.generations ?? []"
-        :active="props.generation ?? null"
-        @select="(generation) => emit('selectGeneration', generation)"
-      />
-
-      <div v-if="games?.length" class="games segments" role="group" aria-label="Game">
-        <button type="button" :aria-pressed="!game" @click="emit('selectGame', '')">All</button>
-        <button
-          v-for="[code, label] in games"
-          :key="code"
-          type="button"
-          :aria-pressed="game === code"
-          :title="gameNames(label).join(' / ')"
-          :aria-label="gameNames(label).join(' / ')"
-          @click="emit('selectGame', code)"
-        >
-          <span class="icons"
-            ><GameMark v-for="name in gameNames(label)" :key="name" :name="name" :size="20"
-          /></span>
-          <span class="title">{{ label }}</span>
-        </button>
-      </div>
-    </div>
     <div v-if="!props.moves" class="move-summary">
       <MoveDisplay :move="props.move" />
       <span id="move-controls" class="move-controls">
@@ -114,7 +73,17 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
       :types="props.types ?? []"
       :generation="props.generation ?? null"
       :id="props.id"
-    />
+    >
+      <GenerationChips
+        :generations="props.generations ?? []"
+        :active="props.generation ?? null"
+        :requested="props.speciesGeneration ?? null"
+        :games="props.games ?? []"
+        :game="props.game ?? ''"
+        @select="emit('selectGeneration', $event)"
+        @game="emit('selectGame', $event)"
+      />
+    </LearnsetTable>
     <SpeciesNavigation
       v-if="!props.moves"
       :id="props.id"
@@ -125,117 +94,10 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 
 <style scoped>
 .chapter.browser {
-  flex: 1 0 30rem;
-}
-.browser {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 8px;
-  min-height: 30rem;
-}
-.cartridge {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.cartridge h2 {
-  display: none;
-}
-.cartridge :deep(.move-generations) {
-  flex: 1;
-}
-.games.segments {
-  flex-wrap: nowrap;
-  gap: 4px;
-  background: var(--glass-face);
-  box-shadow: var(--seam);
-}
-.games.segments button {
-  min-width: 0;
-  border-radius: 6px;
-  font-size: 0.8125rem;
-}
-.icons {
-  display: flex;
-  gap: 2px;
-}
-.fallback {
-  font: 500 0.8125rem/1.25 var(--body);
-}
-@container scene (width >= 73rem) {
-  .browser {
-    grid-template-columns: clamp(14rem, 20cqw, 19rem) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 12px 20px;
-  }
-  .cartridge {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .cartridge h2 {
-    display: inline-flex;
-  }
-  .games.segments {
-    display: grid;
-    gap: 5px;
-    background: transparent;
-    box-shadow: none;
-    padding: 0;
-  }
-  .games.segments button {
-    background: var(--glass-face);
-    box-shadow: inset 0 0 0 1px var(--divider);
-    justify-content: start;
-    padding-inline: 14px;
-    gap: 10px;
-  }
-  .games.segments button:first-child {
-    justify-content: center;
-  }
-  .icons {
-    min-width: 42px;
-    justify-content: center;
-  }
-}
-@container scene (width < 73rem) {
-  .games .title {
-    display: none;
-  }
-  .cartridge {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .fallback {
-    width: 100%;
-  }
-}
-@container scene (width < 50rem) {
-  .browser {
-    gap: 6px;
-  }
-  .cartridge :deep(.move-generations) {
-    flex-basis: 100%;
-  }
-  .games.segments {
-    width: 100%;
-  }
-  .games.segments button {
-    padding-inline: 4px;
-  }
-  .icons {
-    gap: 4px;
-  }
-}
-@container scene (width < 44rem) {
-  .browser:has(:deep(.catalog-panels.opened)) {
-    grid-template-rows: minmax(0, 1fr);
-  }
-  .browser:has(:deep(.catalog-panels.opened)) .cartridge {
-    display: none;
-  }
+  flex-direction: column;
+  flex: 1 0 15rem;
+  min-height: 0;
 }
 .move-summary {
   display: grid;
@@ -287,9 +149,6 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   }
 }
 @media (hover: hover) and (pointer: fine) {
-  .games.segments button:hover:not(:disabled) {
-    border-color: var(--key);
-  }
   .browser :deep(.species-nav a:hover) {
     color: var(--key);
   }

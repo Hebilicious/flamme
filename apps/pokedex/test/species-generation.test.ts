@@ -86,6 +86,10 @@ async function openSpecies(
   return app;
 }
 
+async function showGenerations(app: MountedApp) {
+  await app.wrapper.find('.cartridge').trigger('click');
+}
+
 function rows(app: MountedApp) {
   return app.wrapper.findAll('.learnset .result').map((row) => row.find('strong').text());
 }
@@ -117,9 +121,10 @@ describe('the learnset generation', () => {
     const mock = createMockTransport({ species: SPECIES });
     const app = await openSpecies(mock.transport);
 
+    await showGenerations(app);
     expect(app.wrapper.find('[data-testid="species-gen-1"]').exists()).toBe(true);
     expect(app.wrapper.find('[data-testid="species-gen-9"]').exists()).toBe(true);
-    expect(app.wrapper.find('[data-testid="species-gen-8"]').exists()).toBe(false);
+    expect(app.wrapper.find('[data-testid="species-gen-8"]').attributes('disabled')).toBeDefined();
     expect(activeGeneration(app)).toBe(9);
     expect(rows(app)).toEqual(['Tackle', 'Vine Whip', 'Razor Leaf']);
     expect(app.wrapper.find('.learnset .results [role="status"]').text()).toBe('3 moves');
@@ -130,16 +135,19 @@ describe('the learnset generation', () => {
     const app = await openSpecies(mock.transport);
     const reads = pageReads(mock, 1);
 
+    await showGenerations(app);
     await app.wrapper.find('[data-testid="species-gen-1"]').trigger('click');
     await flushPromises();
     expect(chosenGeneration(app)).toBe('1');
 
+    await showGenerations(app);
     expect(activeGeneration(app)).toBe(1);
     expect(rows(app)).toEqual(['Growl', 'Leech Seed']);
     expect(pageReads(mock, 1)).toBe(reads);
 
     await app.wrapper.find('[data-testid="species-gen-9"]').trigger('click');
     await flushPromises();
+    await showGenerations(app);
     expect(activeGeneration(app)).toBe(9);
     expect(rows(app)).toEqual(['Tackle', 'Vine Whip', 'Razor Leaf']);
     expect(pageReads(mock, 1)).toBe(reads);
@@ -149,6 +157,7 @@ describe('the learnset generation', () => {
     const mock = createMockTransport({ species: SPECIES });
     const app = await openSpecies(mock.transport);
 
+    await showGenerations(app);
     await app.wrapper.find('[data-testid="species-gen-1"]').trigger('click');
     await flushPromises();
     expect(chosenGeneration(app)).toBe('1');
@@ -169,6 +178,7 @@ describe('the learnset generation', () => {
     await app.wrapper.find('.dex-row[data-id="1"] .dex-row-link').trigger('click');
     await waitFor(() => rows(app).length > 0, app.client, 'the species screen again');
     expect(app.router.currentRoute.value.fullPath).toBe('/1');
+    await showGenerations(app);
     expect(activeGeneration(app)).toBe(9);
   });
 
@@ -176,6 +186,7 @@ describe('the learnset generation', () => {
     const mock = createMockTransport({ species: SPECIES });
     const app = await openSpecies(mock.transport);
 
+    await showGenerations(app);
     await app.wrapper.find('[data-testid="species-gen-9"]').trigger('click');
     await flushPromises();
     await app.router.push({ path: '/2', query: { gen: '9' } });
@@ -185,26 +196,29 @@ describe('the learnset generation', () => {
       'species 2',
     );
 
-    expect(app.wrapper.find('[data-testid="species-gen-9"]').exists()).toBe(false);
+    expect(app.wrapper.find('.cartridge').text()).toContain('No Gen IX');
+    expect(app.wrapper.find('.cartridge').attributes('aria-label')).toContain('Gen IX unavailable');
+    await showGenerations(app);
+    expect(app.wrapper.find('[data-testid="species-gen-9"]').attributes('disabled')).toBeDefined();
     expect(activeGeneration(app)).toBe(1);
     expect(rows(app)).toEqual(['Tackle', 'Vine Whip']);
     expect(chosenGeneration(app)).toBe('9');
   });
 
-  it('reserves the chips’ height while the read is in flight', async () => {
+  it('reserves the selector’s space while the read is in flight', async () => {
     const mock = createMockTransport({ species: SPECIES, delayMs: 200 });
     const app = await mountApp({ transport: mock.transport, path: '/1' });
     mounted.push(app);
 
     const row = app.wrapper.find('[data-testid="species-generations"]');
     expect(row.exists()).toBe(true);
-    expect(row.findAll('.gen-chip')).toHaveLength(0);
-
+    expect(row.attributes('disabled')).toBeDefined();
     await waitFor(
-      () => app.wrapper.findAll('[data-testid="species-generations"] .gen-chip').length > 0,
+      () => app.wrapper.find('.cartridge').attributes('disabled') === undefined,
       app.client,
-      'the chips',
+      'the available generations',
     );
-    expect(app.wrapper.findAll('[data-testid="species-generations"] .gen-chip')).toHaveLength(2);
+    await showGenerations(app);
+    expect(app.wrapper.findAll('.move-generations button:not(:disabled)')).toHaveLength(2);
   });
 });
