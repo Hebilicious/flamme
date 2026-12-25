@@ -77,7 +77,7 @@ export function createQueryRefreshController(
     if (poll.status === 'disposed' || !config.enabled) {
       return undefined;
     }
-    return onRefetch(reason);
+    return DEV ? onRefetch(reason) : onRefetch();
   }
 
   function reconcilePoll(): void {

@@ -1,18 +1,10 @@
 /**
- * DEV-only build flag and non-secret route metadata helpers for `@flamme-graphql/router`.
+ * DEV-only non-secret route metadata helpers for `@flamme-graphql/router`.
  *
- * Vite replaces `import.meta.env?.DEV` with `false` in production builds so Rolldown folds `DEV`
- * to `false` and eliminates all causal tagging code to 0 bytes; non-Vite Node/Vitest runs fall
- * back to `process.env.NODE_ENV !== 'production'`.
+ * Every call site guards calls on a module-local `DEV` flag so Vite/Rolldown eliminates this
+ * module to 0 bytes in production builds.
  */
 import type { RouteLocation } from 'vue-router';
-
-declare const process: { readonly env?: { readonly NODE_ENV?: string } };
-
-/** `true` in development and test runs; statically `false` in Vite production builds. */
-export const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 /**
  * Returns a non-secret route identifier (matched pattern path or route name) for causal traces.

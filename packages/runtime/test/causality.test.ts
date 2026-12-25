@@ -484,31 +484,74 @@ describe('causal request observability and requestLog', () => {
 
     const circular: Record<string, unknown> = { code: 'CIRCULAR' };
     circular['self'] = circular;
-    const circularClient = createClient({
+    const throwingError = new Error('hidden');
+    Object.defineProperty(throwingError, 'message', {
+      get() {
+        throw new Error('getter boom');
+      },
+    });
+    let thrownValue: unknown = circular;
+    const failureClient = createClient({
       keys: KEYS,
       fetch: async () => ({ data: {} }),
       plugins: [
         {
-          name: 'throw-circular',
+          name: 'throw-custom',
           beforeNetwork() {
-            throw circular;
+            throw thrownValue;
           },
         },
       ],
     });
-    const circularLog = requestLog(circularClient);
+    const failureLog = requestLog(failureClient);
     await expect(
-      circularClient.query<InfoData>(info, {
+      failureClient.query<InfoData>(info, {
         variables: { id: 99 },
         cause: { reason: 'refetch' },
       }),
     ).rejects.toBe(circular);
-    expect(circularLog.entries).toHaveLength(1);
-    expect(circularLog.entries[0]?.outcome).toBe('failed');
-    expect(circularLog.entries[0]?.errors).toEqual(['[unserializable error]']);
+    expect(failureLog.entries).toHaveLength(1);
+    expect(failureLog.entries[0]?.outcome).toBe('failed');
+    expect(failureLog.entries[0]?.errors).toEqual(['[unserializable error]']);
 
-    circularLog.stop();
-    circularClient.dispose();
+    thrownValue = throwingError;
+    await expect(
+      failureClient.query<InfoData>(info, {
+        variables: { id: 100 },
+        cause: { reason: 'refetch' },
+      }),
+    ).rejects.toBe(throwingError);
+    expect(failureLog.entries).toHaveLength(2);
+    expect(failureLog.entries[1]?.outcome).toBe('failed');
+    expect(failureLog.entries[1]?.errors).toEqual(['[unserializable error]']);
+
+    const companion = makeSpeciesCompanion();
+    const fragment = makeSpeciesBioFragment(companion);
+    const resetClient = createClient({
+      keys: KEYS,
+      fetch: async () => ({ data: {} }),
+    });
+    resetClient.cache.storage.set('Species:5', 'id', '5', resetClient.cache.storage.baseLayer());
+    const resetLog = requestLog(resetClient);
+    const pendingRef: FragmentReference = { parent: 'Species:5', variables: {} };
+    const firstMissing = resetClient.fetchMissingFields(fragment, pendingRef);
+    const joinedMissing = resetClient.fetchMissingFields(fragment, pendingRef, {
+      cause: { reason: 'missing-fields', detail: 'buffered-joiner' },
+    });
+    resetClient.cache.clearData();
+    await Promise.all([firstMissing, joinedMissing]);
+
+    expect(resetLog.entries).toHaveLength(2);
+    expect(resetLog.entries[0]?.outcome).toBe('aborted');
+    expect(resetLog.entries[0]?.causes).toHaveLength(2);
+    expect(resetLog.entries[1]?.outcome).toBe('aborted');
+    expect(resetLog.entries[1]?.cause.detail).toBe('buffered-joiner');
+    expect(resetLog.entries[1]?.after).toBe(resetLog.entries[0]?.correlationId);
+
+    resetLog.stop();
+    resetClient.dispose();
+    failureLog.stop();
+    failureClient.dispose();
     stopThrowing();
     log.stop();
     mock.dispose();

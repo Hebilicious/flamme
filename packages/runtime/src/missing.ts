@@ -40,12 +40,18 @@ import {
   safeErrorMessage,
   type RequestCause,
 } from './causality.js';
-import { DEV, devWarn } from './dev.js';
+import { devWarn } from './dev.js';
 import { isIncluded } from './directives.js';
 import { isPending } from './loading.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
 import { mergeScalars, type ScalarCodecs } from './scalars.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 const clientDeferredReferences = new WeakSet<FragmentReference>();
 
@@ -505,13 +511,57 @@ export class MissingFieldBatcher {
     }
     this.#controllers.clear();
     const queued = this.#pending.splice(0);
+    if (DEV) {
+      const metaMap = batcherInFlightMeta.get(this);
+      const now = Date.now();
+      for (const entry of queued) {
+        const queuedMeta = metaMap?.get(entry.dedupeKey);
+        const primaryCause = queuedMeta?.causes[0] ??
+          entry.cause ?? { reason: 'missing-fields', detail: entry.artifact.name };
+        const causes = queuedMeta?.causes ?? [primaryCause];
+        const correlationId = allocateCorrelationId(this.#client);
+        emitRequestTrace(this.#client, {
+          correlationId,
+          operationName: `${entry.artifact.name}_Missing_Query`,
+          kind: 'query',
+          hash: entry.companion.hash,
+          policy: 'NetworkOnly',
+          cause: primaryCause,
+          causes: [...causes],
+          outcome: 'aborted',
+          ...(primaryCause.after === undefined ? {} : { after: primaryCause.after }),
+          startedAt: now,
+          endedAt: now,
+          durationMs: 0,
+          errors: [],
+        });
+        if (queuedMeta !== undefined) {
+          for (const joiner of queuedMeta.pendingJoiners) {
+            emitRequestTrace(this.#client, {
+              correlationId: joiner.correlationId,
+              operationName: joiner.operationName,
+              kind: 'query',
+              hash: joiner.hash,
+              policy: 'NetworkOnly',
+              cause: joiner.cause,
+              causes: [joiner.cause],
+              outcome: 'aborted',
+              after: correlationId,
+              startedAt: joiner.startedAt,
+              endedAt: now,
+              durationMs: Math.max(0, now - joiner.startedAt),
+              errors: [],
+            });
+          }
+          queuedMeta.pendingJoiners.length = 0;
+        }
+      }
+      batcherInFlightMeta.delete(this);
+    }
     for (const entry of queued) {
       entry.resolve([]);
     }
     this.#inFlight.clear();
-    if (DEV) {
-      batcherInFlightMeta.delete(this);
-    }
     this.#attempted.clear();
     this.#warned.clear();
     if (this.#state !== 'disposed') {

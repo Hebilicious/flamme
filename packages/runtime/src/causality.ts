@@ -103,15 +103,15 @@ export function hasTraceObservers(client: Client): boolean {
   return DEV && (clientTraceListeners.get(client)?.size ?? 0) > 0;
 }
 
-/** Formats an arbitrary thrown value without ever throwing on circular structures. */
+/** Formats an arbitrary thrown value without ever throwing on proxies, getters, or cycles. */
 export function safeErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === 'string') {
-    return error;
-  }
   try {
+    if (error instanceof Error) {
+      return error.message;
+    }
+    if (typeof error === 'string') {
+      return error;
+    }
     return JSON.stringify(error) ?? String(error);
   } catch {
     return '[unserializable error]';

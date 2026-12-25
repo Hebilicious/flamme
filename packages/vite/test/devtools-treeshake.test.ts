@@ -77,11 +77,24 @@ const CAUSAL_REASON_LITERALS = [
   '"reconnect"',
 ];
 
+interface BundleReport {
+  readonly code: string;
+  readonly renderedBytesBySuffix: ReadonlyMap<string, number>;
+}
+
+const ZERO_BYTE_PROD_MODULES = [
+  'packages/runtime/src/causality.ts',
+  'packages/runtime/src/testing.ts',
+  'packages/vue/src/devtools.ts',
+  'packages/vue/src/testing.ts',
+  'packages/router/src/dev.ts',
+];
+
 async function bundleApp(
   source: string,
   mode: 'production' | 'development',
   minify: boolean,
-): Promise<string> {
+): Promise<BundleReport> {
   mkdirSync(TMP_ROOT, { recursive: true });
   const dir = mkdtempSync(join(TMP_ROOT, 'flamme-treeshake-'));
   const previousNodeEnv = process.env['NODE_ENV'];
@@ -116,10 +129,23 @@ async function bundleApp(
     if (output === undefined || !('output' in output)) {
       throw new Error('Vite build produced no bundle output');
     }
-    return output.output
-      .filter((chunk) => chunk.type === 'chunk')
-      .map((chunk) => chunk.code)
-      .join('\n');
+    const chunks = output.output.filter((chunk) => chunk.type === 'chunk');
+    const renderedBytesBySuffix = new Map<string, number>();
+    for (const suffix of ZERO_BYTE_PROD_MODULES) {
+      let bytes = 0;
+      for (const chunk of chunks) {
+        for (const [id, mod] of Object.entries(chunk.modules)) {
+          if (id.endsWith(suffix)) {
+            bytes += mod.renderedLength;
+          }
+        }
+      }
+      renderedBytesBySuffix.set(suffix, bytes);
+    }
+    return {
+      code: chunks.map((chunk) => chunk.code).join('\n'),
+      renderedBytesBySuffix,
+    };
   } finally {
     if (previousNodeEnv === undefined) {
       delete process.env['NODE_ENV'];
@@ -151,8 +177,14 @@ function appFixture(devtoolsLine: string): string {
 
 describe('Vue DevTools production tree-shaking', () => {
   it('eliminates 100% of DevTools, causal tracing, and dev-only instrumentation (0 bytes overhead) in production builds', async () => {
-    const devBundle = await bundleApp(appFixture('    devtools: true,'), 'development', false);
+    const devReport = await bundleApp(appFixture('    devtools: true,'), 'development', false);
+    const devBundle = devReport.code;
     expect(devBundle.length).toBeGreaterThan(10_000);
+    expect(
+      devReport.renderedBytesBySuffix.get('packages/runtime/src/causality.ts'),
+    ).toBeGreaterThan(0);
+    expect(devReport.renderedBytesBySuffix.get('packages/vue/src/devtools.ts')).toBeGreaterThan(0);
+    expect(devReport.renderedBytesBySuffix.get('packages/router/src/dev.ts')).toBeGreaterThan(0);
     for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
       expect(devBundle).toContain(identifier);
     }
@@ -174,8 +206,12 @@ describe('Vue DevTools production tree-shaking', () => {
       'production',
       false,
     );
-    for (const bundle of [unminifiedDefault, unminifiedEnabled, unminifiedDisabled]) {
+    for (const report of [unminifiedDefault, unminifiedEnabled, unminifiedDisabled]) {
+      const bundle = report.code;
       expect(bundle.length).toBeGreaterThan(10_000);
+      for (const suffix of ZERO_BYTE_PROD_MODULES) {
+        expect(report.renderedBytesBySuffix.get(suffix)).toBe(0);
+      }
       for (const identifier of INSTRUMENTATION_IDENTIFIERS) {
         expect(bundle).not.toContain(identifier);
       }
@@ -188,14 +224,19 @@ describe('Vue DevTools production tree-shaking', () => {
       for (const literal of CAUSAL_REASON_LITERALS) {
         expect(bundle).not.toContain(literal);
       }
+      expect(bundle).not.toContain('onRefetch(reason)');
     }
-    expect(unminifiedDefault).not.toContain('devtools');
+    expect(unminifiedDefault.code).not.toContain('devtools');
 
     const defaultBundle = await bundleApp(appFixture(''), 'production', true);
     const enabledBundle = await bundleApp(appFixture('    devtools: true,'), 'production', true);
     const disabledBundle = await bundleApp(appFixture('    devtools: false,'), 'production', true);
-    for (const bundle of [defaultBundle, enabledBundle, disabledBundle]) {
+    for (const report of [defaultBundle, enabledBundle, disabledBundle]) {
+      const bundle = report.code;
       expect(bundle.length).toBeGreaterThan(10_000);
+      for (const suffix of ZERO_BYTE_PROD_MODULES) {
+        expect(report.renderedBytesBySuffix.get(suffix)).toBe(0);
+      }
       for (const identifier of CAUSAL_IDENTIFIERS) {
         expect(bundle).not.toContain(identifier);
       }
@@ -203,11 +244,11 @@ describe('Vue DevTools production tree-shaking', () => {
         expect(bundle).not.toContain(literal);
       }
     }
-    expect(defaultBundle).not.toContain('devtools');
+    expect(defaultBundle.code).not.toContain('devtools');
 
-    const defaultBytes = Buffer.byteLength(defaultBundle, 'utf8');
-    const enabledBytes = Buffer.byteLength(enabledBundle, 'utf8');
-    const disabledBytes = Buffer.byteLength(disabledBundle, 'utf8');
+    const defaultBytes = Buffer.byteLength(defaultBundle.code, 'utf8');
+    const enabledBytes = Buffer.byteLength(enabledBundle.code, 'utf8');
+    const disabledBytes = Buffer.byteLength(disabledBundle.code, 'utf8');
     expect(enabledBytes).toBe(disabledBytes);
     expect(defaultBytes).toBeLessThanOrEqual(disabledBytes);
   });

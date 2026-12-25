@@ -43,8 +43,14 @@ import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError } from './errors.js';
-import { DEV, devWarn, isProduction } from './dev.js';
+import { devWarn, isProduction } from './dev.js';
 import { hasTraceObservers, type RequestCause } from './causality.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 import { extractKeyValue, MissingFieldBatcher } from './missing.js';
 
 export interface TransportRequest {

@@ -45,7 +45,13 @@ import type {
 
 import { useClientFor } from '@flamme-graphql/vue';
 
-import { DEV, routeCauseDetail } from './dev.js';
+import { routeCauseDetail } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 import {
   adoptPrefetchErrors,

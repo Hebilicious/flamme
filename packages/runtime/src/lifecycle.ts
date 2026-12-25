@@ -57,8 +57,13 @@ import {
   type RequestCause,
   type RequestOutcomeKind,
 } from './causality.js';
-import { DEV } from './dev.js';
 import { ClientDisposedError } from './errors.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 export interface QueryLifecycle<TData = unknown> {
   /** Current result. Plain object; never a Vue ref (this package does not import vue). */
