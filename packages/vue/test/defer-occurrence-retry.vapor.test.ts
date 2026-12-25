@@ -5,253 +5,25 @@
 import { createVaporApp, defineVaporComponent, nextTick, renderEffect, template } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import {
-  type Artifact,
-  type FieldSpec,
-  type IncrementalPatch,
-  type SubscriptionSelection,
-  type TransportFn,
-  type TransportRequest,
-} from '@flamme-graphql/runtime';
+import type { TransportFn, TransportRequest } from '@flamme-graphql/runtime';
 
 import { createFlamme, useDeferred, useFragment, useQuery } from '../src/index.js';
+import {
+  createPatchQueue,
+  evoSelection,
+  loreSelection,
+  makeDualClientPanel,
+  makeMixedDeferQuery,
+  TYPENAME,
+} from './fakes/defer-retry.js';
 import { waitFor } from './helpers.js';
-
-const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
-
-function makeCompanion(fragmentName: string, fieldName: string, hash: string): Artifact<'query'> {
-  return {
-    name: `${fragmentName}_Refetch_Query`,
-    kind: 'query',
-    hash,
-    raw: `query ${fragmentName}_Refetch_Query($id: Int!) { species(id: $id) { __typename id ${fieldName} } }`,
-    rootType: 'Query',
-    stripVariables: [],
-    pluginData: {},
-    partial: false,
-    refetchTarget: {
-      field: 'species',
-      keyField: 'id',
-      argName: 'id',
-      argType: 'Int!',
-      targetType: 'Species',
-      inlineFragment: false,
-    },
-    input: { fields: { id: 'Int!' }, types: {}, defaults: {}, runtimeScalars: {} },
-    selection: {
-      fields: {
-        __typename: TYPENAME,
-        species: {
-          type: 'Species',
-          modifiers: 'Species',
-          keyRaw: 'species(id:$id)',
-          nullable: true,
-          visible: true,
-          selection: {
-            fields: {
-              __typename: TYPENAME,
-              id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-              [fieldName]: {
-                type: 'String',
-                modifiers: 'String!',
-                keyRaw: fieldName,
-                visible: true,
-              },
-            },
-          },
-        },
-      },
-    },
-  };
-}
-
-const evoCompanion = makeCompanion('SpeciesEvo', 'evolution_label', 'vapor-retry-evo-refetch');
-const loreCompanion = makeCompanion('SpeciesLore', 'lore_text', 'vapor-retry-lore-refetch');
-
-const evoSelection: SubscriptionSelection = {
-  fields: {
-    __typename: TYPENAME,
-    evolution_label: {
-      type: 'String',
-      modifiers: 'String!',
-      keyRaw: 'evolution_label',
-      visible: true,
-    },
-  },
-};
-
-const loreSelection: SubscriptionSelection = {
-  fields: {
-    __typename: TYPENAME,
-    lore_text: {
-      type: 'String',
-      modifiers: 'String!',
-      keyRaw: 'lore_text',
-      visible: true,
-    },
-  },
-};
-
-function createPatchQueue(): {
-  readonly patches: AsyncIterable<IncrementalPatch>;
-  readonly push: (patch: IncrementalPatch) => void;
-  readonly close: () => void;
-} {
-  const buffered: IncrementalPatch[] = [];
-  let waiting: ((value: IteratorResult<IncrementalPatch>) => void) | null = null;
-  let done = false;
-  return {
-    patches: {
-      [Symbol.asyncIterator]() {
-        return {
-          next() {
-            if (buffered.length > 0) {
-              return Promise.resolve({ value: buffered.shift()!, done: false });
-            }
-            if (done) {
-              return Promise.resolve({ value: undefined, done: true });
-            }
-            return new Promise<IteratorResult<IncrementalPatch>>((resolve) => {
-              waiting = resolve;
-            });
-          },
-        };
-      },
-    },
-    push(patch) {
-      if (waiting !== null) {
-        const resolve = waiting;
-        waiting = null;
-        resolve({ value: patch, done: false });
-      } else {
-        buffered.push(patch);
-      }
-    },
-    close() {
-      done = true;
-      if (waiting !== null) {
-        const resolve = waiting;
-        waiting = null;
-        resolve({ value: undefined, done: true });
-      }
-    },
-  };
-}
 
 describe('pure Vue 3.6 Vapor useDeferred targeted retry (FLM-187)', () => {
   it('retries keyed @defer targets in pure Vapor and reports canRetry: false for non-refetchable targets', async () => {
     const requests: TransportRequest[] = [];
     const queue = createPatchQueue();
     let evoRetryCalls = 0;
-
-    const mixedQuery: Artifact<'query', Record<string, unknown>> = {
-      name: 'VaporMixedDefer',
-      kind: 'query',
-      hash: 'vapor-mixed-defer-hash',
-      raw: 'query VaporMixedDefer { species { id ...SpeciesEvo @defer(label: "evo") ... @defer(label: "inline") { nickname } meta { ...EmbeddedMeta @defer(label: "embedded") } tags @stream(label: "tags", initialCount: 0) } }',
-      rootType: 'Query',
-      stripVariables: [],
-      pluginData: {},
-      policy: 'NetworkOnly',
-      partial: false,
-      deferred: [
-        { label: 'evo', path: ['species'], kind: 'fragment', fragment: 'SpeciesEvo' },
-        { label: 'inline', path: ['species'], kind: 'fragment' },
-        {
-          label: 'embedded',
-          path: ['species', 'meta'],
-          kind: 'fragment',
-          fragment: 'EmbeddedMeta',
-        },
-        { label: 'tags', path: ['species', 'tags'], kind: 'list', initialCount: 0 },
-      ],
-      clientDeferredArtifacts: {
-        SpeciesEvo: evoCompanion,
-        EmbeddedMeta: makeCompanion('EmbeddedMeta', 'summary', 'vapor-embedded-refetch-hash'),
-      },
-      selection: {
-        fields: {
-          __typename: TYPENAME,
-          species: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species',
-            nullable: true,
-            visible: true,
-            selection: {
-              fields: {
-                __typename: TYPENAME,
-                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-                nickname: {
-                  type: 'String',
-                  modifiers: 'String',
-                  keyRaw: 'nickname',
-                  visible: true,
-                  defer: { label: 'inline', path: ['species'], kind: 'fragment' },
-                },
-                meta: {
-                  type: 'SpeciesMeta',
-                  modifiers: 'SpeciesMeta',
-                  keyRaw: 'meta',
-                  visible: true,
-                  selection: {
-                    fields: {
-                      __typename: TYPENAME,
-                      summary: {
-                        type: 'String',
-                        modifiers: 'String',
-                        keyRaw: 'summary',
-                        visible: true,
-                        defer: {
-                          label: 'embedded',
-                          path: ['species', 'meta'],
-                          kind: 'fragment',
-                          fragment: 'EmbeddedMeta',
-                        },
-                      },
-                    },
-                    fragments: {
-                      EmbeddedMeta: {
-                        arguments: {},
-                        defer: {
-                          label: 'embedded',
-                          path: ['species', 'meta'],
-                          kind: 'fragment',
-                          fragment: 'EmbeddedMeta',
-                        },
-                      },
-                    },
-                  },
-                },
-                tags: {
-                  type: 'String',
-                  modifiers: '[String!]!',
-                  keyRaw: 'tags',
-                  visible: true,
-                  defer: {
-                    label: 'tags',
-                    path: ['species', 'tags'],
-                    kind: 'list',
-                    initialCount: 0,
-                  },
-                },
-              },
-              fragments: {
-                SpeciesEvo: {
-                  arguments: {},
-                  defer: {
-                    label: 'evo',
-                    path: ['species'],
-                    kind: 'fragment',
-                    fragment: 'SpeciesEvo',
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    };
+    const mixedQuery = makeMixedDeferQuery('VaporMixedDefer', 'vapor-mixed-defer-hash');
 
     const transport: TransportFn = async (request) => {
       requests.push(request);
@@ -378,59 +150,7 @@ describe('pure Vue 3.6 Vapor useDeferred targeted retry (FLM-187)', () => {
   });
 
   it('retries a fragment-owned @defer occurrence in pure Vapor while preserving sibling label errors', async () => {
-    const dualPanel: Artifact<
-      'fragment',
-      { id: number; name: string },
-      unknown,
-      Record<string, unknown>
-    > = {
-      name: 'VaporDualPanel',
-      kind: 'fragment',
-      hash: 'vapor-dual-panel-hash',
-      raw: 'fragment VaporDualPanel on Species { id name }',
-      rootType: 'Species',
-      stripVariables: [],
-      pluginData: {},
-      partial: false,
-      deferred: [
-        { label: 'evo', path: [], kind: 'fragment', fragment: 'SpeciesEvo', client: true },
-        { label: 'lore', path: [], kind: 'fragment', fragment: 'SpeciesLore', client: true },
-      ],
-      clientDeferredArtifacts: {
-        SpeciesEvo: evoCompanion,
-        SpeciesLore: loreCompanion,
-      },
-      selection: {
-        fields: {
-          __typename: TYPENAME,
-          id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-        },
-        fragments: {
-          SpeciesEvo: {
-            arguments: {},
-            defer: {
-              label: 'evo',
-              path: [],
-              kind: 'fragment',
-              fragment: 'SpeciesEvo',
-              client: true,
-            },
-          },
-          SpeciesLore: {
-            arguments: {},
-            defer: {
-              label: 'lore',
-              path: [],
-              kind: 'fragment',
-              fragment: 'SpeciesLore',
-              client: true,
-            },
-          },
-        },
-      },
-    };
-
+    const dualPanel = makeDualClientPanel('VaporDualPanel', 'vapor-dual-panel-hash');
     const requests: TransportRequest[] = [];
     const transport: TransportFn = async (request) => {
       requests.push(request);

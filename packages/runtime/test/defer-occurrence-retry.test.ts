@@ -213,11 +213,9 @@ function createPatchQueue(): {
 describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
   it('clears #attempted on retryFragmentDeferred, refetches only the target fragment, and preserves sibling label errors', async () => {
     const requests: TransportRequest[] = [];
-    let evoAttempts = 0;
     const transport: TransportFn = async (request) => {
       requests.push(request);
       if (request.query.includes('_n0:') && request.query.includes('_n1:')) {
-        evoAttempts += 1;
         return {
           data: {
             _n0: { __typename: 'Species', id: 1 },
@@ -230,15 +228,8 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
         };
       }
       if (request.operationName.startsWith('SpeciesEvo_Refetch_Query')) {
-        evoAttempts += 1;
         return {
           data: { species: { __typename: 'Species', id: 1, evolution_label: 'Ivysaur' } },
-        };
-      }
-      if (request.operationName.startsWith('SpeciesLore_Refetch_Query')) {
-        return {
-          data: { species: { __typename: 'Species', id: 1 } },
-          errors: [{ message: 'lore unavailable' }],
         };
       }
       return { data: {} };
@@ -564,7 +555,6 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
 
   it('retries a failed query-owned @defer label without refetching parent query and rejects inline, @stream, and unkeyed embedded targets', async () => {
     const requests: TransportRequest[] = [];
-    let evoAttempts = 0;
 
     const queryArtifact: Artifact<'query', Record<string, unknown>> = {
       name: 'SpeciesWithMixedDefer',
@@ -709,7 +699,6 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
         };
       }
       if (request.query.includes('_n0:') && request.query.includes('_n1:')) {
-        evoAttempts += 1;
         return {
           data: {
             _n0: { __typename: 'Species', id: 1 },
@@ -722,7 +711,6 @@ describe('targeted per-label @defer occurrence retry (FLM-187)', () => {
         };
       }
       if (request.operationName.startsWith('SpeciesEvo_Refetch_Query')) {
-        evoAttempts += 1;
         return {
           data: { species: { __typename: 'Species', id: 1, evolution_label: 'Ivysaur' } },
         };

@@ -109,52 +109,10 @@ function joinMissingPath(prefix: string, segment: string): string {
 }
 
 /**
- * Builds the full included field selection for `(selection, parent, variables)`, ignoring cache
- * presence so an explicit retry always refetches even if nullable fields were cached alongside errors.
- */
-function buildFullSelection(
-  cache: Cache,
-  selection: SubscriptionSelection,
-  parent: RecordId,
-  variables: Variables,
-): MissingSelection | null {
-  const fields = selection.fields;
-  if (fields === undefined) {
-    return null;
-  }
-  const included: Record<string, FieldSpec> = {};
-  const keys: string[] = [];
-  for (const [name, spec] of Object.entries(fields)) {
-    if (name === '__typename') {
-      continue;
-    }
-    if (!isIncluded(spec, variables)) {
-      continue;
-    }
-    included[name] = spec;
-    keys.push(evaluateKey(spec.keyRaw, variables));
-  }
-  if (keys.length === 0) {
-    return null;
-  }
-  if (fields['__typename'] !== undefined) {
-    included['__typename'] = fields['__typename'];
-  }
-  const typeName = parent.split(':')[0] ?? '';
-  for (const keyField of keyFieldsForType(cache.config, typeName)) {
-    const spec = fields[keyField];
-    if (spec !== undefined && !(keyField in included)) {
-      included[keyField] = spec;
-    }
-  }
-  return { selection: { fields: included }, keys };
-}
-
-/**
  * Walks `selection` against `cache.storage` for `(parent, variables)` and returns only the fields
- * missing from cache (plus `__typename` and key fields so the response normalizes onto `parent`).
- * Excludes any full dotted path present in `excludedKeys` so nested missing fields never loop.
- * Returns `null` when every included field is already cached or excluded.
+ * missing from cache (or every included field when `force` is `true`), plus `__typename` and key
+ * fields so the response normalizes onto `parent`. Excludes any full dotted path present in
+ * `excludedKeys` so nested missing fields never loop.
  */
 function findMissingSelection(
   cache: Cache,
@@ -163,6 +121,7 @@ function findMissingSelection(
   variables: Variables,
   excludedKeys?: ReadonlySet<string>,
   pathPrefix = '',
+  force = false,
 ): MissingSelection | null {
   const fields = selection.fields;
   if (fields === undefined) {
@@ -180,7 +139,12 @@ function findMissingSelection(
     }
     const fieldKey = evaluateKey(spec.keyRaw, variables);
     const fullPath = joinMissingPath(pathPrefix, fieldKey);
-    if (excludedKeys?.has(fullPath) === true) {
+    if (!force && excludedKeys?.has(fullPath) === true) {
+      continue;
+    }
+    if (force) {
+      missingFields[name] = spec;
+      keys.push(fullPath);
       continue;
     }
     const resolved = cache.storage.resolve(parent, fieldKey);
@@ -576,16 +540,15 @@ export class MissingFieldBatcher {
     const selection = fragmentSelectionOf(artifact);
     const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
     const attempted = this.#attempted.get(targetKey);
-    const missing =
-      options?.force === true
-        ? buildFullSelection(this.#client.cache, selection, reference.parent, reference.variables)
-        : findMissingSelection(
-            this.#client.cache,
-            selection,
-            reference.parent,
-            reference.variables,
-            attempted,
-          );
+    const missing = findMissingSelection(
+      this.#client.cache,
+      selection,
+      reference.parent,
+      reference.variables,
+      attempted,
+      '',
+      options?.force === true,
+    );
     if (missing === null) {
       return Promise.resolve([]);
     }
@@ -989,19 +952,6 @@ export function hasNonNullFragmentField(
   return false;
 }
 
-/** Finds the deferred spec on `artifact` matching `label` (authored or wire label). */
-export function findDeferredSpec(artifact: Artifact, label: string): DeferredSpec | undefined {
-  const deferred = artifact.deferred;
-  if (deferred === undefined || deferred.length === 0) {
-    return undefined;
-  }
-  return deferred.find(
-    (spec) =>
-      (artifact.kind === 'fragment' || spec.ownerFragment === undefined) &&
-      (spec.label === label || spec.sourceLabel === label),
-  );
-}
-
 /**
  * Resolves every cached `(recordId, fragmentVariables)` targeted by a deferred fragment `spec` on
  * `artifact`, walking `spec.path` from `baseParent` through links and arrays.
@@ -1088,7 +1038,11 @@ export function resolveRetryableDeferredTarget(
   baseVariables: Variables,
   label: string,
 ): RetryableDeferredTarget | null {
-  const spec = findDeferredSpec(artifact, label);
+  const spec = artifact.deferred?.find(
+    (candidate) =>
+      (artifact.kind === 'fragment' || candidate.ownerFragment === undefined) &&
+      (candidate.label === label || candidate.sourceLabel === label),
+  );
   if (spec === undefined || spec.kind !== 'fragment' || spec.fragment === undefined) {
     return null;
   }
@@ -1105,19 +1059,6 @@ export function resolveRetryableDeferredTarget(
     return null;
   }
   return { spec, companion, refs };
-}
-
-/**
- * Resolves every cached `(recordId, fragmentVariables)` targeted by a client-mode `@defer` spec
- * on `artifact`, walking `spec.path` from `_ROOT_` through links and arrays.
- */
-function collectClientDeferredRefs(
-  cache: Cache,
-  artifact: Artifact,
-  spec: DeferredSpec,
-  variables: Variables,
-): readonly FragmentReference[] {
-  return resolveDeferredTargetRefs(cache, artifact, spec, ROOT_RECORD, variables);
 }
 
 /**
@@ -1157,7 +1098,7 @@ export async function fetchClientDeferredSpec(
   if (companion === undefined) {
     return { errors: [] };
   }
-  const refs = collectClientDeferredRefs(client.cache, queryArtifact, spec, variables);
+  const refs = resolveDeferredTargetRefs(client.cache, queryArtifact, spec, ROOT_RECORD, variables);
   if (refs.length === 0) {
     return { errors: [] };
   }
