@@ -9,6 +9,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'packages/core/src/native.ts'
+      - 'packages/core/src/landing.ts'
       - 'packages/core/npm/**'
       - 'packages/core/test/native-wasi-parity.test.ts'
       - 'scripts/smoke-native.ts'
@@ -21,6 +22,7 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'packages/core/src/native.ts'
+      - 'packages/core/src/landing.ts'
       - 'packages/core/npm/**'
       - 'packages/core/test/native-wasi-parity.test.ts'
       - 'scripts/smoke-native.ts'
@@ -144,11 +146,20 @@ jobs:
           node scripts/smoke-native.ts
           --binary "packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node"
 
+      - name: Write generated trees with the staged native module
+        if: ${{ !matrix.cross }}
+        shell: bash
+        env:
+          FLAMME_NATIVE_PATH: ${{ github.workspace }}/packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec vitest run --project core --typecheck.enabled=false packages/core/test/generate.test.ts
+
       - name: Smoke test staged musl native module in Alpine Node
         if: ${{ matrix.use_zig }}
         shell: bash
         run: >-
-          docker run --rm -v "$PWD:/work" -w /work node:22-alpine
+          docker run --rm -v "$PWD:/work" -w /work node:24-alpine
           node scripts/smoke-native.ts
           --binary "packages/core/npm/${{ matrix.triplet }}/flamme.${{ matrix.triplet }}.node"
 
