@@ -89,6 +89,44 @@ describe('@defer inside fragment definitions', () => {
     await result.dispose();
   });
 
+  it('attaches refetch companions to server-mode deferred spreads on resolvable types for targeted retry', async () => {
+    const result = await compile(
+      {
+        'src/Evolution.gql': EVOLUTION_FRAGMENT,
+        'src/Panel.gql': `fragment SpeciesPanel on Species {
+	id
+	name
+	...SpeciesEvolution @defer(label: "evo")
+}
+`,
+        'src/Page.gql': `query SpeciesPage($id: Int! = 1) {
+	species(id: $id) {
+		...SpeciesPanel
+	}
+}
+`,
+      },
+      {
+        types: {
+          Species: {
+            resolveQuery: { field: 'species', arg: 'id', key: 'id' },
+          },
+        },
+      },
+    );
+    expect(errors(result.diagnostics)).toEqual([]);
+    const companionSource = result.artifact('SpeciesEvolution_Refetch_Query');
+    expect(companionSource).toContain('"refetchTarget": {');
+    expect(companionSource).toContain('"field": "species"');
+    const panelSource = result.artifact('SpeciesPanel');
+    expect(panelSource).toContain('./SpeciesEvolution_Refetch_Query.js');
+    expect(panelSource).toContain('"clientDeferredArtifacts"');
+    expect(panelSource).toContain('"SpeciesEvolution"');
+    const pageSource = result.artifact('SpeciesPage');
+    expect(pageSource).not.toContain('clientDeferredArtifacts');
+    await result.dispose();
+  });
+
   it('uniquifies colliding @defer labels across distinct fragments while preserving sourceLabel', async () => {
     const result = await compile({
       'src/PanelA.gql': `fragment PanelA on Species {

@@ -1,10 +1,5 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
-  // The one ambient declaration every project needs: `@flamme-graphql/router`'s `auto-shim-import` holds a
-  // literal `import('$flamme/auto-routes')` (a bundler only resolves a literal), and the specifier
-  // exists after codegen, not when `tsc` runs. `files` is inherited by every project that extends
-  // this config, so a package whose program reaches the router's sources through the path mappings
-  // below resolves the specifier too, instead of failing with TS2307.
   "files": ["./packages/router/src/auto-routes.d.ts"],
   "compilerOptions": {
     "target": "ES2023",
@@ -34,6 +29,7 @@
       "@flamme-graphql/runtime": ["./packages/runtime/src/index.ts"],
       "@flamme-graphql/runtime/core": ["./packages/runtime/src/core.ts"],
       "@flamme-graphql/runtime/testing": ["./packages/runtime/src/testing.ts"],
+      "@flamme-graphql/vue/ssr": ["./packages/vue/src/ssr.ts"],
       "@flamme-graphql/vue": ["./packages/vue/src/index.ts"],
       "@flamme-graphql/vue/testing": ["./packages/vue/src/testing.ts"],
       "@flamme-graphql/effect/vue": ["./packages/effect/src/vue/index.ts"],

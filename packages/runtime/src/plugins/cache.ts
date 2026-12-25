@@ -7,7 +7,8 @@
  * A page request (`cacheParams.disableSubscriptions`) never commits cache data: it exists to load a
  * page into the cache, and the waiting document store hears about it through its subscription.
  */
-import type { Artifact, CachePolicy, DataSource } from '../artifact.js';
+import type { Artifact, CachePolicy, DataSource, SubscriptionSelection } from '../artifact.js';
+import type { CacheLayer } from '../cache.js';
 import { isLoadingFrame } from '../loading.js';
 import { devWarn } from '../dev.js';
 
@@ -31,15 +32,28 @@ import {
   type IncrementalPatch,
   type IncrementalTargetIndex,
 } from '../incremental.js';
-import { activeClientDeferredSpecs, fetchClientDeferredSpec } from '../missing.js';
+import {
+  activeClientDeferredSpecs,
+  fetchClientDeferredSpec,
+  hasNonNullFragmentField,
+  missingFieldCount,
+  resolveDeferredTargetRefs,
+} from '../missing.js';
 import { isAbortError } from './fetch.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
-import { readDocument, reportPartial, resolveExposedData, writeDocument } from '../reader.js';
+import {
+  readDocument,
+  reportPartial,
+  resolveExposedData,
+  ROOT_RECORD,
+  writeDocument,
+} from '../reader.js';
 import { requiredNullError } from '../required.js';
 import { clientDeferredTracker, clientFragmentStatus } from '../client.js';
 import type { GraphQLResponseError } from '../client.js';
 import type { DocumentRead } from '../reader.js';
+import { stableStringify } from '../requests.js';
 
 /**
  * The one exception to "a GraphQL error payload is data, not an exception" (§12.1): a `CacheOnly`
@@ -141,14 +155,33 @@ export function cachePlugin(): ClientPlugin {
         return;
       }
 
-      const hydratedRequestId = clientDeferredTracker(client).hydratedRequestId();
+      const tracker = clientDeferredTracker(client);
+      const hydratedRequestId = tracker.hydratedRequestId();
       const read = readDocument<unknown>(client.cache, ctx.artifact, ctx.variables, {
         previous: ctx.result.data,
         ...(layer === undefined ? {} : { layer }),
         ...(hydratedRequestId === undefined ? {} : { deferredRequestId: hydratedRequestId }),
       });
       state.read = read;
-      state.shouldFetch = enabled && requiresNetwork(ctx.policy, read);
+      const queryKey = `${ctx.artifact.hash}::${stableStringify(ctx.variables)}`;
+      const queryDeferred = tracker.statusForQuery(
+        client.cache,
+        ctx.artifact,
+        ctx.variables,
+        queryKey,
+      );
+      const coveredByHydratedStream =
+        read.hasData &&
+        !read.stale &&
+        queryDeferred?.hasHydratedPending === true &&
+        isCoveredByPendingDeferred(
+          client.cache,
+          ctx.artifact,
+          ctx.variables,
+          queryDeferred.pendingLabels,
+          layer,
+        );
+      state.shouldFetch = enabled && !coveredByHydratedStream && requiresNetwork(ctx.policy, read);
       const requiredNullPath = !read.partial ? read.requiredNullPath : undefined;
       const settledRequiredNull = requiredNullPath !== undefined;
       const missing = (!read.hasData && !settledRequiredNull) || read.partial;
@@ -235,8 +268,15 @@ export function cachePlugin(): ClientPlugin {
       ctx.commit({
         fetching: state.shouldFetch,
         variables: ctx.variables,
-        errors: null,
-        ...(state.shouldFetch ? {} : settledIncremental(ctx.artifact)),
+        errors:
+          !state.shouldFetch && queryDeferred !== null && queryDeferred.errors !== null
+            ? queryDeferred.errors
+            : null,
+        ...(state.shouldFetch
+          ? {}
+          : queryDeferred !== null
+            ? { hasNext: queryDeferred.hasNext, deferred: queryDeferred.deferred }
+            : settledIncremental(ctx.artifact)),
       });
     },
     afterNetwork: async (ctx: RequestContext): Promise<void> => {
@@ -327,8 +367,16 @@ export function cachePlugin(): ClientPlugin {
           ? captureIncrementalTargets(ctx.client.cache, ctx.artifact, ctx.variables, response.data)
           : undefined;
       const tracker = clientDeferredTracker(ctx.client);
+      const queryVars = state.pageRequest ? state.storeVariables : ctx.variables;
+      const queryKey = `${ctx.artifact.hash}::${stableStringify(queryVars)}`;
+      if (ctx.artifact.kind === 'query' && !state.pageRequest) {
+        tracker.resetQueryLabels(queryKey);
+      }
       const deferredRequestId = incremental ? tracker.allocateRequestId() : undefined;
       if (deferredRequestId !== undefined) {
+        if (ctx.artifact.kind === 'query' && !state.pageRequest) {
+          tracker.setQueryRequestId(queryKey, deferredRequestId);
+        }
         const announced = announcedDeferredOccurrences(
           ctx.artifact,
           ctx.variables,
@@ -437,6 +485,7 @@ async function consumeClientDeferred(
   const epoch = ctx.client.cache.dataEpoch;
   const partialOk = ctx.artifact.partial === true;
   const variables = state.pageRequest ? state.storeVariables : ctx.variables;
+  const queryKey = `${ctx.artifact.hash}::${stableStringify(variables)}`;
   const initialErrors = ctx.result.errors ?? [];
   const collected: GraphQLResponseError[] = [];
 
@@ -446,6 +495,27 @@ async function consumeClientDeferred(
         if (ctx.signal.aborted || isStaleRequest(ctx) || ctx.client.cache.dataEpoch !== epoch) {
           return;
         }
+        const companion =
+          spec.fragment === undefined
+            ? undefined
+            : ctx.artifact.clientDeferredArtifacts?.[spec.fragment];
+        const targetRefs =
+          companion === undefined
+            ? []
+            : resolveDeferredTargetRefs(
+                ctx.client.cache,
+                ctx.artifact,
+                spec,
+                ROOT_RECORD,
+                variables,
+              );
+        const missingBefore =
+          companion === undefined
+            ? 0
+            : targetRefs.reduce(
+                (total, ref) => total + missingFieldCount(ctx.client.cache, companion, ref),
+                0,
+              );
         const outcome = await fetchClientDeferredSpec(
           ctx.client,
           ctx.artifact,
@@ -459,10 +529,24 @@ async function consumeClientDeferred(
         }
         if (outcome.errors.length > 0) {
           collected.push(...outcome.errors);
+          tracker.recordQueryLabelErrors(queryKey, spec.label, outcome.errors);
         }
+        const missingAfter =
+          companion === undefined
+            ? 0
+            : targetRefs.reduce(
+                (total, ref) => total + missingFieldCount(ctx.client.cache, companion, ref),
+                0,
+              );
+        const deliveredAnyNonNull =
+          companion !== undefined &&
+          targetRefs.some((ref) => hasNonNullFragmentField(ctx.client.cache, companion, ref));
+        const failedDelivery =
+          (missingAfter > 0 && missingAfter >= missingBefore) ||
+          (outcome.errors.length > 0 && !deliveredAnyNonNull);
         if (deferredRequestId !== undefined) {
           const recordId = targetRecordAtPath(targets, spec.path);
-          if (outcome.errors.length > 0) {
+          if (outcome.errors.length > 0 || failedDelivery) {
             tracker.fail(deferredRequestId, spec.path, recordId, spec.label, outcome.errors);
           } else {
             tracker.deliver(deferredRequestId, spec.path, recordId, spec.label);
@@ -471,6 +555,7 @@ async function consumeClientDeferred(
         state.deferred = advanceDeferredState(state.deferred, ctx.artifact, {
           path: spec.path,
           label: spec.label,
+          ...(failedDelivery ? { failed: true } : {}),
           hasNext: true,
         });
         const remainingPending = Object.values(state.deferred).includes('pending');
@@ -567,6 +652,8 @@ async function consumePatches(
   const state = requestStateOf(ctx);
   const tracker = clientDeferredTracker(ctx.client);
   const partialOk = ctx.artifact.partial === true;
+  const queryVars = state.pageRequest ? state.storeVariables : ctx.variables;
+  const queryKey = `${ctx.artifact.hash}::${stableStringify(queryVars)}`;
   const initialErrors = ctx.result.errors ?? [];
   const stream = createIncrementalStreamState(state.deferred);
   const scopedPatchErrors: GraphQLResponseError[] = [];
@@ -656,6 +743,13 @@ async function consumePatches(
         const matched = matchDeferred(ctx.artifact.deferred ?? [], patch);
         const wireLabel = patch.label ?? matched?.label;
         const recordId = targetRecordAtPath(targets, patch.path);
+        if (
+          matched !== undefined &&
+          matched.ownerFragment === undefined &&
+          normalizedPatchErrors !== undefined
+        ) {
+          tracker.recordQueryLabelErrors(queryKey, matched.label, normalizedPatchErrors);
+        }
         if (patch.failed === true) {
           tracker.fail(deferredRequestId, patch.path, recordId, wireLabel, normalizedPatchErrors);
         } else if (outcome.applied) {
@@ -716,4 +810,58 @@ function frameCleared(data: unknown): Partial<{ data: null; partial: boolean }> 
 /** The artifact-level `@cache(partial:)` / `config.partial` a caller can read without a request. */
 export function partialAllowed(artifact: Artifact, configured: boolean): boolean {
   return artifact.partial ?? configured;
+}
+
+/** `true` when removing fields/fragments under `pendingLabels` leaves a complete cached read. */
+function isCoveredByPendingDeferred(
+  cache: Parameters<typeof readDocument>[0],
+  artifact: Artifact,
+  variables: Readonly<Record<string, unknown>>,
+  pendingLabels: ReadonlySet<string>,
+  layer: CacheLayer | undefined,
+): boolean {
+  if (pendingLabels.size === 0) {
+    return false;
+  }
+  const pruned = pruneDeferredSelection(artifact.selection, pendingLabels);
+  const check = readDocument<unknown>(
+    cache,
+    { ...artifact, selection: pruned },
+    variables,
+    layer === undefined ? undefined : { layer },
+  );
+  return check.hasData && !check.fetchPartial && !check.stale;
+}
+
+function pruneDeferredSelection(
+  selection: SubscriptionSelection,
+  pendingLabels: ReadonlySet<string>,
+): SubscriptionSelection {
+  const fields =
+    selection.fields === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(selection.fields)
+            .filter(
+              ([, field]) => field.defer === undefined || !pendingLabels.has(field.defer.label),
+            )
+            .map(([key, field]) => [
+              key,
+              field.selection === undefined
+                ? field
+                : { ...field, selection: pruneDeferredSelection(field.selection, pendingLabels) },
+            ]),
+        );
+  const fragments =
+    selection.fragments === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(selection.fragments).filter(
+            ([, frag]) => frag.defer === undefined || !pendingLabels.has(frag.defer.label),
+          ),
+        );
+  return {
+    ...(fields === undefined ? {} : { fields }),
+    ...(fragments === undefined ? {} : { fragments }),
+  };
 }

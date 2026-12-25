@@ -145,6 +145,7 @@ interface PendingEntry {
   readonly epoch: number;
   readonly generation: number;
   readonly cause?: RequestCause;
+  readonly signal?: AbortSignal;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
 }
@@ -179,9 +180,9 @@ function joinMissingPath(prefix: string, segment: string): string {
 
 /**
  * Walks `selection` against `cache.storage` for `(parent, variables)` and returns only the fields
- * missing from cache (plus `__typename` and key fields so the response normalizes onto `parent`).
- * Excludes any full dotted path present in `excludedKeys` so nested missing fields never loop.
- * Returns `null` when every included field is already cached or excluded.
+ * missing from cache (or every included field when `force` is `true`), plus `__typename` and key
+ * fields so the response normalizes onto `parent`. Excludes any full dotted path present in
+ * `excludedKeys` so nested missing fields never loop.
  */
 function findMissingSelection(
   cache: Cache,
@@ -190,6 +191,7 @@ function findMissingSelection(
   variables: Variables,
   excludedKeys?: ReadonlySet<string>,
   pathPrefix = '',
+  force = false,
 ): MissingSelection | null {
   const fields = selection.fields;
   if (fields === undefined) {
@@ -207,7 +209,12 @@ function findMissingSelection(
     }
     const fieldKey = evaluateKey(spec.keyRaw, variables);
     const fullPath = joinMissingPath(pathPrefix, fieldKey);
-    if (excludedKeys?.has(fullPath) === true) {
+    if (!force && excludedKeys?.has(fullPath) === true) {
+      continue;
+    }
+    if (force) {
+      missingFields[name] = spec;
+      keys.push(fullPath);
       continue;
     }
     const resolved = cache.storage.resolve(parent, fieldKey);
@@ -605,6 +612,16 @@ export class MissingFieldBatcher {
   }
 
   /**
+   * Clears loop-prevention state for one `(artifact, reference)` so an explicit retry can re-fetch
+   * fields that previously failed or were omitted by the server.
+   */
+  clearAttempted(artifact: Artifact, reference: FragmentReference): void {
+    const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
+    this.#attempted.delete(targetKey);
+    this.#warned.delete(targetKey);
+  }
+
+  /**
    * Enqueues missing-field recovery for `(artifact, reference)`. Coalesces all requests made in
    * the same microtask tick, deduplicates identical entries, prevents infinite refetch loops, and
    * resolves with any GraphQL errors attributed to this entry.
@@ -612,7 +629,11 @@ export class MissingFieldBatcher {
   enqueue(
     artifact: Artifact,
     reference: FragmentReference,
-    options?: { readonly signal?: AbortSignal; readonly cause?: RequestCause },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly force?: boolean;
+      readonly cause?: RequestCause;
+    },
   ): Promise<readonly GraphQLResponseError[]> {
     if (
       this.#state === 'disposed' ||
@@ -640,6 +661,8 @@ export class MissingFieldBatcher {
       reference.parent,
       reference.variables,
       attempted,
+      '',
+      options?.force === true,
     );
     if (missing === null) {
       return Promise.resolve([]);
@@ -650,41 +673,46 @@ export class MissingFieldBatcher {
       return Promise.resolve([]);
     }
 
-    const dedupeKey = `${targetKey}::${missing.keys.join(',')}`;
-    const existing = this.#inFlight.get(dedupeKey);
-    if (existing !== undefined) {
-      if (DEV) {
-        const joinCause: RequestCause = options?.cause ?? {
-          reason: 'missing-fields',
-          detail: artifact.name,
-        };
-        const batchMeta = batcherInFlightMeta.get(this)?.get(dedupeKey);
-        const now = Date.now();
-        if (batchMeta !== undefined) {
-          batchMeta.causes.push(joinCause);
-          if (batchMeta.correlationId === null) {
-            batchMeta.pendingJoiners.push({
-              operationName: companion.name,
-              hash: companion.hash,
-              cause: joinCause,
-              startedAt: now,
-            });
-          } else {
-            emitMissingTrace(this.#client, {
-              correlationId: allocateCorrelationId(this.#client),
-              operationName: companion.name,
-              hash: companion.hash,
-              cause: joinCause,
-              causes: [joinCause],
-              outcome: 'deduped',
-              after: batchMeta.correlationId,
-              startedAt: now,
-              endedAt: now,
-            });
+    const dedupeKey =
+      options?.force === true
+        ? `${targetKey}::force::${missing.keys.join(',')}`
+        : `${targetKey}::${missing.keys.join(',')}`;
+    if (options?.force !== true) {
+      const existing = this.#inFlight.get(dedupeKey);
+      if (existing !== undefined) {
+        if (DEV) {
+          const joinCause: RequestCause = options?.cause ?? {
+            reason: 'missing-fields',
+            detail: artifact.name,
+          };
+          const batchMeta = batcherInFlightMeta.get(this)?.get(dedupeKey);
+          const now = Date.now();
+          if (batchMeta !== undefined) {
+            batchMeta.causes.push(joinCause);
+            if (batchMeta.correlationId === null) {
+              batchMeta.pendingJoiners.push({
+                operationName: companion.name,
+                hash: companion.hash,
+                cause: joinCause,
+                startedAt: now,
+              });
+            } else {
+              emitMissingTrace(this.#client, {
+                correlationId: allocateCorrelationId(this.#client),
+                operationName: companion.name,
+                hash: companion.hash,
+                cause: joinCause,
+                causes: [joinCause],
+                outcome: 'deduped',
+                after: batchMeta.correlationId,
+                startedAt: now,
+                endedAt: now,
+              });
+            }
           }
         }
+        return existing;
       }
-      return existing;
     }
 
     const printed = printSelectionGql(missing.selection, reference.variables);
@@ -717,19 +745,22 @@ export class MissingFieldBatcher {
         epoch,
         generation,
         ...(entryCause === undefined ? {} : { cause: entryCause }),
+        ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
       });
       this.#schedule();
     });
 
-    this.#inFlight.set(dedupeKey, promise);
-    if (DEV && entryCause !== undefined) {
-      batchMetaMapOf(this).set(dedupeKey, {
-        correlationId: null,
-        causes: [entryCause],
-        pendingJoiners: [],
-      });
+    if (options?.force !== true) {
+      this.#inFlight.set(dedupeKey, promise);
+      if (DEV && entryCause !== undefined) {
+        batchMetaMapOf(this).set(dedupeKey, {
+          correlationId: null,
+          causes: [entryCause],
+          pendingJoiners: [],
+        });
+      }
     }
     return promise;
   }
@@ -814,7 +845,16 @@ export class MissingFieldBatcher {
     );
   }
 
-  async #executeGroup(group: readonly PendingEntry[]): Promise<void> {
+  async #executeGroup(rawGroup: readonly PendingEntry[]): Promise<void> {
+    const group: PendingEntry[] = [];
+    for (const entry of rawGroup) {
+      if (entry.signal?.aborted === true) {
+        this.#clearInFlight(entry);
+        entry.resolve([]);
+      } else {
+        group.push(entry);
+      }
+    }
     const first = group[0];
     if (first === undefined) {
       return;
@@ -864,6 +904,19 @@ export class MissingFieldBatcher {
 
     const controller = new AbortController();
     this.#controllers.add(controller);
+    const abortCleanups: (() => void)[] = [];
+    const abortIfAllCancelled = (): void => {
+      if (group.every((entry) => entry.signal?.aborted === true)) {
+        controller.abort();
+      }
+    };
+    for (const entry of group) {
+      const entrySignal = entry.signal;
+      if (entrySignal !== undefined) {
+        entrySignal.addEventListener('abort', abortIfAllCancelled, { once: true });
+        abortCleanups.push(() => entrySignal.removeEventListener('abort', abortIfAllCancelled));
+      }
+    }
     const syntheticArtifact: Artifact<'query'> = {
       ...first.companion,
       name: operationName,
@@ -972,7 +1025,7 @@ export class MissingFieldBatcher {
             for (let index = 0; index < group.length; index += 1) {
               const entry = group[index];
               const node = asRecord(list[index]);
-              if (entry !== undefined && node !== null) {
+              if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
                 this.#writeRecovered(entry, node, scalars);
               }
             }
@@ -982,7 +1035,7 @@ export class MissingFieldBatcher {
             const entry = group[index];
             const key = group.length === 1 ? target.field : `_n${index}`;
             const node = asRecord(data[key]);
-            if (entry !== undefined && node !== null) {
+            if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
               this.#writeRecovered(entry, node, scalars);
             }
           }
@@ -1004,6 +1057,10 @@ export class MissingFieldBatcher {
           continue;
         }
         this.#clearInFlight(entry);
+        if (entry.signal?.aborted === true) {
+          entry.resolve([]);
+          continue;
+        }
         this.#recordStillMissing(entry);
         entry.resolve(perEntryErrors[index] ?? []);
       }
@@ -1023,9 +1080,16 @@ export class MissingFieldBatcher {
       }
       for (const entry of group) {
         this.#clearInFlight(entry);
-        entry.reject(error);
+        if (entry.signal?.aborted === true) {
+          entry.resolve([]);
+        } else {
+          entry.reject(error);
+        }
       }
     } finally {
+      for (const cleanup of abortCleanups) {
+        cleanup();
+      }
       this.#controllers.delete(controller);
     }
   }
@@ -1078,24 +1142,73 @@ export class MissingFieldBatcher {
   }
 }
 
+/** Number of fields of `artifact` on `reference.parent` currently absent from `cache`. */
+export function missingFieldCount(
+  cache: Cache,
+  artifact: Artifact,
+  reference: FragmentReference,
+): number {
+  return (
+    findMissingSelection(
+      cache,
+      fragmentSelectionOf(artifact),
+      reference.parent,
+      reference.variables,
+    )?.keys.length ?? 0
+  );
+}
+
 /**
- * Resolves every cached `(recordId, fragmentVariables)` targeted by a client-mode `@defer` spec
- * on `artifact`, walking `spec.path` from `_ROOT_` through links and arrays.
+ * `true` when at least one included non-key field of `artifact` on `reference.parent` holds a
+ * non-null value in `cache`. Distinguishes partial-warning payloads that delivered real data from
+ * GraphQL errors that nulled every deferred field.
  */
-function collectClientDeferredRefs(
+export function hasNonNullFragmentField(
+  cache: Cache,
+  artifact: Artifact,
+  reference: FragmentReference,
+): boolean {
+  const selection = fragmentSelectionOf(artifact);
+  const fields = selection.fields;
+  if (fields === undefined) {
+    return false;
+  }
+  const typeName = reference.parent.split(':')[0] ?? '';
+  const keyFields = new Set(keyFieldsForType(cache.config, typeName));
+  for (const [name, spec] of Object.entries(fields)) {
+    if (name === '__typename' || keyFields.has(name) || !isIncluded(spec, reference.variables)) {
+      continue;
+    }
+    const resolved = cache.storage.resolve(
+      reference.parent,
+      evaluateKey(spec.keyRaw, reference.variables),
+    );
+    if (resolved.found && resolved.value !== null && resolved.value !== undefined) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolves every cached `(recordId, fragmentVariables)` targeted by a deferred fragment `spec` on
+ * `artifact`, walking `spec.path` from `baseParent` through links and arrays.
+ */
+export function resolveDeferredTargetRefs(
   cache: Cache,
   artifact: Artifact,
   spec: DeferredSpec,
-  variables: Variables,
+  baseParent: RecordId,
+  baseVariables: Variables,
 ): readonly FragmentReference[] {
   let selection: SubscriptionSelection | undefined = artifact.selection;
-  let records: RecordId[] = [ROOT_RECORD];
+  let records: RecordId[] = [baseParent];
   for (const step of spec.path) {
     const field: FieldSpec | undefined = selection?.fields?.[step];
     if (field === undefined) {
       return [];
     }
-    const key = evaluateKey(field.keyRaw, variables);
+    const key = evaluateKey(field.keyRaw, baseVariables);
     const nextRecords: RecordId[] = [];
     for (const recordId of records) {
       const resolved = cache.storage.resolve(recordId, key);
@@ -1121,19 +1234,69 @@ function collectClientDeferredRefs(
     return [];
   }
   const spread = selection.fragments?.[fragmentName];
-  if (spread !== undefined && !isIncluded(spread, variables)) {
+  if (spread !== undefined && !isIncluded(spread, baseVariables)) {
     return [];
   }
+  const hasExplicitArgs =
+    spread !== undefined &&
+    (Object.keys(spread.arguments).length > 0 || spread.defaults !== undefined);
   const spreadVars =
-    spread === undefined ? {} : evaluateArguments(spread.arguments, variables, spread.defaults);
+    spread === undefined
+      ? artifact.kind === 'fragment'
+        ? baseVariables
+        : {}
+      : hasExplicitArgs
+        ? evaluateArguments(spread.arguments, baseVariables, spread.defaults)
+        : artifact.kind === 'fragment'
+          ? baseVariables
+          : {};
 
   const unique = new Set<RecordId>(records);
-  return [...unique].map((parent) =>
-    markClientDeferredReference({
-      parent,
-      variables: spreadVars,
-    }),
+  return [...unique].map((parent) => {
+    const ref: FragmentReference = { parent, variables: spreadVars };
+    return spec.client === true ? markClientDeferredReference(ref) : ref;
+  });
+}
+
+/** A resolved, key-refetchable deferred fragment target ready for targeted retry. */
+export interface RetryableDeferredTarget {
+  readonly spec: DeferredSpec;
+  readonly companion: Artifact<'query'>;
+  readonly refs: readonly FragmentReference[];
+}
+
+/**
+ * Resolves a deferred label into its refetch companion and keyed target references, or `null` when
+ * the target is unresolvable (inline `@defer`, `@stream`, unkeyed embedded object, or no companion).
+ */
+export function resolveRetryableDeferredTarget(
+  cache: Cache,
+  artifact: Artifact,
+  baseParent: RecordId,
+  baseVariables: Variables,
+  label: string,
+): RetryableDeferredTarget | null {
+  const spec = artifact.deferred?.find(
+    (candidate) =>
+      (artifact.kind === 'fragment' || candidate.ownerFragment === undefined) &&
+      (candidate.label === label || candidate.sourceLabel === label),
   );
+  if (spec === undefined || spec.kind !== 'fragment' || spec.fragment === undefined) {
+    return null;
+  }
+  const companion = artifact.clientDeferredArtifacts?.[spec.fragment];
+  const target = companion?.refetchTarget;
+  if (companion === undefined || target === undefined) {
+    return null;
+  }
+  const refs = resolveDeferredTargetRefs(cache, artifact, spec, baseParent, baseVariables);
+  if (refs.length === 0) {
+    return null;
+  }
+  if (!refs.every((ref) => extractKeyValue(cache, ref.parent, target) !== undefined)) {
+    return null;
+  }
+  return { spec, companion, refs };
 }
 
 /**
@@ -1174,7 +1337,7 @@ export async function fetchClientDeferredSpec(
   if (companion === undefined) {
     return { errors: [] };
   }
-  const refs = collectClientDeferredRefs(client.cache, queryArtifact, spec, variables);
+  const refs = resolveDeferredTargetRefs(client.cache, queryArtifact, spec, ROOT_RECORD, variables);
   if (refs.length === 0) {
     return { errors: [] };
   }

@@ -123,21 +123,6 @@ export function useRouteQuery<TData>(
       { occurrence: 0, errors: loaderError.value?.errors },
     ]);
   });
-  /**
-   * A **background** loader's read is a navigation-level request the page's own store may never have
-   * joined (a composed record's own document read is paused while the composed request is open), so
-   * the loader's own `isLoading` is part of what "a read has not answered yet" means here. For an
-   * awaited loader the navigation has settled before the page mounts, `isLoading` is `false`, and
-   * this is the store's own `fetching`.
-   *
-   * A server render is the exception: the server awaits a background loader like any other, so the
-   * page renders its settled read, and the browser hydrates the same `fetching`. The loader the
-   * component calls in `setup` only starts a cache read there, which must not paint a pending state
-   * into the HTML that hydration then takes away. For the same reason the handle's own read does not
-   * send on the server (`fetchOnMount` defaults to `false` there): the navigation's loaders have
-   * already filled the cache it reads, and a send `renderToString` does not wait for would only
-   * render `fetching: true` over data that is already there.
-   */
   const fetching = computed(() => {
     if (query.fetching.value) {
       return true;
@@ -148,7 +133,7 @@ export function useRouteQuery<TData>(
     return isBackgroundLoaderPending(loader) && (state?.isLoading.value ?? false);
   });
 
-  return {
+  const pageHandle: RouteQueryHandle<TData> = {
     data: query.data,
     errors,
     fetching,
@@ -181,6 +166,15 @@ export function useRouteQuery<TData>(
     },
     loaderError,
   };
+  const deferredRetrySymbol = Symbol.for('flamme.deferredRetryControl');
+  const retryControl: unknown = Reflect.get(query, deferredRetrySymbol);
+  if (retryControl !== undefined) {
+    Object.defineProperty(pageHandle, deferredRetrySymbol, {
+      value: retryControl,
+      enumerable: false,
+    });
+  }
+  return pageHandle;
 }
 
 /** Vue's SSR-context injection key: `Symbol.for('v-scx')`, the same one `useSSRContext()` reads. */
