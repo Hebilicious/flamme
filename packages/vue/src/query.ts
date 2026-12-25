@@ -23,6 +23,7 @@ import {
   isPending,
   marshalInputs,
   offsetHandlers,
+  stableStringify,
   type Artifact,
   type Client,
   type DeferredState,
@@ -35,6 +36,7 @@ import {
   type GraphQLResponseError,
   type PageInfo,
   type QueryResult,
+  type RequestCause,
   type Variables,
 } from '@flamme-graphql/runtime';
 
@@ -44,6 +46,28 @@ import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
 import { acquireStore, releaseStore, type StoreEntry } from './stores.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
+
+function changedVariableNames(
+  previous: Variables | null | undefined,
+  next: Variables | null | undefined,
+): readonly string[] {
+  const prevRecord = previous ?? {};
+  const nextRecord = next ?? {};
+  const keys = new Set([...Object.keys(prevRecord), ...Object.keys(nextRecord)]);
+  const changed: string[] = [];
+  for (const key of keys) {
+    if (stableStringify(prevRecord[key]) !== stableStringify(nextRecord[key])) {
+      changed.push(key);
+    }
+  }
+  return changed.toSorted();
+}
 
 const clientRefreshDisposers = new WeakMap<Client, Set<() => void>>();
 
@@ -243,13 +267,19 @@ export function useQuery<A extends Artifact<'query'>>(
     };
   }
 
-  function sendInBackground(target: StoreEntry<TData>, policy?: CachePolicy): Promise<void> {
+  /** Fires the store's request, swallowing the rejection: failures surface through `errors`. */
+  function sendInBackground(
+    target: StoreEntry<TData>,
+    policy?: CachePolicy,
+    cause?: RequestCause,
+  ): Promise<void> {
     hasFetched = true;
     target.started = true;
     const request = target.store.send({
       variables: variablesRef.value ?? {},
       ...(policy === undefined ? {} : { policy }),
       ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+      ...(DEV && cause !== undefined ? { cause } : {}),
     });
     const settled = request.then(
       () => undefined,
@@ -259,14 +289,15 @@ export function useQuery<A extends Artifact<'query'>>(
     return settled;
   }
 
-  function startIfNeeded(): boolean {
+  /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
+  function startIfNeeded(cause?: RequestCause): boolean {
     if (entry.started || !enabled()) {
       return entry.store.state.fetching;
     }
     if (!fetchOnMount && !hasFetched) {
       return false;
     }
-    void sendInBackground(entry, options?.policy);
+    void sendInBackground(entry, options?.policy, cause);
     return true;
   }
 
@@ -275,6 +306,8 @@ export function useQuery<A extends Artifact<'query'>>(
     if (variablesRef.value !== null && sameVariables(variablesRef.value, vars)) {
       return;
     }
+    const prevVars = variablesRef.value ?? initialVariables;
+    const changed = DEV ? changedVariableNames(prevVars, vars) : undefined;
     abortDeferredRetries();
     variablesRef.value = next;
     const previous = entry;
@@ -287,7 +320,14 @@ export function useQuery<A extends Artifact<'query'>>(
       (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data);
     unsubscribe = subscribeCurrent();
-    const started = startIfNeeded();
+    const started = startIfNeeded(
+      DEV
+        ? {
+            reason: 'variables',
+            ...(changed !== undefined && changed.length > 0 ? { changedVariables: changed } : {}),
+          }
+        : undefined,
+    );
     if (awaitingSwitchFetch && !started && !entry.store.state.fetching) {
       awaitingSwitchFetch = false;
       switchedFrom = null;
@@ -307,19 +347,23 @@ export function useQuery<A extends Artifact<'query'>>(
     () => enabled(),
     (on) => {
       if (on) {
-        startIfNeeded();
+        startIfNeeded(DEV ? { reason: 'enabled' } : undefined);
       }
     },
     { flush: 'pre' },
   );
 
-  startIfNeeded();
+  startIfNeeded(DEV ? { reason: 'mount' } : undefined);
 
-  const refresh = createQueryRefreshController(refreshConfig(), () => {
+  const refresh = createQueryRefreshController(refreshConfig(), (reason) => {
     if (!enabled() || entry.store.state.fetching) {
       return undefined;
     }
-    return sendInBackground(entry, 'NetworkOnly');
+    return sendInBackground(
+      entry,
+      'NetworkOnly',
+      DEV && reason !== undefined ? { reason } : undefined,
+    );
   });
 
   const stopRefresh = watch(
@@ -490,6 +534,7 @@ export function useQuery<A extends Artifact<'query'>>(
         variables: variablesRef.value ?? {},
         policy: 'NetworkOnly',
         ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+        ...(DEV ? { cause: { reason: 'refetch' } } : {}),
       });
     },
     get store(): DocumentStore<TData> {

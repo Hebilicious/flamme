@@ -92,7 +92,7 @@ embedding JSON in an HTML script element. Keep using `serialize()` for a snapsho
 
 ## Testing without a server
 
-Import `createMockClient` and `mockFragment` from `@flamme-graphql/runtime/testing` to test queries, `@defer` incremental payloads, async-generator subscriptions, and strict fragment seeding without a network server. This subpath sets `sideEffects: false` and contributes 0 bytes to production bundles. See [Testing](../../apps/docs/content/testing.md).
+Import `createMockClient`, `mockFragment`, and `requestLog` from `@flamme-graphql/runtime/testing` to test queries, `@defer` incremental payloads, async-generator subscriptions, strict fragment seeding, and causal request traces without a network server. This subpath sets `sideEffects: false` and contributes 0 bytes to production bundles. See [Testing](../../apps/docs/content/testing.md).
 
 ## Building the runtime
 
