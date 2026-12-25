@@ -1,3 +1,4 @@
+import { assert, asyncProperty, string } from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -20,6 +21,7 @@ import {
   fetchClientDeferredSpec,
   isClientDeferredReference,
   markClientDeferredReference,
+  sha256Hex,
 } from '../src/missing.js';
 
 const NODE_TARGET: RefetchTargetSpec = {
@@ -759,4 +761,477 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     offRt();
     runtimeErrClient.dispose();
   });
+
+  it('returns attributed GraphQL errors from client.fetchMissingFields and preserves D2 hash integrity', async () => {
+    const requests: TransportRequest[] = [];
+    const companion = makeUserCompanion(NODE_TARGET);
+    const fragment = makeUserFragment(companion);
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            nodes: [
+              { __typename: 'User', id: '1', bio: null },
+              { __typename: 'User', id: '2', bio: 'Grace bio' },
+            ],
+          },
+          errors: [{ message: 'Bio forbidden', path: ['nodes', 0, 'bio'] }],
+        });
+      },
+    });
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Ada' });
+    writeFields(client, 'User:2', { __typename: 'User', id: '2', name: 'Grace' });
+
+    const [errors1, errors2] = await Promise.all([
+      client.fetchMissingFields(fragment, { parent: 'User:1', variables: {} }),
+      client.fetchMissingFields(fragment, { parent: 'User:2', variables: {} }),
+    ]);
+
+    expect(requests).toHaveLength(1);
+    const sent = requests[0]!;
+    const expectedHash = await webCryptoSha256(sent.query);
+    expect(sent.hash).toBe(expectedHash);
+    expect(sent.artifact.hash).toBe(expectedHash);
+    expect(sent.hash).not.toBe(companion.hash);
+    expect(errors1).toEqual([{ message: 'Bio forbidden', path: ['nodes', 0, 'bio'] }]);
+    expect(errors2).toEqual([]);
+    client.dispose();
+  });
+
+  it('uses the compiled companion artifact without mutating query text under persistedQueries', async () => {
+    const companion = makeUserCompanion(NODE_TARGET);
+    const fragment = makeUserFragment(companion);
+    const strictRequests: TransportRequest[] = [];
+    const strictClient = createClient({
+      keys: { User: ['id'] },
+      persistedQueries: { retryOnNotFound: false },
+      fetch: (request) => {
+        strictRequests.push(request);
+        return Promise.resolve({
+          data: {
+            node: { __typename: 'User', id: String(request.variables['id']), bio: 'Strict bio' },
+          },
+        });
+      },
+    });
+    writeFields(strictClient, 'User:1', { __typename: 'User', id: '1', name: 'Ada' });
+    writeFields(strictClient, 'User:2', { __typename: 'User', id: '2', name: 'Grace' });
+
+    await Promise.all([
+      strictClient.fetchMissingFields(fragment, {
+        parent: 'User:1',
+        variables: { locale: 'en', includeExtra: false },
+      }),
+      strictClient.fetchMissingFields(fragment, {
+        parent: 'User:2',
+        variables: { locale: 'en', includeExtra: false },
+      }),
+    ]);
+
+    expect(strictRequests).toHaveLength(2);
+    for (const req of strictRequests) {
+      expect(req.query).toBe(companion.raw);
+      expect(req.operationName).toBe(companion.name);
+      expect(req.hash).toBe(companion.hash);
+      expect(req.artifact).toBe(companion);
+      expect(req.persistedQuery).toEqual({
+        mode: 'apq',
+        hash: companion.hash,
+        sendDocument: false,
+        retryOnNotFound: false,
+      });
+    }
+    expect(
+      strictClient.readFragment(fragment, {
+        parent: 'User:1',
+        variables: { locale: 'en', includeExtra: false },
+      }).data,
+    ).toMatchObject({ id: '1', name: 'Ada', bio: 'Strict bio' });
+    strictClient.dispose();
+
+    const apqRequests: TransportRequest[] = [];
+    const apqClient = createClient({
+      keys: { User: ['id'] },
+      persistedQueries: true,
+      fetch: (request) => {
+        apqRequests.push(request);
+        if (request.persistedQuery?.sendDocument === false) {
+          return Promise.resolve({ errors: [{ message: 'PersistedQueryNotFound' }] });
+        }
+        return Promise.resolve({
+          data: { node: { __typename: 'User', id: '1', bio: 'APQ retried bio' } },
+        });
+      },
+    });
+    writeFields(apqClient, 'User:1', { __typename: 'User', id: '1', name: 'Ada' });
+    const apqErrors = await apqClient.fetchMissingFields(fragment, {
+      parent: 'User:1',
+      variables: {},
+    });
+    expect(apqErrors).toEqual([]);
+    expect(apqRequests).toHaveLength(2);
+    expect(apqRequests[0]?.persistedQuery?.sendDocument).toBe(false);
+    expect(apqRequests[1]?.persistedQuery?.sendDocument).toBe(true);
+    expect(apqRequests[1]?.query).toBe(companion.raw);
+    expect(apqRequests[1]?.hash).toBe(companion.hash);
+    apqClient.dispose();
+  });
+
+  it('defaults fetchMissing to false consistently in both development and production', () => {
+    try {
+      vi.stubEnv('NODE_ENV', 'development');
+      const devClient = createClient({ fetch: async () => ({ data: null }) });
+      expect(devClient.config.fetchMissing).toBe(false);
+      devClient.dispose();
+
+      vi.stubEnv('NODE_ENV', 'production');
+      const prodClient = createClient({ fetch: async () => ({ data: null }) });
+      expect(prodClient.config.fetchMissing).toBe(false);
+      prodClient.dispose();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('matches batchField results by normalized entity key across reordered and omitted rows', async () => {
+    const moveTarget: RefetchTargetSpec = {
+      field: 'move',
+      argName: 'slug',
+      argType: 'String!',
+      keyField: 'slug',
+      targetType: 'Move',
+      inlineFragment: false,
+      batchField: 'moves',
+      batchArg: 'slugs',
+      batchArgType: '[String!]',
+    };
+    const moveSelection = {
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        slug: { type: 'String', modifiers: 'String!', keyRaw: 'slug', visible: true },
+        power: { type: 'Int', modifiers: 'Int', keyRaw: 'power', visible: true },
+      },
+    };
+    const moveCompanion: Artifact<'query'> = {
+      name: 'MoveCard_Refetch_Query',
+      kind: 'query',
+      hash: 'move-card-refetch',
+      raw: 'query MoveCard_Refetch_Query($slug: String!) { move(slug: $slug) { __typename slug power } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: moveTarget,
+      selection: {
+        fields: {
+          move: {
+            type: 'Move',
+            modifiers: 'Move',
+            keyRaw: 'move(slug: $slug)',
+            visible: true,
+            selection: moveSelection,
+          },
+        },
+      },
+    };
+    const moveFragment: Artifact<'fragment'> = {
+      name: 'MoveCard',
+      kind: 'fragment',
+      hash: 'move-card-frag',
+      raw: 'fragment MoveCard on Move { slug power }',
+      rootType: 'Move',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: moveTarget,
+      refetchArtifact: moveCompanion,
+      selection: moveSelection,
+    };
+
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { Move: ['slug'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            moves: [
+              { __typename: 'Move', slug: 'surf', power: 90 },
+              { __typename: 'Move', slug: 'tackle', power: 40 },
+            ],
+          },
+          errors: [{ message: 'Surf power note', path: ['moves', 0, 'power'] }],
+        });
+      },
+    });
+    writeFields(client, 'Move:tackle', { __typename: 'Move', slug: 'tackle' });
+    writeFields(client, 'Move:missing-move', { __typename: 'Move', slug: 'missing-move' });
+    writeFields(client, 'Move:surf', { __typename: 'Move', slug: 'surf' });
+
+    const [tackleErr, missingErr, surfErr] = await Promise.all([
+      client.fetchMissingFields(moveFragment, { parent: 'Move:tackle', variables: {} }),
+      client.fetchMissingFields(moveFragment, { parent: 'Move:missing-move', variables: {} }),
+      client.fetchMissingFields(moveFragment, { parent: 'Move:surf', variables: {} }),
+    ]);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain('moves(slugs: $ids)');
+    expect(requests[0]?.variables).toEqual({ ids: ['tackle', 'missing-move', 'surf'] });
+    expect(
+      client.readFragment(moveFragment, { parent: 'Move:tackle', variables: {} }).data,
+    ).toEqual({
+      slug: 'tackle',
+      power: 40,
+    });
+    expect(
+      client.readFragment(moveFragment, { parent: 'Move:missing-move', variables: {} }).partial,
+    ).toBe(true);
+    expect(client.readFragment(moveFragment, { parent: 'Move:surf', variables: {} }).data).toEqual({
+      slug: 'surf',
+      power: 90,
+    });
+    expect(tackleErr).toEqual([]);
+    expect(missingErr).toEqual([]);
+    expect(surfErr).toEqual([{ message: 'Surf power note', path: ['moves', 0, 'power'] }]);
+    client.dispose();
+  });
+
+  it('sha256Hex matches Web Crypto SHA-256 across arbitrary UTF-8 strings and block padding boundaries', async () => {
+    const boundarySamples = [0, 1, 55, 56, 63, 64, 65, 119, 120, 128].map((length) =>
+      'a'.repeat(length),
+    );
+    const boundaryDigests = await Promise.all(boundarySamples.map(webCryptoSha256));
+    boundarySamples.forEach((sample, index) => {
+      expect(sha256Hex(sample)).toBe(boundaryDigests[index]);
+    });
+    await assert(
+      asyncProperty(string({ maxLength: 300 }), async (input) => {
+        expect(sha256Hex(input)).toBe(await webCryptoSha256(input));
+      }),
+      { numRuns: 50 },
+    );
+  });
+
+  it('keeps older forced refetch writes after a newer partial recovery and clears rejected in-flight entries', async () => {
+    const resolvers: Array<() => void> = [];
+    let call = 0;
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: async () => {
+        call += 1;
+        const idx = call;
+        if (idx === 1) {
+          await new Promise<void>((resolve) => {
+            resolvers.push(resolve);
+          });
+          return {
+            data: {
+              node: {
+                __typename: 'User',
+                id: '1',
+                name: 'Forced Name',
+                bio: 'Forced Bio',
+              },
+            },
+          };
+        }
+        if (idx === 2) {
+          return {
+            data: {
+              node: {
+                __typename: 'User',
+                id: '1',
+                bio: 'Partial Bio',
+              },
+            },
+          };
+        }
+        if (idx === 3) {
+          throw new Error('Transient recovery error');
+        }
+        return {
+          data: {
+            node: {
+              __typename: 'User',
+              id: '2',
+              name: 'User 2',
+              bio: 'Recovered After Rejection',
+            },
+          },
+        };
+      },
+    });
+    const fragment = makeUserFragment();
+    const ref1 = { parent: 'User:1', variables: { locale: 'en', includeExtra: false } };
+    const ref2 = { parent: 'User:2', variables: { locale: 'en', includeExtra: false } };
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Old Name' });
+    writeFields(client, 'User:2', { __typename: 'User', id: '2', name: 'User 2' });
+
+    const forced = client.fetchMissingFields(fragment, ref1, { force: true });
+    await Promise.resolve();
+    expect(call).toBe(1);
+
+    await client.fetchMissingFields(fragment, ref1);
+    expect(call).toBe(2);
+    expect(client.readFragment(fragment, ref1).data).toMatchObject({
+      name: 'Old Name',
+      bio: 'Partial Bio',
+    });
+
+    resolvers[0]?.();
+    await forced;
+    expect(client.readFragment(fragment, ref1).data).toMatchObject({
+      name: 'Forced Name',
+      bio: 'Forced Bio',
+    });
+
+    await expect(client.fetchMissingFields(fragment, ref2)).rejects.toThrow(
+      'Transient recovery error',
+    );
+    await client.fetchMissingFields(fragment, ref2);
+    expect(call).toBe(4);
+    expect(client.readFragment(fragment, ref2).data).toMatchObject({
+      bio: 'Recovered After Rejection',
+    });
+    client.dispose();
+  });
+
+  it('orders concurrent force refetches by write watermark and prints FieldSpec abstractFields', async () => {
+    const resolvers: Array<() => void> = [];
+    const queries: string[] = [];
+    let call = 0;
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: async (request) => {
+        queries.push(request.query);
+        call += 1;
+        const idx = call;
+        if (idx <= 2) {
+          await new Promise<void>((resolve) => {
+            resolvers.push(resolve);
+          });
+          return idx === 1
+            ? {
+                data: { node: { __typename: 'User', id: '1', name: 'Older', bio: 'Old bio' } },
+                errors: [{ message: 'Older warning', path: ['node', 'bio'] }],
+              }
+            : {
+                data: { node: { __typename: 'User', id: '1', name: 'Newer', bio: 'New bio' } },
+              };
+        }
+        return {
+          data: {
+            node: {
+              __typename: 'User',
+              id: '2',
+              detail: { __typename: 'PublicDetail', note: 'Refetched note' },
+            },
+          },
+        };
+      },
+    });
+    const fragment = makeUserFragment();
+    const ref1 = { parent: 'User:1', variables: { locale: 'en', includeExtra: false } };
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Seed', bio: 'Seed' });
+
+    const older = client.fetchMissingFields(fragment, ref1, { force: true });
+    await Promise.resolve();
+    const newer = client.fetchMissingFields(fragment, ref1, { force: true });
+    await Promise.resolve();
+
+    resolvers[1]?.();
+    expect(await newer).toEqual([]);
+    expect(client.readFragment(fragment, ref1).data).toMatchObject({
+      name: 'Newer',
+      bio: 'New bio',
+    });
+
+    resolvers[0]?.();
+    expect(await older).toEqual([{ message: 'Older warning', path: ['node', 'bio'] }]);
+    expect(client.readFragment(fragment, ref1).data).toMatchObject({
+      name: 'Newer',
+      bio: 'New bio',
+    });
+
+    const detailSelection = {
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+        detail: {
+          type: 'Detail',
+          modifiers: 'Detail',
+          keyRaw: 'detail',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+            },
+          },
+          abstractFields: {
+            PublicDetail: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                note: { type: 'String', modifiers: 'String', keyRaw: 'note', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+    const detailFragment: Artifact<'fragment'> = {
+      name: 'UserDetail',
+      kind: 'fragment',
+      hash: 'user-detail-frag',
+      raw: 'fragment UserDetail on User { id detail { __typename ... on PublicDetail { note } } }',
+      rootType: 'User',
+      stripVariables: [],
+      pluginData: {},
+      refetchTarget: NODE_TARGET,
+      refetchArtifact: {
+        name: 'UserDetail_Refetch_Query',
+        kind: 'query',
+        hash: 'user-detail-refetch',
+        raw: 'query UserDetail_Refetch_Query($id: ID!) { node(id: $id) { ... on User { id detail { __typename ... on PublicDetail { note } } } } }',
+        rootType: 'Query',
+        stripVariables: [],
+        pluginData: {},
+        refetchTarget: NODE_TARGET,
+        selection: {
+          fields: {
+            node: {
+              type: 'Node',
+              modifiers: 'Node',
+              keyRaw: 'node(id: $id)',
+              visible: true,
+              abstractFields: { User: detailSelection },
+            },
+          },
+        },
+      },
+      selection: detailSelection,
+    };
+    client.cache.write({
+      selection: detailSelection,
+      parent: 'User:2',
+      data: { __typename: 'User', id: '2', detail: { __typename: 'PublicDetail', note: 'Old' } },
+      variables: {},
+    });
+    await client.fetchMissingFields(
+      detailFragment,
+      { parent: 'User:2', variables: {} },
+      { force: true },
+    );
+    expect(queries[2]).toContain('... on PublicDetail');
+    expect(queries[2]).toContain('note');
+    expect(client.readFragment(detailFragment, { parent: 'User:2', variables: {} }).data).toEqual({
+      id: '2',
+      detail: { note: 'Refetched note' },
+    });
+    client.dispose();
+  });
 });
+
+async function webCryptoSha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}

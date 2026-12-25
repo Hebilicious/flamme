@@ -68,6 +68,8 @@ export const flamme = createFlamme({
 
 Passing `true` equals `{ mode: 'apq', retryOnNotFound: true }`. Pass `{ retryOnNotFound: false }` when your server enforces a strict allowlist and unknown hashes should fail immediately.
 
+When `persistedQueries` is enabled, fragment missing-field recovery (`fetchMissing`) and client-mode `@defer` execute each fragment's compiled `<Fragment>_Refetch_Query` companion artifact with its manifest SHA-256 hash instead of synthesizing dynamic field subsets, keeping every request compatible with strict allowlists.
+
 ## Wire protocol and server contract
 
 Attempt 1 omits `query` and sends `extensions.persistedQuery: { version: 1, sha256Hash }`. On `PersistedQueryNotFound` / `PersistedQueryNotSupported` (or `PERSISTED_QUERY_NOT_FOUND` / `PERSISTED_QUERY_NOT_SUPPORTED`), the client retries **once** with the full `query` text over the same `AbortSignal`.

@@ -72,6 +72,7 @@ type PlainNote {
 const NON_NODE_SCHEMA = `
 type Query {
   product(handle: String!): Product
+  products(handles: [String!]!): [Product!]!
   account(id: ID!): Account
 }
 
@@ -352,5 +353,80 @@ describe('@refetchable(queryName:) and per-type resolveQuery (FLM-69)', () => {
       `,
     });
     expect(badLocation.result.diagnostics.some((d) => d.code === 'FLM1008')).toBe(true);
+  });
+
+  it('emits batchField, batchArg, and batchArgType for resolveQuery bulk list fields and validates invalid batch config', async () => {
+    const { result, readArtifact } = await compileProject(
+      NON_NODE_SCHEMA,
+      {
+        'src/ProductCard.gql': `
+          fragment ProductCard on Product {
+            slug
+            title
+          }
+        `,
+        'src/ShopPage.gql': `
+          query ShopPage($handle: String!) {
+            product(handle: $handle) {
+              slug
+              ...ProductCard
+            }
+          }
+        `,
+      },
+      {
+        Product: {
+          keys: ['slug'],
+          resolveQuery: {
+            field: 'product',
+            arg: 'handle',
+            key: 'slug',
+            batchField: 'products',
+            batchArg: 'handles',
+          },
+        },
+      },
+    );
+
+    expect(result.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    const card = await readArtifact('artifacts/ProductCard.ts');
+    expect(card).toContain('"batchField": "products"');
+    expect(card).toContain('"batchArg": "handles"');
+    expect(card).toContain('"batchArgType": "[String!]!"');
+
+    const badBatch = await compileProject(
+      NON_NODE_SCHEMA,
+      {
+        'src/ProductCard.gql': `
+          fragment ProductCard on Product {
+            slug
+            title
+          }
+        `,
+        'src/ShopPage.gql': `
+          query ShopPage($handle: String!) {
+            product(handle: $handle) {
+              slug
+              ...ProductCard
+            }
+          }
+        `,
+      },
+      {
+        Product: {
+          keys: ['slug'],
+          resolveQuery: {
+            field: 'product',
+            arg: 'handle',
+            key: 'slug',
+            batchField: 'product',
+            batchArg: 'handle',
+          },
+        },
+      },
+    );
+    const badBatchDiag = badBatch.result.diagnostics.find((d) => d.code === 'FLM1047');
+    expect(badBatchDiag).toBeDefined();
+    expect(badBatchDiag?.hint).toContain('batchField');
   });
 });

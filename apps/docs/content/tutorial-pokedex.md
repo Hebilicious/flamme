@@ -24,8 +24,26 @@ export default defineConfig({
   include: ['src/**/*.{gql,graphql,vue}'],
   runtimeDir: '.flamme',
   types: {
-    Move: { keys: ['slug'], resolveQuery: { field: 'move', arg: 'slug', key: 'slug' } },
-    Ability: { keys: ['slug'], resolveQuery: { field: 'ability', arg: 'slug', key: 'slug' } },
+    Move: {
+      keys: ['slug'],
+      resolveQuery: {
+        field: 'move',
+        arg: 'slug',
+        key: 'slug',
+        batchField: 'moves',
+        batchArg: 'slugs',
+      },
+    },
+    Ability: {
+      keys: ['slug'],
+      resolveQuery: {
+        field: 'ability',
+        arg: 'slug',
+        key: 'slug',
+        batchField: 'abilities',
+        batchArg: 'slugs',
+      },
+    },
     Item: { keys: ['slug'] },
     SpeciesMove: {
       keys: ['learned_at', 'method', 'generation', 'move'],
@@ -45,7 +63,7 @@ export default defineConfig({
 Four decisions in this file shape the rest of the app:
 
 - **Composite and slug keys (`keys`):** `Move`, `Ability`, and `Item` key by `slug` instead of `id`. `SpeciesMove` keys by all four learnset coordinates (`learned_at`, `method`, `generation`, `move`) so each learnset row normalizes without colliding across generations.
-- **Non-`Node` resolution (`resolveQuery`):** `Move` and `Ability` point missing-field recovery and `useFragment().refetch()` at `Query.move(slug:)` and `Query.ability(slug:)` without requiring Relay's `Node` interface.
+- **Non-`Node` resolution (`resolveQuery`):** `Move` and `Ability` point single-record `refetch()` at `Query.move(slug:)` and `Query.ability(slug:)`, and bulk missing-field recovery at `Query.moves(slugs:)` and `Query.abilities(slugs:)` via `batchField` / `batchArg`, without requiring Relay's `Node` interface.
 - **Embedded value-object merging (`merge: true`):** `SpeciesSprites`, `SpeciesMedia`, `SpeciesClassification`, and `SpeciesChampions` have no ID of their own, yet different routes select different subsets of their fields (for example, `SpeciesList` selects `media { has3d }` while `Info` selects `media { artwork artworkShiny }`). Marking them `merge: true` emits them into `cacheMerge` so overlapping writes merge cleanly without dev warnings.
 - **Background loaders (`loaders: 'background'`):** Navigation commits immediately so the next page paints its `@loading` frame while the loader fetches in flight.
 
@@ -289,7 +307,7 @@ Components declare their own GraphQL requirements either inline with `<fragment 
 | `AbilityHolders`          | `Ability` | `components/AbilityHolders.gql`                    | Key-based `createFragmentRef` + `refetch()` |
 | `MoveLearners`            | `Move`    | `components/MoveLearners.gql`                      | Key-based `createFragmentRef` + `refetch()` |
 
-Parents pass masked `$key` objects down without seeing child fields. When a parent needs a synchronous cache read for filtering (as `FavoritesContainer.vue` does for favorite drawer search), `client.readFragment(FavoriteFragment, favorite)` accepts the masked `$key` directly with no manual `fragmentKey` unwrapping.
+Parents pass masked `$key` objects down without seeing child fields. When a parent needs reactive masked reads across a list (as `FavoritesContainer.vue` does for favorite drawer search), `useFragments(favorites, FavoriteFragment)` subscribes to every deduplicated entry in one handle with 1:1 index alignment and zero churn on reorder, avoiding imperative `client.readFragment` calls inside `computed`.
 
 ## 7. Opt-in partial rendering with `@partial` and `isComplete`
 

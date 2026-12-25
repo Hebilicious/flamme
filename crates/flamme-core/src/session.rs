@@ -1076,10 +1076,12 @@ fn resolve_queries_fingerprint(config: &RustConfig) -> String {
         .filter_map(|(name, type_config)| {
             let rq = type_config.resolve_query.as_ref()?;
             Some(format!(
-                "{name}:{}:{}:{}",
+                "{name}:{}:{}:{}:{}:{}",
                 rq.field,
                 rq.arg.as_deref().unwrap_or(""),
-                rq.key.as_deref().unwrap_or("")
+                rq.key.as_deref().unwrap_or(""),
+                rq.batch_field.as_deref().unwrap_or(""),
+                rq.batch_arg.as_deref().unwrap_or("")
             ))
         })
         .collect();

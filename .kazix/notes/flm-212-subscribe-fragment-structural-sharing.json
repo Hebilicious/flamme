@@ -1,0 +1,8 @@
+{
+  "summary": "Preserve nested structural sharing in Client.subscribeFragment and seed initial CacheSubscriptions snapshots so unchanged first dirty flushes do not re-emit.",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "vue": "patch"
+  }
+}

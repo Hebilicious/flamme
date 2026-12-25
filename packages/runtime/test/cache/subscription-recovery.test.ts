@@ -158,8 +158,14 @@ describe('C1 — a deleted record leaves the key indexed (§6.6, §6.12)', () =>
     const cache = new Cache({ ...CONFIG, gc: { maxRecords: 2 } });
     cache.registerFragment('SpriteInfo', spriteInfoSelection);
     cache.write({
-      selection: infoSelection,
-      data: { species: speciesPayload() },
+      selection: spriteInfoSelection,
+      parent: SPECIES,
+      data: {
+        __typename: 'Species',
+        id: 1,
+        name: 'Bulbasaur',
+        sprites: { __typename: 'SpeciesSprites', front: 'front-1.png' },
+      },
       variables: VARIABLES,
     });
     const hits: unknown[] = [];
