@@ -6,11 +6,13 @@ import { generationLabel, normalizeSearchText } from '../../shared/dex-search.js
 import { generationFromQuery } from '../generation-filter.js';
 import { queryValue, withoutQueryKeys } from '../query-value.js';
 import { typeFromQuery } from '../dex-query.js';
-import { recordLocalRead } from '../telemetry.js';
+import { recordLocalRead, setActiveSpecimenTypes } from '../telemetry.js';
 import { useVirtualWindow } from '../use-virtual-window.js';
 import type { AbilitiesIndex$result } from '../documents/AbilitiesIndex.gql';
 import type { MovesIndex$result } from '../documents/MovesIndex.gql';
 import CompendiumDetail from './CompendiumDetail.vue';
+import { damageIcons, moveTypes } from '../move-options.js';
+import DexSelect from './DexSelect.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 import TypeBadge from './TypeBadge.vue';
@@ -26,7 +28,17 @@ const route = useRoute();
 const router = useRouter();
 const moves = props.kind === 'move';
 const title = moves ? 'Moves' : 'Abilities';
-const classes = { Physical: 'physical', Special: 'special', Status: 'status' } as const;
+const classes = [
+  { value: '', label: 'All classes' },
+  ...Object.entries(damageIcons).map(([label, icon]) => ({ label, value: label, icon })),
+];
+const generations = [
+  { value: '', label: 'All generations' },
+  ...Array.from({ length: 9 }, (_, i) => ({
+    value: i + 1,
+    label: 'Gen ' + generationLabel(i + 1),
+  })),
+];
 const moveColumns = [
   ['name', 'Move'],
   ['type', 'Type'],
@@ -42,6 +54,7 @@ const abilityColumns = [
   ['speciesCount', 'Species'],
 ] as const;
 const columns = moves ? moveColumns : abilityColumns;
+const sorts = columns.map(([value, label]) => ({ value, label }));
 type Column = (typeof columns)[number][0];
 const keys = moves
   ? ['q', 'type', 'class', 'min', 'max', 'priority', 'sort']
@@ -54,19 +67,22 @@ function numeric(key: string) {
 const filters = computed(() => ({
   q: read('q'),
   type: typeFromQuery(route.query['type'], TYPE_NAMES) ?? '',
-  damage: typeFromQuery(route.query['class'], Object.keys(classes)) ?? '',
+  damage: typeFromQuery(route.query['class'], Object.keys(damageIcons)) ?? '',
   min: numeric('min'),
   max: numeric('max'),
   priority: numeric('priority'),
   gen: generationFromQuery(route.query['gen']),
 }));
-const priorities = computed(() =>
-  [
+const priorities = computed(() => [
+  { value: '', label: 'Any priority' },
+  ...[
     ...new Set(
       (props.records ?? []).flatMap((item) => ('priority' in item ? [item.priority] : [])),
     ),
-  ].toSorted((a, b) => b - a),
-);
+  ]
+    .toSorted((a, b) => b - a)
+    .map((value) => ({ value, label: (value > 0 ? '+' : '') + value })),
+]);
 const sort = computed(
   () => columns.find(([key]) => key === read('sort').replace(/^-/, ''))?.[0] ?? 'name',
 );
@@ -131,6 +147,10 @@ const preview = ref('');
 const current = computed(() =>
   props.records?.find((record) => record.slug === (preview.value || selected.value)),
 );
+const accent = computed(() =>
+  current.value && 'type' in current.value ? current.value.type?.toLowerCase() : filters.value.type,
+);
+watch(accent, (value) => setActiveSpecimenTypes(value || null), { immediate: true });
 const small = window.matchMedia?.('(max-width: 55.99rem)');
 const phone = ref(small?.matches ?? window.innerWidth < 896);
 function resize() {
@@ -144,10 +164,11 @@ function filter(query: LocationQueryRaw) {
     return failure;
   });
 }
-function change(key: string, event: Event) {
-  if (!(event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement))
-    return;
-  filter({ ...route.query, [key]: event.target.value || undefined });
+function change(key: string, value: string | number) {
+  filter({ ...route.query, [key]: value === '' ? undefined : String(value) });
+}
+function input(key: string, event: Event) {
+  if (event.target instanceof HTMLInputElement) change(key, event.target.value);
 }
 function order(key: Column) {
   filter({ ...route.query, sort: sort.value === key && !reverse.value ? '-' + key : key });
@@ -167,6 +188,7 @@ async function close() {
   preview.value = '';
   await router.replace({ query: withoutQueryKeys(route.query, [props.kind]) });
   await focus(position);
+  preview.value = '';
 }
 function navigate(event: KeyboardEvent, index: number) {
   const steps: Record<string, number> = {
@@ -206,18 +228,20 @@ watch(
         <InstrumentIcon :name="moves ? 'moves' : 'abilities'" :size="28" />
         <h1>{{ title }}</h1>
       </div>
-      <span v-if="props.records" class="tool-meta" role="status"
-        >{{ results.length }} of {{ props.records.length }} {{ title.toLowerCase() }}</span
-      >
+      <span class="tool-meta tally" role="status">
+        <template v-if="props.records"
+          >{{ results.length }} of {{ props.records.length }} {{ title.toLowerCase() }}</template
+        >
+      </span>
     </header>
     <div class="filters" :class="{ expanded }">
       <label class="field"
         ><InstrumentIcon name="search" :size="18" /><input
           type="search"
           :aria-label="'Search ' + title.toLowerCase()"
-          placeholder="Name or effect"
+          :placeholder="phone ? 'Search' : 'Name or effect'"
           :value="filters.q"
-          @input="change('q', $event)"
+          @input="input('q', $event)"
       /></label>
       <template v-if="moves">
         <button
@@ -228,14 +252,19 @@ watch(
         >
           Filters{{ activeFilters ? ' · ' + activeFilters : '' }} {{ expanded ? '−' : '+' }}
         </button>
-        <select aria-label="Move type" :value="filters.type" @change="change('type', $event)">
-          <option value="">All types</option>
-          <option v-for="type in TYPE_NAMES" :key="type" :value="type">{{ type }}</option>
-        </select>
-        <select aria-label="Damage class" :value="filters.damage" @change="change('class', $event)">
-          <option value="">All classes</option>
-          <option v-for="(_, name) in classes" :key="name" :value="name">{{ name }}</option>
-        </select>
+        <DexSelect
+          aria-label="Move type"
+          :model-value="filters.type"
+          :options="moveTypes"
+          searchable
+          @update:model-value="change('type', $event)"
+        />
+        <DexSelect
+          aria-label="Damage class"
+          :model-value="filters.damage"
+          :options="classes"
+          @update:model-value="change('class', $event)"
+        />
         <div class="range">
           <input
             type="number"
@@ -243,7 +272,7 @@ watch(
             aria-label="Minimum power"
             placeholder="Min"
             :value="filters.min ?? ''"
-            @input="change('min', $event)"
+            @input="input('min', $event)"
           />
           <span>Power</span>
           <input
@@ -252,27 +281,23 @@ watch(
             aria-label="Maximum power"
             placeholder="Max"
             :value="filters.max ?? ''"
-            @input="change('max', $event)"
+            @input="input('max', $event)"
           />
         </div>
-        <select
+        <DexSelect
           aria-label="Move priority"
-          :value="filters.priority ?? ''"
-          @change="change('priority', $event)"
-        >
-          <option value="">Any priority</option>
-          <option v-for="n in priorities" :key="n" :value="n">{{ n > 0 ? '+' : '' }}{{ n }}</option>
-        </select>
+          :model-value="filters.priority ?? ''"
+          :options="priorities"
+          @update:model-value="change('priority', $event)"
+        />
       </template>
-      <select
+      <DexSelect
         v-else
         aria-label="Generation"
-        :value="filters.gen ?? ''"
-        @change="change('gen', $event)"
-      >
-        <option value="">All generations</option>
-        <option v-for="n in 9" :key="n" :value="n">Gen {{ generationLabel(n) }}</option>
-      </select>
+        :model-value="filters.gen ?? ''"
+        :options="generations"
+        @update:model-value="change('gen', $event)"
+      />
       <button class="key" type="button" @click="filter(withoutQueryKeys(route.query, keys))">
         Reset
       </button>
@@ -287,24 +312,26 @@ watch(
             :aria-label="'Sort by ' + label"
             @click="order(key)"
           >
-            {{ label }} <span v-if="sort === key">{{ reverse ? '↓' : '↑' }}</span>
+            {{ label
+            }}<span class="sort-arrow" aria-hidden="true">{{
+              sort === key ? (reverse ? '↓' : '↑') : ''
+            }}</span>
           </button>
         </div>
         <div class="mobile-sort">
-          <select aria-label="Sort by" :value="sort" @change="change('sort', $event)">
-            <option v-for="[key, label] in columns" :key="key" :value="key">{{ label }}</option>
-          </select>
+          <DexSelect
+            aria-label="Sort by"
+            :model-value="sort"
+            :options="sorts"
+            @update:model-value="change('sort', $event)"
+          />
           <button class="key" type="button" @click="order(sort)">
             {{ reverse ? 'Descending ↓' : 'Ascending ↑' }}
           </button>
         </div>
         <div ref="container" class="window" :aria-label="title + ' index'">
           <div v-if="!props.records && props.failed" class="tool-empty">
-            {{ title }} unavailable on this device.<button
-              type="button"
-              class="key"
-              @click="emit('retry')"
-            >
+            {{ title }} unavailable.<button type="button" class="key" @click="emit('retry')">
               Retry
             </button>
           </div>
@@ -330,7 +357,9 @@ watch(
               :data-slug="entry.slug"
               :aria-pressed="entry.slug === selected"
               :style="{ height: rowHeight + 'px' }"
+              :data-type="'type' in entry ? entry.type?.toLowerCase() : undefined"
               @focus="preview = entry.slug"
+              @pointerenter="!selected && $event.pointerType === 'mouse' && (preview = entry.slug)"
               @click="open(entry.slug)"
               @keydown="navigate($event, virtual.start.value + i)"
               @keydown.enter.prevent="open(entry.slug)"
@@ -343,7 +372,7 @@ watch(
                   ></span
                 >
                 <span class="class-icon"
-                  ><InstrumentIcon :name="classes[entry.damageClass]" :size="19" /><span>{{
+                  ><InstrumentIcon :name="damageIcons[entry.damageClass]" :size="19" /><span>{{
                     entry.damageClass
                   }}</span></span
                 >
@@ -363,7 +392,7 @@ watch(
           </div>
         </div>
       </div>
-      <aside v-if="!phone" class="tool-paper inspector">
+      <aside v-if="!phone" class="tool-paper inspector" :data-type="accent || undefined">
         <header class="tool-row">
           <h2>{{ current?.name ?? (moves ? 'Move details' : 'Ability details') }}</h2>
           <button
@@ -383,17 +412,15 @@ watch(
           :preview="selected !== current.slug"
         />
         <p class="tool-note" v-else-if="selected && props.records">No matching entry.</p>
-        <p class="tool-note" v-else>
-          {{
-            moves
-              ? 'Select a move to inspect its effect and learners.'
-              : 'Select an ability to see regular and hidden holders.'
-          }}
-        </p>
+        <div v-else class="standby tool-note">
+          <InstrumentIcon :name="moves ? 'moves' : 'abilities'" :size="44" />
+          {{ moves ? 'Select a move' : 'Select an ability' }}
+        </div>
       </aside>
       <InstrumentSheet
         v-else-if="selected && props.records"
         class="mobile-details"
+        :data-type="accent || undefined"
         :title="current?.name ?? title"
         @close="close"
       >
@@ -422,8 +449,29 @@ watch(
 .filters .field {
   flex: 1 1 220px;
 }
-.filters select {
-  text-transform: capitalize;
+.tally {
+  width: 21ch;
+  min-height: 1.4em;
+}
+.filters .dex-select {
+  flex: 0 0 10rem;
+}
+.moves .filters .dex-select {
+  flex-basis: 9rem;
+}
+.filters :deep(.trigger) {
+  gap: 5px;
+}
+.sort-arrow {
+  display: inline-block;
+  width: 1em;
+}
+.standby {
+  min-height: 14rem;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
 }
 .range {
   display: flex;
@@ -451,6 +499,7 @@ watch(
 .inspector {
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--rule) var(--panel);
@@ -481,20 +530,14 @@ watch(
   min-height: 44px;
   font: 600 0.8125rem var(--body);
 }
-.column-head button:hover {
-  color: var(--key);
-}
 .item {
   width: 100%;
   border-top: 1px solid var(--divider);
   font: 500 0.875rem var(--digits);
 }
-.item:hover {
-  background: var(--inset);
-}
 .item[aria-pressed='true'] {
-  box-shadow: inset 4px 0 var(--key);
-  background: color-mix(in srgb, var(--key) 8%, var(--panel));
+  box-shadow: inset 4px 0 var(--type-fg);
+  background: color-mix(in srgb, var(--type-color) 18%, var(--panel));
 }
 .item strong {
   font: 650 0.9375rem/1.2 var(--body);
@@ -520,13 +563,18 @@ watch(
   color: var(--muted);
   font: 400 0.8125rem/1.45 var(--body);
 }
+.compendium .inspector[data-type],
+.mobile-details[data-type] {
+  background:
+    radial-gradient(ellipse 105% 27rem at 88% 0, var(--aura), transparent 92%), var(--panel);
+}
 .inspector {
   padding-inline: 16px;
   padding-bottom: 16px;
   scroll-padding-top: 68px;
 }
 .inspector header {
-  min-height: 64px;
+  min-height: 72px;
   padding-block: 6px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--divider);
@@ -534,6 +582,12 @@ watch(
   top: 0;
   background: var(--panel);
   z-index: 1;
+}
+.inspector[data-type] header {
+  background: color-mix(in srgb, var(--type-color) 23%, var(--panel));
+  box-shadow:
+    16px 0 color-mix(in srgb, var(--type-color) 23%, var(--panel)),
+    -16px 0 color-mix(in srgb, var(--type-color) 23%, var(--panel));
 }
 .inspector h2 {
   flex: 1;
@@ -570,8 +624,9 @@ watch(
   .range input {
     flex: 1;
   }
-  .filters select {
-    font-size: 0.875rem;
+  .filters :deep(.trigger) {
+    padding-inline: 6px;
+    font-size: 0.8125rem;
   }
 }
 @media (max-width: 40rem), (max-height: 31.24rem) {
@@ -595,7 +650,19 @@ watch(
 }
 @media (max-width: 40rem) {
   .moves .filters {
-    grid-template-columns: minmax(0, 1fr) minmax(100px, 0.8fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moves .filter-toggle {
+    flex: none;
+    width: 7.25rem;
+  }
+}
+@media (max-width: 23rem) {
+  .compendium .tool-head {
+    gap: 4px;
+  }
+  .tally {
+    width: 100%;
   }
 }
 @media (max-height: 31.24rem) {
@@ -623,8 +690,12 @@ watch(
     padding: 6px;
     background: var(--inset);
   }
-  .mobile-sort select {
+  .mobile-sort .dex-select {
     flex: 1;
+  }
+  .mobile-sort > button {
+    width: 8.25rem;
+    padding-inline: 4px;
   }
   .moves .item {
     grid-template-columns: minmax(0, 1fr) repeat(4, auto);

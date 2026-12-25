@@ -38,7 +38,7 @@ function selectFlag(flag: Category): void {
     </div>
     <div class="facet-label">
       <span class="legend">Type</span>
-      <span class="chosen">{{ selected.join(' + ') || 'Choose up to 2' }}</span>
+      <span class="chosen">{{ selected.join(' + ') || '2 max' }}</span>
     </div>
     <div role="group" aria-label="Filter by type" class="type-keys">
       <button
@@ -48,7 +48,7 @@ function selectFlag(flag: Category): void {
         data-testid="dex-type-all"
         @click="emit('change', { type: null, type2: null })"
       >
-        All
+        <InstrumentIcon name="types" :size="16" />All
       </button>
       <button
         v-for="type in types"
@@ -68,6 +68,7 @@ function selectFlag(flag: Category): void {
     </div>
     <div class="facet-label gen-label">
       <span class="legend">Generation</span>
+      <span v-if="filter.generation">{{ generationRegion(filter.generation) }}</span>
     </div>
     <div role="group" aria-label="Filter by generation" class="generation-keys">
       <button
@@ -93,7 +94,7 @@ function selectFlag(flag: Category): void {
         {{ generationLabel(g) }}
       </button>
     </div>
-    <div class="facet-label"><span class="legend">Category</span><span>Match any</span></div>
+    <div class="facet-label"><span class="legend">Category</span><span>Any</span></div>
     <div class="category-keys" role="group" aria-label="Category">
       <button
         v-for="flag in categories"
@@ -141,51 +142,48 @@ function selectFlag(flag: Category): void {
   justify-content: space-between;
   min-height: 2.125rem;
   color: var(--muted);
-  font: 500 0.75rem/1rem var(--digits);
+  font: 500 0.75rem/1.3 var(--digits);
 }
 .facet-label {
-  margin-top: 0.375rem;
+  margin-top: 0.5rem;
+  padding-inline: 0.25rem;
 }
 .facet-heading {
-  border-bottom: 1px solid var(--divider);
+  padding-inline-start: 0.625rem;
+  color: var(--on-rail);
+  background: linear-gradient(#ffffff0f, transparent), var(--rail);
+  box-shadow: var(--seam);
+  border-radius: var(--radius);
 }
 .facet-heading strong {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  color: var(--ink);
-  font: 700 1.125rem/1.375rem var(--display);
+  font: 600 0.875rem/1.35 var(--body);
+}
+.facet-heading svg {
+  color: var(--signal);
 }
 .reset {
-  min-width: var(--hit);
+  --ring-offset: -4px;
+  --ring: var(--signal);
   min-height: var(--hit);
-  color: var(--key);
-  font: 600 0.8125rem/1rem var(--body);
-}
-.reset:hover {
-  text-decoration: underline;
-}
-.gen-label {
-  min-height: var(--hit);
+  padding-inline: 0.75rem;
+  border-radius: var(--radius);
+  color: var(--on-rail);
+  font: 600 0.8125rem/1.35 var(--body);
 }
 .type-keys,
 .generation-keys,
 .category-keys {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
-.generation-keys {
-  position: relative;
-  grid-template-columns: repeat(3, 1fr);
+.type-keys {
+  grid-template-rows: repeat(4, var(--hit));
 }
-.generation-keys .all {
-  position: absolute;
-  bottom: 100%;
-  right: 0;
-  min-width: var(--hit);
-}
-.generation-keys .all::before {
-  inset: 5px 2px;
+.type-keys .all {
+  grid-column: span 2;
 }
 .category-keys {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -193,38 +191,35 @@ function selectFlag(flag: Category): void {
 .membership {
   display: contents;
 }
-.category-keys .category {
-  font-size: 0.75rem;
-}
 .membership button:first-child svg {
   display: none;
 }
 .dex-chip {
   position: relative;
+  isolation: isolate;
   min-width: 0;
   min-height: var(--hit);
   display: flex;
   gap: 0.25rem;
   justify-content: center;
   align-items: center;
-  font: 600 0.8125rem/1rem var(--body);
-  border-radius: var(--radius);
+  font: 600 0.8125rem/1.3 var(--body);
+  border-radius: 9px;
+}
+.category {
+  font-size: 0.75rem;
 }
 .dex-chip::before {
   content: '';
   position: absolute;
-  inset: 2px;
+  inset: 3px 2px;
   border-radius: var(--radius);
-  border: 1px solid var(--divider);
-  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--rule) 58%, var(--panel));
+  background: linear-gradient(#ffffff0e, transparent), var(--panel);
+  box-shadow:
+    var(--seam),
+    0 1px 1px #040d1a20;
   z-index: -1;
-}
-.dex-chip {
-  isolation: isolate;
-}
-.dex-chip:hover::before {
-  border-color: var(--rule);
-  background: var(--inset);
 }
 .dex-chip[aria-pressed='true'] {
   color: var(--on-key);
@@ -232,6 +227,9 @@ function selectFlag(flag: Category): void {
 .dex-chip[aria-pressed='true']::before {
   background: var(--key);
   border-color: var(--key);
+  box-shadow:
+    inset 0 2px 3px #0005,
+    0 1px #ffffff60;
 }
 .dex-chip:disabled {
   opacity: 0.45;
@@ -242,25 +240,34 @@ function selectFlag(flag: Category): void {
   width: 2.125rem;
   height: 2.125rem;
   color: var(--chip-ink);
-  background: var(--type-color);
-  border: 1px solid var(--chip-ink);
+  background: linear-gradient(#ffffff40, transparent 65%), var(--type-color);
+  border: 1px solid color-mix(in srgb, var(--chip-ink) 70%, var(--type-color));
+  box-shadow:
+    inset 0 1px #fffa,
+    inset 0 -2px #0002,
+    0 1px 2px #03091833;
   border-radius: var(--radius);
+  transition: transform 120ms var(--snap);
 }
 .type-key::before {
+  inset: 1px;
+  border-radius: 10px;
   background: transparent;
   border: 0;
+  box-shadow: none;
 }
-.type-key:hover:not([aria-pressed='true'])::before {
-  background: var(--rule);
+.type-key[aria-pressed='true']::before {
+  background: var(--ink);
+  box-shadow: 0 0 8px var(--aura);
 }
 .type-key[aria-pressed='true'] > span:first-child {
-  outline: 2px solid var(--panel);
+  box-shadow: inset 0 2px 4px #0005;
 }
-.type-key:is(:hover, :focus-visible) {
+.type-key:focus-within {
   z-index: 2;
 }
-.type-key:nth-child(5n + 1)::after,
-.type-key:nth-child(5n + 2)::after {
+.type-key:nth-child(5n)::after,
+.type-key:nth-child(5n + 1)::after {
   left: 0;
   right: auto;
 }
@@ -268,33 +275,37 @@ function selectFlag(flag: Category): void {
   display: none;
 }
 .gen {
-  font: 600 0.875rem/1rem var(--digits);
+  font: 600 0.875rem/1.3 var(--digits);
 }
-@media (min-width: 70rem) and (max-height: 51rem) {
-  .facet-label {
-    min-height: 1.5rem;
-    margin-top: 0;
+@media (hover: hover) and (pointer: fine) {
+  .reset:hover {
+    color: var(--signal);
+    background: var(--ink-soft);
   }
-  .generation-keys {
-    grid-template-columns: repeat(5, 1fr);
+  .dex-chip:enabled:hover::before {
+    border-color: var(--accent-ink);
+    box-shadow:
+      var(--seam),
+      0 2px 5px #040d1a33;
   }
-  .generation-keys .all {
-    position: relative;
-    bottom: auto;
+  .type-key:hover {
+    z-index: 2;
   }
-  .generation-keys .all::before {
-    inset: 2px;
+  .type-key:hover > span:first-child {
+    transform: translateY(-1px);
+    box-shadow:
+      var(--seam),
+      0 0 0 1px var(--type-fg),
+      0 2px 8px var(--aura);
   }
 }
 @container (min-width: 16rem) {
-  .category-keys .category {
-    font-size: 0.8125rem;
-  }
-  .membership button:first-child svg {
-    display: block;
-  }
   .type-keys {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(7, auto);
+  }
+  .type-keys .all {
+    grid-column: 1 / -1;
   }
   .type-key {
     flex-direction: column;
@@ -308,9 +319,17 @@ function selectFlag(flag: Category): void {
     display: none;
   }
 }
-@container (max-width: 19.5rem) and (min-width: 16rem) {
-  .type-keys {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@container (min-width: 20rem) {
+  .category {
+    font-size: 0.8125rem;
+  }
+  .membership button:first-child svg {
+    display: block;
+  }
+  .type-key {
+    flex-direction: row;
+    justify-content: start;
+    gap: 0.375rem;
   }
 }
 </style>

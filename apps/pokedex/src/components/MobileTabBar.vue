@@ -4,6 +4,7 @@ import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { generationFromQuery, generationLinkQuery } from '../generation-filter.js';
 import InstrumentIcon from './InstrumentIcon.vue';
 import NavLink from './NavLink.vue';
+import RouteIndicator from './RouteIndicator.vue';
 
 defineProps<{
   readonly dexTarget: RouteLocationRaw;
@@ -31,6 +32,7 @@ function search(event: MouseEvent): void {
 
 <template>
   <nav class="tab-bar" aria-label="Primary" data-testid="mobile-tab-bar">
+    <RouteIndicator :section="section" />
     <NavLink
       class="tab"
       :current="handheld && section === 'dex'"
@@ -38,7 +40,7 @@ function search(event: MouseEvent): void {
       :to="dexTarget"
       direction="back"
     >
-      <InstrumentIcon name="table" :size="22" /><span class="tab-label">Dex</span>
+      <InstrumentIcon name="dex" :size="22" /><span class="tab-label">Dex</span>
     </NavLink>
     <NavLink
       v-if="handheld"
@@ -47,7 +49,7 @@ function search(event: MouseEvent): void {
       :class="{ 'is-on': section === 'species' }"
       :to="speciesTarget"
     >
-      <InstrumentIcon name="reticle" :size="22" /><span class="tab-label">Species</span>
+      <InstrumentIcon name="species" :size="22" /><span class="tab-label">Species</span>
     </NavLink>
     <a class="tab search" :href="searchUrl" aria-haspopup="dialog" @click="search">
       <InstrumentIcon name="search" :size="22" /><span class="tab-label">Search</span>
@@ -60,6 +62,7 @@ function search(event: MouseEvent): void {
       type="button"
       class="tab"
       :class="{ 'is-on': section !== 'dex' && section !== 'species' }"
+      :aria-current="section !== 'dex' && section !== 'species' ? 'page' : undefined"
       aria-haspopup="dialog"
       @click="emit('tools')"
     >
@@ -74,13 +77,16 @@ function search(event: MouseEvent): void {
 }
 @media (max-width: 48rem), (max-width: 62rem) and (max-height: 31.24rem) {
   .tab-bar {
-    --ring: var(--contact);
+    --ring: var(--signal);
+    position: relative;
+    padding-inline: 4px;
+    gap: 2px;
     --ring-gap: var(--rail);
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     align-items: center;
     height: 60px;
-    background: var(--rail);
+    background: linear-gradient(#ffffff0a, transparent 50%), var(--rail);
     color: var(--on-rail);
     box-shadow:
       inset 0 1px color-mix(in srgb, var(--rail-muted) 35%, transparent),
@@ -98,33 +104,41 @@ function search(event: MouseEvent): void {
     line-height: 1.35;
     text-decoration: none;
     position: relative;
-  }
-  .tab {
     --ring-offset: -4px;
+    border-radius: var(--radius);
+    transition: transform 120ms var(--snap);
   }
-  .tab:hover {
-    background: var(--ink-soft);
-  }
-  .tab.search:hover {
-    background: var(--on-rail);
+  .tab:active {
+    transform: scale(0.97);
   }
   .tab.is-on {
-    color: var(--contact);
+    color: var(--on-rail);
   }
-  .tab.is-on::before {
-    content: '';
-    width: 1.75rem;
-    height: 3px;
-    background: currentColor;
-    position: absolute;
-    top: 0;
+  .is-on svg {
+    color: var(--signal);
+    filter: drop-shadow(0 0 5px var(--glow));
   }
   .search {
-    background: var(--contact);
-    color: var(--chip-ink);
-    box-shadow: var(--seam);
-    border-radius: var(--radius);
-    margin-inline: 4px;
+    color: var(--signal);
+    box-shadow:
+      inset 0 1px #ffffff30,
+      inset 0 -2px #0006;
+    background: var(--ink-soft);
+    margin-inline: 2px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .search:hover {
+    color: var(--on-rail);
+  }
+  .tab:hover {
+    background: #ffffff12;
+    box-shadow: inset 0 0 0 1px var(--signal);
+  }
+}
+@media (max-width: 22rem) {
+  .tab {
+    font-size: 0.6875rem;
   }
 }
 @media (max-height: 31.24rem) {

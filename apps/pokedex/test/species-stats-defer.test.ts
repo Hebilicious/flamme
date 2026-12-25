@@ -155,22 +155,19 @@ describe('the /stats/[[id]] @defer screen over HTTP', () => {
     app.dispose();
   });
 
-  it('is reachable from the species screen stats link and preserves the generation query on return', async () => {
+  it('is reachable from global search and preserves the generation query on return', async () => {
     const app = await mountApp({ transport: createTransport(endpoint), path: '/1?gen=1' });
 
-    await waitFor(
-      () => app.wrapper.find('[data-testid="stats-link"]').attributes('href') === '/stats/1?gen=1',
-      app.client,
-      'the species stats link with generation query',
-      8000,
-    );
-
-    await app.wrapper.find('[data-testid="stats-link"]').trigger('click');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    await waitFor(() => app.wrapper.find('[data-testid="omni-search"]').exists(), app.client);
+    const search = app.wrapper.find('[data-testid="omni-search"]');
+    await search.setValue('Stats');
+    await search.trigger('keydown', { key: 'Enter' });
 
     await waitFor(
       () => app.wrapper.find('[data-testid="biometrics-ready"]').exists(),
       app.client,
-      'the biometrics screen after clicking stats',
+      'the biometrics screen after opening Stats from search',
       8000,
     );
     expect(app.router.currentRoute.value.fullPath).toBe('/stats/1?gen=1');

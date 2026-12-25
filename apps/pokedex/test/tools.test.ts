@@ -10,7 +10,8 @@ import { buildFullTypeChart, formatMultiplier } from '../shared/type-chart.js';
 import { createAppClient } from '../src/client.js';
 import TypeChart from '../src/documents/TypeChart.gql';
 import PartyRoster from '../src/documents/PartyRoster.gql';
-import { resetPartyStore } from '../src/party-store.js';
+import { executeOfflineGraphQL } from '../src/offline-graphql.js';
+import { resetPartyStore, usePartyStore } from '../src/party-store.js';
 import { warmToolIndexes } from '../src/tool-warm.js';
 import {
   instrumentTransport,
@@ -62,6 +63,162 @@ function button({ wrapper }: MountedApp, text: string, scope = '.power-tool') {
   return match;
 }
 
+async function pick({ wrapper }: MountedApp, label: string, choice: string) {
+  const trigger = wrapper.find('button[aria-label="' + label + '"]');
+  await trigger.trigger('click');
+  const list = wrapper.find('[role="listbox"][aria-label="' + label + '"]');
+  const option = list.findAll('[role="option"]').find((item) => item.text() === choice);
+  if (!option) throw new Error('Missing ' + label + ' option ' + choice);
+  await option.trigger('click');
+}
+
+it('manages saved teams, syncs the active roster and switches teams from the dock', async ({
+  onTestFinished,
+}) => {
+  const { context, transport } = fixture();
+  context.party = [6];
+  const app = await mountApp({ transport, path: '/party' });
+  onTestFinished(() => app.dispose());
+  const { wrapper, client } = app;
+  await waitFor(() => wrapper.find('[aria-label="Replace Charizard"]').exists(), client);
+  expect(button(app, 'Delete').attributes('disabled')).toBeDefined();
+  await button(app, 'Rename').trigger('click');
+  await wrapper.find('[aria-label="Team name"]').setValue('Sun');
+  await button(app, 'Save name', 'dialog').trigger('click');
+  await button(app, 'New team').trigger('click');
+  await waitFor(() => !context.party.length && !app.local.status.pending, client);
+  expect(wrapper.findAll('.slot[data-member]')).toHaveLength(0);
+  await wrapper.find('[aria-label="Switch to Sun"]').trigger('click');
+  await waitFor(() => context.party[0] === 6, client);
+  await button(app, 'Duplicate').trigger('click');
+  expect(wrapper.find('.team-choice[aria-pressed=true]').text()).toContain('Sun Copy');
+  await wrapper.find('[aria-label="Remove Charizard"]').trigger('click');
+  await waitFor(() => !context.party.length && !app.local.status.pending, client);
+  await button(app, 'Delete').trigger('click');
+  await button(app, 'Delete team', 'dialog').trigger('click');
+  await waitFor(() => context.party[0] === 6, client);
+  expect(wrapper.findAll('.team-choice')).toHaveLength(2);
+  expect(wrapper.find('[aria-label="Replace Charizard"]').exists()).toBe(true);
+  await wrapper.find('.party-label').trigger('click');
+  await wrapper.find('dialog [aria-label="Switch to Team 2"]').trigger('click');
+  await waitFor(() => !context.party.length && !app.local.status.pending, client);
+  expect(wrapper.find('.party-label').text()).toContain('0 / 6');
+  await wrapper.find('dialog [aria-label="Switch to Sun"]').trigger('click');
+  await waitFor(() => context.party[0] === 6 && !app.local.status.pending, client);
+  expect(wrapper.find('.party-label').text()).toContain('1 / 6');
+  await waitFor(() => wrapper.find('[aria-label="Add to party"]').exists(), client);
+  await wrapper.find('[aria-label="Add to party"]').setValue('Pikachu');
+  await wrapper.find('dialog .option').trigger('click');
+  await waitFor(() => context.party.length === 2 && !app.local.status.pending, client);
+  expect(context.party).toEqual([6, 25]);
+  await wrapper.find('dialog [aria-label="Remove #0025"]').trigger('click');
+  await waitFor(() => context.party.length === 1 && !app.local.status.pending, client);
+  expect(context.party).toEqual([6]);
+});
+
+it('builds four unique moves from a real learnset and covers attacks per member', async ({
+  onTestFinished,
+}) => {
+  const { context, transport } = fixture();
+  context.party = [6, 9];
+  const app = await mountApp({ transport, path: '/party' });
+  onTestFinished(() => app.dispose());
+  const { wrapper, client } = app;
+  const open = async () => {
+    await wrapper.find('[aria-label="Edit Charizard loadout"]').trigger('click');
+    await waitFor(() => wrapper.find('dialog .move-choice').exists(), client);
+  };
+  const find = async (name: string) => {
+    await wrapper.find('[aria-label="Search moves"]').setValue(name);
+    return wrapper.find('dialog .move-choice');
+  };
+  await waitFor(() => wrapper.find('[aria-label="Replace Charizard"]').exists(), client);
+  await button(app, 'Offense').trigger('click');
+  expect(wrapper.find('.coverage').text()).toContain('STAB fallback');
+  expect(wrapper.find('.attack').text()).toContain('grass');
+  await open();
+  expect(wrapper.find('[aria-label="Solar Power"]').text()).toContain('Hidden');
+  await wrapper.find('[aria-label="Solar Power"]').trigger('click');
+  await pick(app, 'Tera type', 'Dragon');
+  await pick(app, 'Move type', 'Fire');
+  expect((await find('Flamethrower')).text()).toContain('STAB');
+  expect(wrapper.findAll('dialog .move-choice')).toHaveLength(1);
+  expect((await find('Earthquake')).exists()).toBe(false);
+  await pick(app, 'Move type', 'All types');
+  await (await find('Growl')).trigger('click');
+  await waitFor(() => wrapper.find('.attack').exists(), client);
+  expect(wrapper.find('.coverage').text()).toContain('STAB fallback');
+  await (await find('Earthquake')).trigger('click');
+  await (await find('Dragon Claw')).trigger('click');
+  await (await find('Crunch')).trigger('click');
+  expect((await find('Flamethrower')).attributes('disabled')).toBeDefined();
+  await button(app, 'Done', 'dialog').trigger('click');
+  await waitFor(() => wrapper.find('.coverage').text().includes('Moves (3)'), client);
+  const effective = wrapper.find('.attack').text();
+  expect(effective).toContain('electric');
+  expect(effective).toContain('ground');
+  expect(effective).not.toContain('grass');
+  const member = wrapper.find('.slot[data-member="6"]');
+  expect(member.text()).toContain('Earthquake');
+  expect(member.text()).toContain('Solar Power');
+  expect(member.text()).toContain('Dragon');
+  expect(JSON.parse(localStorage.getItem('flamme.pokedex.teams.v2') ?? '{}')).toMatchObject({
+    teams: [
+      {
+        members: [
+          {
+            id: 6,
+            moves: ['growl', 'earthquake', 'dragon-claw', 'crunch'],
+            ability: 'solar-power',
+            teraType: 'dragon',
+          },
+          { id: 9, moves: [] },
+        ],
+      },
+    ],
+  });
+  await button(app, 'Duplicate').trigger('click');
+  await open();
+  await wrapper.find('[aria-label="Remove Earthquake"]').trigger('click');
+  await pick(app, 'Tera type', 'None');
+  await button(app, 'Done', 'dialog').trigger('click');
+  expect(wrapper.find('.slot[data-member="6"] .badges').text()).not.toContain('Dragon');
+  expect(wrapper.find('.attack').text()).not.toContain('electric');
+  await wrapper.find('[aria-label="Switch to Team 1"]').trigger('click');
+  expect(wrapper.find('.attack').text()).toContain('electric');
+  expect(wrapper.find('.slot[data-member="6"] .badges').text()).toContain('Dragon');
+  await wrapper.find('.party-label').trigger('click');
+  expect(wrapper.find('dialog').text()).toContain('Earthquake');
+});
+
+it('loads an unvisited learnset and calculates move coverage with the offline engine', async ({
+  onTestFinished,
+}) => {
+  const store = usePartyStore();
+  store.setParty([448]);
+  const app = await mountApp({
+    path: '/party',
+    online: () => false,
+    transport: executeOfflineGraphQL,
+  });
+  onTestFinished(() => app.dispose());
+  const { wrapper, client } = app;
+  await waitFor(() => wrapper.find('[aria-label="Edit Lucario loadout"]').exists(), client);
+  await wrapper.find('[aria-label="Edit Lucario loadout"]').trigger('click');
+  await wrapper.find('[aria-label="Search moves"]').setValue('Aura Sphere');
+  await waitFor(() => wrapper.find('dialog .move-choice').exists(), client);
+  const move = wrapper.find('dialog .move-choice');
+  expect(move.text()).toContain('STAB');
+  await move.trigger('click');
+  expect(store.memberOf(448)?.moves).toEqual(['aura-sphere']);
+  await button(app, 'Done', 'dialog').trigger('click');
+  await button(app, 'Offense').trigger('click');
+  await waitFor(() => wrapper.find('.coverage').text().includes('Moves (1)'), client);
+  expect(wrapper.find('.coverage').text()).not.toContain('STAB fallback');
+  expect(wrapper.find('.attack').text()).toContain('normal');
+  expect(wrapper.find('.attack').text()).not.toContain('fairy');
+});
+
 it('previews a replacement without writing, preserves order offline and drains on reconnect', async ({
   onTestFinished,
 }) => {
@@ -76,7 +233,7 @@ it('previews a replacement without writing, preserves order offline and drains o
   await wrapper.find('.counts[data-type="rock"]').trigger('click');
   expect(wrapper.find('.breakdown').text()).toMatch(/Charizard 4×.*Blastoise 1×/);
   expect(wrapper.findAll('.slot[data-affected=true]')).toHaveLength(1);
-  await button(app, 'Attack by team type').trigger('click');
+  await button(app, 'Offense').trigger('click');
   expect(wrapper.find('.attack').text()).toContain('grass');
   await wrapper.find('[aria-label="Replace Charizard"]').trigger('click');
   await waitFor(() => wrapper.find('[aria-label="Choose Blastoise"]').exists(), client);
@@ -142,7 +299,7 @@ it('compares the default pair, aligns radar focus, changes level and reverses si
   expect(useFlammeTelemetry().totalRequests.value).toBe(wire);
   await app.router.push('/compare?ids=292,292,0,25,9,6,1,2,3');
   await waitFor(() => wrapper.find('[data-stat="hp"]').text().includes('1–1'), client);
-  await wrapper.find('[aria-label="Species B"]').setValue('9');
+  await pick(app, 'Species B', 'Blastoise');
   await waitFor(() => app.router.currentRoute.value.query['ids'] === '292,9,25,6,1,2', client);
   expect(wrapper.find('.matchup[data-type="electric"]').text()).toContain('2×');
 });
@@ -178,9 +335,9 @@ it('checks the 324 delivered matchups, pins a keyboard choice and composes dual 
   expect(wrapper.find('.cell[aria-pressed=true]').exists()).toBe(false);
   await wrapper.find('[aria-label="water against fire 2×"]').trigger('click');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'water', client);
-  await wrapper.find('[aria-label="First defending type"]').setValue('ground');
+  await pick(app, 'First defending type', 'Ground');
   await waitFor(() => wrapper.find('.reading').text().includes('ground'), client);
-  await wrapper.find('[aria-label="Second defending type"]').setValue('rock');
+  await pick(app, 'Second defending type', 'Rock');
   await waitFor(() => wrapper.find('.reading').text().includes('Total 4×'), client);
   expect(wrapper.find('.sandbox a').attributes('href')).toBe('/dex?type=ground&type2=rock');
 });
@@ -201,7 +358,7 @@ it('keeps single attacks and independent chart pages available without a saved q
   const { wrapper, client } = app;
   await waitFor(() => wrapper.findAll('.single button').length === 18, client);
   expect(wrapper.find('.single [data-type=ground]').text()).toContain('0×');
-  await wrapper.find('#attack-picker').setValue('ice');
+  await pick(app, 'Attacking type', 'Ice');
   await waitFor(() => app.router.currentRoute.value.query['attack'] === 'ice', client);
   expect(wrapper.find('.single [data-type=ground]').text()).toContain('2×');
   await button(app, 'Full chart').trigger('click');
@@ -223,7 +380,11 @@ it('searches effects and filters power, priority, class and type locally, then p
   await waitFor(() => wrapper.find('.tool-head').text().includes('797 of 797'), client);
   const initial = hud.totalRequests.value;
   async function filter(label: string, key: string, input: string) {
-    await wrapper.find('[aria-label="' + label + '"]').setValue(input);
+    if (key === 'type' || key === 'class' || key === 'priority') {
+      await pick(app, label, key === 'type' ? 'Electric' : input);
+    } else {
+      await wrapper.find('[aria-label="' + label + '"]').setValue(input);
+    }
     await waitFor(() => app.router.currentRoute.value.query[key] === input, client);
   }
   await filter('Move type', 'type', 'electric');
@@ -280,7 +441,7 @@ it('groups regular and hidden ability slots, filters holders and sorts the local
   const low = wrapper.find('.item').attributes('data-slug');
   await wrapper.find('[aria-label="Sort by Species"]').trigger('click');
   await waitFor(() => wrapper.find('.item').attributes('data-slug') !== low, client);
-  await wrapper.find('[aria-label="Generation"]').setValue('9');
+  await pick(app, 'Generation', 'Gen IX');
   await waitFor(() => app.router.currentRoute.value.query['gen'] === '9', client);
   expect(wrapper.findAll('.item').every((n) => n.text().includes('IX'))).toBe(true);
   expect(useFlammeTelemetry().totalRequests.value).toBe(initial);

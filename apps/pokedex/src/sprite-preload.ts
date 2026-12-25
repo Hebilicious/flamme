@@ -164,6 +164,7 @@ function start(url: string, remember: boolean, priority: 'high' | 'low'): void {
   const image = new Image();
   image.decoding = 'async';
   image.fetchPriority = priority;
+  if (url.startsWith('https://')) image.crossOrigin = 'anonymous';
   const release = (): void => {
     inFlight.delete(url);
     pump();

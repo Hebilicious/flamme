@@ -574,7 +574,7 @@ defineExpose({ focusSearch });
           :value="filter.search"
           class="dex-search-input"
           type="search"
-          placeholder="Name, # or genus"
+          placeholder="Name or #"
           aria-label="Search the dex"
           name="dex-search"
           autocomplete="off"
@@ -586,7 +586,7 @@ defineExpose({ focusSearch });
           @compositionend="onSearchInput"
           @keydown="onSearchKeydown"
         />
-        <kbd v-if="!filtered">/</kbd>
+        <kbd v-if="!filtered" aria-hidden="true">/</kbd>
       </label>
       <button
         v-if="filtered"
@@ -623,7 +623,7 @@ defineExpose({ focusSearch });
         aria-live="polite"
         :style="{ '--count-width': `${String(props.total).length * 2 + ' of '.length}ch` }"
       >
-        {{ rows.length }} of {{ props.total }}
+        <span>{{ String(rows.length).padStart(4) }}</span> of <span>{{ props.total }}</span>
       </p>
       <div class="view-switch" role="group" aria-label="Result view">
         <button
@@ -677,13 +677,23 @@ defineExpose({ focusSearch });
         @keydown.page-down.prevent="pageResults(1)"
         @keydown.page-up.prevent="pageResults(-1)"
       >
-        <div v-if="loading && !nodes.length" class="dex-loading">
-          <Shimmer v-for="number in 6" :key="number" width="100%" height="4.5rem" />
+        <div
+          v-if="loading && !nodes.length"
+          class="dex-loading"
+          :class="{ cards: grid }"
+          :style="{ '--columns': geometry.columns, '--gap': geometry.gap + 'px' }"
+        >
+          <Shimmer v-if="!grid" width="100%" height="2.75rem" />
+          <Shimmer
+            v-for="number in 6 * geometry.columns"
+            :key="number"
+            width="100%"
+            :height="geometry.pitch - (grid ? geometry.gap : 0) + 'px'"
+          />
         </div>
         <div v-else-if="!rows.length" class="dex-empty" data-testid="dex-empty">
           <InstrumentIcon name="reticle" :size="44" />
-          <h2>No species match</h2>
-          <p>{{ filter.search ? 'Try another name or number.' : 'Try fewer filters.' }}</p>
+          <h2>{{ filter.search ? `No matches for “${filter.search}”` : 'No matching species' }}</h2>
           <button class="key primary" type="button" @click="clearFilter">Reset filters</button>
         </div>
         <table
@@ -730,7 +740,7 @@ defineExpose({ focusSearch });
           >
             <DexRow
               v-for="entry in windowRows"
-              :key="entry.row.id"
+              :key="`${entry.index}-${entry.row.id}`"
               class="dex-row-window"
               :style="{ height: geometry.pitch - (grid ? geometry.gap : 0) + 'px' }"
               :species="entry.row"
@@ -750,12 +760,12 @@ defineExpose({ focusSearch });
         </table>
       </div>
     </div>
-    <InstrumentSheet v-if="draft" title="Filter National Dex" @close="draft = null">
+    <InstrumentSheet v-if="draft" title="National Dex" @close="draft = null">
       <DexFacets :filter="draft" :types="types" :generations="generations" @change="editFacets" />
       <template #actions>
         <button class="key" type="button" @click="draft = null">Cancel</button>
-        <button type="button" class="key primary" @click="applyDraft">
-          Show {{ previewCount }} results
+        <button type="button" class="key primary show-results" @click="applyDraft">
+          Show {{ previewCount }}
         </button>
       </template>
     </InstrumentSheet>
@@ -772,10 +782,9 @@ defineExpose({ focusSearch });
     />
     <InstrumentSheet
       v-if="replacement !== null"
-      title="Replace a party member"
+      :title="`Replace with ${formatDexNumber(replacement)}`"
       @close="replacement = null"
     >
-      <p>Choose a slot for {{ formatDexNumber(replacement) }}.</p>
       <div class="replace-slots">
         <button
           v-for="id in partyIds"
@@ -814,7 +823,9 @@ defineExpose({ focusSearch });
   position: sticky;
   top: 0;
   z-index: 6;
-  background: var(--deck);
+  background: var(--chamber);
+  background-size: 100cqw 100cqh;
+  background-position: center top;
   height: var(--toolbar-height);
   grid-template-columns: calc(var(--facet-width) + var(--facet-gap) - 0.75rem) minmax(
       0,
@@ -828,52 +839,69 @@ defineExpose({ focusSearch });
   grid-area: title;
   margin: 0;
   font: 700 var(--screen-title) var(--display);
-  letter-spacing: -0.035em;
+  letter-spacing: -0.02em;
 }
 .dex-search,
 .dex-clear {
   grid-area: search;
 }
 .dex-search {
+  position: relative;
+  padding-inline-end: 2.75rem;
   gap: 0.625rem;
+  box-shadow:
+    inset 0 2px 4px #030a1720,
+    0 1px #fff5;
 }
-.dex-search:has(+ .dex-clear) {
-  padding-right: 2.75rem;
-}
-.dex-search-input:hover {
-  color: var(--key);
+@media (hover: hover) and (pointer: fine) {
+  .dex-search:hover {
+    border-color: var(--accent-ink);
+  }
+  .dex-search-input:hover {
+    color: var(--accent-ink);
+  }
+  .dex-clear:hover {
+    color: var(--accent-ink);
+    background: var(--inset);
+  }
+  .dex :deep(.dex-chip:hover:enabled) {
+    box-shadow: inset 0 0 0 1px var(--accent-ink);
+  }
+  .view-switch button:hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
 }
 .dex-search-input:active {
-  box-shadow: 0 1px var(--key);
-}
-.dex-clear:hover {
-  background: var(--inset);
+  box-shadow: 0 1px var(--accent-ink);
 }
 .dex-clear:active {
   background: var(--key);
   color: var(--on-key);
 }
-.dex :deep(.dex-chip:hover) {
-  box-shadow: inset 0 0 0 1px var(--rule);
-}
-.dex :deep(.dex-chip:active) {
-  transform: translateY(1px);
+.dex :deep(.dex-chip:active:enabled) {
+  transform: scale(0.97);
 }
 .dex-search-input::-webkit-search-cancel-button {
   appearance: none;
 }
 kbd {
+  position: absolute;
+  inset-inline-end: 0.75rem;
+  box-shadow: var(--seam);
   font: 500 0.8125rem/1.25rem var(--digits);
   border-radius: 3px;
   background: var(--inset);
   padding-inline: 0.375rem;
 }
 .dex-clear {
-  color: var(--key);
+  color: var(--accent-ink);
+  position: relative;
   justify-self: end;
 }
 .sort-key {
   grid-area: sort;
+  justify-content: start;
+  min-width: 0;
   white-space: nowrap;
 }
 .sort-key span {
@@ -886,12 +914,18 @@ kbd {
 }
 .dex-count {
   grid-area: count;
-  min-width: calc(var(--count-width, 12ch) + 1ch);
+  min-width: max(13ch, calc(var(--count-width, 12ch) + 1ch));
   margin: 0;
   font: 500 0.875rem/1.25rem var(--digits);
-  color: var(--muted);
-  text-align: center;
+  color: var(--ink);
+  text-align: right;
   white-space: nowrap;
+}
+.dex-count span {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: start;
+  white-space: pre;
 }
 .result-pages {
   position: absolute;
@@ -913,8 +947,15 @@ kbd {
   grid-area: view;
   display: flex;
   background: var(--inset);
-  border-radius: var(--radius);
-  box-shadow: inset 0 0 0 1px var(--rule);
+  border-radius: 9px;
+  padding: 2px;
+  box-shadow:
+    inset 0 1px 3px #0003,
+    inset 0 0 0 1px var(--rule),
+    0 1px #ffffff55;
+}
+.view-switch button {
+  min-height: 40px;
 }
 .view-switch [aria-pressed='true'] {
   color: var(--on-key);
@@ -927,8 +968,8 @@ kbd {
 .filter-rail {
   position: sticky;
   top: var(--toolbar-height);
-  padding: 0 4px 6px;
-  margin-inline: -4px;
+  padding: 0 5px 6px;
+  margin-inline: -5px;
   max-height: calc(100cqh - var(--toolbar-height));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -950,7 +991,8 @@ thead {
   position: sticky;
   top: var(--toolbar-height);
   z-index: 4;
-  background: var(--rail);
+  background: linear-gradient(#ffffff0f, transparent), var(--rail);
+  box-shadow: var(--seam);
   color: var(--on-rail);
   border-radius: var(--radius) var(--radius) 0 0;
 }
@@ -974,20 +1016,26 @@ th button {
   align-items: center;
   gap: 0.1875rem;
   color: var(--on-rail);
-}
-th button {
-  --ring: var(--contact);
+  position: relative;
+  --ring: var(--signal);
   --ring-offset: -4px;
 }
-th button:hover {
-  background: var(--ink-soft);
+@media (hover: hover) and (pointer: fine) {
+  th button:hover {
+    background: var(--ink-soft);
+    color: var(--signal);
+    box-shadow: inset 0 -2px var(--signal);
+  }
 }
 th.sorted button {
-  color: var(--contact);
-  box-shadow: inset 0 -3px var(--contact);
+  color: var(--signal);
+  box-shadow: inset 0 -3px var(--signal);
 }
 th button span {
-  color: var(--contact);
+  color: var(--signal);
+  position: absolute;
+  inset-inline-end: 0.25rem;
+  font-size: 0.75rem;
 }
 .column-name button {
   padding-inline-start: 3.75rem;
@@ -1008,16 +1056,24 @@ th button span {
 }
 .dex-empty h2 {
   font: 700 1.5rem/1.875rem var(--display);
+  overflow-wrap: anywhere;
 }
-.dex-empty p {
-  color: var(--muted);
+.dex-loading {
+  display: grid;
+  gap: 1px;
+  color: var(--rule);
 }
-.dex-loading,
+.dex-loading.cards {
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: var(--gap);
+}
+.show-results {
+  min-width: 8rem;
+  font-variant-numeric: tabular-nums;
+}
 .replace-slots {
   display: grid;
   gap: 0.5rem;
-}
-.replace-slots {
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
 }
 .replace-slots button {
@@ -1039,7 +1095,7 @@ th button span {
     display: none;
   }
   .column-name button {
-    padding-inline-start: 0;
+    padding-inline-start: 0.375rem;
   }
 }
 @media (min-width: 85rem) and (min-height: 50rem) {
@@ -1059,7 +1115,7 @@ th button span {
     display: block;
   }
   .dex-toolbar {
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+    grid-template-columns: auto minmax(0, 1fr) auto 9rem auto auto;
     grid-template-areas: 'title search filter sort count view';
     gap: 0.5rem;
   }
@@ -1083,6 +1139,12 @@ th button span {
   }
 }
 @container lcd (max-width: 56rem) {
+  .dex-toolbar {
+    grid-template-columns: auto minmax(0, 1fr) auto 44px auto auto;
+  }
+  .sort-key {
+    justify-content: center;
+  }
   .sort-key span {
     display: none;
   }
@@ -1107,11 +1169,17 @@ th button span {
     font-size: 0.75rem;
   }
   .dex-search {
-    padding-inline: 0.5rem;
+    padding-inline: 0.5rem 2.75rem;
     gap: 0.375rem;
   }
   .dex-search kbd {
     display: none;
+  }
+}
+@media (max-width: 25rem) {
+  .dex-toolbar h1 {
+    font-size: 1.25rem;
+    white-space: nowrap;
   }
 }
 @media (max-width: 22.75rem) {
@@ -1123,7 +1191,7 @@ th button span {
     grid-template-columns: minmax(0, 1fr) 0 44px 44px;
   }
 }
-@media (max-height: 31.24rem) {
+@media (min-width: 26rem) and (max-height: 31.24rem) {
   .dex {
     --toolbar-height: 52px;
   }

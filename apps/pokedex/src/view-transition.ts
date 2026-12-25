@@ -220,7 +220,10 @@ export function installHistoryTransitions(
       unsubscribe = source.afterEach(finish);
       if (done) unsubscribe();
     });
-    void runViewTransition(() => settled, { direction: 'back' });
+    void runViewTransition(() => settled, {
+      direction: 'back',
+      transition: !viewTransitionInFlight(),
+    });
   };
   if (options.history) {
     return options.history.listen((to, from) => {

@@ -398,12 +398,22 @@ canvas {
   box-shadow: var(--float);
   transition: transform 180ms var(--snap);
 }
-.card-size:hover .tilt {
-  transition: none;
+@media (hover: hover) and (pointer: fine) {
+  .card-size:hover .tilt {
+    transition: none;
+  }
 }
 .plate {
-  background: #111e2b;
-  box-shadow: inset 0 0 0 0.4em var(--type-color);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--type-color) 22%, #111e2b),
+    #111e2b 35%,
+    #111e2b 70%,
+    color-mix(in srgb, var(--type-color) 15%, #111e2b)
+  );
+  box-shadow:
+    inset 0 0 0 0.4em var(--type-color),
+    inset 0 0 0 0.65em #ffffff21;
   padding: 1.4em;
   border-radius: 1em;
   color: #f7fcff;
@@ -436,7 +446,14 @@ header span {
   height: 30.8em;
   overflow: hidden;
   position: relative;
-  background: radial-gradient(circle, var(--type-color), #142131);
+  background:
+    repeating-radial-gradient(circle at center, transparent 0 3em, #ffffff26 3.03em 3.13em),
+    radial-gradient(
+      circle,
+      var(--type-color),
+      color-mix(in srgb, var(--type-color) 58%, #142131) 52%,
+      #142131
+    );
 }
 .art img {
   width: 100%;
@@ -467,7 +484,7 @@ header span {
     transparent 64%
   );
   transform: translateX(var(--foil-shift, 0%));
-  animation: sweep 0.6s var(--travel);
+  animation: sweep 240ms var(--travel);
 }
 @keyframes sweep {
   from {

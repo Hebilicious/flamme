@@ -1,0 +1,34 @@
+query MemberLoadout($id: Int!) {
+  species(id: $id) {
+    id
+    name
+    types
+    abilities {
+      isHidden
+      slot
+      ability {
+        slug
+        name
+        shortEffect
+      }
+    }
+    moves(generation: 0) {
+      edges {
+        node {
+          learned_at
+          method
+          generation
+          move {
+            slug
+            name
+            type
+            damageClass
+            power
+            accuracy
+            pp
+          }
+        }
+      }
+    }
+  }
+}

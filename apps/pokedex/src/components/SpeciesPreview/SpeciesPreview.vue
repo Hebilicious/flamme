@@ -107,7 +107,7 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
   <NavLink
     v-else
     class="preview"
-    :to="speciesLocation(form.pokedexNumber, chosenGeneration)"
+    :to="speciesLocation(form.pokedexNumber, chosenGeneration, route.query)"
     :prefetch="prefetchThisForm"
   >
     <span class="preview-numeral" data-testid="preview-number">{{ numeral }}</span>
@@ -147,15 +147,13 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
   font-size: 1.1rem;
   text-align: center;
 }
-.preview:hover {
-  background: var(--control-plate-light);
-  border-radius: 0.3rem;
-}
-.preview:hover .preview-name {
-  background: linear-gradient(14deg, var(--lcd-dim) 60%, #fff 65%);
-}
-.preview:hover .preview-sprite {
-  border-color: var(--lcd-border);
-  box-shadow: 0 0 0 2px var(--lcd-border);
+@media (hover: hover) and (pointer: fine) {
+  .preview:hover {
+    color: var(--type-fg);
+  }
+  .preview:hover .preview-name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 </style>

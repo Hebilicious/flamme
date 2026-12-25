@@ -7,6 +7,7 @@ import MoveLearners from '../documents/MoveLearners.gql';
 import type { AbilitiesIndex$result } from '../documents/AbilitiesIndex.gql';
 import type { MovesIndex$result } from '../documents/MovesIndex.gql';
 import { recordLocalRead } from '../telemetry.js';
+import { damageIcons } from '../move-options.js';
 import InstrumentIcon from './InstrumentIcon.vue';
 import NavLink from './NavLink.vue';
 import TypeBadge from './TypeBadge.vue';
@@ -67,7 +68,9 @@ watch(search, () => {
     <template v-if="'damageClass' in props.record">
       <div class="type-line">
         <TypeBadge v-if="props.record.type" :type="props.record.type" size="md" />
-        {{ props.record.damageClass }}
+        <InstrumentIcon :name="damageIcons[props.record.damageClass]" :size="18" />{{
+          props.record.damageClass
+        }}
       </div>
       <dl class="parameters">
         <div>
@@ -96,12 +99,12 @@ watch(search, () => {
         </div>
       </dl>
     </template>
-    <p v-else class="tool-meta">Introduced in Gen {{ generationLabel(props.record.generation) }}</p>
+    <p v-else class="tool-meta">Gen {{ generationLabel(props.record.generation) }}</p>
     <p>{{ props.record.shortEffect }}</p>
-    <p v-if="props.preview" class="tool-note">Press Enter to see species.</p>
+    <p v-if="props.preview" class="tool-note">Enter · {{ isMove ? 'Learners' : 'Holders' }}</p>
     <template v-else>
       <template v-if="'damageClass' in props.record">
-        <h3>{{ props.record.learnerCount }} learners across generations</h3>
+        <h3>{{ props.record.learnerCount }} learners</h3>
         <div class="tool-row" v-if="props.record.learnerCount > size">
           <button
             type="button"
@@ -137,7 +140,7 @@ watch(search, () => {
         /></label>
       </template>
       <div v-if="!groups && detail.errors.value?.length" role="alert">
-        Species unavailable on this device.
+        Species unavailable.
         <button class="key" type="button" @click="detail.refetch()">Retry</button>
       </div>
       <p v-else-if="!groups && (detail.fetching.value || !detail.data.value)" class="tool-note">
@@ -187,8 +190,9 @@ watch(search, () => {
 }
 .parameters div {
   padding: 6px 8px;
-  background: var(--inset);
-  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel) 78%, transparent);
+  box-shadow: inset 0 0 0 1px var(--divider);
+  border-radius: var(--radius);
 }
 .parameters dt {
   font-size: 0.75rem;
@@ -211,10 +215,6 @@ watch(search, () => {
   border: 1px solid var(--divider);
   border-radius: var(--radius);
   min-height: 62px;
-}
-.holders a:hover {
-  background: var(--inset);
-  border-color: var(--rule);
 }
 .species-sprite-frame {
   flex: none;

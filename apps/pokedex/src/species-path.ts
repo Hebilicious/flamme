@@ -15,9 +15,10 @@
  * is what the app's links use.
  */
 import { pages } from '$flamme/routes';
-import type { RouteLocationRaw } from 'vue-router';
+import type { LocationQuery, LocationQueryRaw, RouteLocationRaw } from 'vue-router';
 
 import { generationLinkQuery } from './generation-filter.js';
+import { queryValue, withoutQueryKeys } from './query-value.js';
 import { speciesIdOf } from './species-id.js';
 
 /** The route's own path pattern (`/:id?`). */
@@ -34,16 +35,46 @@ export function speciesPath(id: number): string {
   return `/${String(speciesIdOf(id))}`;
 }
 
-/**
- * The location of one species page, carrying the reader's generation choice.
- *
- * The choice is URL state, so a link between two species screens has to carry it: otherwise the
- * reader picks Gen 1 on Bulbasaur, presses `next`, and the learnset silently falls back to Ivysaur's
- * newest games. The choice is omitted when there is none, so the canonical URL of an unfiltered
- * screen stays `/<id>`.
- */
-export function speciesLocation(id: number, generation: number | null): RouteLocationRaw {
-  const query = generationLinkQuery(generation);
+export interface SpecimenView {
+  readonly view: 'art' | 'sprite' | '3d' | 'card';
+  readonly shiny: boolean;
+  readonly facing: 'front' | 'back';
+}
+
+export function specimenView(query: LocationQuery): SpecimenView {
+  const view = queryValue(query['view']);
+  return {
+    view: view === 'sprite' || view === '3d' || view === 'card' ? view : 'art',
+    shiny: queryValue(query['shiny']) === '1',
+    facing: queryValue(query['facing']) === 'back' ? 'back' : 'front',
+  };
+}
+
+function visualQuery({ view, shiny, facing }: SpecimenView): LocationQueryRaw {
+  return {
+    ...(view === 'art' ? {} : { view }),
+    ...(shiny ? { shiny: '1' } : {}),
+    ...(facing === 'back' ? { facing } : {}),
+  };
+}
+
+export function withSpecimenView(
+  query: LocationQuery,
+  change: Partial<SpecimenView>,
+): LocationQueryRaw {
+  return {
+    ...withoutQueryKeys(query, ['view', 'shiny', 'facing']),
+    ...visualQuery({ ...specimenView(query), ...change }),
+  };
+}
+
+/** A species change carries the viewer settings and generation, never a species-specific move. */
+export function speciesLocation(
+  id: number,
+  generation: number | null,
+  current: LocationQuery = {},
+): RouteLocationRaw {
+  const query = { ...generationLinkQuery(generation), ...visualQuery(specimenView(current)) };
   return Object.keys(query).length === 0 ? speciesPath(id) : { path: speciesPath(id), query };
 }
 

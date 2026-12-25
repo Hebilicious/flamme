@@ -138,12 +138,17 @@ function readStoredTeams(): StoredTeamsPayload | null {
         const rawTeamsField = readField(parsed, 'teams');
         const rawTeams: readonly unknown[] = Array.isArray(rawTeamsField) ? rawTeamsField : [];
         const teams: BattleTeam[] = [];
+        const seenTeamIds = new Set<string>();
         for (const entry of rawTeams) {
           if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
             continue;
           }
           const rawId = readField(entry, 'id');
-          const id = typeof rawId === 'string' && rawId.length > 0 ? rawId : nextTeamId();
+          const id =
+            typeof rawId === 'string' && rawId.length > 0 && !seenTeamIds.has(rawId)
+              ? rawId
+              : nextTeamId();
+          seenTeamIds.add(id);
           const rawName = readField(entry, 'name');
           const name =
             typeof rawName === 'string' && rawName.trim().length > 0

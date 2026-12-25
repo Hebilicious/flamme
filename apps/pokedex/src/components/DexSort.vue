@@ -1,19 +1,38 @@
 <script setup vapor lang="ts">
 import { computed, shallowRef } from 'vue';
-import { changeOrder, defaultOrder, sortColumns, type SortTerm } from '../dex-query.js';
+import {
+  changeOrder,
+  defaultOrder,
+  sortColumns,
+  type SortKey,
+  type SortTerm,
+} from '../dex-query.js';
+import DexSelect from './DexSelect.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
 const props = defineProps<{ readonly order: readonly SortTerm[] }>();
 const emit = defineEmits<{ readonly apply: [order: readonly SortTerm[]]; readonly close: [] }>();
+const directions = [
+  { value: 'asc', label: 'Asc', meta: 'Low → high', icon: 'arrow-up' },
+  { value: 'desc', label: 'Desc', meta: 'High → low', icon: 'arrow-down' },
+] as const;
 const draft = shallowRef(
   props.order.length === 1 && props.order[0]?.key === 'id' && !props.order[0].desc
     ? []
     : props.order,
 );
-const available = computed(() =>
-  sortColumns.filter((column) => !draft.value.some(({ key }) => key === column.key)),
-);
+const selected = computed(() => draft.value.map(({ key }) => key));
+
+function toggleKey(key: SortKey): void {
+  draft.value = selected.value.includes(key)
+    ? draft.value.filter((term) => term.key !== key)
+    : changeOrder(draft.value, key, true);
+}
+
+function setDirection(term: SortTerm, direction: string | number): void {
+  if (term.desc !== (direction === 'desc')) draft.value = changeOrder(draft.value, term.key, true);
+}
 
 function move(index: number, delta: number): void {
   const item = draft.value[index];
@@ -26,16 +45,30 @@ function move(index: number, delta: number): void {
 </script>
 
 <template>
-  <InstrumentSheet title="Sort National Dex" @close="emit('close')">
+  <InstrumentSheet class="sort-sheet" title="Sort National Dex" @close="emit('close')">
+    <div class="add" role="group" aria-label="Sort keys">
+      <button
+        v-for="column in sortColumns"
+        :key="column.key"
+        type="button"
+        class="key"
+        :aria-pressed="selected.includes(column.key)"
+        @click="toggleKey(column.key)"
+      >
+        {{ column.label }}
+      </button>
+    </div>
+    <p class="legend">{{ draft.length ? 'Priority' : 'Default · # ↑' }}</p>
     <ol class="priority">
       <li v-for="(term, index) in draft" :key="term.key">
         <span>{{ index + 1 }}</span>
         <strong>{{ sortColumns.find((column) => column.key === term.key)?.label }}</strong>
-        <button type="button" class="key" @click="draft = changeOrder(draft, term.key, true)">
-          <InstrumentIcon :name="term.desc ? 'arrow-down' : 'arrow-up'" :size="16" />{{
-            term.desc ? 'Desc' : 'Asc'
-          }}
-        </button>
+        <DexSelect
+          :aria-label="`Direction for ${term.key}`"
+          :model-value="term.desc ? 'desc' : 'asc'"
+          :options="directions"
+          @update:model-value="setDirection(term, $event)"
+        />
         <button
           type="button"
           class="icon-key"
@@ -61,25 +94,12 @@ function move(index: number, delta: number): void {
           class="icon-key"
           title="Remove"
           aria-label="Remove"
-          @click="draft = draft.filter((item) => item.key !== term.key)"
+          @click="toggleKey(term.key)"
         >
           <InstrumentIcon name="close" :size="18" />
         </button>
       </li>
     </ol>
-    <p v-if="!draft.length">National number, ascending</p>
-    <p v-if="available.length" class="legend">Add sort key</p>
-    <div class="add">
-      <button
-        v-for="column in available"
-        :key="column.key"
-        type="button"
-        class="key"
-        @click="draft = changeOrder(draft, column.key, true)"
-      >
-        {{ column.label }}
-      </button>
-    </div>
     <template #actions>
       <button type="button" class="key" @click="draft = []">Reset</button>
       <button
@@ -100,14 +120,14 @@ function move(index: number, delta: number): void {
   list-style: none;
 }
 .priority li {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) 7rem repeat(3, var(--hit));
   align-items: center;
   padding-block: 0.25rem;
   border-bottom: 1px solid var(--divider);
 }
 .priority strong {
-  flex: 1;
-  margin-left: 0.5rem;
+  font: 600 0.9375rem/1.25 var(--body);
 }
 .priority span {
   font: 500 0.8125rem var(--digits);
@@ -116,15 +136,34 @@ function move(index: number, delta: number): void {
 .priority button:disabled {
   opacity: 0.35;
 }
+.sort-sheet :deep(.sheet-body) {
+  height: min(26rem, 80dvh);
+}
+.sort-sheet :deep(.sheet-content) {
+  scrollbar-gutter: stable;
+}
+.legend {
+  margin: 1rem 0 0.5rem;
+  color: var(--muted);
+}
 .add {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  display: grid;
+  gap: 0.375rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.add button {
+  padding-inline: 0.25rem;
 }
 @media (max-width: 23rem) {
-  .priority .key {
+  .sort-sheet :deep(.sheet-content) {
+    padding-inline: 0.5rem;
+  }
+  .priority li {
+    grid-template-columns: 1rem minmax(0, 1fr) 6rem repeat(3, var(--hit));
+  }
+  .priority :deep(.trigger) {
     padding-inline: 0.25rem;
-    gap: 0.125rem;
+    gap: 0.25rem;
   }
 }
 </style>

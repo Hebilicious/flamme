@@ -25,34 +25,45 @@ real data (including `multipart/mixed; deferSpec=20220824` controlled by `POKEDE
 
 ## Species dossier
 
-Open `/6` to inspect Charizard. The local sprite stays in the same square while the official art
-decodes. Choose **Sprite** to flip between front and back, or **HD** to see shiny artwork. The
-optional media come from the PokeAPI artwork and cry repositories and the Pokémon 3D API assets
-repository. Unavailable media leave the local sprite and species data usable.
+Open `/6` to inspect Charizard. Choose **Art**, **Sprite**, **3D** or **Card**. The URL keeps your
+choice as you browse, including when you follow an evolution. Try
+`/6?view=sprite&shiny=1&facing=back` for Charizard’s shiny back sprite. The default view is Art,
+with Shiny off and the sprite facing forward. The URL omits these defaults.
 
-- **3D Studio** loads Three.js and the chosen model on demand. The Vite plugin serves the decoder
+- **Art** shows the official artwork. **Sprite** switches between front and back. Both have a
+  **Shiny** switch. If an image fails to load, the local front sprite appears with a retry button.
+- **3D** loads Three.js and the chosen model on demand. The Vite plugin serves the decoder
   files from the installed Three.js package at `/draco/` and includes them in the production assets.
-  Drag to orbit, use the arrow keys to rotate, press + or − to zoom and Home to reset. The selectors
-  show forms in the asset manifest and clips embedded in the model. Stats describe the base species.
-- **Holo Card** uses HTML and CSS, with HTML-in-Canvas where supported. Export creates a
+  Drag to orbit, use the arrow keys to rotate, press + or − to zoom and Home to reset. Choose a
+  form and animation, then open Studio controls to change lighting and speed. Stats describe the
+  base species. If a species has no model, 3D stays selected until you choose another view.
+- **Card** uses HTML and CSS, with HTML-in-Canvas where supported. Export creates a
   1080 × 1512 PNG. If the browser cannot read the artwork, choose **Use local sprite**.
 - **Cry** starts playback on demand. The oscilloscope shows the sound's time-domain samples.
   Browsers without Web Audio use native controls.
-- **Overview** includes versioned descriptions, abilities, training, breeding and a stat calculator.
-  Select a stat to adjust IVs, EVs and nature at level 50 or 100. **Defense** shows incoming damage
-  before abilities and items. **Evolution** follows the recorded edges, including alternate triggers.
-- **Moves** reads generations I–IX together. Search, filter, sort and page the selected generation
-  locally. Use `?gen=1` to link to the first generation. A species without that learnset shows its
-  newest one. STAB marks damaging moves matching either species type.
-- **Notes** saves each draft on the device as you type. **Save** sends up to 1,000 UTF-16 code units
-  to the shared demo server through the local write queue. Confirming **Clear** sends an empty note.
-  Other users can see saved notes on the same server instance, and the server forgets them on restart.
+
+Artwork, shiny sprites and cries come from PokeAPI. Models come from the Pokémon 3D API assets
+repository. Use the game buttons to switch Pokédex entries. Scroll past the name to pin the
+species, types, previous and next controls, star, party toggle and chapter buttons.
+
+- **Overview** compares size with a 1.7 m trainer and shows abilities, training and breeding.
+  Select a stat to adjust IVs, EVs and nature at level 50 or 100.
+- **Defense** shows incoming damage before abilities and items.
+- **Evolution** follows the recorded edges, including alternate triggers.
+- **Moves** reads generations I–IX together. Use `?gen=1` to link to the first generation.
+  A species without that learnset shows its newest one. Pick a game, then filter by method, type,
+  damage class or name. Method counts update with the filters. Each row identifies the games
+  that teach the move. STAB marks damaging moves matching either species type. Expand a row
+  for its effect and the link to the move index.
 
 ## Power Tools
 
-- **Battle Party** at `/party` saves up to six members in order. Preview a replacement, select an
-  incoming type to inspect each member’s damage, or check the team’s estimated same-type attack
-  coverage. Edits update the dock immediately and queue for sync when offline.
+- **Battle Box** at `/party` saves up to 12 teams of six on this device. Create, rename, duplicate
+  or delete teams, and switch teams from the dock. Open **Loadout** to choose an ability, a Tera
+  type and up to four moves from the member’s learnset across all generations. **Defense** shows
+  each member’s damage from an incoming type. **Offense** uses the types of selected damaging
+  moves. For each member without a damaging move, it uses that member’s own types instead.
+  Only the active team’s ordered species IDs sync with the server. Offline writes queue for replay.
 - **Compare** at `/compare?ids=6,9` starts with Charizard and Blastoise. Add up to six species to
   the roster, choose a pair and compare stats, level ranges, size, abilities and defenses.
 - **Type chart** at `/types?attack=rock&type=fire&type2=flying` shows why Rock deals 4× damage.
@@ -66,7 +77,7 @@ On the first tool visit, the production app warms the other tool screens, indexe
 comparison for offline use when the service worker is active and Data Saver is off. Detail lists
 are fetched on demand.
 
-Open the **Telemetry Lens** with the blue lens or pulse button. **Wire** counts transport calls,
+Open the **Telemetry Lens** with the blue lens or dock status. **Wire** counts transport calls,
 **Cache hits** counts completed, fresh query reads that Flamme served from cache, and **Local
 lookups** counts searches and filters on loaded data. **JSON KB** estimates parsed response size
 and excludes unmeasured streams. The panel also shows the Vue Vapor runtime, route, sync status
@@ -155,13 +166,13 @@ the reader activated, or the hero they are leaving, and the destination species 
 `.species-sprite-frame` in `SpecimenStage.vue`).
 
 The browser interpolates the two named squares. Only the activated row and the species poster
-participate. The WebGL surface and the foil card have no transition name. A pending route can use
-the previously decoded bitmap while its own local sprite loads.
+participate. The WebGL surface and the foil card have no transition name.
 
-- **The sprite is opaque on every frame.** The old snapshot is hidden, the new one fills the group,
-  and neither animates its own opacity: a fade was tried and rejected, because a translucent sprite
-  lets the panel behind it show through (the probe computes that share on every frame and requires
-  zero). A species → species move is the same slot on both sides, so it swaps in place at scale 1.
+- **The slot snapshot stays opaque.** The browser hides the old snapshot and fills the group
+  with the new one. Inside the slot, Art holds the last artwork until the next image decodes,
+  then crossfades the two. The local sprite stays hidden unless the artwork fails to load.
+  Neighbouring species preload their regular artwork and, when selected, their shiny artwork.
+
 - **`root` does not animate.** It used to cross-fade (the old snapshot out over 130ms, the new one in
   over 170ms) and mid-animation both were partly transparent, so the page's own background showed
   through the device: measured, 33% of the composite inside the LCD. Both snapshots are painted opaque
@@ -232,38 +243,29 @@ the layout draws its own cue: a shadow along the LCD's bottom edge, shown while 
 below. `scrollbar-gutter: stable` reserves the scrollbar's width at every size, so crossing the
 threshold cannot shift the readouts sideways.
 
-The type palette is the same kind of rule: `src/styles.css` is the **only** place `--type-color` is
-declared, and a component's default belongs in the `var()` reference (`var(--type-color, #7c8088)`). A
-scoped declaration on the same element as `data-type` is specificity 0,2,0 against the palette's
-0,1,0 and silently wins, which is how every badge and every row stripe rendered one fallback colour.
+### Hardware and navigation
 
-### Looking like a Pokédex
+The blue lens opens telemetry. The three lamps indicate offline or a warning (red), work in
+progress (yellow) and ready (green). Open **Hardware** to choose **Light · Crimson Field** or
+**Dark · Rotom Obsidian** and turn motion effects on or off. The system’s reduced motion
+preference takes priority.
 
-The target is the Houdini Pokédex example (`HoudiniGraphql/example-react-pokedex`, the one the docs
-link to): a red clamshell, a blue lens and three lights on the lid, black-outlined panels, green LCD
-readouts with the games' dot leaders, pixelated sprites on a framed panel, black navigation slabs, and
-VT323 for every readout (shipped from `public/fonts/`, precached by the worker, because the app has to
-render offline). The three lights are wired to the app's own state: red offline, yellow while writes
-wait, green when everything is settled. The lid's two section slabs mark the screen the reader is on:
-the current one is lit with the LCD's own material, carries `aria-current="page"`, and is painted
-differently from the black default, from the hover and from the press (`+layout.vue`; the browser check
-reads all four computed paints). `pokedex.org` is the second reference, and what this app takes
-from it is the _behaviour_ of its list: it never animates a filter, a search or a scroll.
+CSS Forge generates both finishes and the 18 type swatches from `cssforge.config.ts`. The active
+species’ primary and secondary types tint the display. The bezel, focus ring and active section
+pick up the primary colour. `RouteIndicator.vue` measures the selected tab and slides the highlight
+without moving the tabs.
+
+Press **⌘K** or **Ctrl+K** to find a species, type, tool or theme from any screen. In the National
+Dex, **/** focuses the list filter. Choose **Sort** to add and reorder sort keys. In each direction
+picker, use the arrow keys to highlight an option, Enter to select and Escape to cancel.
 
 ### The mobile layout
 
-The breakpoint strategy is **media queries**, because everything that switches is a viewport property:
-the device _is_ the viewport on a phone, and the tab bar owns the safe-area inset. One DOM, so a resize
-cannot leave the app half-switched, and the desktop layout is untouched above 48rem.
-
-- the bottom of the device (`Dex`, `Search`, `Random`) with 52px targets and `padding-bottom: env(safe-area-inset-bottom)`;
-- a compact lid (52px);
-- rows built for one hand: sprite left, name and number stacked, type badges, the star on the right edge;
-- the list's scroll container is bounded by the shell's flex column, which is what keeps its windowed
-  rendering honest (a browser check caught the unbounded version rendering all 1025 rows);
-- swipe left/right on the species page walks the dex (`src/use-swipe.ts`), with the arrow keys as the
-  keyboard equivalent and the existing prev/next links for a pointer;
-- the search box is 16px, so iOS Safari does not zoom the page when it is focused.
+On phones and short landscape screens, the bottom rail has **Dex**, **Species**, **Search**,
+**Random** and **Tools**. The shell reserves the device’s safe areas. The National Dex keeps the
+search field and view controls within reach and opens filters in a sheet. The list renders only
+the rows near the viewport. On the species screen, swipe left or right to move through the Dex,
+or use the arrow keys or previous and next links.
 
 ### Progressive and installable
 
@@ -554,7 +556,8 @@ screen paints (species, flavour, sprite, evolution chain, the whole learnset, an
 the `SpeciesTypes` fragment the chips row declares) with no `delay` and no `@defer`, and the page
 renders its pending state until that read has settled and its bitmaps are decoded
 (`src/screen-gate.ts`). The screen therefore cannot assemble itself in stages in front of the reader:
-name, flavour, moves, chain, types and sprite land in one frame. The trade is that a cold load waits
+name, flavour, moves, chain, types and local sprites land in one frame. Optional artwork decodes
+separately in the reserved viewer. The trade is that a cold load waits
 for its own sprites before painting text, which on a warm move costs nothing because `useSpeciesWarm`
 has already decoded them.
 

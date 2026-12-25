@@ -1,5 +1,5 @@
 <script setup vapor lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuery } from '@flamme-graphql/vue';
 import { DEX_SIZE, formatDexNumber } from '../../../shared/dex-search.js';
@@ -15,6 +15,8 @@ import { statColumns } from '../../dex-query.js';
 import { queryValue } from '../../query-value.js';
 import { MAX_PARTY_SLOTS } from '../../party-store.js';
 import CompareSpecies from '../../documents/CompareSpecies.gql';
+import DexSelect from '../../components/DexSelect.vue';
+import { setActiveSpecimenTypes } from '../../telemetry.js';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
 import NavLink from '../../components/NavLink.vue';
 import SpeciesPicker from '../../components/SpeciesPicker.vue';
@@ -44,6 +46,27 @@ const roster = computed(() =>
   ids.value.map((id) => data.value?.compareSpecies.find((s) => s.id === id)),
 );
 const pair = computed(() => roster.value.slice(0, 2).flatMap((s) => (s ? [s] : [])));
+const options = computed(() =>
+  roster.value.flatMap((member) =>
+    member
+      ? [
+          {
+            label: member.name,
+            value: member.id,
+            swatch: 'var(--type-color)',
+            swatchType: member.types[0]?.toLowerCase(),
+          },
+        ]
+      : [],
+  ),
+);
+function illuminate(side: number) {
+  setActiveSpecimenTypes(
+    pair.value[side]?.types[0] ?? null,
+    pair.value[1 - side]?.types[0] ?? null,
+  );
+}
+watch(pair, () => illuminate(0), { immediate: true });
 const rows = computed(() =>
   [...statColumns, { field: 'total', label: 'BST' }].map(({ field, label }) => {
     const total = field === 'total';
@@ -97,7 +120,7 @@ function choose(index: number, id: number) {
       <div class="tool-row">
         <span class="tool-meta">Roster {{ ids.length }} / 6</span>
         <button
-          v-if="ids.length < MAX_PARTY_SLOTS"
+          :disabled="ids.length >= MAX_PARTY_SLOTS"
           type="button"
           class="key"
           @click="picker = ids.length"
@@ -115,19 +138,26 @@ function choose(index: number, id: number) {
       </div>
     </header>
     <div v-if="!ids.length" class="tool-empty tool-paper">
-      <h2>Choose a species to start</h2>
+      <h2>No species</h2>
       <button class="key" type="button" @click="picker = 0">Add species</button>
     </div>
     <div v-else-if="errors?.length && !pair.length" class="tool-empty tool-paper">
-      Comparison unavailable on this device.<button type="button" class="key" @click="refetch()">
-        Retry
-      </button>
+      Comparison unavailable.<button type="button" class="key" @click="refetch()">Retry</button>
     </div>
-    <div v-else-if="!pair.length" class="tool-empty">Loading comparison…</div>
+    <div v-else-if="!pair.length" class="tool-empty tool-paper pair-loading">
+      Loading comparison…
+    </div>
     <div v-else class="tool-paper compare-paper">
       <div class="pair-row portraits">
         <span class="rail-label tool-meta">National Dex</span>
-        <div class="specimen" v-for="(s, i) in pair" :key="s.id">
+        <div
+          class="specimen"
+          v-for="(s, i) in pair"
+          :key="i"
+          :data-type="s.types[0]?.toLowerCase()"
+          @pointerenter="$event.pointerType === 'mouse' && illuminate(i)"
+          @focusin="illuminate(i)"
+        >
           <NavLink :to="'/' + s.id" class="portrait" :aria-label="'Open ' + s.name">
             <span class="species-sprite-frame"
               ><i
@@ -158,18 +188,22 @@ function choose(index: number, id: number) {
       </div>
       <div class="pair-row names">
         <span class="rail-label tool-meta">Active pair</span>
-        <label v-for="(s, i) in pair" :key="i">
+        <div
+          class="side-picker"
+          v-for="(s, i) in pair"
+          :key="i"
+          :data-type="s.types[0]?.toLowerCase()"
+          @pointerenter="$event.pointerType === 'mouse' && illuminate(i)"
+          @focusin="illuminate(i)"
+        >
           <b class="side">{{ i ? 'B' : 'A' }}</b>
-          <select
+          <DexSelect
             :aria-label="'Species ' + (i ? 'B' : 'A')"
-            :value="s.id"
-            @change="choose(i, Number(($event.target as HTMLSelectElement).value))"
-          >
-            <option v-for="member in roster" :key="member?.id" :value="member?.id">
-              {{ member?.name }}
-            </option>
-          </select>
-        </label>
+            :options="options"
+            :model-value="s.id"
+            @update:model-value="choose(i, Number($event))"
+          />
+        </div>
       </div>
       <template v-if="pair.length === 2">
         <div class="tool-row heading">
@@ -195,7 +229,7 @@ function choose(index: number, id: number) {
               interactive
               @select="active = $event"
             />
-            <div class="key-line tool-meta"><span>● A</span> <span>■ B</span> · Scale 0–255</div>
+            <div class="key-line tool-meta"><span>● A</span> <span>■ B</span> · 0–255</div>
           </div>
           <section>
             <p class="tool-meta">Base · Min–Max at Lv. {{ level }} · Δ A − B</p>
@@ -207,7 +241,7 @@ function choose(index: number, id: number) {
               :aria-pressed="active === row.field"
               :data-stat="row.field"
               @focus="active = row.field"
-              @pointerenter="active = row.field"
+              @pointerenter="$event.pointerType === 'mouse' && (active = row.field)"
               @click="active = row.field"
             >
               <span class="stat-name">{{ row.label }}<b>{{ row.diff }}</b></span>
@@ -215,7 +249,11 @@ function choose(index: number, id: number) {
                 <span
                   ><b
                     >{{ value.base
-                    }}<span v-if="value.base > row.values[1 - i]!.base" aria-label="higher">
+                    }}<span
+                      :class="{ hidden: value.base <= row.values[1 - i]!.base }"
+                      :aria-hidden="value.base <= row.values[1 - i]!.base"
+                      aria-label="higher"
+                    >
                       ✓</span
                     ></b
                   >
@@ -223,7 +261,9 @@ function choose(index: number, id: number) {
                     >{{ value.range.min }}–{{ value.range.max }}</small
                   ></span
                 >
-                <span class="track"><i :style="{ width: value.percent + '%' }"></i></span>
+                <span class="track"
+                  ><i :style="{ transform: 'scaleX(' + value.percent / 100 + ')' }"></i
+                ></span>
               </span>
             </button>
           </section>
@@ -237,7 +277,7 @@ function choose(index: number, id: number) {
         </div>
         <div class="pair-row fact abilities">
           <strong>Abilities</strong>
-          <div v-for="s in pair" :key="s.id">
+          <div v-for="(s, i) in pair" :key="i">
             <NavLink
               v-for="slot in s.abilities"
               :key="slot.ability.slug"
@@ -249,7 +289,7 @@ function choose(index: number, id: number) {
         </div>
         <div class="tool-row heading">
           <h2>Incoming damage</h2>
-          <span class="tool-note">Before abilities and items</span>
+          <span class="tool-note">Types only</span>
         </div>
         <div
           class="pair-row fact matchup"
@@ -301,8 +341,25 @@ function choose(index: number, id: number) {
   justify-items: center;
   gap: 3px;
 }
+.pair-loading {
+  min-height: 268px;
+  align-content: center;
+}
+.specimen {
+  border-radius: var(--radius);
+  background:
+    radial-gradient(ellipse 90% 100% at 50% 22%, var(--aura), transparent 92%),
+    linear-gradient(0deg, color-mix(in srgb, var(--type-color) 13%, transparent), transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--type-color) 42%, var(--panel));
+}
+.portrait {
+  width: 100%;
+  text-decoration: none;
+  border-radius: var(--radius);
+}
 .specimen .type-line {
   justify-content: center;
+  width: 100%;
   min-height: 28px;
 }
 .species-sprite-frame {
@@ -326,16 +383,21 @@ function choose(index: number, id: number) {
   border-block: 1px solid var(--rule);
   box-shadow: 0 3px 0 var(--divider);
 }
-.names label {
+.names .side-picker {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
 }
-.names select {
-  font: 700 var(--section-size) var(--display);
-  color: var(--ink);
-  border: 0;
+.names .dex-select {
+  width: min(100%, 17rem);
+}
+.names :deep(.trigger) {
+  font: 700 1rem var(--display);
+  background: color-mix(in srgb, var(--type-color) 12%, var(--panel));
+}
+.hidden {
+  visibility: hidden;
 }
 .side {
   flex: none;
@@ -348,7 +410,7 @@ function choose(index: number, id: number) {
   border-radius: 50%;
   font: 600 0.875rem var(--digits);
 }
-.names label:last-child:not(:nth-child(2)) .side {
+.names .side-picker:last-child:not(:nth-child(2)) .side {
   background: var(--ink);
   color: var(--panel);
   border-radius: 3px;
@@ -438,9 +500,10 @@ small {
   display: block;
   height: 100%;
   background: currentColor;
+  transform-origin: left center;
 }
 .metric:nth-child(2) i {
-  margin-left: auto;
+  transform-origin: right center;
 }
 .fact {
   border-top: 1px solid var(--divider);
@@ -452,6 +515,12 @@ small {
 }
 .fact svg {
   color: var(--type-fg);
+}
+.abilities > div {
+  min-height: calc(3 * var(--hit));
+  display: grid;
+  grid-auto-rows: min-content;
+  align-content: start;
 }
 .abilities a {
   display: flex;
@@ -485,11 +554,16 @@ small {
     height: 21px;
     font-size: 0.75rem;
   }
-  .names label {
+  .names .side-picker {
     gap: 2px;
   }
-  .names select {
-    padding-inline: 2px;
+  .specimen .type-line {
+    min-height: 52px;
+    align-content: center;
+  }
+  .names :deep(.trigger) {
+    gap: 3px;
+    padding-inline: 4px;
     font-size: 0.875rem;
   }
   .profiles {
@@ -541,10 +615,10 @@ small {
   }
 }
 @media (max-width: 23rem) {
-  .names label {
+  .names .side-picker {
     flex-direction: column;
   }
-  .names select {
+  .names :deep(.trigger) {
     font-size: 0.8125rem;
     width: 100%;
     text-align: center;

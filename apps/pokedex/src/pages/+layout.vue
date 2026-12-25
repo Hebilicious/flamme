@@ -13,6 +13,7 @@ import MobileTabBar from '../components/MobileTabBar.vue';
 import NavLink from '../components/NavLink.vue';
 import OmniSearchModal from '../components/OmniSearchModal.vue';
 import PartySheet from '../components/PartySheet.vue';
+import RouteIndicator from '../components/RouteIndicator.vue';
 import SystemThemeMenu from '../components/SystemThemeMenu.vue';
 import TelemetryLens from '../components/TelemetryLens.vue';
 import { deviceMessages } from '../device-message.js';
@@ -21,7 +22,7 @@ import { generationFromQuery, withGeneration } from '../generation-filter.js';
 import { lastSpeciesId } from '../last-species.js';
 import { MAX_PARTY_SLOTS, usePartyStore } from '../party-store.js';
 import { canWarmSpecies, useSpeciesWarm } from '../prefetch.js';
-import { speciesLocation, statsLocation } from '../species-path.js';
+import { speciesLocation } from '../species-path.js';
 import { useFlammeTelemetry } from '../telemetry.js';
 
 const route = useRoute();
@@ -29,7 +30,7 @@ const navigation = useDexNavigation();
 const pendingNavigation = usePendingNavigation();
 const { online, pending, error, syncing, status } = useSyncStatus();
 const { partyIds } = usePartyStore();
-const { activeType, activeSecondaryType } = useFlammeTelemetry();
+const { activeType, activeSecondaryType, activeRequests } = useFlammeTelemetry();
 const warmSpecies = useSpeciesWarm();
 const generation = computed(() => generationFromQuery(route.query['gen']));
 const tools = [
@@ -65,7 +66,9 @@ const dexTarget = computed(() => ({
   query:
     section.value === 'species' ? withGeneration(lastDex.value, generation.value) : lastDex.value,
 }));
-const speciesTarget = computed(() => speciesLocation(lastSpeciesId.value, generation.value));
+const speciesTarget = computed(() =>
+  speciesLocation(lastSpeciesId.value, generation.value, route.query),
+);
 const slots = computed(() => Array.from({ length: MAX_PARTY_SLOTS }, (_, i) => partyIds.value[i]));
 const syncNote = computed(() => {
   if (!online.value) return pending.value ? `Offline · ${pending.value} queued` : 'Offline';
@@ -144,7 +147,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="shell" :data-led="led">
+  <div
+    class="shell"
+    :data-led="led"
+    :data-type="activeType"
+    :data-secondary-type="activeSecondaryType"
+  >
     <a class="skip" href="#screen" @click.prevent="lcd?.focus({ preventScroll: true })"
       >Skip to content</a
     >
@@ -155,7 +163,9 @@ onBeforeUnmount(() => {
             class="sensor"
             type="button"
             aria-label="Open Flamme Telemetry Lens"
-            title="Telemetry Lens"
+            data-tip="Telemetry Lens"
+            aria-haspopup="dialog"
+            :class="{ scanning: activeRequests.length || syncing || navigating }"
             :aria-expanded="panel === 'telemetry'"
             @click="panel = 'telemetry'"
           >
@@ -174,20 +184,21 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <nav class="app-nav rail" aria-label="Sections">
+          <RouteIndicator :section="section" />
           <NavLink
             class="nav-slab"
             :to="dexTarget"
             :current="!handheld && section === 'dex'"
             direction="back"
             data-testid="dex-slab"
-            >Dex</NavLink
+            ><InstrumentIcon name="dex" :size="19" />Dex</NavLink
           >
           <NavLink
             class="nav-slab"
             :to="speciesTarget"
             :current="!handheld && section === 'species'"
             data-testid="species-slab"
-            >Species</NavLink
+            ><InstrumentIcon name="species" :size="19" />Species</NavLink
           >
           <NavLink
             v-for="tool in tools"
@@ -195,7 +206,7 @@ onBeforeUnmount(() => {
             :class="['nav-slab', 'nav-' + tool.icon]"
             :to="tool.to"
             :current="!handheld && section === tool.icon"
-            >{{ tool.name }}</NavLink
+            ><InstrumentIcon :name="tool.icon" :size="19" />{{ tool.name }}</NavLink
           >
           <button
             type="button"
@@ -204,29 +215,20 @@ onBeforeUnmount(() => {
             aria-haspopup="dialog"
             @click="panel = 'tools'"
           >
-            Tools
+            <InstrumentIcon name="tools" :size="19" />Tools
           </button>
         </nav>
         <button
           class="search-key"
           type="button"
           data-testid="omni-trigger"
+          data-tip="Search Pokédex"
           aria-haspopup="dialog"
           aria-label="Search Pokédex"
           aria-keyshortcuts="Control+k Meta+k"
           @click="panel = 'search'"
         >
-          <InstrumentIcon name="search" :size="18" /><span>Search</span><kbd>⌘K</kbd>
-        </button>
-        <button
-          type="button"
-          class="icon-key pulse"
-          data-tip="Telemetry Lens"
-          aria-label="Telemetry Lens"
-          aria-haspopup="dialog"
-          @click="panel = 'telemetry'"
-        >
-          <InstrumentIcon name="telemetry" :size="22" />
+          <kbd>⌘K</kbd>
         </button>
         <button
           type="button"
@@ -246,6 +248,8 @@ onBeforeUnmount(() => {
         ref="lcd"
         id="screen"
         class="lcd"
+        :data-type="activeType"
+        :data-secondary-type="activeSecondaryType"
         :class="{ 'dex-scroll': section === 'dex' }"
         :data-testid="section === 'dex' ? 'dex-scroll' : undefined"
         tabindex="-1"
@@ -262,7 +266,8 @@ onBeforeUnmount(() => {
       <div class="strip dock-content">
         <div class="party">
           <button type="button" class="party-label" aria-haspopup="dialog" @click="panel = 'party'">
-            <span>Battle Party</span><b>{{ partyIds.length }} / 6</b>
+            <span><span class="party-prefix">Battle </span>Party</span
+            ><b>{{ partyIds.length }} / 6</b>
             <span class="occupancy" aria-hidden="true"
               ><i v-for="(id, slot) in slots" :key="slot" :class="{ full: id }"></i
             ></span>
@@ -272,7 +277,7 @@ onBeforeUnmount(() => {
               <NavLink
                 v-if="id"
                 class="socket occupied"
-                :to="speciesLocation(id, generation)"
+                :to="speciesLocation(id, generation, route.query)"
                 :title="formatDexNumber(id)"
               >
                 <img
@@ -373,9 +378,6 @@ onBeforeUnmount(() => {
         >
           <InstrumentIcon :name="tool.icon" />{{ tool.name }}
         </NavLink>
-        <NavLink :to="statsLocation(lastSpeciesId, generation)" class="key" @click="panel = null"
-          ><InstrumentIcon name="table" />Stats</NavLink
-        >
         <button type="button" class="key" @click="panel = 'telemetry'">
           <InstrumentIcon name="telemetry" />Telemetry
         </button>
@@ -402,7 +404,22 @@ onBeforeUnmount(() => {
   grid-template-columns: minmax(0, 1fr);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
-  background: var(--housing);
+  --bezel: 12px;
+  --signal: color-mix(in srgb, var(--type-color) 58%, var(--contact));
+  --glow: color-mix(in srgb, var(--signal) 30%, transparent);
+  --secondary: var(--secondary-color, var(--type-color));
+  --trim: color-mix(in srgb, var(--housing) 70%, black);
+  background:
+    linear-gradient(90deg, #ffffff38, transparent 3px, transparent calc(100% - 4px), #0004),
+    linear-gradient(
+      175deg,
+      color-mix(in srgb, var(--housing) 91%, var(--edge)),
+      var(--housing) 25%,
+      var(--trim) 90%
+    );
+  box-shadow:
+    inset 0 1px #fff6,
+    inset 0 -2px #0005;
 }
 .strip {
   width: min(calc(100% - 2 * var(--gutter)), 1536px);
@@ -424,12 +441,14 @@ onBeforeUnmount(() => {
 .lid {
   position: relative;
   height: var(--crown);
-  border-top: 3px solid var(--edge);
+  border-top: 3px solid transparent;
   color: var(--on-housing);
-  background: var(--housing);
-  box-shadow: var(--seam);
+  background:
+    linear-gradient(179deg, #fff1, transparent 45%, #0001),
+    linear-gradient(105deg, transparent 10%, #ffffff09 28%, transparent 56%);
+  box-shadow: inset 0 1px #ffffff25;
   z-index: 8;
-  --ring: var(--contact);
+  --ring: var(--signal);
   --ring-gap: var(--rail);
   --lid-step: 58%;
 }
@@ -439,11 +458,13 @@ onBeforeUnmount(() => {
   inset: auto 0 0;
   height: 19px;
   pointer-events: none;
-  background: color-mix(in srgb, var(--housing) 72%, black);
+  background:
+    linear-gradient(to bottom, var(--trim) 57%, #030910b0 58%, #fff3 64%, transparent 68%),
+    var(--trim);
   clip-path: polygon(
     0 100%,
-    calc(var(--gutter) + 109px) 100%,
-    calc(var(--gutter) + 117px) var(--lid-step),
+    calc(var(--gutter) + 176px) 100%,
+    calc(var(--gutter) + 190px) var(--lid-step),
     100% var(--lid-step),
     100% 100%
   );
@@ -454,13 +475,23 @@ onBeforeUnmount(() => {
   padding-bottom: 6px;
   gap: 12px;
   align-items: center;
-  grid-template-columns: 212px minmax(0, 1fr) 184px 44px 44px;
+  grid-template-columns: 212px minmax(0, 1fr) 64px 48px;
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
+}
+@media (min-width: 85rem) and (min-height: 50rem) {
+  .brand::after {
+    content: '';
+    flex: 1;
+    height: 1.375rem;
+    margin-inline-end: 0.25rem;
+    transform: skew(-22deg);
+    background: repeating-linear-gradient(90deg, #0005 0 2px, #fff3 2px 3px, transparent 3px 6px);
+  }
 }
 .sensor {
   flex: none;
@@ -472,23 +503,31 @@ onBeforeUnmount(() => {
 }
 .optic {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 100%;
+  height: 100%;
   display: grid;
   place-items: center;
-  background: var(--rim);
+  background: conic-gradient(from 25deg, #e1f2fe, #5e758d 21%, #f4fbff 43%, #8797a1 70%, white);
   box-shadow:
-    0 2px 0 #07101d8c,
-    0 0 0 1px #07101d80;
+    0 3px 0 #07101d8c,
+    0 0 0 2px #07101d80,
+    0 1px 0 3px #ffffff38;
   border-radius: 50%;
 }
 .optic::before {
   content: '';
   position: absolute;
-  inset: 2px;
+  inset: 3px;
   border-radius: 50%;
   border: 3px solid #081522;
-  background: radial-gradient(circle at 32% 24%, var(--lens-glint), var(--lens-core) 58%, #061336);
+  background: radial-gradient(
+    circle at 32% 24%,
+    white,
+    var(--lens-glint) 9%,
+    #16abfc 28%,
+    var(--lens-core) 52%,
+    #061336 84%
+  );
   box-shadow:
     inset 0 0 0 2px #58d7ff,
     inset 0 -3px 4px #0bf6ff80;
@@ -504,8 +543,24 @@ onBeforeUnmount(() => {
     inset 0 0 3px #009cdb,
     0 0 0 1px #8be5fbad;
 }
-.sensor:hover .optic::after {
-  background: #093578;
+.sensor::after {
+  right: auto;
+  left: 0;
+}
+.sensor::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px var(--lens-glint),
+    0 0 12px #67edffb3;
+  opacity: 0;
+  transition: opacity 180ms var(--snap);
+}
+.sensor:is(.scanning, [aria-expanded='true'])::before {
+  opacity: 1;
 }
 .optic i {
   position: absolute;
@@ -515,6 +570,8 @@ onBeforeUnmount(() => {
   border: 1.5px solid var(--lens-glint);
   border-inline-color: transparent;
   transform: rotate(-25deg);
+  z-index: 1;
+  transition: transform 160ms var(--snap);
 }
 .optic i::after {
   position: absolute;
@@ -526,22 +583,20 @@ onBeforeUnmount(() => {
   background: white;
   border-radius: 50%;
 }
-.sensor[aria-expanded='true'] .optic i {
-  animation: aperture 180ms var(--snap);
-}
-@keyframes aperture {
-  50% {
-    transform: rotate(-5deg);
-  }
+.sensor:is(.scanning, [aria-expanded='true']) .optic i {
+  transform: rotate(12deg);
 }
 .lights {
   display: flex;
   align-items: center;
   gap: 5px;
   border-radius: 12px;
-  background: #07101d;
+  background: var(--shell-deep);
   padding: 5px;
-  box-shadow: 0 1px #ffffff45;
+  box-shadow:
+    inset 0 2px 3px #0008,
+    0 -1px 1px #0008,
+    0 1px #ffffff65;
 }
 .light {
   display: block;
@@ -564,7 +619,8 @@ onBeforeUnmount(() => {
 .light.is-lit {
   background: var(--lamp);
   box-shadow:
-    0 0 7px color-mix(in srgb, var(--lamp) 55%, transparent),
+    0 0 8px var(--lamp),
+    0 0 2px 1px var(--lamp),
     inset 0 1px #fff9;
 }
 .device-title {
@@ -577,9 +633,6 @@ onBeforeUnmount(() => {
   justify-content: center;
   height: 48px;
 }
-.device-title a:hover {
-  color: var(--contact);
-}
 .brand-mark {
   font: 600 0.6875rem var(--digits);
   line-height: 1.35;
@@ -589,19 +642,23 @@ onBeforeUnmount(() => {
 .brand-model {
   font: 700 1.25rem var(--display);
   line-height: 1.35;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 2px #0006;
 }
 .app-nav {
+  position: relative;
   display: flex;
   align-items: center;
   align-self: flex-start;
   margin-top: calc((var(--crown) - 59px) / 2);
   height: 50px;
-  padding: 3px;
-  border-radius: 8px;
+  padding: 4px;
+  border-radius: 10px;
+  background: linear-gradient(#0002, transparent), var(--rail);
   box-shadow:
-    inset 0 2px 2px #0006,
-    0 1px #fff4;
+    inset 0 3px 5px #0008,
+    0 -1px 1px #0007,
+    0 1px 1px #fff6;
   gap: 2px;
   min-width: 0;
 }
@@ -611,101 +668,134 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   flex: 1 0 auto;
-  border-radius: 5px;
+  gap: 0.5rem;
+  border-radius: var(--radius);
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.4;
   padding: 0.2rem 0.75rem;
-  height: 44px;
+  height: 100%;
   color: var(--on-rail);
+  --ring-offset: -3px;
 }
-.nav-slab:hover {
-  background: var(--ink-soft);
-}
-.nav-slab:active {
-  background: var(--shell-deep);
+.nav-slab svg {
+  color: var(--rail-muted);
+  transition: transform 120ms var(--snap);
 }
 .nav-slab.is-current {
-  --ink: var(--chip-ink);
-  background: linear-gradient(
-    var(--contact),
-    color-mix(in srgb, var(--contact) 91%, var(--chip-ink))
-  );
+  --ink: var(--on-rail);
   color: var(--ink);
-  box-shadow: var(--seam);
+  background: linear-gradient(transparent 45%, #ffffff08);
 }
-.nav-slab.is-current:hover {
-  background: var(--on-rail);
+.nav-slab.is-current svg {
+  color: var(--signal);
+  filter: drop-shadow(0 0 4px var(--glow));
 }
 .nav-slab.is-current::before {
   content: '';
   position: absolute;
-  bottom: 0;
-  left: calc(50% - 4px);
-  border: 4px solid transparent;
-  border-top: 0;
-  border-bottom: 4px solid var(--rail);
+  bottom: 1px;
+  height: 2px;
+  width: 1.5rem;
+  border-radius: 1px;
+  background: var(--signal);
 }
 .nav-tools {
   display: none;
 }
 .search-key,
 .crown > .icon-key {
-  border-radius: var(--radius);
-  border: 1px solid color-mix(in srgb, var(--on-housing) 38%, transparent);
-  background: #060e202b;
-  box-shadow: var(--seam);
+  border-radius: 9px;
+  border: 1px solid #0009;
+  background: linear-gradient(#ffffff24, transparent 48%, #0001), var(--rail);
+  box-shadow:
+    inset 0 1px #ffffff55,
+    inset 0 -3px #0006,
+    0 1px #fff5,
+    0 2px 3px #03081055;
+  color: var(--on-rail);
   height: 44px;
 }
-.search-key {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  padding-inline: 0.75rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-}
 .search-key kbd {
-  font: 600 0.8125rem/1.375rem var(--digits);
-  margin-left: auto;
-  background: #06132560;
-  padding: 0 0.375rem;
-  border-radius: 4px;
-}
-.crown .search-key:hover,
-.crown > .icon-key:hover {
-  background: #07101d70;
-}
-.crown .system {
-  background: repeating-linear-gradient(90deg, #ffffff14 0 1px, transparent 1px 3px), #060e202b;
+  font: 600 1rem/1.25 var(--digits);
+  letter-spacing: 0.06em;
 }
 .screen {
+  position: relative;
   min-height: 0;
   min-width: 0;
-  margin-inline: 4px;
-  background: var(--deck);
-  position: relative;
+  margin: 0 calc(var(--bezel) - 4px) 6px;
+  padding: 4px;
+  border-radius: 17px;
+  background: linear-gradient(
+    130deg,
+    #f8ffff,
+    #97a6ad 12%,
+    #414957 38%,
+    #c3cfd6 62%,
+    #627587 85%,
+    #edf9ff
+  );
+  box-shadow:
+    0 1px 0 1px #fff5,
+    0 -1px 0 1px #0009,
+    0 0 0 1px var(--shell-deep);
+}
+.screen::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid var(--rail);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 2px 6px #01091242,
+    inset 0 0 0 1px var(--signal),
+    inset 0 0 12px var(--glow);
+  z-index: 7;
+  pointer-events: none;
 }
 .lcd {
+  --ring: var(--type-fg);
+  --chamber:
+    radial-gradient(
+      ellipse 72% 74% at 0% 0%,
+      var(--wash),
+      color-mix(in srgb, var(--wash) 76%, transparent) 32%,
+      color-mix(in srgb, var(--wash) 24%, transparent) 66%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 70% 82% at 100% 19%,
+      var(--wash-secondary),
+      color-mix(in srgb, var(--wash-secondary) 65%, transparent) 35%,
+      color-mix(in srgb, var(--wash-secondary) 15%, transparent) 72%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 85% 65% at 36% 111%,
+      color-mix(in srgb, var(--wash) 68%, transparent),
+      transparent
+    ),
+    var(--deck);
+  background: var(--chamber);
   height: 100%;
   min-width: 0;
   min-height: 0;
+  border-radius: 13px;
   overflow-y: auto;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: var(--rule) var(--deck);
+  scrollbar-color: var(--rule) transparent;
   overscroll-behavior: contain;
   container: lcd / size;
   --ring-offset: -4px;
-}
-.display {
-  --ring-offset: 2px;
 }
 .lcd.dex-scroll {
   overflow-anchor: none;
 }
 .display {
-  width: min(calc(100% - 2 * var(--gutter) + 8px), 1536px);
+  --ring-offset: 2px;
+  width: min(calc(100% - 2 * (var(--gutter) - var(--bezel))), 1536px);
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -717,9 +807,9 @@ onBeforeUnmount(() => {
 }
 .lcd-more {
   position: absolute;
-  bottom: 0;
-  width: 100%;
+  inset: auto 4px 4px;
   height: 18px;
+  border-radius: 0 0 13px 13px;
   overflow: hidden;
   pointer-events: none;
   display: none;
@@ -733,7 +823,12 @@ onBeforeUnmount(() => {
   position: relative;
   height: var(--dock);
   z-index: 7;
-  box-shadow: inset 0 2px #ffffff20;
+  --ring: var(--signal);
+  background: linear-gradient(#ffffff0f, transparent 45%, #0002), var(--rail);
+  box-shadow:
+    inset 0 1px #ffffff55,
+    inset 0 3px #0008,
+    inset 0 -2px #0007;
 }
 .dock-content {
   display: grid;
@@ -749,6 +844,7 @@ onBeforeUnmount(() => {
   width: 47%;
   height: 2px;
   background: linear-gradient(90deg, transparent, var(--type-color), transparent);
+  filter: drop-shadow(0 0 3px var(--type-color));
 }
 .dock-light.secondary {
   left: auto;
@@ -767,10 +863,10 @@ onBeforeUnmount(() => {
   font: 600 0.875rem/1.25rem var(--body);
   min-height: var(--hit);
   align-content: center;
-  width: 100px;
-}
-.party-label:hover {
-  color: var(--contact);
+  width: min(100%, 100px);
+  padding-inline-start: 4px;
+  border-radius: var(--radius);
+  white-space: nowrap;
 }
 .party-label b {
   color: var(--rail-muted);
@@ -784,13 +880,17 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   color: var(--rail-muted);
   position: relative;
+  box-shadow:
+    inset 0 2px 4px #0009,
+    0 1px #ffffff45;
   background: var(--shell-deep);
+  transition: transform 120ms var(--snap);
 }
 .socket::before {
   position: absolute;
   content: '';
   inset: 3px;
-  border: 1px dashed var(--rail-muted);
+  border: 1px solid var(--rail-muted);
   border-radius: 50%;
   opacity: 0.65;
 }
@@ -804,9 +904,9 @@ onBeforeUnmount(() => {
   transform: rotate(-30deg);
   background: currentColor;
 }
-.socket:hover {
-  color: var(--contact);
-  background: var(--ink-soft);
+.socket svg,
+.occupied img {
+  transition: transform 120ms var(--snap);
 }
 .occupied {
   background: var(--deck);
@@ -825,10 +925,15 @@ onBeforeUnmount(() => {
 .status {
   display: flex;
   align-items: center;
-  justify-content: center;
+  padding-inline: 0.75rem;
+  border-radius: var(--radius);
   gap: 0.625rem;
   min-width: 0;
   height: 2.1rem;
+  background: var(--shell-deep);
+  box-shadow:
+    inset 0 2px 4px #0006,
+    0 1px #fff3;
   min-height: var(--hit);
   font: 500 0.8125rem/1.125rem var(--digits);
   color: var(--rail-muted);
@@ -839,12 +944,14 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .dice {
-  color: var(--contact);
-  background: var(--ink-soft);
-  box-shadow: var(--seam);
+  color: var(--signal);
+  background: linear-gradient(#fff1, transparent), var(--ink-soft);
+  box-shadow:
+    var(--seam),
+    0 2px 3px #0008;
 }
 .dice::after {
-  top: auto !important;
+  top: auto;
   bottom: calc(100% + 4px);
 }
 .tools-grid {
@@ -856,9 +963,63 @@ onBeforeUnmount(() => {
   flex-direction: column;
   min-height: 5rem;
 }
+@media (hover: hover) and (pointer: fine) {
+  .sensor:hover::before {
+    opacity: 1;
+  }
+  .sensor:hover .optic i {
+    transform: rotate(18deg);
+  }
+  .device-title a:hover {
+    text-shadow: 0 0 10px #fffa;
+  }
+  .nav-slab:hover {
+    background: var(--ink-soft);
+    box-shadow: inset 0 0 0 1px var(--signal);
+  }
+  .nav-slab.is-current:hover {
+    background: #ffffff0d;
+  }
+  .nav-slab:hover svg,
+  .socket:hover svg,
+  .socket:hover img {
+    color: var(--signal);
+    transform: translateY(-1px);
+  }
+  .crown :is(.search-key, .icon-key):hover,
+  .dock .dice:hover {
+    color: var(--signal);
+    border-color: var(--signal);
+    box-shadow:
+      var(--seam),
+      0 0 0 1px var(--signal),
+      0 3px 10px var(--glow);
+    transform: translateY(-1px);
+  }
+  .socket:hover,
+  .party-label:hover,
+  .status:hover {
+    color: var(--signal);
+    background: var(--ink-soft);
+    box-shadow:
+      inset 0 0 0 1px var(--signal),
+      0 0 10px var(--glow);
+  }
+}
+.nav-slab:active {
+  background: var(--shell-deep);
+}
+.crown :is(.search-key, .icon-key):active,
+.dock .dice:active,
+.socket:active {
+  transform: scale(0.97);
+  box-shadow:
+    inset 0 2px 4px #0009,
+    0 1px #fff4;
+}
 @media (min-width: 85rem) and (min-height: 50rem) {
   .crown {
-    grid-template-columns: 244px minmax(0, 1fr) 224px 44px 44px;
+    grid-template-columns: 244px minmax(0, 1fr) 68px 48px;
   }
   .brand {
     gap: 1rem;
@@ -866,10 +1027,14 @@ onBeforeUnmount(() => {
   .brand-model {
     font-size: 1.375rem;
   }
+  .sensor {
+    width: 52px;
+    height: 52px;
+  }
 }
 @media (max-width: 79.99rem) {
   .crown {
-    grid-template-columns: 190px minmax(0, 1fr) 148px 44px 44px;
+    grid-template-columns: 190px minmax(0, 1fr) 60px 44px;
     gap: 8px;
   }
   .brand {
@@ -877,6 +1042,7 @@ onBeforeUnmount(() => {
   }
   .nav-slab {
     padding-inline: 0.5rem;
+    gap: 0.375rem;
   }
   .dock-content {
     grid-template-columns: 430px minmax(0, 1fr) 176px 48px;
@@ -884,7 +1050,7 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 69.99rem) {
   .crown {
-    grid-template-columns: 180px minmax(0, 1fr) 132px 44px 44px;
+    grid-template-columns: max-content minmax(0, 1fr) 56px 44px;
   }
   .nav-tools {
     display: flex;
@@ -895,10 +1061,6 @@ onBeforeUnmount(() => {
   .nav-party {
     display: none;
   }
-  .search-key {
-    padding-inline: 0.5rem;
-    gap: 0.375rem;
-  }
   .dock-content {
     grid-template-columns: minmax(0, 1fr) auto 160px 44px;
     gap: 8px;
@@ -908,73 +1070,16 @@ onBeforeUnmount(() => {
     height: 44px;
   }
 }
-@media (max-width: 55rem) {
-  .crown {
-    grid-template-columns: 180px minmax(0, 1fr) 44px 44px 44px;
+@media (max-width: 52rem) {
+  .brand {
+    gap: 6px;
   }
-  .search-key {
-    justify-content: center;
+  .brand-model {
+    font-size: 1.125rem;
   }
-  .search-key span,
-  .search-key kbd {
-    display: none;
-  }
-}
-@media (min-width: 48.01rem) {
-  @container device (max-width: 69.99rem) {
-    .crown {
-      grid-template-columns: max-content minmax(0, 1fr) 44px 44px 44px;
-      gap: 8px;
-    }
-    .nav-slab {
-      padding-inline: 0.5rem;
-    }
-    .nav-tools {
-      display: flex;
-    }
-    .nav-types,
-    .nav-moves,
-    .nav-abilities,
-    .nav-party,
-    .search-key span,
-    .search-key kbd {
-      display: none;
-    }
-    .search-key {
-      justify-content: center;
-      padding: 0;
-    }
-    .brand {
-      gap: 8px;
-    }
-    .brand-mark {
-      display: none;
-    }
-    .brand-model {
-      font-size: 1.125rem;
-    }
-    .dock-content {
-      grid-template-columns: minmax(0, 1fr) auto 10rem 44px;
-      gap: 8px;
-    }
-    .party-label {
-      width: auto;
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-    .dock-content :deep(.favorites-slot),
-    .dock-content :deep(.title) {
-      display: none;
-    }
-  }
-  @container device (max-width: 48rem) {
-    .sockets {
-      display: none;
-    }
-    .nav-compare {
-      display: none;
-    }
+  .nav-slab {
+    gap: 4px;
+    padding-inline: 0.25rem;
   }
 }
 @media (max-width: 48rem) {
@@ -983,15 +1088,21 @@ onBeforeUnmount(() => {
   }
 }
 @media (max-width: 48rem), (max-width: 62rem) and (max-height: 31.24rem) {
+  .shell {
+    --bezel: 7px;
+  }
+  .screen {
+    margin-bottom: 3px;
+  }
   .lid::after,
   .app-nav,
-  .search-key,
   .sockets,
+  .party-prefix,
   .dice {
     display: none;
   }
   .crown {
-    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    grid-template-columns: minmax(0, 1fr) 52px 44px;
     padding-bottom: 2px;
   }
   .sensor {
@@ -999,17 +1110,14 @@ onBeforeUnmount(() => {
     height: 44px;
   }
   .optic {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
   }
   .lights {
     padding-inline: 3px;
   }
-  .brand-model {
-    font-size: 1.125rem;
-  }
   .dock-content {
-    grid-template-columns: 96px minmax(0, 1fr) 72px;
+    grid-template-columns: 90px minmax(0, 1fr) 72px;
     gap: 4px;
   }
   .dock-content :deep(.favorites) {
@@ -1021,13 +1129,6 @@ onBeforeUnmount(() => {
     font-size: 0.8125rem;
     line-height: 1rem;
     gap: 4px 0.375rem;
-  }
-  .party-label span:first-child {
-    font-size: 0;
-  }
-  .party-label span:first-child::after {
-    content: 'Party';
-    font-size: 0.8125rem;
   }
   .party-label b {
     font-size: 0.75rem;
@@ -1045,24 +1146,31 @@ onBeforeUnmount(() => {
     background: var(--ink-soft);
   }
   .occupancy i.full {
-    background: var(--contact);
+    background: var(--signal);
   }
   .status {
     grid-row: 1;
     grid-column: 2;
     gap: 6px;
+    justify-content: start;
     font-size: 0.75rem;
+    padding: 0 0.5rem;
   }
 }
 @media (max-width: 22rem) {
-  .brand {
+  .brand,
+  .crown {
     gap: 4px;
   }
   .brand-model {
     font-size: 1rem;
   }
-  .crown {
+  .status {
+    padding: 0 4px;
     gap: 4px;
+  }
+  .dock-content {
+    grid-template-columns: 86px minmax(0, 1fr) 64px;
   }
 }
 @media (max-height: 31.24rem) {
@@ -1084,9 +1192,6 @@ onBeforeUnmount(() => {
     height: 44px;
     margin: 0;
   }
-  .nav-slab {
-    height: 40px;
-  }
   .dock {
     display: none;
   }
@@ -1096,7 +1201,7 @@ onBeforeUnmount(() => {
     display: block;
     position: absolute;
     top: calc(env(safe-area-inset-top) + 3px);
-    right: calc(env(safe-area-inset-right) + var(--gutter) + 104px);
+    right: calc(env(safe-area-inset-right) + var(--gutter) + 112px);
     z-index: 9;
     height: 44px;
     background: transparent;
@@ -1119,17 +1224,13 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
-@media (max-width: 34rem) and (max-height: 31.24rem) {
-  .pulse {
+@media (max-width: 35rem) and (max-height: 31.24rem) {
+  .status {
     display: none;
   }
-  .crown {
-    grid-template-columns: minmax(0, 1fr) 44px;
-  }
+}
+@media (max-width: 25rem) and (max-height: 31.24rem) {
   .dock {
-    right: calc(env(safe-area-inset-right) + var(--gutter) + 48px);
-  }
-  .status {
     display: none;
   }
 }

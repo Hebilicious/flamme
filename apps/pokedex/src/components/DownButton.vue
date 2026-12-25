@@ -51,13 +51,17 @@ defineEmits<{ readonly click: [] }>();
   opacity: 0.5;
   cursor: default;
 }
-.page-button:hover:not(:disabled) {
-  border-color: var(--shell-deep);
-  background: var(--control-plate);
-  color: var(--shell-deep);
+@media (hover: hover) and (pointer: fine) {
+  .page-button:hover:enabled .glyph {
+    text-shadow: none;
+  }
+  .page-button:hover:enabled {
+    border-color: var(--key);
+    background: var(--inset);
+    color: var(--key);
+  }
 }
-.page-button:active:not(:disabled) {
-  background: var(--lcd-dim);
-  transform: translateY(1px);
+.page-button:active:enabled {
+  transform: scale(0.97);
 }
 </style>

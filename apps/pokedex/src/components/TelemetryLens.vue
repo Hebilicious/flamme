@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { useSyncStatus } from '@flamme-graphql/vue';
 import { deviceMessages } from '../device-message.js';
 import { useFlammeTelemetry } from '../telemetry.js';
+import InstrumentIcon from './InstrumentIcon.vue';
 import InstrumentSheet from './InstrumentSheet.vue';
 
 const emit = defineEmits<{ readonly close: [] }>();
@@ -104,7 +105,7 @@ onBeforeUnmount(() => {
     @close="emit('close')"
   >
     <template #heading>
-      <h2>Telemetry Lens</h2>
+      <h2><InstrumentIcon name="telemetry" :size="20" /> Telemetry Lens</h2>
       <button type="button" class="icon-key pin" :aria-pressed="pinned" @click="pinned = !pinned">
         {{ pinned ? 'Unpin' : 'Pin' }}
       </button>
@@ -116,22 +117,26 @@ onBeforeUnmount(() => {
       <span>Local lookups<b>{{ display.local }}</b></span>
       <span title="Estimated parsed JSON size in kilobytes">JSON KB ≈<b>{{ display.kb }}</b></span>
     </div>
-    <p v-if="display.active" class="activity">In flight · {{ display.active }}</p>
-    <p v-if="display.stream" class="activity">{{ display.stream }}</p>
-    <p class="legend">Sync</p>
+    <div class="activity">
+      <span>{{ display.active ? 'In flight · ' + display.active : 'Idle' }}</span>
+      <span v-if="display.stream">{{ display.stream }}</span>
+    </div>
+    <div class="sync">
+      <span class="legend">Sync</span>
+      <time v-if="lastSyncedAt">{{ new Date(lastSyncedAt).toLocaleTimeString() }}</time>
+    </div>
     <p>
-      {{ online ? 'Online' : 'Offline' }} ·
-      {{ status.durable ? 'Saved on device' : 'Session only' }} · {{ pending }}
+      {{ online ? 'Online' : 'Offline' }} · {{ status.durable ? 'On device' : 'Session only' }} ·
+      {{ pending }}
       {{ syncing ? 'syncing' : 'queued' }}
     </p>
-    <p v-if="display.syncEvent">{{ display.syncEvent }}</p>
-    <p v-if="lastSyncedAt">Last sync {{ new Date(lastSyncedAt).toLocaleTimeString() }}</p>
+    <p class="sync-event">{{ display.syncEvent }}</p>
     <p v-for="message in deviceMessages" :key="message.id">{{ message.text }}</p>
     <p v-if="error">{{ error.message }}</p>
     <button v-if="error" class="key" type="button" @click="retry()">Retry sync</button>
-    <p class="legend">Transport history</p>
-    <p v-if="!display.events.length">No recorded requests</p>
-    <div v-for="item in display.events" :key="item.id" class="event">
+    <p class="legend">Requests</p>
+    <p v-if="!display.events.length">No requests</p>
+    <div v-for="(item, index) in display.events" :key="index" class="event">
       <strong>{{ item.operationName }}</strong><span>{{ item.durationMs }} ms</span>
       <small
         >{{ item.status }}{{ item.prefetch ? ' · prefetch' : ''
@@ -158,11 +163,58 @@ onBeforeUnmount(() => {
   box-shadow: var(--float);
   font: 600 0.875rem var(--digits);
 }
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 700 1.25rem/1.5rem var(--display);
+  margin: 0;
+}
+h2 svg,
+.runtime b,
+.pin[aria-pressed='true'],
 .activity {
-  margin-top: 0.75rem;
+  color: var(--signal);
+}
+p {
+  margin: 0;
+}
+.activity {
+  display: grid;
+  margin-block: 0.625rem;
+  max-height: 4rem;
+  overflow: auto;
+}
+.sync {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sync-event {
+  min-height: 1.25rem;
+  color: var(--rail-muted);
 }
 .pin {
   margin-left: auto;
+  min-width: 3.5rem;
+}
+.telemetry :deep(.sheet-actions) .icon-key,
+.pin {
+  background: var(--ink-soft);
+  box-shadow: var(--seam);
+}
+.telemetry :deep(.sheet-actions) .icon-key {
+  flex: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pill:hover,
+  .telemetry :deep(.sheet-actions) .icon-key:hover,
+  .pin:hover {
+    color: var(--signal);
+    box-shadow:
+      inset 0 0 0 1px var(--signal),
+      0 0 8px var(--glow);
+  }
 }
 .telemetry {
   z-index: 10;
@@ -177,7 +229,11 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 .telemetry :deep(.sheet-body) {
+  height: 38rem;
   max-height: calc(100dvh - var(--crown) - var(--dock) - 32px);
+}
+.telemetry :deep(.sheet-content) {
+  scrollbar-gutter: stable;
 }
 .telemetry::backdrop {
   background: #03091544;
@@ -190,26 +246,29 @@ onBeforeUnmount(() => {
 .metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  gap: 6px;
   margin-top: 0.75rem;
 }
 .metrics span {
   padding: 0.5rem 0.25rem;
-  background: var(--ink-soft);
+  background: var(--shell-deep);
+  box-shadow:
+    inset 0 2px 4px #0007,
+    0 1px #fff3;
   text-align: center;
   border-radius: 4px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
 }
 .metrics b {
   display: block;
   font-variant-numeric: tabular-nums;
-  font-size: 1.125rem;
+  font-size: 1.375rem;
   line-height: 2rem;
-  color: var(--contact);
+  color: var(--signal);
 }
 .legend {
   color: var(--rail-muted);
-  margin-top: 1.5rem;
+  margin-block: 0.5rem;
 }
 .event {
   display: grid;

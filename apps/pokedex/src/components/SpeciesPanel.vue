@@ -1,13 +1,10 @@
 <script setup vapor lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { useMutation } from '@flamme-graphql/vue';
 import { generationLabel, generationRegion } from '../../shared/dex-search.js';
 import { formatHeight, formatWeight, formatMultiplier } from '../../shared/type-chart.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
-import { statsLocation } from '../species-path.js';
 import type { InfoSpecies } from '../species-types.js';
-import { usePartyStore } from '../party-store.js';
-import SetParty from '../documents/SetParty.gql';
+import TeamToggle from './TeamToggle.vue';
 import { useFlammeTelemetry } from '../telemetry.js';
 import Icon from './Icon.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
@@ -34,20 +31,21 @@ const props = defineProps<{
 const emit = defineEmits<{ toggle: []; remove: []; retry: [] }>();
 const id = computed(() => props.id ?? props.species?.id ?? 1);
 const { activeType } = useFlammeTelemetry();
-const version = ref(-1);
+const version = ref(0);
 const viewing = ref(false);
+const titles: Readonly<Record<string, string>> = {
+  'Legends Za': 'Legends: Z-A',
+  'Legends Arceus': 'Legends: Arceus',
+  'Lets Go Eevee': 'Let’s Go Eevee',
+};
 const entry = computed(() => props.species?.flavorEntries[version.value]);
-const { isFull, partyIds, inParty, toggleMember } = usePartyStore();
-const party = useMutation(SetParty);
-const membership = computed(() => inParty(id.value));
 const cry = shallowRef<{ play: () => void; stop: () => void } | null>(null);
 const cryOpen = ref(false);
 const weakness = computed(
   () => props.species?.typeDefenses.toSorted((a, b) => b.multiplier - a.multiplier)[0],
 );
-const address = computed(() => statsLocation(id.value, props.speciesGeneration ?? null));
 watch(id, () => {
-  version.value = -1;
+  version.value = 0;
   viewing.value = false;
   cryOpen.value = false;
 });
@@ -55,10 +53,6 @@ function onContextMenu(event: MouseEvent) {
   if (!props.favorite) return;
   event.preventDefault();
   emit('remove');
-}
-async function toggleParty() {
-  toggleMember(id.value);
-  await party.mutate({ variables: { ids: partyIds.value }, throwOnError: false });
 }
 function toggleCry() {
   cryOpen.value = !cryOpen.value;
@@ -72,10 +66,8 @@ function toggleCry() {
     <div class="identity">
       <div class="name-block">
         <div class="serial">
-          <span class="number"
-            >#<span aria-hidden="true">{{
-              species ? '0'.repeat(Math.max(0, 4 - String(species.pokedexNumber).length)) : ''
-            }}</span
+          <span class="number" :class="{ pending: !species }"
+            >#<span aria-hidden="true">{{ '0'.repeat(Math.max(0, 4 - String(id).length)) }}</span
             ><SpeciesPreviewNumber :value="species?.pokedexNumber ?? '-'"
           /></span>
           <span v-if="species"
@@ -96,17 +88,20 @@ function toggleCry() {
       </div>
       <div class="entry">
         <div class="taxonomy">
-          <span lang="ja">{{ species?.classification.japaneseName }}</span
-          ><b>{{ species?.classification.genus }}</b>
-        </div>
-        <div class="source">
-          <select v-model.number="version" aria-label="Pokédex entry version" :disabled="!species">
-            <option :value="-1">Pokédex</option>
-            <option v-for="(item, i) in species?.flavorEntries" :key="item.version" :value="i">
-              {{ item.version }}
-            </option>
-          </select>
+          <span lang="ja">{{ species?.classification.japaneseName }}</span>
+          <b>{{ species?.classification.genus }}</b>
           <button type="button" :disabled="!species" @click="viewing = true">Read entry ↗</button>
+        </div>
+        <div class="source segments" role="group" aria-label="Pokédex entry version">
+          <button
+            v-for="(item, i) in species?.flavorEntries"
+            :key="item.version"
+            type="button"
+            :aria-pressed="version === i"
+            @click="version = i"
+          >
+            {{ titles[item.version] ?? item.version }}
+          </button>
         </div>
         <p v-if="loading || !species" class="flavor-text is-pending" aria-hidden="true">
           <Shimmer width="90%" />
@@ -116,7 +111,11 @@ function toggleCry() {
         </p>
         <InstrumentSheet
           v-if="viewing"
-          :title="(species?.name ?? '') + ' · ' + (entry?.version ?? 'Pokédex')"
+          :title="
+            (species?.name ?? '') +
+            ' · ' +
+            (entry ? (titles[entry.version] ?? entry.version) : 'Pokédex')
+          "
           @close="viewing = false"
           >{{ entry?.text ?? species?.flavor_text }}</InstrumentSheet
         >
@@ -158,17 +157,7 @@ function toggleCry() {
         >
           <InstrumentIcon name="audio" :size="18" />Cry
         </button>
-        <button
-          type="button"
-          class="key party"
-          :aria-pressed="membership"
-          :disabled="!species || (!membership && isFull)"
-          @click="toggleParty"
-        >
-          <InstrumentIcon :name="membership ? 'check' : 'party'" :size="18" />{{
-            !membership && isFull ? 'Full' : 'Party'
-          }}
-        </button>
+        <TeamToggle :id="id" :disabled="!species" />
         <NavLink :to="'/compare?ids=' + id" :disabled="!species" class="key compare"
           ><InstrumentIcon name="compare" :size="17" />Compare</NavLink
         >
@@ -181,11 +170,14 @@ function toggleCry() {
         <span
           ><span class="eyebrow">Base total</span><b>{{ species?.baseStatTotal ?? '—' }}</b></span
         >
-        <span class="rank">National rank <strong>#{{ species?.statRank ?? '—' }}</strong></span>
+        <span class="rank"
+          >National rank <strong v-if="species">#{{ species.statRank }}</strong
+          ><strong v-else>—</strong></span
+        >
       </div>
       <StatRadar v-if="species" :stats="species.base_stats" />
       <div v-else class="chart-slot"></div>
-      <div class="dimensions digits">
+      <div class="dimensions digits" :class="{ pending: !species }">
         <span>↕ {{ species ? formatHeight(species.height).metric : '—' }}</span>
         <span>⚖ {{ species ? formatWeight(species.weight).metric : '—' }}</span>
       </div>
@@ -195,11 +187,8 @@ function toggleCry() {
           weakness</span
         >
         <span v-else>No weakness</span>
-        <NavLink :to="address" :disabled="!species" class="stats-link" data-testid="stats-link"
-          >Stats ↗</NavLink
-        >
       </div>
-      <div class="audio" :class="{ open: cryOpen }">
+      <div class="audio" :class="{ open: cryOpen, pending: !species }">
         <CryOscilloscope
           ref="cry"
           :latest="species?.media.cryLatest ?? ''"
@@ -243,8 +232,7 @@ function toggleCry() {
 .actions,
 .total,
 .dimensions,
-.danger,
-.source {
+.danger {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -255,6 +243,9 @@ function toggleCry() {
   font: 600 0.75rem var(--digits);
   text-transform: uppercase;
   color: var(--muted);
+}
+.pending {
+  visibility: hidden;
 }
 .number {
   display: flex;
@@ -280,40 +271,50 @@ function toggleCry() {
   font-size: 2rem;
 }
 .taxonomy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-bottom: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-content: center;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--divider);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   min-height: 64px;
 }
 .taxonomy span {
-  font: 600 1.125rem var(--jp);
-  letter-spacing: 0.07em;
+  font: 600 1.0625rem/1.4 var(--jp);
+  letter-spacing: 0.04em;
 }
 .taxonomy b {
-  font-weight: 400;
+  grid-column: 1;
+  font: 400 0.8125rem/1.35 var(--body);
   color: var(--muted);
 }
-.source {
-  height: 48px;
-}
-.source select {
-  width: 52%;
-  font: 600 0.8125rem var(--body);
-  background: var(--deck);
-  padding-inline: 5px;
-}
-.source button,
-.stats-link {
-  display: inline-flex;
-  align-items: center;
+.taxonomy button {
+  grid-column: 2;
+  grid-row: 1/3;
   min-height: 44px;
   color: var(--key);
   font: 600 0.8125rem var(--body);
 }
+.source.segments {
+  height: 48px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.source.segments button {
+  padding: 0 2px;
+  white-space: normal;
+  text-wrap: balance;
+  font-size: 0.75rem;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.source.segments button:active {
+  transform: scale(0.97);
+}
 .flavor-text {
+  min-height: 5.6em;
   height: 5.6em;
   display: -webkit-box;
   -webkit-line-clamp: 4;
@@ -327,7 +328,7 @@ function toggleCry() {
 .actions {
   height: 48px;
 }
-.actions .key {
+.actions :deep(.key) {
   font-size: 0.8125rem;
   gap: 4px;
   flex: auto;
@@ -368,9 +369,11 @@ function toggleCry() {
   width: 48px;
   height: 48px;
 }
-.paddles :deep(.nav-link:hover) {
-  background: var(--rail);
-  color: var(--contact);
+@media (hover: hover) and (pointer: fine) {
+  .paddles :deep(.nav-link:hover) {
+    background: var(--rail);
+    color: var(--contact);
+  }
 }
 .paddles :deep(.nav-link span) {
   position: absolute;
@@ -516,7 +519,7 @@ function toggleCry() {
     gap: 4px;
     padding-inline: 48px;
   }
-  .actions .key {
+  .actions :deep(.key) {
     padding: 0 2px;
     gap: 3px;
     font-size: 0.75rem;
@@ -551,12 +554,6 @@ function toggleCry() {
     background: var(--panel);
     padding: 14px;
     box-shadow: var(--lift);
-  }
-  .entry .taxonomy {
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
-    min-height: 34px;
   }
   .brief {
     order: 5;
@@ -614,15 +611,20 @@ function toggleCry() {
   }
 }
 @media (max-width: 21rem) {
-  .actions .key {
+  .actions :deep(.key) {
     font-size: 0.6875rem;
   }
 }
-.actions .favorite-button:hover:not(:disabled) {
-  border-color: var(--key);
-  color: var(--key);
+@media (hover: hover) and (pointer: fine) {
+  .taxonomy button:hover {
+    text-decoration: underline;
+  }
+  .actions .favorite-button:hover:not(:disabled) {
+    border-color: var(--key);
+    color: var(--key);
+  }
 }
 .actions .favorite-button:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 </style>

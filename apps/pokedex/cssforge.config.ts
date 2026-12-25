@@ -46,6 +46,21 @@ const typeThemes = Object.fromEntries(
   ]),
 );
 
+const secondaryThemes = Object.fromEntries(
+  Object.entries(TYPE_SWATCHES).map(([name, { color }]) => [
+    `secondary_${name}`,
+    {
+      value: {
+        tokens: {
+          value: { 'secondary-color': color },
+          settings: { variantNameOnly: true },
+        },
+      },
+      settings: { selector: `[data-secondary-type='${name}']` },
+    },
+  ]),
+);
+
 export default defineConfig({
   colors: {
     palette: {
@@ -141,7 +156,7 @@ export default defineConfig({
               'stat-good': 'var(--statGoodColor)',
               'stat-high': 'var(--statHighColor)',
               'stat-elite': 'var(--statEliteColor)',
-              'aura-strength': '30%',
+              'aura-strength': '48%',
               'foil-strength': '0.24',
             },
             variables: {
@@ -177,7 +192,7 @@ export default defineConfig({
             settings: { variantNameOnly: true },
           },
         },
-        settings: { selector: ":root, :root[data-theme='crimson']" },
+        settings: { selector: ":root, :root[data-theme='crimson'], [data-finish='crimson']" },
       },
       dark: {
         value: {
@@ -199,7 +214,7 @@ export default defineConfig({
               'on-key': 'var(--onKeyColor)',
               focus: 'var(--focusColor)',
               contact: 'var(--contactColor)',
-              'aura-strength': '38%',
+              'aura-strength': '52%',
               'foil-strength': '0.3',
             },
             variables: {
@@ -223,9 +238,10 @@ export default defineConfig({
             settings: { variantNameOnly: true },
           },
         },
-        settings: { selector: ":root[data-theme='obsidian']" },
+        settings: { selector: ":root[data-theme='obsidian'], [data-finish='obsidian']" },
       },
       ...typeThemes,
+      ...secondaryThemes,
     },
   },
 });

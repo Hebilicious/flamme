@@ -77,9 +77,11 @@
 :root,
 :root[data-theme='crimson'] {
   color-scheme: light;
+  --wash-strength: 42%;
 }
 :root[data-theme='obsidian'] {
   color-scheme: dark;
+  --wash-strength: 19%;
 }
 :root {
   --display: 'Space Grotesk', 'Grotesk Fallback', 'Avenir Next', system-ui, sans-serif;
@@ -113,6 +115,11 @@
 }
 [data-theme='obsidian'] [data-type] {
   --type-fg: var(--type-color);
+}
+.shell {
+  --wash: color-mix(in srgb, var(--type-color) var(--wash-strength), transparent);
+  --wash-secondary: color-mix(in srgb, var(--secondary) var(--wash-strength), transparent);
+  --accent-ink: color-mix(in srgb, var(--type-fg) 70%, var(--ink));
 }
 .type-badge {
   color: var(--chip-ink);
@@ -197,7 +204,7 @@
   --readout: var(--digits);
   --label: var(--display);
   --outline: var(--rail);
-  --ink-soft: color-mix(in srgb, var(--rail) 80%, var(--on-rail));
+  --ink-soft: color-mix(in srgb, var(--rail) 85%, var(--on-rail));
   --ink-faint: var(--muted);
   --shell-deep: color-mix(in srgb, var(--rail) 75%, black);
   --shell-light: var(--edge);
@@ -264,6 +271,13 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
+  overscroll-behavior: none;
+}
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 #app {
   container: device / inline-size;
@@ -289,11 +303,19 @@ select,
 textarea {
   font-size: 1rem;
 }
+button,
+a {
+  touch-action: manipulation;
+}
 button {
+  transition: transform 120ms var(--snap);
   cursor: pointer;
   border: 0;
   padding: 0;
   background: none;
+}
+button:enabled:active {
+  transform: scale(0.97);
 }
 button:disabled {
   cursor: default;
@@ -309,7 +331,7 @@ a {
 }
 .rail {
   --ring-gap: var(--rail);
-  --ring: var(--contact);
+  --ring: var(--signal, var(--contact));
   background: var(--rail);
   color: var(--on-rail);
 }
@@ -360,29 +382,43 @@ a {
   padding-inline: 0.75rem;
   box-shadow: var(--seam);
 }
-.key:hover {
-  background: var(--inset);
-}
 .key.primary,
 .key[aria-pressed='true'] {
   color: var(--on-key);
   background: var(--key);
   border-color: var(--key);
 }
-.icon-key:hover {
-  background: color-mix(in srgb, currentColor 12%, transparent);
+:is(.icon-key, .key) > svg {
+  transition: transform 120ms var(--snap);
 }
-:is(.key, .icon-key) > svg {
-  transition: transform 110ms var(--snap);
+@media (hover: hover) and (pointer: fine) {
+  .key:not(:disabled):hover,
+  .field:hover {
+    border-color: var(--accent-ink, var(--focus));
+    box-shadow:
+      var(--seam),
+      0 0 0 1px var(--accent-ink, var(--focus)),
+      0 3px 10px var(--glow);
+  }
+  .key:not(.primary, :disabled, [aria-pressed='true']):hover {
+    background: color-mix(in srgb, var(--type-color) 12%, var(--panel));
+  }
+  .icon-key:enabled:hover {
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  :is(.icon-key, .key):not(:disabled):hover > svg {
+    transform: translateY(-1px);
+  }
 }
-:is(.key, .icon-key):active > svg {
+:is(.key, .icon-key):not(:disabled):active > svg {
   transform: translateY(1px);
-  transition-duration: 70ms;
 }
 [data-tip] {
   position: relative;
 }
-[data-tip]:is(:hover, :focus-visible)::after {
+[data-tip]::after {
+  display: none;
   position: absolute;
   top: calc(100% + 5px);
   right: 0;
@@ -393,9 +429,36 @@ a {
   background: var(--rail);
   border: 1px solid var(--rail-muted);
   border-radius: var(--radius);
+  box-shadow: var(--lift);
   font: 500 0.75rem/1rem var(--digits);
   white-space: nowrap;
   pointer-events: none;
+  opacity: 0;
+  transform-origin: top center;
+  transform: scale(0.97);
+  transition:
+    opacity 125ms var(--snap),
+    transform 125ms var(--snap),
+    display 125ms allow-discrete;
+}
+[data-tip]:focus-visible::after {
+  display: block;
+  opacity: 1;
+  transform: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-tip]:hover::after {
+    display: block;
+    opacity: 1;
+    transform: none;
+    transition-delay: 300ms;
+  }
+}
+@starting-style {
+  [data-tip]:is(:hover, :focus-visible)::after {
+    opacity: 0;
+    transform: scale(0.97);
+  }
 }
 .field {
   display: flex;
@@ -410,7 +473,7 @@ a {
   color: var(--muted);
 }
 .field:focus-within {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--ring, var(--focus));
   outline-offset: 2px;
 }
 .field input {
@@ -434,14 +497,17 @@ a {
   position: absolute;
   pointer-events: none;
   inset: 0;
-  background: radial-gradient(ellipse 52% 58% at 50% 52%, var(--aura), transparent);
+  --aura-stops:
+    var(--aura), color-mix(in srgb, var(--aura) 75%, transparent) 36%,
+    color-mix(in srgb, var(--aura) 22%, transparent) 70%, transparent;
+  background: radial-gradient(ellipse 74% 70% at 50% 52%, var(--aura-stops));
 }
 .aura:has(+ .aura) {
-  background: radial-gradient(ellipse 52% 58% at 36% 62%, var(--aura), transparent);
+  background: radial-gradient(ellipse 68% 75% at 30% 60%, var(--aura-stops));
 }
 .aura + .aura {
-  background: radial-gradient(ellipse 52% 58% at 74% 30%, var(--aura), transparent);
-  opacity: 0.6;
+  background: radial-gradient(ellipse 60% 75% at 82% 28%, var(--aura-stops));
+  opacity: 0.85;
 }
 :root[data-effects='off'] *,
 :root[data-effects='off'] *::before,

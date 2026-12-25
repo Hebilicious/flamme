@@ -213,7 +213,10 @@ function onContextMenu(event: MouseEvent): void {
   scroll-margin-top: calc(var(--toolbar-height) + 2.75rem);
   align-items: center;
   min-width: 0;
-  background: var(--panel);
+  --row-tint: color-mix(in srgb, var(--type-color) 8%, var(--panel));
+  --row-glow: color-mix(in srgb, var(--type-color) 15%, var(--panel));
+  --row-edge: color-mix(in srgb, var(--type-fg) 65%, var(--ink));
+  background: linear-gradient(100deg, var(--row-tint), var(--panel) 44%);
   border-bottom: 1px solid var(--divider);
   font: 500 0.875rem/1.25rem var(--digits);
 }
@@ -224,10 +227,35 @@ function onContextMenu(event: MouseEvent): void {
   width: 4px;
   background: var(--type-color);
 }
-.dex-row:hover,
 .dex-row:focus-within,
 .dex-row.is-active {
-  background: var(--inset);
+  background: linear-gradient(100deg, var(--row-glow), var(--row-tint) 60%, var(--panel));
+  box-shadow: inset 0 0 0 1px var(--row-edge);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dex-row:not(.is-grid):hover {
+    background: linear-gradient(100deg, var(--row-glow), var(--row-tint) 70%);
+    box-shadow:
+      inset 0 0 0 1px var(--row-edge),
+      0 0 8px var(--aura);
+  }
+  .dex-row:hover .dex-row-name {
+    color: var(--row-edge);
+  }
+  .dex-row:hover .dex-row-sprite {
+    transform: translateY(-1px);
+  }
+}
+.dex-row .dex-row-link:active {
+  transform: none;
+}
+.dex-row:not(.is-grid):has(.dex-row-link:active) {
+  box-shadow:
+    inset 0 0 0 2px var(--row-edge),
+    inset 0 3px 5px #0002;
+}
+.dex-row:has(.dex-row-link:active) .dex-row-sprite {
+  transform: scale(0.97);
 }
 .dex-row.is-active::after {
   content: '';
@@ -235,7 +263,7 @@ function onContextMenu(event: MouseEvent): void {
   left: 4px;
   top: calc(50% - 5px);
   border: 5px solid transparent;
-  border-left-color: var(--key);
+  border-left-color: var(--row-edge);
 }
 td {
   padding: 0;
@@ -264,6 +292,7 @@ td {
   --ring-offset: -3px;
 }
 .dex-row .dex-row-sprite {
+  transition: transform 120ms var(--snap);
   width: 3.25rem;
   height: 3.25rem;
   min-height: 0;
@@ -317,18 +346,22 @@ td {
   box-shadow:
     inset 1px 0 var(--divider),
     inset -1px 0 var(--divider);
-  color: var(--key);
+  color: var(--row-edge);
 }
 .track {
   display: block;
   width: min(78%, 3.75rem);
   height: 5px;
   background: var(--chip-ink);
-  border-radius: 1px;
+  border-radius: 2px;
+  overflow: hidden;
 }
 .track i {
   display: block;
   height: 100%;
+  box-shadow:
+    inset 0 1px #ffffff55,
+    inset 0 -1px #0003;
 }
 .abbreviation {
   display: none;
@@ -341,27 +374,38 @@ td {
   z-index: 2;
   color: var(--muted);
 }
-.actions button:is(:hover, :focus) {
+.actions button:focus {
   z-index: 3;
 }
-.actions .dex-row-favorite:hover {
-  background: color-mix(in srgb, var(--queued) 40%, transparent);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .actions button:hover {
+    z-index: 3;
+    color: var(--row-edge);
+    background: var(--row-glow);
+    box-shadow: inset 0 0 0 1px var(--row-edge);
+  }
+  .actions .dex-row-favorite:hover {
+    background: color-mix(in srgb, var(--queued) 28%, var(--panel));
+    color: var(--ink);
+  }
 }
 .actions .dex-row-favorite:active {
   background: var(--queued);
   color: var(--chip-ink);
 }
 .actions button[aria-pressed='true'] {
-  color: var(--key);
+  color: var(--row-edge);
 }
 .actions .is-filled svg {
   stroke: var(--ink);
-  fill: #ffce38;
+  fill: var(--queued);
 }
 @container results (max-width: 65rem) {
   .dex-row:not(.is-grid) .dex-row-types :deep(.badge-text) {
     position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
   .dex-row:not(.is-grid) .model {
@@ -458,6 +502,7 @@ td {
   border: 0;
   isolation: isolate;
   container-type: inline-size;
+  transition: transform 120ms var(--snap);
 }
 .is-grid::before {
   z-index: -2;
@@ -466,12 +511,31 @@ td {
   clip-path: var(--plate);
   background: var(--rule);
 }
-.is-grid:is(:hover, :focus-within, .is-active) {
+.is-grid:is(:focus-within, .is-active) {
   background: transparent;
   box-shadow: var(--lift);
 }
-.is-grid:is(:hover, :focus-within, .is-active)::before {
-  background: var(--key);
+.is-grid:is(:focus-within, .is-active)::before {
+  background: var(--row-edge);
+}
+@media (hover: hover) and (pointer: fine) {
+  .is-grid:hover {
+    box-shadow:
+      var(--lift),
+      0 0 12px var(--aura);
+  }
+  .is-grid:hover::before {
+    background: var(--row-edge);
+  }
+  .is-grid:hover .watermark {
+    opacity: 0.14;
+  }
+  .is-grid:hover .dex-row-sprite {
+    transform: translateY(-2px) scale(1.035);
+  }
+}
+.is-grid:has(.dex-row-link:active) {
+  transform: scale(0.97);
 }
 .is-grid.is-active::after {
   display: none;
@@ -489,7 +553,7 @@ td {
   content: '';
   position: absolute;
   inset: 1px;
-  background: var(--panel);
+  background: linear-gradient(var(--row-tint), var(--panel));
   clip-path: var(--plate);
   z-index: -1;
 }
@@ -509,13 +573,14 @@ td {
 .watermark {
   position: absolute;
   color: var(--ink);
-  opacity: 0.06;
+  opacity: 0.08;
+  transition: opacity 120ms var(--snap);
   left: 12%;
   top: 4%;
   height: 90%;
   width: auto;
 }
-.is-grid:is(:hover, :focus-within, .is-active) .art {
+.is-grid:is(:focus-within, .is-active) .art {
   background: var(--glass), var(--inset);
 }
 .is-grid:is(:focus-within, .is-active) .sight::before,
@@ -524,7 +589,7 @@ td {
   position: absolute;
   width: 14px;
   height: 14px;
-  border: 2px solid var(--key);
+  border: 2px solid var(--row-edge);
 }
 .sight::before {
   top: 4px;
@@ -543,12 +608,13 @@ td {
   place-self: center;
   width: var(--sprite-size);
   height: var(--sprite-size);
+  margin-inline-end: clamp(0px, calc(var(--sprite-size) + 4.75rem - 100%), 2rem);
 }
 .is-grid .names {
   grid-row: 2;
   justify-self: center;
   align-self: start;
-  padding: 0.125rem 0.25rem;
+  padding: clamp(0.25rem, calc(var(--art-height) - 8.875rem), 0.75rem) 0.25rem 0;
   max-width: 100%;
 }
 .is-grid .dex-row-name {
@@ -569,6 +635,8 @@ td {
   left: 0.625rem;
   font-size: 0.75rem;
   background: var(--deck);
+  border-radius: 4px;
+  padding-inline: 0.25rem;
   z-index: 1;
 }
 .is-grid .model {
@@ -604,11 +672,23 @@ td {
   right: 2px;
   flex-direction: column-reverse;
 }
-.is-grid .dex-row-sprite {
-  margin-inline-end: clamp(0px, calc(var(--sprite-size) + 4.75rem - 100%), 2rem);
-}
 .is-grid .actions button {
   width: var(--hit);
+  color: var(--ink);
+}
+.is-grid .actions button::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--panel);
+  box-shadow:
+    var(--seam),
+    0 1px 3px #0003;
+}
+.is-grid .actions button[aria-pressed='true'] {
+  color: var(--row-edge);
 }
 @container (max-width: 11.75rem) {
   .is-grid .dex-row-types :deep(.type-badge) {
@@ -619,6 +699,9 @@ td {
 @container (max-width: 10.5rem) {
   .is-grid .dex-row-types :deep(.type-badge:nth-child(2) .badge-text) {
     position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
   .is-grid .dex-row-name {

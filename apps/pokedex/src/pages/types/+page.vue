@@ -10,12 +10,14 @@ import {
   normalizeTypeName,
   type PokemonTypeName,
 } from '../../../shared/type-chart.js';
+import DexSelect from '../../components/DexSelect.vue';
+import { typeOptions } from '../../move-options.js';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
 import NavLink from '../../components/NavLink.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
 import TypeChart from '../../documents/TypeChart.gql';
 import { queryValue } from '../../query-value.js';
-import { recordLocalRead } from '../../telemetry.js';
+import { recordLocalRead, setActiveSpecimenTypes } from '../../telemetry.js';
 
 const { data, errors, refetch } = useQuery(TypeChart);
 const route = useRoute();
@@ -80,9 +82,15 @@ function commit(a: PokemonTypeName | null, d: PokemonTypeName, other: PokemonTyp
       return failure;
     });
 }
-function select(event: Event, key: 'attack' | 'type' | 'type2') {
-  if (!(event.target instanceof HTMLSelectElement)) return;
-  const value = normalizeTypeName(event.target.value);
+const secondOptions = computed(() => [
+  { value: '', label: 'None' },
+  ...typeOptions.filter((option) => option.value !== first.value),
+]);
+watch([first, second], ([primary, secondary]) => setActiveSpecimenTypes(primary, secondary), {
+  immediate: true,
+});
+function select(input: string | number, key: 'attack' | 'type' | 'type2') {
+  const value = normalizeTypeName(String(input));
   commit(
     key === 'attack' ? value : attack.value,
     key === 'type' && value ? value : first.value,
@@ -166,49 +174,39 @@ async function move(event: KeyboardEvent) {
         <h1>Type chart</h1>
       </div>
       <span class="tool-meta" role="status">{{
-        verified
-          ? '324 / 324 match · Gen IX'
-          : data
-            ? 'Chart mismatch · Using built-in chart'
-            : 'Built-in chart · Gen IX'
+        verified ? '324 / 324 · Gen IX' : data ? 'Chart mismatch · Local' : 'Local · Gen IX'
       }}</span>
-      <button v-if="errors?.length" type="button" class="key" @click="refetch()">Retry API</button>
+      <button v-if="errors?.length" type="button" class="key" @click="refetch()">Retry</button>
     </header>
     <div class="chart-body">
       <aside class="sandbox tool-paper">
-        <h2>Defense sandbox</h2>
+        <h2>Defense</h2>
         <div class="picks">
-          <label
-            >Type 1<select
-              :value="first"
+          <div>
+            Type 1
+            <DexSelect
+              :model-value="first"
+              :options="typeOptions"
               aria-label="First defending type"
-              @change="select($event, 'type')"
-            >
-              <option v-for="type in TYPE_NAMES" :key="type" :value="type">{{ type }}</option>
-            </select></label
-          >
-          <label
-            >Type 2<select
-              :value="second ?? ''"
+              searchable
+              @update:model-value="select($event, 'type')"
+            />
+          </div>
+          <div>
+            Type 2
+            <DexSelect
+              :model-value="second ?? ''"
+              :options="secondOptions"
               aria-label="Second defending type"
-              @change="select($event, 'type2')"
-            >
-              <option value="">None</option>
-              <option
-                v-for="type in TYPE_NAMES"
-                :key="type"
-                :value="type"
-                :disabled="type === first"
-              >
-                {{ type }}
-              </option>
-            </select></label
-          >
+              searchable
+              @update:model-value="select($event, 'type2')"
+            />
+          </div>
         </div>
         <NavLink
           class="key"
           :to="{ path: '/dex', query: { type: first, type2: second ?? undefined } }"
-          >Find matching species ↗</NavLink
+          >Find species ↗</NavLink
         >
         <div class="sandbox-results">
           <button
@@ -235,10 +233,14 @@ async function move(event: KeyboardEvent) {
           <button type="button" :aria-pressed="blocks" @click="blocks = true">Full chart</button>
         </div>
         <div v-if="!gridMode" class="tool-row attacking">
-          <label for="attack-picker">Attacking type</label>
-          <select id="attack-picker" :value="attacker" @change="select($event, 'attack')">
-            <option v-for="type in TYPE_NAMES" :key="type" :value="type">{{ type }}</option>
-          </select>
+          <span>Attacking type</span>
+          <DexSelect
+            :model-value="attacker"
+            :options="typeOptions"
+            aria-label="Attacking type"
+            searchable
+            @update:model-value="select($event, 'attack')"
+          />
         </div>
         <p class="reading" aria-live="polite" v-if="attack || !gridMode">
           <strong>{{ attacker }}</strong> against <strong>{{ first }}</strong>
@@ -250,9 +252,7 @@ async function move(event: KeyboardEvent) {
           · Total
           <b :data-factor="incoming.multiplier">{{ formatMultiplier(incoming.multiplier) }}</b>
         </p>
-        <p v-else class="reading tool-note">
-          Attacks ↓ · Defenders →　 Select a matchup to pin it.
-        </p>
+        <p v-else class="reading tool-note">Attacks ↓ · Defenders →</p>
         <template v-if="gridMode">
           <div class="pagers" v-if="compact">
             <div class="tool-row" v-for="(axis, i) in navigation" :key="axis.label">
@@ -372,16 +372,26 @@ async function move(event: KeyboardEvent) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
-.picks label {
+.picks > div {
   display: grid;
   gap: 3px;
   min-width: 0;
   color: var(--muted);
   font: 600 0.75rem var(--body);
 }
-select {
-  text-transform: capitalize;
-  color: var(--ink);
+.chart .tool-head [role='status'] {
+  width: 23ch;
+}
+.chart .sandbox {
+  background: radial-gradient(ellipse 100% 80% at 0 0, var(--wash), transparent), var(--panel);
+}
+.picks :deep(.trigger) {
+  padding-inline: 6px;
+  gap: 5px;
+}
+.attacking .dex-select {
+  flex: 1;
+  max-width: 14rem;
 }
 .sandbox-results {
   grid-column: 1/-1;
@@ -405,8 +415,12 @@ select {
   padding: 4px;
   border-radius: 3px;
 }
-.sandbox-results button:hover {
-  background: var(--inset);
+.sandbox-results button {
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--type-color) 9%, var(--panel));
+}
+.sandbox-results button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--type-color) 25%, var(--panel));
 }
 .chart :deep(.type-emblem) {
   color: var(--type-fg);
@@ -474,10 +488,6 @@ tbody th span {
 }
 .cell small {
   font-size: 0.6875rem;
-}
-.cell:hover {
-  outline: 2px solid var(--ink);
-  outline-offset: -2px;
 }
 .cross .cell {
   box-shadow: inset 0 0 0 1px var(--key);
@@ -559,6 +569,10 @@ th.cross {
   }
 }
 @container chart (max-width: 540px) {
+  .reading {
+    min-height: 74px;
+    line-height: 1.65;
+  }
   .sandbox {
     padding: 8px;
   }
@@ -579,6 +593,18 @@ th.cross {
     padding: 1px 4px;
   }
   .single .type-line {
+    font-size: 0.6875rem;
+  }
+}
+@container chart (max-width: 345px) {
+  .chart .tool-head [role='status'] {
+    width: 100%;
+  }
+  .picks :deep(.trigger) {
+    font-size: 0.8125rem;
+  }
+  .sandbox-results button {
+    grid-template-columns: 15px 1fr;
     font-size: 0.6875rem;
   }
 }
