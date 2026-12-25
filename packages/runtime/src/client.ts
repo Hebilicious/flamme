@@ -57,6 +57,13 @@ import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError, FlammeRuntimeError, NetworkError } from './errors.js';
 import { devWarn, isProduction } from './dev.js';
+import { hasTraceObservers, type RequestCause } from './causality.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 import {
   extractKeyValue,
   missingFieldCount,
@@ -373,8 +380,7 @@ export class Client {
     if (
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
-      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
-        !observerPlugins.has(this)) &&
+      (!DEV || (!observerPlugins.has(this) && !hasTraceObservers(this))) &&
       options.setup !== true &&
       options.sendOptions === undefined &&
       options.signal === undefined &&
@@ -430,8 +436,7 @@ export class Client {
       options.signal === undefined &&
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
-      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
-        !observerPlugins.has(this)) &&
+      (!DEV || (!observerPlugins.has(this) && !hasTraceObservers(this))) &&
       this.config.enabled &&
       this.config.persistedQueries === undefined &&
       artifact.deferred === undefined &&
@@ -445,6 +450,7 @@ export class Client {
       const optimistic = options.optimistic;
       const result = await lifecycle.fetch(options.variables, {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
         ...(optimistic === undefined ? {} : { sendOptions: { optimistic } }),
       });
       if (options.signal?.aborted === true) {
@@ -750,7 +756,15 @@ export class Client {
             0,
           );
           const perRef = await Promise.all(
-            refsToFetch.map((ref) => batcher.enqueue(companion, ref)),
+            refsToFetch.map((ref) =>
+              batcher.enqueue(
+                companion,
+                ref,
+                DEV
+                  ? { cause: { reason: 'client-defer', detail: spec.fragment ?? spec.label } }
+                  : undefined,
+              ),
+            ),
           );
           const errors = perRef.flat();
           const missingAfter = refsToFetch.reduce(
@@ -1228,18 +1242,21 @@ export class Client {
   async fetchMissingFields<TKey = unknown>(
     artifact: Artifact<ArtifactKind, unknown, unknown, TKey>,
     reference: FragmentReference | TKey,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly cause?: RequestCause },
   ): Promise<void> {
     assertAlive(this, 'fetchMissingFields');
     const { ref: resolved } = unwrapFragmentReference(artifact, reference);
     if (resolved === null) {
       return;
     }
-    await internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(
-      artifact,
-      resolved,
-      options,
-    );
+    await internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(artifact, resolved, {
+      ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      ...(DEV
+        ? {
+            cause: options?.cause ?? { reason: 'missing-fields', detail: artifact.name },
+          }
+        : {}),
+    });
   }
 
   /**
@@ -1272,6 +1289,7 @@ export class Client {
       variables: merged,
       policy: options?.policy ?? 'NetworkOnly',
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      ...(DEV ? { cause: { reason: 'refetch', detail: companion.name } } : {}),
       sendOptions: {
         cacheParams: {
           disableSubscriptions: true,
@@ -1466,6 +1484,8 @@ export interface QueryOptions {
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  /** DEV-only causal trigger tag describing why this request was sent. */
+  readonly cause?: RequestCause;
   /**
    * Observe the first payload of the response this read uses (§7.13, additive).
    *
@@ -1500,6 +1520,8 @@ export interface MutationOptions {
    * back (additive; existing callers are unaffected).
    */
   readonly signal?: AbortSignal;
+  /** DEV-only causal trigger tag describing why this mutation was sent. */
+  readonly cause?: RequestCause;
 }
 
 const INTERNALS: unique symbol = Symbol('flamme.client');
@@ -1601,7 +1623,10 @@ function createWindowRefetchCoordinator(options: {
     return policy?.refetchOnReconnect ?? options.client.config.refetchOnReconnect ?? false;
   }
 
-  function refetchMatching(predicate: (store: DocumentStore) => boolean): void {
+  function refetchMatching(
+    predicate: (store: DocumentStore) => boolean,
+    cause?: RequestCause,
+  ): void {
     if (disposed || !options.client.config.enabled) {
       return;
     }
@@ -1612,7 +1637,12 @@ function createWindowRefetchCoordinator(options: {
         !store.state.fetching &&
         predicate(store)
       ) {
-        void store.send({ policy: 'NetworkOnly' }).catch(() => undefined);
+        void store
+          .send({
+            policy: 'NetworkOnly',
+            ...(DEV && cause !== undefined ? { cause } : {}),
+          })
+          .catch(() => undefined);
       }
     }
   }
@@ -1657,7 +1687,7 @@ function createWindowRefetchCoordinator(options: {
 
       if (wantFocus && focusListener === null) {
         focusListener = () => {
-          refetchMatching(effectiveFocus);
+          refetchMatching(effectiveFocus, DEV ? { reason: 'focus' } : undefined);
         };
         window.addEventListener('focus', focusListener);
       } else if (!wantFocus) {
@@ -1666,7 +1696,7 @@ function createWindowRefetchCoordinator(options: {
 
       if (wantOnline && onlineListener === null) {
         onlineListener = () => {
-          refetchMatching(effectiveReconnect);
+          refetchMatching(effectiveReconnect, DEV ? { reason: 'reconnect' } : undefined);
         };
         window.addEventListener('online', onlineListener);
       } else if (!wantOnline) {
@@ -1707,10 +1737,7 @@ export function attachObserverPlugin(client: Client, plugin: ClientPlugin): () =
 
 /** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */
 export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[] {
-  const observers = (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env
-    ?.DEV
-    ? observerPlugins.get(client)
-    : undefined;
+  const observers = DEV ? observerPlugins.get(client) : undefined;
   const userPlugins =
     observers === undefined || observers.size === 0
       ? client.config.plugins
@@ -1770,8 +1797,7 @@ function lifecycleFor<TData>(
       artifact.kind === 'query' &&
       client.config.lifecycle === createQueryLifecycle &&
       client.config.plugins.length === 0 &&
-      (!(import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ||
-        !observerPlugins.has(client))
+      (!DEV || !observerPlugins.has(client))
         ? [
             cachePlugin(),
             fetchPlugin(),
@@ -1816,6 +1842,7 @@ async function fetchPage(
   try {
     await lifecycle.fetch(variables, {
       policy,
+      ...(DEV ? { cause: { reason: 'page', detail: direction } } : {}),
       sendOptions: {
         cacheParams: {
           disableSubscriptions: true,
@@ -1881,6 +1908,7 @@ function queryOptionsOf(options: QueryOptions): QueryOptions {
     ...(options.setup === true ? { setup: true } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
     ...(options.onFirstPayload === undefined ? {} : { onFirstPayload: options.onFirstPayload }),
     ...(options.sendOptions === undefined ? {} : { sendOptions: options.sendOptions }),
   };

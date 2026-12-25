@@ -38,6 +38,7 @@ app.use(localFirstPlugin(local));
 - **`maxAge` / `queryMaxAge`**: expire persisted documents by time since fetch (not last read), keeping each normalized field alive under its longest-lived document. Override per call via `sendOptions.persistMaxAge`.
 - **`maxBytes`**: bound the persisted UTF-8 envelope by dropping expired documents first, skipping oversized single responses without evicting smaller entries, and then evicting least-recently-used documents while preserving pending mutations (and rejecting `mutate()` before optimistic writes if a new mutation cannot fit).
 - **`user` / `setUser(id | null)`**: isolate snapshots, queues, locks, and BroadcastChannels per user and clear in-memory data across account switches.
+- **DevTools & causal tracing (DEV-only)**: in development and tests, outbox mutation replays emit causal trace events with `{ reason: 'offline-replay', detail: entry.id }` for `requestLog(client)` and Vue DevTools. Production Vite builds eliminate this tracing to 0 bytes.
 
 ## License
 
