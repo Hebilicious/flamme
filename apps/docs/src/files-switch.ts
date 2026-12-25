@@ -7,7 +7,7 @@
  */
 
 function activateFileTab(viewer: Element, targetTab: HTMLButtonElement): void {
-  const tabs = [...viewer.querySelectorAll<HTMLButtonElement>(':scope > .files-header .files-tab')];
+  const tabs = [...viewer.querySelectorAll<HTMLButtonElement>(':scope > .files-tabs > .files-tab')];
   const index = tabs.indexOf(targetTab);
   if (index === -1) return;
   const panels = [...viewer.querySelectorAll<HTMLElement>(':scope > .files-panel')];
@@ -22,9 +22,6 @@ function activateFileTab(viewer: Element, targetTab: HTMLButtonElement): void {
     if (panel !== undefined) {
       panel.hidden = !active;
     }
-  }
-  if (typeof targetTab.scrollIntoView === 'function') {
-    targetTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 }
 
@@ -44,7 +41,7 @@ function onFilesKeyDown(event: KeyboardEvent): void {
   const tab = target.closest<HTMLButtonElement>('.files-tab');
   const viewer = tab?.closest('.files-viewer');
   if (!tab || !viewer) return;
-  const tabs = [...viewer.querySelectorAll<HTMLButtonElement>(':scope > .files-header .files-tab')];
+  const tabs = [...viewer.querySelectorAll<HTMLButtonElement>(':scope > .files-tabs > .files-tab')];
   const current = tabs.indexOf(tab);
   if (current === -1 || tabs.length === 0) return;
   let next: number | null = null;

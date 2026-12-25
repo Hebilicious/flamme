@@ -394,34 +394,36 @@ describe('renderMarkdown', () => {
 
     const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
     const panels = host.querySelectorAll<HTMLElement>('[role="tabpanel"]');
-    const copyBtn = host.querySelector<HTMLButtonElement>('.code-copy-btn');
+    const copyBtns = host.querySelectorAll<HTMLButtonElement>('.code-copy-btn');
     expect(tabs).toHaveLength(2);
+    expect(tabs[0]?.querySelector('svg')).not.toBeNull();
+    expect(tabs[1]?.querySelector('svg')).not.toBeNull();
     expect(tabs[1]?.textContent?.trim()).toBe('config.ts');
     expect(panels[0]?.hidden).toBe(false);
     expect(panels[1]?.hidden).toBe(true);
 
-    copyBtn?.click();
+    copyBtns[0]?.click();
     await Promise.resolve();
     expect(writeText).toHaveBeenLastCalledWith(
       'fragment SpriteInfo on Species @loading {\n  name\n}',
     );
-    expect(copyBtn?.hasAttribute('data-copied')).toBe(true);
+    expect(copyBtns[0]?.hasAttribute('data-copied')).toBe(true);
 
     tabs[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('false');
     expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
     expect(panels[0]?.hidden).toBe(true);
     expect(panels[1]?.hidden).toBe(false);
-    expect(copyBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(copyBtns[0]?.hasAttribute('data-copied')).toBe(false);
 
-    copyBtn?.click();
+    copyBtns[1]?.click();
     await Promise.resolve();
     expect(writeText).toHaveBeenLastCalledWith(tsSource);
 
     tabs[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
     expect(panels[0]?.hidden).toBe(false);
-    expect(copyBtn?.hasAttribute('data-copied')).toBe(false);
+    expect(copyBtns[1]?.hasAttribute('data-copied')).toBe(false);
   });
 
   it('exports backtick, tilde, and indented fences inside ::: files cleanly to Markdown', () => {

@@ -24,7 +24,7 @@ function copyText(button: HTMLButtonElement): string | undefined {
   const pmPanel = button
     .closest('.pm-switch')
     ?.querySelector(`.pm-switch-panel[data-pm="${currentPm()}"]`);
-  const filesPanel = button.closest('.files-viewer')?.querySelector('.files-panel:not([hidden])');
+  const filesPanel = button.closest('.files-panel');
   const block = pmPanel ?? filesPanel ?? button.closest('.code-block, .source');
   const code = block?.querySelector('pre code');
   return code ? extractCodeText(code) : undefined;

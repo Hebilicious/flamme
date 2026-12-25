@@ -883,6 +883,26 @@ function compactFileLabels(paths: readonly string[]): string[] {
   return segments.map((parts, i) => parts.slice(-(lengths[i] ?? 1)).join('/') || (paths[i] ?? ''));
 }
 
+/** Crisp inline SVG language logo (`14×14`, pure vector paths) for `::: files` tabs. */
+function fileLangIcon(lang: string | null): string {
+  switch (lang) {
+    case 'graphql':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,2.2 13,5.1 13,10.9 8,13.8 3,10.9 3,5.1" fill="none" stroke="#e535ab" stroke-width="1.15"/><polygon points="8,2.2 13,10.9 3,10.9" fill="none" stroke="#e535ab" stroke-width="1.15"/><circle cx="8" cy="2.2" r="1.45" fill="#e535ab"/><circle cx="13" cy="5.1" r="1.45" fill="#e535ab"/><circle cx="13" cy="10.9" r="1.45" fill="#e535ab"/><circle cx="8" cy="13.8" r="1.45" fill="#e535ab"/><circle cx="3" cy="10.9" r="1.45" fill="#e535ab"/><circle cx="3" cy="5.1" r="1.45" fill="#e535ab"/></svg>';
+    case 'vue':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h3.2L8 8.3l3.3-5.8h3.2L8 14 1.5 2.5Z" fill="#42b883"/><path d="M4.7 2.5h2.1L8 4.7l1.2-2.2h2.1L8 8.3 4.7 2.5Z" fill="#35495e"/></svg>';
+    case 'typescript':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.2" y="1.2" width="13.6" height="13.6" rx="2.4" fill="#3178c6"/><path d="M3.4 7.2h4.4v1.1H6.2V12H5V8.3H3.4V7.2Zm5.2 3.2c.3.3.8.5 1.4.5.5 0 .8-.2.8-.5 0-.3-.2-.5-1-.7-1.1-.3-1.8-.7-1.8-1.6 0-.9.8-1.5 2-1.5.7 0 1.4.2 1.8.6l-.6.9c-.3-.2-.7-.4-1.2-.4-.4 0-.7.2-.7.4 0 .3.2.4 1 .6 1.2.3 1.8.8 1.8 1.7 0 1-.8 1.7-2.2 1.7-.9 0-1.6-.3-2.1-.7l.8-1Z" fill="#fff"/></svg>';
+    case 'javascript':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.2" y="1.2" width="13.6" height="13.6" rx="2.4" fill="#f7df1e"/><path d="M6.4 7.2h1.2v3.3c0 1.2-.7 1.8-1.8 1.8-.7 0-1.3-.3-1.6-.8l.9-.7c.2.3.4.4.7.4.4 0 .6-.2.6-.7V7.2Zm2.8 3.2c.3.3.8.5 1.4.5.5 0 .8-.2.8-.5 0-.3-.2-.5-1-.7-1.1-.3-1.8-.7-1.8-1.6 0-.9.8-1.5 2-1.5.7 0 1.4.2 1.8.6l-.6.9c-.3-.2-.7-.4-1.2-.4-.4 0-.7.2-.7.4 0 .3.2.4 1 .6 1.2.3 1.8.8 1.8 1.7 0 1-.8 1.7-2.2 1.7-.9 0-1.6-.3-2.1-.7l.8-1Z" fill="#1a1a1a"/></svg>';
+    case 'json':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3c-1.1 0-1.5.6-1.5 1.6v1.8c0 .8-.4 1.3-1 1.6.6.3 1 .8 1 1.6v1.8c0 1 .4 1.6 1.5 1.6M10 3c1.1 0 1.5.6 1.5 1.6v1.8c0 .8.4 1.3 1 1.6-.6.3-1 .8-1 1.6v1.8c0 1-.4 1.6-1.5 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+    case 'bash':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5 6.8 8 3 11.5M8 11.5h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    default:
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h5.5L13 5.5V14H4V2Zm5 0v4h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+  }
+}
+
 /** Renders a `::: files` container into an accessible tabbed file viewer. */
 function renderFilesViewer(page: PageRender, title: string, tokens: readonly Token[]): string {
   const entries: { readonly spec: FenceSpec; readonly html: string }[] = [];
@@ -921,7 +941,7 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
         ` aria-controls="${groupId}-panel-${index}"` +
         ` tabindex="${active ? 0 : -1}"` +
         ` title="${escapeAttr(spec.caption)}">` +
-        `<span class="files-tab-dot" data-lang="${escapeAttr(spec.lang ?? 'text')}" aria-hidden="true"></span>` +
+        fileLangIcon(spec.lang) +
         `<span class="files-tab-name">${escapeHtml(shortName)}</span></button>`
       );
     })
@@ -933,7 +953,7 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
         `<div class="files-panel" role="tabpanel"` +
         ` id="${groupId}-panel-${index}"` +
         ` aria-labelledby="${groupId}-tab-${index}"${hiddenAttr}>` +
-        `<div class="files-path">${escapeHtml(spec.caption)}</div>` +
+        `<div class="files-bar"><span class="files-path">${escapeHtml(spec.caption)}</span>${COPY_CODE}</div>` +
         `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${html}</div>` +
         `</div>`
       );
@@ -941,10 +961,7 @@ function renderFilesViewer(page: PageRender, title: string, tokens: readonly Tok
     .join('');
   return (
     `<div class="files-viewer">` +
-    `<div class="files-header">` +
     `<div class="files-tabs" role="tablist" aria-label="${escapeAttr(label)}">${tabs}</div>` +
-    `<span class="files-actions">${COPY_CODE}</span>` +
-    `</div>` +
     panels +
     `</div>`
   );
