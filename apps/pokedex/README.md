@@ -18,8 +18,8 @@ Each component that shows data declares it in a `<fragment lang="graphql">` bloc
 template: `SpeciesOverview`, `FieldGuideSpecies`, `EntryArchive`, `DefenseProfile` and
 `EvolutionFamily` for the species screens, `MoveRow`, `AbilityRow`, `ItemRow`, `MoveFacts` and
 `BagItem` for the lists and their records. A page selects only what it filters, sorts or links by,
-and one request still serves the whole screen. A read can start from a cached part of a record, so
-a component that uses `useQuery` directly checks `partial` first.
+and `TypeExample` reads the name and number for the portrait on the Types screen. A read can start
+from a cached part of a record, so a component that uses `useQuery` directly checks `partial` first.
 
 | What                                                    | Where                                                                                               |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -84,8 +84,10 @@ and right arrow keys changes the species and keeps the selected screen.
   HP and no status condition. Friendship, training yields, growth and breeding follow.
 - **Entries** at `/6#entries` groups games that share the same text. Select any edition to read
   the entry. A species with just one entry opens directly to the text.
-- **Defense** at `/6#defense` shows incoming damage before abilities and items. Select an
-  attacking type for the contribution of each defending type. Neutral keys have no multiplier.
+- **Defense** at `/6#defense` shows incoming damage before abilities and items. Read clockwise
+  from the top, or across the keys on a small screen. Weaknesses come first, strongest first.
+  Arrows point to weaknesses, a double bar marks immunity and a single bar marks resistance.
+  Neutral keys have no multiplier. Select an attack to see how each defending type contributes.
 - **Evolution** at `/133#evolution` shows all eight paths from Eevee. Focus a species to
   highlight its ancestors. Choose a condition for its alternate triggers or follow an item to the Bag.
 - **Moves** reads generations I–IX together. Use `/6?gen=1#moves` to link to the first generation.
@@ -126,15 +128,17 @@ out of view. The same holds for a move opened from a species.
   are unpublished, the editor identifies the fallback to its newest mainline game.
   In **Training**, choose one of 25 stat alignments and spend 66 Stat Points, at most 32 per stat.
   Drag a slider, use its arrow keys or press − and + to see the level 50 values with 31 IVs.
-- **Types** at `/types?attack=rock&type=fire&type2=flying` shows why Rock hits Charizard for 4×.
-  Tap the Pokémon to look up another by name or number, or press one or two type keys.
-  **Matchups** shows what to hit it with, what it resists or blocks and which targets its own
-  types hit for double damage. Tap an incoming type to test it. **Pairings** ranks second types
-  by weaknesses covered and shows which threats remain. The Dex link keeps both type filters.
-  **Full chart** puts attacks around the rim and defenders on concentric rings. Solid bands
-  deal double damage, outlines deal half, circles mean immunity and dim bands are neutral.
-  Tap a band or choose an attack and a defender with the keys. Use Up and Down for attacks,
-  Left and Right for defenders, Enter or Space to pin a matchup and Escape to unpin.
+- **Types** at `/types` opens **Matchups**. Choose one or two types to see a random Pokémon
+  with exactly those types. Roll the die for another when several match, or tap the portrait
+  to look up a Pokémon by name or number. The Dex link keeps both filters. **Pairings** ranks
+  second types by weaknesses covered and shows which threats remain.
+  Press an incoming type to see its damage. Try `/types?attack=rock&type=fire&type2=flying` to
+  see how two weaknesses to Rock make a 4× hit. Select a type under **Hits for 2×** to see all
+  its targets.
+- **Full chart** at `/types?view=chart` groups all 18 opponents by damage. Choose **Attacking**
+  to see what a move hits, or **Defending** to see what hurts a single type. Arrow keys move
+  between types. Enter or Space selects one. Select an opponent to pin the matchup and Escape
+  to clear the attack. Return to **Matchups** for the combined effect of both defending types.
   All 324 matchups work offline. The app checks them against the API when available.
 - **Moves** at `/moves?move=thunderbolt` and **Abilities** at `/abilities?ability=lightning-rod`
   filter and sort locally. Select a move to search all its learners or an ability to see which

@@ -30,24 +30,32 @@ const { data: species } = useFragment(() => props.species, DefenseProfile);
 const types = computed(() => species.value?.types.map((type) => type.toLowerCase()) ?? []);
 const selected = ref<PokemonTypeName | null>(null);
 const cells = computed(() =>
-  computeTypeDefenses(types.value).map(({ type, multiplier }, i, all) => {
-    const value =
-      species.value?.typeDefenses.find((d) => d.type.toLowerCase() === type)?.multiplier ??
-      multiplier;
-    const angle = (2 * Math.PI * i) / all.length;
-    return {
-      type,
-      multiplier: value,
-      bucket: effectivenessBucket(value),
-      x: 50 + 43 * Math.sin(angle) + '%',
-      y: 50 - 43 * Math.cos(angle) + '%',
-    };
-  }),
+  computeTypeDefenses(types.value)
+    .map(({ type, multiplier }) => {
+      const value =
+        species.value?.typeDefenses.find((d) => d.type.toLowerCase() === type)?.multiplier ??
+        multiplier;
+      return { type, multiplier: value, bucket: effectivenessBucket(value) };
+    })
+    .toSorted((a, b) => rank(a.multiplier) - rank(b.multiplier))
+    .map(({ type, multiplier, bucket }, index, all) => {
+      const degrees = (360 * index) / all.length;
+      const angle = (degrees * Math.PI) / 180;
+      return {
+        type,
+        multiplier,
+        bucket,
+        degrees,
+        x: 50 + 42.5 * Math.sin(angle) + '%',
+        y: 50 - 42.5 * Math.cos(angle) + '%',
+      };
+    }),
 );
+function rank(value: number) {
+  return value > 1 ? -value : value;
+}
 const current = computed(
-  () =>
-    cells.value.find((cell) => cell.type === selected.value) ??
-    cells.value.reduce((best, cell) => (best.multiplier >= cell.multiplier ? best : cell)),
+  () => cells.value.find((cell) => cell.type === selected.value) ?? cells.value[0]!,
 );
 const chart = computed(() => ({
   path: '/types',
@@ -60,6 +68,30 @@ function damage(value: number) {
 <template>
   <section v-if="species" class="chapter defense" aria-label="Type defenses">
     <div class="matrix">
+      <svg class="links" aria-hidden="true" viewBox="-50 -50 100 100">
+        <circle r="42.5" fill="none" stroke="currentColor" opacity=".24" stroke-width=".3" />
+        <g
+          v-for="cell in cells"
+          :key="cell.type"
+          :data-bucket="cell.bucket"
+          :transform="'rotate(' + cell.degrees + ')'"
+        >
+          <path v-if="cell.multiplier > 1" d="M-0.65 -42h1.3v11h1.55L0 -27.5 -2.2 -31h1.55Z" />
+          <path
+            v-else-if="cell.multiplier === 0"
+            d="M-.65 -42h1.3v11h2v1.25h-5.3V-31h2ZM-2.65 -28.75h5.3v1.25h-5.3Z"
+          />
+          <path v-else-if="cell.multiplier < 1" d="M-.45 -42h.9v12h-.9ZM-2 -29.5h4v1.1h-4Z" />
+          <path
+            v-else
+            d="M0 -42v14"
+            stroke="currentColor"
+            stroke-dasharray="1 1"
+            stroke-width=".3"
+            opacity=".55"
+          />
+        </g>
+      </svg>
       <SpecimenDial :id="species.id" />
       <button
         type="button"
@@ -72,14 +104,26 @@ function damage(value: number) {
         :aria-pressed="cell.type === current.type"
         @click="selected = cell.type"
       >
-        <TypeEmblem :type="cell.type" :size="26" />
-        <span>{{ cell.type }}</span>
-        <b v-if="cell.multiplier !== 1">{{ formatMultiplier(cell.multiplier) }}</b>
+        <span class="power"
+          ><TypeEmblem :type="cell.type" :size="26" />
+          <b v-if="cell.multiplier !== 1">{{ formatMultiplier(cell.multiplier) }}</b>
+        </span>
+        <span class="name">{{ cell.type }}</span>
       </button>
     </div>
     <footer>
-      <div class="attack" :data-type="current.type">
-        <h2 class="eyebrow">Incoming damage</h2>
+      <div class="attack" :data-type="current.type" :data-bucket="current.bucket">
+        <h2 class="eyebrow">
+          {{
+            current.multiplier > 1
+              ? 'Weak to'
+              : current.multiplier === 0
+                ? 'Immune to'
+                : current.multiplier < 1
+                  ? 'Resists'
+                  : 'Damage'
+          }}
+        </h2>
         <div class="reading" aria-live="polite">
           <TypeEmblem :type="current.type" :size="54" />
           <strong>{{ current.type }}</strong>
@@ -114,67 +158,88 @@ function damage(value: number) {
   display: grid;
   place-items: center;
 }
-.matrix::before {
+[data-bucket$='weak'] {
+  --damage: var(--damage-weak);
+}
+[data-bucket$='resist'] {
+  --damage: var(--damage-resist);
+}
+[data-bucket='immune'] {
+  --damage: var(--damage-immune);
+}
+.links {
   position: absolute;
-  content: '';
-  inset: 7%;
-  border: 2px solid var(--accent-ink);
-  border-radius: 50%;
-  opacity: 0.38;
-  background: repeating-conic-gradient(
-    from -0.1deg,
-    var(--accent-ink) 0 0.2deg,
-    transparent 0.2deg 20deg
-  );
-  mask-image: radial-gradient(circle closest-side, transparent 55%, black 65%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--accent-ink);
+}
+.links g {
+  fill: var(--damage, currentColor);
 }
 .specimen-dial {
-  width: 56%;
+  width: 54%;
 }
 .matrix button {
   position: absolute;
   left: var(--x);
   top: var(--y);
   translate: -50% -50%;
-  width: clamp(55px, 12%, 80px);
+  width: 14.25%;
   aspect-ratio: 1;
-  background: radial-gradient(
-    circle,
-    var(--type-color) 34%,
-    color-mix(in srgb, var(--type-color) 66%, var(--panel))
-  );
-  color: var(--chip-ink);
-  box-shadow: var(--lift), var(--seam);
-  border: 1px solid color-mix(in srgb, var(--type-deep) 65%, transparent);
-  border-radius: 50%;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
-  font: 600 0.75rem/1.2 var(--body);
+  flex-direction: column;
+  gap: 2px;
+  font: 600 clamp(0.6875rem, 2.4cqw, 1rem)/1.15 var(--body);
   text-transform: capitalize;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--glass-face);
+  box-shadow: var(--lift), var(--seam);
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+}
+.matrix {
+  container: orbit / inline-size;
+}
+.power {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.power svg {
+  width: clamp(19px, 4.5cqw, 34px);
+  height: auto;
+  color: var(--type-fg);
+}
+.power b {
+  font: 700 clamp(1.0625rem, 4cqw, 1.75rem)/1.1 var(--display);
+}
+.matrix button:not([data-bucket='neutral']) {
+  color: var(--damage);
+  background: var(--glass), color-mix(in srgb, var(--damage) 9%, var(--panel));
+  border: 2px solid currentColor;
+}
+.matrix button:not([data-bucket='neutral']) svg {
+  color: inherit;
+  width: clamp(16px, 3.4cqw, 26px);
+}
+.matrix button[data-bucket$='weak'] {
+  color: var(--on-damage);
+  background: var(--glass), var(--damage);
+  border-color: var(--damage);
+}
+.matrix button[data-bucket='immune'] {
+  border: 4px double currentColor;
 }
 .matrix button[aria-pressed='true'] {
   box-shadow:
-    0 0 0 3px var(--rail),
-    0 0 0 5px var(--signal),
+    0 0 0 2px var(--on-rail),
+    0 0 0 4px var(--rail),
     var(--lift);
-}
-button b {
-  position: absolute;
-  inset: -5px -4px auto auto;
-  background: var(--stat-good);
-  border-radius: 12px;
-  border: 2px solid var(--rail);
-  padding: 1px 4px;
-  font: 600 0.8125rem/1.1 var(--digits);
-}
-[data-bucket$='weak'] b {
-  background: var(--stat-low);
-}
-[data-bucket='immune'] b {
-  background: var(--stat-elite);
+  z-index: 1;
 }
 footer {
   width: 100%;
@@ -191,7 +256,7 @@ footer {
   text-transform: capitalize;
 }
 .reading {
-  font: 700 clamp(1.625rem, 3.4cqw, 3.5rem)/1.1 var(--display);
+  font: 700 clamp(1.625rem, 3.4cqw, 3.5rem)/1.35 var(--display);
   margin-top: 14px;
   letter-spacing: -0.04em;
 }
@@ -200,7 +265,10 @@ footer {
 }
 .reading b {
   margin-inline-start: auto;
-  color: var(--accent-ink);
+  color: var(--damage, var(--accent-ink));
+}
+.attack .eyebrow {
+  color: var(--damage, var(--accent-ink));
 }
 .formula {
   box-shadow: var(--lift), var(--seam);
@@ -226,14 +294,15 @@ footer {
   justify-content: space-between;
 }
 @media (hover: hover) and (pointer: fine) {
-  .matrix button:hover {
-    background: var(--type-color);
-    outline: 2px solid var(--accent-ink);
+  .matrix button:hover:not(:focus-visible) {
+    outline: 2px solid var(--ink);
     outline-offset: 1px;
-    transform: scale(1.04);
+    z-index: 2;
   }
-  .matrix button:active {
-    transform: scale(0.97);
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .matrix button:hover:not(:active) {
+    transform: scale(1.04);
   }
 }
 @container scene (width < 60rem) {
@@ -249,25 +318,22 @@ footer {
     width: 36px;
     height: 36px;
   }
-  .matrix button span {
-    font-size: 0.6875rem;
-  }
 }
 @container scene (width < 51rem) {
   .defense {
     grid-template-columns: minmax(0, 1fr);
-    gap: clamp(8px, 100cqh - 40rem, 16px);
+    gap: clamp(12px, 100cqh - 39rem, 32px);
     align-content: center;
     padding: 14px;
   }
   .matrix {
     width: 100%;
-    max-width: 32rem;
+    max-width: 40rem;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 10px 6px;
+    gap: 10px 8px;
     aspect-ratio: auto;
   }
-  .matrix::before,
+  .links,
   .matrix .specimen-dial {
     display: none;
   }
@@ -276,77 +342,172 @@ footer {
     inset: auto;
     translate: none;
     width: 100%;
-    max-width: 64px;
-    min-width: 0;
-    min-height: 48px;
-    max-height: clamp(48px, (100cqh - 25rem) / 4, 64px);
-    border-radius: 12px;
+    min-height: clamp(56px, (100cqh - 28.75rem) / 3, 90px);
+    border-radius: 14px;
+    aspect-ratio: auto;
+    font-size: clamp(0.75rem, 2.4cqw, 1rem);
   }
-  .matrix button b {
-    right: -2px;
-    font-size: 0.75rem;
-    padding-inline: 3px;
-    top: -9px;
+  .power {
+    gap: 5px;
   }
-  .matrix button svg {
-    width: 22px;
-    height: 22px;
+  .power b {
+    font-size: clamp(1.15rem, min(4.5cqw, 100cqh - 34rem), 1.75rem);
   }
   footer {
-    gap: 10px;
+    max-width: 40rem;
+    gap: 12px;
   }
   .reading {
     margin-top: 6px;
+    font-size: 2rem;
   }
   .formula div {
-    min-height: 44px;
+    min-height: 50px;
     font-size: 1rem;
   }
   .detail {
     gap: 4px;
   }
 }
-@container scene (width < 21rem) {
-  .matrix {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+@container scene (width < 27rem) {
+  .defense {
+    padding: 10px;
+    gap: 12px;
   }
-  .matrix button:nth-last-child(3) {
-    grid-column: 2;
+  .matrix {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .matrix button {
+    min-height: clamp(44px, (100cqh - 24.5rem) / 6, 60px);
+    font-size: 0.8125rem;
+    border-radius: 10px;
+    gap: 1px;
+  }
+  .power svg {
+    width: 21px;
+  }
+  .power b {
+    font-size: 1.25rem;
+  }
+  .power {
+    gap: 4px;
+  }
+  footer {
+    gap: 8px;
+  }
+  .attack {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 2rem;
+  }
+  .attack .eyebrow {
+    flex: none;
+    width: 10ch;
+    font-size: 0.6875rem;
+    line-height: 1.2;
+  }
+  .attack .eyebrow::before {
+    display: none;
+  }
+  .reading b {
+    font-size: 1.25rem;
+  }
+  .reading {
+    flex: 1;
+    min-width: 0;
+    font-size: clamp(1.125rem, 6.25cqw, 1.5rem);
+    gap: 5px;
+    margin: 0;
+  }
+  .reading svg {
+    width: 22px;
+    height: 22px;
+  }
+  .formula {
+    display: flex;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 12px;
+  }
+  .formula div {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    gap: 2px 6px;
+    min-height: 36px;
+    font-size: 0.875rem;
+  }
+  .formula svg {
+    width: 18px;
+    height: 18px;
+  }
+  .formula div + div {
+    border-top: 0;
+    border-inline-start: 1px solid var(--divider);
+  }
+  .formula b {
+    grid-column: 1/-1;
+    margin: auto;
+    font-size: 1rem;
   }
   .detail small {
     max-width: 13ch;
   }
 }
+@container scene (width < 20rem) {
+  .reading b {
+    font-size: 1rem;
+  }
+}
 @container lcd (height < 41rem) {
   @container scene (width < 51rem) {
-    .matrix {
-      row-gap: 8px;
-    }
-    .matrix button {
-      min-height: 44px;
-      max-height: 48px;
-    }
-    .formula div {
-      min-height: 36px;
-    }
     footer {
       gap: 6px;
     }
+    .defense {
+      gap: 8px;
+    }
+    .formula div {
+      min-height: 38px;
+    }
+    .matrix {
+      gap: 6px;
+    }
+    .power b {
+      font-size: min(4.5cqw, 1.5rem);
+    }
   }
-}
-@media (width <= 48rem) and (31.25rem <= height < 49rem) {
-  .defense,
-  footer {
-    gap: 4px;
-  }
-  .matrix button {
-    max-height: 44px;
-  }
-  .reading {
-    margin-block-start: 0;
-  }
-  .formula div {
-    min-height: 32px;
+  @container scene (width < 27rem) {
+    .defense {
+      gap: 4px;
+      --min-pad: 2px;
+    }
+    .matrix {
+      gap: 4px 6px;
+    }
+    .matrix button {
+      min-height: clamp(40px, 100cqh - 30rem, 42px);
+      font-size: 0.75rem;
+    }
+    .power svg {
+      width: 18px;
+    }
+    .matrix button:not([aria-pressed='true']) {
+      box-shadow: var(--lift);
+    }
+    .power b {
+      font-size: 1.125rem;
+    }
+    footer {
+      gap: 4px;
+    }
+    .formula {
+      padding-block: 3px;
+    }
   }
 }
 </style>

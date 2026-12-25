@@ -17,9 +17,10 @@ import InstrumentSheet from '../../components/InstrumentSheet.vue';
 import InstrumentIcon from '../../components/InstrumentIcon.vue';
 import TypeEmblem from '../../components/TypeEmblem.vue';
 import TypeProfile from '../../components/TypeProfile.vue';
-import TypeWheel from '../../components/TypeWheel.vue';
+import TypeMatchups from '../../components/TypeMatchups.vue';
 import TypeChart from '../../documents/TypeChart.gql';
 import { queryValue } from '../../query-value.js';
+import { useSheets } from '../../sheet.js';
 import { recordLocalRead, setActiveSpecimenTypes } from '../../telemetry.js';
 
 const { data, partial, errors, refetch } = useQuery(TypeChart);
@@ -67,12 +68,12 @@ const groups = computed(
       },
     ] as const,
 );
-const incoming = computed(
-  () => defenses.value.find((d) => d.type === attack.value) ?? groups.value[0].cells[0]!,
-);
+const incoming = computed(() => defenses.value.find((d) => d.type === attack.value));
 const contributions = computed(() => {
-  const factors = types.value.map((type) => typeEffectiveness(incoming.value.type, type));
-  return factors.length === 2 && !factors.includes(1) ? factors.map(formatMultiplier) : [];
+  const move = attack.value;
+  if (!move || !second.value) return [];
+  const factors = types.value.map((type) => typeEffectiveness(move, type));
+  return factors.includes(1) ? [] : factors.map(formatMultiplier);
 });
 const coverage = computed(() =>
   types.value.map((type) => ({
@@ -81,11 +82,11 @@ const coverage = computed(() =>
   })),
 );
 const add = ref(false);
-const pairing = ref(false);
+const sheets = useSheets();
+const pairing = computed(() => sheets.sheet.value === 'pairings');
 function select(type: PokemonTypeName, other: PokemonTypeName | null) {
   add.value = false;
-  pairing.value = false;
-  void commit(attack.value, type, other);
+  void sheets.close().then(() => commit(attack.value, type, other));
 }
 function pick(type: PokemonTypeName) {
   if (add.value) {
@@ -120,10 +121,26 @@ const partners = computed(() => {
         a.quad - b.quad,
     );
 });
-watch([first, second], ([primary, secondary]) => setActiveSpecimenTypes(primary, secondary), {
-  immediate: true,
-});
-function commit(a: PokemonTypeName | null, d: PokemonTypeName, other: PokemonTypeName | null) {
+const view = computed(() => (queryValue(route.query['view']) === 'chart' ? 'chart' : 'matchups'));
+const defending = computed(
+  () => view.value === 'chart' && queryValue(route.query['side']) === 'defense',
+);
+const active = computed(() =>
+  view.value === 'chart' && !defending.value ? (attack.value ?? first.value) : first.value,
+);
+watch(
+  [active, second, view],
+  () => setActiveSpecimenTypes(active.value, view.value === 'chart' ? null : second.value),
+  {
+    immediate: true,
+  },
+);
+function commit(
+  a: PokemonTypeName | null,
+  d: PokemonTypeName,
+  other: PokemonTypeName | null,
+  defense = defending.value,
+) {
   return router
     .replace({
       query: {
@@ -131,6 +148,7 @@ function commit(a: PokemonTypeName | null, d: PokemonTypeName, other: PokemonTyp
         attack: a ?? undefined,
         type: d,
         type2: other && other !== d ? other : undefined,
+        side: defense ? 'defense' : undefined,
       },
     })
     .then((failure) => {
@@ -145,16 +163,29 @@ const views = [
   { id: 'matchups', label: 'Matchups', icon: 'moves' },
   { id: 'chart', label: 'Full chart', icon: 'types' },
 ] as const;
-const view = ref('matchups');
-const picking = ref(false);
 const root = shallowRef<HTMLElement | null>(null);
-async function show(id: string, keyboard: boolean) {
+async function show(id: string, keyboard: boolean, move = attack.value) {
   add.value = false;
-  view.value = id;
+  if (view.value !== id) {
+    await router.push({
+      query: {
+        ...route.query,
+        type: first.value,
+        type2: second.value ?? undefined,
+        attack: move ?? undefined,
+        view: id === 'chart' ? 'chart' : undefined,
+        side: undefined,
+      },
+    });
+  }
   if (keyboard) {
     await nextTick();
     root.value
-      ?.querySelector<HTMLElement>(id === 'chart' ? '.cell[tabindex="0"]' : '.keypad button')
+      ?.querySelector<HTMLElement>(
+        id === 'chart'
+          ? '.selector [aria-pressed="true"]'
+          : '.keypad [data-type="' + first.value + '"]',
+      )
       ?.focus();
   }
 }
@@ -166,12 +197,7 @@ function editSlot(secondary: boolean) {
     ?.focus({ preventScroll: true });
 }
 function testAttack(type: PokemonTypeName) {
-  picking.value = false;
-  void commit(type, first.value, second.value);
-}
-async function inspect(type: PokemonTypeName) {
-  await commit(type, first.value, second.value);
-  await show('chart', true);
+  void commit(attack.value === type ? null : type, first.value, second.value);
 }
 </script>
 <template>
@@ -185,53 +211,51 @@ async function inspect(type: PokemonTypeName) {
           :add="add"
           @select="select"
           @pick="pick"
-          @pair="pairing = true"
-        />
-        <div class="report">
-          <div class="reading rail" aria-live="polite">
+          @pair="sheets.open('pairings')"
+        >
+          <div class="pair rail" :class="{ testing: incoming }">
             <button
               type="button"
-              :data-type="incoming.type"
-              aria-label="Test an attack"
-              aria-haspopup="dialog"
-              @click="picking = true"
+              :data-type="first"
+              :aria-pressed="!add"
+              :aria-label="'Choose first type, ' + first"
+              @click="editSlot(false)"
             >
-              <TypeEmblem :type="incoming.type" :size="24" />{{ incoming.type
-              }}<InstrumentIcon name="chevron-down" :size="16" />
+              <span><TypeEmblem :type="first" :size="21" />{{ first }}</span>
+              <b v-if="contributions.length">{{ contributions[0] }}</b>
             </button>
-            <span class="arrow">→</span>
-            <div class="pair">
-              <button
-                type="button"
-                :data-type="first"
-                :aria-pressed="!add"
-                :aria-label="'Choose first type, ' + first"
-                @click="editSlot(false)"
-              >
-                <span><TypeEmblem :type="first" :size="21" />{{ first }}</span>
-                <b v-if="contributions.length">{{ contributions[0] }}</b>
-              </button>
-              <button
-                type="button"
-                :data-type="second ?? undefined"
-                :aria-pressed="add"
-                :aria-label="second ? 'Remove ' + second : 'Add a second type'"
-                @click="editSlot(true)"
-              >
-                <template v-if="second">
-                  <span
-                    ><TypeEmblem :type="second" :size="21" />{{ second
-                    }}<InstrumentIcon name="close" :size="14"
-                  /></span>
-                  <b v-if="contributions.length">{{ contributions[1] }}</b>
-                </template>
-                <span v-else><InstrumentIcon name="plus" :size="17" />Type 2</span>
-              </button>
-            </div>
-            <strong :class="{ neutral: incoming.multiplier === 1 }">{{
-              damage(incoming.multiplier)
-            }}</strong>
+            <button
+              type="button"
+              :data-type="second ?? undefined"
+              :aria-pressed="add"
+              :aria-label="second ? 'Remove ' + second : 'Add a second type'"
+              @click="editSlot(true)"
+            >
+              <template v-if="second">
+                <span
+                  ><TypeEmblem :type="second" :size="21" />{{ second
+                  }}<InstrumentIcon name="close" :size="14"
+                /></span>
+                <b v-if="contributions.length">{{ contributions[1] }}</b>
+              </template>
+              <span v-else><InstrumentIcon name="plus" :size="17" />Type 2</span>
+            </button>
+
+            <button
+              v-if="incoming"
+              type="button"
+              class="reading"
+              :data-type="incoming.type"
+              aria-live="polite"
+              :aria-label="'Clear ' + incoming.type + ' attack, ' + damage(incoming.multiplier)"
+              @click="testAttack(incoming.type)"
+            >
+              <span>{{ incoming.type }}<InstrumentIcon name="close" :size="13" /></span>
+              <strong>{{ damage(incoming.multiplier) }}</strong>
+            </button>
           </div>
+        </TypeProfile>
+        <div class="report">
           <div class="outcomes" :key="types.join('/')">
             <section class="group" v-for="group in groups" :key="group.name">
               <h2><InstrumentIcon :name="group.icon" :size="21" />{{ group.name }}</h2>
@@ -245,17 +269,11 @@ async function inspect(type: PokemonTypeName) {
                   :aria-label="
                     cell.type + ' against ' + types.join(' / ') + ' ' + damage(cell.multiplier)
                   "
-                  :aria-pressed="incoming.type === cell.type"
+                  :aria-pressed="attack === cell.type"
                   @click="testAttack(cell.type)"
                 >
                   <TypeEmblem :type="cell.type" :size="23" /><span>{{ cell.type }}</span>
-                  <InstrumentIcon
-                    class="selected-hit"
-                    v-if="incoming.type === cell.type"
-                    name="reticle"
-                    :size="19"
-                  />
-                  <b v-else>{{ damage(cell.multiplier) }}</b>
+                  <b>{{ damage(cell.multiplier) }}</b>
                 </button>
               </div>
             </section>
@@ -267,7 +285,7 @@ async function inspect(type: PokemonTypeName) {
                   class="source"
                   :data-type="row.type"
                   :aria-label="'All ' + row.type + ' attacks'"
-                  @click="inspect(row.type)"
+                  @click="show('chart', true, row.type)"
                 >
                   <TypeEmblem :type="row.type" :size="22" /><span>{{ row.type }}</span
                   ><InstrumentIcon name="chevron-right" :size="15" />
@@ -288,13 +306,13 @@ async function inspect(type: PokemonTypeName) {
           </div>
         </div>
       </section>
-      <TypeWheel
+      <TypeMatchups
         v-if="view === 'chart'"
         :attack="attack"
-        :preview="incoming.type"
         :primary="first"
-        :secondary="second"
-        @pin="commit"
+        :defending="defending"
+        @side="commit(attack, first, second, $event)"
+        @pin="(move, target) => commit(move, target, second)"
       />
     </ScreenScene>
     <footer>
@@ -313,7 +331,7 @@ async function inspect(type: PokemonTypeName) {
       v-if="pairing"
       class="pairings"
       :title="'Pair with ' + first[0]!.toUpperCase() + first.slice(1)"
-      @close="pairing = false"
+      @close="sheets.close()"
     >
       <div class="compare"><span>Add type</span><span>Covers</span><span>Weak to</span></div>
       <div class="partners">
@@ -345,21 +363,6 @@ async function inspect(type: PokemonTypeName) {
               }}<b v-if="entry.multiplier === 4">4×</b></span
             ></span
           >
-        </button>
-      </div>
-    </InstrumentSheet>
-    <InstrumentSheet v-if="picking" title="Test an attack" @close="picking = false">
-      <div class="attacks">
-        <button
-          type="button"
-          v-for="type in TYPE_NAMES"
-          :key="type"
-          class="hit"
-          :data-type="type"
-          :aria-pressed="incoming.type === type"
-          @click="testAttack(type)"
-        >
-          <TypeEmblem :type="type" :size="22" />{{ type }}
         </button>
       </div>
     </InstrumentSheet>
@@ -409,28 +412,29 @@ footer .tool-meta {
   display: grid;
   grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
   gap: clamp(16px, 3cqw, 52px);
-  padding: clamp(12px, 2.5cqw, 46px);
+  padding: clamp(10px, 100cqh - 41.25rem, 28px) clamp(12px, 2.5cqw, 46px);
   align-items: stretch;
 }
 .report {
   display: grid;
-  grid-template-rows: auto minmax(min-content, 1fr);
-  gap: clamp(16px, 3.4cqh, 36px);
-  padding-block: clamp(0px, 100cqh - 48rem, 30px);
+  min-width: 0;
 }
-.reading {
+.pair {
   display: grid;
-  grid-template-columns: 1.2fr auto minmax(0, 2.6fr) 1fr;
-  gap: 10px;
-  align-items: stretch;
-  place-content: center;
-  padding: 10px;
-  border-radius: 20px;
-  background: var(--glass), var(--rail);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 5px;
+  border-radius: 15px;
+  gap: 3px;
   box-shadow: var(--lift), var(--seam);
-  font: 700 clamp(1rem, 1.5cqw, 1.25rem)/1.2 var(--display);
+  background: var(--glass), var(--rail);
 }
-.reading button,
+.pair.testing {
+  grid-template-columns: minmax(0, 1fr) 30% minmax(0, 1fr);
+}
+.pair.testing .reading {
+  grid-area: 1 / 2;
+}
+.pair button,
 .source,
 .hit,
 .choice {
@@ -440,10 +444,10 @@ footer .tool-meta {
   box-shadow: var(--seam), var(--lift);
   border-radius: 10px;
   text-transform: capitalize;
+  white-space: nowrap;
 }
-.reading button,
-.reading span,
-.reading strong,
+.pair button,
+.pair span,
 .source,
 .hit,
 .opponent,
@@ -455,24 +459,15 @@ footer .tool-meta {
   justify-content: center;
   gap: 6px;
 }
-.reading button {
-  padding: 4px;
-  min-height: 56px;
-}
-.pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px;
-}
 .pair button {
+  min-height: 48px;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  border-radius: 10px 3px 3px 10px;
+  font: 700 clamp(0.875rem, 1.4cqw, 1.175rem)/1.2 var(--display);
 }
-.pair button:first-child {
-  border-radius: 10px 2px 2px 10px;
-}
-.pair button:last-child {
-  border-radius: 2px 10px 10px 2px;
+.pair button:nth-child(2) {
+  border-radius: 3px 10px 10px 3px;
 }
 .pair button:not([data-type]) {
   background: var(--ink-soft);
@@ -496,13 +491,20 @@ footer .tool-meta {
   font-weight: 600;
 }
 .pair b {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
+}
+.pair .reading {
+  background: none;
+  color: var(--type-color);
+  border: 0;
+  box-shadow: none;
 }
 .reading strong {
-  font-size: clamp(1.4rem, 2.7cqw, 2.5rem);
-}
-.reading .neutral {
+  color: var(--on-rail);
   font-size: 1rem;
+}
+.pair.testing span {
+  gap: 3px;
 }
 .outcomes {
   display: grid;
@@ -517,8 +519,7 @@ footer .tool-meta {
 .group h2 svg {
   color: var(--accent-ink);
 }
-.hits,
-.attacks {
+.hits {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
@@ -538,8 +539,7 @@ footer .tool-meta {
   padding-inline: 10px;
   font: 700 clamp(0.875rem, 1.3cqw, 1.125rem)/1.2 var(--display);
 }
-.hit b,
-.selected-hit {
+.hit b {
   margin-inline-start: auto;
   white-space: nowrap;
 }
@@ -549,9 +549,7 @@ footer .tool-meta {
     0 0 0 2px var(--panel),
     var(--lift);
 }
-.attacks .hit {
-  min-height: 56px;
-}
+
 .line {
   gap: 8px;
   justify-content: start;
@@ -669,25 +667,11 @@ footer .tool-meta {
   .opponent {
     font-size: 0.75rem;
   }
-  .reading {
-    gap: 6px;
-    font-size: 0.9375rem;
-    grid-template-columns: 1.25fr auto minmax(0, 2.7fr) 0.9fr;
+  .pair.testing .type-emblem {
+    display: none;
   }
-  .reading button,
-  .reading span {
-    gap: 3px;
-  }
-  .reading > button {
-    font-size: 0.875rem;
-    gap: 2px;
-    padding-inline: 2px;
-  }
-  .reading > button .type-emblem {
-    width: 18px;
-  }
-  .reading > button .instrument {
-    width: 12px;
+  .pair.testing button {
+    font-size: 0.8125rem;
   }
 }
 @container scene (43rem <= width < 55rem) {
@@ -704,8 +688,7 @@ footer .tool-meta {
     grid-row: 2;
     grid-column: 1/-1;
   }
-  .hit b,
-  .selected-hit {
+  .hit b {
     margin: 0;
   }
 }
@@ -721,20 +704,9 @@ footer .tool-meta {
     width: 48px;
     justify-content: center;
   }
-  .reading {
-    gap: 4px;
-    padding: 6px;
-    font-size: 0.875rem;
-  }
-  .reading > button .type-emblem {
-    display: none;
-  }
-  .reading .pair button span {
-    font-size: 0.8125rem;
-    gap: 1px;
-  }
-  .reading .pair .type-emblem {
-    width: 18px;
+  .pair.testing button,
+  .pair.testing strong {
+    font-size: 0.75rem;
   }
   .hits {
     gap: 4px;
@@ -752,34 +724,14 @@ footer .tool-meta {
     gap: 7px;
     padding: 6px 9px;
   }
-  .report {
-    padding-block: 0;
-  }
-  .report,
   .outcomes {
     gap: 6px;
   }
-  .reading {
-    border-radius: 14px;
-    gap: 5px;
-    padding: 5px;
-    grid-template-columns: 1.2fr auto minmax(0, 2.7fr) 0.85fr;
+  .pair {
+    padding: 4px;
   }
-  .reading button {
-    min-height: 48px;
-    padding-inline: 3px;
-    gap: 3px;
-    font-size: 0.8125rem;
-  }
-  .reading .neutral {
-    font-size: 0.75rem;
-  }
-  .pair b {
-    font-size: 0.6875rem;
-  }
-  .reading .type-emblem {
-    width: 17px;
-    height: 17px;
+  .pair button {
+    min-height: 44px;
   }
   .group h2 {
     font-size: 0.9375rem;
@@ -809,8 +761,7 @@ footer .tool-meta {
     grid-column: 1/-1;
     font-size: 0.75rem;
   }
-  .hit b,
-  .selected-hit {
+  .hit b {
     margin: 0;
   }
   .source {
@@ -858,42 +809,7 @@ footer .tool-meta {
   }
 }
 @container scene (width < 25rem) {
-  .reading .arrow {
-    font-size: 0.75rem;
-  }
-  .reading {
-    grid-template-columns: 1.25fr auto minmax(0, 2.6fr) 0.8fr;
-    gap: 3px;
-  }
-  .reading .instrument {
-    width: 12px;
-  }
-  .reading .pair button {
-    padding-inline: 1px;
-  }
-  .reading .pair .type-emblem {
-    width: 15px;
-    height: 15px;
-  }
-  .reading .pair button span {
-    font-size: 0.6875rem;
-  }
-  .hit span {
-    font-size: 0.6875rem;
-  }
-  .reading button {
-    font-size: 0.75rem;
-  }
-  .reading strong {
-    font-size: 1.125rem;
-  }
-  .reading strong.neutral {
-    font-size: 0.6875rem;
-  }
-  .report,
-  .outcomes {
-    gap: 7px;
-  }
+  .hit span,
   .opponent {
     font-size: 0.6875rem;
   }
@@ -903,20 +819,6 @@ footer .tool-meta {
   }
 }
 @container scene (width < 22rem) {
-  .pair .type-emblem {
-    display: none;
-  }
-  .reading {
-    gap: 2px;
-    grid-template-columns: 1.32fr auto minmax(0, 2.6fr) 3.125rem;
-  }
-  .reading > button {
-    padding-inline: 1px;
-    font-size: 0.6875rem;
-  }
-  .reading button {
-    gap: 1px;
-  }
   .hits .hit {
     gap: 2px;
     flex-basis: calc((100% - 12px) / 5);
@@ -968,12 +870,6 @@ footer .tool-meta {
   }
 }
 @media (max-width: 34rem) {
-  .attacks .hit {
-    flex-direction: column;
-    gap: 1px;
-    padding-inline: 2px;
-    font-size: 0.875rem;
-  }
   .compare,
   .partners button {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr);
@@ -991,8 +887,7 @@ footer .tool-meta {
   .matchups {
     padding-block: 10px;
   }
-  .outcomes,
-  .report {
+  .outcomes {
     gap: 10px;
   }
   .group h2 {
@@ -1014,19 +909,20 @@ footer .tool-meta {
       padding-block: 4px;
       gap: 4px;
     }
-    .report,
     .outcomes {
       gap: 4px;
     }
-    .reading {
-      padding: 4px;
+    .pair button {
+      min-height: 38px;
     }
-    .reading button {
-      min-height: 40px;
-      padding-block: 2px;
+    .pair {
+      padding: 3px;
+    }
+    .pair b {
+      font-size: 0.75rem;
     }
     .source {
-      min-height: 36px;
+      min-height: 38px;
     }
     .line + .line {
       margin-top: 3px;
@@ -1036,17 +932,64 @@ footer .tool-meta {
     }
   }
   @container scene (width < 43rem) {
-    .group:has(.hits):not(:has(.hit:nth-child(9))) {
+    .matchups {
+      padding: 3px 6px;
+      gap: 3px;
+    }
+    .line .type-emblem {
+      height: 18px;
+    }
+    .group .hit:not([aria-pressed='true']),
+    .source {
+      box-shadow: var(--lift);
+      border-radius: 7px;
+    }
+    .group .hits .hit {
+      min-height: 37px;
+      gap: 1px;
+      padding: 1px;
+      grid-template-rows: 17px auto;
+    }
+    .group .hits .hit svg {
+      height: 17px;
+    }
+    .group .hits {
       display: grid;
-      grid-template-columns: minmax(5.25rem, 30%) minmax(0, 1fr);
-      align-items: center;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .group:has(.hits):not(:has(.hit:nth-child(5))),
+    .group:has(.hit:nth-child(7)):not(:has(.hit:nth-child(9))) {
+      display: grid;
+      grid-template-columns: minmax(4.5rem, 28%) minmax(0, 1fr);
       gap: 4px;
+      align-items: center;
     }
     .group h2 {
-      gap: 2px;
+      font-size: 0.8125rem;
+      gap: 3px;
+      line-height: 1.3;
     }
-    .group .hits:not(:has(.hit:nth-child(9))) .hit {
-      flex-basis: calc((100% - 9px) / 4);
+    .group .hits:not(:has(.hit:nth-child(5))),
+    .group .hits:has(.hit:nth-child(7)):not(:has(.hit:nth-child(9))) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .group .hits:has(> :only-child) {
+      grid-template-columns: 1fr;
+    }
+    .group .hits:has(> :nth-child(2):last-child) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .group .hits:has(> :nth-child(3):last-child) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .group .hits:has(> :nth-child(5):last-child) {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .group .hit span {
+      font-size: clamp(0.625rem, 3.4cqw, 0.75rem);
+    }
+    .group:not(.offense) h2 svg {
+      display: none;
     }
   }
 }

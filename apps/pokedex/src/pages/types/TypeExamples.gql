@@ -1,0 +1,7 @@
+query TypeExamples {
+  speciesList(limit: 1025) {
+    id
+    types
+    ...TypeExample
+  }
+}
