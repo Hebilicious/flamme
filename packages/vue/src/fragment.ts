@@ -39,6 +39,7 @@ import {
   type ArtifactInput,
   type ArtifactKey,
   type CachePolicy,
+  type Client,
   type DeferredState,
   type FragmentDeferredSnapshot,
   type FragmentReference,
@@ -52,7 +53,7 @@ import {
 import { useClientFor } from './client.js';
 import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './deferred.js';
 import { warnOnce } from './dev.js';
-import { isRecord, sameVariables } from './keys.js';
+import { isRecord, sameVariables, stableStringify } from './keys.js';
 
 /** Options accepted by {@link useFragment}. */
 export interface UseFragmentOptions {
@@ -216,6 +217,267 @@ function mergeFragmentErrors(
   return merged.length === 0 ? null : merged;
 }
 
+const EMPTY_FRAGMENTS: readonly never[] = Object.freeze([]);
+
+/** The reactive list-of-fragments handle returned by {@link useFragments}. */
+export interface FragmentsHandle<TData> {
+  /** Masked fragment values aligned 1:1 with the input array, or a stable frozen `[]` when empty. */
+  readonly data: ComputedRef<readonly (TData | null)[]>;
+  /** `true` while any active target is pending, recovering, refetching, or showing a loading frame. */
+  readonly pending: ComputedRef<boolean>;
+  /** `true` when any active target has missing fields in the cache (§5.4). */
+  readonly partial: ComputedRef<boolean>;
+  /** Deduplicated GraphQL or transport errors across all active targets and `refetch()`, or `null`. */
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
+  /**
+   * Batches a `NetworkOnly` refetch of all deduplicated active `(parent, variables)` targets via
+   * `nodes(ids:)`, configured `resolveQuery.batchField`, or aliased root fields.
+   */
+  refetch(): Promise<void>;
+}
+
+type SlotRecoveryState =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'recovering'; readonly generation: number }
+  | { readonly kind: 'failed'; readonly errors: readonly GraphQLResponseError[] }
+  | { readonly kind: 'disposed' };
+
+interface FragmentSlot<TData> {
+  readonly target: FragmentReference;
+  result: QueryResult<TData> | null;
+  status: FragmentStatus;
+  recoveryErrors: readonly GraphQLResponseError[] | null;
+  recovering: boolean;
+  recovery: Promise<void>;
+  refresh(): void;
+  cancelRecovery(): void;
+  dispose(): void;
+}
+
+function shouldFetchMissingFor(
+  client: Client,
+  document: Artifact<'fragment'>,
+  target: FragmentReference,
+  options: UseFragmentOptions | undefined,
+): boolean {
+  if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+    return false;
+  }
+  if (options?.fetchMissing !== undefined) {
+    return options.fetchMissing;
+  }
+  if (isClientDeferredReference(target)) {
+    return true;
+  }
+  return client.config.fetchMissing;
+}
+
+function isOptimisticallyBlocked(client: Client, parent: string): boolean {
+  const storage = client.cache.storage;
+  if (!storage.hasOptimisticOverlay(parent)) {
+    return false;
+  }
+  if (!storage.hasRecord(parent, storage.baseLayer())) {
+    return true;
+  }
+  return storage.layers.some((layer) => layer.optimistic && layer.deleted.has(parent));
+}
+
+function slotKeyOf(target: FragmentReference, hash: string): string {
+  const occ = target.deferredOccurrence;
+  const occKey = occ === undefined ? '' : `${occ.requestId}:${JSON.stringify(occ.path)}`;
+  const clientDefer = isClientDeferredReference(target) ? '1' : '0';
+  return `${target.parent}\0${hash}\0${stableStringify(target.variables)}\0${occKey}\0${clientDefer}`;
+}
+
+function warnMissingSpread(composableName: string, artifactName: string, incoming: unknown): void {
+  if (
+    incoming !== null &&
+    incoming !== undefined &&
+    !isPending(incoming) &&
+    isLoaded(incoming) &&
+    !excludedSpread(incoming, artifactName)
+  ) {
+    const error = new MissingFragmentSpreadError(
+      `${composableName}(${artifactName}) was handed a parent without a \`${artifactName}\` spread; ` +
+        'add `...' +
+        artifactName +
+        '` to the parent document or guard the prop with `isLoaded`',
+      artifactName,
+      parentOf(incoming),
+    );
+    warnOnce(`missing-spread:${artifactName}`, `${error.message} (${error.code})`);
+  }
+}
+
+function registerScopeDisposal(client: Client, composableName: string, dispose: () => void): void {
+  if (getCurrentScope()) {
+    onScopeDispose(dispose);
+  } else {
+    client.retain({ dispose });
+    warnOnce(
+      'detached-use',
+      `${composableName}() was called outside a component scope (a plain function, a test or a route loader); ` +
+        'the subscription is retained by the client and disposed with it (D6, §8.10).',
+    );
+  }
+}
+
+/**
+ * Binds one deduplicated fragment target to the cache subscription, fragment status tracker, and
+ * tick-coalesced missing-field recovery. Skips duplicate eager `readFragment` when the client's
+ * `subscribeFragment` delivers synchronously (as the real `Client` does).
+ */
+function bindSlot<TData, TKey>(options: {
+  readonly client: Client;
+  readonly document: Artifact<'fragment', TData, unknown, TKey>;
+  readonly target: FragmentReference;
+  readonly fragmentOptions: UseFragmentOptions | undefined;
+  readonly onChange: () => void;
+  readonly onResult?: (value: QueryResult<TData>) => void;
+}): FragmentSlot<TData> {
+  const { client, document, target, fragmentOptions, onChange, onResult } = options;
+  let recoveryState: SlotRecoveryState = { kind: 'idle' };
+  let initializing = true;
+  let recoveryGeneration = 0;
+
+  const slot: FragmentSlot<TData> = {
+    target,
+    result: null,
+    status: client.fragmentStatus(document.name, target),
+    recoveryErrors: null,
+    recovering: false,
+    recovery: Promise.resolve(),
+    refresh,
+    cancelRecovery,
+    dispose,
+  };
+
+  function transitionRecovery(next: SlotRecoveryState): void {
+    recoveryState = next;
+    slot.recovering = next.kind === 'recovering';
+    slot.recoveryErrors = next.kind === 'failed' ? next.errors : null;
+  }
+
+  function isCurrentRecovery(generation: number): boolean {
+    return recoveryState.kind === 'recovering' && recoveryState.generation === generation;
+  }
+
+  function triggerRecovery(): void {
+    if (
+      recoveryState.kind !== 'idle' ||
+      slot.result?.partial !== true ||
+      !shouldFetchMissingFor(client, document, target, fragmentOptions)
+    ) {
+      return;
+    }
+    if (
+      slot.status.pending ||
+      slot.status.errors !== null ||
+      isOptimisticallyBlocked(client, target.parent)
+    ) {
+      return;
+    }
+    const generation = ++recoveryGeneration;
+    transitionRecovery({ kind: 'recovering', generation });
+    if (!initializing) {
+      onChange();
+    }
+    slot.recovery = client
+      .fetchMissingFields(document, target)
+      .then((errors) => {
+        if (!isCurrentRecovery(generation)) {
+          return undefined;
+        }
+        transitionRecovery(errors.length > 0 ? { kind: 'failed', errors } : { kind: 'idle' });
+        onChange();
+        return undefined;
+      })
+      .catch((error: unknown) => {
+        if (!isCurrentRecovery(generation)) {
+          return;
+        }
+        transitionRecovery({ kind: 'failed', errors: normalizeRefetchErrors(error) });
+        onChange();
+      });
+  }
+
+  function refresh(): void {
+    if (recoveryState.kind === 'disposed') {
+      return;
+    }
+    slot.result = client.readFragment<TData, TKey>(document, target);
+    onChange();
+  }
+
+  function cancelRecovery(): void {
+    if (recoveryState.kind === 'disposed') {
+      return;
+    }
+    recoveryGeneration += 1;
+    transitionRecovery({ kind: 'idle' });
+  }
+
+  const unsubscribeStatus = client.subscribeFragmentStatus(document.name, target, (next) => {
+    if (recoveryState.kind === 'disposed') {
+      return;
+    }
+    slot.status = next;
+    if (!next.pending && next.errors === null && recoveryState.kind === 'failed') {
+      transitionRecovery({ kind: 'idle' });
+    }
+    onChange();
+    if (
+      !next.pending &&
+      next.errors === null &&
+      slot.result?.partial === true &&
+      recoveryState.kind === 'idle'
+    ) {
+      triggerRecovery();
+    }
+  });
+
+  let receivedSync = false;
+  const unsubscribe = client.subscribeFragment<TData, TKey>(document, target, (value) => {
+    if (recoveryState.kind === 'disposed') {
+      return;
+    }
+    receivedSync = true;
+    slot.result = value;
+    if (!value.partial && recoveryState.kind === 'failed') {
+      transitionRecovery({ kind: 'idle' });
+    }
+    if (!initializing) {
+      onResult?.(value);
+      onChange();
+      if (value.partial && recoveryState.kind === 'idle') {
+        triggerRecovery();
+      }
+    }
+  });
+
+  if (!receivedSync) {
+    slot.result = client.readFragment<TData, TKey>(document, target);
+  }
+
+  triggerRecovery();
+  initializing = false;
+
+  function dispose(): void {
+    if (recoveryState.kind === 'disposed') {
+      return;
+    }
+    recoveryGeneration += 1;
+    transitionRecovery({ kind: 'disposed' });
+    unsubscribe();
+    unsubscribeStatus();
+    slot.status = IDLE_FRAGMENT_STATUS;
+    slot.recovery = Promise.resolve();
+  }
+
+  return slot;
+}
+
 /**
  * Shared fragment subscription, missing-field recovery, spread diagnostic, and scope-disposal
  * machinery backing both {@link useFragment} and {@link useRefetchableFragment}.
@@ -237,14 +499,30 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   const deferredSnapshot = shallowRef<FragmentDeferredSnapshot>(IDLE_FRAGMENT_DEFERRED);
   const recoveryErrors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const recovering = shallowRef(false);
-  let active: FragmentReference | null = null;
-  let unsubscribe: (() => void) | null = null;
-  let unsubscribeStatus: (() => void) | null = null;
+  const manualRefetching = shallowRef(false);
+  const manualRefetchErrors = shallowRef<readonly GraphQLResponseError[] | null>(null);
+  let activeSlot: FragmentSlot<TData> | null = null;
   let unsubscribeDeferred: (() => void) | null = null;
-  let recovery: Promise<void> = Promise.resolve();
-  let recoveryGeneration = 0;
-  let refetchController: AbortController | null = null;
+  let refetchState: RefetchMachineState = { kind: 'idle' };
+  let refetchGeneration = 0;
   const deferredRetryControllers = new Map<string, AbortController>();
+
+  function transitionRefetch(next: RefetchMachineState): void {
+    if (refetchState.kind === 'refetching') {
+      refetchState.controller.abort();
+    }
+    refetchState = next;
+    manualRefetching.value = next.kind === 'refetching';
+  }
+
+  function isCurrentRefetch(generation: number, controller: AbortController): boolean {
+    return (
+      refetchState.kind === 'refetching' &&
+      refetchState.generation === generation &&
+      refetchState.controller === controller &&
+      !controller.signal.aborted
+    );
+  }
 
   function abortDeferredRetries(): void {
     for (const controller of deferredRetryControllers.values()) {
@@ -253,135 +531,66 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     deferredRetryControllers.clear();
   }
 
-  function shouldFetchMissing(target: FragmentReference): boolean {
-    if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
-      return false;
-    }
-    if (options?.fetchMissing !== undefined) {
-      return options.fetchMissing;
-    }
-    if (isClientDeferredReference(target)) {
-      return true;
-    }
-    return client.config.fetchMissing;
-  }
-
-  function hasOptimisticOverlayForTarget(target: FragmentReference): boolean {
-    const storage = client.cache.storage;
-    if (!storage.hasOptimisticOverlay(target.parent)) {
-      return false;
-    }
-    if (!storage.hasRecord(target.parent, storage.baseLayer())) {
-      return true;
-    }
-    return storage.layers.some((layer) => layer.optimistic && layer.deleted.has(target.parent));
-  }
-
-  function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {
-    if (!read.partial || !shouldFetchMissing(target)) {
+  function syncFromSlot(): void {
+    if (activeSlot === null) {
       return;
     }
-    if (
-      status.value.pending ||
-      status.value.errors !== null ||
-      recoveryErrors.value !== null ||
-      hasOptimisticOverlayForTarget(target)
-    ) {
-      return;
-    }
-    const generation = ++recoveryGeneration;
-    recovering.value = true;
-    recoveryErrors.value = null;
-    const settled = client
-      .fetchMissingFields(document, target)
-      .then((errors) => {
-        if (generation === recoveryGeneration && errors.length > 0) {
-          recoveryErrors.value = errors;
-        }
-        return undefined;
-      })
-      .catch((error: unknown) => {
-        if (generation === recoveryGeneration) {
-          recoveryErrors.value = normalizeRefetchErrors(error);
-        }
-      })
-      .finally(() => {
-        if (generation === recoveryGeneration) {
-          recovering.value = false;
-        }
-      });
-    recovery = settled;
+    result.value = activeSlot.result;
+    status.value = activeSlot.status;
+    recoveryErrors.value = activeSlot.recoveryErrors;
+    recovering.value = activeSlot.recovering;
   }
 
   function detach(): void {
-    unsubscribe?.();
-    unsubscribe = null;
-    unsubscribeStatus?.();
-    unsubscribeStatus = null;
+    activeSlot?.dispose();
+    activeSlot = null;
     unsubscribeDeferred?.();
     unsubscribeDeferred = null;
-    active = null;
-    refetchController?.abort();
-    refetchController = null;
+    refetchGeneration += 1;
+    transitionRefetch({ kind: 'idle' });
     abortDeferredRetries();
-    recoveryGeneration += 1;
     recovering.value = false;
     recoveryErrors.value = null;
+    manualRefetchErrors.value = null;
     status.value = IDLE_FRAGMENT_STATUS;
     deferredSnapshot.value = IDLE_FRAGMENT_DEFERRED;
-    recovery = Promise.resolve();
   }
 
   function bindTarget(target: FragmentReference): void {
     detach();
-    active = target;
     const hasDeferred = artifact.deferred !== undefined && artifact.deferred.length > 0;
-    const initial = client.readFragment<TData, ArtifactKey<A>>(document, target);
-    result.value = initial;
-    status.value = client.fragmentStatus(artifact.name, target);
     deferredSnapshot.value = hasDeferred
       ? client.fragmentDeferredState(artifact, target)
       : IDLE_FRAGMENT_DEFERRED;
-    unsubscribeStatus = client.subscribeFragmentStatus(artifact.name, target, (next) => {
-      status.value = next;
-      if (!next.pending && next.errors === null) {
-        recoveryErrors.value = null;
-      }
-      if (
-        !next.pending &&
-        next.errors === null &&
-        active !== null &&
-        result.value?.partial === true &&
-        !recovering.value
-      ) {
-        triggerMissingRecovery(active, result.value);
-      }
-    });
     unsubscribeDeferred = hasDeferred
       ? client.subscribeFragmentDeferred(artifact, target, (next) => {
           deferredSnapshot.value = next;
         })
       : null;
-    triggerMissingRecovery(target, initial);
+    activeSlot = bindSlot({
+      client,
+      document,
+      target,
+      fragmentOptions: options,
+      onChange: syncFromSlot,
+      onResult: () => {
+        if (activeSlot !== null && hasDeferred) {
+          deferredSnapshot.value = client.fragmentDeferredState(artifact, activeSlot.target);
+        }
+      },
+    });
+    syncFromSlot();
     if (hasClientDeferredSpreads(artifact)) {
       void client.fetchFragmentDeferred(artifact, target).catch(() => undefined);
     }
-    unsubscribe = client.subscribeFragment<TData, ArtifactKey<A>>(document, target, (value) => {
-      result.value = value;
-      if (active !== null && hasDeferred) {
-        deferredSnapshot.value = client.fragmentDeferredState(artifact, active);
-      }
-      if (!value.partial) {
-        recoveryErrors.value = null;
-      }
-      if (active !== null && value.partial && !recovering.value) {
-        triggerMissingRecovery(active, value);
-      }
-    });
   }
 
   function refreshTarget(target: FragmentReference): void {
-    result.value = client.readFragment<TData, ArtifactKey<A>>(document, target);
+    if (activeSlot !== null && sameReference(activeSlot.target, target)) {
+      activeSlot.refresh();
+    } else {
+      result.value = client.readFragment<TData, ArtifactKey<A>>(document, target);
+    }
     deferredSnapshot.value =
       artifact.deferred !== undefined && artifact.deferred.length > 0
         ? client.fragmentDeferredState(artifact, target)
@@ -394,35 +603,21 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   }
 
   function warnIfMissingSpread(incoming: unknown): void {
-    if (incoming !== null && incoming !== undefined && !excludedSpread(incoming, artifact.name)) {
-      const error = new MissingFragmentSpreadError(
-        `${composableName}(${artifact.name}) was handed a parent without a \`${artifact.name}\` spread; ` +
-          'add `...' +
-          artifact.name +
-          '` to the parent document or guard the prop with `isLoaded`',
-        artifact.name,
-        parentOf(incoming),
-      );
-      warnOnce(`missing-spread:${artifact.name}`, `${error.message} (${error.code})`);
-    }
+    warnMissingSpread(composableName, artifact.name, incoming);
   }
 
   function registerDisposal(dispose: () => void): void {
-    if (getCurrentScope()) {
-      onScopeDispose(dispose);
-    } else {
-      client.retain({ dispose });
-      warnOnce(
-        'detached-use',
-        `${composableName}() was called outside a component scope (a plain function, a test or a route loader); ` +
-          'the subscription is retained by the client and disposed with it (D6, §8.10).',
-      );
-    }
+    registerScopeDisposal(client, composableName, dispose);
   }
 
   const data = computed(() => result.value?.data ?? null);
   const pending = computed(() => {
-    if (extraPending?.value === true || recovering.value || status.value.pending) {
+    if (
+      extraPending?.value === true ||
+      manualRefetching.value ||
+      recovering.value ||
+      status.value.pending
+    ) {
       return true;
     }
     const value = toValue(reference);
@@ -436,16 +631,20 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   const hasNext = computed(() => deferredSnapshot.value.hasNext);
   const errors = computed<readonly GraphQLResponseError[] | null>(() =>
     mergeFragmentErrors(
-      mergeFragmentErrors(status.value.errors, deferredSnapshot.value.errors),
-      recoveryErrors.value,
+      mergeFragmentErrors(
+        mergeFragmentErrors(status.value.errors, deferredSnapshot.value.errors),
+        recoveryErrors.value,
+      ),
+      manualRefetchErrors.value,
     ),
   );
 
   async function refetchCurrent(): Promise<void> {
-    const target = active;
-    if (target === null) {
+    const slot = activeSlot;
+    if (slot === null) {
       return;
     }
+    const target = slot.target;
     const companion = document.refetchArtifact;
     if (companion === undefined) {
       warnOnce(
@@ -455,13 +654,13 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       );
       return;
     }
-    refetchController?.abort();
     abortDeferredRetries();
     const controller = new AbortController();
-    refetchController = controller;
-    const generation = ++recoveryGeneration;
-    recovering.value = true;
-    recoveryErrors.value = null;
+    const generation = ++refetchGeneration;
+    transitionRefetch({ kind: 'refetching', generation, controller });
+    manualRefetchErrors.value = null;
+    slot.cancelRecovery();
+    syncFromSlot();
     try {
       const outcome = await client.refetchFragment(
         companion,
@@ -472,27 +671,24 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
           signal: controller.signal,
         },
       );
-      if (generation !== recoveryGeneration || controller.signal.aborted) {
+      if (!isCurrentRefetch(generation, controller)) {
         return;
       }
       if (outcome.errors !== null && outcome.errors.length > 0) {
-        recoveryErrors.value = outcome.errors;
+        manualRefetchErrors.value = outcome.errors;
       }
-      if (active !== null) {
-        refreshTarget(active);
+      if (activeSlot !== null) {
+        refreshTarget(activeSlot.target);
       }
+      refetchState = { kind: 'idle' };
+      manualRefetching.value = false;
     } catch (error) {
-      if (generation !== recoveryGeneration || controller.signal.aborted) {
+      if (!isCurrentRefetch(generation, controller)) {
         return;
       }
-      recoveryErrors.value = normalizeRefetchErrors(error);
-    } finally {
-      if (refetchController === controller) {
-        refetchController = null;
-      }
-      if (generation === recoveryGeneration) {
-        recovering.value = false;
-      }
+      manualRefetchErrors.value = normalizeRefetchErrors(error);
+      refetchState = { kind: 'idle' };
+      manualRefetching.value = false;
     }
   }
 
@@ -500,13 +696,13 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     canRetry(label: string): boolean {
       const snapshot = deferredSnapshot.value;
       const current = result.value;
-      if (current === null || active === null || snapshot.deferred[label] === undefined) {
+      if (current === null || activeSlot === null || snapshot.deferred[label] === undefined) {
         return false;
       }
-      return client.canRetryFragmentDeferred(artifact, active, label);
+      return client.canRetryFragmentDeferred(artifact, activeSlot.target, label);
     },
     async retry(label: string): Promise<void> {
-      const target = active;
+      const target = activeSlot?.target ?? null;
       if (target === null || !client.canRetryFragmentDeferred(artifact, target, label)) {
         return;
       }
@@ -539,8 +735,8 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     clear,
     warnIfMissingSpread,
     registerDisposal,
-    activeRef: () => active,
-    recoveryPromise: () => recovery,
+    activeRef: () => activeSlot?.target ?? null,
+    recoveryPromise: () => activeSlot?.recovery ?? Promise.resolve(),
     refetchCurrent,
     deferredRetryControl,
     abortDeferredRetries,
@@ -619,6 +815,293 @@ export function useFragment<A extends Artifact<'fragment'>>(
     enumerable: false,
   });
   return thenable;
+}
+
+/**
+ * Subscribes to a reactive list of masked fragment references with 1:1 positional alignment,
+ * deduplicated per-target cache subscriptions, zero subscription churn on reorder, tick-batched
+ * `fetchMissing` recovery, and batched `NetworkOnly` `refetch()`.
+ */
+export function useFragments<A extends Artifact<'fragment'>>(
+  references: MaybeRefOrGetter<readonly (ArtifactKey<A> | null | undefined)[] | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): FragmentsHandle<ArtifactData<A>> {
+  type TData = ArtifactData<A>;
+
+  const client = useClientFor(artifact);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
+  const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
+  const slots = new Map<string, FragmentSlot<TData>>();
+  let positions: (string | null)[] = [];
+  let inputPending = false;
+  let reconciling = false;
+  const version = shallowRef(0);
+  let refetchState: RefetchMachineState = { kind: 'idle' };
+  let refetchGeneration = 0;
+  let refetchErrors: readonly GraphQLResponseError[] | null = null;
+  let previousData: readonly (TData | null)[] = EMPTY_FRAGMENTS;
+
+  function bump(): void {
+    if (!reconciling) {
+      version.value += 1;
+    }
+  }
+
+  function trackVersion(): void {
+    if (version.value < 0) {
+      return;
+    }
+  }
+
+  function transitionRefetch(next: RefetchMachineState): void {
+    if (refetchState.kind === 'refetching') {
+      refetchState.controller.abort();
+    }
+    refetchState = next;
+  }
+
+  function isCurrentRefetch(
+    generation: number,
+    controller: AbortController,
+    epoch: number,
+  ): boolean {
+    return (
+      refetchState.kind === 'refetching' &&
+      refetchState.generation === generation &&
+      refetchState.controller === controller &&
+      !controller.signal.aborted &&
+      client.cache.dataEpoch === epoch
+    );
+  }
+
+  function reconcile(
+    incoming: readonly (ArtifactKey<A> | null | undefined)[] | null | undefined,
+  ): void {
+    reconciling = true;
+    try {
+      if (incoming === null || incoming === undefined || incoming.length === 0) {
+        for (const slot of slots.values()) {
+          slot.dispose();
+        }
+        slots.clear();
+        positions = [];
+        inputPending = false;
+        return;
+      }
+
+      const nextPositions: (string | null)[] = Array.from({ length: incoming.length }, () => null);
+      const neededKeys = new Set<string>();
+      let nextInputPending = false;
+
+      for (let index = 0; index < incoming.length; index += 1) {
+        const item = incoming[index];
+        if (item !== null && item !== undefined && (isPending(item) || !isLoaded(item))) {
+          nextInputPending = true;
+        }
+        const ref = spreadOf(item, artifact.name);
+        if (ref === null) {
+          warnMissingSpread('useFragments', artifact.name, item);
+          continue;
+        }
+        const key = slotKeyOf(ref, artifact.hash);
+        nextPositions[index] = key;
+        if (!neededKeys.has(key)) {
+          neededKeys.add(key);
+          if (!slots.has(key)) {
+            slots.set(
+              key,
+              bindSlot({
+                client,
+                document,
+                target: ref,
+                fragmentOptions: options,
+                onChange: bump,
+              }),
+            );
+          }
+        }
+      }
+
+      for (const [key, slot] of Array.from(slots.entries())) {
+        if (!neededKeys.has(key)) {
+          slot.dispose();
+          slots.delete(key);
+        }
+      }
+
+      positions = nextPositions;
+      inputPending = nextInputPending;
+    } finally {
+      reconciling = false;
+      version.value += 1;
+    }
+  }
+
+  const stopReferences = watch(() => toValue(references), reconcile, {
+    immediate: true,
+    flush: 'pre',
+  });
+
+  const stopClear = client.cache.onDataCleared(() => {
+    if (refetchState.kind === 'refetching') {
+      transitionRefetch({ kind: 'idle' });
+    }
+    refetchErrors = null;
+    for (const slot of slots.values()) {
+      slot.cancelRecovery();
+    }
+    bump();
+  });
+
+  registerScopeDisposal(client, 'useFragments', () => {
+    stopReferences();
+    stopClear();
+    transitionRefetch({ kind: 'disposed' });
+    for (const slot of slots.values()) {
+      slot.dispose();
+    }
+    slots.clear();
+    positions = [];
+    refetchErrors = null;
+  });
+
+  const data = computed<readonly (TData | null)[]>(() => {
+    trackVersion();
+    if (positions.length === 0) {
+      previousData = EMPTY_FRAGMENTS;
+      return EMPTY_FRAGMENTS;
+    }
+    let same = previousData.length === positions.length;
+    const next: (TData | null)[] = Array.from({ length: positions.length }, () => null);
+    for (let index = 0; index < positions.length; index += 1) {
+      const key = positions[index] ?? null;
+      const value = key === null ? null : (slots.get(key)?.result?.data ?? null);
+      next[index] = value;
+      if (same && !Object.is(previousData[index], value)) {
+        same = false;
+      }
+    }
+    if (same) {
+      return previousData;
+    }
+    previousData = Object.freeze(next);
+    return previousData;
+  });
+
+  const pending = computed<boolean>(() => {
+    trackVersion();
+    if (refetchState.kind === 'refetching' || inputPending) {
+      return true;
+    }
+    for (const slot of slots.values()) {
+      if (slot.recovering || slot.status.pending) {
+        return true;
+      }
+      const value = slot.result?.data;
+      if (value !== null && value !== undefined && isPending(value)) {
+        return true;
+      }
+    }
+    return false;
+  });
+
+  const partial = computed<boolean>(() => {
+    trackVersion();
+    for (const slot of slots.values()) {
+      if (slot.result?.partial === true) {
+        return true;
+      }
+    }
+    return false;
+  });
+
+  const errors = computed<readonly GraphQLResponseError[] | null>(() => {
+    trackVersion();
+    let combined: readonly GraphQLResponseError[] | null = refetchErrors;
+    for (const slot of slots.values()) {
+      combined = mergeFragmentErrors(combined, slot.status.errors);
+      combined = mergeFragmentErrors(combined, slot.recoveryErrors);
+    }
+    return combined;
+  });
+
+  async function refetch(): Promise<void> {
+    if (refetchState.kind === 'disposed') {
+      return;
+    }
+    if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+      warnOnce(
+        `fragment-refetch:${artifact.name}`,
+        `useFragments(${artifact.name}) has no refetch companion artifact: make the ` +
+          'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
+      );
+      return;
+    }
+    const uniqueTargets: FragmentReference[] = [];
+    const seen = new Set<string>();
+    for (const slot of slots.values()) {
+      if (isPending(slot.target)) {
+        continue;
+      }
+      const key = `${slot.target.parent}\0${stableStringify(slot.target.variables)}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        uniqueTargets.push(slot.target);
+      }
+    }
+    if (uniqueTargets.length === 0) {
+      return;
+    }
+
+    const controller = new AbortController();
+    const generation = ++refetchGeneration;
+    const epoch = client.cache.dataEpoch;
+    transitionRefetch({ kind: 'refetching', generation, controller });
+    refetchErrors = null;
+    for (const slot of slots.values()) {
+      slot.cancelRecovery();
+    }
+    bump();
+
+    try {
+      const settled = await Promise.all(
+        uniqueTargets.map((target) =>
+          client.fetchMissingFields(document, target, {
+            signal: controller.signal,
+            force: true,
+          }),
+        ),
+      );
+      if (!isCurrentRefetch(generation, controller, epoch)) {
+        return;
+      }
+      let merged: readonly GraphQLResponseError[] | null = null;
+      for (const list of settled) {
+        if (list.length > 0) {
+          merged = mergeFragmentErrors(merged, list);
+        }
+      }
+      refetchErrors = merged;
+      refetchState = { kind: 'idle' };
+      bump();
+    } catch (error) {
+      if (!isCurrentRefetch(generation, controller, epoch)) {
+        return;
+      }
+      refetchErrors = normalizeRefetchErrors(error);
+      refetchState = { kind: 'idle' };
+      bump();
+    }
+  }
+
+  return {
+    data,
+    pending,
+    partial,
+    errors,
+    refetch,
+  };
 }
 
 /** Options accepted by {@link RefetchableFragmentHandle.refetch}. */

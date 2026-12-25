@@ -1,6 +1,6 @@
 <script setup vapor lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { useFlamme, useQuery } from '@flamme-graphql/vue';
+import { useFragments, useQuery } from '@flamme-graphql/vue';
 import { useRoute } from 'vue-router';
 import { formatDexNumber, matchesDexSearch } from '../../shared/dex-search.js';
 import FavoritesQuery from '../documents/Favorites.gql';
@@ -17,7 +17,6 @@ import NavLink from './NavLink.vue';
 import Shimmer from './Shimmer.vue';
 
 const route = useRoute();
-const client = useFlamme();
 const { data, fetching, source } = useQuery(FavoritesQuery);
 const favoriteWrite = useFavoriteWrite();
 const allFavorites = computed(() => {
@@ -26,6 +25,7 @@ const allFavorites = computed(() => {
 });
 watch(() => allFavorites.value.map((entry) => entry.id), reconcileFavorites, { immediate: true });
 const favorites = computed(() => allFavorites.value.filter((entry) => inFavorites(entry.id)));
+const { data: favoritePreviews } = useFragments(favorites, FavoriteFragment);
 const count = computed(() => favorites.value.length);
 const tray = shallowRef<HTMLElement | null>(null);
 const capacity = ref(6);
@@ -34,8 +34,8 @@ const open = computed(() => sheets.sheet.value === 'favorites');
 const search = ref('');
 const finePointer = window.matchMedia?.('(pointer: fine)');
 const entries = computed(() =>
-  favorites.value.map((favorite) => {
-    const preview = client.readFragment(FavoriteFragment, favorite).data;
+  favorites.value.map((favorite, index) => {
+    const preview = favoritePreviews.value[index];
     const name = typeof preview?.name === 'string' ? preview.name : formatDexNumber(favorite.id);
     return {
       id: favorite.id,

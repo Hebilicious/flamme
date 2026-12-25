@@ -92,7 +92,7 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 | `@flamme-graphql/core` | no | none | `defineConfig`, `loadConfig`, `resolveConfig`, `FlammeConfig`, `ResolvedConfig`, `compileProject`, `validateProject`, `emitProject`, `CodegenResult`, `SchemaIndex`, `loadSchema`, `printDocument`, `hashDocument`, `cloneFragmentName`, `fnv1a32`, the compiler plugin host (`definePlugin`, `createCompilerHost`, `defaultPlugins`, the six built-in factories `artifactsPlugin`/`propsPlugin`/`schemaPlugin`/`tsconfigPlugin`/`runtimePlugin`/`persistedPlugin`, `CompilerPlugin`, `PluginContext`, `EmitBag`, `PLUGIN_ERROR_CODE`), error classes. **No artifact or runtime types** (they live in `runtime`, including `CacheConfig`; core imports them `import type` only, §2.2 rule 2) |
 | `@flamme-graphql/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
 | `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `SnapshotScopeMismatchError`, `SnapshotLimitExceededError`). Cache internals (`InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `DisposalStack`, `RequestRegistry`) are internal to `Cache` and `Client` and are not exported from the public barrel. |
-| `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
+| `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useFragments`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `FragmentsHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
 | `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
 | `@flamme-graphql/cli` | no | `@acid-cat/core-ts`, `@acid-cat/spec-ts` | `flamme` (AcidCat App), `run(argv, io)`, `cliVersion`, `CliIo`, `RunOptions` (bin: `flamme`) |
 | `@flamme-graphql/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
@@ -4086,7 +4086,7 @@ ordinary `computed`s (not `isPending` calls inside the template), because a `v-i
 only what it directly tests. The `species` computed is where the narrowing happens, once, and every
 consumer downstream (the child prop, the dex number, the favourite button) sees the loaded branch.
 
-### 8.4 `useFragment`
+### 8.4 `useFragment` and `useFragments`
 
 ```ts
 export interface FragmentHandle<TData> {
@@ -4106,7 +4106,24 @@ export function useFragment<A extends Artifact<'fragment', unknown, unknown, unk
   artifact: A,
   options?: UseFragmentOptions,
 ): ThenableFragmentHandle<ArtifactData<A>>
+
+export interface FragmentsHandle<TData> {
+  readonly data: ComputedRef<readonly (TData | null)[]>
+  readonly pending: ComputedRef<boolean>
+  readonly partial: ComputedRef<boolean>
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>
+  /** Batches a `NetworkOnly` refetch of all deduplicated active `(parent, variables)` targets. */
+  refetch(): Promise<void>
+}
+
+export function useFragments<A extends Artifact<'fragment', unknown, unknown, unknown>>(
+  references: MaybeRefOrGetter<readonly (ArtifactKey<A> | null | undefined)[] | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): FragmentsHandle<ArtifactData<A>>
 ```
+
+`useFragments` is the reactive list-of-references counterpart to `useFragment`: it preserves strict 1:1 positional alignment, returns a stable frozen `[]` for `null`/`undefined`/empty lists, maps `null`/`undefined`/`@include`-`@skip`-excluded/malformed entries to `null` (emitting `FLM4002` once per fragment name for malformed non-null objects and never on `@loading` frames), deduplicates subscriptions by `(parent, artifact.hash, stableVariables, deferredOccurrence, clientDefer)` while preserving original reference objects, reconciles add-before-remove for zero churn on reorder, reuses unchanged slot and outer-array identities across cache flushes, batches `fetchMissing` across partial targets in one tick, and batches `NetworkOnly` `refetch()` across deduplicated `(parent, variables)` targets with abort-on-supersede and dispose cancellation.
 
 Semantics (D3, `[houdini-architecture.md C]`):
 

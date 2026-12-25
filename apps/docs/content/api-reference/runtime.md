@@ -964,6 +964,7 @@ class Client {
     reference: FragmentReference | TKey,
     options?: {
       readonly signal?: AbortSignal;
+      readonly force?: boolean;
       readonly cause?: RequestCause;
     },
   ): Promise<readonly GraphQLResponseError[]>;

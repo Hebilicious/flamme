@@ -191,6 +191,55 @@ declare function useFragment<A extends Artifact<"fragment">>(
 
 `useFragment` reads synchronously during `setup()` so SSR and hydration finish in one pass. Pass a getter `() => props.species` so prop swaps update subscriptions automatically. Passing `null`/`undefined` returns `{ data: null, pending: false }`; passing an object whose parent forgot to spread the fragment logs `FLM4002` once per fragment name. Outside a component lifecycle, subscriptions stay owned by the client until disposal and log a one-time `detached-use` warning.
 
+## `useFragments` API (lists of fragment references)
+
+When a parent needs reactive masked reads across an array of fragment references (for example, searching or filtering a list of favorite items without creating wrapper components or falling back to imperative `client.readFragment()`), use `useFragments`:
+
+```ts
+import type { ComputedRef, MaybeRefOrGetter } from "vue";
+import type {
+  Artifact,
+  ArtifactData,
+  ArtifactKey,
+  GraphQLResponseError,
+} from "@flamme-graphql/runtime";
+import type { UseFragmentOptions } from "@flamme-graphql/vue";
+
+export interface FragmentsHandle<TData> {
+  readonly data: ComputedRef<readonly (TData | null)[]>;
+  readonly pending: ComputedRef<boolean>;
+  readonly partial: ComputedRef<boolean>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
+  refetch(): Promise<void>;
+}
+
+declare function useFragments<A extends Artifact<"fragment">>(
+  references: MaybeRefOrGetter<readonly (ArtifactKey<A> | null | undefined)[] | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): FragmentsHandle<ArtifactData<A>>;
+```
+
+```vue:src/components/FavoritesContainer.vue
+<script setup vapor lang="ts">
+import { computed } from 'vue';
+import { useFragments } from '@flamme-graphql/vue';
+import FavoriteFragment from './FavoritePreview/FavoritePreview.gql';
+
+const { data: favoritePreviews } = useFragments(favorites, FavoriteFragment);
+const entries = computed(() =>
+  favorites.value.map((favorite, index) => ({
+    id: favorite.id,
+    name: favoritePreviews.value[index]?.name ?? `#${favorite.id}`,
+  })),
+);
+</script>
+```
+
+- **1:1 alignment and empty stability:** `data` matches the input array's length and positions (`null` for `null`/`undefined`, `@include`/`@skip`-excluded spreads, or malformed items, with a single `FLM4002` warning for malformed non-null objects and never on `@loading` frames). Passing `null`, `undefined`, or `[]` returns the same frozen `[]`.
+- **Deduplicated subscriptions and zero-churn reorder:** Subscriptions are keyed by `(parent, artifact.hash, variables, deferredOccurrence, clientDefer)`. Duplicate references (including `@loading(count: n)` frames) share one subscription and return the same `===` object at each index; reordering items or re-creating `createFragmentRef` wrappers causes zero subscription churn, and unchanged slots plus unchanged outer arrays preserve `===` identity.
+- **Batched `fetchMissing` and `refetch()`:** With `{ fetchMissing: true }`, missing fields across all partial items enqueue in one microtask tick and propagate attributed GraphQL errors onto `errors`. Calling `refetch()` deduplicates active `(parent, variables)` targets and executes one batched `NetworkOnly` request (`nodes(ids:)`, `resolveQuery.batchField`, or aliased root fields); under `persistedQueries`, it executes parallel compiled `<Fragment>_Refetch_Query` companion requests so persisted hashes are never mutated. Superseded or disposed refetches cancel via `AbortController`.
+
 ## Pagination
 
 A component can own connection pagination inside its fragment with `@paginate` and `usePaginatedFragment`:

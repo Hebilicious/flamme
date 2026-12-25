@@ -1248,7 +1248,11 @@ export class Client {
   async fetchMissingFields<TKey = unknown>(
     artifact: Artifact<ArtifactKind, unknown, unknown, TKey>,
     reference: FragmentReference | TKey,
-    options?: { readonly signal?: AbortSignal; readonly cause?: RequestCause },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly force?: boolean;
+      readonly cause?: RequestCause;
+    },
   ): Promise<readonly GraphQLResponseError[]> {
     assertAlive(this, 'fetchMissingFields');
     const { ref: resolved } = unwrapFragmentReference(artifact, reference);
@@ -1257,6 +1261,7 @@ export class Client {
     }
     return internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(artifact, resolved, {
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
+      ...(options?.force === undefined ? {} : { force: options.force }),
       ...(DEV
         ? {
             cause: options?.cause ?? { reason: 'missing-fields', detail: artifact.name },

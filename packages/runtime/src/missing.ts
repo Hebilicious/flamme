@@ -155,13 +155,16 @@ interface PendingEntry {
   readonly dedupeKey: string;
   readonly epoch: number;
   readonly generation: number;
+  readonly force: boolean;
+  readonly startedSeq: number;
   readonly cause?: RequestCause;
   readonly signal?: AbortSignal;
+  promise?: Promise<readonly GraphQLResponseError[]>;
   readonly resolve: (errors: readonly GraphQLResponseError[]) => void;
   readonly reject: (error: unknown) => void;
 }
 
-type BatcherState = 'idle' | 'scheduled' | 'flushing' | 'disposed';
+type BatcherState = 'idle' | 'scheduled' | 'disposed';
 
 /** Extracts the fragment's own selection from either a fragment artifact or its refetch companion. */
 function fragmentSelectionOf(artifact: Artifact): SubscriptionSelection {
@@ -395,6 +398,24 @@ function cleanKeyRaw(keyRaw: string): string {
   return keyRaw.endsWith('::paginated') ? keyRaw.slice(0, -'::paginated'.length) : keyRaw;
 }
 
+/** Prints `abstractFields` inline fragment branches as GraphQL syntax. */
+function printAbstractBranchesGql(
+  abstractFields: Readonly<Record<string, SubscriptionSelection>>,
+  variables: Variables,
+): string {
+  const parts: string[] = [];
+  for (const [branchType, branch] of Object.entries(abstractFields)) {
+    if (branchType === '%other') {
+      continue;
+    }
+    const inner = printSelectionGql(branch, variables);
+    if (inner.length > 0) {
+      parts.push(`... on ${branchType} { ${inner} }`);
+    }
+  }
+  return parts.join(' ');
+}
+
 /** Prints a `SubscriptionSelection` as GraphQL field syntax for a batched missing-field query. */
 function printSelectionGql(selection: SubscriptionSelection, variables: Variables): string {
   const parts: string[] = [];
@@ -410,22 +431,31 @@ function printSelectionGql(selection: SubscriptionSelection, variables: Variable
     const cleaned = cleanKeyRaw(spec.keyRaw);
     const fieldName = fieldNameOf(cleaned);
     const header = name === fieldName ? cleaned : `${name}: ${cleaned}`;
-    if (spec.selection !== undefined) {
-      const inner = printSelectionGql(spec.selection, variables);
-      if (inner.length > 0) {
-        parts.push(`${header} { ${inner} }`);
+    if (spec.selection !== undefined || spec.abstractFields !== undefined) {
+      const innerParts: string[] = [];
+      if (spec.selection !== undefined) {
+        const inner = printSelectionGql(spec.selection, variables);
+        if (inner.length > 0) {
+          innerParts.push(inner);
+        }
+      }
+      if (spec.abstractFields !== undefined) {
+        const branches = printAbstractBranchesGql(spec.abstractFields, variables);
+        if (branches.length > 0) {
+          innerParts.push(branches);
+        }
+      }
+      if (innerParts.length > 0) {
+        parts.push(`${header} { ${innerParts.join(' ')} }`);
       }
     } else {
       parts.push(header);
     }
   }
-  for (const [branchType, branch] of Object.entries(selection.abstractFields ?? {})) {
-    if (branchType === '%other') {
-      continue;
-    }
-    const inner = printSelectionGql(branch, variables);
-    if (inner.length > 0) {
-      parts.push(`... on ${branchType} { ${inner} }`);
+  if (selection.abstractFields !== undefined) {
+    const branches = printAbstractBranchesGql(selection.abstractFields, variables);
+    if (branches.length > 0) {
+      parts.push(branches);
     }
   }
   return parts.join(' ');
@@ -701,8 +731,10 @@ export class MissingFieldBatcher {
   readonly #client: Client;
   #state: BatcherState = 'idle';
   #resetGeneration = 0;
+  #seq = 0;
   #pending: PendingEntry[] = [];
   readonly #inFlight = new Map<string, Promise<readonly GraphQLResponseError[]>>();
+  readonly #lastWrittenSeq = new Map<string, number>();
   readonly #attempted = new Map<string, Set<string>>();
   readonly #warned = new Set<string>();
   readonly #controllers = new Set<AbortController>();
@@ -727,6 +759,7 @@ export class MissingFieldBatcher {
       batcherInFlightMeta.delete(this);
     }
     this.#inFlight.clear();
+    this.#lastWrittenSeq.clear();
     this.#attempted.clear();
     this.#warned.clear();
     if (this.#state !== 'disposed') {
@@ -826,6 +859,9 @@ export class MissingFieldBatcher {
 
     const selection = fragmentSelectionOf(artifact);
     const targetKey = `${reference.parent}::${artifact.hash}::${stableStringify(reference.variables)}`;
+    if (options?.force === true) {
+      this.clearAttempted(artifact, reference);
+    }
     const attempted = this.#attempted.get(targetKey);
     const missing = findMissingSelection(
       this.#client.cache,
@@ -897,12 +933,15 @@ export class MissingFieldBatcher {
     const extra = extraVariableDefinitions(companion, target, reference.variables, usedVars);
     const epoch = this.#client.cache.dataEpoch;
     const generation = this.#resetGeneration;
+    const force = options?.force === true;
+    const startedSeq = ++this.#seq;
     const entryCause: RequestCause | undefined = DEV
       ? (options?.cause ?? { reason: 'missing-fields', detail: artifact.name })
       : undefined;
 
+    let entry!: PendingEntry;
     const promise = new Promise<readonly GraphQLResponseError[]>((resolve, reject) => {
-      this.#pending.push({
+      entry = {
         artifact,
         companion,
         target,
@@ -917,15 +956,19 @@ export class MissingFieldBatcher {
         dedupeKey,
         epoch,
         generation,
+        force,
+        startedSeq,
         ...(entryCause === undefined ? {} : { cause: entryCause }),
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
         resolve,
         reject,
-      });
+      };
+      this.#pending.push(entry);
       this.#schedule();
     });
 
-    if (options?.force !== true) {
+    entry.promise = promise;
+    if (!force) {
       this.#inFlight.set(dedupeKey, promise);
       if (DEV && entryCause !== undefined) {
         batchMetaMapOf(this).set(dedupeKey, {
@@ -939,7 +982,10 @@ export class MissingFieldBatcher {
   }
 
   #clearInFlight(entry: PendingEntry): void {
-    if (entry.generation === this.#resetGeneration) {
+    if (
+      entry.generation === this.#resetGeneration &&
+      this.#inFlight.get(entry.dedupeKey) === entry.promise
+    ) {
       this.#inFlight.delete(entry.dedupeKey);
       if (DEV) {
         batcherInFlightMeta.get(this)?.delete(entry.dedupeKey);
@@ -953,20 +999,18 @@ export class MissingFieldBatcher {
     }
     this.#state = 'scheduled';
     queueMicrotask(() => {
-      void this.#flush();
+      this.#flush();
     });
   }
 
-  async #flush(): Promise<void> {
+  #flush(): void {
     if (this.#state === 'disposed') {
       return;
     }
+    this.#state = 'idle';
     if (this.#pending.length === 0) {
-      this.#state = 'idle';
       return;
     }
-    this.#state = 'flushing';
-    const flushGeneration = this.#resetGeneration;
     const batch = this.#pending.splice(0);
 
     const groups = new Map<string, PendingEntry[]>();
@@ -989,23 +1033,13 @@ export class MissingFieldBatcher {
       }
     }
 
-    await Promise.all([...groups.values()].map((group) => this.#executeGroup(group)));
-
-    if (this.#isDisposed() || flushGeneration !== this.#resetGeneration) {
-      return;
-    }
-    if (this.#pending.length > 0) {
-      this.#state = 'scheduled';
-      queueMicrotask(() => {
-        void this.#flush();
-      });
-    } else {
-      this.#state = 'idle';
+    for (const group of groups.values()) {
+      void this.#executeGroup(group);
     }
   }
 
-  #isDisposed(): boolean {
-    return this.#state === 'disposed';
+  #isWriteSuperseded(entry: PendingEntry): boolean {
+    return entry.startedSeq < (this.#lastWrittenSeq.get(entry.targetKey) ?? 0);
   }
 
   #isStaleBatch(epoch: number, generation: number, signal: AbortSignal): boolean {
@@ -1239,7 +1273,11 @@ export class MissingFieldBatcher {
               batchIndexMap.set(listIndex, matched);
               for (const groupIndex of matched) {
                 const entry = group[groupIndex];
-                if (entry !== undefined && entry.signal?.aborted !== true) {
+                if (
+                  entry !== undefined &&
+                  entry.signal?.aborted !== true &&
+                  !this.#isWriteSuperseded(entry)
+                ) {
                   this.#writeRecovered(entry, node, scalars);
                   wroteAny = true;
                 }
@@ -1251,7 +1289,12 @@ export class MissingFieldBatcher {
             const entry = group[index];
             const key = group.length === 1 ? target.field : `_n${index}`;
             const node = asRecord(data[key]);
-            if (entry !== undefined && node !== null && entry.signal?.aborted !== true) {
+            if (
+              entry !== undefined &&
+              node !== null &&
+              entry.signal?.aborted !== true &&
+              !this.#isWriteSuperseded(entry)
+            ) {
               this.#writeRecovered(entry, node, scalars);
               wroteAny = true;
             }
@@ -1282,7 +1325,9 @@ export class MissingFieldBatcher {
           entry.resolve([]);
           continue;
         }
-        this.#recordStillMissing(entry);
+        if (!this.#isWriteSuperseded(entry)) {
+          this.#recordStillMissing(entry);
+        }
         entry.resolve(perEntryErrors[index] ?? []);
       }
     } catch (error) {
@@ -1367,7 +1412,7 @@ export class MissingFieldBatcher {
       }
       const data = asRecord(response.data);
       const node = data === null ? null : asRecord(data[entry.target.field]);
-      if (node !== null && entry.signal?.aborted !== true) {
+      if (node !== null && entry.signal?.aborted !== true && !this.#isWriteSuperseded(entry)) {
         this.#writeRecovered(entry, node, scalars);
         this.#client.cache.flush();
       }
@@ -1376,7 +1421,9 @@ export class MissingFieldBatcher {
         entry.resolve([]);
         return;
       }
-      this.#recordStillMissing(entry);
+      if (!this.#isWriteSuperseded(entry)) {
+        this.#recordStillMissing(entry);
+      }
       entry.resolve(response.errors ?? []);
     } catch (error) {
       this.#clearInFlight(entry);
@@ -1401,6 +1448,15 @@ export class MissingFieldBatcher {
     node: Readonly<Record<string, unknown>>,
     scalars: ScalarCodecs | undefined,
   ): void {
+    if (entry.force) {
+      this.#lastWrittenSeq.set(entry.targetKey, entry.startedSeq);
+      const prefix = `${entry.targetKey}::`;
+      for (const key of this.#inFlight.keys()) {
+        if (key.startsWith(prefix)) {
+          this.#inFlight.delete(key);
+        }
+      }
+    }
     this.#client.cache.write({
       selection: entry.missing.selection,
       parent: entry.parent,
