@@ -51,6 +51,7 @@ import { isPersistedQueryMiss } from './network/transport.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
 import { mergeScalars, type ScalarCodecs } from './scalars.js';
+import { marshalInputs } from './variables.js';
 
 const clientDeferredReferences = new WeakSet<FragmentReference>();
 
@@ -531,28 +532,6 @@ export function sha256Hex(text: string): string {
 }
 
 /** Builds variable values for a compiled companion query from its input declaration and defaults. */
-function companionVariablesFor(entry: PendingEntry): Record<string, unknown> {
-  const variables: Record<string, unknown> = {
-    [entry.target.argName]: entry.keyValue,
-  };
-  const input = entry.companion.input;
-  if (input === undefined) {
-    return variables;
-  }
-  for (const name of Object.keys(input.fields)) {
-    if (name === entry.target.argName) {
-      continue;
-    }
-    const provided = entry.variables[name];
-    if (provided !== undefined) {
-      variables[name] = provided;
-    } else if (Object.hasOwn(input.defaults, name)) {
-      variables[name] = input.defaults[name];
-    }
-  }
-  return variables;
-}
-
 /** Builds variable declarations and values for only the variables referenced by `printed`. */
 function extraVariableDefinitions(
   companion: Artifact<'query'>,
@@ -583,16 +562,6 @@ function extraVariableDefinitions(
   return { decls, values };
 }
 
-function scalarKeyText(value: unknown): string | null {
-  if (typeof value === 'string') {
-    return value;
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  return null;
-}
-
 /** Derives the normalized cache record id for one item returned from a bulk `batchField` list. */
 function batchNodeRecordId(
   config: CacheConfig,
@@ -605,18 +574,23 @@ function batchNodeRecordId(
       ? node['__typename']
       : target.targetType;
   const keyValue = node[keyResponseName] ?? node[target.keyField];
-  const keyText = scalarKeyText(keyValue);
-  if (keyText !== null) {
-    const fields = keyFieldsForType(config, typename);
-    if (fields.length === 1 && fields[0] === target.keyField) {
-      return `${typename}:${keyText}`;
-    }
-    const candidate: Record<string, unknown> = { ...node, [target.keyField]: keyValue };
-    return recordIdFor(config, typename, candidate) ?? `${typename}:${keyText}`;
+  const candidate =
+    keyValue !== undefined && keyValue !== null && keyResponseName !== target.keyField
+      ? { ...node, [target.keyField]: keyValue }
+      : node;
+  if (
+    keyFieldsForType(config, typename).every(
+      (field) => candidate[field] !== undefined && candidate[field] !== null,
+    )
+  ) {
+    return recordIdFor(config, typename, candidate);
   }
-  const fields = keyFieldsForType(config, typename);
-  if (fields.every((field) => node[field] !== undefined && node[field] !== null)) {
-    return recordIdFor(config, typename, node);
+  if (
+    typeof keyValue === 'string' ||
+    typeof keyValue === 'number' ||
+    typeof keyValue === 'boolean'
+  ) {
+    return `${typename}:${String(keyValue)}`;
   }
   return null;
 }
@@ -1144,7 +1118,14 @@ export class MissingFieldBatcher {
       query: entry.companion.raw,
       operationName: entry.companion.name,
       hash: entry.companion.hash,
-      variables: companionVariablesFor(entry),
+      variables:
+        entry.companion.input === undefined
+          ? { [entry.target.argName]: entry.keyValue }
+          : marshalInputs(
+              entry.companion,
+              { ...entry.variables, [entry.target.argName]: entry.keyValue },
+              scalars,
+            ),
       artifact: entry.companion,
       persistedQuery: {
         mode: persisted.mode,

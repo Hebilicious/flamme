@@ -791,10 +791,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
 
     expect(requests).toHaveLength(1);
     const sent = requests[0]!;
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sent.query));
-    const expectedHash = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('');
+    const expectedHash = await webCryptoSha256(sent.query);
     expect(sent.hash).toBe(expectedHash);
     expect(sent.artifact.hash).toBe(expectedHash);
     expect(sent.hash).not.toBe(companion.hash);
