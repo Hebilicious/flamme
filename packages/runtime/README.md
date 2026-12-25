@@ -75,6 +75,14 @@ Configure `gc: { maxRecords, onEvict }` and `staleTime` on `createClient` or `ne
 
 For non-GraphQL WebSocket or SSE feeds, pass a custom `SubscribeFn` (or combine named feeds and a fallback `createWebSocketTransport` / `createSseTransport` with `createSubscriptionRouter`) to `ClientConfig.subscribe`. Incoming frames normalize through `subscriptionPlugin` into keyed records and `@list` operations, restart across `cache.clearData()`, and close on `client.dispose()`.
 
+## Targeted `@defer` retry
+
+For keyed deferred fragment spreads (`Node` or `resolveQuery`), `client.canRetryFragmentDeferred` / `client.retryFragmentDeferred` and `client.canRetryQueryDeferred` / `client.retryQueryDeferred` retry a single failed occurrence through its refetch companion without refetching the parent query, clearing `MissingFieldBatcher` loop-prevention state for that occurrence and preserving sibling errors.
+
+## Streaming SSR `@defer`
+
+Use `client.createSsrStream({ signal, onAbort })` during SSR to capture the initial shell snapshot (`captureInitial()`) and iterate over normalized `SerializedStreamPatch` deltas as `@defer` targets settle. On the browser, pass each received patch to `client.applyStreamPatch(patch)` after mount to merge cache deltas and settle deferred occurrences without issuing duplicate GraphQL requests.
+
 ## Smaller SSR payloads
 
 Use `cache.serializeJSON()` on the server and `cache.hydrateJSON(text)` on the client.

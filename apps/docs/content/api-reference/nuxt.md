@@ -1,8 +1,8 @@
 ---
 slug: "nuxt"
 package: "@flamme-graphql/nuxt"
-subpaths: "@flamme-graphql/nuxt/runtime/plugin, @flamme-graphql/nuxt/runtime/transport"
-exports: 8
+subpaths: "@flamme-graphql/nuxt/runtime/nitro-middleware, @flamme-graphql/nuxt/runtime/plugin, @flamme-graphql/nuxt/runtime/transport"
+exports: 9
 summary: "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it stamps on each page record."
 ---
 
@@ -48,6 +48,18 @@ function nuxtRoutingPlugin(pagesDir: string): CompilerPlugin;
 
 ```ts
 function stampPages(pages: NuxtPage[], pagesDir: string): void;
+```
+
+## `@flamme-graphql/nuxt/runtime/nitro-middleware`
+
+H3 v2 / Nitro 3 server middleware registered by `@flamme-graphql/nuxt` to stream CSP nonce-aware `@defer` `<script>` patch chunks before `</body>`.
+
+### `default (@flamme-graphql/nuxt/runtime/nitro-middleware)`
+
+`function` · `src/runtime/nitro-middleware.ts`
+
+```ts
+async function default(event: unknown, next: () => unknown): Promise<unknown>;
 ```
 
 ## `@flamme-graphql/nuxt/runtime/plugin`

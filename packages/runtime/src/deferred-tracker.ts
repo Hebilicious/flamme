@@ -26,10 +26,12 @@ import type {
   SubscriptionSelection,
 } from './artifact.js';
 import type { Cache } from './cache.js';
+import { evaluateKey } from './cache/keys.js';
 import type { GraphQLResponseError } from './client.js';
 import { evaluateValue } from './directives.js';
 import { NO_DEFERRED } from './incremental.js';
 import { isPending } from './loading.js';
+import type { SerializedDeferredSettlement } from './ssr-stream.js';
 
 /** Reactive deferred state for one fragment occurrence (`useFragment().deferred` + `hasNext`). */
 export interface FragmentDeferredSnapshot {
@@ -68,7 +70,24 @@ interface OccurrenceEntry {
   readonly ownerFragment?: string;
   state: 'pending' | 'ready' | 'failed';
   errors: readonly GraphQLResponseError[] | null;
+  previousCompanion?: OccurrenceEntry | undefined;
+  previousLatest?: OccurrenceEntry | undefined;
 }
+
+/** Query-level deferred status derived from active or hydrated streaming occurrences. */
+export interface QueryDeferredSnapshot {
+  readonly deferred: DeferredState;
+  readonly hasNext: boolean;
+  readonly errors: readonly GraphQLResponseError[] | null;
+  readonly hasHydratedPending: boolean;
+  readonly pendingLabels: ReadonlySet<string>;
+}
+
+/** Listener invoked whenever tracked occurrences transition out of `'pending'`. */
+export type DeferredSettlementListener = (
+  settlements: readonly SerializedDeferredSettlement[],
+  hasPending: boolean,
+) => void;
 
 interface HydratedPendingEntry {
   readonly recordId: RecordId;
@@ -77,6 +96,17 @@ interface HydratedPendingEntry {
   readonly label: string;
   readonly wireLabel: string;
   readonly ownerFragment?: string;
+}
+
+interface StreamedSettledEntry {
+  readonly recordId: RecordId;
+  readonly path: readonly (string | number)[];
+  readonly pathKey: string;
+  readonly label: string;
+  readonly wireLabel: string;
+  readonly ownerFragment?: string;
+  readonly status: 'ready' | 'failed';
+  readonly errors: readonly GraphQLResponseError[] | null;
 }
 
 const IDLE_DEFERRED: FragmentDeferredSnapshot = Object.freeze({
@@ -131,7 +161,50 @@ export class DeferredOccurrenceTracker {
   readonly #settledEntriesByRequest = new Map<number, Map<string, OccurrenceEntry>>();
   readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
   readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
+  readonly #streamedSettled = new Map<string, StreamedSettledEntry>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
+  readonly #queryListeners = new Set<() => void>();
+  readonly #settlementListeners = new Set<DeferredSettlementListener>();
+  readonly #queryRequestIds = new Map<string, number>();
+  readonly #queryLabelErrors = new Map<string, Map<string, Set<string>>>();
+
+  /** Subscribes to server-side deferred occurrence settlements (`deliver` / `fail` / `finish`). */
+  onSettlement(listener: DeferredSettlementListener): () => void {
+    this.#settlementListeners.add(listener);
+    let active = true;
+    return () => {
+      if (!active) {
+        return;
+      }
+      active = false;
+      this.#settlementListeners.delete(listener);
+    };
+  }
+
+  /** Subscribes to client-side streamed SSR settlement updates (including errors-only failures). */
+  subscribeStreamed(listener: () => void): () => void {
+    this.#queryListeners.add(listener);
+    let active = true;
+    return () => {
+      if (!active) {
+        return;
+      }
+      active = false;
+      this.#queryListeners.delete(listener);
+    };
+  }
+
+  /** `true` while any in-flight request still has an unsettled `'pending'` occurrence. */
+  hasPending(): boolean {
+    for (const map of this.#byRequest.values()) {
+      for (const entry of map.values()) {
+        if (entry.state === 'pending') {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   /** Allocates a client-unique monotonic request id for occurrence identity. */
   allocateRequestId(): number {
@@ -173,15 +246,26 @@ export class DeferredOccurrenceTracker {
         errors: null,
       };
       if (item.parentRequestId !== undefined) {
-        this.#companionByOccurrence.set(
-          companionKey(item.parentRequestId, pk, item.recordId, item.ownerFragment, label),
-          entry,
+        const cKey = companionKey(
+          item.parentRequestId,
+          pk,
+          item.recordId,
+          item.ownerFragment,
+          label,
         );
+        const prevCompanion = this.#companionByOccurrence.get(cKey);
+        if (prevCompanion !== undefined && prevCompanion.state !== 'pending') {
+          entry.previousCompanion = prevCompanion;
+        }
+        this.#companionByOccurrence.set(cKey, entry);
       }
       map.set(key, entry);
       const olKey = ownerLabelKey(item.recordId, item.ownerFragment, label);
       const prev = this.#latestByOwnerLabel.get(olKey);
       if (prev === undefined || requestId >= prev.requestId) {
+        if (prev !== undefined && prev.state !== 'pending') {
+          entry.previousLatest = prev;
+        }
         this.#latestByOwnerLabel.set(olKey, entry);
       }
       affected.add(item.recordId);
@@ -201,13 +285,23 @@ export class DeferredOccurrenceTracker {
       return;
     }
     const affected = new Set<RecordId>();
+    const settled: SerializedDeferredSettlement[] = [];
     for (const entry of entries) {
+      const wasPending = entry.state === 'pending';
       entry.state = 'ready';
       entry.errors = null;
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
+      if (wasPending) {
+        settled.push(toSettlement(entry, 'ready', null));
+      }
     }
     this.#notify(affected);
+    if (settled.length > 0) {
+      this.#emitSettlements(settled);
+    }
   }
 
   /** Marks matching occurrence(s) failed while preserving their occurrence-scoped errors. */
@@ -225,13 +319,23 @@ export class DeferredOccurrenceTracker {
     const frozenErrors =
       errors === undefined || errors.length === 0 ? null : Object.freeze([...errors]);
     const affected = new Set<RecordId>();
+    const settled: SerializedDeferredSettlement[] = [];
     for (const entry of entries) {
+      const wasPending = entry.state === 'pending';
       entry.state = 'failed';
       entry.errors = frozenErrors;
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
+      if (wasPending) {
+        settled.push(toSettlement(entry, 'failed', frozenErrors));
+      }
     }
     this.#notify(affected);
+    if (settled.length > 0) {
+      this.#emitSettlements(settled);
+    }
   }
 
   /** Cancels in-flight pending occurrences for `requestId` without marking them `failed`. */
@@ -250,7 +354,11 @@ export class DeferredOccurrenceTracker {
       }
       const olKey = ownerLabelKey(entry.recordId, entry.ownerFragment, entry.label);
       if (this.#latestByOwnerLabel.get(olKey) === entry) {
-        this.#latestByOwnerLabel.delete(olKey);
+        if (entry.previousLatest !== undefined) {
+          this.#latestByOwnerLabel.set(olKey, entry.previousLatest);
+        } else {
+          this.#latestByOwnerLabel.delete(olKey);
+        }
       }
       if (entry.parentRequestId !== undefined) {
         const cKey = companionKey(
@@ -261,15 +369,24 @@ export class DeferredOccurrenceTracker {
           entry.label,
         );
         if (this.#companionByOccurrence.get(cKey) === entry) {
-          this.#companionByOccurrence.delete(cKey);
+          if (entry.previousCompanion !== undefined) {
+            this.#companionByOccurrence.set(cKey, entry.previousCompanion);
+          } else {
+            this.#companionByOccurrence.delete(cKey);
+          }
         }
       }
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       affected.add(entry.recordId);
     }
     if (settled.size > 0) {
       this.#recordSettledRequest(requestId, settled);
     }
     this.#notify(affected);
+    if (affected.size > 0 && !this.hasPending()) {
+      this.#emitSettlements([]);
+    }
   }
 
   /** Transitions any remaining undelivered `pending` occurrences of `requestId` to `failed`. */
@@ -282,6 +399,7 @@ export class DeferredOccurrenceTracker {
     const frozenErrors =
       errors === undefined || errors.length === 0 ? null : Object.freeze([...errors]);
     const affected = new Set<RecordId>();
+    const settled: SerializedDeferredSettlement[] = [];
     for (const entry of map.values()) {
       if (entry.state !== 'pending') {
         continue;
@@ -290,11 +408,17 @@ export class DeferredOccurrenceTracker {
       if (entry.errors === null && frozenErrors !== null) {
         entry.errors = frozenErrors;
       }
+      entry.previousCompanion = undefined;
+      entry.previousLatest = undefined;
       this.#clearHydratedMatch(entry);
       affected.add(entry.recordId);
+      settled.push(toSettlement(entry, 'failed', entry.errors));
     }
     this.#recordSettledRequest(requestId, map);
     this.#notify(affected);
+    if (settled.length > 0 || !this.hasPending()) {
+      this.#emitSettlements(settled);
+    }
   }
 
   /** Evaluates the current deferred state, `hasNext`, and occurrence errors for a fragment. */
@@ -330,10 +454,19 @@ export class DeferredOccurrenceTracker {
         artifact.name,
       );
 
+      const streamed = this.#lookupStreamed(
+        reference.deferredOccurrence,
+        reference.parent,
+        spec,
+        artifact.name,
+      );
+
       if (present) {
         deferred[spec.label] = 'ready';
         if (entry?.state === 'failed' && entry.errors !== null) {
           errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+        } else if (streamed?.status === 'failed' && streamed.errors !== null) {
+          errors = appendUniqueErrors(errors, seenErrors, streamed.errors);
         }
         continue;
       }
@@ -346,6 +479,13 @@ export class DeferredOccurrenceTracker {
         deferred[spec.label] = 'failed';
         if (entry.errors !== null) {
           errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+        }
+        continue;
+      }
+      if (streamed !== undefined) {
+        deferred[spec.label] = streamed.status;
+        if (streamed.status === 'failed' && streamed.errors !== null) {
+          errors = appendUniqueErrors(errors, seenErrors, streamed.errors);
         }
         continue;
       }
@@ -445,16 +585,347 @@ export class DeferredOccurrenceTracker {
     this.#notify(affected);
   }
 
+  /** Applies streamed SSR deferred settlements on the browser after hydration. */
+  applyStreamedSettlements(
+    settlements: readonly SerializedDeferredSettlement[],
+    hasNext: boolean,
+  ): void {
+    const affected = new Set<RecordId>();
+    for (const settlement of settlements) {
+      const pk = pathKeyOf(settlement.path);
+      const wireLabel = settlement.wireLabel ?? settlement.label;
+      const errors =
+        settlement.errors === undefined || settlement.errors.length === 0
+          ? null
+          : Object.freeze([...settlement.errors]);
+      const key = hydratedKey(settlement.recordId, pk, settlement.ownerFragment, settlement.label);
+      this.#hydratedPending.delete(key);
+      this.#hydratedPending.delete(
+        hydratedKey(settlement.recordId, pk, undefined, settlement.label),
+      );
+      this.#streamedSettled.set(key, {
+        recordId: settlement.recordId,
+        path: [...settlement.path],
+        pathKey: pk,
+        label: settlement.label,
+        wireLabel,
+        ...(settlement.ownerFragment === undefined
+          ? {}
+          : { ownerFragment: settlement.ownerFragment }),
+        status: settlement.status,
+        errors,
+      });
+      affected.add(settlement.recordId);
+    }
+    if (!hasNext && this.#hydratedPending.size > 0) {
+      for (const [key, entry] of this.#hydratedPending) {
+        this.#streamedSettled.set(key, {
+          recordId: entry.recordId,
+          path: [...entry.path],
+          pathKey: entry.pathKey,
+          label: entry.label,
+          wireLabel: entry.wireLabel,
+          ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+          status: 'failed',
+          errors: null,
+        });
+        affected.add(entry.recordId);
+      }
+      this.#hydratedPending.clear();
+    }
+    if (this.#hydratedPending.size === 0) {
+      this.#hydratedReqId = undefined;
+    }
+    this.#notify(affected);
+    this.#notifyQueryListeners();
+  }
+
+  /**
+   * Evaluates query-level deferred state from active server requests or hydrated/streamed SSR
+   * occurrences. Returns `null` when no active or streamed deferred state applies to `artifact`.
+   */
+  statusForQuery(
+    cache: Cache,
+    artifact: Artifact,
+    variables: Readonly<Record<string, unknown>>,
+    queryKey?: string,
+  ): QueryDeferredSnapshot | null {
+    const specs = artifact.deferred;
+    if (specs === undefined || specs.length === 0) {
+      return null;
+    }
+    const activeRequestId =
+      queryKey === undefined ? undefined : this.#queryRequestIds.get(queryKey);
+    const activeMap =
+      activeRequestId === undefined ? undefined : this.#byRequest.get(activeRequestId);
+    if (
+      activeMap === undefined &&
+      this.#hydratedPending.size === 0 &&
+      this.#streamedSettled.size === 0
+    ) {
+      return null;
+    }
+
+    const deferred: Record<string, DeferredStatus> = {};
+    const pendingLabels = new Set<string>();
+    let hasNext = false;
+    let hasHydratedPending = false;
+    let matchedAny = false;
+    let errors: GraphQLResponseError[] | null = null;
+    const seenErrors = new Set<string>();
+
+    for (const spec of specs) {
+      if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
+        deferred[spec.label] = 'ready';
+        continue;
+      }
+      const sourceLabel = spec.sourceLabel ?? spec.label;
+      const targetRecords = resolveQueryTargetRecords(cache, artifact, spec.path, variables);
+
+      const activeEntries =
+        activeMap === undefined
+          ? []
+          : matchEntriesForQuery(
+              activeMap,
+              spec.path,
+              targetRecords,
+              spec.label,
+              sourceLabel,
+              spec.ownerFragment,
+            );
+      if (activeEntries.length > 0) {
+        matchedAny = true;
+        const anyPending = activeEntries.some((entry) => entry.state === 'pending');
+        const failedEntries = activeEntries.filter((entry) => entry.state === 'failed');
+        if (anyPending) {
+          deferred[spec.label] = 'pending';
+          hasNext = true;
+          pendingLabels.add(spec.label);
+        } else if (failedEntries.length > 0) {
+          deferred[spec.label] = 'failed';
+          for (const entry of failedEntries) {
+            if (entry.errors !== null) {
+              errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+            }
+          }
+        } else {
+          deferred[spec.label] = 'ready';
+        }
+        continue;
+      }
+
+      const hydratedCount = matchEntriesForQuery(
+        this.#hydratedPending,
+        spec.path,
+        targetRecords,
+        spec.label,
+        sourceLabel,
+        spec.ownerFragment,
+      ).length;
+      const streamedMatches = matchEntriesForQuery(
+        this.#streamedSettled,
+        spec.path,
+        targetRecords,
+        spec.label,
+        sourceLabel,
+        spec.ownerFragment,
+      );
+      if (hydratedCount > 0) {
+        matchedAny = true;
+        deferred[spec.label] = 'pending';
+        hasNext = true;
+        hasHydratedPending = true;
+        pendingLabels.add(spec.label);
+        for (const entry of streamedMatches) {
+          if (entry.status === 'failed' && entry.errors !== null) {
+            errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+          }
+        }
+        continue;
+      }
+
+      if (streamedMatches.length > 0) {
+        matchedAny = true;
+        const failedMatches = streamedMatches.filter((entry) => entry.status === 'failed');
+        if (failedMatches.length > 0) {
+          deferred[spec.label] = 'failed';
+          for (const entry of failedMatches) {
+            if (entry.errors !== null) {
+              errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+            }
+          }
+        } else {
+          deferred[spec.label] = 'ready';
+        }
+        continue;
+      }
+
+      deferred[spec.label] = 'ready';
+    }
+
+    if (!matchedAny) {
+      return null;
+    }
+    return Object.freeze({
+      deferred: Object.freeze(deferred),
+      hasNext,
+      errors: errors === null ? null : Object.freeze(errors),
+      hasHydratedPending,
+      pendingLabels,
+    });
+  }
+
   /** Clears all occurrence tracking on `cache.clearData()` or client disposal. */
   clear(): void {
     const affected = new Set<RecordId>(this.#listeners.keys());
+    const hadPending = this.hasPending();
     this.#hydratedReqId = undefined;
     this.#companionByOccurrence.clear();
     this.#byRequest.clear();
     this.#settledEntriesByRequest.clear();
     this.#latestByOwnerLabel.clear();
     this.#hydratedPending.clear();
+    this.#streamedSettled.clear();
+    this.#queryRequestIds.clear();
+    this.#queryLabelErrors.clear();
     this.#notify(affected);
+    this.#notifyQueryListeners();
+    if (hadPending) {
+      this.#emitSettlements([]);
+    }
+  }
+
+  /** Associates a query cache key with its latest active `deferredRequestId`. */
+  setQueryRequestId(queryKey: string, requestId: number): void {
+    this.#queryRequestIds.set(queryKey, requestId);
+  }
+
+  /** Returns the latest `deferredRequestId` associated with `queryKey`, if any. */
+  queryRequestId(queryKey: string): number | undefined {
+    return this.#queryRequestIds.get(queryKey);
+  }
+
+  /** Resets per-label error ownership for a fresh query execution. */
+  resetQueryLabels(queryKey: string): void {
+    this.#queryLabelErrors.delete(queryKey);
+  }
+
+  /** Records GraphQL/transport error keys attributed to `label` on `queryKey`. */
+  recordQueryLabelErrors(
+    queryKey: string,
+    label: string,
+    errors: readonly GraphQLResponseError[] | undefined,
+  ): void {
+    if (errors === undefined || errors.length === 0) {
+      return;
+    }
+    let byLabel = this.#queryLabelErrors.get(queryKey);
+    if (byLabel === undefined) {
+      byLabel = new Map();
+      this.#queryLabelErrors.set(queryKey, byLabel);
+    }
+    let bucket = byLabel.get(label);
+    if (bucket === undefined) {
+      bucket = new Set();
+      byLabel.set(label, bucket);
+    }
+    for (const error of errors) {
+      bucket.add(errorSignature(error));
+    }
+  }
+
+  /**
+   * Replaces errors owned exclusively by `label` on `queryKey` with `nextErrors`, preserving
+   * sibling label errors and unscoped query errors.
+   */
+  replaceQueryLabelErrors(
+    queryKey: string,
+    label: string,
+    currentErrors: readonly GraphQLResponseError[] | null,
+    nextErrors: readonly GraphQLResponseError[] | undefined,
+    target?: {
+      readonly recordIds: ReadonlySet<RecordId>;
+      readonly path: readonly string[];
+      readonly ownerFragment?: string;
+      readonly status: 'ready' | 'failed';
+    },
+  ): readonly GraphQLResponseError[] | null {
+    const byLabel = this.#queryLabelErrors.get(queryKey);
+    const owned = new Set<string>(byLabel?.get(label));
+    const siblingOwned = new Set<string>();
+    if (byLabel !== undefined) {
+      for (const [otherLabel, keys] of byLabel) {
+        if (otherLabel === label) {
+          continue;
+        }
+        for (const key of keys) {
+          siblingOwned.add(key);
+        }
+      }
+    }
+    const matchedStreamedKeys: string[] = [];
+    if (target !== undefined) {
+      for (const [key, entry] of this.#streamedSettled) {
+        if (!target.recordIds.has(entry.recordId)) {
+          continue;
+        }
+        const sameOwner =
+          (entry.label === label || entry.wireLabel === label) &&
+          matchesDeferredPath(entry.path, target.path) &&
+          entry.ownerFragment === target.ownerFragment;
+        if (sameOwner) {
+          matchedStreamedKeys.push(key);
+        }
+        if (entry.errors === null) {
+          continue;
+        }
+        const bucket = sameOwner ? owned : siblingOwned;
+        for (const error of entry.errors) {
+          bucket.add(errorSignature(error));
+        }
+      }
+    }
+    const kept: GraphQLResponseError[] = [];
+    const seen = new Set<string>();
+    for (const error of currentErrors ?? []) {
+      const sig = errorSignature(error);
+      if (owned.has(sig) && !siblingOwned.has(sig)) {
+        continue;
+      }
+      if (!seen.has(sig)) {
+        seen.add(sig);
+        kept.push(error);
+      }
+    }
+    if (byLabel !== undefined) {
+      byLabel.delete(label);
+    }
+    const updatedErrors =
+      nextErrors !== undefined && nextErrors.length > 0 ? Object.freeze([...nextErrors]) : null;
+    if (target !== undefined) {
+      for (const key of matchedStreamedKeys) {
+        const entry = this.#streamedSettled.get(key);
+        if (entry === undefined) {
+          continue;
+        }
+        this.#streamedSettled.set(key, {
+          ...entry,
+          status: target.status,
+          errors: updatedErrors,
+        });
+      }
+    }
+    if (updatedErrors !== null) {
+      this.recordQueryLabelErrors(queryKey, label, updatedErrors);
+      for (const error of updatedErrors) {
+        const sig = errorSignature(error);
+        if (!seen.has(sig)) {
+          seen.add(sig);
+          kept.push(error);
+        }
+      }
+    }
+    return kept.length === 0 ? null : kept;
   }
 
   /** `true` when an in-flight request is already tracking `(recordId, label)` for `ownerFragment`. */
@@ -501,33 +972,39 @@ export class DeferredOccurrenceTracker {
       const map =
         this.#byRequest.get(occurrence.requestId) ??
         this.#settledEntriesByRequest.get(occurrence.requestId);
+      let directMatch: OccurrenceEntry | undefined;
       if (map !== undefined) {
         const direct = map.get(entryKey(pk, recordId, spec.label));
         if (
           direct !== undefined &&
           (direct.ownerFragment === undefined || direct.ownerFragment === ownerFragment)
         ) {
-          return direct;
-        }
-        for (const candidate of map.values()) {
-          if (
-            candidate.pathKey === pk &&
-            candidate.recordId === recordId &&
-            candidate.label === label &&
-            (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
-          ) {
-            return candidate;
+          directMatch = direct;
+        } else {
+          for (const candidate of map.values()) {
+            if (
+              candidate.pathKey === pk &&
+              candidate.recordId === recordId &&
+              candidate.label === label &&
+              (candidate.ownerFragment === undefined || candidate.ownerFragment === ownerFragment)
+            ) {
+              directMatch = candidate;
+              break;
+            }
           }
         }
       }
-      return (
+      const companionMatch =
         this.#companionByOccurrence.get(
           companionKey(occurrence.requestId, pk, recordId, ownerFragment, label),
         ) ??
         this.#companionByOccurrence.get(
           companionKey(occurrence.requestId, pk, recordId, undefined, label),
-        )
-      );
+        );
+      if (companionMatch !== undefined && directMatch !== undefined) {
+        return companionMatch.requestId >= directMatch.requestId ? companionMatch : directMatch;
+      }
+      return companionMatch ?? directMatch;
     }
     return (
       this.#latestByOwnerLabel.get(ownerLabelKey(recordId, ownerFragment, label)) ??
@@ -541,38 +1018,28 @@ export class DeferredOccurrenceTracker {
     spec: DeferredSpec,
     ownerFragment: string,
   ): boolean {
-    if (this.#hydratedPending.size === 0) {
-      return false;
-    }
-    const label = spec.sourceLabel ?? spec.label;
-    if (occurrence !== undefined) {
-      const fullPath =
-        spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
-      const pk = pathKeyOf(fullPath);
-      return (
-        this.#hydratedPending.has(hydratedKey(recordId, pk, ownerFragment, label)) ||
-        this.#hydratedPending.has(hydratedKey(recordId, pk, undefined, label))
-      );
-    }
-    for (const entry of this.#hydratedPending.values()) {
-      if (
-        entry.recordId === recordId &&
-        entry.label === label &&
-        (entry.ownerFragment === undefined || entry.ownerFragment === ownerFragment)
-      ) {
-        return true;
-      }
-    }
-    return false;
+    return (
+      lookupOccurrenceMap(this.#hydratedPending, occurrence, recordId, spec, ownerFragment) !==
+      undefined
+    );
+  }
+
+  #lookupStreamed(
+    occurrence: DeferredOccurrenceId | undefined,
+    recordId: RecordId,
+    spec: DeferredSpec,
+    ownerFragment: string,
+  ): StreamedSettledEntry | undefined {
+    return lookupOccurrenceMap(this.#streamedSettled, occurrence, recordId, spec, ownerFragment);
   }
 
   #clearHydratedMatch(entry: OccurrenceEntry): void {
-    this.#hydratedPending.delete(
-      hydratedKey(entry.recordId, entry.pathKey, entry.ownerFragment, entry.label),
-    );
-    this.#hydratedPending.delete(
-      hydratedKey(entry.recordId, entry.pathKey, undefined, entry.label),
-    );
+    const exact = hydratedKey(entry.recordId, entry.pathKey, entry.ownerFragment, entry.label);
+    const unscoped = hydratedKey(entry.recordId, entry.pathKey, undefined, entry.label);
+    this.#hydratedPending.delete(exact);
+    this.#hydratedPending.delete(unscoped);
+    this.#streamedSettled.delete(exact);
+    this.#streamedSettled.delete(unscoped);
     if (this.#hydratedPending.size === 0) {
       this.#hydratedReqId = undefined;
     }
@@ -652,6 +1119,167 @@ export class DeferredOccurrenceTracker {
       }
     }
   }
+
+  #notifyQueryListeners(): void {
+    for (const listener of Array.from(this.#queryListeners)) {
+      listener();
+    }
+  }
+
+  #emitSettlements(settlements: readonly SerializedDeferredSettlement[]): void {
+    if (this.#settlementListeners.size === 0) {
+      return;
+    }
+    const pending = this.hasPending();
+    for (const listener of Array.from(this.#settlementListeners)) {
+      listener(settlements, pending);
+    }
+  }
+}
+
+function toSettlement(
+  entry: OccurrenceEntry,
+  status: 'ready' | 'failed',
+  errors: readonly GraphQLResponseError[] | null,
+): SerializedDeferredSettlement {
+  return {
+    recordId: entry.recordId,
+    label: entry.label,
+    ...(entry.wireLabel === entry.label ? {} : { wireLabel: entry.wireLabel }),
+    ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+    path: [...entry.path],
+    status,
+    ...(errors === null || errors.length === 0 ? {} : { errors }),
+  };
+}
+
+function matchesDeferredPath(
+  occurrencePath: readonly (string | number)[],
+  specPath: readonly string[],
+): boolean {
+  let specIndex = 0;
+  for (const step of occurrencePath) {
+    if (typeof step === 'number') {
+      continue;
+    }
+    if (specPath[specIndex] !== step) {
+      return false;
+    }
+    specIndex += 1;
+  }
+  return specIndex === specPath.length;
+}
+
+interface QueryMatchableOccurrence {
+  readonly recordId: RecordId;
+  readonly path: readonly (string | number)[];
+  readonly label: string;
+  readonly wireLabel: string;
+  readonly ownerFragment?: string;
+}
+
+function lookupOccurrenceMap<
+  T extends {
+    readonly recordId: RecordId;
+    readonly label: string;
+    readonly ownerFragment?: string;
+  },
+>(
+  map: ReadonlyMap<string, T>,
+  occurrence: DeferredOccurrenceId | undefined,
+  recordId: RecordId,
+  spec: DeferredSpec,
+  ownerFragment: string,
+): T | undefined {
+  if (map.size === 0) {
+    return undefined;
+  }
+  const label = spec.sourceLabel ?? spec.label;
+  if (occurrence !== undefined) {
+    const fullPath = spec.path.length === 0 ? occurrence.path : [...occurrence.path, ...spec.path];
+    const pk = pathKeyOf(fullPath);
+    return (
+      map.get(hydratedKey(recordId, pk, ownerFragment, label)) ??
+      map.get(hydratedKey(recordId, pk, undefined, label))
+    );
+  }
+  for (const entry of map.values()) {
+    if (
+      entry.recordId === recordId &&
+      entry.label === label &&
+      (entry.ownerFragment === undefined || entry.ownerFragment === ownerFragment)
+    ) {
+      return entry;
+    }
+  }
+  return undefined;
+}
+
+function matchEntriesForQuery<T extends QueryMatchableOccurrence>(
+  map: ReadonlyMap<string, T>,
+  specPath: readonly string[],
+  targetRecords: ReadonlySet<RecordId> | undefined,
+  wireLabel: string,
+  sourceLabel: string,
+  ownerFragment: string | undefined,
+): T[] {
+  const matched: T[] = [];
+  for (const entry of map.values()) {
+    if (!matchesDeferredPath(entry.path, specPath)) {
+      continue;
+    }
+    if (targetRecords !== undefined && !targetRecords.has(entry.recordId)) {
+      continue;
+    }
+    if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
+      continue;
+    }
+    if (entry.ownerFragment !== ownerFragment) {
+      continue;
+    }
+    matched.push(entry);
+  }
+  return matched;
+}
+
+function resolveQueryTargetRecords(
+  cache: Cache,
+  artifact: Artifact,
+  path: readonly string[],
+  variables: Readonly<Record<string, unknown>>,
+): ReadonlySet<RecordId> | undefined {
+  let selection: SubscriptionSelection | undefined = artifact.selection;
+  let currentIds: RecordId[] = ['_ROOT_'];
+  for (const step of path) {
+    const field: FieldSpec | undefined = selection?.fields?.[step];
+    if (field === undefined) {
+      return undefined;
+    }
+    const fieldKey = evaluateKey(field.keyRaw, variables);
+    const nextIds: RecordId[] = [];
+    for (const currentId of currentIds) {
+      const link = cache.storage.getLink(currentId, fieldKey);
+      if (typeof link === 'string') {
+        nextIds.push(link);
+      } else if (Array.isArray(link)) {
+        for (const item of link) {
+          if (typeof item === 'string') {
+            nextIds.push(item);
+          }
+        }
+      }
+    }
+    if (nextIds.length === 0) {
+      return undefined;
+    }
+    currentIds = nextIds;
+    selection = field.selection;
+  }
+  return new Set(currentIds);
+}
+
+function errorSignature(error: GraphQLResponseError): string {
+  return `${JSON.stringify(error.path ?? [])}\0${error.message}`;
 }
 
 function appendUniqueErrors(
@@ -661,7 +1289,7 @@ function appendUniqueErrors(
 ): GraphQLResponseError[] {
   const out = target ?? [];
   for (const error of incoming) {
-    const key = `${JSON.stringify(error.path ?? [])}\0${error.message}`;
+    const key = errorSignature(error);
     if (!seen.has(key)) {
       seen.add(key);
       out.push(error);

@@ -1,0 +1,10 @@
+query DeferredProductPage($id: Int!) {
+  product(id: $id) {
+    id
+    name
+    sku
+    ... @defer(label: "details") {
+      description
+    }
+  }
+}

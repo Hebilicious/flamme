@@ -50,6 +50,7 @@ export default defineNuxtPlugin({
       forwardHeadersTo,
       fetch: $fetch.raw,
       router: useRouter(),
+      ssrEvent: import.meta.server ? nuxtApp.ssrContext?.event : undefined,
       onRequestEnd: (end) => {
         onResponseEnd(nuxtApp.ssrContext?.event, end);
       },
