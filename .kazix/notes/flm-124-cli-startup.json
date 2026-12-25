@@ -1,0 +1,7 @@
+{
+  "kind": "improvement",
+  "summary": "Start `flamme` faster: commands load on demand and Node caches the compiled code.",
+  "changes": {
+    "cli": "patch"
+  }
+}

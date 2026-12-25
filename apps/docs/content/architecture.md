@@ -36,16 +36,19 @@ compile-pipeline
 
 `@flamme-graphql/core` loads a native Rust binding via optional platform dependencies (with a WASI fallback and no JS compiler implementation; missing binaries fail loudly with `FLM2010`).
 
-| Responsibility            | Layer      | Scope                                                          |
-| ------------------------- | ---------- | -------------------------------------------------------------- |
-| Config & schema loading   | TypeScript | Loads `flamme.config.ts`, local SDL, or remote introspection   |
-| Schema indexing           | Rust       | Indexes types, fields, `@key`, and `@list` registrations       |
-| Discovery & validation    | Rust       | Scans `.gql`, `.graphql`, `.vue` in parallel; emits `FLM1xxx`  |
-| IR & artifact emission    | Rust       | Builds selection trees, masking, and virtual/disk modules      |
-| Incremental session cache | Rust       | Caches schema hash, `@list` fingerprint, and per-document IR   |
-| Plugins & atomic writes   | TypeScript | Runs `CompilerPlugin` hooks, route planning, atomic disk write |
+| Responsibility            | Layer        | Scope                                                         |
+| ------------------------- | ------------ | ------------------------------------------------------------- |
+| Config & schema loading   | TypeScript   | Loads `flamme.config.ts`, local SDL, or remote introspection  |
+| Schema indexing           | Rust         | Indexes types, fields, `@key`, and `@list` registrations      |
+| Discovery & validation    | Rust         | Scans `.gql`, `.graphql`, `.vue` in parallel; emits `FLM1xxx` |
+| IR & artifact emission    | Rust         | Builds selection trees, masking, and virtual/disk modules     |
+| Incremental session cache | Rust         | Caches schema hash, `@list` fingerprint, and per-document IR  |
+| Plugins & route planning  | TypeScript   | Runs hooks and collects plugin edits to the generated files   |
+| Atomic writes             | Rust binding | Compares the final files and renames changed ones into place  |
 
-Rust never writes to disk directly. Incremental rebuilds reuse cached IR whenever a document's text, transitive spreads, schema hash, and `@list` fingerprint are unchanged, producing output byte-identical to a cold build.
+The compiler keeps generated text in memory. Plugins can read or replace it before the driver sends the final file list to the binding. The driver removes stale files and commits the cache after a successful write.
+
+Incremental rebuilds reuse cached IR whenever a document's text, transitive spreads, schema hash, and `@list` fingerprint are unchanged, producing output byte-identical to a cold build.
 
 ::: note Plugin hooks across the Rust boundary
 Observer hooks (`config`, `configResolved`, `beforeExtract`) and emit hooks (`beforeEmit`, `afterEmit`, `routeDocuments`) run normally. Mid-compile AST hooks (`transformDocument`, `validate`, `afterExtract`) fail fast with `FLM2005`.
