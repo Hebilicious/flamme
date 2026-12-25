@@ -592,7 +592,7 @@ export class Cache {
       if (list.parents !== undefined) {
         this.lists.restoreParents(name, list.parents, 'replace');
       }
-      this.lists.seed(name, list.ids, this.storage.baseLayer());
+      this.lists.seed(name, list.ids, this.storage.baseLayer(), { preservePositions: true });
     }
 
     this.#pages.clear();
@@ -689,7 +689,7 @@ export class Cache {
         this.lists.restoreParents(name, list.parents, 'preserve');
       }
       if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
-        this.lists.seed(name, list.ids, base);
+        this.lists.seed(name, list.ids, base, { preservePositions: true });
       }
     }
 

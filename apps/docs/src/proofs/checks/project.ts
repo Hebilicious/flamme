@@ -8,7 +8,7 @@
  * is the process's own.
  *
  * The runs are shared because they cost a process each and the claims are about different parts of the
- * same output: the human lines, the `--json` record, and the exit code.
+ * same output: the default `flamme check` JSON report, the explicit `--json` report, and the exit code.
  *
  * A browser has no filesystem and no child process, so `available()` is false there and a check says so
  * instead of failing: the claim is still CI's to hold, from the same function. The filesystem and the
@@ -143,11 +143,15 @@ export async function runCheckCommands(): Promise<CheckRun> {
     let jsonParsed = false;
     try {
       const parsed: unknown = JSON.parse(json.out.join('\n'));
-      if (Array.isArray(parsed)) {
-        const records = parsed
+      const rawDiagnostics =
+        typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+          ? Reflect.get(parsed, 'diagnostics')
+          : undefined;
+      if (Array.isArray(rawDiagnostics)) {
+        const records = rawDiagnostics
           .map(diagnosticOf)
           .filter((entry): entry is CheckDiagnostic => entry !== null);
-        jsonParsed = records.length === parsed.length && records.length > 0;
+        jsonParsed = records.length === rawDiagnostics.length && records.length > 0;
         diagnostics = records;
       }
     } catch {

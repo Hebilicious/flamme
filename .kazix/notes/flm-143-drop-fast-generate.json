@@ -1,0 +1,7 @@
+{
+  "kind": "internal",
+  "summary": "`flamme generate` has one implementation: the separate path for minimal JSON configs is removed.",
+  "changes": {
+    "cli": "patch"
+  }
+}

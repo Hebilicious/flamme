@@ -36,7 +36,7 @@
     "no-underscore-dangle": [
       "error",
       {
-        "allow": ["__FLAMME_CONFIG__"]
+        "allow": ["__FLAMME_CONFIG__", "_tag"]
       }
     ],
     "typescript/ban-ts-comment": [
@@ -72,6 +72,7 @@
     "**/coverage/**",
     "**/.flamme/**",
     "**/.graphql/**",
+    "**/acidcatgen/**",
     ".moon/**"
   ]
 }
