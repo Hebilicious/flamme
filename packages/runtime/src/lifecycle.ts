@@ -26,6 +26,7 @@ import {
   dedupeConfigOf,
   requestKey,
   resolveCachePolicy,
+  stableStringify,
   type InFlightRequest,
   type RequestRegistry,
 } from './requests.js';
@@ -48,6 +49,7 @@ import {
   emptyResult,
   clientRequests,
   clientFragmentStatus,
+  clientDeferredTracker,
   pluginsFor,
 } from './client.js';
 import { ClientDisposedError } from './errors.js';
@@ -141,7 +143,17 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         options.variables ?? {},
         options.client.config.scalars,
       );
-    const deferred = cacheDeferredState(options.client.cache, options.artifact, this.#variables);
+    const queryKey = `${options.artifact.hash}::${stableStringify(this.#variables)}`;
+    const trackedDeferred = clientDeferredTracker(options.client).statusForQuery(
+      options.client.cache,
+      options.artifact,
+      this.#variables,
+      queryKey,
+    );
+    const deferred =
+      trackedDeferred?.deferred ??
+      cacheDeferredState(options.client.cache, options.artifact, this.#variables);
+    const hasNext = trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending');
     const initial = options.initialValue ?? null;
     if (
       initial !== null &&
@@ -152,14 +164,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     }
     this.#result = freezeResult<TData>({
       data: initial,
-      errors: null,
+      errors: trackedDeferred?.errors ?? null,
       fetching: options.fetching ?? options.artifact.kind === 'query',
       partial: false,
       stale: false,
       source: null,
       variables: Object.keys(this.#variables).length === 0 ? null : this.#variables,
       extensions: null,
-      hasNext: Object.values(deferred).includes('pending'),
+      hasNext,
       deferred,
     });
   }

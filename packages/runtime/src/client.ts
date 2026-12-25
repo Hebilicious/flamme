@@ -46,6 +46,12 @@ import {
   type FragmentDeferredSnapshot,
   type SerializedDeferredOccurrence,
 } from './deferred-tracker.js';
+import {
+  createSsrDeferredStream,
+  type SerializedStreamPatch,
+  type SsrDeferredStream,
+  type SsrStreamOptions,
+} from './ssr-stream.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
@@ -940,6 +946,16 @@ export class Client {
       hasNext: true,
     });
 
+    const targetRecordIds = new Set(resolved.refs.map((ref) => ref.parent));
+    const retryTarget = (status: 'ready' | 'failed') => ({
+      recordIds: targetRecordIds,
+      path: resolved.spec.path,
+      ...(resolved.spec.ownerFragment === undefined
+        ? {}
+        : { ownerFragment: resolved.spec.ownerFragment }),
+      status,
+    });
+
     const revertToFailed = (extraErrors?: readonly GraphQLResponseError[]): void => {
       if (isClientDisposed(this) || this.cache.dataEpoch !== epoch) {
         return;
@@ -953,7 +969,13 @@ export class Client {
       const nextErrors =
         extraErrors === undefined
           ? current.errors
-          : tracker.replaceQueryLabelErrors(queryKey, targetLabel, current.errors, extraErrors);
+          : tracker.replaceQueryLabelErrors(
+              queryKey,
+              targetLabel,
+              current.errors,
+              extraErrors,
+              retryTarget('failed'),
+            );
       store.set({
         ...current,
         errors: nextErrors,
@@ -973,7 +995,7 @@ export class Client {
         revertToFailed();
       },
       onComplete: ({ errors, failedDelivery }) => {
-        const nextStatus: DeferredStatus = failedDelivery ? 'failed' : 'ready';
+        const nextStatus: 'ready' | 'failed' = failedDelivery ? 'failed' : 'ready';
         const current = store.state;
         const updatedDeferred: Record<string, DeferredStatus> = {
           ...current.deferred,
@@ -999,6 +1021,7 @@ export class Client {
           targetLabel,
           current.errors,
           errors,
+          retryTarget(nextStatus),
         );
         store.set({
           ...current,
@@ -1033,16 +1056,67 @@ export class Client {
     internalsOf(this, 'hydratePendingDeferred').deferredTracker.hydratePending(entries);
   }
 
+  /**
+   * Creates a request-scoped streaming SSR `@defer` controller that captures the initial shell
+   * snapshot and emits normalized {@link SerializedStreamPatch} deltas as deferred targets settle.
+   */
+  createSsrStream(options?: SsrStreamOptions): SsrDeferredStream {
+    assertAlive(this, 'createSsrStream');
+    return createSsrDeferredStream(
+      this,
+      internalsOf(this, 'createSsrStream').deferredTracker,
+      options,
+    );
+  }
+
+  /**
+   * Applies one streamed SSR `@defer` patch on the browser: validates and merges its normalized
+   * cache delta into the base layer, settles matching deferred occurrences, and notifies live
+   * query and fragment subscribers.
+   */
+  applyStreamPatch(patch: SerializedStreamPatch, options?: Omit<HydrateOptions, 'merge'>): void {
+    assertAlive(this, 'applyStreamPatch');
+    if (typeof patch !== 'object' || patch === null || patch.v !== 2) {
+      return;
+    }
+    const tracker = internalsOf(this, 'applyStreamPatch').deferredTracker;
+    const hasCacheDelta =
+      patch.records !== undefined ||
+      patch.links !== undefined ||
+      patch.lists !== undefined ||
+      patch.pages !== undefined;
+    if (hasCacheDelta) {
+      this.cache.applyStreamDelta(
+        {
+          ...(patch.records === undefined ? {} : { records: patch.records }),
+          ...(patch.links === undefined ? {} : { links: patch.links }),
+          ...(patch.lists === undefined ? {} : { lists: patch.lists }),
+          ...(patch.pages === undefined ? {} : { pages: patch.pages }),
+          ...(patch.fetchedAt === undefined ? {} : { fetchedAt: patch.fetchedAt }),
+        },
+        options,
+      );
+    }
+    tracker.applyStreamedSettlements(patch.deferred, patch.hasNext);
+    if (hasCacheDelta) {
+      this.cache.flush();
+    }
+  }
+
   /** The masked cache read of a document, as a `QueryResult` a composable can seed from. */
   readQuery<TData>(artifact: Artifact<'query', TData>, variables: Variables): QueryResult<TData> {
     assertAlive(this, 'readQuery');
     const resolved = marshalInputs(artifact, variables, this.config.scalars);
-    const hydratedRequestId = internalsOf(this, 'readQuery').deferredTracker.hydratedRequestId();
+    const tracker = internalsOf(this, 'readQuery').deferredTracker;
+    const queryKey = `${artifact.hash}::${stableStringify(resolved)}`;
+    const activeRequestId = tracker.queryRequestId(queryKey);
+    const hydratedRequestId = tracker.hydratedRequestId();
+    const deferredRequestId = activeRequestId ?? hydratedRequestId;
     const read = readDocument<TData>(
       this.cache,
       artifact,
       resolved,
-      hydratedRequestId === undefined ? undefined : { deferredRequestId: hydratedRequestId },
+      deferredRequestId === undefined ? undefined : { deferredRequestId },
     );
     const partialOk = artifact.partial === true;
     const exposed = resolveExposedData({
@@ -1053,7 +1127,19 @@ export class Client {
       optimistic: this.cache.storage.layers.length > 1,
       artifactName: artifact.name,
     });
-    return cachedResult({ ...read, data: exposed.data }, resolved, partialOk);
+    const base = cachedResult({ ...read, data: exposed.data }, resolved, partialOk);
+    const queryDeferred = tracker.statusForQuery(this.cache, artifact, resolved, queryKey);
+    if (queryDeferred === null) {
+      return base;
+    }
+    return Object.freeze({
+      ...base,
+      hasNext: queryDeferred.hasNext,
+      deferred: queryDeferred.deferred,
+      ...(queryDeferred.errors !== null && base.errors === null
+        ? { errors: queryDeferred.errors }
+        : {}),
+    });
   }
 
   /** The unmasked connection snapshot of an artifact's paginated field (§6.8). */
