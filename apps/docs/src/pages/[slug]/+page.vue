@@ -64,7 +64,7 @@ const proofs = computed(() => page.value?.proofs ?? []);
         aria-label="Proofs"
         data-testid="page-proofs"
       >
-        <h2 class="proofs-title">Proofs</h2>
+        <h2 class="proofs-title prismatic-heading">Proofs</h2>
         <ProofCard v-for="(proof, index) in proofs" :key="index" :proof="proof" />
       </section>
       <nav class="pager" aria-label="Pagination">
@@ -138,16 +138,6 @@ const proofs = computed(() => page.value?.proofs ?? []);
 .proofs-title {
   font-size: 1.85rem;
   letter-spacing: -0.04em;
-}
-@media (forced-colors: none) {
-  .proofs-title {
-    background: var(--spectral) 0% 50% / 175% 100%;
-    background-clip: text;
-    color: transparent;
-    padding-bottom: 0.16em;
-    padding-inline-end: 0.04em;
-    animation: refracted-light 15s ease-in-out alternate infinite;
-  }
 }
 .pager {
   display: grid;

@@ -13,7 +13,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="body" :data-testid="testId" v-html="html" />
+  <div class="body prismatic-headings" :data-testid="testId" v-html="html" />
 </template>
 
 <style scoped>
@@ -50,17 +50,6 @@ defineProps<{
 .body :deep(h2:first-child),
 .body :deep(h3:first-child) {
   margin-top: 0;
-}
-@media (forced-colors: none) {
-  .body :deep(h1),
-  .body :deep(h2) {
-    background: var(--spectral) 0% 50% / 175% 100%;
-    background-clip: text;
-    color: transparent;
-    padding-bottom: 0.16em;
-    padding-inline-end: 0.04em;
-    animation: refracted-light 15s ease-in-out alternate infinite;
-  }
 }
 .body :deep(p),
 .body :deep(li) {

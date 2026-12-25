@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
             <span class="ref-group">{{ entry.exports }} exports</span>
           </div>
 
-          <h1>{{ entry.packageName }}</h1>
+          <h1 class="prismatic-heading">{{ entry.packageName }}</h1>
 
           <div v-if="entry.subpaths.length > 0" class="subpaths-bar">
             <span class="subpaths-label">Subpaths:</span>
@@ -341,16 +341,6 @@ onBeforeUnmount(() => {
   font-size: clamp(1.65rem, 3vw, 2.3rem);
   letter-spacing: -0.035em;
   line-height: 1.2;
-}
-@media (forced-colors: none) {
-  .ref-detail h1 {
-    background: var(--spectral) 0% 50% / 175% 100%;
-    background-clip: text;
-    color: transparent;
-    padding-bottom: 0.16em;
-    padding-inline-end: 0.04em;
-    animation: refracted-light 15s ease-in-out alternate infinite;
-  }
 }
 .subpaths-bar {
   display: flex;

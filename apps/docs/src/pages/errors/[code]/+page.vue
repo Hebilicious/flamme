@@ -158,7 +158,7 @@ onBeforeUnmount(() => {
             <span class="error-group">{{ entry.group }}</span>
           </div>
 
-          <h1>{{ entry.title }}</h1>
+          <h1 class="prismatic-heading">{{ entry.title }}</h1>
 
           <ProseBody :html="entry.html" test-id="error-body" />
         </article>
@@ -423,16 +423,6 @@ onBeforeUnmount(() => {
   font-size: clamp(1.65rem, 3vw, 2.3rem);
   letter-spacing: -0.035em;
   line-height: 1.2;
-}
-@media (forced-colors: none) {
-  .error-detail h1 {
-    background: var(--spectral) 0% 50% / 175% 100%;
-    background-clip: text;
-    color: transparent;
-    padding-bottom: 0.16em;
-    padding-inline-end: 0.04em;
-    animation: refracted-light 15s ease-in-out alternate infinite;
-  }
 }
 .error-detail :deep(.body :is(.code-block pre, li code)) {
   white-space: pre-wrap;

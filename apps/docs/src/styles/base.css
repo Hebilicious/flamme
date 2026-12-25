@@ -281,6 +281,17 @@ html[data-theme='light'] .wordmark {
     background-position: 100% 50%;
   }
 }
+@media (forced-colors: none) {
+  .prismatic-heading,
+  .prismatic-headings :is(h1, h2) {
+    background: var(--spectral) 0% 50% / 175% 100%;
+    background-clip: text;
+    color: transparent;
+    padding-bottom: 0.16em;
+    padding-inline-end: 0.04em;
+    animation: refracted-light 15s ease-in-out alternate infinite;
+  }
+}
 @keyframes rising {
   from {
     opacity: 0.6;

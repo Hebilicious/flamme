@@ -62,7 +62,7 @@ const lessons = [
 </script>
 
 <template>
-  <div class="landing">
+  <div class="landing prismatic-headings">
     <section class="hero">
       <SolarScene class="scene" />
       <div class="copy">
@@ -519,15 +519,6 @@ h2 {
   }
 }
 @media (forced-colors: none) {
-  h1,
-  h2 {
-    background: var(--spectral) 0% 50% / 175% 100%;
-    background-clip: text;
-    color: transparent;
-    padding-bottom: 0.16em;
-    padding-inline-end: 0.04em;
-    animation: refracted-light 15s ease-in-out alternate infinite;
-  }
   :is(h1, h2) em {
     background: var(--gilt);
     background-clip: text;
