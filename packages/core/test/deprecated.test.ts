@@ -195,34 +195,35 @@ describe('FLM1031 — introspection deprecation parity', () => {
         : '';
 
     try {
-      const introspected = await readSchemaSourceForCompiler({ url, projectDir: process.cwd() });
-      expect(introspected.sdl).toContain(
-        'oldName: String @deprecated(reason: "Use name instead.")',
-      );
-      expect(introspected.sdl).toContain('bareOld: String @deprecated');
-      expect(introspected.sdl).toContain('legacyLabel: String @deprecated(reason: "Use name.")');
-      expect(introspected.sdl).toContain('oldCode: String @deprecated');
-      expect(introspected.sdl).toContain('MEGA @deprecated(reason: "Mega evolution was removed.")');
-      expect(introspected.sdl).toContain('LEGACY @deprecated');
-
-      const docs = {
+      const project = await createFixtureProject({
         'src/Q.gql':
           'query Q { species(id: 1) { id oldName bareOld } named { legacyLabel oldCode } a: count(form: MEGA) b: count(form: LEGACY) }\n',
-      };
-      const fromSdl = await compileFixture(
-        { 'schema.graphql': INTROSPECTION_DEPRECATED_SDL, ...docs },
-        { include: ['src/**/*.gql'] },
-      );
-      const urlProject = await createFixtureProject(docs);
+      });
       try {
-        const fromUrl = await compileDocuments(
-          resolveConfig({ url, include: ['src/**/*.gql'] }, urlProject.root),
+        const fromSdl = await compileDocuments(
+          resolveConfig(
+            { schema: INTROSPECTION_DEPRECATED_SDL, include: ['src/**/*.gql'] },
+            project.root,
+          ),
         );
+        const fromUrl = await compileDocuments(
+          resolveConfig({ url, include: ['src/**/*.gql'] }, project.root),
+        );
+        const introspectedSdl = fromUrl.schema?.sdl ?? '';
+        expect(introspectedSdl).toContain(
+          'oldName: String @deprecated(reason: "Use name instead.")',
+        );
+        expect(introspectedSdl).toContain('bareOld: String @deprecated');
+        expect(introspectedSdl).toContain('legacyLabel: String @deprecated(reason: "Use name.")');
+        expect(introspectedSdl).toContain('oldCode: String @deprecated');
+        expect(introspectedSdl).toContain(
+          'MEGA @deprecated(reason: "Mega evolution was removed.")',
+        );
+        expect(introspectedSdl).toContain('LEGACY @deprecated');
         expect(deprecations(fromUrl.diagnostics)).toEqual(deprecations(fromSdl.diagnostics));
         expect(deprecations(fromUrl.diagnostics)).toHaveLength(6);
       } finally {
-        await fromSdl.dispose();
-        await urlProject.dispose();
+        await project.dispose();
       }
     } finally {
       await new Promise<void>((resolve) => {

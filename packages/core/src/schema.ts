@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 
-import type { IntrospectionQuery, IntrospectionType } from 'graphql';
+import type { IntrospectionQuery } from 'graphql';
 
 import type { ScalarConfig, TypeConfig } from './config.js';
 import { SchemaError, errorMessage } from './diagnostics.js';
@@ -222,53 +222,31 @@ function normalizeIntrospectionDeprecations(
   if (!Array.isArray(schema.types)) {
     return query;
   }
-  let changed = false;
-  const types: IntrospectionType[] = [];
+  const types = [];
   for (const type of schema.types) {
-    if (type.kind === 'OBJECT' || type.kind === 'INTERFACE') {
-      const fields = normalizeDeprecatedEntries(type.fields, defaultReason);
-      if (fields !== type.fields) {
-        changed = true;
-        types.push({ ...type, fields });
-        continue;
+    if ((type.kind === 'OBJECT' || type.kind === 'INTERFACE') && Array.isArray(type.fields)) {
+      const fields = [];
+      for (const field of type.fields) {
+        fields.push(
+          field.isDeprecated
+            ? { ...field, deprecationReason: field.deprecationReason ?? defaultReason }
+            : field,
+        );
       }
-    } else if (type.kind === 'ENUM') {
-      const enumValues = normalizeDeprecatedEntries(type.enumValues, defaultReason);
-      if (enumValues !== type.enumValues) {
-        changed = true;
-        types.push({ ...type, enumValues });
-        continue;
+      types.push({ ...type, fields });
+    } else if (type.kind === 'ENUM' && Array.isArray(type.enumValues)) {
+      const enumValues = [];
+      for (const value of type.enumValues) {
+        enumValues.push(
+          value.isDeprecated
+            ? { ...value, deprecationReason: value.deprecationReason ?? defaultReason }
+            : value,
+        );
       }
-    }
-    types.push(type);
-  }
-  if (!changed) {
-    return query;
-  }
-  return {
-    ...query,
-    __schema: { ...schema, types },
-  };
-}
-
-function normalizeDeprecatedEntries<
-  T extends { readonly isDeprecated: boolean; readonly deprecationReason?: string | null },
->(entries: readonly T[], defaultReason: string): readonly T[] {
-  if (!Array.isArray(entries)) {
-    return entries;
-  }
-  let changed = false;
-  const next: T[] = [];
-  for (const entry of entries) {
-    if (
-      entry.isDeprecated &&
-      (entry.deprecationReason === null || entry.deprecationReason === undefined)
-    ) {
-      changed = true;
-      next.push({ ...entry, deprecationReason: defaultReason });
+      types.push({ ...type, enumValues });
     } else {
-      next.push(entry);
+      types.push(type);
     }
   }
-  return changed ? next : entries;
+  return { ...query, __schema: { ...schema, types } };
 }
