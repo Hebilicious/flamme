@@ -255,6 +255,11 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
             errors: [{ message: 'Bio forbidden', path: ['node', 'bio'] }],
           };
         }
+        if (request.variables['id'] === '4') {
+          return {
+            data: { node: { __typename: 'User', id: '4', bio: 'Recovered with field overlay' } },
+          };
+        }
         return {
           data: { node: { __typename: 'User', id: '2', bio: 'Recovered despite unrelated layer' } },
         };
@@ -265,10 +270,13 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
     flamme.client.cache.storage.set('User:1', 'id', '1', base);
     flamme.client.cache.storage.set('User:2', '__typename', 'User', base);
     flamme.client.cache.storage.set('User:2', 'id', '2', base);
+    flamme.client.cache.storage.set('User:4', '__typename', 'User', base);
+    flamme.client.cache.storage.set('User:4', 'id', '4', base);
 
     const unrelatedLayer = flamme.client.cache.createLayer(true);
     flamme.client.cache.storage.set('User:99', '__typename', 'User', unrelatedLayer);
     flamme.client.cache.storage.set('User:99', 'id', '99', unrelatedLayer);
+    flamme.client.cache.storage.set('User:4', 'name', 'Optimistic', unrelatedLayer);
 
     const target = ref<BioKey>({
       ' $fragments': { UserBio: { parent: 'User:2', variables: {} } },
@@ -286,6 +294,12 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
 
     const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
     await waitFor(() => wrapper.vm.frag.data.value?.bio === 'Recovered despite unrelated layer');
+    expect(wrapper.vm.frag.errors.value).toBeNull();
+
+    target.value = {
+      ' $fragments': { UserBio: { parent: 'User:4', variables: {} } },
+    };
+    await waitFor(() => wrapper.vm.frag.data.value?.bio === 'Recovered with field overlay');
     expect(wrapper.vm.frag.errors.value).toBeNull();
 
     target.value = {

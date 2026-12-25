@@ -267,7 +267,14 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
   }
 
   function hasOptimisticOverlayForTarget(target: FragmentReference): boolean {
-    return client.cache.storage.hasOptimisticOverlay(target.parent);
+    const storage = client.cache.storage;
+    if (!storage.hasOptimisticOverlay(target.parent)) {
+      return false;
+    }
+    if (!storage.hasRecord(target.parent, storage.baseLayer())) {
+      return true;
+    }
+    return storage.layers.some((layer) => layer.optimistic && layer.deleted.has(target.parent));
   }
 
   function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {

@@ -429,7 +429,7 @@ const SHA256_K = new Uint32Array([
 ]);
 
 /** Computes lowercase SHA-256 hex of UTF-8 `text` synchronously for D2-compliant dynamic hashes. */
-function sha256Hex(text: string): string {
+export function sha256Hex(text: string): string {
   const bytes = new TextEncoder().encode(text);
   const bitLen = bytes.length * 8;
   const paddedLen = ((bytes.length + 9 + 63) >> 6) << 6;
