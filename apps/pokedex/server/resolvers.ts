@@ -1,39 +1,44 @@
 /**
- * Resolvers for the fixture API.
+ * Resolvers for the Pokédex Edge GraphQL API.
  *
- * Independent reimplementation, written for interoperability testing against the
- * schema shape documented in `research/pokedex-example-spec.md` (section D). No
- * resolver source was copied from Houdini's `intro` example. Observable
- * behaviour keeps the documents working: names/types are capitalised for the
- * `Type` enum, `pokedexNumber` mirrors `id`, `favorite` reads the in-memory
- * favourites, and both connections page through `connectionFromArray`.
- *
- * `Query.speciesList` is the list view's read: it filters the dataset with the rules both sides
- * share (`shared/dex-search.ts`) and windows the result with `limit`/`offset`, so a client that
- * wants a page of a filtered dex asks for one. `speciesListCount` is the match count before the
- * window, which is what a paging client shows as "N results".
+ * Preserves full interoperability with the Houdini Pokédex fixture shape while
+ * serving complete PokemonDB-grade data (abilities, move metadata & learners,
+ * 18x18 type defenses & chart, branching evolution edges, verified 3D forms,
+ * battle party, and trainer field notes) from the precompiled dataset.
  */
 import { GraphQLError } from 'graphql';
 
-import { filterDex } from '../shared/dex-search.js';
+import { filterDex, normalizeSearchText } from '../shared/dex-search.js';
+import { EVERY_GENERATION, newestGeneration } from '../shared/learnset.js';
+import {
+  buildFullTypeChart,
+  catchProbabilityPercent,
+  computeTypeDefenses,
+  eggCycleSteps,
+  parseGenderRate,
+  type EffectivenessBucket,
+} from '../shared/type-chart.js';
+import type { MoveRecord, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
+import type {
+  AbilityRecord,
+  DamageClass,
+  EvolutionEdgeRecord,
+  FlavorEntryRecord,
+  Model3DVariant,
+  SpeciesExtendedRecord,
+} from '../data/extended.js';
+
+import { connectionFromArray, type Connection, type ConnectionArgs } from './connections.js';
+import { dataset } from './dataset.js';
+import { extendedIndex } from './extended-dataset.js';
+import type { PokedexContext, SpeciesFavoriteToggledEvent } from './context.js';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 }
-import { EVERY_GENERATION, newestGeneration } from '../shared/learnset.js';
-import type { MoveRecord, SpeciesMoveRecord, SpeciesRecord } from '../data/dataset.js';
 
-import { connectionFromArray, type Connection, type ConnectionArgs } from './connections.js';
-import { dataset } from './dataset.js';
-import type { PokedexContext, SpeciesFavoriteToggledEvent } from './context.js';
-
-/**
- * The `Type` enum's values, in the SDL's order. `Query.types` answers with this list rather than
- * with the dataset's distinct types, because a client's filter bar should not change shape when a
- * type happens to have no member in the dataset.
- */
 const TYPE_VALUES: readonly string[] = [
   'Grass',
   'Poison',
@@ -55,35 +60,44 @@ const TYPE_VALUES: readonly string[] = [
   'Dark',
 ];
 
+const BUCKET_ENUM: Readonly<Record<EffectivenessBucket, string>> = {
+  immune: 'Immune',
+  'quad-resist': 'QuadResist',
+  resist: 'Resist',
+  neutral: 'Neutral',
+  weak: 'Weak',
+  'quad-weak': 'QuadWeak',
+};
+
+const DAMAGE_CLASS_ENUM: Readonly<Record<DamageClass, string>> = {
+  physical: 'Physical',
+  special: 'Special',
+  status: 'Status',
+};
+
+const MAX_PARTY_SIZE = 6;
+const MAX_NOTE_LENGTH = 1000;
+
 export interface SpeciesConnectionPayload extends Connection<SpeciesRecord> {
   totalCount: number;
+}
+
+export interface MoveWithSlug extends MoveRecord {
+  readonly slug: string;
 }
 
 export interface SpeciesMoveNode {
   learned_at: number;
   method: string;
-  /** The generation whose games list this entry, 1..9. */
   generation: number;
-  move: MoveRecord | undefined;
+  move: MoveWithSlug | undefined;
 }
 
 export interface SpeciesMoveConnectionPayload extends Connection<SpeciesMoveNode> {
   totalCount: number;
 }
 
-/**
- * `Species.moves`' arguments: the connection window plus the generation filter.
- *
- * `generation` is a filter, not a window: a value the species has no learnset for answers an empty
- * connection rather than an error, and `totalCount` is the count **after** the filter.
- */
 export interface SpeciesMoveQueryArgs extends ConnectionArgs {
-  /**
-   * The generation whose learnset to serve, 1..9. Absent, it is the newest generation the species
-   * appears in (`shared/learnset.ts`), which is what a client that does not care about the partition
-   * wants: Gen 9's own learnset where there is one, the last games the species was printed in
-   * otherwise. `0` ({@link EVERY_GENERATION}) serves every generation, oldest first.
-   */
   generation?: number | null;
 }
 
@@ -92,15 +106,20 @@ export interface SpeciesQueryArgs {
   delay?: number | null;
 }
 
-/** `NameFormat`: how `Species.name` writes a name, the display name or the API slug. */
 export type NameFormat = 'Display' | 'Slug';
 
-/** `Query.speciesList`'s arguments: the filter bar on the wire. */
 export interface SpeciesListQueryArgs {
   search?: string | null;
-  /** A `Type` enum value (`Grass`), matched against the species' types case-insensitively. */
   type?: string | null;
   generation?: number | null;
+  limit?: number | null;
+  offset?: number | null;
+}
+
+export interface MovesQueryArgs {
+  search?: string | null;
+  type?: string | null;
+  damageClass?: string | null;
   limit?: number | null;
   offset?: number | null;
 }
@@ -109,9 +128,89 @@ export interface SpeciesFavoriteToggledPayload {
   species: SpeciesRecord | undefined;
 }
 
-/** The answer both favourite writes give: the species, whose `favorite` is its state *after* the write. */
 export interface SetFavoritePayload {
   species: SpeciesRecord | undefined;
+}
+
+export interface SetPartyPayload {
+  party: SpeciesRecord[];
+}
+
+export interface SetNotePayload {
+  species: SpeciesRecord | undefined;
+  note: string;
+}
+
+export interface ResolvedTypeDefense {
+  readonly type: string;
+  readonly multiplier: number;
+  readonly bucket: string;
+}
+
+export interface ResolvedTypeMatchup {
+  readonly attack: string;
+  readonly defense: string;
+  readonly multiplier: number;
+}
+
+export interface ResolvedSpeciesAbility {
+  readonly ability: AbilityRecord;
+  readonly isHidden: boolean;
+  readonly slot: number;
+}
+
+export interface ResolvedEvolutionEdge {
+  readonly from: SpeciesRecord;
+  readonly to: SpeciesRecord;
+  readonly trigger: string;
+  readonly minLevel: number | null;
+  readonly item: string | null;
+  readonly heldItem: string | null;
+  readonly minHappiness: number | null;
+  readonly timeOfDay: string | null;
+  readonly conditionText: string;
+}
+
+export interface ResolvedSpeciesClassification {
+  readonly genus: string;
+  readonly japaneseName: string;
+  readonly isLegendary: boolean;
+  readonly isMythical: boolean;
+  readonly isBaby: boolean;
+  readonly isStarter: boolean;
+  readonly isUltraBeast: boolean;
+  readonly isParadox: boolean;
+  readonly habitat: string | null;
+  readonly color: string;
+  readonly shape: string;
+}
+
+export interface ResolvedSpeciesTraining {
+  readonly evYield: Readonly<Record<string, number>>;
+  readonly captureRate: number;
+  readonly catchProbability: number;
+  readonly baseHappiness: number;
+  readonly baseExperience: number;
+  readonly growthRate: string;
+}
+
+export interface ResolvedSpeciesBreeding {
+  readonly eggGroups: readonly string[];
+  readonly genderRate: number;
+  readonly malePercent: number;
+  readonly femalePercent: number;
+  readonly genderless: boolean;
+  readonly hatchCounter: number;
+  readonly eggSteps: number;
+}
+
+export interface ResolvedSpeciesMedia {
+  readonly artwork: string;
+  readonly artworkShiny: string;
+  readonly cryLatest: string;
+  readonly cryLegacy: string | null;
+  readonly has3d: boolean;
+  readonly models3d: readonly Model3DVariant[];
 }
 
 export interface PokedexResolvers {
@@ -131,6 +230,17 @@ export interface PokedexResolvers {
       args: Record<string, never>,
       context: PokedexContext | undefined,
     ) => (SpeciesRecord | undefined)[];
+    ability: (source: unknown, args: { slug: string }) => AbilityRecord | null;
+    abilities: (source: unknown, args: { search?: string | null }) => AbilityRecord[];
+    move: (source: unknown, args: { slug: string }) => MoveWithSlug | null;
+    moves: (source: unknown, args: MovesQueryArgs) => MoveWithSlug[];
+    typeChart: (source: unknown, args: Record<string, never>) => ResolvedTypeMatchup[];
+    party: (
+      source: unknown,
+      args: Record<string, never>,
+      context: PokedexContext | undefined,
+    ) => SpeciesRecord[];
+    compareSpecies: (source: unknown, args: { ids: readonly number[] }) => SpeciesRecord[];
   };
   Mutation: {
     toggleFavorite: (
@@ -138,17 +248,21 @@ export interface PokedexResolvers {
       args: { id: number },
       context: PokedexContext | undefined,
     ) => SpeciesFavoriteToggledPayload;
-    /**
-     * The idempotent write. `favorite` is the state to reach, not a delta: the resolver writes that
-     * value into the set and answers with the species, so a client that sends the same write twice
-     * (a double click, a replay after a reload) ends in the state it asked for rather than the
-     * opposite of it.
-     */
     setFavorite: (
       source: unknown,
       args: { id: number; favorite: boolean },
       context: PokedexContext | undefined,
     ) => SetFavoritePayload;
+    setParty: (
+      source: unknown,
+      args: { ids: readonly number[] },
+      context: PokedexContext | undefined,
+    ) => SetPartyPayload;
+    setNote: (
+      source: unknown,
+      args: { id: number; note: string },
+      context: PokedexContext | undefined,
+    ) => SetNotePayload;
   };
   Subscription: {
     speciesFavoriteToggled: {
@@ -171,9 +285,45 @@ export interface PokedexResolvers {
     ) => boolean;
     evolution_chain: (source: SpeciesRecord) => (SpeciesRecord | undefined)[];
     moves: (source: SpeciesRecord, args: SpeciesMoveQueryArgs) => SpeciesMoveConnectionPayload;
+    baseStatTotal: (source: SpeciesRecord) => number;
+    statRank: (source: SpeciesRecord) => number;
+    statPercentile: (source: SpeciesRecord) => number;
+    classification: (source: SpeciesRecord) => ResolvedSpeciesClassification;
+    abilities: (source: SpeciesRecord) => ResolvedSpeciesAbility[];
+    training: (source: SpeciesRecord) => ResolvedSpeciesTraining;
+    breeding: (source: SpeciesRecord) => ResolvedSpeciesBreeding;
+    typeDefenses: (source: SpeciesRecord) => ResolvedTypeDefense[];
+    flavorEntries: (source: SpeciesRecord) => readonly FlavorEntryRecord[];
+    evolutionEdges: (source: SpeciesRecord) => ResolvedEvolutionEdge[];
+    media: (source: SpeciesRecord) => ResolvedSpeciesMedia;
+    inParty: (
+      source: SpeciesRecord,
+      args: Record<string, never>,
+      context: PokedexContext | undefined,
+    ) => boolean;
+    note: (
+      source: SpeciesRecord,
+      args: Record<string, never>,
+      context: PokedexContext | undefined,
+    ) => string;
   };
   Move: {
-    type: (source: MoveRecord) => string;
+    slug: (source: MoveWithSlug) => string;
+    type: (source: MoveWithSlug) => string;
+    damageClass: (source: MoveWithSlug) => string;
+    priority: (source: MoveWithSlug) => number;
+    effectChance: (source: MoveWithSlug) => number | null;
+    shortEffect: (source: MoveWithSlug) => string;
+    target: (source: MoveWithSlug) => string;
+    learnerCount: (source: MoveWithSlug) => number;
+    learners: (
+      source: MoveWithSlug,
+      args: { limit?: number | null; offset?: number | null },
+    ) => SpeciesRecord[];
+  };
+  Ability: {
+    speciesCount: (source: AbilityRecord) => number;
+    species: (source: AbilityRecord) => readonly SpeciesRecord[];
   };
 }
 
@@ -181,11 +331,66 @@ const capitalize = (value: string): string => value.charAt(0).toUpperCase() + va
 
 const speciesAt = (id: number): SpeciesRecord | undefined => dataset.species[id - 1];
 
-/**
- * The dataset entries one `speciesList` call matches, before `limit`/`offset`. The filter rules are
- * the app's own (`shared/dex-search.ts`), which is what keeps a local search and a server search
- * from disagreeing.
- */
+const ALL_MOVES: readonly MoveWithSlug[] = Object.entries(dataset.moves)
+  .map(([slug, move]): MoveWithSlug => ({
+    slug,
+    name: move.name,
+    type: move.type,
+    power: move.power,
+    accuracy: move.accuracy,
+    pp: move.pp,
+  }))
+  .toSorted((a, b) => a.name.localeCompare(b.name));
+
+const FULL_TYPE_CHART: readonly ResolvedTypeMatchup[] = buildFullTypeChart().map((entry) => ({
+  attack: capitalize(entry.attack),
+  defense: capitalize(entry.defense),
+  multiplier: entry.multiplier,
+}));
+
+function extendedOf(source: SpeciesRecord): SpeciesExtendedRecord {
+  const record = extendedIndex.speciesExtendedById.get(source.id);
+  if (record !== undefined) {
+    return record;
+  }
+  return {
+    id: source.id,
+    genus: 'Pokémon',
+    japaneseName: '',
+    abilities: [],
+    evYield: { hp: 0, attack: 0, defense: 0, 'special-attack': 0, 'special-defense': 0, speed: 0 },
+    captureRate: 45,
+    baseHappiness: 50,
+    baseExperience: 0,
+    growthRate: 'medium',
+    eggGroups: [],
+    genderRate: -1,
+    hatchCounter: 20,
+    isLegendary: false,
+    isMythical: false,
+    isBaby: false,
+    isStarter: false,
+    isUltraBeast: false,
+    isParadox: false,
+    habitat: null,
+    color: 'unknown',
+    shape: 'upright',
+    flavorEntries: [{ version: 'Pokédex', text: source.flavor_text }],
+    models3d: [],
+    artwork: source.sprites.front,
+    artworkShiny: source.sprites.front,
+    cryLatest: '',
+    cryLegacy: null,
+  };
+}
+
+function moveSlugOf(source: MoveWithSlug | MoveRecord): string {
+  if ('slug' in source && typeof source.slug === 'string') {
+    return source.slug;
+  }
+  return extendedIndex.moveSlugByName.get(source.name) ?? source.name.toLowerCase();
+}
+
 function matchesFor(args: SpeciesListQueryArgs): SpeciesRecord[] {
   return filterDex(dataset.species, {
     search: args.search ?? '',
@@ -194,15 +399,6 @@ function matchesFor(args: SpeciesListQueryArgs): SpeciesRecord[] {
   });
 }
 
-/**
- * The learnset references one `Species.moves` call serves.
- *
- * Three cases, in the order the argument's own documentation gives them: a generation (`1..9`) is
- * that partition; {@link EVERY_GENERATION} is all of them (the app's one read per species, whose
- * generation chips then filter in memory); absent is the newest generation the species appears in
- * (`shared/learnset.ts`), which is what a client that does not care about the partition wants.
- * A generation the species is not in is an empty connection, not an error: it is a filter.
- */
 function servedMoves(
   source: SpeciesRecord,
   generation: number | null,
@@ -215,7 +411,6 @@ function servedMoves(
 }
 
 export function createResolvers(context: PokedexContext): PokedexResolvers {
-  /** Per-execution context wins; the schema instance's context is the default. */
   const pickContext = (executionContext: PokedexContext | undefined): PokedexContext =>
     executionContext ?? context;
 
@@ -237,18 +432,14 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
         return { ...connection, totalCount: dataset.species.length };
       },
 
-      /**
-       * The list view's read. The filters are the app's own rules (`shared/dex-search.ts`), so a
-       * client that filters locally and a client that asks the server get the same rows; `limit`
-       * and `offset` window the filtered array, which is all the paging a list view needs.
-       */
       speciesList(_source, args) {
         const matches = matchesFor(args);
         const limit = args.limit ?? matches.length;
         if (limit < 0) {
           throw new GraphQLError('Argument "limit" must be a non-negative integer');
         }
-        return matches.slice(Math.max(0, args.offset ?? 0), Math.max(0, args.offset ?? 0) + limit);
+        const offset = Math.max(0, args.offset ?? 0);
+        return matches.slice(offset, offset + limit);
       },
 
       speciesListCount(_source, args) {
@@ -266,6 +457,80 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
       favorites(_source, _args, executionContext) {
         return [...pickContext(executionContext).favorites].map((id) => speciesAt(id));
       },
+
+      ability(_source, { slug }) {
+        return extendedIndex.abilitiesBySlug[slug.toLowerCase()] ?? null;
+      },
+
+      abilities(_source, { search }) {
+        const needle = normalizeSearchText(search ?? '');
+        if (needle.length === 0) {
+          return [...extendedIndex.data.abilityList];
+        }
+        return extendedIndex.data.abilityList.filter((entry) => {
+          const haystack = normalizeSearchText(`${entry.name} ${entry.slug} ${entry.shortEffect}`);
+          return needle.split(' ').every((word) => haystack.includes(word));
+        });
+      },
+
+      move(_source, { slug }) {
+        const normalized = slug.toLowerCase();
+        const found = dataset.moves[normalized];
+        return found === undefined ? null : { ...found, slug: normalized };
+      },
+
+      moves(_source, args) {
+        const needle = normalizeSearchText(args.search ?? '');
+        const wantedType =
+          args.type === undefined || args.type === null ? null : args.type.toLowerCase();
+        const wantedClass =
+          args.damageClass === undefined || args.damageClass === null
+            ? null
+            : args.damageClass.toLowerCase();
+
+        const filtered = ALL_MOVES.filter((entry) => {
+          if (wantedType !== null && entry.type.toLowerCase() !== wantedType) {
+            return false;
+          }
+          const meta = extendedIndex.moveMetaBySlug[entry.slug];
+          if (wantedClass !== null && (meta?.damageClass ?? 'status') !== wantedClass) {
+            return false;
+          }
+          if (needle.length > 0) {
+            const haystack = normalizeSearchText(
+              `${entry.name} ${entry.slug} ${meta?.shortEffect ?? ''}`,
+            );
+            if (!needle.split(' ').every((word) => haystack.includes(word))) {
+              return false;
+            }
+          }
+          return true;
+        });
+
+        const offset = Math.max(0, args.offset ?? 0);
+        const limit = args.limit ?? filtered.length;
+        if (limit < 0) {
+          throw new GraphQLError('Argument "limit" must be a non-negative integer');
+        }
+        return filtered.slice(offset, offset + limit);
+      },
+
+      typeChart() {
+        return [...FULL_TYPE_CHART];
+      },
+
+      party(_source, _args, executionContext) {
+        return pickContext(executionContext)
+          .party.map((id) => speciesAt(id))
+          .filter((entry): entry is SpeciesRecord => entry !== undefined);
+      },
+
+      compareSpecies(_source, { ids }) {
+        const unique = [...new Set(ids)].slice(0, MAX_PARTY_SIZE);
+        return unique
+          .map((id) => speciesAt(id))
+          .filter((entry): entry is SpeciesRecord => entry !== undefined);
+      },
     },
 
     Mutation: {
@@ -282,13 +547,6 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
         return { species };
       },
 
-      /**
-       * Sets the state. The set is the single source of membership, so `favorite: true` adds the id
-       * and `favorite: false` removes it; both are no-ops when the set already holds that state, which
-       * is what makes the write safe to replay. The answer is the species read back through the same
-       * `favorite` resolver the queries use, so the client's reconcile compares against the truth
-       * rather than against an echo of its own request.
-       */
       setFavorite(_source, { id, favorite }, executionContext) {
         const mutationContext = pickContext(executionContext);
         mutationContext.writes += 1;
@@ -305,6 +563,38 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
           mutationContext.events.publish({ species });
         }
         return { species };
+      },
+
+      setParty(_source, { ids }, executionContext) {
+        const mutationContext = pickContext(executionContext);
+        mutationContext.writes += 1;
+        const valid: number[] = [];
+        for (const id of ids) {
+          if (valid.length >= MAX_PARTY_SIZE) {
+            break;
+          }
+          if (!valid.includes(id) && speciesAt(id) !== undefined) {
+            valid.push(id);
+          }
+        }
+        mutationContext.party = valid;
+        return {
+          party: valid
+            .map((id) => speciesAt(id))
+            .filter((entry): entry is SpeciesRecord => entry !== undefined),
+        };
+      },
+
+      setNote(_source, { id, note }, executionContext) {
+        const mutationContext = pickContext(executionContext);
+        mutationContext.writes += 1;
+        const trimmed = note.slice(0, MAX_NOTE_LENGTH);
+        if (trimmed.trim().length === 0) {
+          mutationContext.notes.delete(id);
+        } else {
+          mutationContext.notes.set(id, trimmed);
+        }
+        return { species: speciesAt(id), note: trimmed };
       },
     },
 
@@ -339,21 +629,203 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
 
       moves(source, args) {
         const nodes: SpeciesMoveNode[] = servedMoves(source, args.generation ?? null).map(
-          (move) => ({
-            learned_at: move.learned_at,
-            method: move.method,
-            generation: move.generation,
-            move: dataset.moves[move.name],
-          }),
+          (move) => {
+            const def = dataset.moves[move.name];
+            return {
+              learned_at: move.learned_at,
+              method: move.method,
+              generation: move.generation,
+              move: def === undefined ? undefined : { ...def, slug: move.name },
+            };
+          },
         );
         const connection = connectionFromArray(nodes, args);
         return { ...connection, totalCount: nodes.length };
       },
+
+      baseStatTotal(source) {
+        return extendedIndex.statsById.get(source.id)?.baseStatTotal ?? 0;
+      },
+
+      statRank(source) {
+        return extendedIndex.statsById.get(source.id)?.statRank ?? source.id;
+      },
+
+      statPercentile(source) {
+        return extendedIndex.statsById.get(source.id)?.statPercentile ?? 0;
+      },
+
+      classification(source) {
+        const ext = extendedOf(source);
+        return {
+          genus: ext.genus,
+          japaneseName: ext.japaneseName,
+          isLegendary: ext.isLegendary,
+          isMythical: ext.isMythical,
+          isBaby: ext.isBaby,
+          isStarter: ext.isStarter,
+          isUltraBeast: ext.isUltraBeast,
+          isParadox: ext.isParadox,
+          habitat: ext.habitat,
+          color: ext.color,
+          shape: ext.shape,
+        };
+      },
+
+      abilities(source) {
+        const ext = extendedOf(source);
+        const resolved: ResolvedSpeciesAbility[] = [];
+        for (const ref of ext.abilities) {
+          const ability = extendedIndex.abilitiesBySlug[ref.slug];
+          if (ability !== undefined) {
+            resolved.push({ ability, isHidden: ref.isHidden, slot: ref.slot });
+          }
+        }
+        return resolved;
+      },
+
+      training(source) {
+        const ext = extendedOf(source);
+        return {
+          evYield: ext.evYield,
+          captureRate: ext.captureRate,
+          catchProbability: catchProbabilityPercent(ext.captureRate),
+          baseHappiness: ext.baseHappiness,
+          baseExperience: ext.baseExperience,
+          growthRate: ext.growthRate,
+        };
+      },
+
+      breeding(source) {
+        const ext = extendedOf(source);
+        const gender = parseGenderRate(ext.genderRate);
+        return {
+          eggGroups: ext.eggGroups,
+          genderRate: ext.genderRate,
+          malePercent: gender.malePercent,
+          femalePercent: gender.femalePercent,
+          genderless: gender.genderless,
+          hatchCounter: ext.hatchCounter,
+          eggSteps: eggCycleSteps(ext.hatchCounter),
+        };
+      },
+
+      typeDefenses(source) {
+        return computeTypeDefenses(source.types).map((entry) => ({
+          type: capitalize(entry.type),
+          multiplier: entry.multiplier,
+          bucket: BUCKET_ENUM[entry.bucket],
+        }));
+      },
+
+      flavorEntries(source) {
+        const ext = extendedOf(source);
+        return ext.flavorEntries.length > 0
+          ? ext.flavorEntries
+          : [{ version: 'Pokédex', text: source.flavor_text }];
+      },
+
+      evolutionEdges(source) {
+        const key = source.evo_chain.join(',');
+        const rawEdges: readonly EvolutionEdgeRecord[] =
+          extendedIndex.evolutionEdgesByChainKey.get(key) ?? [];
+        const resolved: ResolvedEvolutionEdge[] = [];
+        for (const edge of rawEdges) {
+          const from = speciesAt(edge.fromId);
+          const to = speciesAt(edge.toId);
+          if (from !== undefined && to !== undefined) {
+            resolved.push({
+              from,
+              to,
+              trigger: edge.trigger,
+              minLevel: edge.minLevel,
+              item: edge.item,
+              heldItem: edge.heldItem,
+              minHappiness: edge.minHappiness,
+              timeOfDay: edge.timeOfDay,
+              conditionText: edge.conditionText,
+            });
+          }
+        }
+        return resolved;
+      },
+
+      media(source) {
+        const ext = extendedOf(source);
+        return {
+          artwork: ext.artwork,
+          artworkShiny: ext.artworkShiny,
+          cryLatest: ext.cryLatest,
+          cryLegacy: ext.cryLegacy,
+          has3d: ext.models3d.length > 0,
+          models3d: ext.models3d,
+        };
+      },
+
+      inParty(source, _args, executionContext) {
+        return pickContext(executionContext).party.includes(source.id);
+      },
+
+      note(source, _args, executionContext) {
+        return pickContext(executionContext).notes.get(source.id) ?? '';
+      },
     },
 
     Move: {
+      slug(source) {
+        return moveSlugOf(source);
+      },
+
       type(source) {
         return capitalize(source.type);
+      },
+
+      damageClass(source) {
+        const meta = extendedIndex.moveMetaBySlug[moveSlugOf(source)];
+        return DAMAGE_CLASS_ENUM[meta?.damageClass ?? 'status'];
+      },
+
+      priority(source) {
+        return extendedIndex.moveMetaBySlug[moveSlugOf(source)]?.priority ?? 0;
+      },
+
+      effectChance(source) {
+        return extendedIndex.moveMetaBySlug[moveSlugOf(source)]?.effectChance ?? null;
+      },
+
+      shortEffect(source) {
+        return (
+          extendedIndex.moveMetaBySlug[moveSlugOf(source)]?.shortEffect ??
+          'Inflicts regular damage with no additional effect.'
+        );
+      },
+
+      target(source) {
+        return extendedIndex.moveMetaBySlug[moveSlugOf(source)]?.target ?? 'selected-pokemon';
+      },
+
+      learnerCount(source) {
+        return extendedIndex.speciesByMove.get(moveSlugOf(source))?.length ?? 0;
+      },
+
+      learners(source, args) {
+        const all = extendedIndex.speciesByMove.get(moveSlugOf(source)) ?? [];
+        const offset = Math.max(0, args.offset ?? 0);
+        const limit = args.limit ?? all.length;
+        if (limit < 0) {
+          throw new GraphQLError('Argument "limit" must be a non-negative integer');
+        }
+        return all.slice(offset, offset + limit);
+      },
+    },
+
+    Ability: {
+      speciesCount(source) {
+        return extendedIndex.speciesByAbility.get(source.slug)?.length ?? 0;
+      },
+
+      species(source) {
+        return extendedIndex.speciesByAbility.get(source.slug) ?? [];
       },
     },
   };

@@ -1,32 +1,47 @@
-# Schema shape for the Pokédex fixture API.
+# Schema shape for the Pokédex Edge GraphQL API.
 #
-# Independent reimplementation written for interoperability testing: type,
-# field and argument names (and their nullability) follow the shape documented
-# in research/pokedex-example-spec.md section D, because that shape is the
-# interface Houdini's documents need. No schema source was copied.
+# Preserves full interoperability with the Houdini Pokédex fixture shape while
+# extending it additively into a complete PokemonDB-grade GraphQL API covering
+# all 1,025 species (Gen 1..9), abilities, move metadata, branching evolution
+# trees, 18x18 type defenses, verified Pokemon-3D-api GLB forms, Battle Party,
+# and offline-first Trainer Notes.
 scalar Map
 
 type Query {
 	pokemon(first: Int, after: String): SpeciesConnection!
 	species(id: Int!, delay: Int): Species
-	# The list view's one read: the whole dex, or a filtered window of it. `search` matches the name
-	# (either spelling), the slug and a dex-number prefix; `type` and `generation` are exact filters;
-	# `limit`/`offset` window the filtered result, so a client can page a filtered dex without any
-	# cursor bookkeeping. `speciesListCount` is the number of matches, before the window.
 	speciesList(search: String, type: Type, generation: Int, limit: Int, offset: Int): [Species!]!
 	speciesListCount(search: String, type: Type, generation: Int): Int!
-	# The filter bar's own data: every type the type filter accepts, in the enum's order.
 	types: [Type!]!
-	# The size of the National Dex this fixture serves (1025, Gen 1..9).
 	speciesCount: Int!
 	favorites: [Species!]!
+	ability(slug: String!): Ability
+	abilities(search: String): [Ability!]!
+	move(slug: String!): Move
+	moves(search: String, type: Type, damageClass: DamageClass, limit: Int, offset: Int): [Move!]!
+	typeChart: [TypeMatchup!]!
+	party: [Species!]!
+	compareSpecies(ids: [Int!]!): [Species!]!
 }
 
-# How a species name is written: the display name a reader sees (`Mr. Mime`), or the API slug the
-# dataset is keyed by (`mr-mime`). Both come from the same PokeAPI record.
 enum NameFormat {
 	Display
 	Slug
+}
+
+enum DamageClass {
+	Physical
+	Special
+	Status
+}
+
+enum EffectivenessBucket {
+	Immune
+	QuadResist
+	Resist
+	Neutral
+	Weak
+	QuadWeak
 }
 
 type Species {
@@ -37,20 +52,25 @@ type Species {
 	base_stats: Map!
 	favorite: Boolean!
 	evolution_chain: [Species!]!
-	# The learnset of **one** generation: a species' moves differ per game, so the connection is
-	# partitioned rather than unioned. `generation` (1..9) picks the partition; absent, it is the
-	# newest generation the species appears in (248 species stop before Gen 9); and `0` asks for every
-	# generation at once, which is what a client that filters the partitions in memory wants (the app's
-	# one read per species, with the generation chips free). `totalCount` is the served count, so a
-	# client can show "3 / 48" without reading every generation.
 	moves(first: Int, after: String, last: Int, before: String, generation: Int): SpeciesMoveConnection!
 	types: [Type!]!
 	sprites: SpeciesSprites!
-	# Decimetres and hectograms, as PokeAPI reports them; the app renders both units.
 	height: Int!
 	weight: Int!
-	# The generation the species was introduced in, 1..9.
 	generation: Int!
+	baseStatTotal: Int!
+	statRank: Int!
+	statPercentile: Float!
+	classification: SpeciesClassification!
+	abilities: [SpeciesAbility!]!
+	training: SpeciesTraining!
+	breeding: SpeciesBreeding!
+	typeDefenses: [TypeDefense!]!
+	flavorEntries: [FlavorEntry!]!
+	evolutionEdges: [EvolutionEdge!]!
+	media: SpeciesMedia!
+	inParty: Boolean!
+	note: String!
 }
 
 type SpeciesSprites {
@@ -58,21 +78,119 @@ type SpeciesSprites {
 	back: String!
 }
 
+type SpeciesClassification {
+	genus: String!
+	japaneseName: String!
+	isLegendary: Boolean!
+	isMythical: Boolean!
+	isBaby: Boolean!
+	isStarter: Boolean!
+	isUltraBeast: Boolean!
+	isParadox: Boolean!
+	habitat: String
+	color: String!
+	shape: String!
+}
+
+type Ability {
+	slug: String!
+	name: String!
+	shortEffect: String!
+	generation: Int!
+	speciesCount: Int!
+	species: [Species!]!
+}
+
+type SpeciesAbility {
+	ability: Ability!
+	isHidden: Boolean!
+	slot: Int!
+}
+
+type SpeciesTraining {
+	evYield: Map!
+	captureRate: Int!
+	catchProbability: Float!
+	baseHappiness: Int!
+	baseExperience: Int!
+	growthRate: String!
+}
+
+type SpeciesBreeding {
+	eggGroups: [String!]!
+	genderRate: Int!
+	malePercent: Float!
+	femalePercent: Float!
+	genderless: Boolean!
+	hatchCounter: Int!
+	eggSteps: Int!
+}
+
+type TypeDefense {
+	type: Type!
+	multiplier: Float!
+	bucket: EffectivenessBucket!
+}
+
+type TypeMatchup {
+	attack: Type!
+	defense: Type!
+	multiplier: Float!
+}
+
+type FlavorEntry {
+	version: String!
+	text: String!
+}
+
+type EvolutionEdge {
+	from: Species!
+	to: Species!
+	trigger: String!
+	minLevel: Int
+	item: String
+	heldItem: String
+	minHappiness: Int
+	timeOfDay: String
+	conditionText: String!
+}
+
+type Model3DVariant {
+	form: String!
+	label: String!
+	url: String!
+}
+
+type SpeciesMedia {
+	artwork: String!
+	artworkShiny: String!
+	cryLatest: String!
+	cryLegacy: String
+	has3d: Boolean!
+	models3d: [Model3DVariant!]!
+}
+
 type SpeciesMove {
 	learned_at: Int!
 	method: String!
-	# The generation whose games list this entry, 1..9. A move can appear in several generations (with
-	# a different method or level in each), so the entry carries the games it belongs to.
 	generation: Int!
 	move: Move!
 }
 
 type Move {
+	slug: String!
 	name: String!
 	power: Int
 	accuracy: Int
 	pp: Int!
 	type: Type
+	damageClass: DamageClass!
+	priority: Int!
+	effectChance: Int
+	shortEffect: String!
+	target: String!
+	learnerCount: Int!
+	learners(limit: Int, offset: Int): [Species!]!
 }
 
 enum Type {
@@ -126,14 +244,10 @@ type PageInfo {
 }
 
 type Mutation {
-	# Flips the favourite. Kept for the documents that want a flip and for the subscription below; the
-	# app writes with `setFavorite`, because a flip is not idempotent and a replayed flip inverts.
 	toggleFavorite(id: Int!): ToggleFavoriteOutput
-	# The **idempotent** write: it sets the state rather than flipping it, and answers with the species
-	# and its state. Writing the same value twice is the same as writing it once, so a duplicated or
-	# replayed write (a double click, an offline queue drained after a reload, two tabs) cannot leave
-	# the client showing the opposite of the server's set.
 	setFavorite(id: Int!, favorite: Boolean!): SetFavoriteOutput
+	setParty(ids: [Int!]!): SetPartyOutput!
+	setNote(id: Int!, note: String!): SetNoteOutput!
 }
 
 type ToggleFavoriteOutput {
@@ -142,6 +256,15 @@ type ToggleFavoriteOutput {
 
 type SetFavoriteOutput {
 	species: Species
+}
+
+type SetPartyOutput {
+	party: [Species!]!
+}
+
+type SetNoteOutput {
+	species: Species
+	note: String!
 }
 
 type Subscription {
