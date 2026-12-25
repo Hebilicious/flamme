@@ -675,6 +675,11 @@ function watchArtifacts(
   }
 }
 
+/** `false` for a companion the compiler derived from a document, such as a fragment's refetch query. */
+function isAuthored(record: ArtifactRecord): boolean {
+  return record.source === undefined || record.file?.endsWith(record.source) !== false;
+}
+
 /** Builds the JS module for a `.gql`/`.graphql` file matching `@flamme-graphql/content-mapper`'s export surface. */
 function buildDocumentModule(state: PluginState, records: readonly ArtifactRecord[]): string {
   const lines: string[] = [];
@@ -693,8 +698,9 @@ function buildDocumentModule(state: PluginState, records: readonly ArtifactRecor
       lines.push(`export { ${helpers.join(', ')} } from '${spec}';`);
     }
   }
-  const operations = records.filter((record) => record.kind !== 'fragment');
-  const fragments = records.filter((record) => record.kind === 'fragment');
+  const authored = records.filter(isAuthored);
+  const operations = authored.filter((record) => record.kind !== 'fragment');
+  const fragments = authored.filter((record) => record.kind === 'fragment');
   if (operations.length === 1 && operations[0] !== undefined) {
     lines.push(`export { default } from '${specOf(operations[0])}';`);
   } else if (operations.length === 0 && fragments.length === 1 && fragments[0] !== undefined) {
