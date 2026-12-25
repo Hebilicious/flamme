@@ -29,7 +29,7 @@ import Specimen3DStudio from '../src/components/Specimen3DStudio.vue';
 import StatRadar from '../src/components/StatRadar.vue';
 import StatsCalculator from '../src/components/StatsCalculator.vue';
 import TrainerNotes from '../src/components/TrainerNotes.vue';
-import { resetPartyStore, trainerNoteOf } from '../src/party-store.js';
+import { noteDraft, resetNoteDrafts } from '../src/note-drafts.js';
 import { resetTelemetry, setActiveSpecimenTypes } from '../src/telemetry.js';
 import { describeClips, loadStudio } from '../src/three-studio.js';
 import { mountApp, mountWithClient, waitFor, testRouter } from './helpers/app.js';
@@ -68,7 +68,8 @@ function button(wrapper: VaporWrapper, label: string, scope = '') {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  resetPartyStore();
+  resetNoteDrafts();
+  localStorage.clear();
   resetTelemetry();
 });
 
@@ -449,7 +450,10 @@ describe('Species dossier with the fixture schema', () => {
     await bar.find('[aria-label="Add favorite"]').trigger('click');
     await waitFor(() => view.find('#favorite').attributes('aria-pressed') === 'true', app.client);
     await bar.find('[aria-label="Add to team"]').trigger('click');
-    expect(view.find('.actions .party').attributes('aria-pressed')).toBe('true');
+    await waitFor(
+      () => view.find('.actions .party').attributes('aria-pressed') === 'true',
+      app.client,
+    );
     await open('Field');
     await open('Entries');
     await open('Defense');
@@ -638,7 +642,7 @@ describe('Trainer field notes', () => {
     const view = panel.wrapper;
     await view.find('textarea').setValue('a'.repeat(1001));
     expect(view.text()).toContain('1000 / 1000');
-    expect(trainerNoteOf(25)).toHaveLength(1000);
+    expect(noteDraft(25)).toHaveLength(1000);
     await view.find('textarea').setValue('Light Ball');
     expect(view.text()).toContain('Draft on device');
     expect(context.notes.size).toBe(0);
@@ -647,11 +651,11 @@ describe('Trainer field notes', () => {
     await waitFor(() => view.text().includes('Synced'), panel.client);
     expect(context.notes.get(25)).toBe('Light Ball');
     await button(view, 'Clear').trigger('click');
-    expect(trainerNoteOf(25)).toBe('Light Ball');
+    expect(noteDraft(25)).toBe('Light Ball');
     await button(view, 'Clear note').trigger('click');
     await waitFor(() => view.text().includes('Synced'), panel.client);
     expect(context.notes.has(25)).toBe(false);
-    expect(trainerNoteOf(25)).toBe('');
+    expect(noteDraft(25)).toBe('');
     expect(localStorage.getItem('flamme.pokedex.notes.v1')).toContain('"25":""');
   });
 
@@ -678,8 +682,8 @@ describe('Trainer field notes', () => {
     release();
     await waitFor(() => !button(view, 'Save').element.hasAttribute('disabled'), panel.client);
     expect(context.notes.get(6)).toBe('First');
-    expect(trainerNoteOf(6)).toBe('Second');
-    expect(trainerNoteOf(25)).toBe('');
+    expect(noteDraft(6)).toBe('Second');
+    expect(noteDraft(25)).toBeUndefined();
     expect(view.text()).toContain('Draft on device');
   });
 
@@ -698,7 +702,7 @@ describe('Trainer field notes', () => {
     await view.find('textarea').setValue('Retry me');
     await button(view, 'Save').trigger('click');
     await waitFor(() => view.text().includes('Save failed'), panel.client);
-    expect(trainerNoteOf(6)).toBe('Retry me');
+    expect(noteDraft(6)).toBe('Retry me');
     refused = false;
     await button(view, 'Retry').trigger('click');
     await waitFor(() => context.notes.get(6) === 'Retry me', panel.client);
@@ -771,7 +775,7 @@ describe('Trainer field notes', () => {
     });
     await panel.wrapper.find('textarea').setValue('Only here');
     expect(panel.wrapper.text()).toContain('Session only');
-    expect(trainerNoteOf(6)).toBe('Only here');
+    expect(noteDraft(6)).toBe('Only here');
   });
 });
 
@@ -1185,33 +1189,20 @@ describe('3D studio', () => {
 });
 
 describe('Stored dossiers on a fresh page load', () => {
-  it('restores valid species drafts and party slots, including explicit clears', async () => {
+  it('restores valid species drafts, including explicit clears', async () => {
     localStorage.setItem(
       'flamme.pokedex.notes.v1',
       JSON.stringify({ 6: '', 25: 'Lead', 0: 'x', 7: 2, invalid: 'y' }),
     );
-    localStorage.setItem(
-      'flamme.pokedex.party.v1',
-      JSON.stringify([6, 6, 0, 1.5, 'x', 25, 1, 2, 3, 4, 5]),
-    );
     vi.resetModules();
-    const { usePartyStore } = await import('../src/party-store.js');
-    const loaded = usePartyStore();
-    expect(loaded.notesById.value).toEqual({ 6: '', 25: 'Lead' });
-    expect(loaded.partyIds.value).toEqual([6, 25, 1, 2, 3, 4]);
+    const { noteDraft: draft } = await import('../src/note-drafts.js');
+    expect([6, 25, 0, 7].map(draft)).toEqual(['', 'Lead', undefined, undefined]);
   });
 
-  it.each([
-    ['[]', '{}'],
-    ['null', 'null'],
-    ['invalid', 'invalid'],
-  ])('ignores corrupt or malformed drafts %s and party data %s', async (notes, party) => {
+  it.each(['[]', 'null', 'invalid'])('ignores corrupt or malformed drafts %s', async (notes) => {
     localStorage.setItem('flamme.pokedex.notes.v1', notes);
-    localStorage.setItem('flamme.pokedex.party.v1', party);
     vi.resetModules();
-    const { usePartyStore } = await import('../src/party-store.js');
-    const loaded = usePartyStore();
-    expect(loaded.notesById.value).toEqual({});
-    expect(loaded.partyIds.value).toEqual([]);
+    const { noteDraft: draft } = await import('../src/note-drafts.js');
+    expect(draft(0)).toBeUndefined();
   });
 });

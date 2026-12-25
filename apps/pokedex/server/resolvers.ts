@@ -4,7 +4,8 @@
  * Preserves full interoperability with the Houdini Pokédex fixture shape while
  * serving complete PokemonDB-grade data (abilities, move metadata & learners,
  * 18x18 type defenses & chart, branching evolution edges, verified 3D forms,
- * battle party, and trainer field notes) from the precompiled dataset.
+ * and trainer field notes) from the precompiled dataset. Teams are absent on purpose: the app answers
+ * `teamBox` and the mutations that return it on the device.
  */
 import { GraphQLError } from 'graphql';
 
@@ -80,7 +81,7 @@ const DAMAGE_CLASS_ENUM: Readonly<Record<DamageClass, string>> = {
   status: 'Status',
 };
 
-const MAX_PARTY_SIZE = 6;
+const MAX_COMPARED = 6;
 const MAX_NOTE_LENGTH = 1000;
 
 export interface SpeciesConnectionPayload extends Connection<SpeciesRecord> {
@@ -123,6 +124,7 @@ export interface SpeciesQueryArgs {
 export type NameFormat = 'Display' | 'Slug';
 
 export interface SpeciesListQueryArgs {
+  ids?: readonly number[] | null;
   search?: string | null;
   type?: string | null;
   generation?: number | null;
@@ -131,6 +133,7 @@ export interface SpeciesListQueryArgs {
 }
 
 export interface MovesQueryArgs {
+  slugs?: readonly string[] | null;
   search?: string | null;
   type?: string | null;
   damageClass?: string | null;
@@ -138,7 +141,13 @@ export interface MovesQueryArgs {
   offset?: number | null;
 }
 
+export interface AbilitiesQueryArgs {
+  slugs?: readonly string[] | null;
+  search?: string | null;
+}
+
 export interface ItemsQueryArgs {
+  slugs?: readonly string[] | null;
   search?: string | null;
   group?: string | null;
   champions?: boolean | null;
@@ -157,10 +166,6 @@ export interface SpeciesFavoriteToggledPayload {
 
 export interface SetFavoritePayload {
   species: SpeciesRecord | undefined;
-}
-
-export interface SetPartyPayload {
-  party: SpeciesRecord[];
 }
 
 export interface SetNotePayload {
@@ -258,17 +263,12 @@ export interface PokedexResolvers {
       context: PokedexContext | undefined,
     ) => (SpeciesRecord | undefined)[];
     ability: (source: unknown, args: { slug: string }) => AbilityRecord | null;
-    abilities: (source: unknown, args: { search?: string | null }) => AbilityRecord[];
+    abilities: (source: unknown, args: AbilitiesQueryArgs) => AbilityRecord[];
     move: (source: unknown, args: { slug: string }) => MoveWithSlug | null;
     moves: (source: unknown, args: MovesQueryArgs) => MoveWithSlug[];
     items: (source: unknown, args: ItemsQueryArgs) => readonly ItemRecord[];
     item: (source: unknown, args: { slug: string }) => ItemRecord | null;
     typeChart: (source: unknown, args: Record<string, never>) => ResolvedTypeMatchup[];
-    party: (
-      source: unknown,
-      args: Record<string, never>,
-      context: PokedexContext | undefined,
-    ) => SpeciesRecord[];
     compareSpecies: (source: unknown, args: { ids: readonly number[] }) => SpeciesRecord[];
   };
   Mutation: {
@@ -282,11 +282,6 @@ export interface PokedexResolvers {
       args: { id: number; favorite: boolean },
       context: PokedexContext | undefined,
     ) => SetFavoritePayload;
-    setParty: (
-      source: unknown,
-      args: { ids: readonly number[] },
-      context: PokedexContext | undefined,
-    ) => SetPartyPayload;
     setNote: (
       source: unknown,
       args: { id: number; note: string },
@@ -326,11 +321,6 @@ export interface PokedexResolvers {
     flavorEntries: (source: SpeciesRecord) => readonly FlavorEntryRecord[];
     evolutionEdges: (source: SpeciesRecord) => ResolvedEvolutionEdge[];
     media: (source: SpeciesRecord) => ResolvedSpeciesMedia;
-    inParty: (
-      source: SpeciesRecord,
-      args: Record<string, never>,
-      context: PokedexContext | undefined,
-    ) => boolean;
     note: (
       source: SpeciesRecord,
       args: Record<string, never>,
@@ -436,12 +426,26 @@ function moveSlugOf(source: MoveWithSlug | MoveRecord): string {
   return extendedIndex.moveSlugByName.get(source.name) ?? source.name.toLowerCase();
 }
 
+/** The entries a list field was asked for by key, or all of them. */
+function requested<T, K>(
+  entries: readonly T[],
+  keys: readonly K[] | null | undefined,
+  keyOf: (entry: T) => K,
+): readonly T[] {
+  if (!keys) return entries;
+  const wanted = new Set(keys);
+  return entries.filter((entry) => wanted.has(keyOf(entry)));
+}
+
 function matchesFor(args: SpeciesListQueryArgs): SpeciesRecord[] {
-  return filterDex(dataset.species, {
-    search: args.search ?? '',
-    type: args.type === undefined || args.type === null ? null : args.type.toLowerCase(),
-    generation: args.generation ?? null,
-  });
+  return filterDex(
+    requested(dataset.species, args.ids, ({ id }) => id),
+    {
+      search: args.search ?? '',
+      type: args.type === undefined || args.type === null ? null : args.type.toLowerCase(),
+      generation: args.generation ?? null,
+    },
+  );
 }
 
 function servedMoves(
@@ -535,12 +539,13 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
         return extendedIndex.abilitiesBySlug[slug.toLowerCase()] ?? null;
       },
 
-      abilities(_source, { search }) {
+      abilities(_source, { slugs, search }) {
+        const listed = requested(extendedIndex.data.abilityList, slugs, ({ slug }) => slug);
         const needle = normalizeSearchText(search ?? '');
         if (needle.length === 0) {
-          return [...extendedIndex.data.abilityList];
+          return [...listed];
         }
-        return extendedIndex.data.abilityList.filter((entry) => {
+        return listed.filter((entry) => {
           const haystack = normalizeSearchText(`${entry.name} ${entry.slug} ${entry.shortEffect}`);
           return needle.split(' ').every((word) => haystack.includes(word));
         });
@@ -561,7 +566,7 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
             ? null
             : args.damageClass.toLowerCase();
 
-        const filtered = ALL_MOVES.filter((entry) => {
+        const filtered = requested(ALL_MOVES, args.slugs, ({ slug }) => slug).filter((entry) => {
           if (wantedType !== null && entry.type.toLowerCase() !== wantedType) {
             return false;
           }
@@ -591,7 +596,7 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
       items(_source, args) {
         const words = normalizeSearchText(args.search ?? '').split(' ');
         const group = ITEM_GROUP_BY_ENUM.get(args.group ?? '');
-        return items.filter((item) => {
+        return requested(items, args.slugs, ({ slug }) => slug).filter((item) => {
           if (group !== undefined && item.group !== group) return false;
           if (typeof args.champions === 'boolean' && item.inChampions !== args.champions) {
             return false;
@@ -611,14 +616,8 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
         return [...FULL_TYPE_CHART];
       },
 
-      party(_source, _args, executionContext) {
-        return pickContext(executionContext)
-          .party.map((id) => speciesAt(id))
-          .filter((entry): entry is SpeciesRecord => entry !== undefined);
-      },
-
       compareSpecies(_source, { ids }) {
-        const unique = [...new Set(ids)].slice(0, MAX_PARTY_SIZE);
+        const unique = [...new Set(ids)].slice(0, MAX_COMPARED);
         return unique
           .map((id) => speciesAt(id))
           .filter((entry): entry is SpeciesRecord => entry !== undefined);
@@ -655,26 +654,6 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
           mutationContext.events.publish({ species });
         }
         return { species };
-      },
-
-      setParty(_source, { ids }, executionContext) {
-        const mutationContext = pickContext(executionContext);
-        mutationContext.writes += 1;
-        const valid: number[] = [];
-        for (const id of ids) {
-          if (valid.length >= MAX_PARTY_SIZE) {
-            break;
-          }
-          if (!valid.includes(id) && speciesAt(id) !== undefined) {
-            valid.push(id);
-          }
-        }
-        mutationContext.party = valid;
-        return {
-          party: valid
-            .map((id) => speciesAt(id))
-            .filter((entry): entry is SpeciesRecord => entry !== undefined),
-        };
       },
 
       setNote(_source, { id, note }, executionContext) {
@@ -850,10 +829,6 @@ export function createResolvers(context: PokedexContext): PokedexResolvers {
           has3d: ext.models3d.length > 0,
           models3d: ext.models3d,
         };
-      },
-
-      inParty(source, _args, executionContext) {
-        return pickContext(executionContext).party.includes(source.id);
       },
 
       note(source, _args, executionContext) {

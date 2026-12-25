@@ -1,7 +1,8 @@
 /**
  * What only a real browser can show about the built app, measured in Chromium through
  * `playwright-cli`: that the overview fits the screen, nothing shifts, the chapter bar stays put, the
- * longest Pokédex entries fit their space, both party pickers scroll, and the app opens offline.
+ * longest Pokédex entries fit their space, both party pickers scroll, teams live on the device, and the
+ * app opens offline.
  *
  * It serves `dist/` on a free port and runs each probe in its own browser session, all at once:
  *
@@ -34,6 +35,11 @@ const PRELUDE = `
   const settle = () => page.evaluate(() => Promise.all(
     document.getAnimations().filter((a) => a.effect.getComputedTiming().endTime < Infinity).map((a) => a.finished.catch(() => {})),
   ).then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))));
+  /** Saves teams before the app starts, unless the browser already has some. */
+  const teams = (saved) => page.addInitScript((list) => {
+    const key = 'flamme.pokedex.teams.v2';
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ activeTeamId: list[0].id, teams: list }));
+  }, saved);
   const species = async (path) => {
     await page.goto(ORIGIN + path);
     await page.locator('[data-testid="flavor-text"]').waitFor();
@@ -781,6 +787,92 @@ const PROBES: Readonly<Record<string, string>> = {
     await page.locator('#moves .games .game-mark').first().waitFor();
     await page.keyboard.press('Escape');
     await page.locator('#moves .result').first().waitFor();`,
+  'a loadout edited offline survives a reload, with nothing waiting to sync': `
+    await teams([{ id: 'a', name: 'A', members: [{ id: 448, moves: ['aura-sphere'] }] }]);
+    await page.goto(ORIGIN + '/types');
+    await page.locator('.keypad').waitFor();
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.waitForFunction(async () => {
+      for (const name of await caches.keys())
+        for (const { url } of await (await caches.open(name)).keys())
+          if (url.includes('offline-graphql')) return !!navigator.serviceWorker.controller;
+      return false;
+    });
+    await page.context().setOffline(true);
+    await page.goto(ORIGIN + '/party?sheet=loadout-448');
+    const hp = page.getByRole('slider', { name: 'HP Stat Points' });
+    await page.locator('dialog h2:has-text("Lucario")').waitFor();
+    await page.getByRole('button', { name: 'Inner Focus' }).click();
+    await hp.press('End');
+    const kept = async (when) => {
+      await page.locator('dialog [aria-label="Inner Focus"][aria-pressed="true"]').waitFor();
+      await page.locator('output[aria-label="HP at level 50"]:has-text("177")').waitFor();
+      if (await hp.inputValue() !== '32') failed.push(when + ': HP holds ' + await hp.inputValue());
+      const sync = page.locator('[data-testid="sync-status"]');
+      if (await sync.getAttribute('data-pending') !== '0') failed.push(when + ': ' + await sync.innerText());
+      if (!(await page.locator('.sync').innerText()).includes('On device')) failed.push(when + ': not on the device');
+    };
+    await kept('edited');
+    await page.reload();
+    await kept('reloaded');`,
+  'the single party of the first version loads and survives a change': `
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('flamme.pokedex.teams.v2')) localStorage.setItem('flamme.pokedex.party.v1', '[6,25]');
+    });
+    await page.goto(ORIGIN + '/party');
+    await page.locator('[aria-label="Move down Charizard"]').click();
+    await page.locator('.slot').first().locator('[aria-label="Replace Pikachu"]').waitFor();
+    await page.reload();
+    await page.locator('.slot').first().locator('[aria-label="Replace Pikachu"]').waitFor();
+    await page.locator('.slot').nth(1).locator('[aria-label="Replace Charizard"]').waitFor();`,
+  'two tabs show and keep each other’s changes': `
+    await teams([{ id: 'a', name: 'A', members: [{ id: 6 }, { id: 25 }] }]);
+    await page.goto(ORIGIN + '/party?sheet=loadout-6');
+    const other = await page.context().newPage();
+    await other.goto(ORIGIN + '/party?sheet=loadout-6');
+    const pressed = (tab, name) => tab.locator('dialog [aria-label="' + name + '"][aria-pressed="true"]').waitFor();
+    await page.getByRole('button', { name: 'Blaze' }).click();
+    await pressed(other, 'Blaze');
+    await other.getByRole('slider', { name: 'Spe Stat Points' }).press('End');
+    await page.locator('output[aria-label="Spe at level 50"]:has-text("152")').waitFor();
+    await pressed(page, 'Blaze');
+    await other.keyboard.press('Escape');
+    await other.locator('[aria-label="Remove Pikachu"]').click();
+    await page.locator('[data-member="25"]').waitFor({ state: 'detached' });
+    const [member, ...rest] = await page.evaluate(() => JSON.parse(localStorage.getItem('flamme.pokedex.teams.v2')).teams[0].members);
+    if (rest.length || member.ability !== 'blaze' || member.points[5] !== 32) failed.push('stored ' + JSON.stringify([member, ...rest]));`,
+  'the party stays put while it loads, and every press shows in the next frame': `
+    const member = (id) => ({ id, moves: ['roost', 'earthquake', 'crunch'], ability: 'blaze', item: 'leftovers', alignment: 'Jolly' });
+    await teams(['a', 'b'].map((id) => ({ id, name: id, members: [6, 25, 9].map(member) })));
+    for (const [width, height] of [[1440, 900], [934, 880], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      for (const visit of ['first', 'second']) {
+        await page.goto(ORIGIN + '/party');
+        await page.locator('[data-member="6"] .gear:has-text("Leftovers")').waitFor();
+        await page.locator('[data-member="6"] .move-grid:has-text("Roost")').waitFor();
+        await settle();
+        if (await shift() >= 0.01) failed.push(width + ' ' + visit + ' visit shifted by ' + await shift());
+      }
+      const late = await page.evaluate(async () => {
+        const find = (selector) => document.querySelector(selector);
+        const order = () => [...document.querySelectorAll('.slot[data-member]')].map((slot) => slot.dataset.member).join();
+        const presses = [
+          ['Move down Charizard', () => order() === '25,6,9'],
+          ['Remove Blastoise', () => order() === '25,6'],
+          ['Switch to b', () => order() === '6,25,9' && find('.team-choice.is-on').textContent.includes('b')],
+        ];
+        const missed = [];
+        for (const [label, shown] of presses) {
+          await new Promise((done) => requestAnimationFrame(done));
+          find('[aria-label="' + label + '"]').click();
+          await new Promise((done) => requestAnimationFrame(done));
+          if (!shown()) missed.push(label);
+        }
+        return missed;
+      });
+      failed.push(...late.map((label) => width + ': ' + label + ' came late'));
+      await page.evaluate(() => localStorage.removeItem('flamme.pokedex.teams.v2'));
+    }`,
 };
 
 /** A free port for the preview server. */

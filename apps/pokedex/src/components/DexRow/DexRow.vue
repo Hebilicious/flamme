@@ -8,10 +8,10 @@ import { statTier, statValue } from '../../dex-index.js';
 import { statColumns, type SortKey } from '../../dex-query.js';
 import { FAVORITE_POP_CLASS } from '../../favorite-feedback.js';
 import { favoriteValue, reconcileFavorite } from '../../favorite-machine.js';
-import { usePartyStore } from '../../party-store.js';
 import { canWarmSpecies, useSpeciesWarm } from '../../prefetch.js';
 import { speciesLocation } from '../../species-path.js';
 import { prepareSpriteMorph } from '../../sprite-slot.js';
+import { useTeams } from '../../teams.js';
 import InstrumentIcon from '../InstrumentIcon.vue';
 import NavLink from '../NavLink.vue';
 import Shimmer from '../Shimmer.vue';
@@ -39,7 +39,7 @@ const emit = defineEmits<{
 
 const { data, pending } = useFragment(() => props.species, DexRow);
 const warm = useSpeciesWarm();
-const { inParty, toggleMember, isFull } = usePartyStore();
+const { inParty, toggleMember, isFull } = useTeams();
 
 const row = computed(() => {
   const value = data.value;
@@ -95,7 +95,7 @@ function prepareRowMorph(): void {
 
 function toggleParty(id: number): void {
   if (!member.value && isFull.value) emit('replace', id);
-  else toggleMember(id);
+  else void toggleMember(id);
 }
 
 function onContextMenu(event: MouseEvent): void {

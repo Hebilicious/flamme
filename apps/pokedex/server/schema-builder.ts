@@ -53,12 +53,10 @@ function applyResolvers(schema: GraphQLSchema, context: PokedexContext): void {
   attach(schema, 'Query', 'items', resolvers.Query.items);
   attach(schema, 'Query', 'item', resolvers.Query.item);
   attach(schema, 'Query', 'typeChart', resolvers.Query.typeChart);
-  attach(schema, 'Query', 'party', resolvers.Query.party);
   attach(schema, 'Query', 'compareSpecies', resolvers.Query.compareSpecies);
 
   attach(schema, 'Mutation', 'toggleFavorite', resolvers.Mutation.toggleFavorite);
   attach(schema, 'Mutation', 'setFavorite', resolvers.Mutation.setFavorite);
-  attach(schema, 'Mutation', 'setParty', resolvers.Mutation.setParty);
   attach(schema, 'Mutation', 'setNote', resolvers.Mutation.setNote);
 
   attach(schema, 'Species', 'pokedexNumber', resolvers.Species.pokedexNumber);
@@ -79,7 +77,6 @@ function applyResolvers(schema: GraphQLSchema, context: PokedexContext): void {
   attach(schema, 'Species', 'flavorEntries', resolvers.Species.flavorEntries);
   attach(schema, 'Species', 'evolutionEdges', resolvers.Species.evolutionEdges);
   attach(schema, 'Species', 'media', resolvers.Species.media);
-  attach(schema, 'Species', 'inParty', resolvers.Species.inParty);
   attach(schema, 'Species', 'note', resolvers.Species.note);
   attach(schema, 'Species', 'champions', resolvers.Species.champions);
 

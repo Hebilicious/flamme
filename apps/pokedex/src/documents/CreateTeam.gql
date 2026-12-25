@@ -1,0 +1,31 @@
+mutation CreateTeam($id: ID!, $name: String!, $copyOf: ID) {
+  createTeam(id: $id, name: $name, copyOf: $copyOf) {
+    id
+    saved
+    lost
+    activeTeam {
+      id
+      name
+      members {
+        id
+        species {
+          id
+        }
+        moves {
+          slug
+        }
+        ability {
+          slug
+        }
+        item {
+          slug
+        }
+        alignment
+        points
+      }
+    }
+    teams {
+      id
+    }
+  }
+}

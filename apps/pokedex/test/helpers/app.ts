@@ -94,6 +94,8 @@ export async function mountApp(options: {
   readonly loaders?: boolean;
   /** The local-first adapter. Default a fresh `memoryAdapter()`, so no test shares a snapshot. */
   readonly adapter?: LocalAdapter;
+  /** Where the teams live. Default `localStorage`, as in the browser. */
+  readonly teams?: LocalAdapter;
   /** Await `flamme.ready` (the snapshot's restore) before the router is built, exactly as `main.ts` does. */
   readonly restore?: boolean;
   /** The connectivity source; the store defaults to `navigator.onLine`. */
@@ -123,6 +125,7 @@ export async function mountApp(options: {
   const flamme = createAppClient({
     fetch: options.transport,
     adapter: options.adapter ?? memoryAdapter(),
+    ...(options.teams === undefined ? {} : { teams: options.teams }),
     ...(options.online === undefined ? {} : { online: options.online }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });

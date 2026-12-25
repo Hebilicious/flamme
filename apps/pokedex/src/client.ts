@@ -29,6 +29,8 @@ import {
 } from '@flamme-graphql/runtime';
 import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { cacheKeys, defaultKeys } from '$flamme';
+import { RETIRED_MUTATION, withDeviceTeams } from './device-teams.js';
+import Teams from './documents/Teams.gql';
 import { createTelemetryPlugin, instrumentTransport, recordSyncEvent } from './telemetry.js';
 
 /** The fixture endpoint `vite.config.ts` mounts from `server/handler.ts`. */
@@ -153,6 +155,8 @@ export interface AppClientOptions {
   readonly hydrate?: SerializedCache;
   /** Where the durable snapshot lives. Default IndexedDB, then `localStorage`, then memory. */
   readonly adapter?: LocalAdapter;
+  /** Where the teams live. Default `localStorage`, apart from the snapshot, which expires. */
+  readonly teams?: LocalAdapter;
   /** The adapter key of the snapshot. Default {@link LOCAL_SNAPSHOT_KEY}. */
   readonly key?: string;
   /**
@@ -168,12 +172,25 @@ export interface AppClientOptions {
 export interface AppClient extends FlammeApp {
   /** The durable cache, the queue of local writes and their replay. */
   readonly local: LocalFirst;
+  /** Resolves once the snapshot is restored and the teams of this device are in the cache. */
+  readonly ready: Promise<void>;
+}
+
+/** Restores the snapshot, then puts the stored teams over whatever it remembered of them. */
+async function start({ client, ready }: FlammeApp, local: LocalFirst): Promise<void> {
+  await ready;
+  for (const { id, artifact } of local.queue)
+    if (artifact.name === RETIRED_MUTATION) void local.discard(id);
+  await client.query(Teams, { policy: 'NetworkOnly' });
 }
 
 /**
  * Builds the app's Flamme container with the spec §8.1 entry point: `createFlamme` builds the
  * runtime's `createClient` inside its detached scope. Called once per page load (never at module
  * scope, §8.11) so the cache and its subscriptions cannot leak between requests or tests.
+ *
+ * The teams are the one part of the graph the device owns (`src/device-teams.ts`): an adapter in
+ * front of the transport answers them from the browser's storage.
  *
  * The local-first store is part of the same call: `local` is a mode of `createFlamme`, which builds
  * the store, adds its plugin to the client it is building, and installs it with `flamme.plugin`.
@@ -182,7 +199,7 @@ export interface AppClient extends FlammeApp {
  */
 export function createAppClient(options: AppClientOptions = {}): AppClient {
   const flamme = createFlamme({
-    fetch: instrumentTransport(options.fetch ?? transport),
+    ...withDeviceTeams(instrumentTransport(options.fetch ?? transport), options.teams),
     plugins: [createTelemetryPlugin()],
     keys: cacheKeys,
     defaultKeys,
@@ -201,5 +218,7 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
     throw new Error('createFlamme() built no local store although the app asked for one');
   }
   local.subscribe(recordSyncEvent);
-  return { ...flamme, local };
+  const ready = start(flamme, local);
+  ready.catch(() => undefined);
+  return { ...flamme, local, ready };
 }
