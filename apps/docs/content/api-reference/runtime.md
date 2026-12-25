@@ -966,7 +966,7 @@ class Client {
       readonly signal?: AbortSignal;
       readonly cause?: RequestCause;
     },
-  ): Promise<void>;
+  ): Promise<readonly GraphQLResponseError[]>;
   async refetchFragment(
     companion: Artifact<"query">,
     reference: FragmentReference,

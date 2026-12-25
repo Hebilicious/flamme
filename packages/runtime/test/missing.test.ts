@@ -1,3 +1,4 @@
+import { assert, asyncProperty, string } from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -20,6 +21,7 @@ import {
   fetchClientDeferredSpec,
   isClientDeferredReference,
   markClientDeferredReference,
+  sha256Hex,
 } from '../src/missing.js';
 
 const NODE_TARGET: RefetchTargetSpec = {
@@ -759,4 +761,158 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     offRt();
     runtimeErrClient.dispose();
   });
+
+  it('returns attributed GraphQL errors from client.fetchMissingFields and preserves D2 hash integrity', async () => {
+    const requests: TransportRequest[] = [];
+    const companion = makeUserCompanion(NODE_TARGET);
+    const fragment = makeUserFragment(companion);
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve({
+          data: {
+            nodes: [
+              { __typename: 'User', id: '1', bio: null },
+              { __typename: 'User', id: '2', bio: 'Grace bio' },
+            ],
+          },
+          errors: [{ message: 'Bio forbidden', path: ['nodes', 0, 'bio'] }],
+        });
+      },
+    });
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Ada' });
+    writeFields(client, 'User:2', { __typename: 'User', id: '2', name: 'Grace' });
+
+    const [errors1, errors2] = await Promise.all([
+      client.fetchMissingFields(fragment, { parent: 'User:1', variables: {} }),
+      client.fetchMissingFields(fragment, { parent: 'User:2', variables: {} }),
+    ]);
+
+    expect(requests).toHaveLength(1);
+    const sent = requests[0]!;
+    const expectedHash = await webCryptoSha256(sent.query);
+    expect(sent.hash).toBe(expectedHash);
+    expect(sent.artifact.hash).toBe(expectedHash);
+    expect(sent.hash).not.toBe(companion.hash);
+    expect(errors1).toEqual([{ message: 'Bio forbidden', path: ['nodes', 0, 'bio'] }]);
+    expect(errors2).toEqual([]);
+    client.dispose();
+  });
+
+  it('uses the compiled companion artifact without mutating query text under persistedQueries', async () => {
+    const companion = makeUserCompanion(NODE_TARGET);
+    const fragment = makeUserFragment(companion);
+    const strictRequests: TransportRequest[] = [];
+    const strictClient = createClient({
+      keys: { User: ['id'] },
+      persistedQueries: { retryOnNotFound: false },
+      fetch: (request) => {
+        strictRequests.push(request);
+        return Promise.resolve({
+          data: {
+            node: { __typename: 'User', id: String(request.variables['id']), bio: 'Strict bio' },
+          },
+        });
+      },
+    });
+    writeFields(strictClient, 'User:1', { __typename: 'User', id: '1', name: 'Ada' });
+    writeFields(strictClient, 'User:2', { __typename: 'User', id: '2', name: 'Grace' });
+
+    await Promise.all([
+      strictClient.fetchMissingFields(fragment, {
+        parent: 'User:1',
+        variables: { locale: 'en', includeExtra: false },
+      }),
+      strictClient.fetchMissingFields(fragment, {
+        parent: 'User:2',
+        variables: { locale: 'en', includeExtra: false },
+      }),
+    ]);
+
+    expect(strictRequests).toHaveLength(2);
+    for (const req of strictRequests) {
+      expect(req.query).toBe(companion.raw);
+      expect(req.operationName).toBe(companion.name);
+      expect(req.hash).toBe(companion.hash);
+      expect(req.artifact).toBe(companion);
+      expect(req.persistedQuery).toEqual({
+        mode: 'apq',
+        hash: companion.hash,
+        sendDocument: false,
+        retryOnNotFound: false,
+      });
+    }
+    expect(
+      strictClient.readFragment(fragment, {
+        parent: 'User:1',
+        variables: { locale: 'en', includeExtra: false },
+      }).data,
+    ).toMatchObject({ id: '1', name: 'Ada', bio: 'Strict bio' });
+    strictClient.dispose();
+
+    const apqRequests: TransportRequest[] = [];
+    const apqClient = createClient({
+      keys: { User: ['id'] },
+      persistedQueries: true,
+      fetch: (request) => {
+        apqRequests.push(request);
+        if (request.persistedQuery?.sendDocument === false) {
+          return Promise.resolve({ errors: [{ message: 'PersistedQueryNotFound' }] });
+        }
+        return Promise.resolve({
+          data: { node: { __typename: 'User', id: '1', bio: 'APQ retried bio' } },
+        });
+      },
+    });
+    writeFields(apqClient, 'User:1', { __typename: 'User', id: '1', name: 'Ada' });
+    const apqErrors = await apqClient.fetchMissingFields(fragment, {
+      parent: 'User:1',
+      variables: {},
+    });
+    expect(apqErrors).toEqual([]);
+    expect(apqRequests).toHaveLength(2);
+    expect(apqRequests[0]?.persistedQuery?.sendDocument).toBe(false);
+    expect(apqRequests[1]?.persistedQuery?.sendDocument).toBe(true);
+    expect(apqRequests[1]?.query).toBe(companion.raw);
+    expect(apqRequests[1]?.hash).toBe(companion.hash);
+    apqClient.dispose();
+  });
+
+  it('defaults fetchMissing to false consistently in both development and production', () => {
+    try {
+      vi.stubEnv('NODE_ENV', 'development');
+      const devClient = createClient({ fetch: async () => ({ data: null }) });
+      expect(devClient.config.fetchMissing).toBe(false);
+      devClient.dispose();
+
+      vi.stubEnv('NODE_ENV', 'production');
+      const prodClient = createClient({ fetch: async () => ({ data: null }) });
+      expect(prodClient.config.fetchMissing).toBe(false);
+      prodClient.dispose();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('sha256Hex matches Web Crypto SHA-256 across arbitrary UTF-8 strings and block padding boundaries', async () => {
+    const boundarySamples = [0, 1, 55, 56, 63, 64, 65, 119, 120, 128].map((length) =>
+      'a'.repeat(length),
+    );
+    const boundaryDigests = await Promise.all(boundarySamples.map(webCryptoSha256));
+    boundarySamples.forEach((sample, index) => {
+      expect(sha256Hex(sample)).toBe(boundaryDigests[index]);
+    });
+    await assert(
+      asyncProperty(string({ maxLength: 300 }), async (input) => {
+        expect(sha256Hex(input)).toBe(await webCryptoSha256(input));
+      }),
+      { numRuns: 50 },
+    );
+  });
 });
+
+async function webCryptoSha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}

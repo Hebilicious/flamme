@@ -56,7 +56,7 @@ import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError, FlammeRuntimeError, NetworkError } from './errors.js';
-import { devWarn, isProduction } from './dev.js';
+import { devWarn } from './dev.js';
 import { hasTraceObservers, type RequestCause } from './causality.js';
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
@@ -225,8 +225,9 @@ export interface ClientConfig {
   readonly refetchOnReconnect?: boolean;
   /**
    * Automatically fetch missing fragment fields via `<Fragment>_Refetch_Query` when a fragment
-   * reads `partial: true`. Defaults to `true` in development (so HMR fragment edits recover
-   * automatically) and `false` in production unless opted in per-client or per-`useFragment`.
+   * reads `partial: true`. Defaults to `false` in both development and production; opt in per
+   * client or per `useFragment` / `useFragments` call (client-mode `@defer` spreads still fetch
+   * automatically).
    */
   readonly fetchMissing?: boolean;
   /**
@@ -296,7 +297,7 @@ export class Client {
       throwOnError: config.throwOnError ?? true,
       refetchOnFocus: config.refetchOnFocus ?? false,
       refetchOnReconnect: config.refetchOnReconnect ?? false,
-      fetchMissing: config.fetchMissing ?? !isProduction(),
+      fetchMissing: config.fetchMissing ?? false,
       ...(persisted === undefined ? {} : { persistedQueries: persisted }),
     };
     const requests = new RequestRegistry();
@@ -1241,19 +1242,20 @@ export class Client {
 
   /**
    * Fetches only the missing fields of `artifact` for `reference` via its refetch companion,
-   * coalescing and deduplicating across all calls in the same microtask tick.
+   * coalescing and deduplicating across all calls in the same microtask tick, and resolves with
+   * any GraphQL errors attributed to this reference.
    */
   async fetchMissingFields<TKey = unknown>(
     artifact: Artifact<ArtifactKind, unknown, unknown, TKey>,
     reference: FragmentReference | TKey,
     options?: { readonly signal?: AbortSignal; readonly cause?: RequestCause },
-  ): Promise<void> {
+  ): Promise<readonly GraphQLResponseError[]> {
     assertAlive(this, 'fetchMissingFields');
     const { ref: resolved } = unwrapFragmentReference(artifact, reference);
     if (resolved === null) {
-      return;
+      return [];
     }
-    await internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(artifact, resolved, {
+    return internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(artifact, resolved, {
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
       ...(DEV
         ? {
