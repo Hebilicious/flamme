@@ -24,10 +24,10 @@ use crate::contract::IrDocument;
 use crate::diagnostics::{
     Diagnostic, DiagnosticInput, Severity, SourceLocation, create_diagnostic, has_errors,
 };
-use crate::emit::emit_tree_filtered;
+use crate::emit::emit_tree_with_types;
 use crate::extract::{CachedFileResidue, RawDocument, SourceFile, extract_project_cached};
 use crate::graphql::ast::Definition;
-use crate::ir::{build_ir, transitive_spreads};
+use crate::ir::{build_ir_with_types, fragment_types, transitive_spreads};
 use crate::naming::{artifact_module_path, compare_names};
 use crate::offsets::to_posix;
 use crate::persisted::{PERSISTED_MANIFEST_FILE, persisted_manifest_diagnostic};
@@ -174,7 +174,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     diagnostics.extend(schema.diagnostics.iter().cloned());
 
     let mut extraction_diagnostics: Vec<Diagnostic> = Vec::new();
-    let mut files: Vec<InputFile> = match &request.files {
+    let files: Vec<InputFile> = match &request.files {
         Some(files) => files
             .iter()
             .map(|file| {
@@ -182,22 +182,18 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                     .read_texts
                     .as_ref()
                     .is_none_or(|read| read.contains(&file.relative));
+                let (size, mtime_ns) = stamp(&file.absolute);
                 InputFile {
                     relative: file.relative.clone(),
                     absolute: file.absolute.clone(),
-                    size: 0,
-                    mtime_ns: 0,
+                    size,
+                    mtime_ns,
                     text: read.then(|| file.text.clone()),
                 }
             })
             .collect(),
         None => walk_project(config, &mut extraction_diagnostics),
     };
-    for file in &mut files {
-        let (size, mtime_ns) = stamp(&file.absolute);
-        file.size = size;
-        file.mtime_ns = mtime_ns;
-    }
     let stamps: HashMap<&str, u64> =
         files.iter().map(|file| (file.relative.as_str(), file.mtime_ns)).collect();
 
@@ -408,6 +404,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
 
     let mut documents: Vec<IrDocument> = Vec::new();
     let mut compiled: Vec<String> = Vec::new();
+    let types = std::cell::LazyCell::new(|| fragment_types(&extracted.documents, companion_index));
+    let mut reused_ir = HashSet::new();
     let current_fragments = fragment_raws(&extracted.documents, &prepared.index);
     if !has_errors(&diagnostics) {
         let previous_fragments =
@@ -420,6 +418,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 || previous.defer != config.defer
                 || previous.resolve_queries != resolve_queries
         });
+        let mut work = Vec::new();
         for document in &extracted.documents {
             let cached = match (&previous, rebuild_everything) {
                 (Some(previous), false) => previous.document(&document.name),
@@ -427,29 +426,35 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             };
             if can_reuse(document, companion_index, cached, &previous_fragments, &current_fragments)
             {
-                let mut ir = cached.expect("a re-usable document is a cached one").ir.clone();
-                ir.document = document.clone();
-                documents.push(ir);
+                reused_ir.insert(document.name.as_str());
+                work.push((document, extracted.documents.as_slice(), cached));
             } else {
                 compiled.push(document.name.clone());
-                documents.push(build_ir(
-                    document,
-                    &extracted.documents,
-                    companion_index,
-                    &schema,
-                    config,
-                ));
+                work.push((document, extracted.documents.as_slice(), None));
             }
         }
+        for document in companions
+            .companions
+            .iter()
+            .map(|entry| &entry.document)
+            .chain(companions.refetch_companions.iter().map(|entry| &entry.document))
+        {
+            compiled.push(document.name.clone());
+            work.push((document, all_documents.as_slice(), None));
+        }
+        let built = ordered_map(&work, |&(document, sources, cached)| {
+            if let Some(cached) = cached {
+                let mut ir = cached.ir.clone();
+                ir.document = document.clone();
+                ir
+            } else {
+                build_ir_with_types(document, sources, companion_index, &schema, config, Vec::new())
+            }
+        });
+        let mut built = built.into_iter();
+        documents.extend(built.by_ref().take(extracted.documents.len()));
         for companion in &companions.companions {
-            compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(
-                &companion.document,
-                &all_documents,
-                companion_index,
-                &schema,
-                config,
-            );
+            let mut ir = built.next().expect("one IR per pagination companion");
             let fragment_key = documents
                 .iter()
                 .find(|entry| entry.name == companion.fragment)
@@ -469,14 +474,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents.push(ir);
         }
         for companion in &companions.refetch_companions {
-            compiled.push(companion.document.name.clone());
-            let mut ir = build_ir(
-                &companion.document,
-                &all_documents,
-                companion_index,
-                &schema,
-                config,
-            );
+            let mut ir = built.next().expect("one IR per refetch companion");
             ir.refetch_target = Some(companion.target.clone());
             if let Some(fragment_doc) =
                 documents.iter().find(|entry| entry.name == companion.fragment)
@@ -542,9 +540,20 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let mut tree: Vec<OutFile> = Vec::new();
     if !has_errors(&diagnostics) {
         let rebuilt: HashSet<&str> = compiled.iter().map(String::as_str).collect();
-        tree = emit_tree_filtered(&documents, &schema, config, request.options.persisted, |doc| {
-            rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name)
-        })
+        tree = emit_tree_with_types(
+            &documents,
+            &schema,
+            config,
+            request.options.persisted,
+            |doc| rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name),
+            |doc| {
+                if reused_ir.contains(doc.name.as_str()) {
+                    &doc.fragment_types
+                } else {
+                    &types
+                }
+            },
+        )
         .into_iter()
         .map(|(path, contents)| OutFile { path, contents })
         .collect();
@@ -605,6 +614,12 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         })
         .collect();
 
+    let export_ir = |mut document: IrDocument| {
+        if !reused_ir.contains(document.name.as_str()) {
+            document.fragment_types = types.to_vec();
+        }
+        document
+    };
     let cache = if has_errors(&diagnostics) || !request.options.save_cache {
         None
     } else {
@@ -632,7 +647,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 .iter()
                 .map(|ir| CachedIr {
                     raw: raw_by_name.get(ir.name.as_str()).copied().unwrap_or("").to_string(),
-                    ir: ir.clone(),
+                    ir: export_ir(ir.clone()),
                 })
                 .collect(),
         })
@@ -650,7 +665,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents: documents_out,
             imports,
             imported_names: extracted.imported_names.clone(),
-            ir_documents: if request.options.include_ir { Some(documents) } else { None },
+            ir_documents: request.options.include_ir.then(|| documents.into_iter().map(export_ir).collect()),
             ir_schema: if request.options.include_ir {
                 Some(crate::request::IrSchema {
                     possible_types: schema.possible_types.clone(),
@@ -763,11 +778,50 @@ fn milliseconds(nanoseconds: u64) -> f64 {
 
 /// True when the artifact module of `name` is on disk under `runtimeDir`.
 ///
-/// The writer stays in TypeScript; this is the one look at the generated tree, and
-/// it is what keeps a module a failed run removed in the response.
+/// A module removed during rollback must be present in the next response.
 fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     let path = Path::new(&config.runtime_dir).join(artifact_module_path(name));
     std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
+}
+
+/// Maps independent documents into output slots in source order.
+pub(crate) fn ordered_map<T: Sync, R: Send>(items: &[T], map: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    ordered_map_with(items, map, || ()).0
+}
+
+/// Each worker takes an input and its output slot together. The caller drains the same
+/// queue, so all items still run if the system refuses to start a worker.
+pub(crate) fn ordered_map_with<T: Sync, R: Send, U>(
+    items: &[T],
+    map: impl Fn(&T) -> R + Sync,
+    caller: impl FnOnce() -> U,
+) -> (Vec<R>, U) {
+    let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8).min(items.len());
+    let mut results: Vec<Option<R>> = std::iter::repeat_with(|| None).take(items.len()).collect();
+    let jobs = std::sync::Mutex::new(items.iter().zip(&mut results));
+    let work = || loop {
+        let next = jobs.lock().expect("document queue").next();
+        let Some((item, slot)) = next else { break };
+        *slot = Some(map(item));
+    };
+    let extra = std::thread::scope(|scope| {
+        let handles: Vec<_> = (1..workers)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .stack_size(8 * 1024 * 1024)
+                    .spawn_scoped(scope, work)
+                    .ok()
+            })
+            .collect();
+        let extra = caller();
+        work();
+        for worker in handles {
+            worker.join().unwrap_or_else(|error| std::panic::resume_unwind(error));
+        }
+        extra
+    });
+    let results = results.into_iter().map(|slot| slot.expect("one result per document")).collect();
+    (results, extra)
 }
 
 /// The message a file whose reader thread panicked reports.
@@ -791,33 +845,39 @@ where
     if files.is_empty() {
         return Vec::new();
     }
-    let workers = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(4).min(files.len());
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(4)
+        .min(8)
+        .min(files.len());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut results: Vec<(String, Result<String, String>)> = Vec::with_capacity(files.len());
+    let drain = || {
+        let mut mine: Vec<(String, Result<String, String>)> = Vec::new();
+        loop {
+            let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(file) = files.get(index) else { break };
+            let outcome = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                read(&file.absolute)
+            })) {
+                Ok(outcome) => outcome,
+                Err(payload) => Err(panic_message(payload.as_ref())),
+            };
+            mine.push((file.relative.clone(), outcome));
+        }
+        mine
+    };
     std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(workers);
-        for _ in 0..workers {
-            handles.push(scope.spawn(|| {
-                let mut mine: Vec<(String, Result<String, String>)> = Vec::new();
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let Some(file) = files.get(index) else { break };
-                    let outcome =
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            read(&file.absolute)
-                        })) {
-                            Ok(outcome) => outcome,
-                            Err(payload) => Err(panic_message(payload.as_ref())),
-                        };
-                    mine.push((file.relative.clone(), outcome));
-                }
-                mine
-            }));
+        let mut handles = Vec::with_capacity(workers.saturating_sub(1));
+        for _ in 1..workers {
+            handles.push(scope.spawn(drain));
+        }
+        if let Ok(mine) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(drain)) {
+            results.extend(mine);
         }
         for handle in handles {
-            match handle.join() {
-                Ok(mine) => results.extend(mine),
-                Err(_) => {}
+            if let Ok(mine) = handle.join() {
+                results.extend(mine);
             }
         }
     });
@@ -875,7 +935,10 @@ fn read_text(absolute: &str) -> Result<String, String> {
 fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<InputFile> {
     let root = Path::new(&config.project_dir);
     let mut found: Vec<InputFile> = Vec::new();
-    visit(root, root, config, &mut found, diagnostics);
+    let include = crate::glob::compile_patterns(&config.include);
+    let exclude = crate::glob::compile_patterns(&config.exclude);
+    let matches = |path: &str| include(path) && !exclude(path);
+    visit(root, root, &matches, &mut found, diagnostics);
     found.sort_by(|a, b| compare_names(&a.relative, &b.relative));
     found
 }
@@ -884,7 +947,7 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
 fn visit(
     root: &Path,
     directory: &Path,
-    config: &RustConfig,
+    matches: &impl Fn(&str) -> bool,
     found: &mut Vec<InputFile>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -899,20 +962,38 @@ fn visit(
             return;
         }
     };
-    let mut names: Vec<String> = entries
+    let mut items: Vec<(String, Option<std::fs::FileType>)> = entries
         .filter_map(|entry| entry.ok())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let file_type = entry.file_type().ok();
+            (name, file_type)
+        })
         .collect();
-    names.sort();
+    items.sort_by(|(a, _), (b, _)| a.cmp(b));
     let mut directories: Vec<std::path::PathBuf> = Vec::new();
-    for name in names {
-        let absolute = directory.join(&name);
-        let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
-        if metadata.is_file() {
+    for (name, file_type) in items {
+        let is_skipped_dir = name == "node_modules" || name.starts_with('.');
+        let (is_file, is_dir, cached_meta) = match file_type {
+            Some(ft) if ft.is_file() => (true, false, None),
+            Some(ft) if ft.is_dir() => (false, true, None),
+            _ => {
+                let absolute = directory.join(&name);
+                let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
+                (metadata.is_file(), metadata.is_dir(), Some(metadata))
+            }
+        };
+        if is_file {
+            let absolute = directory.join(&name);
             let relative = to_posix(&absolute.strip_prefix(root).unwrap_or(&absolute).to_string_lossy());
-            if crate::glob::matches_any(&config.include, &relative)
-                && !crate::glob::matches_any(&config.exclude, &relative)
-            {
+            if matches(&relative) {
+                let metadata = match cached_meta {
+                    Some(meta) => meta,
+                    None => match std::fs::metadata(&absolute) {
+                        Ok(meta) => meta,
+                        Err(_) => continue,
+                    },
+                };
                 found.push(InputFile {
                     relative,
                     absolute: to_posix(&absolute.to_string_lossy()),
@@ -921,12 +1002,12 @@ fn visit(
                     text: None,
                 });
             }
-        } else if metadata.is_dir() && name != "node_modules" && !name.starts_with('.') {
-            directories.push(absolute);
+        } else if is_dir && !is_skipped_dir {
+            directories.push(directory.join(&name));
         }
     }
     for child in directories {
-        visit(root, &child, config, found, diagnostics);
+        visit(root, &child, matches, found, diagnostics);
     }
 }
 
@@ -1109,5 +1190,21 @@ mod tests {
         fill_unread(&refs, &mut results);
         assert_eq!(results.len(), refs.len(), "every requested file has a result");
         assert_eq!(results[1].1, Err(READER_PANIC.to_string()));
+    }
+
+    #[test]
+    fn ordered_map_keeps_source_order_and_the_panic_message() {
+        for size in [0, 1, 2, 7, 8, 9, 500] {
+            let items: Vec<usize> = (0..size).collect();
+            let (doubled, extra) = ordered_map_with(&items, |item| item * 2, || "caller");
+            assert_eq!(doubled, items.iter().map(|item| item * 2).collect::<Vec<_>>());
+            assert_eq!(extra, "caller");
+        }
+        let items: Vec<usize> = (0..500).collect();
+        let panic = std::panic::catch_unwind(|| {
+            ordered_map(&items, |item| assert!(*item != 321, "document {item} failed"))
+        });
+        let message = panic.expect_err("the panic reaches the caller");
+        assert_eq!(message.downcast_ref::<String>().map(String::as_str), Some("document 321 failed"));
     }
 }

@@ -104,3 +104,4 @@ minimumReleaseAgeExclude:
   - vize@0.419.0
   - cf@1.2.0
   - three@0.188.0
+  - '@acid-cat/*'

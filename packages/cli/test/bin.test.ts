@@ -7,8 +7,7 @@ import { promisify } from 'node:util';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { runBin } from '../src/bin-main.js';
-import { tryFastGenerate } from '../src/fast-generate.js';
+import { run } from '../src/index.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
@@ -28,12 +27,9 @@ afterEach(async () => {
 });
 
 describe('bin', () => {
-  it('is a shebang shim that defers to runBin behind a main-module guard', async () => {
+  it('starts with the shebang the published executable needs', async () => {
     const source = await readFile(new URL('../src/bin.ts', import.meta.url), 'utf8');
     expect(source.startsWith('#!/usr/bin/env node\n')).toBe(true);
-    expect(source).toContain('runBin(process.argv.slice(2))');
-    expect(source).toContain('process.exitCode');
-    expect(source).toContain('__filename');
   });
 
   it('imports without running the CLI', async () => {
@@ -49,7 +45,7 @@ describe('bin', () => {
   });
 
   it.skipIf(!existsSync(distBin))(
-    'runs the built executable and propagates its exit code',
+    'runs the built executable and propagates AcidCat exit codes',
     async () => {
       const { stdout } = await execFileAsync(process.execPath, [distBin, '--version'], {
         cwd: packageRoot,
@@ -62,147 +58,22 @@ describe('bin', () => {
   );
 });
 
-describe('runBin', () => {
-  it('returns the exit code and prints its message on failure', async () => {
+describe('generate with a JSON config', () => {
+  it.each([
+    ['an include that covers the generated tree', { include: ['**/*.gql'] }],
+    ['a null inlineLeafFragments', { include: ['src/**/*.gql'], inlineLeafFragments: null }],
+  ])('rejects %s', async (_what, config) => {
     const project = await fixture();
-    expect(await runBin(['frobnicate'], project.io)).toBe(2);
-    expect(project.err.at(-1)).toBe('flamme: config or usage error');
-  });
-
-  it('prints nothing extra on success', async () => {
-    const project = await fixture();
-    expect(await runBin(['--version'], project.io)).toBe(0);
-    expect(project.out).toHaveLength(1);
-    expect(project.err).toEqual([]);
-  });
-});
-
-describe('thin JSON generate path', () => {
-  it('handles clean declarative JSON configs in-process and defers edge cases to runBin', async () => {
-    const project = await fixture();
-    const config = JSON.stringify({
-      schemaPath: './server/schema.graphql',
-      include: ['src/**/*.gql'],
-    });
-    await project.write('flamme.config.json', config);
-
-    let captured = '';
-    expect(
-      tryFastGenerate(['generate', '--config=flamme.config.json'], {
-        cwd: project.root,
-        writeStdout: (text) => {
-          captured += text;
-        },
-      }),
-    ).toBe(0);
-    expect(existsSync(join(project.root, '.flamme', 'index.ts'))).toBe(true);
-    const lines = captured.trim().split('\n');
-    expect(lines).toEqual(lines.toSorted());
-    expect(lines).toContain('.flamme/artifacts/Info.ts');
-
-    expect(
-      tryFastGenerate(['generate', '--config', 'flamme.config.json'], { cwd: project.root }),
-    ).toBeUndefined();
-
-    const silentProject = await fixture();
-    await silentProject.write('flamme.config.json', config);
-    let silentOut = '';
-    expect(
-      tryFastGenerate(['generate', '--silent', '--config', 'flamme.config.json'], {
-        cwd: silentProject.root,
-        writeStdout: (text) => {
-          silentOut += text;
-        },
-      }),
-    ).toBe(0);
-    expect(silentOut).toBe('');
-
-    const pagesProject = await fixture();
-    await pagesProject.write('flamme.config.json', config);
-    await pagesProject.write('src/pages/+page.gql', 'query Page { species(id: 1) { id } }');
-    expect(
-      tryFastGenerate(['generate', '--config', 'flamme.config.json'], { cwd: pagesProject.root }),
-    ).toBeUndefined();
-
-    const invalidConfigFixture = await fixture();
-    await invalidConfigFixture.write(
-      'overlap-include.json',
-      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['**/*.gql'] }),
+    await project.write(
+      'flamme.config.json',
+      JSON.stringify({ schemaPath: './server/schema.graphql', ...config }),
     );
-    await invalidConfigFixture.write(
-      'null-inline.json',
-      JSON.stringify({
-        schemaPath: './server/schema.graphql',
-        include: ['src/**/*.gql'],
-        inlineLeafFragments: null,
-      }),
-    );
-    expect(
-      tryFastGenerate(['generate', '--config', 'overlap-include.json'], {
-        cwd: invalidConfigFixture.root,
-      }),
-    ).toBeUndefined();
-    expect(
-      tryFastGenerate(['generate', '--config', 'null-inline.json'], {
-        cwd: invalidConfigFixture.root,
-      }),
-    ).toBeUndefined();
-    expect(
-      await runBin(['generate', '--config', 'overlap-include.json'], invalidConfigFixture.io),
-    ).toBe(2);
-    expect(
-      await runBin(['generate', '--config', 'null-inline.json'], invalidConfigFixture.io),
-    ).toBe(2);
 
-    const fallbackCases = await fixture();
-    await fallbackCases.write('bad.json', '{');
-    await fallbackCases.write(
-      'extra.json',
-      JSON.stringify({
-        schemaPath: './server/schema.graphql',
-        include: ['src/**/*.gql'],
-        runtimeDir: '.out',
-      }),
-    );
-    await fallbackCases.write(
-      'bad-include.json',
-      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['../escape.gql'] }),
-    );
-    await fallbackCases.write(
-      'missing-schema.json',
-      JSON.stringify({ schemaPath: './missing.graphql', include: ['src/**/*.gql'] }),
-    );
-    await fallbackCases.write(
-      'introspection.json',
-      JSON.stringify({ schemaPath: './schema.json', include: ['src/**/*.gql'] }),
-    );
-    await fallbackCases.write('schema.json', '{"__schema":{}}');
-    await fallbackCases.write(
-      'broken.json',
-      JSON.stringify({ schemaPath: './server/schema.graphql', include: ['src/Broken.gql'] }),
-    );
-    await fallbackCases.write('src/Broken.gql', 'query Broken { missing }');
-
-    for (const argv of [
-      ['check', '--config', 'flamme.config.json'],
-      ['generate', '--watch', '--config', 'flamme.config.json'],
-      ['generate', '--config'],
-      ['generate', '--config='],
-      ['generate', '--config', 'flamme.config.ts'],
-      ['generate', '--config', 'missing.json'],
-      ['generate', '--config', 'bad.json'],
-      ['generate', '--config', 'extra.json'],
-      ['generate', '--config', 'bad-include.json'],
-      ['generate', '--config', 'missing-schema.json'],
-      ['generate', '--config', 'introspection.json'],
-      ['generate', '--config', 'broken.json'],
-    ]) {
-      expect(tryFastGenerate(argv, { cwd: fallbackCases.root })).toBeUndefined();
-    }
+    expect(await run(['generate', '--config', 'flamme.config.json'], project.io)).toBe(1);
   });
 
   it.skipIf(!existsSync(distBin))(
-    'emits the exact same tree and output through dist/bin/bin.js and falls back for edits, errors, and missing schemas',
+    'emits the exact same tree and JSON output through dist/bin/bin.js, also after edits, errors, and missing schemas',
     async () => {
       const project = await fixture();
       const reference = await fixture();
@@ -213,15 +84,15 @@ describe('thin JSON generate path', () => {
       await project.write('flamme.config.json', config);
       await reference.write('flamme.config.json', config);
 
-      const fastRun = await execFileAsync(
+      const executable = await execFileAsync(
         process.execPath,
         [distBin, 'generate', '--config', 'flamme.config.json'],
         { cwd: project.root },
       );
-      expect(await runBin(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
+      expect(await run(['generate', '--config', 'flamme.config.json'], reference.io)).toBe(0);
 
       expect(await project.snapshot('.flamme')).toEqual(await reference.snapshot('.flamme'));
-      expect(fastRun.stdout.trim().split('\n')).toEqual(reference.out);
+      expect(JSON.parse(executable.stdout.trim())).toEqual(JSON.parse(reference.out.join('\n')));
 
       await project.write('src/Info.gql', 'query Info { species(id: 1) { id } }');
       await execFileAsync(
@@ -253,8 +124,8 @@ describe('thin JSON generate path', () => {
           cwd: broken.root,
         }),
       ).rejects.toMatchObject({
-        code: 3,
-        stderr: expect.stringContaining('FLM2002'),
+        code: 1,
+        stdout: expect.stringContaining('FLM2002'),
       });
     },
   );
@@ -272,10 +143,10 @@ describe('thin JSON generate path', () => {
       );
       const probe = `
         import { createRequire } from 'node:module';
-        import { runBin } from ${JSON.stringify(new URL('../dist/bin-main.js', import.meta.url).href)};
+        import { run } from ${JSON.stringify(new URL('../dist/index.js', import.meta.url).href)};
         const req = createRequire(import.meta.url);
-        const code = await runBin(['generate', '--config', 'flamme.config.json']);
-        const checkCode = await runBin(['check', '--config', 'flamme.config.json']);
+        const code = await run(['generate', '--config', 'flamme.config.json']);
+        const checkCode = await run(['check', '--config', 'flamme.config.json']);
         const loaded = Object.keys(req.cache);
         const heavy = loaded.filter((id) =>
           id.includes('/graphql/') || id.includes('/oxc-parser/') || id.includes('/@vue/compiler-sfc/'),

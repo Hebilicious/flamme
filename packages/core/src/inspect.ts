@@ -412,10 +412,12 @@ export async function explainDocumentOf(
   const document = compiled.documents.find(
     (entry) => entry.name === name && (options.fragment !== true || entry.kind === 'fragment'),
   );
+  const schema =
+    compiled.schema ?? compiled.clients?.find((entry) => entry.name === document?.client)?.schema;
   return {
-    ...(document === undefined || compiled.schema === undefined
+    ...(document === undefined || schema === undefined
       ? {}
-      : { explanation: explainDocument(document, compiled.schema) }),
+      : { explanation: explainDocument(document, schema) }),
     names: compiled.documents.map((entry) => entry.name).toSorted(compareNames),
     diagnostics: compiled.diagnostics,
   };
