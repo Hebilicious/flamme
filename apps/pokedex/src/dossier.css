@@ -1,10 +1,12 @@
 .dossier {
   --section-gap: 16px;
   --chapter-pad: 18px;
-  --well-height: 368px;
+  --well-height: clamp(390px, 100cqh - 248px, 480px);
+  --scene-pad: clamp(16px, 1.65vw, 28px);
+  --scene-gap: 14px;
   --stage-rail: 52px;
-  --identity-width: 296px;
-  --brief-width: 320px;
+  --identity-width: clamp(286px, 25vw, 360px);
+  --brief-width: clamp(250px, 21vw, 320px);
   padding: 12px 0 var(--s8);
   min-width: 0;
   font-variant-numeric: tabular-nums;
@@ -137,12 +139,18 @@
   gap: 6px;
   position: absolute;
   inset: auto 0 0;
+  width: fit-content;
+  min-width: min(100%, 310px);
+  max-width: 100%;
+  margin-inline: auto;
   height: var(--stage-rail);
-  padding-inline: 12px;
-  background: linear-gradient(#ffffff0a, transparent 60%), var(--rail);
+  padding-inline: 8px;
+  background: linear-gradient(#ffffff12, transparent 60%), var(--rail);
   color: var(--on-rail);
-  border-top: 1px solid #ffffff2b;
-  box-shadow: inset 0 1px #0006;
+  border-radius: 18px;
+  box-shadow: var(--seam), var(--lift);
+  --ring: var(--signal);
+  --ring-gap: var(--rail);
   z-index: 3;
   font: 600 0.8125rem/1.2 var(--body);
 }
@@ -158,7 +166,7 @@
   min-height: var(--key-height);
   padding-inline: 12px;
   border: 1px solid #ffffff2b;
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--ink-soft);
   color: var(--on-rail);
   box-shadow:
@@ -201,6 +209,9 @@
   color: var(--contact);
   background: color-mix(in srgb, var(--contact) 15%, var(--rail));
   border-color: color-mix(in srgb, var(--contact) 45%, transparent);
+}
+.dossier .studio-keys {
+  width: 100%;
 }
 .dossier .studio-keys > button {
   padding-inline: 0;
@@ -328,21 +339,19 @@
 }
 @media (min-width: 85rem) and (min-height: 50rem) {
   .dossier {
-    --identity-width: 304px;
-    --brief-width: 360px;
     --section-gap: 20px;
     --chapter-pad: 20px;
-    --well-height: 472px;
-    padding-top: 20px;
+    padding-top: 14px;
   }
 }
 @media (max-width: 69.99rem) {
   .dossier {
     --identity-width: 284px;
-    --well-height: 360px;
+    --well-height: 390px;
+    --scene-gap: 8px;
   }
 }
-@media (max-width: 56rem) {
+@media (max-width: 62rem) {
   .dossier .chapter {
     scroll-margin-top: 116px;
   }
@@ -351,7 +360,8 @@
   .dossier {
     --section-gap: 12px;
     --chapter-pad: 12px;
-    --well-height: 272px;
+    --well-height: clamp(244px, 70vw, 348px);
+    padding-top: 6px;
   }
 }
 @media (max-width: 22.49rem) {

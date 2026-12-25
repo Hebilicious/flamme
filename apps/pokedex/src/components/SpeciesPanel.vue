@@ -1,14 +1,17 @@
 <script setup vapor lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue';
-import { generationLabel, generationRegion } from '../../shared/dex-search.js';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { generationLabel, generationRegion, habitatName } from '../../shared/dex-search.js';
 import { formatHeight, formatWeight, formatMultiplier } from '../../shared/type-chart.js';
 import { FAVORITE_POP_CLASS } from '../favorite-feedback.js';
 import type { InfoSpecies } from '../species-types.js';
 import TeamToggle from './TeamToggle.vue';
 import { useFlammeTelemetry } from '../telemetry.js';
 import Icon from './Icon.vue';
+import HabitatLandscape from './HabitatLandscape.vue';
 import InstrumentIcon from './InstrumentIcon.vue';
-import GameBadges from './GameBadges.vue';
+import EntryReader from './EntryReader.vue';
+import AmbientTypeCanvas from './AmbientTypeCanvas.vue';
+import { prefersReducedMotion } from '../view-transition.js';
 import Shimmer from './Shimmer.vue';
 import SpeciesName from './SpeciesName/SpeciesName.vue';
 import SpeciesPreviewNumber from './SpeciesPreviewNumber.vue';
@@ -29,10 +32,45 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ toggle: []; remove: []; retry: []; entries: [smooth: boolean] }>();
 const id = computed(() => props.id ?? props.species?.id ?? 1);
-const { activeType } = useFlammeTelemetry();
-const entry = computed(() => props.species?.flavorEntries[0]);
+const { activeType, activeSecondaryType } = useFlammeTelemetry();
+const overloaded = ref(false);
+const hero = shallowRef<HTMLElement | null>(null);
+const reduced = ref(prefersReducedMotion());
+const visible = ref(true);
+const hidden = ref(document.hidden);
+const active = computed(() => visible.value && !hidden.value);
+const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const effects = new MutationObserver(syncEffects);
+let observer: IntersectionObserver | undefined;
+function syncEffects() {
+  reduced.value = prefersReducedMotion();
+}
+function visibility() {
+  hidden.value = document.hidden;
+}
+onMounted(() => {
+  effects.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-effects'],
+  });
+  motion?.addEventListener('change', syncEffects);
+  document.addEventListener('visibilitychange', visibility);
+  if (hero.value && typeof IntersectionObserver === 'function') {
+    observer = new IntersectionObserver((entries) => {
+      visible.value = !!entries.at(-1)?.isIntersecting;
+    });
+    observer.observe(hero.value);
+  }
+});
+onBeforeUnmount(() => {
+  motion?.removeEventListener('change', syncEffects);
+  document.removeEventListener('visibilitychange', visibility);
+  effects.disconnect();
+  observer?.disconnect();
+});
 const cry = shallowRef<{ play: () => void; stop: () => void } | null>(null);
 const cryOpen = ref(false);
+const habitat = computed(() => props.species?.classification.habitat ?? null);
 const weakness = computed(
   () => props.species?.typeDefenses.toSorted((a, b) => b.multiplier - a.multiplier)[0],
 );
@@ -52,7 +90,21 @@ function toggleCry() {
 </script>
 
 <template>
-  <div id="species-panel" class="hero" :data-type="activeType">
+  <div
+    ref="hero"
+    id="species-panel"
+    class="hero"
+    :data-type="activeType"
+    :data-secondary-type="activeSecondaryType"
+  >
+    <AmbientTypeCanvas
+      :id="id"
+      :primary="activeType"
+      :secondary="activeSecondaryType"
+      :habitat="habitat"
+      :active="active"
+      :reduced="reduced || overloaded"
+    />
     <div class="identity">
       <div class="name-block">
         <div class="serial">
@@ -60,10 +112,10 @@ function toggleCry() {
             >#<span aria-hidden="true">{{ '0'.repeat(Math.max(0, 4 - String(id).length)) }}</span
             ><SpeciesPreviewNumber :value="species?.pokedexNumber ?? '-'"
           /></span>
-          <span v-if="species"
-            >Gen {{ generationLabel(species.generation) }} ·
-            {{ generationRegion(species.generation) }}</span
-          >
+          <span v-if="species">
+            Gen {{ generationLabel(species.generation)
+            }}<template v-if="habitat"> · {{ generationRegion(species.generation) }}</template>
+          </span>
         </div>
         <div
           class="nameplate"
@@ -74,27 +126,21 @@ function toggleCry() {
           <Shimmer v-if="loading || !species" width="70%" height="1.5rem" />
           <SpeciesName v-else :name="species.displayName" :slug="species.slug" />
         </div>
-        <slot name="types" />
-      </div>
-      <div class="entry">
         <div class="taxonomy">
           <span lang="ja">{{ species?.classification.japaneseName }}</span>
           <b>{{ species?.classification.genus }}</b>
-          <button
-            v-if="species && species.flavorEntries.length > 1"
-            type="button"
-            aria-controls="entries"
-            @click="emit('entries', $event.detail > 0)"
-          >
-            All {{ species.flavorEntries.length }} entries ↓
-          </button>
         </div>
-        <div class="entry-copy" aria-live="polite">
-          <GameBadges :version="entry?.version ?? 'Pokédex'" :class="{ pending: !species }" />
-          <Shimmer v-if="loading || !species" width="90%" />
-          <p v-else class="flavor-text" data-testid="flavor-text">
-            {{ entry?.text ?? species.flavor_text }}
-          </p>
+        <slot name="types" />
+      </div>
+      <EntryReader :species="species" @entries="emit('entries', $event)" />
+      <div class="terrain-label" :class="{ pending: !species }">
+        <HabitatLandscape v-if="species" :habitat="habitat" />
+        <InstrumentIcon name="reticle" :size="24" />
+        <div v-if="species">
+          <small>{{ habitat ? 'Habitat' : 'Region' }}</small>
+          <strong>{{
+            habitat ? habitatName(habitat) : generationRegion(species.generation)
+          }}</strong>
         </div>
       </div>
       <div class="actions">
@@ -137,7 +183,13 @@ function toggleCry() {
         <TeamToggle :id="id" :disabled="!species" />
       </div>
     </div>
-    <SpecimenStage :species="species" :id="id" />
+    <SpecimenStage
+      :species="species"
+      :id="id"
+      :active="active"
+      :reduced="reduced"
+      @slow="overloaded = $event"
+    />
     <SpeciesNavigation class="paddles" :id="id" :generation="speciesGeneration ?? null" />
     <div class="brief">
       <div class="total">
@@ -152,14 +204,16 @@ function toggleCry() {
       <StatRadar v-if="species" :stats="species.base_stats" />
       <div v-else class="chart-slot"></div>
       <div class="dimensions digits" :class="{ pending: !species }">
-        <span>↕ {{ species ? formatHeight(species.height).metric : '—' }}</span>
-        <span>⚖ {{ species ? formatWeight(species.weight).metric : '—' }}</span>
+        <span><small>Height</small>{{ species ? formatHeight(species.height).metric : '—' }}</span>
+        <span><small>Weight</small>{{ species ? formatWeight(species.weight).metric : '—' }}</span>
       </div>
       <div class="danger">
-        <span v-if="weakness && weakness.multiplier > 1" :data-type="weakness.type.toLowerCase()"
-          ><strong>{{ weakness.type }} {{ formatMultiplier(weakness.multiplier) }}</strong>
-          weakness</span
-        >
+        <template v-if="weakness && weakness.multiplier > 1">
+          <small>Weakness</small>
+          <strong :data-type="weakness.type.toLowerCase()"
+            >{{ weakness.type }} {{ formatMultiplier(weakness.multiplier) }}</strong
+          >
+        </template>
         <span v-else>No weakness</span>
       </div>
       <div class="audio" :class="{ open: cryOpen, pending: !species }">
@@ -178,44 +232,43 @@ function toggleCry() {
 
 <style scoped>
 .hero {
-  display: grid;
   position: relative;
+  isolation: isolate;
+  display: grid;
   grid-template-columns: var(--identity-width) minmax(0, 1fr) var(--brief-width);
-  grid-template-rows: calc(var(--well-height) + 2 * var(--stage-rail));
-  border-radius: 12px;
-  box-shadow: var(--lift);
-  background: var(--panel);
+  grid-template-rows: auto;
+  align-items: center;
   min-width: 0;
+  border-radius: 20px;
+  background: var(--scene-paper);
+  box-shadow: var(--lift);
+  padding: var(--scene-pad);
+  column-gap: var(--scene-gap);
 }
 .identity,
 .brief {
   min-width: 0;
-  padding: 18px;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  box-shadow: inset 0 0 0 1px var(--divider);
-}
-.identity {
-  border-radius: 12px 0 0 12px;
-}
-.brief {
-  border-radius: 0 12px 12px 0;
 }
 .serial,
 .actions,
 .total,
 .dimensions,
-.danger {
+.danger,
+.taxonomy {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 .serial {
-  height: 24px;
-  font: 600 0.75rem var(--digits);
+  min-height: 26px;
+  font: 600 0.75rem/1.3 var(--digits);
   text-transform: uppercase;
+  letter-spacing: 0.045em;
   color: var(--muted);
 }
 .pending {
@@ -223,103 +276,147 @@ function toggleCry() {
 }
 .number {
   display: flex;
-  font: 600 1.125rem var(--digits);
-  color: var(--key);
+  align-items: center;
+  font: 600 1.25rem/1.2 var(--digits);
+  color: var(--accent-ink);
+  letter-spacing: -0.035em;
 }
 .number :deep(.dex-number) {
   font: inherit;
-  line-height: inherit;
 }
 .nameplate {
   display: flex;
   align-items: center;
-  min-height: 60px;
+  min-height: 66px;
 }
 .nameplate :deep(.display) {
-  font: 700 2.5rem/1 var(--display);
-  letter-spacing: -0.055em;
+  font: 700 clamp(2.625rem, 4.15vw, 3.75rem)/1.1 var(--display);
+  letter-spacing: -0.052em;
   overflow-wrap: anywhere;
   text-transform: none;
 }
 .nameplate.long :deep(.display) {
-  font-size: 2rem;
+  font-size: clamp(1.9375rem, 2.75vw, 2.5rem);
 }
 .taxonomy {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  align-content: center;
-  column-gap: 6px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--divider);
-  min-height: 54px;
+  justify-content: start;
+  min-height: 26px;
+  gap: 10px;
+  margin-block-end: 10px;
 }
 .taxonomy span {
-  font: 600 1.0625rem/1.4 var(--jp);
-  letter-spacing: 0.04em;
+  font: 600 1rem/1.4 var(--jp);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 .taxonomy b {
-  grid-column: 1;
-  font: 400 0.8125rem/1.35 var(--body);
+  font: 400 0.875rem/1.35 var(--body);
   color: var(--muted);
 }
-.taxonomy button {
-  grid-column: 2;
-  grid-row: 1/3;
-  min-height: 44px;
-  color: var(--key);
-  font: 600 0.8125rem var(--body);
-}
-.entry {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  padding-top: var(--s3);
-}
-.entry :deep(.editions) {
-  min-height: 54px;
-  padding-block: 4px;
-  align-content: center;
-  gap: 4px;
-}
-.entry :deep(.edition) {
-  padding: 3px 6px;
-  font-size: 0.75rem;
+.name-block :deep(.type-badge) {
+  padding-inline: 12px;
   gap: 5px;
+  border-radius: 18px;
+  border-color: color-mix(in srgb, var(--type-deep) 40%, transparent);
+  box-shadow:
+    inset 0 1px #ffffff8c,
+    0 2px 2px #0001;
 }
-.entry-copy {
-  flex: 1;
-  font: 0.9375rem/1.5 var(--body);
-  margin-bottom: 5px;
+.terrain-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent-ink);
+  min-height: 42px;
 }
-@media (min-width: 85rem) and (min-height: 50rem), (max-width: 48rem) {
-  .entry-copy {
-    font: 1rem/1.6 var(--body);
+.terrain-label::after {
+  content: '';
+  flex: auto;
+  height: 1px;
+  background: linear-gradient(90deg, currentColor, transparent);
+  opacity: 0.5;
+}
+.terrain-label small {
+  display: block;
+  text-transform: uppercase;
+  font: 600 0.6875rem/1.25 var(--digits);
+  letter-spacing: 0.07em;
+  color: var(--ink);
+}
+.terrain-label strong {
+  display: block;
+  font: 700 1rem/1.25 var(--display);
+  color: var(--ink);
+  text-transform: capitalize;
+}
+.terrain-label .landscape {
+  display: none;
+}
+@media (min-width: 70rem) and (min-height: 50rem), (max-width: 48rem) {
+  .terrain-label {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-height: 76px;
+    margin-block-end: 10px;
+    padding-inline: 14px;
+    border-radius: 14px;
+    color: var(--type-color);
+    background: linear-gradient(140deg, var(--type-color) 33%, var(--secondary));
+    box-shadow: inset 0 0 0 1px var(--divider);
   }
-}
-@media (min-width: 85rem) and (min-height: 50rem) {
-  .entry {
-    padding-top: var(--s6);
+  .terrain-label .landscape {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -2;
   }
-  .entry :deep(.editions) {
-    min-height: 64px;
+  .terrain-label::after {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    height: auto;
+    opacity: 1;
+    background: linear-gradient(
+      90deg,
+      var(--rail),
+      color-mix(in srgb, var(--rail) 88%, transparent) 34%,
+      transparent 74%
+    );
+  }
+  .terrain-label small {
+    color: var(--rail-muted);
+  }
+  .terrain-label strong {
+    font-size: 1.25rem;
+    color: var(--on-rail);
   }
 }
 .actions {
-  height: 48px;
+  min-height: 52px;
 }
 .actions :deep(.key) {
-  font-size: 0.8125rem;
-  gap: 4px;
   flex: auto;
-  padding-inline: 5px;
+  min-height: 46px;
+  padding-inline: 6px;
+  border-radius: 14px;
 }
 .actions .favorite-button {
-  width: 44px;
-  background: var(--deck);
+  width: 48px;
   color: var(--ink);
-  border-color: var(--rule);
+}
+.actions .favorite-button[aria-pressed='true'] {
+  color: var(--chip-ink);
+  background: var(--queued);
+  border-color: var(--chip-ink);
+}
+.actions .favorite-button:active:not(:disabled) {
+  transform: scale(0.97);
+  box-shadow: inset 0 3px 5px #0004;
+}
+.actions .favorite-button[aria-pressed='true'] :deep(.icon) {
+  fill: currentColor;
+  stroke: currentColor;
 }
 .favorites-action {
   position: relative;
@@ -336,24 +433,36 @@ function toggleCry() {
 }
 .paddles {
   position: absolute;
-  top: calc(50% - 24px);
-  left: calc(var(--identity-width) + 10px);
-  right: calc(var(--brief-width) + 10px);
+  inset-inline: calc(var(--scene-pad) + var(--identity-width))
+    calc(var(--scene-pad) + var(--brief-width));
   pointer-events: none;
   z-index: 3;
 }
 .paddles :deep(.nav-link) {
   color: var(--on-rail);
-  background: #11212fbf;
-  border: 1px solid #ffffff3b;
+  background: color-mix(in srgb, var(--rail) 84%, transparent);
+  box-shadow:
+    var(--seam),
+    0 3px 10px #0002;
+  border: 1px solid #ffffff4d;
+  border-radius: 50%;
   pointer-events: auto;
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
 }
 @media (hover: hover) and (pointer: fine) {
+  .actions .favorite-button:hover:not(:disabled) {
+    border-color: var(--key);
+    box-shadow:
+      var(--seam),
+      0 0 0 2px var(--key);
+  }
   .paddles :deep(.nav-link:hover) {
     background: var(--rail);
     color: var(--contact);
+    box-shadow:
+      0 0 0 2px var(--signal),
+      0 3px 14px var(--glow);
   }
 }
 .paddles :deep(.nav-link span) {
@@ -363,94 +472,103 @@ function toggleCry() {
   overflow: hidden;
   clip-path: inset(50%);
 }
-.total > span {
+.total {
+  align-items: start;
+}
+.total > span,
+.dimensions span {
   display: grid;
-  gap: 2px;
+  gap: 3px;
+}
+.total .eyebrow {
+  color: var(--accent-ink);
 }
 .total b {
-  font: 700 2.25rem/1 var(--display);
+  font: 700 2.5rem/1 var(--display);
   letter-spacing: -0.04em;
 }
 .rank {
   color: var(--muted);
-  font-size: 0.75rem;
-  text-align: right;
+  font-size: 0.8125rem;
+  text-align: end;
 }
 .rank strong {
-  font: 600 1.125rem var(--digits);
+  font: 600 1.25rem/1.25 var(--digits);
   color: var(--ink);
 }
 .brief :deep(.stat-radar),
 .chart-slot {
-  width: 200px;
+  width: min(100%, calc(var(--well-height) - 148px));
   aspect-ratio: 1;
   margin: 0 auto;
 }
+.brief :deep(.stat-radar .grid) {
+  stroke: var(--muted);
+}
+.brief :deep(.stat-radar text) {
+  font-size: 13px;
+  fill: var(--ink);
+}
+.brief :deep(.stat-radar tspan) {
+  font-size: 16px;
+}
 .dimensions,
 .danger {
-  min-height: 44px;
-  border-top: 1px solid var(--divider);
-  font-size: 0.875rem;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  min-height: 46px;
 }
 .dimensions {
-  justify-content: space-evenly;
+  font-size: 1rem;
+  min-height: 60px;
+}
+.dimensions span:last-child {
+  text-align: end;
 }
 .danger strong {
-  color: var(--type-fg);
+  background: var(--type-color);
+  color: var(--chip-ink);
+  font: 600 0.8125rem/1.3 var(--body);
+  padding: 4px 10px;
+  border-radius: 18px;
+  text-transform: capitalize;
 }
 .audio {
   min-width: 0;
 }
-@media (min-width: 85rem) and (min-height: 50rem) {
-  .identity,
-  .brief {
-    padding: 22px;
-  }
-  .nameplate :deep(.display) {
-    font-size: 2.75rem;
-  }
-  .nameplate.long :deep(.display) {
-    font-size: 2.25rem;
-  }
-  .brief :deep(.stat-radar),
-  .chart-slot {
-    width: 224px;
-  }
+.audio :deep(.cry) {
+  border-radius: 14px;
+  box-shadow: var(--seam), var(--lift);
+  padding-inline: 10px;
 }
 @media (max-width: 69.99rem) {
   .hero {
     grid-template-columns: var(--identity-width) minmax(0, 1fr);
-    grid-template-rows: calc(var(--well-height) + var(--stage-rail) * 2) auto;
-  }
-  .identity {
-    padding: 14px;
   }
   .paddles {
-    top: calc(var(--well-height) / 2 + var(--stage-rail) - 24px);
-    right: 10px;
+    top: calc(var(--scene-pad) + var(--well-height) / 2 + var(--stage-rail) - 23px);
+    inset-inline-end: var(--scene-pad);
   }
   .brief {
     grid-column: 1/-1;
     display: grid;
-    grid-template-columns: 1fr 180px minmax(280px, 1.5fr);
+    grid-template-columns: 1fr 188px minmax(260px, 1.5fr);
     gap: 8px 16px;
     align-items: center;
-    padding: 8px 16px;
+    padding-top: 14px;
   }
   .brief :deep(.stat-radar),
   .chart-slot {
     grid-column: 2;
     grid-row: 1/4;
-    width: 164px;
+    width: 100%;
   }
   .total {
     grid-row: 1/3;
     flex-direction: column;
-    align-items: flex-start;
     gap: 12px;
   }
   .rank {
-    text-align: left;
+    text-align: start;
   }
   .dimensions,
   .danger,
@@ -462,55 +580,71 @@ function toggleCry() {
   }
 }
 @media (max-width: 48rem) {
-  .hero,
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+    border-radius: 16px;
+  }
   .identity {
     display: contents;
   }
   .name-block {
-    position: relative;
-    height: 88px;
-    padding-right: 50px;
+    min-height: 132px;
+    padding: 12px 62px 6px 16px;
   }
   .serial {
-    height: 18px;
+    min-height: 20px;
     justify-content: flex-start;
     gap: 12px;
     font-size: 0.6875rem;
   }
   .number {
-    font-size: 0.9375rem;
+    font-size: 1rem;
   }
   .nameplate {
-    min-height: 38px;
-    height: 38px;
+    min-height: 42px;
   }
   .nameplate :deep(.display) {
-    font-size: 1.875rem;
+    font-size: clamp(1.75rem, 8.7vw, 2.125rem);
   }
   .nameplate.long :deep(.display) {
-    font-size: clamp(1.25rem, 6.3vw, 1.75rem);
+    font-size: clamp(1.375rem, 6.5vw, 1.875rem);
+  }
+  .taxonomy {
+    min-height: 21px;
+    margin-bottom: 6px;
+    margin-inline-end: -44px;
+  }
+  .taxonomy span {
+    font-size: 0.875rem;
+  }
+  .taxonomy b {
+    font-size: 0.8125rem;
   }
   .name-block :deep(.species-types) {
     margin: 0;
+  }
+  .terrain-label {
+    order: 3;
+    margin-inline: 16px;
+    padding-block-end: 8px;
   }
   .actions {
     order: 2;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 4px;
-    padding-inline: 48px;
+    gap: 8px;
+    padding: 4px 12px 0;
   }
   .actions :deep(.key) {
-    padding: 0 2px;
-    gap: 3px;
-    font-size: 0.75rem;
+    min-height: 44px;
   }
   .mobile-cry {
     display: inline-flex;
   }
   .favorites-action {
     position: absolute;
-    right: 0;
+    right: 12px;
     top: 12px;
   }
   .favorite-retry {
@@ -518,50 +652,46 @@ function toggleCry() {
     bottom: auto;
   }
   .paddles {
-    position: absolute;
-    top: calc(102px + var(--well-height) + 2 * var(--stage-rail));
-    right: 0;
-    left: 0;
+    top: calc(132px + var(--well-height) / 2 + var(--stage-rail) - 22px);
+    inset-inline: 6px;
   }
   .paddles :deep(.nav-link) {
     height: 44px;
     width: 44px;
-    background: var(--rail);
   }
-  .entry,
   .brief {
     order: 4;
-    border-radius: 8px;
-    background: var(--panel);
-    padding: 14px;
-    box-shadow: var(--lift);
-  }
-  .entry {
-    min-height: 17rem;
-  }
-  .brief {
-    order: 5;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 4px 10px;
-    margin-top: var(--section-gap);
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
+    gap: 4px 8px;
+    padding: 12px 16px;
   }
   .total {
-    grid-row: 1;
-    grid-column: 1;
-    gap: 4px;
+    grid-area: 1/1;
+    gap: 6px;
+  }
+  .total b {
+    font-size: 2rem;
   }
   .brief :deep(.stat-radar),
   .chart-slot {
-    grid-row: 1/3;
-    grid-column: 2;
-    width: 100%;
+    grid-area: 1/2/3/3;
+    align-self: center;
+    max-width: 260px;
+  }
+  .brief :deep(.stat-radar text) {
+    font-size: 17px;
+  }
+  .brief :deep(.stat-radar tspan) {
+    font-size: 18px;
   }
   .dimensions {
     grid-column: 1;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
+    align-items: start;
+    margin-block: 8px;
+  }
+  .dimensions span:last-child {
+    text-align: start;
   }
   .danger {
     grid-column: 1/-1;
@@ -579,7 +709,7 @@ function toggleCry() {
     right: 10px;
     background: var(--rail);
     color: var(--on-rail);
-    border-radius: 6px;
+    border-radius: 12px;
     box-shadow: var(--float);
   }
   .audio :deep(.cry) {
@@ -589,32 +719,34 @@ function toggleCry() {
     display: inline-flex;
   }
 }
-@media (max-width: 26rem) {
-  .entry {
-    min-height: 18.5rem;
+@media (max-width: 22.99rem) {
+  .brief {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
-  .actions :deep(.instrument) {
-    display: none;
+  .total {
+    flex-direction: row;
   }
-}
-@media (max-width: 21rem) {
-  .entry {
-    min-height: 20.25rem;
+  .rank {
+    text-align: end;
   }
-  .actions :deep(.key) {
-    font-size: 0.6875rem;
+  .dimensions {
+    flex-direction: row;
+    align-items: center;
+    margin: 0;
+    min-height: 46px;
   }
-}
-@media (hover: hover) and (pointer: fine) {
-  .taxonomy button:hover {
-    text-decoration: underline;
+  .dimensions span:last-child {
+    text-align: end;
   }
-  .actions .favorite-button:hover:not(:disabled) {
-    border-color: var(--key);
-    color: var(--key);
+  .brief :deep(.stat-radar),
+  .chart-slot {
+    max-width: 222px;
   }
-}
-.actions .favorite-button:active:not(:disabled) {
-  transform: scale(0.97);
+  .brief :deep(.stat-radar text) {
+    font-size: 14px;
+  }
 }
 </style>

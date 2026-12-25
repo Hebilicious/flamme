@@ -31,7 +31,7 @@ const totalRequests = ref(0);
 const totalBytes = ref(0);
 const localCacheReads = ref(0);
 const cacheHits = ref(0);
-const activeType = ref<string>('fire');
+const activeType = ref<string>('normal');
 const activeSecondaryType = ref<string | null>(null);
 
 /** One end callback belongs to a single request, even when stores reuse request numbers. */

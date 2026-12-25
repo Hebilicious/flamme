@@ -123,6 +123,11 @@ export function generationLabel(generation: number): string {
   return numerals[generation - 1] ?? String(generation);
 }
 
+/** A habitat slug as a reader sees it. */
+export function habitatName(habitat: string): string {
+  return habitat === 'waters-edge' ? "water's edge" : habitat.replaceAll('-', ' ');
+}
+
 /** The generation's regional dex name, for the filter's tooltip and the mobile chips. */
 export function generationRegion(generation: number): string {
   const regions = [

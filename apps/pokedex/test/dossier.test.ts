@@ -218,6 +218,32 @@ describe('Species dossier with the fixture schema', () => {
     expect(view.findAll('#entries dd')).toHaveLength(6);
   });
 
+  it('turns pages in the reader without changing species and resets on navigation', async ({
+    onTestFinished,
+  }) => {
+    const app = await mountApp({ transport: api().transport, path: '/6' });
+    onTestFinished(() => app.dispose());
+    const view = app.wrapper;
+    await waitFor(() => view.find('[data-testid="flavor-text"]').exists(), app.client);
+    const next = view.find('[aria-label="Next entry"]');
+    await next.trigger('click');
+    expect(view.find('.entry').text()).toContain('fly sky-high');
+    expect(view.find('.entry .edition').text()).toBe('Violet');
+    await next.trigger('keydown', { key: 'ArrowLeft' });
+    expect(view.find('.entry').text()).toContain('4,600 feet');
+    const reader = view.find('.entry');
+    await reader.trigger('touchstart', { touches: [{ clientX: 160, clientY: 80 }] });
+    await reader.trigger('touchend', { changedTouches: [{ clientX: 40, clientY: 80 }] });
+    expect(reader.text()).toContain('fly sky-high');
+    expect(app.router.currentRoute.value.path).toBe('/6');
+    expect(view.find('.location').text()).toMatch(/Habitat.*Mountain/i);
+    await app.router.push('/899');
+    await waitFor(() => view.find('.location').text().includes('Region'), app.client);
+    expect(view.find('.location').text()).toContain('Galar');
+    expect(view.find('.entry .edition').text()).toBe('Legends: Arceus');
+    expect(view.find('[aria-label="Next entry"]').exists()).toBe(false);
+  });
+
   it('carries sprite settings through species links, gestures, keys and mode changes', async ({
     onTestFinished,
   }) => {
@@ -345,7 +371,7 @@ describe('Species dossier with the fixture schema', () => {
     expect(app.router.currentRoute.value.fullPath).toBe('/6?view=sprite');
   });
 
-  it('shows the active specimen and quick actions when the nameplate scrolls out', async ({
+  it('keeps the chapter controls in place while scrolling through the dossier', async ({
     onTestFinished,
   }) => {
     const app = await mountApp({ transport: api().transport, path: '/6?view=card' });
@@ -353,8 +379,7 @@ describe('Species dossier with the fixture schema', () => {
     const view = app.wrapper;
     await waitFor(() => view.find('.nameplate .display').exists(), app.client);
     const screen = view.find('#screen');
-    const plate = view.find('.nameplate').element;
-    vi.spyOn(plate, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -70, 200, 60));
+    const controls = view.find('.jump').element;
     Object.defineProperties(screen.element, {
       clientHeight: { value: 600 },
       scrollHeight: { value: 3400 },
@@ -386,7 +411,8 @@ describe('Species dossier with the fixture schema', () => {
     expect(bar.find('[aria-current="location"]').text()).toBe('Moves');
     screen.element.scrollTop = 0;
     await screen.trigger('scroll');
-    expect(view.find('.specimen-bar').exists()).toBe(false);
+    expect(view.find('.jump').element).toBe(controls);
+    expect(bar.find('[aria-current="location"]').text()).toBe('Overview');
   });
 
   it('limits Gen 1 Fly to Yellow and recomputes method counts as filters change', async ({

@@ -77,12 +77,12 @@
 :root,
 :root[data-theme='crimson'] {
   color-scheme: light;
-  --wash-strength: 42%;
+  --wash-strength: 28%;
 }
 :root[data-theme='obsidian'] {
   color-scheme: dark;
-  --wash-strength: 17%;
-  --divider: rgb(255 255 255 / 8%);
+  --wash-strength: 13%;
+  --divider: rgb(255 255 255 / 15%);
   --lift: inset 0 1px #ffffff0e, 0 2px 0 #02030999, 0 8px 18px #02030938;
   --seam: inset 0 1px #ffffff20, inset 0 -2px #03040a55;
   --float: 0 16px 48px #0009, 0 3px 10px #0006;
@@ -226,7 +226,7 @@
   --divider: color-mix(in srgb, var(--rule) 22%, var(--panel));
   --gutter: 24px;
   --crown: 64px;
-  --dock: 64px;
+  --dock: 0px;
   --screen-title: 1.875rem/2.25rem;
   --section-size: 1.125rem;
   --readout: var(--digits);
@@ -254,9 +254,8 @@
 }
 @media (min-width: 85rem) and (min-height: 50rem) {
   :root {
-    --crown: 72px;
-    --dock: 72px;
-    --gutter: 32px;
+    --crown: 66px;
+    --gutter: 24px;
     --screen-title: 2.125rem/2.5rem;
     --section-size: 1.25rem;
   }
@@ -264,7 +263,6 @@
 @media (max-width: 69.99rem) {
   :root {
     --crown: 60px;
-    --dock: 56px;
     --gutter: 20px;
   }
 }

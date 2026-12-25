@@ -1,5 +1,7 @@
 <script setup vapor lang="ts">
 import { computed, shallowRef, watch } from 'vue';
+import { generationRegion, habitatName } from '../../shared/dex-search.js';
+import HabitatLandscape from './HabitatLandscape.vue';
 import { formatHeight, formatWeight } from '../../shared/type-chart.js';
 import { statValue } from '../dex-index.js';
 import { statColumns } from '../dex-query.js';
@@ -9,6 +11,7 @@ import NavLink from './NavLink.vue';
 import { useSpriteUrl } from './Sprite/sprite-url.js';
 
 const props = defineProps<{ readonly species: InfoSpecies }>();
+const habitat = computed(() => props.species.classification.habitat);
 const training = computed(() => props.species.training);
 const breeding = computed(() => props.species.breeding);
 const effort = computed(
@@ -172,9 +175,10 @@ const weight = computed(() => formatWeight(props.species.weight));
         <dt>Weight</dt>
         <dd>{{ weight.metric }} <small>{{ weight.imperial }}</small></dd>
       </div>
-      <div>
-        <dt>Habitat</dt>
-        <dd>{{ species.classification.habitat?.replaceAll('-', ' ') ?? 'Unknown' }}</dd>
+      <div class="location">
+        <HabitatLandscape :habitat="habitat" />
+        <dt>{{ habitat ? 'Habitat' : 'Region' }}</dt>
+        <dd>{{ habitat ? habitatName(habitat) : generationRegion(species.generation) }}</dd>
       </div>
     </dl>
   </section>
@@ -341,6 +345,49 @@ dd {
 }
 .dimensions dd {
   text-transform: none;
+}
+.dimensions .location {
+  display: grid;
+  align-content: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 82px;
+  padding-inline: 14px;
+  border-radius: 10px;
+  border: none;
+  gap: 2px;
+  background: linear-gradient(140deg, var(--type-color) 33%, var(--secondary));
+  box-shadow: inset 0 0 0 1px var(--divider);
+}
+.location .landscape {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+}
+.location::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    var(--rail) 0%,
+    color-mix(in srgb, var(--rail) 90%, transparent) 30%,
+    transparent 68%
+  );
+}
+.location dt {
+  color: var(--rail-muted);
+  font: 600 0.75rem/1.4 var(--digits);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.dimensions .location dd {
+  text-align: start;
+  color: var(--on-rail);
+  font: 700 1.125rem/1.25 var(--display);
+  text-transform: capitalize;
 }
 .chance svg {
   flex: none;
