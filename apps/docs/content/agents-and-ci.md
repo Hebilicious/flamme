@@ -128,7 +128,7 @@ pnpm exec flamme diff --base origin/main
 pnpm exec flamme diff --base origin/main --markdown --fail-on regression
 ```
 
-- `flamme diff` compares current compiled operations against the git merge-base by reading base `persisted.json` when committed or compiling base source files in memory — without checking out branches, executing historical config, or requiring a second committed snapshot file.
+- `flamme diff` compares current compiled operations against the git merge-base by reading base `persisted.json` when committed or compiling base source files in memory, without checking out branches, executing historical config, or requiring a second committed snapshot file.
 - Whitespace-only edits and pure route file renames produce zero false added/removed operations or cost regressions.
 - Missing git repositories or unknown `--base` refs fail with a declared `GitError` (`FLM2014`).
 - `--fail-on <none|regression|unbounded|removed|any>` defaults to `none` and returns an AcidCat negative verdict (exit `1` with structured JSON, `isError: true` over MCP) when triggered.
