@@ -264,7 +264,7 @@ type Species {
       'src/Favorites.gql': null,
       'src/SpeciesPreview.gql': null,
       'src/ListQuery.gql':
-        'query ListQuery($limit: Int = 5) @cache(policy: CacheOnly, partial: true) { species(limit: $limit) @list(name: "AllSpecies") { id name } }\n',
+        'query ListQuery($limit: Int = 5) @cache(policy: CacheOnly) @partial { species(limit: $limit) @list(name: "AllSpecies") { id name } }\n',
     });
     expect(await run(['explain', 'ListQuery'], project.io)).toBe(0);
     const payload = jsonOut(project);
