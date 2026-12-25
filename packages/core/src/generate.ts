@@ -1106,7 +1106,6 @@ function clientConfigFingerprint(client: ResolvedConfig, persisted: boolean): st
     types: client.types,
     defaultKeys: client.defaultKeys,
     defaultCachePolicy: client.defaultCachePolicy,
-    defaultPartial: client.defaultPartial,
     defaultPaginateMode: client.defaultPaginateMode,
     defaultListPosition: client.defaultListPosition,
     defaultListTarget: client.defaultListTarget,

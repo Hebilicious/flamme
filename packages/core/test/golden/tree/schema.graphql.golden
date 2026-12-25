@@ -158,7 +158,8 @@ directive @list(name: String!, connection: Boolean) on FIELD
 directive @key(fields: [String!]!) on OBJECT | INTERFACE
 directive @mask_enable on FRAGMENT_SPREAD
 directive @mask_disable on FRAGMENT_SPREAD
-directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION
+directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION
+directive @partial on QUERY | FRAGMENT_DEFINITION
 directive @dedupe(cancelFirst: Boolean, match: DedupeMatchMode) on QUERY | MUTATION
 directive @prepend on FRAGMENT_SPREAD
 directive @append on FRAGMENT_SPREAD

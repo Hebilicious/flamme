@@ -33,6 +33,7 @@ interface ReadState {
   readonly mask: boolean;
   readonly includeFragments: boolean;
   readonly checkFetch: boolean;
+  readonly partialDocument: boolean;
   readonly variables: Variables;
   readonly top: CacheLayer | undefined;
   readonly scalars: ScalarCodecs | undefined;
@@ -837,7 +838,7 @@ function readRecord(
         }
         state.partial = true;
         state.missingField ??= name;
-        if (spec.required === true) {
+        if (spec.required === true && !state.partialDocument) {
           warnRequiredMissing(recordId, name);
           cascade = true;
         } else if (!state.mask) {
@@ -1091,6 +1092,9 @@ function readLinked(
       ? { missing: false, value: poison() }
       : cascadedField(read.requiredNullPath);
   }
+  if (read.value === null && state.partialDocument) {
+    return MISSING;
+  }
   return { missing: false, value: read.value === null ? null : freeze(read.value) };
 }
 
@@ -1132,7 +1136,9 @@ function readElementArray(
       }
       continue;
     }
-    elements.push(read.value === null ? null : freeze(read.value));
+    elements.push(
+      read.value === null ? (state.partialDocument ? undefined : null) : freeze(read.value),
+    );
   }
   if (cascaded) {
     return cascadedField(requiredNullPath);
@@ -1218,7 +1224,9 @@ function readListField(
       }
       continue;
     }
-    elements.push(read.value === null ? null : freeze(read.value));
+    elements.push(
+      read.value === null ? (state.partialDocument ? undefined : null) : freeze(read.value),
+    );
   }
   if (cascaded) {
     return cascadedField(requiredNullPath);
@@ -1346,7 +1354,7 @@ function readInlineObject(
       }
       state.partial = true;
       state.missingField ??= name;
-      if (spec.required === true) {
+      if (spec.required === true && !state.partialDocument) {
         warnRequiredMissing(inlineOwner(selection, value), name);
         cascade = true;
       } else if (!state.mask) {
@@ -1919,6 +1927,7 @@ function createState(
     readonly mask?: boolean;
     readonly includeFragments?: boolean;
     readonly checkFetch?: boolean;
+    readonly partialDocument?: boolean;
     readonly variables?: Variables;
     readonly layer?: CacheLayer;
     readonly scalars?: ScalarCodecs;
@@ -1935,6 +1944,7 @@ function createState(
     mask: options.mask ?? true,
     includeFragments: options.includeFragments === true,
     checkFetch,
+    partialDocument: options.partialDocument === true,
     variables: options.variables ?? {},
     top: options.layer,
     scalars: mergeScalars(options.scalars, context.config.scalars),

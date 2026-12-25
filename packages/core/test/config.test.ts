@@ -58,7 +58,6 @@ describe('config', () => {
     );
     expect(config.defaultKeys).toEqual(['id']);
     expect(config.defaultCachePolicy).toBe('CacheOrNetwork');
-    expect(config.defaultPartial).toBe(false);
     expect(config.defaultPaginateMode).toBe('Infinite');
     expect(config.defaultListPosition).toBe('last');
     expect(config.defaultListTarget).toBe('single');

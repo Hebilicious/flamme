@@ -22,7 +22,7 @@
  * | same explicit `@defer`/`@stream` label | `FLM3012`, fall back |
  * | two `@paginate` fields | `FLM3015`, fall back |
  * | `@cache(policy:)` | the maximum of the participants' effective policies |
- * | `@cache(partial:)` | the OR of the participants' values |
+ * | `@partial` | never copied to the composed query; each participant keeps its own `@partial` flag |
  * | `@dedupe` | copied when the participants agree, dropped with `FLM3025` when they do not (the composition still runs) |
  * | a participant baked `NetworkOnly`/`CacheAndNetwork` | `FLM3014` warning, the composition runs |
  *
@@ -880,23 +880,13 @@ function mergeOperationDirectives(
   const merged = policies.reduce((weakest, policy) =>
     CACHE_POLICIES.indexOf(policy) > CACHE_POLICIES.indexOf(weakest) ? policy : weakest,
   );
-  const partial = participants.some((participant) =>
-    effectivePartial(participant.document, config),
-  );
   const policyArgument: ArgumentNode = {
     kind: Kind.ARGUMENT,
     name: { kind: Kind.NAME, value: 'policy' },
     value: { kind: Kind.ENUM, value: merged },
   };
-  const partialArgument: ArgumentNode = {
-    kind: Kind.ARGUMENT,
-    name: { kind: Kind.NAME, value: 'partial' },
-    value: { kind: Kind.BOOLEAN, value: partial },
-  };
-  const cacheArguments: DirectiveNode['arguments'] = [
-    ...(merged === config.defaultCachePolicy ? [] : [policyArgument]),
-    ...(partial === config.defaultPartial ? [] : [partialArgument]),
-  ];
+  const cacheArguments: DirectiveNode['arguments'] =
+    merged === config.defaultCachePolicy ? [] : [policyArgument];
   const directives: DirectiveNode[] = [];
   if (cacheArguments.length > 0) {
     directives.push({
@@ -921,7 +911,9 @@ function mergeOperationDirectives(
   }
   const others = definitions
     .flatMap((definition) => definition.directives ?? [])
-    .filter((directive) => !['cache', 'loading', 'dedupe'].includes(directive.name.value));
+    .filter(
+      (directive) => !['cache', 'loading', 'dedupe', 'partial'].includes(directive.name.value),
+    );
   for (const directiveName of new Set(others.map((directive) => directive.name.value))) {
     const matching = others.filter((directive) => directive.name.value === directiveName);
     const forms = [...new Set(matching.map((directive) => print(directive)))];
@@ -944,12 +936,6 @@ function effectivePolicy(
     text === 'NetworkOnly'
     ? text
     : config.defaultCachePolicy;
-}
-
-/** A participant's effective `partial`: its `@cache(partial:)` or the config default. */
-function effectivePartial(document: RawDocument, config: ResolvedConfig): boolean {
-  const value = definitionArgumentOf(definitionOf(document), 'cache', 'partial');
-  return value?.kind === Kind.BOOLEAN ? value.value : config.defaultPartial;
 }
 
 /** The single operation definition of a participant document. */

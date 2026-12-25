@@ -9,6 +9,7 @@
 import type { Artifact, ArtifactKind, RecordId, Variables } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
 import { DEV, devWarn } from './dev.js';
+import { markCompleteSnapshot } from './complete.js';
 import { isLoadingFrame, markLoadingFrame, Pending } from './loading.js';
 
 /** Root fields live under this fixed record id (§6.1). */
@@ -56,6 +57,7 @@ export function readDocument<TData>(
     parent,
     variables,
     checkFetch: options.loading !== true,
+    ...(artifact.partial === true ? { partialDocument: true } : {}),
     ...(options.loading === undefined ? {} : { loading: options.loading }),
     ...(options.previous === undefined ? {} : { previous: options.previous }),
     ...(options.layer === undefined ? {} : { layer: options.layer }),
@@ -180,7 +182,7 @@ export function writeDocument(
   });
 }
 
-/** The `partial` flag a store reports: `@cache(partial: true)` declares missing fields acceptable. */
+/** The `partial` flag a store reports: `@partial` declares missing fields acceptable. */
 export function reportPartial(partial: boolean, partialAllowed: boolean): boolean {
   return partial && !partialAllowed;
 }
@@ -216,12 +218,18 @@ export function resolveExposedData<TData>(options: {
   }
   const loadingFrame = read.data !== null && isLoadingFrame(read.data);
   if (allowLoadingFrame && read.data !== null) {
+    if (!read.partial && !loadingFrame) {
+      markCompleteSnapshot(read.data);
+    }
     const nextRetained = !read.partial && !loadingFrame && !optimistic ? read.data : retained;
     return { data: read.data, nextRetained };
   }
   if (!read.partial || partialAllowed) {
     if (loadingFrame) {
       return { data: retained, nextRetained: retained };
+    }
+    if (!read.partial && read.data !== null) {
+      markCompleteSnapshot(read.data);
     }
     const nextRetained = !read.partial && read.data !== null && !optimistic ? read.data : retained;
     return { data: read.data, nextRetained };

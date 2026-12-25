@@ -70,7 +70,7 @@ const { data } = useFragment(() => props.species, SpriteInfo);
 }`;
     const html = renderTwoslashHtml(gql, 'graphql');
     expect(html).toContain(
-      'directive @cache(policy: CachePolicy, partial: Boolean) on QUERY | MUTATION | SUBSCRIPTION',
+      'directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION',
     );
     expect(html).toContain('directive @required on FIELD | FRAGMENT_SPREAD');
     expect(html).toContain('directive @prepend on FRAGMENT_SPREAD');

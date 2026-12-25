@@ -27,7 +27,7 @@ the shipped packages.
 - Fetch `/api-reference/<package>.md` directly for plain Markdown (for example
   `/api-reference/runtime.md`).
 
-Export counts: `@flamme-graphql/core` 139, `@flamme-graphql/content-mapper` 37, `@flamme-graphql/runtime` 192, `@flamme-graphql/vue` 99, `@flamme-graphql/vite` 13, `@flamme-graphql/cli` 6, `@flamme-graphql/router` 88, `@flamme-graphql/effect` 63, `@flamme-graphql/local` 73, `@flamme-graphql/nuxt` 8. Total 718.
+Export counts: `@flamme-graphql/core` 139, `@flamme-graphql/content-mapper` 37, `@flamme-graphql/runtime` 195, `@flamme-graphql/vue` 102, `@flamme-graphql/vite` 13, `@flamme-graphql/cli` 6, `@flamme-graphql/router` 88, `@flamme-graphql/effect` 63, `@flamme-graphql/local` 73, `@flamme-graphql/nuxt` 8. Total 724.
 
 ## Related pages
 

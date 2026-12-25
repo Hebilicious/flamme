@@ -303,7 +303,13 @@ pub(crate) fn build_ir_with_types(
         plugin_data: build_plugin_data(definition),
         enable_loading_state: loading.map(str::to_string),
         policy: if is_query { Some(policy_of(definition, config)) } else { None },
-        partial: if is_query { Some(partial_of(definition, config)) } else { None },
+        partial: if is_query {
+            Some(partial_of(definition))
+        } else if document.kind == ArtifactKind::Fragment && partial_of(definition) {
+            Some(true)
+        } else {
+            None
+        },
         paginated: paginated_paths,
         lists: state.lists.clone(),
         deferred: if state.deferred.is_empty() { None } else { Some(state.deferred.clone()) },
@@ -469,14 +475,9 @@ fn policy_of(definition: &Definition, config: &RustConfig) -> CachePolicy {
     }
 }
 
-/// The `partial` flag a query artifact carries.
-fn partial_of(definition: &Definition, config: &RustConfig) -> bool {
-    let directive = find_directive(definition_directives(definition), "cache");
-    let value = directive.and_then(|directive| directive.argument("partial")).map(|entry| &entry.value);
-    match value {
-        Some(Value::BooleanValue { value, .. }) => *value,
-        _ => config.default_partial,
-    }
+/// `true` when the query or fragment definition carries `@partial`.
+fn partial_of(definition: &Definition) -> bool {
+    find_directive(definition_directives(definition), "partial").is_some()
 }
 
 /// The plugin data a `@dedupe` definition contributes.

@@ -81,7 +81,6 @@ export function createFakeClient(cache: Cache): FakeClient {
     cache,
     plugins: [],
     cachePolicy: 'CacheOrNetwork',
-    partial: false,
     keys: {},
     defaultKeys: ['id'],
     scalars: {},

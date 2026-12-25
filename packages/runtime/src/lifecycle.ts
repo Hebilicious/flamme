@@ -249,14 +249,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       const read = readDocument<T>(cache, artifact, variables);
       const exposed = resolveExposedData({
         read,
-        partialAllowed: artifact.partial ?? client.config.partial,
+        partialAllowed: artifact.partial === true,
         retained: null,
         optimistic: false,
         artifactName: artifact.name,
       });
       const result = freezeResult<T>({
         data: exposed.data,
-        partial: reportPartial(read.partial, artifact.partial ?? client.config.partial),
+        partial: reportPartial(read.partial, artifact.partial === true),
         stale: read.stale,
         source: 'network',
         errors: response.errors ?? null,
@@ -467,7 +467,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     });
     const exposed = resolveExposedData({
       read,
-      partialAllowed: this.#artifact.partial ?? this.#client.config.partial,
+      partialAllowed: this.#artifact.partial === true,
       allowLoadingFrame: this.#artifact.enableLoadingState !== undefined && this.#result.fetching,
       retained: this.#retainedData,
       optimistic: this.#client.cache.storage.layers.length > 1,
@@ -766,7 +766,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     });
     const exposed = resolveExposedData({
       read,
-      partialAllowed: this.#artifact.partial ?? this.#client.config.partial,
+      partialAllowed: this.#artifact.partial === true,
       allowLoadingFrame: this.#artifact.enableLoadingState !== undefined && fetching,
       retained: this.#retainedData,
       optimistic: this.#client.cache.storage.layers.length > 1,
@@ -829,9 +829,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     }
   }
 
-  /** The `partial` flag this store reports (`@cache(partial:)` declares missing fields fine). */
+  /** The `partial` flag this store reports (`@partial` declares missing fields fine). */
   #partial(partial: boolean): boolean {
-    return reportPartial(partial, this.#artifact.partial ?? this.#client.config.partial);
+    return reportPartial(partial, this.#artifact.partial === true);
   }
 }
 

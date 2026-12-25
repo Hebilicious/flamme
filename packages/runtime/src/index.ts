@@ -12,6 +12,8 @@
  */
 
 export { isLoaded, isPending, Pending, PendingValue } from './loading.js';
+export { isComplete } from './complete.js';
+export type { CompleteResultOf, PartialResult } from './complete.js';
 export type { IncrementalPatch } from './incremental.js';
 export { INCREMENTAL_ACCEPT, isMultipart, readMultipartResponse } from './network/incremental.js';
 export { fragmentKey, hasFragment, isFragmentRef } from './mask.js';

@@ -213,12 +213,12 @@ Set `gc: { maxRecords: Infinity }` to disable automatic eviction.
 
 ## Result flags (`data`, `fetching`, `partial`, `stale`)
 
-| Field      | Meaning                                                                     |
-| ---------- | --------------------------------------------------------------------------- |
-| `data`     | Frozen snapshot, or `null` if uncached (errors do not wipe existing `data`) |
-| `fetching` | `true` while a network request for the current variables is in flight       |
-| `partial`  | `true` when any selected field is absent (unless `@cache(partial: true)`)   |
-| `stale`    | `true` after invalidation, `staleTime` expiry, or optimistic rollback       |
+| Field      | Meaning                                                                                            |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| `data`     | Frozen complete snapshot (or partial snapshot for `@partial`), or `null` while incomplete/uncached |
+| `fetching` | `true` while a network request for the current variables is in flight                              |
+| `partial`  | `true` when any selected field is absent (unless the document carries `@partial`)                  |
+| `stale`    | `true` after invalidation, `staleTime` expiry, or optimistic rollback                              |
 
 Companion fields: `source` (`'cache' | 'network' | 'partial' | 'optimistic' | null`), `errors` (GraphQL or `FlammeRuntimeError` entries), and `hasNext` / `deferred` for incremental delivery.
 

@@ -59,7 +59,7 @@ export type { DeepPartial, MutateOptions, MutationHandle, MutationOutcome } from
 export { useSubscription } from './subscription.js';
 export type { SubscriptionHandle } from './subscription.js';
 
-export { Pending, PendingValue, isLoaded, isPending } from '@flamme-graphql/runtime';
+export { Pending, PendingValue, isComplete, isLoaded, isPending } from '@flamme-graphql/runtime';
 export { fragmentKey, isFragmentRef } from '@flamme-graphql/runtime';
 
 export type {
@@ -69,6 +69,7 @@ export type {
   ArtifactKey,
   CachePolicy,
   Client,
+  CompleteResultOf,
   DataSource,
   DeferredState,
   DeferredStatus,
@@ -78,6 +79,7 @@ export type {
   LoadedBranchOf,
   LoadingType,
   PageInfo,
+  PartialResult,
   QueryResult,
   SerializedCache,
   Variables,

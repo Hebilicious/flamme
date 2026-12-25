@@ -170,7 +170,6 @@ interface FlammeConfig {
   readonly types?: Readonly<Record<string, TypeConfig>>;
   readonly defaultKeys?: readonly string[];
   readonly defaultCachePolicy?: CachePolicy;
-  readonly defaultPartial?: boolean;
   readonly defaultPaginateMode?: "SinglePage" | "Infinite";
   readonly defaultListPosition?: "first" | "last";
   readonly defaultListTarget?: "all" | "single";
@@ -226,7 +225,6 @@ interface ResolvedConfig extends FlammeConfig {
   readonly types: Readonly<Record<string, TypeConfig>>;
   readonly defaultKeys: readonly string[];
   readonly defaultCachePolicy: CachePolicy;
-  readonly defaultPartial: boolean;
   readonly defaultPaginateMode: "SinglePage" | "Infinite";
   readonly defaultListPosition: "first" | "last";
   readonly defaultListTarget: "all" | "single";

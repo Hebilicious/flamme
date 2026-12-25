@@ -945,6 +945,8 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
             ),
         ));
         entries.push(entry("partial", bool_lit(document.partial.unwrap_or(false))));
+    } else if document.partial == Some(true) {
+        entries.push(entry("partial", bool_lit(true)));
     }
     obj(entries)
 }
@@ -1049,9 +1051,9 @@ fn render_artifact(
     } else {
         String::new()
     };
-    let data_block = if is_fragment {
-        format!(
-            "export type {name}$data = {};",
+    let is_partial = document.partial == Some(true);
+    let complete_block = if is_partial {
+        let complete_type = if is_fragment {
             render_type(
                 &document.selection,
                 &document.root_type,
@@ -1065,7 +1067,49 @@ fn render_artifact(
                 true,
                 false,
             )
-        )
+        } else {
+            result_type(document, &type_context)
+        };
+        format!("export type {name}$complete = {complete_type};")
+    } else {
+        String::new()
+    };
+    let data_block = if is_fragment {
+        if is_partial {
+            format!(
+                "export type {name}$data = PartialResult<{}, {name}$complete>;",
+                render_type(
+                    &document.selection,
+                    &document.root_type,
+                    Mode::Partial,
+                    &type_context,
+                    0,
+                    true,
+                    false,
+                    false,
+                    None,
+                    true,
+                    false,
+                )
+            )
+        } else {
+            format!(
+                "export type {name}$data = {};",
+                render_type(
+                    &document.selection,
+                    &document.root_type,
+                    Mode::Data,
+                    &type_context,
+                    0,
+                    true,
+                    false,
+                    false,
+                    None,
+                    true,
+                    false,
+                )
+            )
+        }
     } else {
         String::new()
     };
@@ -1084,6 +1128,23 @@ fn render_artifact(
     };
     let result_block = if is_fragment {
         String::new()
+    } else if is_partial {
+        format!(
+            "export type {name}$result = PartialResult<{}, {name}$complete>;",
+            render_type(
+                &document.selection,
+                &document.root_type,
+                Mode::Partial,
+                &type_context,
+                0,
+                false,
+                false,
+                true,
+                None,
+                true,
+                false,
+            )
+        )
     } else {
         format!("export type {name}$result = {};", result_type(document, &type_context))
     };
@@ -1135,6 +1196,7 @@ fn render_artifact(
     let deferred_block = emit_deferred_helpers(document, name, is_fragment);
     let body = [
         &key_block,
+        &complete_block,
         &data_block,
         &result_block,
         &input_block,
@@ -1188,6 +1250,10 @@ fn render_artifact(
     if is_fragment {
         lines.push(key_block);
         lines.push(String::new());
+        if !complete_block.is_empty() {
+            lines.push(complete_block);
+            lines.push(String::new());
+        }
         lines.push(data_block);
         lines.push(String::new());
         if !input_block.is_empty() {
@@ -1207,6 +1273,10 @@ fn render_artifact(
     ));
     lines.push(handle_block);
     lines.push(String::new());
+    if !complete_block.is_empty() {
+        lines.push(complete_block);
+        lines.push(String::new());
+    }
     lines.push(result_block);
     lines.push(String::new());
     lines.push(input_block);
@@ -1475,6 +1545,9 @@ pub fn emitted_imports(
     if contains_word_then(body, "Incremental", "<") {
         runtime.push("Incremental");
     }
+    if contains_word_then(body, "PartialResult", "<") {
+        runtime.push("PartialResult");
+    }
     if contains_word_then(body, "QueryResult", "<") {
         runtime.push("QueryResult");
     }
@@ -1611,6 +1684,8 @@ struct TypeContext<'a> {
 enum Mode {
     /// The masked view.
     Masked,
+    /// A `@partial` document's deep-optional masked view.
+    Partial,
     /// A loading frame.
     Frame,
     /// A fragment's own view.
@@ -1840,7 +1915,7 @@ fn render_type(
             ));
         }
     }
-    if root && (mode == Mode::Masked || mode == Mode::Data) {
+    if root && (mode == Mode::Masked || mode == Mode::Data || mode == Mode::Partial) {
         lines.push(format!("{}readonly \" $loadingFrame\"?: undefined;", tab(depth + 1)));
     }
     if frame_object && mode == Mode::Frame {
@@ -2145,8 +2220,11 @@ fn render_field(
         Some(comment) => format!("{}{}\n", tab(depth), comment),
         None => String::new(),
     };
-    let question =
-        if optional || deferred || mode == Mode::Optimistic { "?" } else { "" };
+    let question = if optional || deferred || mode == Mode::Optimistic || mode == Mode::Partial {
+        "?"
+    } else {
+        ""
+    };
     Some(format!(
         "{prefix}{}readonly {}{question}: {body};",
         tab(depth),
@@ -2253,12 +2331,14 @@ fn render_field_type(
     };
     let keep_nullable =
         !(mode == Mode::Frame && root_field && context.document.kind != ArtifactKind::Fragment);
+    let partial_list_elements = mode == Mode::Partial && field.selection.is_some();
     apply_wrappers(
         &node,
         &base,
         if keep_nullable { Mode::Unmasked } else { Mode::Frame },
         outermost_nullability(field),
         include_list_id && list_type,
+        partial_list_elements,
     )
 }
 
@@ -2277,6 +2357,7 @@ fn apply_wrappers(
     mode: Mode,
     outermost: Outermost,
     include_list_id: bool,
+    partial_list_elements: bool,
 ) -> String {
     fn walk(
         current: &TypeNode,
@@ -2286,13 +2367,36 @@ fn apply_wrappers(
         mode: Mode,
         outermost: Outermost,
         include_list_id: bool,
+        partial_list_elements: bool,
     ) -> String {
         if let TypeNode::NonNull(inner) = current {
-            return walk(&inner.type_node, false, depth, base, mode, outermost, include_list_id);
+            return walk(
+                &inner.type_node,
+                false,
+                depth,
+                base,
+                mode,
+                outermost,
+                include_list_id,
+                partial_list_elements,
+            );
         }
         if let TypeNode::List(inner) = current {
-            let inner_text =
-                walk(&inner.type_node, true, depth + 1, base, mode, outermost, false);
+            let inner_raw = walk(
+                &inner.type_node,
+                true,
+                depth + 1,
+                base,
+                mode,
+                outermost,
+                false,
+                partial_list_elements,
+            );
+            let inner_text = if partial_list_elements && !inner_raw.ends_with(" | undefined") {
+                format!("{inner_raw} | undefined")
+            } else {
+                inner_raw
+            };
             let list = format!("ReadonlyArray<{inner_text}>");
             let stamped = depth == 0 && include_list_id;
             let list_type = if stamped {
@@ -2325,7 +2429,7 @@ fn apply_wrappers(
         };
         if nullable_here && mode != Mode::Frame { format!("{text} | null") } else { text }
     }
-    walk(node, true, 0, base, mode, outermost, include_list_id)
+    walk(node, true, 0, base, mode, outermost, include_list_id, partial_list_elements)
 }
 
 /// A named type's TypeScript rendering (§9.1).
@@ -2364,7 +2468,7 @@ fn ts_type_of_type_string(text: &str, context: Option<&TypeContext>) -> String {
             None => built_in_scalar(named).unwrap_or("unknown").to_string(),
         }
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false)
+    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false, false)
 }
 
 /// The generated `tsconfig.json`, verbatim from §2.4.
@@ -2864,7 +2968,7 @@ fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
         }
         built_in_scalar(named).unwrap_or("unknown").to_string()
     };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false)
+    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false, false)
 }
 
 /// Module declarations for document imports, one per basename per configured extension.
