@@ -225,6 +225,7 @@ describe('Vue DevTools production tree-shaking', () => {
         expect(bundle).not.toContain(literal);
       }
       expect(bundle).not.toContain('onRefetch(reason)');
+      expect(bundle).not.toContain('triggerRefetch(void 0)');
     }
     expect(unminifiedDefault.code).not.toContain('devtools');
 

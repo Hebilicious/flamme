@@ -511,11 +511,23 @@ export class MissingFieldBatcher {
     }
     this.#controllers.clear();
     const queued = this.#pending.splice(0);
+    const queuedMetaMap = DEV ? batcherInFlightMeta.get(this) : undefined;
     if (DEV) {
-      const metaMap = batcherInFlightMeta.get(this);
+      batcherInFlightMeta.delete(this);
+    }
+    this.#inFlight.clear();
+    this.#attempted.clear();
+    this.#warned.clear();
+    if (this.#state !== 'disposed') {
+      this.#state = 'idle';
+    }
+    for (const entry of queued) {
+      entry.resolve([]);
+    }
+    if (DEV && queued.length > 0) {
       const now = Date.now();
       for (const entry of queued) {
-        const queuedMeta = metaMap?.get(entry.dedupeKey);
+        const queuedMeta = queuedMetaMap?.get(entry.dedupeKey);
         const primaryCause = queuedMeta?.causes[0] ??
           entry.cause ?? { reason: 'missing-fields', detail: entry.artifact.name };
         const causes = queuedMeta?.causes ?? [primaryCause];
@@ -556,16 +568,6 @@ export class MissingFieldBatcher {
           queuedMeta.pendingJoiners.length = 0;
         }
       }
-      batcherInFlightMeta.delete(this);
-    }
-    for (const entry of queued) {
-      entry.resolve([]);
-    }
-    this.#inFlight.clear();
-    this.#attempted.clear();
-    this.#warned.clear();
-    if (this.#state !== 'disposed') {
-      this.#state = 'idle';
     }
   }
 
