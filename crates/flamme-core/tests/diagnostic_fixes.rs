@@ -35,7 +35,10 @@ fn apply_fix(source: &str, fix: &DiagnosticFix) -> String {
     out
 }
 
-fn run_validate(files: Vec<(&str, &str)>) -> Vec<flamme_core::diagnostics::Diagnostic> {
+fn run_validate_with(
+    files: Vec<(&str, &str)>,
+    mutate: impl FnOnce(&mut [flamme_core::extract::RawDocument]),
+) -> Vec<flamme_core::diagnostics::Diagnostic> {
     let config = RustConfig {
         project_dir: "/proj".to_string(),
         runtime_dir: "/proj/.flamme".to_string(),
@@ -54,7 +57,8 @@ fn run_validate(files: Vec<(&str, &str)>) -> Vec<flamme_core::diagnostics::Diagn
             mtime_ms: 0.0,
         })
         .collect();
-    let extracted = extract_project(&config, &source_files);
+    let mut extracted = extract_project(&config, &source_files);
+    mutate(&mut extracted.documents);
     let prepared = prepare_project(&config, &schema, &extracted.documents);
     validate_project(&ValidateOptions {
         schema: &schema,
@@ -64,6 +68,10 @@ fn run_validate(files: Vec<(&str, &str)>) -> Vec<flamme_core::diagnostics::Diagn
         imports: &extracted.imports,
         imported_names: &extracted.imported_names,
     })
+}
+
+fn run_validate(files: Vec<(&str, &str)>) -> Vec<flamme_core::diagnostics::Diagnostic> {
+    run_validate_with(files, |_| {})
 }
 
 #[test]
@@ -156,32 +164,13 @@ fn emits_verified_utf16_fixes_for_flm1071_and_flm1077_and_never_strips_flm1072()
 
 #[test]
 fn never_emits_fix_for_synthetic_composed_documents() {
-    let config = RustConfig {
-        project_dir: "/proj".to_string(),
-        runtime_dir: "/proj/.flamme".to_string(),
-        include: vec!["src/**/*.gql".to_string()],
-        ..RustConfig::default()
-    };
-    let schema = build_schema_index(SCHEMA, &SchemaIndexOptions::from_config(&config), "schema.graphql")
-        .expect("valid schema");
-    let raw_file = SourceFile {
-        relative: "src/Route.gql".to_string(),
-        absolute: "/proj/src/Route.gql".to_string(),
-        text: "mutation Route__M @cache(policy: NetworkOnly) { toggle(id: 1) { id } }\n".to_string(),
-        size: 69,
-        mtime_ms: 0.0,
-    };
-    let mut extracted = extract_project(&config, &[raw_file]);
-    extracted.documents[0].surface = DocumentSurface::Composed;
-    let prepared = prepare_project(&config, &schema, &extracted.documents);
-    let diagnostics = validate_project(&ValidateOptions {
-        schema: &schema,
-        documents: &extracted.documents,
-        index: &prepared.index,
-        config: &config,
-        imports: &extracted.imports,
-        imported_names: &extracted.imported_names,
-    });
+    let diagnostics = run_validate_with(
+        vec![(
+            "src/Route.gql",
+            "mutation Route__M @cache(policy: NetworkOnly) { toggle(id: 1) { id } }\n",
+        )],
+        |docs| docs[0].surface = DocumentSurface::Composed,
+    );
     let diag = diagnostics
         .iter()
         .find(|d| d.code == "FLM1071")

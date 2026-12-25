@@ -293,18 +293,6 @@ fn verified_host_fix_edit(
     })
 }
 
-/// Builds a replacement fix for a directive using its exact AST span.
-fn directive_replace_fix(
-    document: &RawDocument,
-    directive: &Directive,
-    replacement: &str,
-    title: &str,
-) -> Option<DiagnosticFix> {
-    let loc = directive.loc?;
-    let edit = verified_host_fix_edit(document, loc.start, loc.end, replacement)?;
-    Some(DiagnosticFix { title: title.to_string(), edits: vec![edit] })
-}
-
 /// Builds a deletion fix for a directive, trimming one adjacent horizontal space when safe.
 fn directive_removal_fix(
     document: &RawDocument,
@@ -1233,28 +1221,19 @@ fn validate_document(
             if let Some(arg) = directive.argument("partial") {
                 let fix = if document.kind == ArtifactKind::Query
                     && directive.arguments.len() == 1
+                    && matches!(arg.value, Value::BooleanValue { value: true, .. })
+                    && find_directive(definition_directives(definition), "partial").is_none()
                     && !has_document_loading(definition)
                     && !has_selection_loading(Some(definition_selection_set(definition)))
                 {
-                    match arg.value {
-                        Value::BooleanValue { value: true, .. }
-                            if find_directive(definition_directives(definition), "partial")
-                                .is_none() =>
-                        {
-                            directive_replace_fix(
-                                document,
-                                directive,
-                                "@partial",
-                                "Replace @cache(partial: true) with @partial",
-                            )
-                        }
-                        Value::BooleanValue { value: false, .. } => directive_removal_fix(
-                            document,
-                            directive,
-                            "Remove @cache(partial: false)",
-                        ),
-                        _ => None,
-                    }
+                    directive.loc.and_then(|loc| {
+                        verified_host_fix_edit(document, loc.start, loc.end, "@partial").map(
+                            |edit| DiagnosticFix {
+                                title: "Replace @cache(partial: true) with @partial".to_string(),
+                                edits: vec![edit],
+                            },
+                        )
+                    })
                 } else {
                     None
                 };

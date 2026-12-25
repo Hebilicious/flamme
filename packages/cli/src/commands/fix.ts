@@ -4,7 +4,7 @@
  */
 
 import { readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { fail, ok, type Result } from '@acid-cat/core-ts';
 import {
@@ -25,7 +25,7 @@ import type {
   ProjectFixOutput,
 } from '../acidcatgen/catalog.js';
 import { clientScopeOf } from '../client-scope.js';
-import { mapConfigOrSchemaError } from '../errors.js';
+import { errorText, mapConfigOrSchemaError } from '../errors.js';
 import { loadProjectConfig } from './project.js';
 import { jsonDiagnostics } from './report.js';
 
@@ -39,49 +39,16 @@ export class FixConflictError extends Error {
   }
 }
 
-/** Injectable filesystem operations used for atomic write-and-rollback tests. */
-export interface FixFileSystem {
-  readonly readFile: (path: string) => Promise<string>;
-  readonly writeAtomic: (path: string, content: string, sequence: number) => Promise<void>;
-  readonly realpath?: (path: string) => Promise<string>;
-}
-
-const defaultFixFs: FixFileSystem = {
-  readFile: (path) => readFile(path, 'utf8'),
-  realpath: (path) => realpath(path),
-  writeAtomic: async (path, content, sequence) => {
-    const tmpPath = join(dirname(path), `.flamme-fix.${process.pid}.${sequence}.tmp`);
-    try {
-      await writeFile(tmpPath, content, 'utf8');
-      await rename(tmpPath, path);
-    } catch (error) {
-      await unlink(tmpPath).catch(() => undefined);
-      throw error;
-    }
-  },
-};
-
-/** Computes zero-based UTF-16 `(line, column)` at `offset` inside `text`. */
-function lineColumnAtUtf16(
-  text: string,
-  offset: number,
-): { readonly line: number; readonly column: number } {
-  let line = 0;
-  let lineStart = 0;
-  for (let i = 0; i < offset; i += 1) {
-    const ch = text.charCodeAt(i);
-    if (ch === 13) {
-      if (i + 1 < offset && text.charCodeAt(i + 1) === 10) {
-        i += 1;
-      }
-      line += 1;
-      lineStart = i + 1;
-    } else if (ch === 10) {
-      line += 1;
-      lineStart = i + 1;
-    }
+/** Atomically replaces `path` via a sibling temp file and rename. */
+async function writeAtomic(path: string, content: string): Promise<void> {
+  const tmpPath = join(dirname(path), `.flamme-fix.${process.pid}.${basename(path)}.tmp`);
+  try {
+    await writeFile(tmpPath, content, 'utf8');
+    await rename(tmpPath, path);
+  } catch (error) {
+    await unlink(tmpPath).catch(() => undefined);
+    throw error;
   }
-  return { line, column: offset - lineStart };
 }
 
 /** True when `rel` escapes its base directory. */
@@ -89,25 +56,19 @@ function escapesRoot(rel: string): boolean {
   return rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 }
 
-/** Resolves `file` inside `projectDir` and refuses lexical or symlink escapes outside the project root. */
+/** Resolves `file` inside `root` and refuses lexical or symlink escapes outside the project root. */
 async function resolveSafeProjectFile(
-  projectDir: string,
+  root: string,
+  realRoot: string,
   file: string,
-  resolveRealpath: ((path: string) => Promise<string>) | undefined,
 ): Promise<string> {
-  const root = resolve(projectDir);
   const abs = isAbsolute(file) ? resolve(file) : resolve(root, file);
   if (escapesRoot(relative(root, abs))) {
     throw new FixConflictError(`refusing to edit file outside projectDir: ${file}`);
   }
-  if (resolveRealpath !== undefined) {
-    const [realRoot, realTarget] = await Promise.all([
-      resolveRealpath(root).catch(() => root),
-      resolveRealpath(abs).catch(() => abs),
-    ]);
-    if (escapesRoot(relative(realRoot, realTarget))) {
-      throw new FixConflictError(`refusing to edit symlink target outside projectDir: ${file}`);
-    }
+  const realTarget = await realpath(abs).catch(() => abs);
+  if (escapesRoot(relative(realRoot, realTarget))) {
+    throw new FixConflictError(`refusing to edit symlink target outside projectDir: ${file}`);
   }
   return abs;
 }
@@ -126,20 +87,15 @@ function fixSignature(diagnostic: CoreDiagnostic): string {
 export async function applyDiagnosticFixes(
   projectDir: string,
   diagnostics: readonly CoreDiagnostic[],
-  options: { readonly dryRun?: boolean; readonly fs?: FixFileSystem } = {},
+  options: { readonly dryRun?: boolean } = {},
 ): Promise<{
   readonly applied: AppliedFix[];
   readonly filesChanged: string[];
 }> {
-  const fsOps = options.fs ?? defaultFixFs;
   const seen = new Set<string>();
   const applied: AppliedFix[] = [];
-  const editsByAbsPath = new Map<
-    string,
-    { readonly relativeFile: string; readonly edits: TextFixEdit[] }
-  >();
+  const rawEdits: TextFixEdit[] = [];
 
-  const acceptedDiagnostics: CoreDiagnostic[] = [];
   for (const diagnostic of diagnostics) {
     const fix = diagnostic.fix;
     if (fix === undefined || fix.edits.length === 0) {
@@ -150,33 +106,7 @@ export async function applyDiagnosticFixes(
       continue;
     }
     seen.add(sig);
-    acceptedDiagnostics.push(diagnostic);
-  }
-
-  const resolvedEdits = await Promise.all(
-    acceptedDiagnostics.flatMap((diagnostic) =>
-      (diagnostic.fix?.edits ?? []).map(async (edit) => ({
-        absPath: await resolveSafeProjectFile(projectDir, edit.file, fsOps.realpath),
-        edit,
-      })),
-    ),
-  );
-
-  for (const { absPath, edit } of resolvedEdits) {
-    const relFile = toPosix(relative(resolve(projectDir), absPath));
-    const existing = editsByAbsPath.get(absPath);
-    if (existing === undefined) {
-      editsByAbsPath.set(absPath, { relativeFile: relFile, edits: [edit] });
-    } else {
-      existing.edits.push(edit);
-    }
-  }
-
-  for (const diagnostic of acceptedDiagnostics) {
-    const fix = diagnostic.fix;
-    if (fix === undefined) {
-      continue;
-    }
+    rawEdits.push(...fix.edits);
     applied.push({
       code: diagnostic.code,
       title: fix.title,
@@ -196,6 +126,38 @@ export async function applyDiagnosticFixes(
     return { applied: [], filesChanged: [] };
   }
 
+  const root = resolve(projectDir);
+  const realRoot = await realpath(root).catch(() => root);
+  const resolvedEdits = await Promise.all(
+    rawEdits.map(async (edit) => ({
+      absPath: await resolveSafeProjectFile(root, realRoot, edit.file),
+      edit,
+    })),
+  );
+
+  const editsByAbsPath = new Map<
+    string,
+    { readonly relativeFile: string; readonly edits: TextFixEdit[] }
+  >();
+  for (const { absPath, edit } of resolvedEdits) {
+    const relFile = toPosix(relative(root, absPath));
+    const existing = editsByAbsPath.get(absPath);
+    if (existing === undefined) {
+      editsByAbsPath.set(absPath, { relativeFile: relFile, edits: [edit] });
+    } else {
+      existing.edits.push(edit);
+    }
+  }
+
+  const sortedPaths = [...editsByAbsPath.keys()].toSorted();
+  const initialContents = await Promise.all(
+    sortedPaths.map(async (absPath) => ({
+      absPath,
+      entry: editsByAbsPath.get(absPath)!,
+      original: await readFile(absPath, 'utf8'),
+    })),
+  );
+
   const planned: Array<{
     readonly absPath: string;
     readonly relativeFile: string;
@@ -203,27 +165,13 @@ export async function applyDiagnosticFixes(
     readonly updated: string;
   }> = [];
 
-  const sortedPaths = [...editsByAbsPath.keys()].toSorted();
-  const initialContents = await Promise.all(
-    sortedPaths.map(async (absPath) => [absPath, await fsOps.readFile(absPath)] as const),
-  );
-  const contentByPath = new Map<string, string>(initialContents);
-
-  for (const absPath of sortedPaths) {
-    const entry = editsByAbsPath.get(absPath);
-    const original = contentByPath.get(absPath);
-    if (entry === undefined || original === undefined) {
-      continue;
-    }
+  for (const { absPath, entry, original } of initialContents) {
     const sortedEdits = [...entry.edits].toSorted(
       (a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset,
     );
 
     for (let i = 0; i < sortedEdits.length; i += 1) {
-      const edit = sortedEdits[i];
-      if (edit === undefined) {
-        continue;
-      }
+      const edit = sortedEdits[i]!;
       if (
         edit.startOffset < 0 ||
         edit.endOffset < edit.startOffset ||
@@ -233,15 +181,7 @@ export async function applyDiagnosticFixes(
           `stale edit out of bounds in ${entry.relativeFile} (${edit.startOffset}..${edit.endOffset}, length ${original.length})`,
         );
       }
-      const startPos = lineColumnAtUtf16(original, edit.startOffset);
-      const endPos = lineColumnAtUtf16(original, edit.endOffset);
-      if (
-        startPos.line !== edit.startLine ||
-        startPos.column !== edit.startColumn ||
-        endPos.line !== edit.endLine ||
-        endPos.column !== edit.endColumn ||
-        original.slice(edit.startOffset, edit.endOffset) !== edit.expectedText
-      ) {
+      if (original.slice(edit.startOffset, edit.endOffset) !== edit.expectedText) {
         throw new FixConflictError(
           `stale edit in ${entry.relativeFile}: file contents no longer match diagnostic span`,
         );
@@ -259,21 +199,12 @@ export async function applyDiagnosticFixes(
     }
 
     let updated = original;
-    for (let i = sortedEdits.length - 1; i >= 0; i -= 1) {
-      const edit = sortedEdits[i];
-      if (edit === undefined) {
-        continue;
-      }
+    for (const edit of sortedEdits.toReversed()) {
       updated = `${updated.slice(0, edit.startOffset)}${edit.newText}${updated.slice(edit.endOffset)}`;
     }
 
     if (updated !== original) {
-      planned.push({
-        absPath,
-        relativeFile: entry.relativeFile,
-        original,
-        updated,
-      });
+      planned.push({ absPath, relativeFile: entry.relativeFile, original, updated });
     }
   }
 
@@ -282,29 +213,13 @@ export async function applyDiagnosticFixes(
     return { applied, filesChanged };
   }
 
-  const latestChecks = await Promise.all(
-    planned.map(async (item) => ({
-      item,
-      latest: await fsOps.readFile(item.absPath),
-    })),
-  );
-  for (const { item, latest } of latestChecks) {
-    if (latest !== item.original) {
-      throw new FixConflictError(
-        `stale file detected before write: ${item.relativeFile} changed on disk`,
-      );
-    }
-  }
-
   const written: Array<{ readonly absPath: string; readonly original: string }> = [];
-  let seq = 0;
   const writeFrom = async (index: number): Promise<void> => {
     const item = planned[index];
     if (item === undefined) {
       return;
     }
-    seq += 1;
-    await fsOps.writeAtomic(item.absPath, item.updated, seq);
+    await writeAtomic(item.absPath, item.updated);
     written.push({ absPath: item.absPath, original: item.original });
     await writeFrom(index + 1);
   };
@@ -313,17 +228,15 @@ export async function applyDiagnosticFixes(
   } catch (error) {
     const rollbackErrors: string[] = [];
     await Promise.all(
-      written.map(async (entry, idx) => {
+      written.map(async (entry) => {
         try {
-          await fsOps.writeAtomic(entry.absPath, entry.original, seq + idx + 1);
+          await writeAtomic(entry.absPath, entry.original);
         } catch (rollbackError) {
-          const detail =
-            rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
-          rollbackErrors.push(`${entry.absPath}: ${detail}`);
+          rollbackErrors.push(`${entry.absPath}: ${errorText(rollbackError)}`);
         }
       }),
     );
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorText(error);
     if (rollbackErrors.length > 0) {
       throw new FixConflictError(
         `failed to apply fixes (${reason}); rollback also failed for ${rollbackErrors.join('; ')}`,
