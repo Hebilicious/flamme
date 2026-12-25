@@ -33,17 +33,20 @@ const program = Effect.gen(function* () {
 
 const layer = flammeLayer({
   url: "https://api.example/graphql",
-  headers: { authorization },
+  headers: () => {
+    const token = getAccessToken();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  },
 });
 ```
 
-| Option                                                                         | Behavior                                            |
-| ------------------------------------------------------------------------------ | --------------------------------------------------- |
-| `url`, `headers`, `fetch`, `credentials`                                       | Forwarded to `createFetchTransport`                 |
-| `transport`, `subscribe`                                                       | Custom HTTP and subscription transports             |
-| `cache`, `keys`, `defaultKeys`, `scalars`, `cachePolicy`, `plugins`, `enabled` | Forwarded to `createClient`                         |
-| `hydrate`                                                                      | `SerializedCache` loaded before first read          |
-| `local`                                                                        | `FlammeQueue` instance or `(client) => FlammeQueue` |
+| Option                                                                         | Behavior                                                                                 |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `url`, `headers`, `fetch`, `credentials`                                       | Forwarded to `createFetchTransport` (`headers` accepts static or dynamic `FetchHeaders`) |
+| `transport`, `subscribe`                                                       | Custom HTTP and subscription transports                                                  |
+| `cache`, `keys`, `defaultKeys`, `scalars`, `cachePolicy`, `plugins`, `enabled` | Forwarded to `createClient`                                                              |
+| `hydrate`                                                                      | `SerializedCache` loaded before first read                                               |
+| `local`                                                                        | `FlammeQueue` instance or `(client) => FlammeQueue`                                      |
 
 ## Queries and mutations
 
@@ -94,6 +97,26 @@ const program = subscribe(SpeciesToggled).pipe(
   Stream.runForEach((data) => Effect.sync(() => console.log(data.favouriteChanged))),
 );
 ```
+
+To drive a schema-checked subscription from an Effect `Stream` (such as a custom non-GraphQL WebSocket or SSE stream), wrap the stream factory in `streamSubscriptionTransport`, pass the returned `SubscriptionTransport` to `flammeLayer({ subscribe })` or `createSubscriptionRouter`, and run the subscription document with `subscribe(MarketStream)` (or `atoms.subscribe(MarketStream)` in Vue):
+
+```ts
+import { Effect, Stream } from "effect";
+import { createSubscriptionRouter } from "@flamme-graphql/runtime";
+import { flammeLayer, streamSubscriptionTransport, subscribe } from "@flamme-graphql/effect";
+import MarketStream from "./documents/MarketStream.gql";
+
+const marketTransport = streamSubscriptionTransport((_request) =>
+  marketSocketStream.pipe(Stream.map((tick) => ({ data: { marketStream: tick } }))),
+);
+
+const router = createSubscriptionRouter({ routes: { MarketStream: marketTransport } });
+const layer = flammeLayer({ url: "/graphql", subscribe: router });
+
+const runFeed = subscribe(MarketStream).pipe(Stream.runDrain, Effect.provide(layer));
+```
+
+Unsubscribing, interrupting the fiber, restarting on `client.cache.clearData()`, or calling `router.dispose()` interrupts the underlying Effect fiber cleanly, and stream failures surface as `FlammeSubscriptionError`. When the stream requires Effect services `R`, capture them with `Effect.context<R>()` and pass `{ context }` as the second argument.
 
 ## Interruption, timeouts, and retries
 

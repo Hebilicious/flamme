@@ -15,8 +15,16 @@ import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial } from '../reader.js';
 import { SubscriptionTransportError } from '../errors.js';
-import type { TransportRequest } from '../client.js';
+import type { TransportRequest, TransportResponse } from '../client.js';
+import type { QueryResult } from '../result.js';
 import { applyOperations } from './mutation.js';
+
+type TransportEvent =
+  | { readonly kind: 'next'; readonly response: TransportResponse }
+  | { readonly kind: 'error'; readonly error: unknown }
+  | { readonly kind: 'complete' };
+
+type DrainPhase = 'idle' | 'draining';
 
 /** The subscription transport: one open stream per store, closed on teardown. */
 export function subscriptionPlugin(): ClientPlugin {
@@ -35,6 +43,7 @@ export function subscriptionPlugin(): ClientPlugin {
         );
         state.error = failure;
         ctx.commit({ errors: [failure], fetching: false });
+        reportClosed(state);
         return;
       }
 
@@ -49,77 +58,191 @@ export function subscriptionPlugin(): ClientPlugin {
       const partialAllowed = ctx.artifact.partial === true;
       const cache = ctx.client.cache;
 
-      const open = (): (() => void) => {
-        const epoch = cache.dataEpoch;
-        return subscribe(request, {
-          next: (response) => {
-            if (epoch !== cache.dataEpoch) {
-              return;
-            }
-            reportOpened(state);
-            if (response.data !== undefined && response.data !== null) {
-              cache.write({
-                selection: ctx.artifact.selection,
-                data: response.data,
-                variables: ctx.variables,
-              });
-              applyOperations(
-                cache,
-                ctx.artifact,
-                response.data,
-                ctx.variables,
-                cache.storage.baseLayer(),
+      let generation = 0;
+      let lastEpoch = -1;
+      let tornDown = false;
+      let closeTransport: (() => void) | null = null;
+      const isInactive = (): boolean => tornDown || state.subscriptionClosed;
+
+      const failSubscription = (error: unknown): void => {
+        const failure =
+          error instanceof SubscriptionTransportError
+            ? error
+            : new SubscriptionTransportError(
+                `The subscription "${ctx.artifact.name}" errored before it completed.`,
+                { cause: error, hint: 'check the subscription transport and the server logs' },
               );
-            }
-            const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
-              previous: ctx.result.data,
-            });
-            ctx.commit({
-              data: read.data,
-              partial: reportPartial(read.partial, partialAllowed),
-              stale: read.stale,
-              source: 'network',
-              errors: response.errors ?? null,
-              extensions: response.extensions ?? null,
-              fetching: false,
-              variables: state.storeVariables,
-            });
-          },
-          error: (error) => {
-            if (epoch !== cache.dataEpoch) {
-              return;
-            }
-            const failure = new SubscriptionTransportError(
-              `The subscription "${ctx.artifact.name}" errored before it completed.`,
-              { cause: error, hint: 'check the subscription transport and the server logs' },
-            );
-            state.error = failure;
-            ctx.commit({ errors: [failure], fetching: false });
-            reportClosed(state);
-          },
-          complete: () => {
-            if (epoch !== cache.dataEpoch) {
-              return;
-            }
-            ctx.commit({ fetching: false });
-            reportClosed(state);
-          },
-        });
+        state.error = failure;
+        ctx.commit({ errors: [failure], fetching: false });
+        reportClosed(state);
       };
 
-      let closeTransport = open();
-      const stopRestart = cache.onDataCleared(() => {
-        if (state.subscriptionClosed) {
+      const pending: {
+        readonly generation: number;
+        readonly epoch: number;
+        readonly event: TransportEvent;
+      }[] = [];
+      let drainPhase: DrainPhase = 'idle';
+
+      const deliver = (
+        eventGeneration: number,
+        eventEpoch: number,
+        event: TransportEvent,
+      ): void => {
+        if (isInactive() || eventGeneration !== generation || eventEpoch !== cache.dataEpoch) {
           return;
         }
-        closeTransport();
-        closeTransport = open();
-      });
-      state.closeSubscription = () => {
-        stopRestart();
-        closeTransport();
+        if (event.kind === 'error') {
+          failSubscription(event.error);
+          return;
+        }
+        if (event.kind === 'complete') {
+          ctx.commit({ fetching: false });
+          reportClosed(state);
+          return;
+        }
+        reportOpened(state);
+        if (isInactive() || eventGeneration !== generation || eventEpoch !== cache.dataEpoch) {
+          return;
+        }
+        const response = event.response;
+        if (response.data !== undefined && response.data !== null) {
+          cache.write({
+            selection: ctx.artifact.selection,
+            data: response.data,
+            variables: ctx.variables,
+          });
+          applyOperations(
+            cache,
+            ctx.artifact,
+            response.data,
+            ctx.variables,
+            cache.storage.baseLayer(),
+          );
+        }
+        const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
+          previous: ctx.result.data,
+        });
+        const patch: Partial<QueryResult> = {
+          data: read.data,
+          partial: reportPartial(read.partial, partialAllowed),
+          stale: read.stale,
+          source: 'network',
+          errors: response.errors ?? null,
+          extensions: response.extensions ?? null,
+          fetching: false,
+          variables: state.storeVariables,
+        };
+        const frameResult: QueryResult = Object.freeze({ ...ctx.result, ...patch });
+        ctx.commit(patch);
+        if (!isInactive() && eventGeneration === generation && eventEpoch === cache.dataEpoch) {
+          state.onSubscriptionPayload?.(frameResult);
+        }
       };
-      if (!state.subscriptionClosed) {
+
+      const enqueue = (
+        eventGeneration: number,
+        eventEpoch: number,
+        event: TransportEvent,
+      ): void => {
+        if (isInactive() || eventGeneration !== generation || eventEpoch !== cache.dataEpoch) {
+          return;
+        }
+        pending.push({ generation: eventGeneration, epoch: eventEpoch, event });
+        if (drainPhase === 'draining') {
+          return;
+        }
+        drainPhase = 'draining';
+        let firstError: unknown;
+        let hasError = false;
+        try {
+          while (pending.length > 0) {
+            const next = pending.shift()!;
+            try {
+              deliver(next.generation, next.epoch, next.event);
+            } catch (error) {
+              if (!hasError) {
+                firstError = error;
+                hasError = true;
+              }
+            }
+          }
+        } finally {
+          drainPhase = 'idle';
+        }
+        if (hasError) {
+          throw firstError;
+        }
+      };
+
+      const open = (): void => {
+        const currentGeneration = ++generation;
+        const epoch = cache.dataEpoch;
+        lastEpoch = epoch;
+        closeTransport = null;
+        let close: () => void;
+        try {
+          close = subscribe(request, {
+            next: (response) => {
+              enqueue(currentGeneration, epoch, { kind: 'next', response });
+            },
+            error: (error) => {
+              enqueue(currentGeneration, epoch, { kind: 'error', error });
+            },
+            complete: () => {
+              enqueue(currentGeneration, epoch, { kind: 'complete' });
+            },
+          });
+        } catch (error) {
+          if (!isInactive() && currentGeneration === generation && epoch === cache.dataEpoch) {
+            failSubscription(error);
+          }
+          return;
+        }
+        if (tornDown || currentGeneration !== generation || epoch !== cache.dataEpoch) {
+          try {
+            close();
+          } catch {}
+          return;
+        }
+        closeTransport = close;
+      };
+
+      const stopRestart = cache.onDataCleared(() => {
+        const restartEpoch = cache.dataEpoch;
+        if (isInactive() || restartEpoch === lastEpoch) {
+          return;
+        }
+        const restartGeneration = ++generation;
+        const previousClose = closeTransport;
+        closeTransport = null;
+        if (previousClose !== null) {
+          try {
+            previousClose();
+          } catch {}
+        }
+        if (isInactive() || restartGeneration !== generation || cache.dataEpoch !== restartEpoch) {
+          return;
+        }
+        open();
+      });
+
+      state.closeSubscription = () => {
+        if (tornDown) {
+          return;
+        }
+        tornDown = true;
+        generation += 1;
+        stopRestart();
+        const close = closeTransport;
+        closeTransport = null;
+        close?.();
+      };
+
+      open();
+      if (isInactive()) {
+        stopRestart();
+      } else {
         reportOpened(state);
       }
     },
