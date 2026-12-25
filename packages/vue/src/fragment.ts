@@ -58,8 +58,8 @@ import { isRecord, sameVariables } from './keys.js';
 export interface UseFragmentOptions {
   /**
    * Automatically fetch missing fields via the fragment's refetch companion when cached data is
-   * partial. Defaults to `client.config.fetchMissing` (enabled in development by default so HMR
-   * edits recover automatically; always active for client-mode `@defer` spreads).
+   * partial. Defaults to `client.config.fetchMissing` (`false` in both development and production;
+   * always active for client-mode `@defer` spreads).
    */
   readonly fetchMissing?: boolean;
 }
@@ -266,15 +266,20 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     return client.config.fetchMissing;
   }
 
-  function hasOpenOptimisticLayer(): boolean {
-    return client.cache.storage.layers.length > 1;
+  function hasOptimisticOverlayForTarget(target: FragmentReference): boolean {
+    return client.cache.storage.hasOptimisticOverlay(target.parent);
   }
 
   function triggerMissingRecovery(target: FragmentReference, read: QueryResult<TData>): void {
     if (!read.partial || !shouldFetchMissing(target)) {
       return;
     }
-    if (status.value.pending || status.value.errors !== null || hasOpenOptimisticLayer()) {
+    if (
+      status.value.pending ||
+      status.value.errors !== null ||
+      recoveryErrors.value !== null ||
+      hasOptimisticOverlayForTarget(target)
+    ) {
       return;
     }
     const generation = ++recoveryGeneration;
@@ -282,6 +287,12 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     recoveryErrors.value = null;
     const settled = client
       .fetchMissingFields(document, target)
+      .then((errors) => {
+        if (generation === recoveryGeneration && errors.length > 0) {
+          recoveryErrors.value = errors;
+        }
+        return undefined;
+      })
       .catch((error: unknown) => {
         if (generation === recoveryGeneration) {
           recoveryErrors.value = normalizeRefetchErrors(error);

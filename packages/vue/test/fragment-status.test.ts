@@ -243,6 +243,75 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
     flamme.dispose();
   });
 
+  it('surfaces GraphQL errors from fetchMissing recovery and allows recovery while unrelated optimistic layers are open', async () => {
+    const calls: string[] = [];
+    const flamme = createFlamme({
+      fetchMissing: true,
+      fetch: async (request) => {
+        calls.push(request.operationName);
+        if (request.variables['id'] === '1') {
+          return {
+            data: { node: { __typename: 'User', id: '1', bio: null } },
+            errors: [{ message: 'Bio forbidden', path: ['node', 'bio'] }],
+          };
+        }
+        return {
+          data: { node: { __typename: 'User', id: '2', bio: 'Recovered despite unrelated layer' } },
+        };
+      },
+    });
+    const base = flamme.client.cache.storage.baseLayer();
+    flamme.client.cache.storage.set('User:1', '__typename', 'User', base);
+    flamme.client.cache.storage.set('User:1', 'id', '1', base);
+    flamme.client.cache.storage.set('User:2', '__typename', 'User', base);
+    flamme.client.cache.storage.set('User:2', 'id', '2', base);
+
+    const unrelatedLayer = flamme.client.cache.createLayer(true);
+    flamme.client.cache.storage.set('User:99', '__typename', 'User', unrelatedLayer);
+    flamme.client.cache.storage.set('User:99', 'id', '99', unrelatedLayer);
+
+    const target = ref<BioKey>({
+      ' $fragments': { UserBio: { parent: 'User:2', variables: {} } },
+    });
+
+    const Host = defineComponent({
+      setup() {
+        const frag = useFragment(() => target.value, UserBio, { fetchMissing: true });
+        return { frag };
+      },
+      render() {
+        return h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await waitFor(() => wrapper.vm.frag.data.value?.bio === 'Recovered despite unrelated layer');
+    expect(wrapper.vm.frag.errors.value).toBeNull();
+
+    target.value = {
+      ' $fragments': { UserBio: { parent: 'User:1', variables: {} } },
+    };
+    await waitFor(() => wrapper.vm.frag.errors.value !== null);
+    expect(wrapper.vm.frag.errors.value?.[0]?.message).toBe('Bio forbidden');
+    expect(wrapper.vm.frag.data.value).toEqual({ bio: null });
+
+    const ownLayer = flamme.client.cache.createLayer(true);
+    flamme.client.cache.storage.set('User:3', '__typename', 'User', ownLayer);
+    flamme.client.cache.storage.set('User:3', 'id', '3', ownLayer);
+    const callsBeforeOwn = calls.length;
+    target.value = {
+      ' $fragments': { UserBio: { parent: 'User:3', variables: {} } },
+    };
+    await nextTick();
+    await Promise.resolve();
+    expect(calls.length).toBe(callsBeforeOwn);
+
+    flamme.client.cache.clearLayer(ownLayer, { resolve: false });
+    flamme.client.cache.clearLayer(unrelatedLayer, { resolve: false });
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
   it('releases keepPreviousData once new variables settle and clears immediately on clearData()', async () => {
     let call = 0;
     let releaseSecond!: () => void;
