@@ -24,14 +24,12 @@ afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((created) => created.dispose()));
 });
 
-/** The `init` target project: no config file, no tsconfig, no .gitignore yet. */
 const BARE: FixtureOverrides = {
   'flamme.config.ts': null,
   'tsconfig.json': null,
   '.gitignore': null,
 };
 
-/** A project whose tsconfig already extends something. */
 const TSCONFIG_STRING = `{
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
@@ -41,7 +39,7 @@ const TSCONFIG_STRING = `{
 `;
 
 describe('init', () => {
-  it('creates the config, the tsconfig extends entry and the gitignore line', async () => {
+  it('creates the config, tsconfig extends entry, and gitignore line and prints JSON', async () => {
     const project = await fixture(BARE);
     expect(await run(['init'], project.io)).toBe(0);
 
@@ -52,9 +50,16 @@ describe('init', () => {
     expect(config).toMatch(/export default/);
 
     expect(await project.read('tsconfig.json')).toContain('"./.flamme/tsconfig.json"');
-
     expect(await project.read('.gitignore')).toBe('.flamme/\n');
-    expect(project.out.some((line) => line.includes('flamme.config.ts'))).toBe(true);
+
+    expect(JSON.parse(project.out.join('\n'))).toEqual({
+      dryRun: false,
+      changes: [
+        { path: 'flamme.config.ts', kind: 'create' },
+        { path: 'tsconfig.json', kind: 'create' },
+        { path: '.gitignore', kind: 'create' },
+      ],
+    });
   });
 
   it('is idempotent: a second run changes nothing', async () => {
@@ -71,7 +76,7 @@ describe('init', () => {
 
     project.clear();
     expect(await run(['init'], project.io)).toBe(0);
-    expect(project.out.join('\n')).not.toContain('create');
+    expect(JSON.parse(project.out.join('\n'))).toEqual({ dryRun: false, changes: [] });
     const after = await Promise.all(
       files.map(async (file) => ({
         file,
@@ -86,16 +91,16 @@ describe('init', () => {
     }
   });
 
-  it('--dry-run prints a diff and writes nothing', async () => {
+  it('--dry-run returns diffs and writes nothing, and formats cleanly under --human', async () => {
     const project = await fixture(BARE);
-    expect(await run(['init', '--dry-run'], project.io)).toBe(0);
+    expect(await run(['init', '--dry-run', '--human'], project.io)).toBe(0);
 
     const text = project.out.join('\n');
     expect(text).toContain('+++ b/flamme.config.ts');
     expect(text).toContain('+++ b/tsconfig.json');
     expect(text).toContain('+++ b/.gitignore');
     expect(text).toContain('--- /dev/null');
-    expect(project.out.some((line) => line.includes('./.flamme/tsconfig.json'))).toBe(true);
+    expect(text).toContain('./.flamme/tsconfig.json');
     expect(text).toContain('nothing was written');
 
     expect(await project.exists('flamme.config.ts')).toBe(false);
@@ -140,6 +145,16 @@ describe('init', () => {
       'export default { schemaPath: "./schema.graphql" };\n',
     );
     expect(await project.read('.gitignore')).toBe('node_modules\n.flamme/\n');
+  });
+
+  it('formats created and already-initialized outcomes under --human', async () => {
+    const project = await fixture(BARE);
+    expect(await run(['init', '--human'], project.io)).toBe(0);
+    expect(project.out.join('\n')).toContain('flamme: created flamme.config.ts');
+
+    project.clear();
+    expect(await run(['init', '--human'], project.io)).toBe(0);
+    expect(project.out.join('\n')).toBe('flamme: already initialized; nothing to write.');
   });
 
   it.skipIf(!coreIsBuilt())(
