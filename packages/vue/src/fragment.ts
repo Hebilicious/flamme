@@ -249,7 +249,6 @@ interface FragmentSlot<TData> {
   recoveryErrors: readonly GraphQLResponseError[] | null;
   recovering: boolean;
   recovery: Promise<void>;
-  triggerRecovery(): void;
   refresh(): void;
   cancelRecovery(): void;
   dispose(): void;
@@ -336,7 +335,6 @@ function bindSlot<TData, TKey>(options: {
   readonly fragmentOptions: UseFragmentOptions | undefined;
   readonly onChange: () => void;
   readonly onResult?: (value: QueryResult<TData>) => void;
-  readonly autoRecoverOnInit?: boolean;
 }): FragmentSlot<TData> {
   const { client, document, target, fragmentOptions, onChange, onResult } = options;
   let recoveryState: SlotRecoveryState = { kind: 'idle' };
@@ -350,7 +348,6 @@ function bindSlot<TData, TKey>(options: {
     recoveryErrors: null,
     recovering: false,
     recovery: Promise.resolve(),
-    triggerRecovery,
     refresh,
     cancelRecovery,
     dispose,
@@ -463,10 +460,8 @@ function bindSlot<TData, TKey>(options: {
     slot.result = client.readFragment<TData, TKey>(document, target);
   }
 
+  triggerRecovery();
   initializing = false;
-  if (options.autoRecoverOnInit !== false) {
-    triggerRecovery();
-  }
 
   function dispose(): void {
     if (recoveryState.kind === 'disposed') {
@@ -897,7 +892,6 @@ export function useFragments<A extends Artifact<'fragment'>>(
 
       const nextPositions: (string | null)[] = Array.from({ length: incoming.length }, () => null);
       const neededKeys = new Set<string>();
-      const added: FragmentSlot<TData>[] = [];
       let nextInputPending = false;
 
       for (let index = 0; index < incoming.length; index += 1) {
@@ -915,16 +909,16 @@ export function useFragments<A extends Artifact<'fragment'>>(
         if (!neededKeys.has(key)) {
           neededKeys.add(key);
           if (!slots.has(key)) {
-            const slot = bindSlot({
-              client,
-              document,
-              target: ref,
-              fragmentOptions: options,
-              onChange: bump,
-              autoRecoverOnInit: false,
-            });
-            slots.set(key, slot);
-            added.push(slot);
+            slots.set(
+              key,
+              bindSlot({
+                client,
+                document,
+                target: ref,
+                fragmentOptions: options,
+                onChange: bump,
+              }),
+            );
           }
         }
       }
@@ -938,10 +932,6 @@ export function useFragments<A extends Artifact<'fragment'>>(
 
       positions = nextPositions;
       inputPending = nextInputPending;
-
-      for (const slot of added) {
-        slot.triggerRecovery();
-      }
     } finally {
       reconciling = false;
       version.value += 1;

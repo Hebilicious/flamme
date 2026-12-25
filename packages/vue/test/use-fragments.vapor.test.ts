@@ -6,7 +6,6 @@ import {
   createFragmentRef,
   type Artifact,
   type FragmentRef,
-  type RefetchTargetSpec,
 } from '@flamme-graphql/runtime';
 import { createVaporApp, defineVaporComponent, nextTick, ref, renderEffect, template } from 'vue';
 import { describe, expect, it } from 'vitest';
@@ -25,17 +24,6 @@ interface MoveRowKey {
 }
 
 const TYPENAME = { type: 'String', modifiers: 'String!', keyRaw: '__typename' } as const;
-const MOVE_TARGET: RefetchTargetSpec = {
-  field: 'move',
-  argName: 'slug',
-  argType: 'String!',
-  keyField: 'slug',
-  targetType: 'Move',
-  inlineFragment: false,
-  batchField: 'moves',
-  batchArg: 'slugs',
-  batchArgType: '[String!]',
-};
 
 const MOVE_SELECTION = {
   fields: {
@@ -53,28 +41,6 @@ const MoveRow: Artifact<'fragment', MoveRowData, never, MoveRowKey> = {
   rootType: 'Move',
   stripVariables: [],
   pluginData: {},
-  refetchTarget: MOVE_TARGET,
-  refetchArtifact: {
-    name: 'MoveRow_Refetch_Query',
-    kind: 'query',
-    hash: 'move-row-refetch-hash',
-    raw: 'query MoveRow_Refetch_Query($slug: String!) { move(slug: $slug) { __typename slug name } }',
-    rootType: 'Query',
-    stripVariables: [],
-    pluginData: {},
-    refetchTarget: MOVE_TARGET,
-    selection: {
-      fields: {
-        move: {
-          type: 'Move',
-          modifiers: 'Move',
-          keyRaw: 'move(slug: $slug)',
-          visible: true,
-          selection: MOVE_SELECTION,
-        },
-      },
-    },
-  },
   selection: MOVE_SELECTION,
 };
 
