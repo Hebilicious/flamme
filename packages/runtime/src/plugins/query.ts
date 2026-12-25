@@ -9,9 +9,11 @@
  * install one at all.
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
-import { requestStateOf } from '../pipeline.js';
+import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from '../reader.js';
 import { requiredNullError } from '../required.js';
+import { clientDeferredTracker } from '../client.js';
+import { stableStringify } from '../requests.js';
 import type { CacheMessage } from '../cache.js';
 
 /** The document-scoped cache subscription: masked reads resolve updates into the store. */
@@ -25,12 +27,79 @@ export function queryPlugin(): ClientPlugin {
       }
       const cache = ctx.client.cache;
       const artifact = ctx.artifact;
+      const tracker = clientDeferredTracker(ctx.client);
       const partialAllowed = artifact.partial === true;
       if (state.read !== null && state.read.hasData && !state.read.fetchPartial) {
         state.resetPartialRecovery();
       }
 
-      const dispose = cache.subscribe({
+      const syncFromCache = (fromStreamEvent: boolean): void => {
+        if (isStaleRequest(ctx)) {
+          return;
+        }
+        const queryKey = `${artifact.hash}::${stableStringify(state.storeVariables)}`;
+        const queryDeferred = tracker.statusForQuery(
+          cache,
+          artifact,
+          state.storeVariables,
+          queryKey,
+        );
+        const hydratedRequestId = tracker.hydratedRequestId();
+        const read = readDocument<unknown>(cache, artifact, state.storeVariables, {
+          previous: ctx.result.data,
+          ...(state.layer === null ? {} : { layer: state.layer }),
+          ...(hydratedRequestId === undefined ? {} : { deferredRequestId: hydratedRequestId }),
+        });
+        const optimistic = cache.storage.layers.length > 1;
+        if (read.hasData && !read.fetchPartial) {
+          state.resetPartialRecovery();
+        }
+        if (
+          !fromStreamEvent &&
+          !ctx.setup &&
+          !optimistic &&
+          read.hasData &&
+          read.fetchPartial &&
+          queryDeferred?.hasHydratedPending !== true &&
+          artifact.enableLoadingState === undefined &&
+          !ctx.result.fetching &&
+          ctx.client.config.enabled &&
+          (state.subscriptionPolicy === 'CacheOrNetwork' ||
+            state.subscriptionPolicy === 'CacheAndNetwork') &&
+          state.tryPartialRecovery()
+        ) {
+          state.resend('NetworkOnly');
+          return;
+        }
+        const exposed = resolveExposedData({
+          read,
+          partialAllowed,
+          allowLoadingFrame:
+            artifact.enableLoadingState !== undefined && (read.hasData || ctx.result.fetching),
+          retained: state.getRetainedData(),
+          optimistic,
+          artifactName: artifact.name,
+        });
+        state.setRetainedData(exposed.nextRetained);
+        const nextErrors =
+          read.requiredNullPath !== undefined && !read.partial
+            ? [requiredNullError(read.requiredNullPath)]
+            : !ctx.result.fetching && queryDeferred !== null && queryDeferred.errors !== null
+              ? queryDeferred.errors
+              : undefined;
+        state.commitBackground({
+          data: exposed.data,
+          partial: reportPartial(read.partial, partialAllowed),
+          stale: read.stale,
+          source: read.partial ? 'partial' : 'cache',
+          ...(nextErrors === undefined ? {} : { errors: nextErrors }),
+          ...(!ctx.result.fetching && queryDeferred !== null
+            ? { deferred: queryDeferred.deferred, hasNext: queryDeferred.hasNext }
+            : {}),
+        });
+      };
+
+      const disposeCache = cache.subscribe({
         key: `${ROOT_RECORD}::${artifact.hash}`,
         rootType: artifact.rootType,
         selection: artifact.selection,
@@ -43,51 +112,32 @@ export function queryPlugin(): ClientPlugin {
             state.resend('NetworkOnly');
             return;
           }
-          const read = readDocument<unknown>(cache, artifact, state.storeVariables, {
-            previous: ctx.result.data,
-            ...(state.layer === null ? {} : { layer: state.layer }),
-          });
-          const optimistic = cache.storage.layers.length > 1;
-          if (read.hasData && !read.fetchPartial) {
-            state.resetPartialRecovery();
-          }
-          if (
-            !ctx.setup &&
-            !optimistic &&
-            read.hasData &&
-            read.fetchPartial &&
-            artifact.enableLoadingState === undefined &&
-            !ctx.result.fetching &&
-            ctx.client.config.enabled &&
-            (state.subscriptionPolicy === 'CacheOrNetwork' ||
-              state.subscriptionPolicy === 'CacheAndNetwork') &&
-            state.tryPartialRecovery()
-          ) {
-            state.resend('NetworkOnly');
-            return;
-          }
-          const exposed = resolveExposedData({
-            read,
-            partialAllowed,
-            allowLoadingFrame:
-              artifact.enableLoadingState !== undefined && (read.hasData || ctx.result.fetching),
-            retained: state.getRetainedData(),
-            optimistic,
-            artifactName: artifact.name,
-          });
-          state.setRetainedData(exposed.nextRetained);
-          state.commitBackground({
-            data: exposed.data,
-            partial: reportPartial(read.partial, partialAllowed),
-            stale: read.stale,
-            source: read.partial ? 'partial' : 'cache',
-            ...(read.requiredNullPath !== undefined && !read.partial
-              ? { errors: [requiredNullError(read.requiredNullPath)] }
-              : {}),
-          });
+          syncFromCache(false);
         },
       });
-      state.installSubscription(dispose);
+      const disposeStreamed =
+        artifact.deferred !== undefined && artifact.deferred.length > 0
+          ? tracker.subscribeStreamed(() => {
+              syncFromCache(true);
+            })
+          : null;
+      state.installSubscription(() => {
+        disposeCache();
+        disposeStreamed?.();
+      });
+      if (disposeStreamed !== null && !ctx.result.fetching) {
+        const queryKey = `${artifact.hash}::${stableStringify(state.storeVariables)}`;
+        const latest = tracker.statusForQuery(cache, artifact, state.storeVariables, queryKey);
+        if (
+          latest !== null &&
+          (latest.hasNext !== ctx.result.hasNext ||
+            Object.entries(latest.deferred).some(
+              ([label, status]) => ctx.result.deferred[label] !== status,
+            ))
+        ) {
+          syncFromCache(true);
+        }
+      }
     },
   };
 }

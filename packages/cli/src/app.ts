@@ -62,6 +62,33 @@ export const fragmentRefs = capability({
   },
 });
 
+/** `schema.usage` (`flamme usage`). */
+export const schemaUsage = capability({
+  ...catalog.schemaUsage,
+  run: async (input, { context }) => {
+    const { executeUsage } = await import('./commands/usage.js');
+    return await executeUsage(context.cwd, input);
+  },
+});
+
+/** `schema.impact` (`flamme impact`). */
+export const schemaImpact = capability({
+  ...catalog.schemaImpact,
+  run: async (input, { context }) => {
+    const { executeImpact } = await import('./commands/impact.js');
+    return await executeImpact(context.cwd, input);
+  },
+});
+
+/** `operations.diff` (`flamme diff`). */
+export const operationsDiff = capability({
+  ...catalog.operationsDiff,
+  run: async (input, { context }) => {
+    const { executeDiff } = await import('./commands/diff.js');
+    return await executeDiff(context.cwd, input);
+  },
+});
+
 /** `project.init` (`flamme init`). */
 export const projectInit = capability({
   ...catalog.projectInit,
@@ -117,8 +144,11 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
     fragmentRefs,
     lspServe,
     mcpServe,
+    operationsDiff,
     projectCheck,
     projectGenerate,
     projectInit,
+    schemaImpact,
+    schemaUsage,
   ],
 });

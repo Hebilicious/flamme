@@ -1,8 +1,8 @@
 ---
 slug: "vue"
 package: "@flamme-graphql/vue"
-subpaths: "@flamme-graphql/vue/devtools"
-exports: 106
+subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
+exports: 144
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -192,6 +192,7 @@ function bindClient(name: string): BoundFlammeComposables;
 interface BoundFlammeComposables {
   readonly useQuery: typeof useQuery;
   readonly useFragment: typeof useFragment;
+  readonly useFragments: typeof useFragments;
   readonly useRefetchableFragment: typeof useRefetchableFragment;
   readonly usePaginatedFragment: typeof usePaginatedFragment;
   readonly useMutation: typeof useMutation;
@@ -288,18 +289,6 @@ interface UseQueryOptions {
 }
 ```
 
-### `useAwaitedQuery`
-
-`function` · `src/ssr.ts`
-
-```ts
-async function useAwaitedQuery<A extends Artifact<"query">>(
-  artifact: A,
-  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
-  options?: UseQueryOptions,
-): Promise<QueryHandle<ArtifactData<A>>>;
-```
-
 ### `fragmentProp`
 
 `function` · `src/fragment-prop.ts`
@@ -370,6 +359,18 @@ function useFragment<A extends Artifact<"fragment">>(
 ): ThenableFragmentHandle<ArtifactData<A>>;
 ```
 
+### `useFragments`
+
+`function` · `src/fragment.ts`
+
+```ts
+function useFragments<A extends Artifact<"fragment">>(
+  references: MaybeRefOrGetter<readonly (ArtifactKey<A> | null | undefined)[] | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): FragmentsHandle<ArtifactData<A>>;
+```
+
 ### `usePaginatedFragment`
 
 `function` · `src/fragment.ts`
@@ -406,6 +407,20 @@ interface FragmentHandle<TData> {
   readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   readonly deferred: ComputedRef<DeferredState>;
   readonly hasNext: ComputedRef<boolean>;
+  refetch(): Promise<void>;
+}
+```
+
+### `FragmentsHandle`
+
+`interface` · `src/fragment.ts`
+
+```ts
+interface FragmentsHandle<TData> {
+  readonly data: ComputedRef<readonly (TData | null)[]>;
+  readonly pending: ComputedRef<boolean>;
+  readonly partial: ComputedRef<boolean>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   refetch(): Promise<void>;
 }
 ```
@@ -512,6 +527,8 @@ interface DeferredBoundary {
   readonly pending: ComputedRef<boolean>;
   readonly ready: ComputedRef<boolean>;
   readonly failed: ComputedRef<boolean>;
+  readonly canRetry: ComputedRef<boolean>;
+  readonly retry: () => Promise<void>;
 }
 ```
 
@@ -647,6 +664,8 @@ interface SubscriptionHandle<TData> {
 }
 ```
 
+Also exported from `@flamme-graphql/vue/ssr`: [`useAwaitedQuery`](/api-reference/vue#useawaitedquery).
+
 Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Pending`](/api-reference/runtime#pending), [`PendingValue`](/api-reference/runtime#pendingvalue), [`createFragmentRef`](/api-reference/runtime#createfragmentref), [`isComplete`](/api-reference/runtime#iscomplete), [`isLoaded`](/api-reference/runtime#isloaded), [`isPending`](/api-reference/runtime#ispending), [`fragmentKey`](/api-reference/runtime#fragmentkey), [`isFragmentRef`](/api-reference/runtime#isfragmentref), [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`ArtifactKey`](/api-reference/runtime#artifactkey), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`Client`](/api-reference/runtime#client), [`CompleteResultOf`](/api-reference/runtime#completeresultof), [`DataSource`](/api-reference/runtime#datasource), [`DeferredOccurrenceId`](/api-reference/runtime#deferredoccurrenceid), [`DeferredState`](/api-reference/runtime#deferredstate), [`DeferredStatus`](/api-reference/runtime#deferredstatus), [`FragmentDeferredSnapshot`](/api-reference/runtime#fragmentdeferredsnapshot), [`FragmentRef`](/api-reference/runtime#fragmentref), [`FragmentReference`](/api-reference/runtime#fragmentreference), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`LoadedBranchOf`](/api-reference/runtime#loadedbranchof), [`LoadingType`](/api-reference/runtime#loadingtype), [`PageInfo`](/api-reference/runtime#pageinfo), [`PartialResult`](/api-reference/runtime#partialresult), [`QueryResult`](/api-reference/runtime#queryresult), [`SerializedCache`](/api-reference/runtime#serializedcache), [`Variables`](/api-reference/runtime#variables).
 
 ## `@flamme-graphql/vue/devtools`
@@ -779,6 +798,7 @@ interface DevtoolsLiveSubscriptionSnapshot {
 ```ts
 interface DevtoolsOperationSnapshot {
   readonly id: number;
+  readonly correlationId?: number;
   readonly name: string;
   readonly kind: ArtifactKind;
   readonly hash: string;
@@ -786,6 +806,10 @@ interface DevtoolsOperationSnapshot {
   readonly variables: Variables;
   readonly status: "pending" | "complete" | "error" | "aborted";
   readonly source: DataSource | null;
+  readonly cause?: RequestCause;
+  readonly causes?: readonly RequestCause[];
+  readonly outcome?: RequestOutcomeKind;
+  readonly after?: number;
   readonly startedAt: number;
   readonly endedAt: number | null;
   readonly durationMs: number | null;
@@ -874,6 +898,7 @@ interface DevtoolsTracker {
   operations(): readonly DevtoolsOperationSnapshot[];
   subscribe(listener: (operation?: DevtoolsOperationSnapshot) => void): () => void;
   recordSubscription(event: SubscriptionActivityEvent): void;
+  recordTrace(event: RequestTraceEvent): void;
   clear(): void;
 }
 ```
@@ -1069,3 +1094,288 @@ function setupFlammeDevtools(
   options?: DevtoolsSetupOptions,
 ): DevtoolsHandle;
 ```
+
+## `@flamme-graphql/vue/ssr`
+
+Streaming SSR `@defer` HTML chunk transforms, CSP nonce-aware script serialization, and post-hydration client patch buffer helpers.
+
+### `useAwaitedQuery`
+
+`function` · `src/ssr.ts`
+
+```ts
+async function useAwaitedQuery<A extends Artifact<"query">>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseQueryOptions,
+): Promise<QueryHandle<ArtifactData<A>>>;
+```
+
+### `attachDeferredStream`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function attachDeferredStream(
+  clients: Client | Readonly<Record<string, Client>>,
+  options?: AttachDeferredStreamOptions,
+): () => void;
+```
+
+### `DEFAULT_STREAM_GLOBAL_KEY`
+
+`const` · `src/ssr-stream.ts`
+
+```ts
+const DEFAULT_STREAM_GLOBAL_KEY = "__FLAMME_STREAM__";
+```
+
+### `escapeJsonForScript`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function escapeJsonForScript(value: unknown): string;
+```
+
+### `iterateHtmlShell`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function iterateHtmlShell(
+  shell: HtmlShellStream,
+  signal: AbortSignal | undefined,
+): AsyncIterable<string>;
+```
+
+### `mergeDeferredStreams`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function mergeDeferredStreams(
+  streams: Readonly<Record<string, SsrDeferredStream>> | SsrDeferredStream,
+  signal?: AbortSignal,
+): AsyncIterable<SerializedStreamPatch>;
+```
+
+### `readDeferredBootstrap`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function readDeferredBootstrap(
+  options?: ReadDeferredBootstrapOptions,
+): SerializedSsrBootstrap | MultiClientSsrBootstrap | undefined;
+```
+
+### `renderBootstrapScript`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function renderBootstrapScript(
+  bootstrap: SerializedSsrBootstrap | MultiClientSsrBootstrap,
+  options?: StreamScriptOptions,
+): string;
+```
+
+### `renderPatchScriptChunk`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function renderPatchScriptChunk(
+  patch: SerializedStreamPatch,
+  options?: StreamScriptOptions,
+): string;
+```
+
+### `streamDeferredChunks`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+async function* streamDeferredChunks(options: StreamDeferredHtmlOptions): AsyncGenerator<string>;
+```
+
+### `streamDeferredHtml`
+
+`function` · `src/ssr-stream.ts`
+
+```ts
+function streamDeferredHtml(options: StreamDeferredHtmlOptions): ReadableStream<Uint8Array>;
+```
+
+### `AttachDeferredStreamOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface AttachDeferredStreamOptions extends ReadDeferredBootstrapOptions {
+  readonly hydrateOptions?: Omit<HydrateOptions, "merge">;
+}
+```
+
+### `ClientDeferredStreamQueue`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface ClientDeferredStreamQueue {
+  bootstrap: SerializedSsrBootstrap | MultiClientSsrBootstrap | null;
+  readonly queue: SerializedStreamPatch[];
+  sink: ((patch: SerializedStreamPatch) => void) | null;
+  push(patch: SerializedStreamPatch): void;
+}
+```
+
+### `HtmlShellStream`
+
+`type` · `src/ssr-stream.ts`
+
+```ts
+type HtmlShellStream = ReadableStream<Uint8Array> | AsyncIterable<string | Uint8Array>;
+```
+
+### `MultiClientSsrBootstrap`
+
+`type` · `src/ssr-stream.ts`
+
+```ts
+type MultiClientSsrBootstrap = Readonly<Record<string, SerializedSsrBootstrap>>;
+```
+
+### `ReadDeferredBootstrapOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface ReadDeferredBootstrapOptions {
+  readonly globalKey?: string;
+  readonly target?: Record<string, unknown>;
+}
+```
+
+### `StreamDeferredHtmlOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface StreamDeferredHtmlOptions extends StreamScriptOptions {
+  readonly shell: HtmlShellStream;
+  readonly stream?: SsrDeferredStream;
+  readonly streams?: Readonly<Record<string, SsrDeferredStream>>;
+  readonly prefix?: string;
+  readonly shellClose?: string;
+  readonly suffix?: string;
+  readonly signal?: AbortSignal;
+  readonly onCancel?: () => void;
+}
+```
+
+### `StreamScriptOptions`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface StreamScriptOptions {
+  readonly nonce?: string;
+  readonly globalKey?: string;
+}
+```
+
+## `@flamme-graphql/vue/testing`
+
+Thin Vue component testing helpers (`mountWithFlamme`, `createFlammeTestingPlugin`) backed by `@flamme-graphql/runtime/testing`. Zero bytes in production bundles.
+
+### `FlammeTestingPluginOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface FlammeTestingPluginOptions {
+  readonly client?: Client | MockClient;
+  readonly clients?: Readonly<Record<string, Client | MockClient>>;
+  readonly defaultClient?: string;
+  readonly mock?: MockClientOptions;
+  readonly devtools?: boolean;
+  readonly disposeClient?: boolean;
+}
+```
+
+### `FlammeTestingPlugin`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface FlammeTestingPlugin {
+  readonly plugin: Plugin;
+  readonly flamme: FlammeApp;
+  readonly client: Client;
+  readonly mock: MockClient | undefined;
+  dispose(): void;
+}
+```
+
+### `MountWithFlammeOptions`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MountWithFlammeOptions<
+  TProps extends Record<string, unknown> = Record<string, unknown>,
+> extends FlammeTestingPluginOptions {
+  readonly props?: TProps;
+  readonly slots?: Readonly<Record<string, () => unknown>>;
+  readonly plugins?: readonly Plugin[];
+  readonly provide?: ReadonlyMap<string | symbol, unknown> | Readonly<Record<string, unknown>>;
+  readonly attachTo?: HTMLElement;
+  readonly attachToDocument?: boolean;
+}
+```
+
+### `MountedFlamme`
+
+`interface` · `src/testing.ts`
+
+```ts
+interface MountedFlamme {
+  readonly app: App;
+  readonly container: HTMLElement;
+  readonly client: Client;
+  readonly mock: MockClient | undefined;
+  html(): string;
+  text(): string;
+  flush(): Promise<void>;
+  waitFor(
+    predicate: () => boolean,
+    options?: {
+      readonly turns?: number;
+    },
+  ): Promise<void>;
+  unmount(): void;
+}
+```
+
+### `createFlammeTestingPlugin`
+
+`function` · `src/testing.ts`
+
+```ts
+function createFlammeTestingPlugin(options?: FlammeTestingPluginOptions): FlammeTestingPlugin;
+```
+
+### `mountWithFlamme`
+
+`function` · `src/testing.ts`
+
+```ts
+function mountWithFlamme<TProps extends Record<string, unknown> = Record<string, unknown>>(
+  component: Component,
+  options?: MountWithFlammeOptions<TProps>,
+): MountedFlamme;
+```
+
+Re-exported from [`@flamme-graphql/runtime/testing`](/api-reference/runtime): [`createMockClient`](/api-reference/runtime#createmockclient), [`mockFragment`](/api-reference/runtime#mockfragment), [`requestLog`](/api-reference/runtime#requestlog), [`MockClient`](/api-reference/runtime#mockclient), [`MockClientOptions`](/api-reference/runtime#mockclientoptions), [`MockFragmentOptions`](/api-reference/runtime#mockfragmentoptions), [`MockIncrementalPart`](/api-reference/runtime#mockincrementalpart), [`MockResetOptions`](/api-reference/runtime#mockresetoptions), [`MockResponse`](/api-reference/runtime#mockresponse), [`MockResponseHandler`](/api-reference/runtime#mockresponsehandler), [`MockSubscriptionSource`](/api-reference/runtime#mocksubscriptionsource), [`RequestLog`](/api-reference/runtime#requestlog).

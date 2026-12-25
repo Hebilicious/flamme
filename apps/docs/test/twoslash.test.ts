@@ -179,4 +179,34 @@ const { data } = useFragment(() => props.species, SpriteInfo);
       'directive @partial on QUERY | FRAGMENT_DEFINITION',
     );
   });
+
+  it('resolves $flamme aliases and runtime/vue subpath exports to real TypeScript types', () => {
+    const snippet = [
+      "import { createMockClient, mockFragment, mountWithFlamme } from '@flamme-graphql/vue/testing';",
+      "import { extractDevtoolsSnapshot } from '@flamme-graphql/vue/devtools';",
+      "import { SpeciesCard, SpeciesDetail } from '$flamme';",
+      "import type { ClientName } from '$flamme/clients';",
+      "import { records } from '$flamme/routes';",
+      'const mock = createMockClient();',
+      'const result = await mock.client.query(SpeciesDetail, { variables: { id: 25 } });',
+      'const name = result.data?.species?.name;',
+      '//    ^?',
+      'const key = mockFragment(mock, SpeciesCard, { id: 25, name: "Pikachu", sprites: { front: "a" } });',
+      '//    ^?',
+      'const clientName: ClientName = "shop";',
+      'const snap = extractDevtoolsSnapshot([]);',
+      'void mountWithFlamme;',
+      'void records;',
+      'void clientName;',
+      'void snap;',
+    ].join('\n');
+
+    const analysis = analyzeTwoslash(snippet, 'typescript');
+    expect(analysis.queries).toHaveLength(2);
+    expect(analysis.queries[0]?.text).toContain('string | undefined');
+    expect(analysis.queries[1]?.text).toContain('SpeciesCard$key');
+    expect(analysis.hovers.some((h) => h.text.includes('MockClient'))).toBe(true);
+    expect(analysis.hovers.some((h) => h.text.includes('DevtoolsSnapshot'))).toBe(true);
+    expect(analysis.hovers.some((h) => h.text.includes('FlammeRoute'))).toBe(true);
+  });
 });

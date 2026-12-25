@@ -285,15 +285,31 @@ describe('§6.12 rules 5–9', () => {
       sprites: { __typename: 'SpeciesSprites', front: 'front-1.png' },
     };
 
+    const epochBefore = cache.epoch;
     cache.write({ selection: spriteInfoSelection, data: payload, parent: SPECIES, variables: {} });
+    cache.flush();
+    expect(calls).toBe(0);
+    expect(cache.epoch).toBeGreaterThan(epochBefore);
+
+    cache.write({
+      selection: spriteInfoSelection,
+      data: { ...payload, name: 'Bulbasaur II' },
+      parent: SPECIES,
+      variables: {},
+    });
     cache.flush();
     expect(calls).toBe(1);
 
-    const epochBefore = cache.epoch;
-    cache.refresh(SPECIES);
+    const epochAfterChange = cache.epoch;
+    cache.write({
+      selection: spriteInfoSelection,
+      data: { ...payload, name: 'Bulbasaur II' },
+      parent: SPECIES,
+      variables: {},
+    });
     cache.flush();
     expect(calls).toBe(1);
-    expect(cache.epoch).toBeGreaterThan(epochBefore);
+    expect(cache.epoch).toBeGreaterThan(epochAfterChange);
   });
 
   it('N writes in one tick produce one notification per key (rule 10)', async () => {

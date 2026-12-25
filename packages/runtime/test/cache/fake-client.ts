@@ -11,6 +11,7 @@ import type {
   ConnectionSnapshot,
   DocumentStore,
   FragmentReference,
+  GraphQLResponseError,
   MutationOptions,
   ObserveOptions,
   PageInfo,
@@ -110,8 +111,14 @@ export function createFakeClient(cache: Cache): FakeClient {
     fragmentDeferredState: () => ({ deferred: {}, hasNext: false, errors: null }),
     subscribeFragmentDeferred: () => () => {},
     fetchFragmentDeferred: async (): Promise<void> => undefined,
+    canRetryFragmentDeferred: () => false,
+    retryFragmentDeferred: async (): Promise<void> => undefined,
+    canRetryQueryDeferred: () => false,
+    retryQueryDeferred: async (): Promise<void> => undefined,
     serializePendingDeferred: () => [],
     hydratePendingDeferred: (): void => {},
+    createSsrStream: () => notImplemented('createSsrStream'),
+    applyStreamPatch: (): void => {},
     readQuery: <TData>(
       _artifact: Artifact<'query', TData>,
       _variables: Variables,
@@ -141,7 +148,7 @@ export function createFakeClient(cache: Cache): FakeClient {
       fetches.push({ direction: direction === 'forward' ? 'next' : 'previous', variables });
       handler?.(direction === 'forward' ? 'next' : 'previous', variables);
     },
-    fetchMissingFields: async (): Promise<void> => undefined,
+    fetchMissingFields: async (): Promise<readonly GraphQLResponseError[]> => [],
     refetchFragment: async <TData>(): Promise<QueryResult<TData>> => EMPTY_RESULT,
     serialize: (): SerializedCache => cache.serialize(),
     serializeChanges: (): SerializedChanges => cache.serializeChanges(),

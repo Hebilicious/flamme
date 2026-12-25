@@ -23,6 +23,7 @@ import {
   isPending,
   marshalInputs,
   offsetHandlers,
+  stableStringify,
   type Artifact,
   type Client,
   type DeferredState,
@@ -35,14 +36,38 @@ import {
   type GraphQLResponseError,
   type PageInfo,
   type QueryResult,
+  type RequestCause,
   type Variables,
 } from '@flamme-graphql/runtime';
 
 import { useClientFor } from './client.js';
+import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './deferred.js';
 import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
 import { acquireStore, releaseStore, type StoreEntry } from './stores.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV =
+  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
+  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
+
+function changedVariableNames(
+  previous: Variables | null | undefined,
+  next: Variables | null | undefined,
+): readonly string[] {
+  const prevRecord = previous ?? {};
+  const nextRecord = next ?? {};
+  const keys = new Set([...Object.keys(prevRecord), ...Object.keys(nextRecord)]);
+  const changed: string[] = [];
+  for (const key of keys) {
+    if (stableStringify(prevRecord[key]) !== stableStringify(nextRecord[key])) {
+      changed.push(key);
+    }
+  }
+  return changed.toSorted();
+}
 
 const clientRefreshDisposers = new WeakMap<Client, Set<() => void>>();
 
@@ -188,14 +213,19 @@ export function useQuery<A extends Artifact<'query'>>(
   const variablesRef = shallowRef<Variables | null>(resolvedVariables);
   const loadingNext = shallowRef(false);
   const loadingPrevious = shallowRef(false);
-  /** The request the automatic send started, so an awaited SSR read can join it (§8.11). */
   let inFlight: Promise<unknown> | null = null;
   let hasFetched = false;
-  /** The data on screen when the variables changed, kept there until the new store settles. */
   let switchedFrom: TData | null = null;
   let awaitingSwitchFetch = false;
+  const deferredRetryControllers = new Map<string, AbortController>();
 
-  /** The one place a new snapshot reaches the refs, with the `keepPreviousData` rule. */
+  function abortDeferredRetries(): void {
+    for (const controller of deferredRetryControllers.values()) {
+      controller.abort();
+    }
+    deferredRetryControllers.clear();
+  }
+
   function apply(next: QueryResult<TData>): void {
     result.value = next;
     errors.value = next.errors;
@@ -238,13 +268,18 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   /** Fires the store's request, swallowing the rejection: failures surface through `errors`. */
-  function sendInBackground(target: StoreEntry<TData>, policy?: CachePolicy): Promise<void> {
+  function sendInBackground(
+    target: StoreEntry<TData>,
+    policy?: CachePolicy,
+    cause?: RequestCause,
+  ): Promise<void> {
     hasFetched = true;
     target.started = true;
     const request = target.store.send({
       variables: variablesRef.value ?? {},
       ...(policy === undefined ? {} : { policy }),
       ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+      ...(DEV && cause !== undefined ? { cause } : {}),
     });
     const settled = request.then(
       () => undefined,
@@ -255,23 +290,25 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
-  function startIfNeeded(): boolean {
+  function startIfNeeded(cause?: RequestCause): boolean {
     if (entry.started || !enabled()) {
       return entry.store.state.fetching;
     }
     if (!fetchOnMount && !hasFetched) {
       return false;
     }
-    void sendInBackground(entry, options?.policy);
+    void sendInBackground(entry, options?.policy, cause);
     return true;
   }
 
-  /** Re-points the handle at the store for the new variables, keeping the old data on screen. */
   function switchVariables(next: Variables | null): void {
     const vars = next ?? {};
     if (variablesRef.value !== null && sameVariables(variablesRef.value, vars)) {
       return;
     }
+    const prevVars = variablesRef.value ?? initialVariables;
+    const changed = DEV ? changedVariableNames(prevVars, vars) : undefined;
+    abortDeferredRetries();
     variablesRef.value = next;
     const previous = entry;
     unsubscribe();
@@ -283,7 +320,14 @@ export function useQuery<A extends Artifact<'query'>>(
       (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data);
     unsubscribe = subscribeCurrent();
-    const started = startIfNeeded();
+    const started = startIfNeeded(
+      DEV
+        ? {
+            reason: 'variables',
+            ...(changed !== undefined && changed.length > 0 ? { changedVariables: changed } : {}),
+          }
+        : undefined,
+    );
     if (awaitingSwitchFetch && !started && !entry.store.state.fetching) {
       awaitingSwitchFetch = false;
       switchedFrom = null;
@@ -303,19 +347,23 @@ export function useQuery<A extends Artifact<'query'>>(
     () => enabled(),
     (on) => {
       if (on) {
-        startIfNeeded();
+        startIfNeeded(DEV ? { reason: 'enabled' } : undefined);
       }
     },
     { flush: 'pre' },
   );
 
-  startIfNeeded();
+  startIfNeeded(DEV ? { reason: 'mount' } : undefined);
 
-  const refresh = createQueryRefreshController(refreshConfig(), () => {
+  const refresh = createQueryRefreshController(refreshConfig(), (reason) => {
     if (!enabled() || entry.store.state.fetching) {
       return undefined;
     }
-    return sendInBackground(entry, 'NetworkOnly');
+    return sendInBackground(
+      entry,
+      'NetworkOnly',
+      DEV && reason !== undefined ? { reason } : undefined,
+    );
   });
 
   const stopRefresh = watch(
@@ -328,12 +376,14 @@ export function useQuery<A extends Artifact<'query'>>(
 
   let unbindClientRefresh: (() => void) | null = null;
   const stopDataClear = client.cache.onDataCleared(() => {
+    abortDeferredRetries();
     switchedFrom = null;
     awaitingSwitchFetch = false;
     data.value = null;
   });
 
   function dispose(): void {
+    abortDeferredRetries();
     stopDataClear?.();
     unbindClientRefresh?.();
     unbindClientRefresh = null;
@@ -385,7 +435,6 @@ export function useQuery<A extends Artifact<'query'>>(
     };
   });
 
-  /** Runs one imperative page load with its own in-flight flag; the handle's `fetching` never flips. */
   async function loadPage(
     direction: 'forward' | 'backward',
     loading: ShallowRef<boolean>,
@@ -403,7 +452,6 @@ export function useQuery<A extends Artifact<'query'>>(
     }
   }
 
-  /** The offset page load: `limit`/`offset` variables, no direction. */
   async function loadOffsetPage(loading: ShallowRef<boolean>): Promise<void> {
     loading.value = true;
     try {
@@ -429,7 +477,37 @@ export function useQuery<A extends Artifact<'query'>>(
           },
         };
 
-  return {
+  const deferredRetryControl: DeferredRetryControl = {
+    canRetry(label: string): boolean {
+      const current = result.value;
+      const vars = variablesRef.value ?? {};
+      if (current.data === null) {
+        return false;
+      }
+      return client.canRetryQueryDeferred(document, vars, label);
+    },
+    async retry(label: string): Promise<void> {
+      const targetEntry = entry;
+      const vars = variablesRef.value ?? {};
+      if (!client.canRetryQueryDeferred(document, vars, label)) {
+        return;
+      }
+      deferredRetryControllers.get(label)?.abort();
+      const controller = new AbortController();
+      deferredRetryControllers.set(label, controller);
+      try {
+        await client.retryQueryDeferred(targetEntry.store, document, vars, label, {
+          signal: controller.signal,
+        });
+      } finally {
+        if (deferredRetryControllers.get(label) === controller) {
+          deferredRetryControllers.delete(label);
+        }
+      }
+    },
+  };
+
+  const handle: QueryHandle<TData> = {
     data,
     errors,
     fetching: computed(() => result.value.fetching),
@@ -449,12 +527,14 @@ export function useQuery<A extends Artifact<'query'>>(
       }
     },
     async refetch(): Promise<void> {
+      abortDeferredRetries();
       hasFetched = true;
       entry.started = true;
       await entry.store.send({
         variables: variablesRef.value ?? {},
         policy: 'NetworkOnly',
         ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+        ...(DEV ? { cause: { reason: 'refetch' } } : {}),
       });
     },
     get store(): DocumentStore<TData> {
@@ -464,4 +544,9 @@ export function useQuery<A extends Artifact<'query'>>(
       await inFlight;
     },
   };
+  Object.defineProperty(handle, DEFERRED_RETRY_CONTROL, {
+    value: deferredRetryControl,
+    enumerable: false,
+  });
+  return handle;
 }
