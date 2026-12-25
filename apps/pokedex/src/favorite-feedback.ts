@@ -8,9 +8,7 @@
  * The version this replaces wrapped the write in `document.startViewTransition`, which snapshots the
  * document and cross-fades `root` plus every named element for a change that touches one star: the
  * browser animated `::view-transition-old(root)` (a full-page bitmap) and the page blinked on every
- * toggle. A toggle now starts no view transition at all, so nothing outside the star is captured,
- * and the browser check (`test/browser-checks.ts`) pins that down by sampling frames of the lid
- * across a toggle.
+ * toggle. A toggle now starts no view transition at all, so nothing outside the star is captured.
  *
  * The module tracks which species' star is popping. One at a time: a second toggle (of any species)
  * takes the mark, and the class is removed before it is re-applied so the keyframe replays instead of

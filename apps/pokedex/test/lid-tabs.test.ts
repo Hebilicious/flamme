@@ -4,9 +4,8 @@
  * The dex and species slabs looked identical on both screens, so the device never said which half was
  * open. The current one now carries `aria-current="page"` and the `is-current` class, whose material
  * (`+layout.vue`: the LCD's green, dark ink) is distinct from the black default, from the hover
- * (`--ink-soft`) and from the press (`--shell-deep`). `test/browser-checks.ts` measures the computed
- * styles in a real browser; this file pins the attribute to the route, including the case the brief
- * names: a species reached by clicking a row rather than the slab.
+ * (`--ink-soft`) and from the press (`--shell-deep`). This file pins the attribute to the route,
+ * including a species reached by clicking a row rather than the slab.
  *
  * The `species` slab also reopens the species the reader looked at **last** (`src/last-species.ts`,
  * `sessionStorage`), instead of always landing on `/1`, and defaulting to `/1` when there is none.

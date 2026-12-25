@@ -17,8 +17,7 @@
  *   scroll settles and fetched behind the window queue at the same low priority. The set is small
  *   enough that a settled list can simply warm all of it, and after that every scroll is a cache hit.
  *
- * Two invariants keep that from being a flood, and both are asserted in `test/performance.test.ts` and
- * measured in `test/browser-checks.ts`:
+ * Two invariants keep that from being a flood, and both are asserted in `test/performance.test.ts`:
  *
  * - **bounded concurrency**: at most {@link MAX_IN_FLIGHT} speculative requests exist at any moment,
  *   in queue order, each speculative tier fetched at the priority it deserves (`fetchpriority='high'`
@@ -376,7 +375,7 @@ export function inFlightSpriteCount(): number {
   return inFlight.size;
 }
 
-/** How many speculative requests a moving window has dropped; reported by the browser check. */
+/** How many speculative requests a moving window has dropped. */
 export function droppedSpriteCount(): number {
   return dropped;
 }
