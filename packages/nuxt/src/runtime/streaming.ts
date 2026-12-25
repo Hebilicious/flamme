@@ -230,12 +230,22 @@ function iterateShellText(
       },
     };
   }
+  const isAborted = (): boolean => signal.aborted;
   if (isReadableStream(body)) {
     return {
       [Symbol.asyncIterator](): AsyncIterator<string> {
         const reader = body.getReader();
         let done = false;
+        const onAbort = (): void => {
+          void reader.cancel().catch(() => undefined);
+        };
+        if (isAborted()) {
+          onAbort();
+        } else {
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
         const finish = async (): Promise<IteratorResult<string>> => {
+          signal.removeEventListener('abort', onAbort);
           if (!done) {
             done = true;
             await reader.cancel().catch(() => undefined);
@@ -244,13 +254,19 @@ function iterateShellText(
           return { value: undefined, done: true };
         };
         const next = async (): Promise<IteratorResult<string>> => {
-          if (done || signal.aborted) {
+          if (done || isAborted()) {
             return finish();
           }
           const chunk = await reader.read();
-          if (chunk.done) {
-            done = true;
-            reader.releaseLock();
+          if (chunk.done || isAborted()) {
+            signal.removeEventListener('abort', onAbort);
+            if (!done) {
+              done = true;
+              reader.releaseLock();
+            }
+            if (isAborted()) {
+              return { value: undefined, done: true };
+            }
             const rest = decoder.decode();
             return rest.length > 0
               ? { value: rest, done: false }
@@ -275,12 +291,30 @@ function iterateShellText(
         return { value: undefined, done: true };
       };
       const next = async (): Promise<IteratorResult<string>> => {
-        if (done || signal.aborted) {
+        if (done || isAborted()) {
           return finish();
         }
-        const chunk = await iterator.next();
-        if (chunk.done === true) {
+        let onAbort: (() => void) | undefined;
+        const aborted = new Promise<IteratorResult<string | Uint8Array>>((resolve) => {
+          onAbort = () => {
+            void Promise.resolve(iterator.return?.()).catch(() => undefined);
+            resolve({ value: undefined, done: true });
+          };
+          signal.addEventListener('abort', onAbort, { once: true });
+        });
+        let chunk: IteratorResult<string | Uint8Array>;
+        try {
+          chunk = await Promise.race([iterator.next(), aborted]);
+        } finally {
+          if (onAbort !== undefined) {
+            signal.removeEventListener('abort', onAbort);
+          }
+        }
+        if (chunk.done === true || isAborted()) {
           done = true;
+          if (isAborted()) {
+            return { value: undefined, done: true };
+          }
           const rest = decoder.decode();
           return rest.length > 0 ? { value: rest, done: false } : { value: undefined, done: true };
         }

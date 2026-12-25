@@ -432,4 +432,48 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(result).toBe(original);
     expect(original.headers.get('content-length')).toBe('32');
   });
+
+  it('cancel() wakes a parked shell reader immediately without deadlocking and disposes the handle', async () => {
+    let shellCancelled = false;
+    let disposed = 0;
+    const encoder = new TextEncoder();
+    const parkedShell = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('<!doctype html><html><body><div>streaming shell content</div>'),
+        );
+      },
+      cancel() {
+        shellCancelled = true;
+      },
+    });
+    const wrapped = wrapNuxtStreamingResponse(
+      new Response(parkedShell, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }),
+      {
+        context: {
+          _flammeDeferredStream: {
+            streams: {},
+            dispose: () => {
+              disposed += 1;
+            },
+          },
+        },
+      },
+    );
+    if (!(wrapped instanceof Response) || wrapped.body === null) {
+      throw new Error('expected streaming Response');
+    }
+    const reader = wrapped.body.getReader();
+    const first = await reader.read();
+    expect(first.done).toBe(false);
+
+    const parkedRead = reader.read();
+    await reader.cancel();
+    const afterCancel = await parkedRead;
+    expect(afterCancel.done).toBe(true);
+    expect(shellCancelled).toBe(true);
+    expect(disposed).toBe(1);
+  });
 });
