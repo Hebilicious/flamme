@@ -169,7 +169,6 @@ describe('Vue 3.6 Vapor streaming SSR @defer hydration', () => {
       },
     };
     streamHost['__FLAMME_STREAM__'] = queue;
-    queue.push(serverPatches[0]!);
 
     let clientGraphqlCalls = 0;
     const browserClient = createClient({
@@ -207,30 +206,26 @@ describe('Vue 3.6 Vapor streaming SSR @defer hydration', () => {
     expect(host.querySelector('.boundary')?.textContent).toBe('fallback:loading-chain');
 
     const detach = attachDeferredStream(browserClient, { target: streamHost });
+    queue.push(serverPatches[0]!);
     await nextTick();
 
     expect(host.querySelector('.boundary')?.textContent).toBe('ready:Ivysaur');
     expect(clientGraphqlCalls).toBe(0);
     expect(warn).not.toHaveBeenCalled();
 
-    queue.push({
-      v: 2,
-      records: {
-        'Species:3': { __typename: 'Species', id: 3, name: 'Venusaur' },
+    browserClient.cache.write({
+      selection: chainSelection,
+      parent: 'Species:1',
+      data: {
+        __typename: 'Species',
+        evolution_chain: [
+          { __typename: 'Species', id: 2, name: 'Ivysaur' },
+          { __typename: 'Species', id: 3, name: 'Venusaur' },
+        ],
       },
-      links: {
-        'Species:1': { evolution_chain: ['Species:2', 'Species:3'] },
-      },
-      deferred: [
-        {
-          recordId: 'Species:1',
-          label: 'chain',
-          path: ['species'],
-          status: 'ready',
-        },
-      ],
-      hasNext: false,
+      variables: {},
     });
+    browserClient.flushNow();
     await nextTick();
     expect(host.querySelector('.boundary')?.textContent).toBe('ready:Ivysaur,Venusaur');
     expect(clientGraphqlCalls).toBe(0);

@@ -236,6 +236,26 @@ function advancePatchSlot(slot: ActivePatchSlot): void {
   slot.nextPromise = slot.iterator.next().then((result) => ({ slot, result }));
 }
 
+function isSsrDeferredStream(
+  value: Readonly<Record<string, SsrDeferredStream>> | SsrDeferredStream,
+): value is SsrDeferredStream {
+  return typeof Reflect.get(value, 'captureInitial') === 'function';
+}
+
+/**
+ * Merges one or more {@link SsrDeferredStream} controllers into a single async iterable of
+ * {@link SerializedStreamPatch} deltas in arrival order, tagging multi-client patches with their
+ * client name and cancelling all underlying iterators immediately when `signal` aborts.
+ */
+export function mergeDeferredStreams(
+  streams: Readonly<Record<string, SsrDeferredStream>> | SsrDeferredStream,
+  signal?: AbortSignal,
+): AsyncIterable<SerializedStreamPatch> {
+  const entries: readonly (readonly [string | undefined, SsrDeferredStream])[] =
+    isSsrDeferredStream(streams) ? [[undefined, streams]] : Object.entries(streams);
+  return mergePatchStreams(entries, signal);
+}
+
 function mergePatchStreams(
   entries: readonly (readonly [string | undefined, SsrDeferredStream])[],
   signal: AbortSignal | undefined,
@@ -251,6 +271,19 @@ function mergePatchStreams(
   return {
     [Symbol.asyncIterator](): AsyncIterator<SerializedStreamPatch> {
       const active = new Set<ActivePatchSlot>();
+      const closeStreams = (): void => {
+        for (const [, stream] of entries) {
+          stream.close();
+        }
+      };
+      const onAbort = (): void => {
+        closeStreams();
+      };
+      if (signal?.aborted === true) {
+        closeStreams();
+      } else {
+        signal?.addEventListener('abort', onAbort, { once: true });
+      }
       for (const [clientName, stream] of entries) {
         const iterator = stream.patches[Symbol.asyncIterator]();
         const slot: ActivePatchSlot = {
@@ -262,6 +295,8 @@ function mergePatchStreams(
         active.add(slot);
       }
       const closeAll = async (): Promise<IteratorResult<SerializedStreamPatch>> => {
+        signal?.removeEventListener('abort', onAbort);
+        closeStreams();
         const closing = Array.from(active, (slot) =>
           Promise.resolve(slot.iterator.return?.()).catch(() => undefined),
         );
@@ -405,21 +440,40 @@ export async function* streamDeferredChunks(
  */
 export function streamDeferredHtml(options: StreamDeferredHtmlOptions): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
-  const iterator = streamDeferredChunks(options)[Symbol.asyncIterator]();
+  const cancelController = new AbortController();
+  const forwardAbort = (): void => {
+    cancelController.abort(options.signal?.reason);
+  };
+  if (options.signal?.aborted === true) {
+    forwardAbort();
+  } else {
+    options.signal?.addEventListener('abort', forwardAbort, { once: true });
+  }
+  const iterator = streamDeferredChunks({
+    ...options,
+    signal: cancelController.signal,
+  })[Symbol.asyncIterator]();
+  const cleanupBridge = (): void => {
+    options.signal?.removeEventListener('abort', forwardAbort);
+  };
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await iterator.next();
         if (next.done === true) {
+          cleanupBridge();
           controller.close();
           return;
         }
         controller.enqueue(encoder.encode(next.value));
       } catch (error) {
+        cleanupBridge();
         controller.error(error);
       }
     },
     async cancel() {
+      cleanupBridge();
+      cancelController.abort();
       await iterator.return(undefined).catch(() => undefined);
     },
   });

@@ -161,6 +161,7 @@ export class DeferredOccurrenceTracker {
   readonly #latestByOwnerLabel = new Map<string, OccurrenceEntry>();
   readonly #hydratedPending = new Map<string, HydratedPendingEntry>();
   readonly #streamedSettled = new Map<string, StreamedSettledEntry>();
+  readonly #streamedErrorsByLabel = new Map<string, Set<string>>();
   readonly #listeners = new Map<RecordId, Set<() => void>>();
   readonly #queryListeners = new Set<() => void>();
   readonly #settlementListeners = new Set<DeferredSettlementListener>();
@@ -614,6 +615,12 @@ export class DeferredOccurrenceTracker {
         status: settlement.status,
         errors,
       });
+      if (settlement.status === 'failed' && errors !== null) {
+        this.#recordStreamedLabelErrors(wireLabel, errors);
+        if (settlement.label !== wireLabel) {
+          this.#recordStreamedLabelErrors(settlement.label, errors);
+        }
+      }
       affected.add(settlement.recordId);
     }
     if (!hasNext && this.#hydratedPending.size > 0) {
@@ -678,61 +685,81 @@ export class DeferredOccurrenceTracker {
         deferred[spec.label] = 'ready';
         continue;
       }
-      const pk = pathKeyOf(spec.path);
       const sourceLabel = spec.sourceLabel ?? spec.label;
-      const targetRecord = resolveQueryTargetRecord(cache, artifact, spec.path);
+      const targetRecords = resolveQueryTargetRecords(cache, artifact, spec.path);
 
-      const activeEntry =
+      const activeEntries =
         activeMap === undefined
-          ? undefined
-          : findMatchingActive(
+          ? []
+          : findMatchingActiveEntries(
               activeMap,
-              pk,
-              targetRecord,
+              spec.path,
+              targetRecords,
               spec.label,
               sourceLabel,
               spec.ownerFragment,
             );
-      if (activeEntry !== undefined) {
+      if (activeEntries.length > 0) {
         matchedAny = true;
-        deferred[spec.label] = activeEntry.state;
-        if (activeEntry.state === 'pending') {
+        const anyPending = activeEntries.some((entry) => entry.state === 'pending');
+        const failedEntries = activeEntries.filter((entry) => entry.state === 'failed');
+        if (anyPending) {
+          deferred[spec.label] = 'pending';
           hasNext = true;
           pendingLabels.add(spec.label);
-        } else if (activeEntry.state === 'failed' && activeEntry.errors !== null) {
-          errors = appendUniqueErrors(errors, seenErrors, activeEntry.errors);
+        } else if (failedEntries.length > 0) {
+          deferred[spec.label] = 'failed';
+          for (const entry of failedEntries) {
+            if (entry.errors !== null) {
+              errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+            }
+          }
+        } else {
+          deferred[spec.label] = 'ready';
         }
         continue;
       }
 
-      const hydratedMatch = this.#findHydratedForQuery(
-        pk,
-        targetRecord,
+      const hydratedCount = this.#countHydratedForQuery(
+        spec.path,
+        targetRecords,
         spec.label,
         sourceLabel,
         spec.ownerFragment,
       );
-      if (hydratedMatch) {
+      const streamedMatches = this.#findStreamedForQuery(
+        spec.path,
+        targetRecords,
+        spec.label,
+        sourceLabel,
+        spec.ownerFragment,
+      );
+      if (hydratedCount > 0) {
         matchedAny = true;
         deferred[spec.label] = 'pending';
         hasNext = true;
         hasHydratedPending = true;
         pendingLabels.add(spec.label);
+        for (const entry of streamedMatches) {
+          if (entry.status === 'failed' && entry.errors !== null) {
+            errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+          }
+        }
         continue;
       }
 
-      const streamedMatch = this.#findStreamedForQuery(
-        pk,
-        targetRecord,
-        spec.label,
-        sourceLabel,
-        spec.ownerFragment,
-      );
-      if (streamedMatch !== undefined) {
+      if (streamedMatches.length > 0) {
         matchedAny = true;
-        deferred[spec.label] = streamedMatch.status;
-        if (streamedMatch.status === 'failed' && streamedMatch.errors !== null) {
-          errors = appendUniqueErrors(errors, seenErrors, streamedMatch.errors);
+        const failedMatches = streamedMatches.filter((entry) => entry.status === 'failed');
+        if (failedMatches.length > 0) {
+          deferred[spec.label] = 'failed';
+          for (const entry of failedMatches) {
+            if (entry.errors !== null) {
+              errors = appendUniqueErrors(errors, seenErrors, entry.errors);
+            }
+          }
+        } else {
+          deferred[spec.label] = 'ready';
         }
         continue;
       }
@@ -763,6 +790,7 @@ export class DeferredOccurrenceTracker {
     this.#latestByOwnerLabel.clear();
     this.#hydratedPending.clear();
     this.#streamedSettled.clear();
+    this.#streamedErrorsByLabel.clear();
     this.#queryRequestIds.clear();
     this.#queryLabelErrors.clear();
     this.#notify(affected);
@@ -822,7 +850,10 @@ export class DeferredOccurrenceTracker {
     nextErrors: readonly GraphQLResponseError[] | undefined,
   ): readonly GraphQLResponseError[] | null {
     const byLabel = this.#queryLabelErrors.get(queryKey);
-    const owned = byLabel?.get(label);
+    const owned = new Set<string>(byLabel?.get(label));
+    for (const sig of this.#streamedErrorsByLabel.get(label) ?? []) {
+      owned.add(sig);
+    }
     const siblingOwned = new Set<string>();
     if (byLabel !== undefined) {
       for (const [otherLabel, keys] of byLabel) {
@@ -834,11 +865,19 @@ export class DeferredOccurrenceTracker {
         }
       }
     }
+    for (const [otherLabel, keys] of this.#streamedErrorsByLabel) {
+      if (otherLabel === label) {
+        continue;
+      }
+      for (const key of keys) {
+        siblingOwned.add(key);
+      }
+    }
     const kept: GraphQLResponseError[] = [];
     const seen = new Set<string>();
     for (const error of currentErrors ?? []) {
       const sig = errorSignature(error);
-      if (owned?.has(sig) === true && !siblingOwned.has(sig)) {
+      if (owned.has(sig) && !siblingOwned.has(sig)) {
         continue;
       }
       if (!seen.has(sig)) {
@@ -849,6 +888,7 @@ export class DeferredOccurrenceTracker {
     if (byLabel !== undefined) {
       byLabel.delete(label);
     }
+    this.#streamedErrorsByLabel.delete(label);
     if (nextErrors !== undefined && nextErrors.length > 0) {
       this.recordQueryLabelErrors(queryKey, label, nextErrors);
       for (const error of nextErrors) {
@@ -1008,18 +1048,19 @@ export class DeferredOccurrenceTracker {
     return undefined;
   }
 
-  #findHydratedForQuery(
-    pk: string,
-    recordId: RecordId | undefined,
+  #countHydratedForQuery(
+    specPath: readonly string[],
+    targetRecords: ReadonlySet<RecordId> | undefined,
     wireLabel: string,
     sourceLabel: string,
     ownerFragment: string | undefined,
-  ): boolean {
+  ): number {
+    let count = 0;
     for (const entry of this.#hydratedPending.values()) {
-      if (entry.pathKey !== pk) {
+      if (!matchesDeferredPath(entry.path, specPath)) {
         continue;
       }
-      if (recordId !== undefined && entry.recordId !== recordId) {
+      if (targetRecords !== undefined && !targetRecords.has(entry.recordId)) {
         continue;
       }
       if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
@@ -1032,23 +1073,24 @@ export class DeferredOccurrenceTracker {
       ) {
         continue;
       }
-      return true;
+      count += 1;
     }
-    return false;
+    return count;
   }
 
   #findStreamedForQuery(
-    pk: string,
-    recordId: RecordId | undefined,
+    specPath: readonly string[],
+    targetRecords: ReadonlySet<RecordId> | undefined,
     wireLabel: string,
     sourceLabel: string,
     ownerFragment: string | undefined,
-  ): StreamedSettledEntry | undefined {
+  ): StreamedSettledEntry[] {
+    const matched: StreamedSettledEntry[] = [];
     for (const entry of this.#streamedSettled.values()) {
-      if (entry.pathKey !== pk) {
+      if (!matchesDeferredPath(entry.path, specPath)) {
         continue;
       }
-      if (recordId !== undefined && entry.recordId !== recordId) {
+      if (targetRecords !== undefined && !targetRecords.has(entry.recordId)) {
         continue;
       }
       if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
@@ -1061,9 +1103,20 @@ export class DeferredOccurrenceTracker {
       ) {
         continue;
       }
-      return entry;
+      matched.push(entry);
     }
-    return undefined;
+    return matched;
+  }
+
+  #recordStreamedLabelErrors(label: string, errors: readonly GraphQLResponseError[]): void {
+    let bucket = this.#streamedErrorsByLabel.get(label);
+    if (bucket === undefined) {
+      bucket = new Set();
+      this.#streamedErrorsByLabel.set(label, bucket);
+    }
+    for (const error of errors) {
+      bucket.add(errorSignature(error));
+    }
   }
 
   #clearHydratedMatch(entry: OccurrenceEntry): void {
@@ -1186,19 +1239,37 @@ function toSettlement(
   };
 }
 
-function findMatchingActive(
+function matchesDeferredPath(
+  occurrencePath: readonly (string | number)[],
+  specPath: readonly string[],
+): boolean {
+  let specIndex = 0;
+  for (const step of occurrencePath) {
+    if (typeof step === 'number') {
+      continue;
+    }
+    if (specPath[specIndex] !== step) {
+      return false;
+    }
+    specIndex += 1;
+  }
+  return specIndex === specPath.length;
+}
+
+function findMatchingActiveEntries(
   map: ReadonlyMap<string, OccurrenceEntry>,
-  pk: string,
-  recordId: RecordId | undefined,
+  specPath: readonly string[],
+  targetRecords: ReadonlySet<RecordId> | undefined,
   wireLabel: string,
   sourceLabel: string,
   ownerFragment: string | undefined,
-): OccurrenceEntry | undefined {
+): OccurrenceEntry[] {
+  const matched: OccurrenceEntry[] = [];
   for (const entry of map.values()) {
-    if (entry.pathKey !== pk) {
+    if (!matchesDeferredPath(entry.path, specPath)) {
       continue;
     }
-    if (recordId !== undefined && entry.recordId !== recordId) {
+    if (targetRecords !== undefined && !targetRecords.has(entry.recordId)) {
       continue;
     }
     if (entry.wireLabel !== wireLabel && entry.label !== sourceLabel) {
@@ -1211,31 +1282,43 @@ function findMatchingActive(
     ) {
       continue;
     }
-    return entry;
+    matched.push(entry);
   }
-  return undefined;
+  return matched;
 }
 
-function resolveQueryTargetRecord(
+function resolveQueryTargetRecords(
   cache: Cache,
   artifact: Artifact,
   path: readonly string[],
-): RecordId | undefined {
+): ReadonlySet<RecordId> | undefined {
   let selection: SubscriptionSelection | undefined = artifact.selection;
-  let currentId: RecordId = '_ROOT_';
+  let currentIds: RecordId[] = ['_ROOT_'];
   for (const step of path) {
     const field: FieldSpec | undefined = selection?.fields?.[step];
     if (field === undefined) {
       return undefined;
     }
-    const link = cache.storage.getLink(currentId, field.keyRaw);
-    if (typeof link !== 'string') {
+    const nextIds: RecordId[] = [];
+    for (const currentId of currentIds) {
+      const link = cache.storage.getLink(currentId, field.keyRaw);
+      if (typeof link === 'string') {
+        nextIds.push(link);
+      } else if (Array.isArray(link)) {
+        for (const item of link) {
+          if (typeof item === 'string') {
+            nextIds.push(item);
+          }
+        }
+      }
+    }
+    if (nextIds.length === 0) {
       return undefined;
     }
-    currentId = link;
+    currentIds = nextIds;
     selection = field.selection;
   }
-  return currentId;
+  return new Set(currentIds);
 }
 
 function errorSignature(error: GraphQLResponseError): string {

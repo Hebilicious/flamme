@@ -397,6 +397,7 @@ describe('streaming SSR @defer runtime protocol', () => {
     await browserClient.retryQueryDeferred(store, pageArtifact, {}, 'chain');
     expect(retryRequests).toBe(1);
     expect(store.state.deferred['chain']).toBe('ready');
+    expect(store.state.errors).toBeNull();
 
     off();
     browserClient.dispose();
@@ -520,5 +521,149 @@ describe('streaming SSR @defer runtime protocol', () => {
     ).toThrow(SnapshotLimitExceededError);
     expect(browserClient.cache.serialize().records['Species:1']).toBeUndefined();
     browserClient.dispose();
+  });
+
+  it('preserves newer committed browser writes when a late server @defer patch arrives, aggregates list-indexed occurrences, and resolves concurrent stream reads', async () => {
+    const firstPayload = gate();
+    const item0Gate = gate();
+    const item1Gate = gate();
+
+    const listDefer = {
+      label: 'itemStats',
+      path: ['team'],
+      kind: 'fragment' as const,
+      fragment: 'SpeciesStats',
+    };
+    const teamArtifact: Artifact<'query', { team?: readonly { id: number; name: string }[] }> = {
+      name: 'TeamPage',
+      kind: 'query',
+      hash: 'team-page-hash',
+      raw: 'query TeamPage { team { id name ...SpeciesStats @defer(label: "itemStats") } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      deferred: [listDefer],
+      selection: {
+        fields: {
+          __typename: TYPENAME,
+          team: {
+            type: 'Species',
+            modifiers: '[Species!]!',
+            keyRaw: 'team',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+                hp: {
+                  type: 'Int',
+                  modifiers: 'Int!',
+                  keyRaw: 'hp',
+                  visible: false,
+                  defer: listDefer,
+                },
+              },
+              fragments: { SpeciesStats: { arguments: {}, defer: listDefer } },
+            },
+          },
+        },
+      },
+    };
+
+    const serverClient = createClient({
+      fetch: async () => ({
+        data: {
+          team: [
+            { __typename: 'Species', id: 1, name: 'Bulbasaur' },
+            { __typename: 'Species', id: 2, name: 'Charmander' },
+          ],
+        },
+        hasNext: true,
+        patches: (async function* () {
+          await item0Gate.promise;
+          yield {
+            path: ['team', 0],
+            label: 'itemStats',
+            data: { __typename: 'Species', hp: 45 },
+            hasNext: true,
+          };
+          await item1Gate.promise;
+          yield {
+            path: ['team', 1],
+            label: 'itemStats',
+            data: { __typename: 'Species', hp: 39 },
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    serverClient.cache.registerFragment('SpeciesStats', statsSelection);
+
+    const ssrStream = serverClient.createSsrStream();
+    const serverQuery = serverClient.query(teamArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    expect(serverClient.readQuery(teamArtifact, {}).deferred).toEqual({ itemStats: 'pending' });
+
+    const bootstrap = ssrStream.captureInitial();
+    expect(bootstrap.pendingDeferred).toHaveLength(2);
+
+    const iter = ssrStream.patches[Symbol.asyncIterator]();
+    const read1 = iter.next();
+    const read2 = iter.next();
+    item0Gate.resolve();
+    item1Gate.resolve();
+    const [firstResult, secondResult] = await Promise.all([read1, read2]);
+    await serverQuery;
+
+    if (firstResult.done === true || secondResult.done === true) {
+      throw new Error('expected two streamed patches');
+    }
+    expect(firstResult.value.records?.['Species:1']).toEqual({ hp: 45 });
+
+    const browserClient = createClient({
+      fetch: async () => ({ data: {} }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    browserClient.cache.registerFragment('SpeciesStats', statsSelection);
+    browserClient.hydrate(bootstrap.snapshot);
+    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+
+    expect(browserClient.readQuery(teamArtifact, {}).deferred).toEqual({ itemStats: 'pending' });
+
+    browserClient.cache.write({
+      selection: teamArtifact.selection,
+      data: {
+        team: [
+          { __typename: 'Species', id: 1, name: 'User Renamed' },
+          { __typename: 'Species', id: 2, name: 'Charmander' },
+        ],
+      },
+      variables: {},
+    });
+
+    browserClient.applyStreamPatch({
+      ...firstResult.value,
+      records: {
+        'Species:1': { __typename: 'Species', id: 1, name: 'Stale SSR Name', hp: 45 },
+      },
+    });
+    expect(browserClient.readQuery(teamArtifact, {}).deferred).toEqual({ itemStats: 'pending' });
+    expect(browserClient.cache.serialize().records['Species:1']?.['name']).toBe('User Renamed');
+    expect(browserClient.cache.serialize().records['Species:1']?.['hp']).toBe(45);
+
+    browserClient.applyStreamPatch(secondResult.value);
+    expect(browserClient.readQuery(teamArtifact, {}).deferred).toEqual({ itemStats: 'ready' });
+    expect(browserClient.readQuery(teamArtifact, {}).hasNext).toBe(false);
+
+    browserClient.dispose();
+    serverClient.dispose();
   });
 });
