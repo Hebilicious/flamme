@@ -28,6 +28,7 @@ import { isAbortError } from './fetch.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
+import { requiredNullError } from '../required.js';
 import type { GraphQLResponseError } from '../client.js';
 import type { DocumentRead } from '../reader.js';
 
@@ -63,7 +64,13 @@ export function requiresNetwork(policy: CachePolicy, read: DocumentRead<unknown>
     return false;
   }
   if (policy === 'CacheOrNetwork') {
-    return read === null || !read.hasData || read.partial || read.stale;
+    if (read === null) {
+      return true;
+    }
+    if (read.requiredNullPath !== undefined && !read.partial && !read.stale) {
+      return false;
+    }
+    return !read.hasData || read.partial || read.stale;
   }
   return true;
 }
@@ -124,7 +131,23 @@ export function cachePlugin(): ClientPlugin {
       });
       state.read = read;
       state.shouldFetch = enabled && requiresNetwork(ctx.policy, read);
-      const missing = !read.hasData || read.partial;
+      const requiredNullPath = !read.partial ? read.requiredNullPath : undefined;
+      const settledRequiredNull = requiredNullPath !== undefined;
+      const missing = (!read.hasData && !settledRequiredNull) || read.partial;
+
+      if (requiredNullPath !== undefined && !state.shouldFetch) {
+        ctx.commit({
+          data: null,
+          partial: false,
+          stale: read.stale,
+          source: 'cache',
+          errors: [requiredNullError(requiredNullPath)],
+          fetching: false,
+          variables: ctx.variables,
+          ...settledIncremental(ctx.artifact),
+        });
+        return;
+      }
 
       if (read.hasData) {
         ctx.commit({
@@ -132,6 +155,14 @@ export function cachePlugin(): ClientPlugin {
           partial: reportPartial(read.partial, partialOk),
           stale: read.stale,
           source: cacheSource(read.partial),
+          variables: ctx.variables,
+        });
+      } else if (settledRequiredNull) {
+        ctx.commit({
+          data: null,
+          partial: false,
+          stale: read.stale,
+          source: 'cache',
           variables: ctx.variables,
         });
       } else if (state.shouldFetch && read.data !== null) {
@@ -218,6 +249,10 @@ export function cachePlugin(): ClientPlugin {
         },
       );
       state.read = read;
+      const effectiveErrors =
+        (errors === null || errors.length === 0) && read.requiredNullPath !== undefined
+          ? [requiredNullError(read.requiredNullPath)]
+          : errors;
       const clientDeferred = activeClientDeferredSpecs(ctx.artifact);
       const incremental = response.hasNext === true || clientDeferred.length > 0;
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
@@ -226,7 +261,7 @@ export function cachePlugin(): ClientPlugin {
         partial: reportPartial(read.partial, partialOk),
         stale: read.stale,
         source: 'network',
-        errors,
+        errors: effectiveErrors,
         extensions: response.extensions ?? null,
         fetching: incremental || ctx.result.fetching,
         hasNext: incremental,
@@ -287,12 +322,18 @@ async function consumeClientDeferred(
           previous: ctx.result.data,
         });
         state.read = read;
+        const baseErrors =
+          collected.length === 0 ? ctx.result.errors : [...initialErrors, ...collected];
+        const nextErrors =
+          (baseErrors === null || baseErrors.length === 0) && read.requiredNullPath !== undefined
+            ? [requiredNullError(read.requiredNullPath)]
+            : baseErrors;
         ctx.commit({
           data: read.data,
           partial: reportPartial(read.partial, partialOk),
           stale: read.stale,
           source: 'network',
-          errors: collected.length === 0 ? ctx.result.errors : [...initialErrors, ...collected],
+          errors: nextErrors,
           hasNext: remainingPending,
           deferred: state.deferred,
           variables,
@@ -357,12 +398,18 @@ async function consumePatches(
       { previous: ctx.result.data },
     );
     state.read = read;
+    const baseErrors =
+      stream.errors.length === 0 ? ctx.result.errors : [...initialErrors, ...stream.errors];
+    const nextErrors =
+      (baseErrors === null || baseErrors.length === 0) && read.requiredNullPath !== undefined
+        ? [requiredNullError(read.requiredNullPath)]
+        : baseErrors;
     ctx.commit({
       data: read.data,
       partial: reportPartial(read.partial, partialOk),
       stale: read.stale,
       source: 'network',
-      errors: stream.errors.length === 0 ? ctx.result.errors : [...initialErrors, ...stream.errors],
+      errors: nextErrors,
       hasNext,
       deferred: state.deferred,
       variables: state.pageRequest ? state.storeVariables : ctx.variables,

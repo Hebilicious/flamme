@@ -78,7 +78,7 @@ export function pageKeyFor(artifact: Artifact, variables: Variables): PageKey | 
 export function locateConnection(
   cache: {
     readonly storage: {
-      getLink(recordId: RecordId, field: string): string | readonly string[] | null;
+      getLink(recordId: RecordId, field: string): string | readonly (string | null)[] | null;
     };
   },
   artifact: Artifact,
@@ -117,7 +117,7 @@ export interface PageCache {
       recordId: RecordId,
       field: string,
     ): { readonly found: boolean; readonly link: boolean; readonly value: unknown };
-    getLink(recordId: RecordId, field: string): string | readonly string[] | null;
+    getLink(recordId: RecordId, field: string): string | readonly (string | null)[] | null;
   };
   read(options: {
     readonly selection: SubscriptionSelection;

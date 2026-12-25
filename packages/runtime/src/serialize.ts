@@ -33,8 +33,10 @@ export interface SerializedList {
 /** One record's field entry: scalars and inlined embedded objects, keys sorted. */
 export type SerializedRecordFields = Readonly<Record<string, unknown>>;
 
-/** One record's link entry: `field → RecordId | RecordId[] | null`, keys sorted. */
-export type SerializedRecordLinks = Readonly<Record<string, string | readonly string[] | null>>;
+/** One record's link entry: `field → RecordId | (RecordId | null)[] | null`, keys sorted. */
+export type SerializedRecordLinks = Readonly<
+  Record<string, string | readonly (string | null)[] | null>
+>;
 
 export interface SerializedCache {
   readonly v: 2;

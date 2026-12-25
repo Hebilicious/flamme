@@ -12,10 +12,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   Cache,
+  CACHE_MISS,
+  Client,
   REQUIRED_MISSING_TYPENAME,
+  type Artifact,
   type FieldSpec,
   type SubscriptionSelection,
 } from '../src/index.js';
+import { createClient } from '../src/core.js';
 import { asRecord } from './cache/assert.js';
 
 const TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' };
@@ -132,7 +136,7 @@ describe('@required — a missing or null field nulls the enclosing object', () 
     expect(messages).toContain('Species:1');
   });
 
-  it('treats an explicit null exactly like a missing value', () => {
+  it('bubbles an explicit server null without marking the read partial', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const selection = speciesSelection(NAME_REQUIRED);
     const cache = cacheWith(selection, {
@@ -140,7 +144,8 @@ describe('@required — a missing or null field nulls the enclosing object', () 
     });
     const read = cache.read<Record<string, unknown>>({ selection, variables: { id: 1 } });
     expect(read.data?.['species']).toBeNull();
-    expect(read.partial).toBe(true);
+    expect(read.partial).toBe(false);
+    expect(read.requiredNullPath).toBeUndefined();
     expect(warn).toHaveBeenCalled();
   });
 
@@ -233,5 +238,147 @@ describe('@required — the null bubbles no further than the nearest nullable po
     expect(node['__typename']).toBe(REQUIRED_MISSING_TYPENAME);
     expect(read.partial).toBe(true);
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe('@required — root-reaching null cascade emits a synthetic failure without refetch loops', () => {
+  const rootCascadeSelection: SubscriptionSelection = {
+    fields: {
+      viewer: {
+        type: 'Viewer',
+        modifiers: 'Viewer!',
+        keyRaw: 'viewer',
+        visible: true,
+        selection: {
+          fields: {
+            __typename: TYPENAME,
+            id: ID,
+            name: NAME_REQUIRED,
+          },
+        },
+      },
+    },
+  };
+
+  function rootCascadeArtifact(): Artifact<'query', Record<string, unknown>> {
+    return {
+      name: 'ViewerRequired',
+      kind: 'query',
+      hash: 'viewer-required-hash',
+      raw: 'query ViewerRequired { viewer { id name } }',
+      rootType: 'Query',
+      selection: rootCascadeSelection,
+      pluginData: {},
+      stripVariables: [],
+    };
+  }
+
+  it('records requiredNullPath on a root-reaching server null without setting partial', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const cache = cacheWith(rootCascadeSelection, {
+      viewer: { __typename: 'Viewer', id: 1, name: null },
+    });
+    const read = cache.read<Record<string, unknown>>({
+      selection: rootCascadeSelection,
+      variables: {},
+    });
+    expect(read.data).toBeNull();
+    expect(read.partial).toBe(false);
+    expect(read.requiredNullPath).toEqual(['viewer', 'name']);
+  });
+
+  it('emits a synthetic failure naming the path, does not loop on CacheOrNetwork, and clears retained data', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let calls = 0;
+    let currentName: string | null = 'Ash';
+    const client = new Client({
+      throwOnError: false,
+      fetch: async () => {
+        calls += 1;
+        return {
+          data: { viewer: { __typename: 'Viewer', id: 1, name: currentName } },
+        };
+      },
+    });
+    const artifact = rootCascadeArtifact();
+    const store = client.observe({ artifact });
+
+    const first = await store.send();
+    expect(asRecord(first.data?.['viewer'])['name']).toBe('Ash');
+    expect(first.errors).toBeNull();
+    expect(calls).toBe(1);
+
+    currentName = null;
+    const second = await store.send({ policy: 'NetworkOnly' });
+    expect(second.data).toBeNull();
+    expect(second.partial).toBe(false);
+    expect(second.errors).toHaveLength(1);
+    expect(second.errors?.[0]?.path).toEqual(['viewer', 'name']);
+    expect(second.errors?.[0]?.message).toContain('viewer.name');
+    expect(calls).toBe(2);
+
+    const third = await client.query(artifact, { policy: 'CacheOrNetwork' });
+    expect(third.data).toBeNull();
+    expect(third.partial).toBe(false);
+    expect(third.errors?.[0]?.path).toEqual(['viewer', 'name']);
+    expect(calls).toBe(2);
+  });
+
+  it('preserves server GraphQL errors without duplicating a synthetic failure', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const client = new Client({
+      throwOnError: false,
+      fetch: async () => ({
+        data: { viewer: { __typename: 'Viewer', id: 1, name: null } },
+        errors: [{ message: 'Viewer name forbidden', path: ['viewer', 'name'] }],
+      }),
+    });
+
+    const result = await client.query(rootCascadeArtifact());
+    expect(result.data).toBeNull();
+    expect(result.errors).toEqual([{ message: 'Viewer name forbidden', path: ['viewer', 'name'] }]);
+  });
+
+  it('keeps CacheOnly misses non-fatal when the @required field was never loaded', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const client = new Client({
+      fetch: async () => {
+        throw new Error('network should not be called');
+      },
+    });
+    client.cache.write({
+      selection: rootCascadeSelection,
+      data: { viewer: { __typename: 'Viewer', id: 1 } },
+      variables: {},
+    });
+
+    const result = await client.query(rootCascadeArtifact(), { policy: 'CacheOnly' });
+    expect(result.data).toBeNull();
+    expect(result.partial).toBe(true);
+    expect(result.errors).toEqual([CACHE_MISS]);
+  });
+
+  it('surfaces the synthetic error in CoreClient without triggering a refetch loop', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let calls = 0;
+    const core = createClient({
+      fetch: async () => {
+        calls += 1;
+        return { data: { viewer: { __typename: 'Viewer', id: 1, name: null } } };
+      },
+    });
+    const artifact = rootCascadeArtifact();
+
+    const first = await core.query(artifact);
+    expect(first.data).toBeNull();
+    expect(first.partial).toBe(false);
+    expect(first.errors?.[0]?.path).toEqual(['viewer', 'name']);
+    expect(calls).toBe(1);
+
+    const second = await core.query(artifact, { policy: 'CacheOrNetwork' });
+    expect(second.data).toBeNull();
+    expect(second.partial).toBe(false);
+    expect(second.errors?.[0]?.path).toEqual(['viewer', 'name']);
+    expect(calls).toBe(1);
   });
 });

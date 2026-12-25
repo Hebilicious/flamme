@@ -215,7 +215,11 @@ export class InMemoryStorage {
   }
 
   /** The link table's value for a record/field, or `null` when the field is not a link. */
-  getLink(recordId: RecordId, field: string, top?: CacheLayer): string | readonly string[] | null {
+  getLink(
+    recordId: RecordId,
+    field: string,
+    top?: CacheLayer,
+  ): string | readonly (string | null)[] | null {
     const resolved = this.resolve(recordId, field, top);
     if (!resolved.found || !resolved.link) {
       return null;
@@ -265,11 +269,11 @@ export class InMemoryStorage {
     }
   }
 
-  /** Writes a link (record id, record id array, or `null`) into `layer`. */
+  /** Writes a link (record id, record id array with optional null slots, or `null`) into `layer`. */
   setLink(
     recordId: RecordId,
     field: string,
-    target: string | readonly string[] | null,
+    target: string | readonly (string | null)[] | null,
     layer: CacheLayer,
   ): void {
     const destination = this.#writeTarget(layer);
@@ -277,7 +281,7 @@ export class InMemoryStorage {
     if (base && this.#holdsValue(destination.links, recordId, field, target)) {
       return;
     }
-    const stored: string | string[] | null =
+    const stored: string | (string | null)[] | null =
       typeof target === 'string' || target === null ? target : [...target];
     const existed = base && this.#exists(destination, recordId);
     destination.fields.get(recordId)?.delete(field);
@@ -351,7 +355,7 @@ export class InMemoryStorage {
   /** The flattened, layer-resolved link view. */
   links(
     top?: CacheLayer,
-  ): ReadonlyMap<RecordId, Readonly<Record<string, string | string[] | null>>> {
+  ): ReadonlyMap<RecordId, Readonly<Record<string, string | (string | null)[] | null>>> {
     return this.#flattenBoth(top).links;
   }
 
@@ -398,7 +402,7 @@ export class InMemoryStorage {
     const links: Record<RecordId, SerializedRecordLinks> = {};
     for (const recordId of sortedKeys(flattened.links)) {
       const fields = flattened.links.get(recordId) ?? {};
-      const sorted: Record<string, string | readonly string[] | null> = {};
+      const sorted: Record<string, string | readonly (string | null)[] | null> = {};
       for (const field of Object.keys(fields).toSorted()) {
         sorted[field] = fields[field] ?? null;
       }
@@ -424,7 +428,7 @@ export class InMemoryStorage {
     for (const [recordId, links] of Object.entries(snapshot.links)) {
       const target = ensureRecord(base.links, recordId);
       for (const [field, value] of Object.entries(links)) {
-        const stored: string | string[] | null =
+        const stored: string | (string | null)[] | null =
           typeof value === 'string' || value === null ? value : [...value];
         target.set(field, stored);
       }
@@ -460,7 +464,7 @@ export class InMemoryStorage {
     for (const [recordId, links] of Object.entries(snapshot.links)) {
       const target = ensureRecord(base.links, recordId);
       for (const [field, value] of Object.entries(links)) {
-        const stored: string | string[] | null =
+        const stored: string | (string | null)[] | null =
           typeof value === 'string' || value === null ? value : [...value];
         target.set(field, stored);
       }
@@ -517,12 +521,12 @@ export class InMemoryStorage {
    */
   #flattenBoth(top: CacheLayer | undefined): {
     readonly fields: Map<RecordId, Record<string, unknown>>;
-    readonly links: Map<RecordId, Record<string, string | string[] | null>>;
+    readonly links: Map<RecordId, Record<string, string | (string | null)[] | null>>;
   } {
     const stack =
       top === undefined ? this.layers.slice() : this.layers.slice(0, this.layers.indexOf(top) + 1);
     const fields = new Map<RecordId, Record<string, unknown>>();
-    const links = new Map<RecordId, Record<string, string | string[] | null>>();
+    const links = new Map<RecordId, Record<string, string | (string | null)[] | null>>();
 
     for (const layer of stack) {
       for (const recordId of layer.deleted) {
@@ -679,8 +683,10 @@ function sortedFields(
 }
 
 /** The snapshot shape of one record's links: keys sorted, a missing value spelled `null`. */
-function sortedLinks(links: ReadonlyMap<string, string | string[] | null>): SerializedRecordLinks {
-  const sorted: Record<string, string | readonly string[] | null> = {};
+function sortedLinks(
+  links: ReadonlyMap<string, string | (string | null)[] | null>,
+): SerializedRecordLinks {
+  const sorted: Record<string, string | readonly (string | null)[] | null> = {};
   for (const field of sortedKeys(links)) {
     sorted[field] = links.get(field) ?? null;
   }
@@ -727,11 +733,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** `true` when a resolved value is a link target rather than a scalar or an inlined object. */
-function isLinkTarget(value: unknown): value is string | readonly string[] | null {
+function isLinkTarget(value: unknown): value is string | readonly (string | null)[] | null {
   return (
     typeof value === 'string' ||
     value === null ||
-    (Array.isArray(value) && value.every((entry) => typeof entry === 'string'))
+    (Array.isArray(value) && value.every((entry) => entry === null || typeof entry === 'string'))
   );
 }
 
@@ -757,23 +763,25 @@ function isPendingLinkField(field: string): boolean {
   );
 }
 
-function hasPendingLinkDelta(links: Map<string, string | string[] | null>): boolean {
+function hasPendingLinkDelta(links: Map<string, string | (string | null)[] | null>): boolean {
   return PENDING_EDGE_FIELDS.some(
     ({ pending, dropped }) => links.has(pending) || links.has(dropped),
   );
 }
 
 function readLinkStringArray(
-  links: Map<string, string | string[] | null>,
+  links: Map<string, string | (string | null)[] | null>,
   field: string,
 ): readonly string[] {
   const value = links.get(field);
-  return Array.isArray(value) ? value : [];
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
 }
 
 function mergePendingListLinks(
-  below: Map<string, string | string[] | null>,
-  upper: Map<string, string | string[] | null>,
+  below: Map<string, string | (string | null)[] | null>,
+  upper: Map<string, string | (string | null)[] | null>,
   belowIsBase: boolean,
 ): void {
   for (const { pending, dropped, prependUpper } of PENDING_EDGE_FIELDS) {

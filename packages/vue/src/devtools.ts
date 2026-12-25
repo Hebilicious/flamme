@@ -59,7 +59,7 @@ export interface DevtoolsRecordSnapshot {
   readonly type: string;
   readonly key: string;
   readonly fields: Readonly<Record<string, unknown>>;
-  readonly links: Readonly<Record<string, string | readonly string[] | null>>;
+  readonly links: Readonly<Record<string, string | readonly (string | null)[] | null>>;
   readonly stale: boolean;
   readonly layers: readonly number[];
 }
@@ -76,7 +76,7 @@ export interface DevtoolsLayerSnapshot {
   readonly listOperations: number;
   readonly fields: Readonly<Record<RecordId, Readonly<Record<string, unknown>>>>;
   readonly links: Readonly<
-    Record<RecordId, Readonly<Record<string, string | readonly string[] | null>>>
+    Record<RecordId, Readonly<Record<string, string | readonly (string | null)[] | null>>>
   >;
 }
 

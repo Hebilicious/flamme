@@ -251,17 +251,39 @@ function writeArrayField(
   value: readonly unknown[],
   before: ResolvedField,
 ): void {
-  const elements: (readonly [Readonly<Record<string, unknown>>, string, RecordId | null])[] = [];
+  const elements: (
+    | { readonly kind: 'null' }
+    | {
+        readonly kind: 'record';
+        readonly single: Readonly<Record<string, unknown>>;
+        readonly elementType: string;
+        readonly id: RecordId | null;
+      }
+  )[] = [];
   for (const element of value) {
+    if (element === null) {
+      elements.push({ kind: 'null' });
+      continue;
+    }
     const single = asRecord(element);
     if (single === null) {
       continue;
     }
     const elementType = concreteType(spec, single);
-    elements.push([single, elementType, recordIdFor(state.context.config, elementType, single)]);
+    elements.push({
+      kind: 'record',
+      single,
+      elementType,
+      id: recordIdFor(state.context.config, elementType, single),
+    });
   }
   const storedLinks = before.found && before.link && Array.isArray(before.value);
-  const links = storedLinks || elements.some(([, , id]) => id !== null);
+  const hasKeyedElement = elements.some((entry) => entry.kind === 'record' && entry.id !== null);
+  const allNullsWithConfiguredKey =
+    elements.length > 0 &&
+    elements.every((entry) => entry.kind === 'null') &&
+    state.context.config.keys?.[spec.type] !== undefined;
+  const links = storedLinks || hasKeyedElement || allNullsWithConfiguredKey;
   const embedded =
     !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
 
@@ -288,11 +310,17 @@ function writeArrayField(
     return;
   }
 
-  const targets: RecordId[] = [];
-  for (const [single, elementType, id] of elements) {
-    const target = id ?? `${elementType}:${computeID(state.context.config, elementType, single)}`;
+  const targets: (RecordId | null)[] = [];
+  for (const entry of elements) {
+    if (entry.kind === 'null') {
+      targets.push(null);
+      continue;
+    }
+    const target =
+      entry.id ??
+      `${entry.elementType}:${computeID(state.context.config, entry.elementType, entry.single)}`;
     targets.push(target);
-    writeRecord(state, selectionForWrite(spec, elementType), target, single);
+    writeRecord(state, selectionForWrite(spec, entry.elementType), target, entry.single);
   }
 
   const merged = mergeLinkArray(state, spec, before, targets);
@@ -300,11 +328,13 @@ function writeArrayField(
   mark(state, recordId, fieldKey, before);
 
   if (spec.list !== undefined) {
+    const mergedIds = merged.filter((id): id is RecordId => id !== null);
+    const targetIds = targets.filter((id): id is RecordId => id !== null);
     const direction = mergeDirection(state, spec);
-    seedMembership(state, spec, merged, direction, recordId);
+    seedMembership(state, spec, mergedIds, direction, recordId);
     if (spec.pagination?.method === 'offset') {
-      const bounds = offsetPageBounds(state, spec, spec.list.name, targets.length, direction);
-      state.context.lists.reconcilePage(spec.list.name, targets, bounds, state.layer);
+      const bounds = offsetPageBounds(state, spec, spec.list.name, targetIds.length, direction);
+      state.context.lists.reconcilePage(spec.list.name, targetIds, bounds, state.layer);
     }
   }
 }
@@ -1068,13 +1098,15 @@ function mergeLinkArray(
   state: WriteState,
   spec: FieldSpec,
   before: ResolvedField,
-  targets: readonly RecordId[],
-): RecordId[] {
+  targets: readonly (RecordId | null)[],
+): (RecordId | null)[] {
   const direction = mergeDirection(state, spec);
   if (direction === null || !before.found || !before.link || !Array.isArray(before.value)) {
     return [...targets];
   }
-  const previous = before.value.filter((entry): entry is RecordId => typeof entry === 'string');
+  const previous = before.value.filter(
+    (entry): entry is RecordId | null => typeof entry === 'string' || entry === null,
+  );
   return direction === 'append' ? [...previous, ...targets] : [...targets, ...previous];
 }
 

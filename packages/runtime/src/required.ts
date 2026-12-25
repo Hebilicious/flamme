@@ -9,6 +9,7 @@
  * parent reads as instead of being nulled (only one branch declares the required child, so nulling
  * the value would throw away the other branches' data).
  */
+import type { GraphQLResponseError } from './client.js';
 import { DEV, devWarn } from './dev.js';
 
 /**
@@ -22,7 +23,20 @@ export const REQUIRED_MISSING_TYPENAME = "@required field missing; don't match t
 export function warnRequiredMissing(recordId: string, field: string): void {
   if (!DEV) return;
   devWarn(
-    `@required field "${field}" is null or missing on "${recordId}", so the value the type promises is not there; the read reports partial: true.`,
+    `@required field "${field}" is null or missing on "${recordId}", so the value the type promises is not there.`,
     'select the field without @required, or make the server always return it',
   );
+}
+
+/**
+ * Builds the synthetic failure emitted when a server-returned `null` on a `@required` field
+ * cascades to the root of a selection without a server GraphQL error.
+ */
+export function requiredNullError(path: readonly (string | number)[]): GraphQLResponseError {
+  const rendered = path.length === 0 ? '<root>' : path.join('.');
+  return Object.freeze({
+    message: `@required field at "${rendered}" resolved to null.`,
+    path: Object.freeze([...path]),
+    extensions: Object.freeze({ code: 'REQUIRED_FIELD_NULL' }),
+  });
 }

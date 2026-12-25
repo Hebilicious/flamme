@@ -11,6 +11,7 @@
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, ROOT_RECORD } from '../reader.js';
+import { requiredNullError } from '../required.js';
 import type { CacheMessage } from '../cache.js';
 
 /** The document-scoped cache subscription: masked reads resolve updates into the store. */
@@ -69,6 +70,9 @@ export function queryPlugin(): ClientPlugin {
             partial: reportPartial(read.partial, partialAllowed),
             stale: read.stale,
             source: read.partial ? 'partial' : 'cache',
+            ...(read.requiredNullPath !== undefined && !read.partial
+              ? { errors: [requiredNullError(read.requiredNullPath)] }
+              : {}),
           });
         },
       });

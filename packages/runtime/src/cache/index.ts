@@ -614,7 +614,7 @@ export class Cache {
     const hadRecords = this.storage.knownRecords().size > 0;
 
     const records: Record<RecordId, Record<string, unknown>> = {};
-    const links: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
+    const links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
     if (granularity === 'record') {
       for (const [recordId, fields] of Object.entries(validated.storage.records)) {
         if (!this.storage.hasRecord(recordId, base)) {
@@ -649,7 +649,7 @@ export class Cache {
           links[recordId] = fields;
           continue;
         }
-        const missing: Record<string, string | readonly string[] | null> = {};
+        const missing: Record<string, string | readonly (string | null)[] | null> = {};
         let hasMissing = false;
         for (const [field, value] of Object.entries(fields)) {
           if (!this.storage.has(recordId, field, base)) {
@@ -1416,7 +1416,7 @@ export function decodeRecords(
 interface ValidatedSnapshot {
   readonly storage: {
     readonly records: Record<RecordId, Record<string, unknown>>;
-    readonly links: Record<RecordId, Record<string, string | readonly string[] | null>>;
+    readonly links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>>;
   };
   readonly lists: Record<string, SerializedList>;
   readonly pages: Record<PageKey, SerializedPage>;
@@ -1518,7 +1518,7 @@ function validateLinks(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
   budget: PayloadBudget,
-): Record<RecordId, Record<string, string | readonly string[] | null>> {
+): Record<RecordId, Record<string, string | readonly (string | null)[] | null>> {
   const table = asObject(value);
   if (table === null) {
     fail(SNAPSHOT_VERSION, 'the links table is not an object');
@@ -1526,7 +1526,7 @@ function validateLinks(
   const entries = Object.entries(table);
   checkLimit('maxRecords', entries.length, limits.maxRecords);
   chargeBytes(budget, 2);
-  const out: Record<RecordId, Record<string, string | readonly string[] | null>> = {};
+  const out: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
   for (const [recordId, fields] of entries) {
     checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
     chargeString(budget, recordId);
@@ -1537,7 +1537,7 @@ function validateLinks(
     const fieldEntries = Object.entries(record);
     checkLimit('maxFieldsPerRecord', fieldEntries.length, limits.maxFieldsPerRecord);
     chargeBytes(budget, 2);
-    const links: Record<string, string | readonly string[] | null> = {};
+    const links: Record<string, string | readonly (string | null)[] | null> = {};
     for (const [field, target] of fieldEntries) {
       checkLimit('maxStringLength', field.length, limits.maxStringLength);
       chargeString(budget, field);
@@ -1548,10 +1548,17 @@ function validateLinks(
         checkLimit('maxStringLength', target.length, limits.maxStringLength);
         chargeString(budget, target);
         links[field] = target;
-      } else if (Array.isArray(target) && target.every((entry) => typeof entry === 'string')) {
+      } else if (
+        Array.isArray(target) &&
+        target.every((entry) => entry === null || typeof entry === 'string')
+      ) {
         checkLimit('maxCollectionLength', target.length, limits.maxCollectionLength);
         chargeBytes(budget, 2);
         for (const entry of target) {
+          if (entry === null) {
+            chargeBytes(budget, 4);
+            continue;
+          }
           checkLimit('maxStringLength', entry.length, limits.maxStringLength);
           chargeString(budget, entry);
         }
