@@ -108,10 +108,8 @@ export { requestStateOf } from './pipeline.js';
 export type { ClientPlugin, PipelineStage, RequestContext } from './pipeline.js';
 export {
   allocateCorrelationId,
-  changedVariableNames,
   emitRequestTrace,
   formatRequestCause,
-  formatRequestTraceLine,
   observeRequestTrace,
 } from './causality.js';
 export type {

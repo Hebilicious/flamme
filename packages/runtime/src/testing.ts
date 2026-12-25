@@ -19,7 +19,7 @@ import type {
   TransportResponse,
   Variables,
 } from '@flamme-graphql/runtime';
-import { formatRequestTraceLine, observeRequestTrace } from './causality.js';
+import { formatRequestCause, observeRequestTrace } from './causality.js';
 import { Client as RuntimeClient, createClient } from './client.js';
 import { canonicalJSON, fnv1a32, isRecord, keyFieldsForType } from './cache/keys.js';
 import { HttpError, MissingRecordError } from './errors.js';
@@ -531,6 +531,15 @@ export function createMockClient(options: MockClientOptions = {}): MockClient {
       client.dispose();
     },
   };
+}
+
+function formatRequestTraceLine(event: RequestTraceEvent): string {
+  const causesText =
+    event.causes.length > 0
+      ? event.causes.map(formatRequestCause).join('+')
+      : formatRequestCause(event.cause);
+  const link = event.after === undefined ? '' : ` after #${String(event.after)}`;
+  return `${event.operationName} [${causesText}] -> ${event.outcome} (#${String(event.correlationId)}${link})`;
 }
 
 /** Deterministic causal request log attached to a client in tests. */

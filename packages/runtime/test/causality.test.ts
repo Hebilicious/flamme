@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  changedVariableNames,
   createClient,
   observeRequestTrace,
   type Artifact,
@@ -13,6 +12,7 @@ import { createMockClient, requestLog } from '../src/testing.js';
 import {
   INFO_VARIABLES,
   KEYS,
+  infiniteInfoArtifact,
   infoArtifact,
   infoPayload,
   type InfoData,
@@ -82,113 +82,6 @@ function makeSpeciesBioFragment(companion: Artifact<'query'>): Artifact<'fragmen
         bio: { type: 'String', modifiers: 'String', keyRaw: 'bio', visible: true },
       },
     },
-  };
-}
-
-function makePaginatedArtifact(): Artifact<'query'> {
-  const selection = {
-    fields: {
-      species: {
-        type: 'SpeciesConnection',
-        modifiers: 'SpeciesConnection!',
-        keyRaw: 'species(first: $first, after: $after)::paginated',
-        visible: true,
-        list: { name: 'All_Species', type: 'Species', connection: true },
-        selection: {
-          fields: {
-            edges: {
-              type: 'SpeciesEdge',
-              modifiers: '[SpeciesEdge!]!',
-              keyRaw: 'edges',
-              visible: true,
-              selection: {
-                fields: {
-                  cursor: { type: 'String', modifiers: 'String!', keyRaw: 'cursor', visible: true },
-                  node: {
-                    type: 'Species',
-                    modifiers: 'Species!',
-                    keyRaw: 'node',
-                    visible: true,
-                    selection: {
-                      fields: {
-                        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-                        id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
-                        name: {
-                          type: 'String',
-                          modifiers: 'String!',
-                          keyRaw: 'name',
-                          visible: true,
-                        },
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            pageInfo: {
-              type: 'PageInfo',
-              modifiers: 'PageInfo!',
-              keyRaw: 'pageInfo',
-              visible: true,
-              selection: {
-                fields: {
-                  hasNextPage: {
-                    type: 'Boolean',
-                    modifiers: 'Boolean!',
-                    keyRaw: 'hasNextPage',
-                    visible: true,
-                  },
-                  hasPreviousPage: {
-                    type: 'Boolean',
-                    modifiers: 'Boolean!',
-                    keyRaw: 'hasPreviousPage',
-                    visible: true,
-                  },
-                  startCursor: {
-                    type: 'String',
-                    modifiers: 'String',
-                    keyRaw: 'startCursor',
-                    visible: true,
-                  },
-                  endCursor: {
-                    type: 'String',
-                    modifiers: 'String',
-                    keyRaw: 'endCursor',
-                    visible: true,
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  };
-  return {
-    name: 'SpeciesList',
-    kind: 'query',
-    hash: 'species-list-page-hash',
-    raw: 'query SpeciesList($first: Int, $after: String) { species(first: $first, after: $after) { edges { cursor node { id name } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } }',
-    rootType: 'Query',
-    stripVariables: [],
-    pluginData: {},
-    input: {
-      fields: { first: 'Int', after: 'String' },
-      types: {},
-      defaults: { first: 1 },
-      runtimeScalars: {},
-    },
-    refetch: {
-      path: ['species'],
-      method: 'cursor',
-      pageSize: 1,
-      embedded: false,
-      targetType: 'Query',
-      paginated: true,
-      direction: 'forward',
-      mode: 'Infinite',
-    },
-    selection,
   };
 }
 
@@ -289,7 +182,7 @@ describe('causal request observability and requestLog', () => {
   it('tags page loads, fragment refetch, missing-fields recovery, and client-defer with parent after link', async () => {
     const companion = makeSpeciesCompanion();
     const fragment = makeSpeciesBioFragment(companion);
-    const paginated = makePaginatedArtifact();
+    const paginated = infiniteInfoArtifact();
     const clientDeferredQuery: Artifact<'query'> = {
       name: 'SpeciesWithDeferredBio',
       kind: 'query',
@@ -336,45 +229,13 @@ describe('causal request observability and requestLog', () => {
     const client = createClient({
       keys: KEYS,
       fetch: async (request): Promise<TransportResponse> => {
-        if (request.operationName === 'SpeciesList') {
-          const cursor = request.variables['after'];
-          if (cursor === undefined) {
-            return {
-              data: {
-                species: {
-                  edges: [
-                    {
-                      cursor: 'c1',
-                      node: { __typename: 'Species', id: '1', name: 'Bulbasaur' },
-                    },
-                  ],
-                  pageInfo: {
-                    hasNextPage: true,
-                    hasPreviousPage: false,
-                    startCursor: 'c1',
-                    endCursor: 'c1',
-                  },
-                },
-              },
-            };
-          }
+        if (request.operationName === paginated.name) {
           return {
-            data: {
-              species: {
-                edges: [
-                  {
-                    cursor: 'c2',
-                    node: { __typename: 'Species', id: '2', name: 'Ivysaur' },
-                  },
-                ],
-                pageInfo: {
-                  hasNextPage: false,
-                  hasPreviousPage: true,
-                  startCursor: 'c2',
-                  endCursor: 'c2',
-                },
-              },
-            },
+            data: infoPayload({
+              id: 1,
+              cursor: request.variables['after'] === undefined ? 'c1' : 'c2',
+              hasNextPage: request.variables['after'] === undefined,
+            }),
           };
         }
         if (request.operationName === 'SpeciesBio_Refetch_Query') {
@@ -413,9 +274,10 @@ describe('causal request observability and requestLog', () => {
     });
     const log = requestLog(client);
 
-    await client.query(paginated, { variables: { first: 1 }, cause: { reason: 'mount' } });
-    await client.fetchNextPage(paginated, { first: 1, after: 'c1' });
+    await client.query(paginated, { variables: INFO_VARIABLES, cause: { reason: 'mount' } });
+    await client.fetchNextPage(paginated, { ...INFO_VARIABLES, after: 'c1' });
 
+    client.cache.storage.set('Species:2', 'id', '2', client.cache.storage.baseLayer());
     const ref1: FragmentReference = { parent: 'Species:1', variables: {} };
     const ref2: FragmentReference = { parent: 'Species:2', variables: {} };
     await Promise.all([
@@ -453,6 +315,7 @@ describe('causal request observability and requestLog', () => {
       'missing-fields',
     ]);
     expect(missingJoiner?.after).toBe(missingEntry?.correlationId);
+    expect(missingJoiner?.correlationId).toBeGreaterThan(missingEntry?.correlationId ?? 0);
     expect(missingJoiner?.cause.detail).toBe('duplicate-same-tick');
     expect(refetchEntry?.operationName).toBe('SpeciesBio_Refetch_Query');
     expect(deferParent).toBeDefined();
@@ -555,14 +418,5 @@ describe('causal request observability and requestLog', () => {
     stopThrowing();
     log.stop();
     mock.dispose();
-  });
-
-  it('changedVariableNames reports sorted changed keys without capturing values', () => {
-    const changed = changedVariableNames(
-      { id: 1, secret: 'old-token', unchanged: true },
-      { id: 2, secret: 'new-secret-value', unchanged: true, extra: 'added' },
-    );
-    expect(changed).toEqual(['extra', 'id', 'secret']);
-    expect(JSON.stringify(changed)).not.toContain('new-secret-value');
   });
 });

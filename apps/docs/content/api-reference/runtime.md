@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 222
+exports: 220
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -1320,17 +1320,6 @@ interface RequestContext<TData = unknown> {
 function allocateCorrelationId(client: Client): number;
 ```
 
-### `changedVariableNames`
-
-`function` · `src/causality.ts`
-
-```ts
-function changedVariableNames(
-  previous: Variables | null | undefined,
-  next: Variables | null | undefined,
-): readonly string[];
-```
-
 ### `emitRequestTrace`
 
 `function` · `src/causality.ts`
@@ -1345,14 +1334,6 @@ function emitRequestTrace(client: Client, event: RequestTraceEvent): void;
 
 ```ts
 function formatRequestCause(cause: RequestCause): string;
-```
-
-### `formatRequestTraceLine`
-
-`function` · `src/causality.ts`
-
-```ts
-function formatRequestTraceLine(event: RequestTraceEvent): string;
 ```
 
 ### `observeRequestTrace`

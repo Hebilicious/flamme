@@ -390,28 +390,34 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         entry.causes = causes;
       }
     }
+    const emitDeduped = (leaderId: number | undefined): void => {
+      if (!DEV || correlationId === undefined || cause === undefined) {
+        return;
+      }
+      const endedAt = Date.now();
+      emitRequestTrace(client, {
+        correlationId,
+        operationName: artifact.name,
+        kind: artifact.kind,
+        hash: artifact.hash,
+        policy,
+        cause,
+        causes: [cause],
+        outcome: 'deduped',
+        ...(leaderId === undefined ? {} : { after: leaderId }),
+        startedAt,
+        endedAt,
+        durationMs: Math.max(0, endedAt - startedAt),
+        errors: [],
+      });
+    };
     if (joined && entry !== null && entry.controller === previousController) {
       this.#requestId = previousRequestId;
       this.#controller = previousController;
       detach();
       await entry.promise;
-      if (DEV && correlationId !== undefined && cause !== undefined) {
-        const endedAt = Date.now();
-        emitRequestTrace(client, {
-          correlationId,
-          operationName: artifact.name,
-          kind: artifact.kind,
-          hash: artifact.hash,
-          policy,
-          cause,
-          causes: [cause],
-          outcome: 'deduped',
-          ...(entry.correlationId === undefined ? {} : { after: entry.correlationId }),
-          startedAt,
-          endedAt,
-          durationMs: Math.max(0, endedAt - startedAt),
-          errors: [],
-        });
+      if (DEV) {
+        emitDeduped(entry.correlationId);
       }
       return {
         result: this.#result,
@@ -467,23 +473,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     try {
       if (entry !== null && joined) {
         const outcome = await this.#join(entry, requestId, generation, resolved, before);
-        if (DEV && correlationId !== undefined && cause !== undefined) {
-          const endedAt = Date.now();
-          emitRequestTrace(client, {
-            correlationId,
-            operationName: artifact.name,
-            kind: artifact.kind,
-            hash: artifact.hash,
-            policy,
-            cause,
-            causes: [cause],
-            outcome: 'deduped',
-            ...(entry.correlationId === undefined ? {} : { after: entry.correlationId }),
-            startedAt,
-            endedAt,
-            durationMs: Math.max(0, endedAt - startedAt),
-            errors: [],
-          });
+        if (DEV) {
+          emitDeduped(entry.correlationId);
         }
         return outcome;
       }

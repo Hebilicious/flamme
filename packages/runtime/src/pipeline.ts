@@ -249,13 +249,7 @@ export function createRequestContext<TData>(
     requestId: init.requestId,
     ...(DEV && init.correlationId !== undefined ? { correlationId: init.correlationId } : {}),
     ...(DEV && init.cause !== undefined ? { cause: init.cause } : {}),
-    ...(DEV && init.causes !== undefined
-      ? {
-          get causes(): readonly RequestCause[] {
-            return init.causes!;
-          },
-        }
-      : {}),
+    ...(DEV && init.causes !== undefined ? { causes: init.causes } : {}),
     setup: init.setup,
     silenceEcho: init.silenceEcho,
     get layer(): CacheLayer | null {

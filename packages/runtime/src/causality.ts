@@ -6,10 +6,9 @@
  * `failed`). Every runtime call site guards construction and emission on `DEV` so Vite/Rolldown
  * production builds eliminate 100% of this module and its reason strings to 0 bytes.
  */
-import type { ArtifactKind, CachePolicy, Variables } from './artifact.js';
+import type { ArtifactKind, CachePolicy } from './artifact.js';
 import type { Client } from './client.js';
 import { DEV } from './dev.js';
-import { stableStringify } from './requests.js';
 
 /** The Flamme-native trigger that initiated a request. */
 export type RequestCauseReason =
@@ -136,26 +135,6 @@ export function emitRequestTrace(client: Client, event: RequestTraceEvent): void
   }
 }
 
-/**
- * Returns sorted variable names whose values changed between `previous` and `next`.
- * Never captures or returns variable values so secrets cannot leak into logs or DevTools.
- */
-export function changedVariableNames(
-  previous: Variables | null | undefined,
-  next: Variables | null | undefined,
-): readonly string[] {
-  const prevRecord = previous ?? {};
-  const nextRecord = next ?? {};
-  const keys = new Set([...Object.keys(prevRecord), ...Object.keys(nextRecord)]);
-  const changed: string[] = [];
-  for (const key of keys) {
-    if (stableStringify(prevRecord[key]) !== stableStringify(nextRecord[key])) {
-      changed.push(key);
-    }
-  }
-  return changed.toSorted();
-}
-
 /** Formats one {@link RequestCause} compactly without exposing variable values. */
 export function formatRequestCause(cause: RequestCause): string {
   if (
@@ -166,14 +145,4 @@ export function formatRequestCause(cause: RequestCause): string {
     return `variables(${cause.changedVariables.join(',')})`;
   }
   return cause.reason;
-}
-
-/** Formats one settled trace event as a deterministic summary line for `requestLog(client).sent`. */
-export function formatRequestTraceLine(event: RequestTraceEvent): string {
-  const causesText =
-    event.causes.length > 0
-      ? event.causes.map(formatRequestCause).join('+')
-      : formatRequestCause(event.cause);
-  const link = event.after === undefined ? '' : ` after #${String(event.after)}`;
-  return `${event.operationName} [${causesText}] -> ${event.outcome} (#${String(event.correlationId)}${link})`;
 }

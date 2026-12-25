@@ -19,11 +19,11 @@ import {
   type ShallowRef,
 } from 'vue';
 import {
-  changedVariableNames,
   cursorHandlers,
   isPending,
   marshalInputs,
   offsetHandlers,
+  stableStringify,
   type Artifact,
   type Client,
   type DeferredState,
@@ -51,6 +51,22 @@ declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 const DEV =
   (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
   (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
+
+function changedVariableNames(
+  previous: Variables | null | undefined,
+  next: Variables | null | undefined,
+): readonly string[] {
+  const prevRecord = previous ?? {};
+  const nextRecord = next ?? {};
+  const keys = new Set([...Object.keys(prevRecord), ...Object.keys(nextRecord)]);
+  const changed: string[] = [];
+  for (const key of keys) {
+    if (stableStringify(prevRecord[key]) !== stableStringify(nextRecord[key])) {
+      changed.push(key);
+    }
+  }
+  return changed.toSorted();
+}
 
 const clientRefreshDisposers = new WeakMap<Client, Set<() => void>>();
 

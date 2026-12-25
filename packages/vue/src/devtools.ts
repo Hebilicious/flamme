@@ -419,28 +419,6 @@ function formatCausesSummary(op: DevtoolsOperationSnapshot): string | undefined 
   return op.cause === undefined ? undefined : formatRequestCause(op.cause);
 }
 
-function snapshotOf(op: MutableOperation): DevtoolsOperationSnapshot {
-  return {
-    id: op.id,
-    ...(op.correlationId === undefined ? {} : { correlationId: op.correlationId }),
-    name: op.name,
-    kind: op.kind,
-    hash: op.hash,
-    policy: op.policy,
-    variables: op.variables,
-    status: op.status,
-    source: op.source,
-    ...(op.cause === undefined ? {} : { cause: op.cause }),
-    ...(op.causes === undefined ? {} : { causes: [...op.causes] }),
-    ...(op.outcome === undefined ? {} : { outcome: op.outcome }),
-    ...(op.after === undefined ? {} : { after: op.after }),
-    startedAt: op.startedAt,
-    endedAt: op.endedAt,
-    durationMs: op.durationMs,
-    errors: op.errors,
-  };
-}
-
 /**
  * Creates a dev-only pipeline tracker capturing recent GraphQL operations in a bounded ring buffer.
  */
@@ -528,13 +506,13 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
         record.status = 'complete';
         record.outcome = !state.fetched && ctx.result.source === 'cache' ? 'cache-hit' : 'network';
       }
-      notify(snapshotOf(record));
+      notify({ ...record });
     },
   };
 
   return {
     plugin,
-    operations: () => entries.map(snapshotOf),
+    operations: () => entries.map((op) => ({ ...op })),
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -559,7 +537,7 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
       };
       entries.unshift(record);
       trim();
-      notify(snapshotOf(record));
+      notify({ ...record });
     },
     recordTrace(event: RequestTraceEvent) {
       const existing = byCorrelationId.get(event.correlationId);
@@ -602,7 +580,7 @@ export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): D
       byCorrelationId.set(event.correlationId, record);
       entries.unshift(record);
       trim();
-      notify(snapshotOf(record));
+      notify({ ...record });
     },
     clear() {
       entries.length = 0;

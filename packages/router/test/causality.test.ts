@@ -3,66 +3,20 @@ import { createApp } from 'vue';
 import { createMemoryHistory } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 
-import type { Artifact } from '@flamme-graphql/runtime';
 import { createMockClient, requestLog } from '@flamme-graphql/runtime/testing';
 
 import { createFlammeRouter } from '../src/auto.js';
 import type { FlammeRoute } from '../src/define.js';
 import { DataLoaderPlugin, prefetch, prefetchFragment, queryLoader } from '../src/loader.js';
 import { prefetchRoute } from '../src/prefetch-route.js';
-
-const SpeciesRouteQuery: Artifact<
-  'query',
-  { readonly species: { readonly id: number; readonly name: string } | null },
-  { readonly id: number }
-> = {
-  name: 'SpeciesRoute',
-  kind: 'query',
-  hash: 'species-route-causality-hash',
-  raw: 'query SpeciesRoute($id: Int!) { species(id: $id) { id name } }',
-  rootType: 'Query',
-  stripVariables: [],
-  pluginData: {},
-  input: { fields: { id: 'Int!' }, types: {}, defaults: { id: 1 }, runtimeScalars: {} },
-  selection: {
-    fields: {
-      species: {
-        type: 'Species',
-        modifiers: 'Species',
-        keyRaw: 'species(id: $id)',
-        visible: true,
-        selection: {
-          fields: {
-            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-            id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true },
-            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-          },
-        },
-      },
-    },
-  },
-};
-
-const SpeciesNameFragment: Artifact<'fragment', { readonly name: string }> = {
-  name: 'SpeciesName',
-  kind: 'fragment',
-  hash: 'species-name-causality-hash',
-  raw: 'fragment SpeciesName on Species { name }',
-  rootType: 'Species',
-  stripVariables: [],
-  pluginData: {},
-  selection: {
-    fields: {
-      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-      name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-    },
-  },
-};
+import { nameOnlyArtifact, speciesInfoArtifact, speciesPayload } from './fixture.js';
 
 describe('router causal tagging', () => {
   it('tags route-load, route-prefetch, and deduped warm-to-navigation joins', async () => {
     const mock = createMockClient({ keys: { Species: ['id'] }, unmatched: 'park' });
     const log = requestLog(mock);
+    const SpeciesRouteQuery = speciesInfoArtifact();
+    const SpeciesNameFragment = nameOnlyArtifact();
 
     let onClaim: (() => void) | undefined;
     const loader = queryLoader({
@@ -106,9 +60,7 @@ describe('router causal tagging', () => {
     await router.isReady();
 
     const ROUTE_SECRET = 'router-query-secret-xyz';
-    mock.respond(SpeciesRouteQuery, {
-      data: { species: { __typename: 'Species', id: 25, name: 'Pikachu' } },
-    });
+    mock.respond(SpeciesRouteQuery, { data: speciesPayload(25, 'Pikachu') });
     await router.push(`/species/25?token=${ROUTE_SECRET}`);
     expect(log.entries).toHaveLength(1);
     expect(log.entries[0]?.cause).toEqual({ reason: 'route-load', detail: '/species/:id' });
@@ -122,9 +74,7 @@ describe('router causal tagging', () => {
     const navPromise = router.push(`/species/7?token=${ROUTE_SECRET}`);
     await claimed;
     await Promise.resolve();
-    mock.respond(SpeciesRouteQuery, {
-      data: { species: { __typename: 'Species', id: 7, name: 'Squirtle' } },
-    });
+    mock.respond(SpeciesRouteQuery, { data: speciesPayload(7, 'Squirtle') });
     await Promise.all([warmPromise, navPromise]);
 
     const warmLeader = log.entries.find(
@@ -140,18 +90,14 @@ describe('router causal tagging', () => {
     expect(navJoiner?.after).toBe(warmLeader?.correlationId);
     expect(JSON.stringify(log.entries)).not.toContain(ROUTE_SECRET);
 
-    mock.respond(SpeciesRouteQuery, {
-      data: { species: { __typename: 'Species', id: 4, name: 'Charmander' } },
-    });
+    mock.respond(SpeciesRouteQuery, { data: speciesPayload(4, 'Charmander') });
     await prefetch(mock.client, SpeciesRouteQuery, { id: 4 });
     expect(log.entries.at(-1)?.cause).toEqual({
       reason: 'route-prefetch',
-      detail: 'SpeciesRoute',
+      detail: 'SpeciesInfo',
     });
 
-    mock.respond(SpeciesRouteQuery, {
-      data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
-    });
+    mock.respond(SpeciesRouteQuery, { data: speciesPayload(1, 'Bulbasaur') });
     await prefetchFragment(
       mock.client,
       SpeciesNameFragment,
@@ -160,7 +106,7 @@ describe('router causal tagging', () => {
     );
     expect(log.entries.at(-1)?.cause).toEqual({
       reason: 'route-prefetch',
-      detail: 'SpeciesName',
+      detail: 'NameOnly',
     });
 
     log.stop();
