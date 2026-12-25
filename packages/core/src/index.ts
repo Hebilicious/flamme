@@ -120,6 +120,18 @@ export {
   type ReferencesResult,
 } from './inspect.js';
 export {
+  analyzeSchemaUsage,
+  type OverlapEquality,
+  type RootFieldOverlap,
+  type RootFieldSelectionSite,
+  type SchemaUsageOptions,
+  type SchemaUsageReport,
+  type UsageEntry,
+  type UsageMemberKind,
+  type UsageSite,
+  type UsageTypeKind,
+} from './usage.js';
+export {
   fragmentImportViolation,
   resolveFragmentOwner,
   resolveFragmentOwnerFromDisk,

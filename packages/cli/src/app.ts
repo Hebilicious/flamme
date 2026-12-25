@@ -62,6 +62,15 @@ export const fragmentRefs = capability({
   },
 });
 
+/** `schema.usage` (`flamme usage`). */
+export const schemaUsage = capability({
+  ...catalog.schemaUsage,
+  run: async (input, { context }) => {
+    const { executeUsage } = await import('./commands/usage.js');
+    return await executeUsage(context.cwd, input);
+  },
+});
+
 /** `project.init` (`flamme init`). */
 export const projectInit = capability({
   ...catalog.projectInit,
@@ -120,5 +129,6 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
     projectCheck,
     projectGenerate,
     projectInit,
+    schemaUsage,
   ],
 });

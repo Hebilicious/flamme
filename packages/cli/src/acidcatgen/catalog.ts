@@ -681,7 +681,8 @@ const $def_NotFound = {
     "kind": {
       "enum": [
         "document",
-        "fragment"
+        "fragment",
+        "type"
       ]
     },
     "name": {
@@ -814,6 +815,78 @@ const $def_RefetchSpec = {
   "type": "object"
 } as const;
 
+const $def_RootFieldOverlap = {
+  "additionalProperties": false,
+  "properties": {
+    "canonicalArgs": {
+      "type": "string"
+    },
+    "client": {
+      "type": "string"
+    },
+    "equality": {
+      "enum": [
+        "exact",
+        "conditional"
+      ]
+    },
+    "field": {
+      "type": "string"
+    },
+    "operations": {
+      "items": {
+        "$ref": "#/$defs/RootFieldSelectionSite"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "field",
+    "equality",
+    "canonicalArgs",
+    "operations"
+  ],
+  "type": "object"
+} as const;
+
+const $def_RootFieldSelectionSite = {
+  "additionalProperties": false,
+  "properties": {
+    "alias": {
+      "type": "string"
+    },
+    "args": {
+      "type": "string"
+    },
+    "column": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "file": {
+      "type": "string"
+    },
+    "hasVariables": {
+      "type": "boolean"
+    },
+    "line": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "operation": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "operation",
+    "file",
+    "line",
+    "column",
+    "args",
+    "hasVariables"
+  ],
+  "type": "object"
+} as const;
+
 const $def_SchemaError = {
   "additionalProperties": false,
   "properties": {
@@ -831,6 +904,126 @@ const $def_SchemaError = {
     "_tag",
     "code",
     "message"
+  ],
+  "type": "object"
+} as const;
+
+const $def_UsageEntry = {
+  "additionalProperties": false,
+  "properties": {
+    "aliases": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "client": {
+      "type": "string"
+    },
+    "coordinate": {
+      "type": "string"
+    },
+    "deprecated": {
+      "type": "boolean"
+    },
+    "deprecationReason": {
+      "type": "string"
+    },
+    "memberKind": {
+      "enum": [
+        "field",
+        "inputField",
+        "enumValue",
+        "unionMember"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "operations": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "parentKind": {
+      "enum": [
+        "object",
+        "interface",
+        "union",
+        "enum",
+        "input"
+      ]
+    },
+    "parentType": {
+      "type": "string"
+    },
+    "sites": {
+      "items": {
+        "$ref": "#/$defs/UsageSite"
+      },
+      "type": "array"
+    },
+    "type": {
+      "type": "string"
+    },
+    "used": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "coordinate",
+    "parentType",
+    "parentKind",
+    "name",
+    "memberKind",
+    "type",
+    "deprecated",
+    "used",
+    "aliases",
+    "operations",
+    "sites"
+  ],
+  "type": "object"
+} as const;
+
+const $def_UsageSite = {
+  "additionalProperties": false,
+  "properties": {
+    "alias": {
+      "type": "string"
+    },
+    "column": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "document": {
+      "type": "string"
+    },
+    "file": {
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/ArtifactKind"
+    },
+    "line": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "operations": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "document",
+    "kind",
+    "file",
+    "line",
+    "column",
+    "operations"
   ],
   "type": "object"
 } as const;
@@ -855,7 +1048,11 @@ export const $defs = {
   "NotFound": $def_NotFound,
   "PaginationSpec": $def_PaginationSpec,
   "RefetchSpec": $def_RefetchSpec,
+  "RootFieldOverlap": $def_RootFieldOverlap,
+  "RootFieldSelectionSite": $def_RootFieldSelectionSite,
   "SchemaError": $def_SchemaError,
+  "UsageEntry": $def_UsageEntry,
+  "UsageSite": $def_UsageSite,
 } as const;
 
 export type ArtifactKind = "query" | "mutation" | "subscription" | "fragment";
@@ -1642,7 +1839,7 @@ function checkNativeUnavailable(value: unknown, path: Path, issues: Issues): val
 }
 export const NativeUnavailable = standard(checkNativeUnavailable, { "$ref":"#/$defs/NativeUnavailable", $defs: { "NativeUnavailable": $def_NativeUnavailable } });
 
-export type NotFound = { readonly "_tag": "NotFound"; readonly "available": ReadonlyArray<string>; readonly "kind": "document" | "fragment"; readonly "name": string };
+export type NotFound = { readonly "_tag": "NotFound"; readonly "available": ReadonlyArray<string>; readonly "kind": "document" | "fragment" | "type"; readonly "name": string };
 function checkNotFound(value: unknown, path: Path, issues: Issues): value is NotFound {
   const count = issues.length;
   if (!isJsonObject(value)) report(issues, path, "must be an object");
@@ -1666,7 +1863,7 @@ function checkNotFound(value: unknown, path: Path, issues: Issues): value is Not
     }
     if (Object.hasOwn(value, "kind")) {
       const value5 = value["kind"];
-      if (!(value5 === "document" || value5 === "fragment")) report(issues, [...path, "kind"], "must be one of \"document\", \"fragment\"");
+      if (!(value5 === "document" || value5 === "fragment" || value5 === "type")) report(issues, [...path, "kind"], "must be one of \"document\", \"fragment\", \"type\"");
     }
     if (Object.hasOwn(value, "name")) {
       const value6 = value["name"];
@@ -1806,6 +2003,105 @@ function checkRefetchSpec(value: unknown, path: Path, issues: Issues): value is 
 }
 export const RefetchSpec = standard(checkRefetchSpec, { "$ref":"#/$defs/RefetchSpec", $defs: { "RefetchSpec": $def_RefetchSpec } });
 
+export type RootFieldOverlap = { readonly "canonicalArgs": string; readonly "client"?: string; readonly "equality": "exact" | "conditional"; readonly "field": string; readonly "operations": ReadonlyArray<RootFieldSelectionSite> };
+function checkRootFieldOverlap(value: unknown, path: Path, issues: Issues): value is RootFieldOverlap {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "field")) report(issues, path, "must have the property \"field\"");
+    if (!Object.hasOwn(value, "equality")) report(issues, path, "must have the property \"equality\"");
+    if (!Object.hasOwn(value, "canonicalArgs")) report(issues, path, "must have the property \"canonicalArgs\"");
+    if (!Object.hasOwn(value, "operations")) report(issues, path, "must have the property \"operations\"");
+    if (Object.hasOwn(value, "canonicalArgs")) {
+      const value1 = value["canonicalArgs"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "canonicalArgs"], "must be a string");
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value2 = value["client"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "equality")) {
+      const value3 = value["equality"];
+      if (!(value3 === "exact" || value3 === "conditional")) report(issues, [...path, "equality"], "must be one of \"exact\", \"conditional\"");
+    }
+    if (Object.hasOwn(value, "field")) {
+      const value4 = value["field"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "field"], "must be a string");
+    }
+    if (Object.hasOwn(value, "operations")) {
+      const value5 = value["operations"];
+      if (!Array.isArray(value5)) report(issues, [...path, "operations"], "must be an array");
+      if (Array.isArray(value5)) {
+        for (const [index6, item7] of value5.entries()) {
+          checkRootFieldSelectionSite(item7, [...path, "operations", index6], issues);
+        }
+      }
+    }
+    for (const key8 of Object.keys(value)) {
+      if (!(["canonicalArgs","client","equality","field","operations"].includes(key8))) {
+        report(issues, [...path, key8], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const RootFieldOverlap = standard(checkRootFieldOverlap, { "$ref":"#/$defs/RootFieldOverlap", $defs: { "RootFieldOverlap": $def_RootFieldOverlap, "RootFieldSelectionSite": $def_RootFieldSelectionSite } });
+
+export type RootFieldSelectionSite = { readonly "alias"?: string; readonly "args": string; readonly "column": number; readonly "file": string; readonly "hasVariables": boolean; readonly "line": number; readonly "operation": string };
+function checkRootFieldSelectionSite(value: unknown, path: Path, issues: Issues): value is RootFieldSelectionSite {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "operation")) report(issues, path, "must have the property \"operation\"");
+    if (!Object.hasOwn(value, "file")) report(issues, path, "must have the property \"file\"");
+    if (!Object.hasOwn(value, "line")) report(issues, path, "must have the property \"line\"");
+    if (!Object.hasOwn(value, "column")) report(issues, path, "must have the property \"column\"");
+    if (!Object.hasOwn(value, "args")) report(issues, path, "must have the property \"args\"");
+    if (!Object.hasOwn(value, "hasVariables")) report(issues, path, "must have the property \"hasVariables\"");
+    if (Object.hasOwn(value, "alias")) {
+      const value1 = value["alias"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "alias"], "must be a string");
+    }
+    if (Object.hasOwn(value, "args")) {
+      const value2 = value["args"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "args"], "must be a string");
+    }
+    if (Object.hasOwn(value, "column")) {
+      const value3 = value["column"];
+      if (!Number.isInteger(value3)) report(issues, [...path, "column"], "must be an integer");
+      if (typeof value3 === "number") {
+        if (value3 < 1) report(issues, [...path, "column"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "file")) {
+      const value4 = value["file"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "hasVariables")) {
+      const value5 = value["hasVariables"];
+      if (!(typeof value5 === "boolean")) report(issues, [...path, "hasVariables"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "line")) {
+      const value6 = value["line"];
+      if (!Number.isInteger(value6)) report(issues, [...path, "line"], "must be an integer");
+      if (typeof value6 === "number") {
+        if (value6 < 1) report(issues, [...path, "line"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "operation")) {
+      const value7 = value["operation"];
+      if (!(typeof value7 === "string")) report(issues, [...path, "operation"], "must be a string");
+    }
+    for (const key8 of Object.keys(value)) {
+      if (!(["alias","args","column","file","hasVariables","line","operation"].includes(key8))) {
+        report(issues, [...path, key8], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const RootFieldSelectionSite = standard(checkRootFieldSelectionSite, { "$ref":"#/$defs/RootFieldSelectionSite", $defs: { "RootFieldSelectionSite": $def_RootFieldSelectionSite } });
+
 export type SchemaError = { readonly "_tag": "SchemaError"; readonly "code": string; readonly "message": string };
 function checkSchemaError(value: unknown, path: Path, issues: Issues): value is SchemaError {
   const count = issues.length;
@@ -1835,6 +2131,159 @@ function checkSchemaError(value: unknown, path: Path, issues: Issues): value is 
   return issues.length === count;
 }
 export const SchemaError = standard(checkSchemaError, { "$ref":"#/$defs/SchemaError", $defs: { "SchemaError": $def_SchemaError } });
+
+export type UsageEntry = { readonly "aliases": ReadonlyArray<string>; readonly "client"?: string; readonly "coordinate": string; readonly "deprecated": boolean; readonly "deprecationReason"?: string; readonly "memberKind": "field" | "inputField" | "enumValue" | "unionMember"; readonly "name": string; readonly "operations": ReadonlyArray<string>; readonly "parentKind": "object" | "interface" | "union" | "enum" | "input"; readonly "parentType": string; readonly "sites": ReadonlyArray<UsageSite>; readonly "type": string; readonly "used": boolean };
+function checkUsageEntry(value: unknown, path: Path, issues: Issues): value is UsageEntry {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "coordinate")) report(issues, path, "must have the property \"coordinate\"");
+    if (!Object.hasOwn(value, "parentType")) report(issues, path, "must have the property \"parentType\"");
+    if (!Object.hasOwn(value, "parentKind")) report(issues, path, "must have the property \"parentKind\"");
+    if (!Object.hasOwn(value, "name")) report(issues, path, "must have the property \"name\"");
+    if (!Object.hasOwn(value, "memberKind")) report(issues, path, "must have the property \"memberKind\"");
+    if (!Object.hasOwn(value, "type")) report(issues, path, "must have the property \"type\"");
+    if (!Object.hasOwn(value, "deprecated")) report(issues, path, "must have the property \"deprecated\"");
+    if (!Object.hasOwn(value, "used")) report(issues, path, "must have the property \"used\"");
+    if (!Object.hasOwn(value, "aliases")) report(issues, path, "must have the property \"aliases\"");
+    if (!Object.hasOwn(value, "operations")) report(issues, path, "must have the property \"operations\"");
+    if (!Object.hasOwn(value, "sites")) report(issues, path, "must have the property \"sites\"");
+    if (Object.hasOwn(value, "aliases")) {
+      const value1 = value["aliases"];
+      if (!Array.isArray(value1)) report(issues, [...path, "aliases"], "must be an array");
+      if (Array.isArray(value1)) {
+        for (const [index2, item3] of value1.entries()) {
+          if (!(typeof item3 === "string")) report(issues, [...path, "aliases", index2], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value4 = value["client"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "coordinate")) {
+      const value5 = value["coordinate"];
+      if (!(typeof value5 === "string")) report(issues, [...path, "coordinate"], "must be a string");
+    }
+    if (Object.hasOwn(value, "deprecated")) {
+      const value6 = value["deprecated"];
+      if (!(typeof value6 === "boolean")) report(issues, [...path, "deprecated"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "deprecationReason")) {
+      const value7 = value["deprecationReason"];
+      if (!(typeof value7 === "string")) report(issues, [...path, "deprecationReason"], "must be a string");
+    }
+    if (Object.hasOwn(value, "memberKind")) {
+      const value8 = value["memberKind"];
+      if (!(value8 === "field" || value8 === "inputField" || value8 === "enumValue" || value8 === "unionMember")) report(issues, [...path, "memberKind"], "must be one of \"field\", \"inputField\", \"enumValue\", \"unionMember\"");
+    }
+    if (Object.hasOwn(value, "name")) {
+      const value9 = value["name"];
+      if (!(typeof value9 === "string")) report(issues, [...path, "name"], "must be a string");
+    }
+    if (Object.hasOwn(value, "operations")) {
+      const value10 = value["operations"];
+      if (!Array.isArray(value10)) report(issues, [...path, "operations"], "must be an array");
+      if (Array.isArray(value10)) {
+        for (const [index11, item12] of value10.entries()) {
+          if (!(typeof item12 === "string")) report(issues, [...path, "operations", index11], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "parentKind")) {
+      const value13 = value["parentKind"];
+      if (!(equalsOneOf(value13, ["object","interface","union","enum","input"]))) report(issues, [...path, "parentKind"], "must be one of \"object\", \"interface\", \"union\", \"enum\", \"input\"");
+    }
+    if (Object.hasOwn(value, "parentType")) {
+      const value14 = value["parentType"];
+      if (!(typeof value14 === "string")) report(issues, [...path, "parentType"], "must be a string");
+    }
+    if (Object.hasOwn(value, "sites")) {
+      const value15 = value["sites"];
+      if (!Array.isArray(value15)) report(issues, [...path, "sites"], "must be an array");
+      if (Array.isArray(value15)) {
+        for (const [index16, item17] of value15.entries()) {
+          checkUsageSite(item17, [...path, "sites", index16], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "type")) {
+      const value18 = value["type"];
+      if (!(typeof value18 === "string")) report(issues, [...path, "type"], "must be a string");
+    }
+    if (Object.hasOwn(value, "used")) {
+      const value19 = value["used"];
+      if (!(typeof value19 === "boolean")) report(issues, [...path, "used"], "must be a boolean");
+    }
+    for (const key20 of Object.keys(value)) {
+      if (!(["aliases","client","coordinate","deprecated","deprecationReason","memberKind","name","operations","parentKind","parentType","sites","type","used"].includes(key20))) {
+        report(issues, [...path, key20], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const UsageEntry = standard(checkUsageEntry, { "$ref":"#/$defs/UsageEntry", $defs: { "ArtifactKind": $def_ArtifactKind, "UsageEntry": $def_UsageEntry, "UsageSite": $def_UsageSite } });
+
+export type UsageSite = { readonly "alias"?: string; readonly "column": number; readonly "document": string; readonly "file": string; readonly "kind": ArtifactKind; readonly "line": number; readonly "operations": ReadonlyArray<string> };
+function checkUsageSite(value: unknown, path: Path, issues: Issues): value is UsageSite {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "document")) report(issues, path, "must have the property \"document\"");
+    if (!Object.hasOwn(value, "kind")) report(issues, path, "must have the property \"kind\"");
+    if (!Object.hasOwn(value, "file")) report(issues, path, "must have the property \"file\"");
+    if (!Object.hasOwn(value, "line")) report(issues, path, "must have the property \"line\"");
+    if (!Object.hasOwn(value, "column")) report(issues, path, "must have the property \"column\"");
+    if (!Object.hasOwn(value, "operations")) report(issues, path, "must have the property \"operations\"");
+    if (Object.hasOwn(value, "alias")) {
+      const value1 = value["alias"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "alias"], "must be a string");
+    }
+    if (Object.hasOwn(value, "column")) {
+      const value2 = value["column"];
+      if (!Number.isInteger(value2)) report(issues, [...path, "column"], "must be an integer");
+      if (typeof value2 === "number") {
+        if (value2 < 1) report(issues, [...path, "column"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "document")) {
+      const value3 = value["document"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "document"], "must be a string");
+    }
+    if (Object.hasOwn(value, "file")) {
+      const value4 = value["file"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "kind")) {
+      const value5 = value["kind"];
+      checkArtifactKind(value5, [...path, "kind"], issues);
+    }
+    if (Object.hasOwn(value, "line")) {
+      const value6 = value["line"];
+      if (!Number.isInteger(value6)) report(issues, [...path, "line"], "must be an integer");
+      if (typeof value6 === "number") {
+        if (value6 < 1) report(issues, [...path, "line"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "operations")) {
+      const value7 = value["operations"];
+      if (!Array.isArray(value7)) report(issues, [...path, "operations"], "must be an array");
+      if (Array.isArray(value7)) {
+        for (const [index8, item9] of value7.entries()) {
+          if (!(typeof item9 === "string")) report(issues, [...path, "operations", index8], "must be a string");
+        }
+      }
+    }
+    for (const key10 of Object.keys(value)) {
+      if (!(["alias","column","document","file","kind","line","operations"].includes(key10))) {
+        report(issues, [...path, key10], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const UsageSite = standard(checkUsageSite, { "$ref":"#/$defs/UsageSite", $defs: { "ArtifactKind": $def_ArtifactKind, "UsageSite": $def_UsageSite } });
 
 export type DocumentExplainInput = { readonly "client"?: string; readonly "config"?: string; readonly "fragment"?: boolean; readonly "name": string };
 function checkDocumentExplainInput(value: unknown, path: Path, issues: Issues): value is DocumentExplainInput {
@@ -2283,6 +2732,124 @@ function checkProjectInitOutput(value: unknown, path: Path, issues: Issues): val
 }
 export const ProjectInitOutput = standard(checkProjectInitOutput, { "additionalProperties":false,"properties":{"changes":{"items":{"$ref":"#/$defs/InitChange"},"type":"array"},"dryRun":{"type":"boolean"}},"required":["dryRun","changes"],"type":"object", $defs: { "InitChange": $def_InitChange } });
 
+export type SchemaUsageInput = { readonly "client"?: string; readonly "config"?: string; readonly "overlaps"?: boolean; readonly "type"?: string; readonly "unused"?: boolean };
+function checkSchemaUsageInput(value: unknown, path: Path, issues: Issues): value is SchemaUsageInput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (Object.hasOwn(value, "client")) {
+      const value1 = value["client"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "client"], "must be a string");
+      if (typeof value1 === "string") {
+        if (Array.from(value1).length < 1) report(issues, [...path, "client"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "config")) {
+      const value2 = value["config"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "config"], "must be a string");
+      if (typeof value2 === "string") {
+        if (Array.from(value2).length < 1) report(issues, [...path, "config"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "overlaps")) {
+      const value3 = value["overlaps"];
+      if (!(typeof value3 === "boolean")) report(issues, [...path, "overlaps"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "type")) {
+      const value4 = value["type"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "type"], "must be a string");
+      if (typeof value4 === "string") {
+        if (Array.from(value4).length < 1) report(issues, [...path, "type"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "unused")) {
+      const value5 = value["unused"];
+      if (!(typeof value5 === "boolean")) report(issues, [...path, "unused"], "must be a boolean");
+    }
+    for (const key6 of Object.keys(value)) {
+      if (!(["client","config","overlaps","type","unused"].includes(key6))) {
+        report(issues, [...path, key6], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const SchemaUsageInput = standard(checkSchemaUsageInput, {"additionalProperties":false,"properties":{"client":{"description":"Scope the command to one client of a multi-client project.","minLength":1,"type":"string"},"config":{"description":"Use an explicit config file instead of searching.","minLength":1,"type":"string"},"overlaps":{"description":"Include non-failing same-client Query root-field overlaps with canonicalized arguments.","type":"boolean"},"type":{"description":"Optional schema type name (e.g. Species) or coordinate (e.g. Species.name) to filter by.","minLength":1,"type":"string"},"unused":{"description":"Return only coordinates unselected by analyzed documents (not a global safe-to-delete proof).","type":"boolean"}},"type":"object"});
+
+export type SchemaUsageOutput = { readonly "client"?: string; readonly "clients"?: ReadonlyArray<string>; readonly "diagnostics": ReadonlyArray<Diagnostic>; readonly "documents": number; readonly "entries": ReadonlyArray<UsageEntry>; readonly "overlaps"?: ReadonlyArray<RootFieldOverlap>; readonly "unusedNote"?: string; readonly "unusedOnly": boolean };
+function checkSchemaUsageOutput(value: unknown, path: Path, issues: Issues): value is SchemaUsageOutput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "documents")) report(issues, path, "must have the property \"documents\"");
+    if (!Object.hasOwn(value, "unusedOnly")) report(issues, path, "must have the property \"unusedOnly\"");
+    if (!Object.hasOwn(value, "entries")) report(issues, path, "must have the property \"entries\"");
+    if (!Object.hasOwn(value, "diagnostics")) report(issues, path, "must have the property \"diagnostics\"");
+    if (Object.hasOwn(value, "client")) {
+      const value1 = value["client"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "clients")) {
+      const value2 = value["clients"];
+      if (!Array.isArray(value2)) report(issues, [...path, "clients"], "must be an array");
+      if (Array.isArray(value2)) {
+        for (const [index3, item4] of value2.entries()) {
+          if (!(typeof item4 === "string")) report(issues, [...path, "clients", index3], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "diagnostics")) {
+      const value5 = value["diagnostics"];
+      if (!Array.isArray(value5)) report(issues, [...path, "diagnostics"], "must be an array");
+      if (Array.isArray(value5)) {
+        for (const [index6, item7] of value5.entries()) {
+          checkDiagnostic(item7, [...path, "diagnostics", index6], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "documents")) {
+      const value8 = value["documents"];
+      if (!Number.isInteger(value8)) report(issues, [...path, "documents"], "must be an integer");
+      if (typeof value8 === "number") {
+        if (value8 < 0) report(issues, [...path, "documents"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "entries")) {
+      const value9 = value["entries"];
+      if (!Array.isArray(value9)) report(issues, [...path, "entries"], "must be an array");
+      if (Array.isArray(value9)) {
+        for (const [index10, item11] of value9.entries()) {
+          checkUsageEntry(item11, [...path, "entries", index10], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "overlaps")) {
+      const value12 = value["overlaps"];
+      if (!Array.isArray(value12)) report(issues, [...path, "overlaps"], "must be an array");
+      if (Array.isArray(value12)) {
+        for (const [index13, item14] of value12.entries()) {
+          checkRootFieldOverlap(item14, [...path, "overlaps", index13], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "unusedNote")) {
+      const value15 = value["unusedNote"];
+      if (!(typeof value15 === "string")) report(issues, [...path, "unusedNote"], "must be a string");
+    }
+    if (Object.hasOwn(value, "unusedOnly")) {
+      const value16 = value["unusedOnly"];
+      if (!(typeof value16 === "boolean")) report(issues, [...path, "unusedOnly"], "must be a boolean");
+    }
+    for (const key17 of Object.keys(value)) {
+      if (!(["client","clients","diagnostics","documents","entries","overlaps","unusedNote","unusedOnly"].includes(key17))) {
+        report(issues, [...path, key17], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const SchemaUsageOutput = standard(checkSchemaUsageOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"clients":{"items":{"type":"string"},"type":"array"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"documents":{"minimum":0,"type":"integer"},"entries":{"items":{"$ref":"#/$defs/UsageEntry"},"type":"array"},"overlaps":{"items":{"$ref":"#/$defs/RootFieldOverlap"},"type":"array"},"unusedNote":{"type":"string"},"unusedOnly":{"type":"boolean"}},"required":["documents","unusedOnly","entries","diagnostics"],"type":"object", $defs: { "ArtifactKind": $def_ArtifactKind, "Diagnostic": $def_Diagnostic, "RootFieldOverlap": $def_RootFieldOverlap, "RootFieldSelectionSite": $def_RootFieldSelectionSite, "UsageEntry": $def_UsageEntry, "UsageSite": $def_UsageSite } });
+
 export const documentExplain = {
   id: "document.explain",
   "description": "Inspect a compiled GraphQL operation or fragment, including its hash, keys, types, and wire document.",
@@ -2352,8 +2919,19 @@ export const projectInit = {
   failures: { "ConfigError": FailureConfigError },
 } as const;
 
+export const schemaUsage = {
+  id: "schema.usage",
+  "description": "Index authored GraphQL usage of schema types, fields, enums, inputs, and unions, plus optional same-client Query root overlaps.",
+  "readOnly": true,
+  "idempotent": true,
+  "audience": ["cli","mcp"],
+  input: SchemaUsageInput,
+  output: SchemaUsageOutput,
+  failures: { "CompileFailed": FailureCompileFailed, "ConfigError": FailureConfigError, "NotFound": FailureNotFound, "SchemaError": FailureSchemaError },
+} as const;
+
 export const declarations = {
-  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, projectCheck, projectGenerate, projectInit],
+  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, projectCheck, projectGenerate, projectInit, schemaUsage],
 } as const;
 
 export const application = {
@@ -2394,6 +2972,12 @@ export const application = {
                 "fragment"
               ],
               "capability": "fragment.refs"
+            },
+            "usage": {
+              "arguments": [
+                "type"
+              ],
+              "capability": "schema.usage"
             }
           },
           "flagCase": "kebab"

@@ -37,6 +37,12 @@
                 "fragment"
               ],
               "capability": "fragment.refs"
+            },
+            "usage": {
+              "arguments": [
+                "type"
+              ],
+              "capability": "schema.usage"
             }
           },
           "flagCase": "kebab"
@@ -669,7 +675,8 @@
         "kind": {
           "enum": [
             "document",
-            "fragment"
+            "fragment",
+            "type"
           ]
         },
         "name": {
@@ -799,6 +806,76 @@
       ],
       "type": "object"
     },
+    "RootFieldOverlap": {
+      "additionalProperties": false,
+      "properties": {
+        "canonicalArgs": {
+          "type": "string"
+        },
+        "client": {
+          "type": "string"
+        },
+        "equality": {
+          "enum": [
+            "exact",
+            "conditional"
+          ]
+        },
+        "field": {
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "$ref": "#/$defs/RootFieldSelectionSite"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "field",
+        "equality",
+        "canonicalArgs",
+        "operations"
+      ],
+      "type": "object"
+    },
+    "RootFieldSelectionSite": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "args": {
+          "type": "string"
+        },
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "hasVariables": {
+          "type": "boolean"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "operation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation",
+        "file",
+        "line",
+        "column",
+        "args",
+        "hasVariables"
+      ],
+      "type": "object"
+    },
     "SchemaError": {
       "additionalProperties": false,
       "properties": {
@@ -816,6 +893,124 @@
         "_tag",
         "code",
         "message"
+      ],
+      "type": "object"
+    },
+    "UsageEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "client": {
+          "type": "string"
+        },
+        "coordinate": {
+          "type": "string"
+        },
+        "deprecated": {
+          "type": "boolean"
+        },
+        "deprecationReason": {
+          "type": "string"
+        },
+        "memberKind": {
+          "enum": [
+            "field",
+            "inputField",
+            "enumValue",
+            "unionMember"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "parentKind": {
+          "enum": [
+            "object",
+            "interface",
+            "union",
+            "enum",
+            "input"
+          ]
+        },
+        "parentType": {
+          "type": "string"
+        },
+        "sites": {
+          "items": {
+            "$ref": "#/$defs/UsageSite"
+          },
+          "type": "array"
+        },
+        "type": {
+          "type": "string"
+        },
+        "used": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "coordinate",
+        "parentType",
+        "parentKind",
+        "name",
+        "memberKind",
+        "type",
+        "deprecated",
+        "used",
+        "aliases",
+        "operations",
+        "sites"
+      ],
+      "type": "object"
+    },
+    "UsageSite": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "document": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ArtifactKind"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "operations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "document",
+        "kind",
+        "file",
+        "line",
+        "column",
+        "operations"
       ],
       "type": "object"
     }
@@ -1204,6 +1399,107 @@
         }
       },
       "destructive": true,
+      "idempotent": true
+    },
+    "schema.usage": {
+      "description": "Index authored GraphQL usage of schema types, fields, enums, inputs, and unions, plus optional same-client Query root overlaps.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "overlaps": {
+            "description": "Include non-failing same-client Query root-field overlaps with canonicalized arguments.",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Optional schema type name (e.g. Species) or coordinate (e.g. Species.name) to filter by.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "unused": {
+            "description": "Return only coordinates unselected by analyzed documents (not a global safe-to-delete proof).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "clients": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "documents": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/$defs/UsageEntry"
+            },
+            "type": "array"
+          },
+          "overlaps": {
+            "items": {
+              "$ref": "#/$defs/RootFieldOverlap"
+            },
+            "type": "array"
+          },
+          "unusedNote": {
+            "type": "string"
+          },
+          "unusedOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documents",
+          "unusedOnly",
+          "entries",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "NotFound": {
+          "$ref": "#/$defs/NotFound"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
       "idempotent": true
     }
   }

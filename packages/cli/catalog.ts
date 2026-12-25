@@ -30,6 +30,7 @@ export function buildFlammeCatalog(): Catalog {
           check: { capability: 'project.check' },
           explain: { capability: 'document.explain', arguments: ['name'] },
           refs: { capability: 'fragment.refs', arguments: ['fragment'] },
+          usage: { capability: 'schema.usage', arguments: ['type'] },
           init: { capability: 'project.init' },
           lsp: { capability: 'lsp.serve' },
           mcp: { capability: 'mcp.serve' },
@@ -287,6 +288,82 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const usageSite = catalog.type('UsageSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['document', 'kind', 'file', 'line', 'column', 'operations'],
+    properties: {
+      document: { type: 'string' },
+      kind: artifactKind,
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      alias: { type: 'string' },
+      operations: { type: 'array', items: { type: 'string' } },
+    },
+  });
+
+  const usageEntry = catalog.type('UsageEntry', {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'coordinate',
+      'parentType',
+      'parentKind',
+      'name',
+      'memberKind',
+      'type',
+      'deprecated',
+      'used',
+      'aliases',
+      'operations',
+      'sites',
+    ],
+    properties: {
+      coordinate: { type: 'string' },
+      parentType: { type: 'string' },
+      parentKind: { enum: ['object', 'interface', 'union', 'enum', 'input'] },
+      name: { type: 'string' },
+      memberKind: { enum: ['field', 'inputField', 'enumValue', 'unionMember'] },
+      type: { type: 'string' },
+      deprecated: { type: 'boolean' },
+      deprecationReason: { type: 'string' },
+      used: { type: 'boolean' },
+      aliases: { type: 'array', items: { type: 'string' } },
+      operations: { type: 'array', items: { type: 'string' } },
+      sites: { type: 'array', items: usageSite },
+      client: { type: 'string' },
+    },
+  });
+
+  const rootFieldSelectionSite = catalog.type('RootFieldSelectionSite', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['operation', 'file', 'line', 'column', 'args', 'hasVariables'],
+    properties: {
+      operation: { type: 'string' },
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      alias: { type: 'string' },
+      args: { type: 'string' },
+      hasVariables: { type: 'boolean' },
+    },
+  });
+
+  const rootFieldOverlap = catalog.type('RootFieldOverlap', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['field', 'equality', 'canonicalArgs', 'operations'],
+    properties: {
+      field: { type: 'string' },
+      equality: { enum: ['exact', 'conditional'] },
+      canonicalArgs: { type: 'string' },
+      operations: { type: 'array', items: rootFieldSelectionSite },
+      client: { type: 'string' },
+    },
+  });
+
   const initChange = catalog.type('InitChange', {
     type: 'object',
     additionalProperties: false,
@@ -337,7 +414,7 @@ export function buildFlammeCatalog(): Catalog {
     required: ['_tag', 'kind', 'name', 'available'],
     properties: {
       _tag: { const: 'NotFound' },
-      kind: { enum: ['document', 'fragment'] },
+      kind: { enum: ['document', 'fragment', 'type'] },
       name: { type: 'string' },
       available: { type: 'array', items: { type: 'string' } },
     },
@@ -519,6 +596,59 @@ export function buildFlammeCatalog(): Catalog {
         references: { type: 'array', items: fragmentSpreadSite },
         diagnostics: { type: 'array', items: diagnostic },
         client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+      NotFound: notFound,
+    },
+  });
+
+  catalog.capability('schema.usage', {
+    description:
+      'Index authored GraphQL usage of schema types, fields, enums, inputs, and unions, plus optional same-client Query root overlaps.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        type: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Optional schema type name (e.g. Species) or coordinate (e.g. Species.name) to filter by.',
+        },
+        unused: {
+          type: 'boolean',
+          description:
+            'Return only coordinates unselected by analyzed documents (not a global safe-to-delete proof).',
+        },
+        overlaps: {
+          type: 'boolean',
+          description:
+            'Include non-failing same-client Query root-field overlaps with canonicalized arguments.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['documents', 'unusedOnly', 'entries', 'diagnostics'],
+      properties: {
+        client: { type: 'string' },
+        clients: { type: 'array', items: { type: 'string' } },
+        documents: { type: 'integer', minimum: 0 },
+        unusedOnly: { type: 'boolean' },
+        unusedNote: { type: 'string' },
+        entries: { type: 'array', items: usageEntry },
+        overlaps: { type: 'array', items: rootFieldOverlap },
+        diagnostics: { type: 'array', items: diagnostic },
       },
     },
     failures: {

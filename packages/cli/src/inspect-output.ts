@@ -10,6 +10,8 @@ import type {
   FragmentReferences,
 } from '@flamme-graphql/core';
 
+import type { SchemaUsageOutput } from './acidcatgen/catalog.js';
+
 /** The label column every explanation line pads to. */
 const LABEL = 12;
 
@@ -177,6 +179,66 @@ export function formatReferences(
     lines.push(
       `  ${entry.document.padEnd(KEY_COLUMN)}${entry.file}:${entry.line}:${entry.column}  ${entry.kind}`,
     );
+  }
+  return lines;
+}
+
+/** Every line `flamme usage --human` prints for a schema usage report. */
+export function formatUsage(report: SchemaUsageOutput): readonly string[] {
+  const lines: string[] = [line('documents', String(report.documents))];
+  if (report.client !== undefined) {
+    lines.push(line('client', report.client));
+  } else if (report.clients !== undefined && report.clients.length > 0) {
+    lines.push(line('clients', report.clients.join(', ')));
+  }
+  if (report.unusedNote !== undefined) {
+    lines.push(line('note', report.unusedNote));
+  }
+  if (report.entries.length === 0) {
+    lines.push(report.unusedOnly ? 'unused: (none)' : 'coordinates: (none)');
+  } else {
+    for (const entry of report.entries) {
+      const prefix = entry.client === undefined ? '' : `[${entry.client}] `;
+      const status = entry.used
+        ? `${entry.sites.length} site(s), ${entry.operations.length} op(s)`
+        : 'unused';
+      const tags: string[] = [];
+      if (entry.deprecated) {
+        tags.push('@deprecated');
+      }
+      if (entry.aliases.length > 0) {
+        tags.push(`aliases=${entry.aliases.join(',')}`);
+      }
+      const suffix = tags.length === 0 ? '' : `  ${tags.join(' ')}`;
+      lines.push(
+        `${prefix}${entry.coordinate.padEnd(KEY_COLUMN)}${entry.type}  ${status}${suffix}`,
+      );
+      for (const site of entry.sites) {
+        const aliasText = site.alias === undefined ? '' : ` as ${site.alias}`;
+        const opsText = site.operations.length === 0 ? '' : `  ops=[${site.operations.join(', ')}]`;
+        lines.push(
+          `  ${site.file}:${site.line}:${site.column}  ${site.document}${aliasText}${opsText}`,
+        );
+      }
+    }
+  }
+  if (report.overlaps !== undefined) {
+    lines.push('overlaps:');
+    if (report.overlaps.length === 0) {
+      lines.push('  (none)');
+    } else {
+      for (const overlap of report.overlaps) {
+        const prefix = overlap.client === undefined ? '' : `[${overlap.client}] `;
+        const args = overlap.canonicalArgs === '' ? '' : `(${overlap.canonicalArgs})`;
+        lines.push(`  ${prefix}Query.${overlap.field}${args}  [${overlap.equality}]`);
+        for (const site of overlap.operations) {
+          const siteArgs = site.args === '' ? '' : `(${site.args})`;
+          lines.push(
+            `    ${site.operation.padEnd(KEY_COLUMN)}${site.file}:${site.line}:${site.column}  ${overlap.field}${siteArgs}`,
+          );
+        }
+      }
+    }
   }
   return lines;
 }

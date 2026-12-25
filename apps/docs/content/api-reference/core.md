@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 139
+exports: 149
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -1197,6 +1197,141 @@ interface ReferencesResult extends FragmentReferences {
 }
 ```
 
+### `analyzeSchemaUsage`
+
+`function` · `src/usage.ts`
+
+```ts
+async function analyzeSchemaUsage(
+  config: ResolvedConfig,
+  options?: SchemaUsageOptions,
+): Promise<SchemaUsageReport>;
+```
+
+### `OverlapEquality`
+
+`type` · `src/usage.ts`
+
+```ts
+type OverlapEquality = "exact" | "conditional";
+```
+
+### `RootFieldOverlap`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface RootFieldOverlap {
+  readonly field: string;
+  readonly equality: OverlapEquality;
+  readonly canonicalArgs: string;
+  readonly operations: readonly RootFieldSelectionSite[];
+  readonly client?: string;
+}
+```
+
+### `RootFieldSelectionSite`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface RootFieldSelectionSite {
+  readonly operation: string;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly alias?: string;
+  readonly args: string;
+  readonly hasVariables: boolean;
+}
+```
+
+### `SchemaUsageOptions`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface SchemaUsageOptions {
+  readonly type?: string | undefined;
+  readonly unused?: boolean | undefined;
+  readonly overlaps?: boolean | undefined;
+  readonly client?: string | undefined;
+}
+```
+
+### `SchemaUsageReport`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface SchemaUsageReport {
+  readonly client?: string;
+  readonly clients?: readonly string[];
+  readonly documents: number;
+  readonly unusedOnly: boolean;
+  readonly unusedNote?: string;
+  readonly entries: readonly UsageEntry[];
+  readonly overlaps?: readonly RootFieldOverlap[];
+  readonly diagnostics: readonly Diagnostic[];
+  readonly typeFilterMatched: boolean;
+  readonly availableTypes: readonly string[];
+}
+```
+
+### `UsageEntry`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface UsageEntry {
+  readonly coordinate: string;
+  readonly parentType: string;
+  readonly parentKind: UsageTypeKind;
+  readonly name: string;
+  readonly memberKind: UsageMemberKind;
+  readonly type: string;
+  readonly deprecated: boolean;
+  readonly deprecationReason?: string;
+  readonly used: boolean;
+  readonly aliases: readonly string[];
+  readonly operations: readonly string[];
+  readonly sites: readonly UsageSite[];
+  readonly client?: string;
+}
+```
+
+### `UsageMemberKind`
+
+`type` · `src/usage.ts`
+
+```ts
+type UsageMemberKind = "field" | "inputField" | "enumValue" | "unionMember";
+```
+
+### `UsageSite`
+
+`interface` · `src/usage.ts`
+
+```ts
+interface UsageSite {
+  readonly document: string;
+  readonly kind: ArtifactKind;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly alias?: string;
+  readonly operations: readonly string[];
+}
+```
+
+### `UsageTypeKind`
+
+`type` · `src/usage.ts`
+
+```ts
+type UsageTypeKind = "object" | "interface" | "union" | "enum" | "input";
+```
+
 ### `fragmentImportViolation`
 
 `function` · `src/fragment-ownership.ts`
@@ -1333,6 +1468,7 @@ interface NativeModule {
   version(): string;
   compile(requestJson: string): string;
   compileProject(requestJson: string): string;
+  analyzeUsage?(requestJson: string): string;
   lspCreateSession?(presetJson: string): number;
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   lspCloseSession?(sessionId: number): void;

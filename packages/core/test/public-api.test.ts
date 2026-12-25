@@ -27,6 +27,7 @@ const VALUES = [
   'INTROSPECTION_QUERY',
   'LAYOUT_MODULE_FILE',
   'PAGE_MODULE_FILE',
+  'analyzeSchemaUsage',
   'analyzeVueSfc',
   'base36',
   'clientConfig',

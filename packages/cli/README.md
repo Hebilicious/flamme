@@ -17,6 +17,7 @@ pnpm exec flamme check                       # validate documents and schema wit
 pnpm exec flamme generate                    # compile documents and write .flamme/
 pnpm exec flamme explain <name> [--fragment] # inspect a compiled document's types, keys, and lists
 pnpm exec flamme refs <fragment>             # list every spread site of a fragment
+pnpm exec flamme usage [Type] [--unused] [--overlaps] # inspect authored schema usage and Query root overlaps
 pnpm exec flamme init [--dry-run]            # scaffold flamme.config.ts, tsconfig extends, .gitignore
 pnpm exec flamme lsp --stdio                 # run the GraphQL Language Server over stdio
 pnpm exec flamme mcp                         # serve Flamme capabilities as an MCP server over stdio
