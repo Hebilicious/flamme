@@ -27,6 +27,7 @@ import Sprite from '../Sprite/Sprite.vue';
 const props = defineProps<{
   readonly species: SpeciesPreview$key;
   readonly number: number;
+  readonly description?: string;
 }>();
 
 const { data, pending } = useFragment(() => props.species, SpeciesPreview);
@@ -112,6 +113,7 @@ const numeral = computed(() => ROMAN[props.number - 1] ?? String(props.number));
     <span class="preview-numeral" data-testid="preview-number">{{ numeral }}</span>
     <Sprite class="preview-sprite sprite-panel" :species="form.masked" :eager="true" />
     <Display class="preview-name" :message="form.name" />
+    <span v-if="description" class="visually-hidden">{{ description }}</span>
   </NavLink>
 </template>
 

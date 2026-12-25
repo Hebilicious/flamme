@@ -86,79 +86,64 @@ const loaded = computed(() => (pending.value ? null : data.value));
 
 <style scoped>
 .move {
-  height: 100%;
-  padding: 0.3rem 0.5rem 0.5rem;
-  border: inset var(--lcd-border) 3px;
-  border-radius: 3px;
-  background: rgb(255 255 255 / 45%);
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) 3fr;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
 }
-.move-name {
-  box-sizing: content-box;
-  height: 1.1em;
-  overflow: visible;
-  margin: 0 0 0.2rem;
-  padding-bottom: 0.1rem;
-  border-bottom: 2px solid rgb(0 0 0 / 55%);
-  font-family: var(--readout);
-  font-size: 1.7rem;
-  font-weight: 400;
-  line-height: 1.1;
-  letter-spacing: 0.05em;
-  text-transform: capitalize;
+.move .move-name {
+  font: 700 1.125rem/1.25 var(--display);
   white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  overflow: hidden;
 }
 .move-stats {
-  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  align-items: start;
 }
 .stat {
   display: grid;
-  grid-template-columns: var(--stat-label, 7rem) minmax(0, 1fr);
+  grid-template-columns: var(--stat-label, 5rem) minmax(0, 1fr);
   align-items: center;
-  font-family: var(--readout);
-  font-size: 1.25rem;
-  line-height: 1.3;
 }
 .stat dt {
-  display: flex;
-  align-items: baseline;
-  gap: 0.35rem;
-}
-.stat dt::after {
-  content: '';
-  flex: 1 1 auto;
-  border-bottom: 2px dotted rgb(0 0 0 / 45%);
-  transform: translateY(-0.2em);
+  font: 600 0.6875rem/1.6 var(--body);
+  text-transform: uppercase;
+  color: var(--muted);
 }
 .stat dd {
+  font: 500 0.8125rem/1.4 var(--digits);
   margin: 0;
-  padding-left: 0.35rem;
-  min-width: 0;
-}
-.skeleton-value {
-  display: block;
-}
-.skeleton-name {
-  display: block;
-  height: 1.1em;
+  overflow-wrap: anywhere;
 }
 .type-pill {
-  display: inline-block;
-  min-width: 4.8rem;
-  text-align: center;
-  padding: 0 0.5rem;
-  border: 2px solid var(--outline);
-  border-radius: 7px;
-  background: var(--type-color, #a8a878);
-  color: black;
-  font-size: 1.1rem;
-  line-height: 1.3;
-  text-transform: uppercase;
-  text-shadow: 0 1px 0 rgb(255 255 255 / 45%);
+  text-transform: capitalize;
+  color: var(--type-fg);
+  font-weight: 600;
 }
-.type-pill.is-pending {
-  background: transparent;
-  border-color: var(--ink-faint);
+@media (max-width: 57rem) {
+  .move {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 40rem) {
+  .move-stats {
+    grid-template-columns: minmax(0, 1fr);
+    --stat-label: 4.5rem;
+  }
+}
+@media (max-width: 22rem) {
+  .move-stats {
+    --stat-label: 3.875rem;
+  }
+  .stat dt {
+    font-size: 0.625rem;
+  }
+  .stat dd {
+    font-size: 0.75rem;
+  }
 }
 </style>

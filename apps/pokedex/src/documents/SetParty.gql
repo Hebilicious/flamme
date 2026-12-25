@@ -1,0 +1,8 @@
+mutation SetParty($ids: [Int!]!) {
+  setParty(ids: $ids) {
+    party {
+      id
+      inParty
+    }
+  }
+}

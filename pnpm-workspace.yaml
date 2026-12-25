@@ -79,7 +79,7 @@ minimumReleaseAgeExclude:
   - '@vue/test-utils@2.6.0'
   - 'nuxt@5.0.0-alpha.0'
   - '@nuxt/kit@5.0.0-alpha.0'
-  - '@nuxt/schema@5.0.0-alpha.0'
+  - '@nuxt/schema@4.6.2 || 5.0.0-alpha.0'
   - '@nuxt/vite-builder@5.0.0-alpha.0'
   - '@nuxt/vite-server@5.0.0-alpha.0'
   - '@nuxt/nitro-server@5.0.0-alpha.0'
@@ -102,6 +102,6 @@ minimumReleaseAgeExclude:
   - '@vizejs/native@0.419.0'
   - '@vizejs/vite-plugin@0.419.0'
   - vize@0.419.0
-  - '@nuxt/schema@4.6.2'
   - cf@1.2.0
+  - three@0.188.0
   - '@acid-cat/*'

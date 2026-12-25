@@ -49,7 +49,13 @@ import {
 } from '../../generation-filter.js';
 import { rememberSpecies } from '../../last-species.js';
 import { sameQuery } from '../../query-value.js';
-import Container from '../../components/Container.vue';
+import { statsLocation } from '../../species-path.js';
+import { useFlammeTelemetry } from '../../telemetry.js';
+import StatsCalculator from '../../components/StatsCalculator.vue';
+import DossierFieldGuide from '../../components/DossierFieldGuide.vue';
+import TypeDefenseMatrix from '../../components/TypeDefenseMatrix.vue';
+import TrainerNotes from '../../components/TrainerNotes.vue';
+import NavLink from '../../components/NavLink.vue';
 import { speciesIdOf } from '../../species-id.js';
 import { useDexNavigation } from '../../dex-navigation.js';
 import { clearDeviceMessage, clearDeviceMessages, setDeviceMessage } from '../../device-message.js';
@@ -211,7 +217,7 @@ const loading = computed(() => !screenReady.value || (species.value === null && 
 
 /**
  * The species' **whole** learnset, every generation of it, as the screen read it: `Info` selects the
- * connection without a window and without a `generation`, so every edge is here and paging is
+ * connection without a window and with `generation: 0`, so every edge is here and paging is
  * arithmetic on this array.
  *
  * That is the fix for the version that read `moves(first: 1) @paginate`: every arrow press was a
@@ -459,6 +465,8 @@ function onKeydown(event: KeyboardEvent): void {
   const target = event.target;
   const typing =
     target instanceof HTMLInputElement ||
+    target instanceof HTMLSelectElement ||
+    event.defaultPrevented ||
     target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLElement && target.isContentEditable);
   if (typing || event.metaKey || event.ctrlKey || event.altKey) {
@@ -481,13 +489,6 @@ onBeforeUnmount(() => {
   clearDeviceMessages();
 });
 
-/**
- * The hero is this screen's **one named element** for a view transition (`HERO_TRANSITION_NAME`, bound
- * in `SpeciesPanel.vue`, `src/view-transition.ts`), and the destination is the only side that names
- * anything: a list row names no source, so no trigger has a box to travel from. Its geometry is the
- * same pending and loaded (`.species-sprite` is a fixed 10.5rem box in a fixed panel), which is what
- * makes the name safe while the read is still in flight.
- */
 const starPopping = computed(() => favoritePopping(shown.value?.id));
 
 /**
@@ -526,17 +527,54 @@ async function retryFavorite(): Promise<void> {
     await favoriteWrite.retry(shown.value.id);
   }
 }
+
+const { activeType, activeSecondaryType } = useFlammeTelemetry();
+const types = computed(() =>
+  activeSecondaryType.value ? [activeType.value, activeSecondaryType.value] : [activeType.value],
+);
+const chapters = ['Overview', 'Defense', 'Evolution', 'Moves', 'Notes'];
+const selected = ref('Overview');
+function jump(to: string) {
+  const chapter = document.getElementById(to.toLowerCase());
+  chapter?.scrollIntoView({ block: 'start' });
+  chapter?.focus({ preventScroll: true });
+  selected.value = to;
+}
+function trackSection() {
+  const viewport = document.getElementById('screen');
+  if (!viewport) return;
+  if (viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1) {
+    selected.value = 'Notes';
+    return;
+  }
+  const top = viewport.getBoundingClientRect().top;
+  selected.value =
+    chapters.findLast(
+      (name) =>
+        (document.getElementById(name.toLowerCase())?.getBoundingClientRect().top ?? Infinity) <=
+        top + 72,
+    ) ?? 'Overview';
+}
+onMounted(() =>
+  document.getElementById('screen')?.addEventListener('scroll', trackSection, { passive: true }),
+);
+onBeforeUnmount(() =>
+  document.getElementById('screen')?.removeEventListener('scroll', trackSection),
+);
 </script>
 
 <template>
   <ErrorPanel v-if="failed" :errors="errors ?? []" :retry="refetch" />
-  <Container
+  <div
     v-else
+    class="container dossier"
+    id="move-panel"
     :data-species-id="id"
     @touchstart.passive="swipe.onTouchStart"
     @touchend="swipe.onTouchEnd"
   >
     <SpeciesPanel
+      :id="id"
       :species="shown"
       :loading="loading"
       :favorite="favorite"
@@ -551,22 +589,155 @@ async function retryFavorite(): Promise<void> {
       <template #types><SpeciesTypes :species="shown" /></template>
     </SpeciesPanel>
 
-    <MoveBrowser
-      :id="id"
-      :move="currentMove"
-      :position="movePosition"
-      :total="moveTotal"
-      :loading="loading"
-      :generations="generations"
-      :generation="generation"
-      :species-generation="chosenGeneration"
-      @select-generation="selectGeneration"
-      @next="showNextMove"
-      @previous="showPreviousMove"
-    >
-      <template #chain><EvolutionChain :species="shown" /></template>
-    </MoveBrowser>
-  </Container>
+    <nav class="jump rail" aria-label="Dossier chapters">
+      <button
+        type="button"
+        v-for="chapter in chapters"
+        :key="chapter"
+        :aria-current="selected === chapter ? 'location' : undefined"
+        @click="jump(chapter)"
+      >
+        {{ chapter }}
+      </button>
+      <select
+        aria-label="Jump to chapter"
+        :value="selected"
+        @change="jump(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="chapter in chapters" :key="chapter">{{ chapter }}</option>
+      </select>
+      <NavLink :to="statsLocation(id, chosenGeneration)">Stats ↗</NavLink>
+    </nav>
+    <div class="chapters">
+      <div id="overview" tabindex="-1" class="chapter stats">
+        <StatsCalculator
+          v-if="shown"
+          :key="id"
+          :stats="shown.base_stats"
+          :total="shown.baseStatTotal"
+          :rank="shown.statRank"
+          :percentile="shown.statPercentile"
+        />
+      </div>
+      <DossierFieldGuide v-if="shown" :species="shown" />
+      <div v-else class="chapter"></div>
+      <TypeDefenseMatrix
+        v-if="shown"
+        id="defense"
+        class="span"
+        tabindex="-1"
+        :key="id"
+        :types="types"
+        :defenses="shown.typeDefenses"
+      />
+      <EvolutionChain id="evolution" class="span" tabindex="-1" :species="shown" />
+      <MoveBrowser
+        class="span"
+        tabindex="-1"
+        :moves="moves"
+        :types="types"
+        :id="id"
+        :move="currentMove"
+        :position="movePosition"
+        :total="moveTotal"
+        :loading="loading"
+        :generations="generations"
+        :generation="generation"
+        :species-generation="chosenGeneration"
+        @select-generation="selectGeneration"
+        @next="showNextMove"
+        @previous="showPreviousMove"
+      />
+      <div id="notes" class="span" tabindex="-1">
+        <TrainerNotes v-if="shown" :key="id" :id="id" :note="shown.note" />
+      </div>
+    </div>
+  </div>
 </template>
 
-<style scoped></style>
+<style src="../../dossier.css"></style>
+
+<style scoped>
+.container {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+}
+.jump {
+  display: flex;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  border-radius: 6px;
+  box-shadow: var(--lift);
+  gap: 4px;
+  height: 48px;
+  flex: none;
+  margin: 16px 0;
+}
+.jump button,
+.jump :deep(a) {
+  height: 100%;
+  flex: 1;
+  font: 600 0.875rem var(--body);
+  border-bottom: 3px solid transparent;
+}
+.jump button[aria-current],
+.jump button:hover {
+  color: var(--contact);
+  border-bottom-color: currentColor;
+  background: #ffffff0b;
+}
+.jump select,
+.jump :deep(a) {
+  display: none;
+}
+.chapters {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: var(--section-gap);
+}
+.stats {
+  min-height: 422px;
+}
+.chapters :deep(.span) {
+  grid-column: 1/-1;
+}
+@media (max-width: 60rem) {
+  .chapters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 48rem) {
+  .jump {
+    order: 3;
+    margin-block: 10px 12px;
+    height: 44px;
+  }
+  .jump button {
+    display: none;
+  }
+  .jump select,
+  .jump :deep(a) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .jump select {
+    background: var(--rail);
+    color: var(--on-rail);
+    border: 0;
+    font-weight: 600;
+    flex: 3;
+  }
+  .jump :deep(a) {
+    color: var(--contact);
+  }
+  .chapters {
+    order: 6;
+    margin-top: var(--section-gap);
+  }
+}
+</style>

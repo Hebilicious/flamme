@@ -1,48 +1,20 @@
 <script setup vapor lang="ts">
-/**
- * The moves panel: the move readout with its up/down paging arrows, and the prev/next species
- * navigation (black slabs, the original's `nav`).
- *
- * `NavLink` carries the swipe gesture's keyboard equivalent: `previous` travels back, `next` travels
- * forward.
- *
- * ## The switcher is a summary block and a right-hand arrow column
- *
- * The two arrows page through the species' move list: up is the previous move, down the next. They
- * are a **column flush with the panel's inner edge**, vertically centred on the readout beside them,
- * which is the relationship the reader has to be able to see — the arrows belong to the block they
- * page. The version before this one drew them as 40px circles `rotate(60deg)` (with the glyph
- * counter-rotated) at the panel's extreme right and spread them to the panel's full height: a
- * diagonal glyph that reads as a broken control, a hit target under 44px, and no visual tie to the
- * summary at all. The rotation is gone, the buttons are 44px squares, and the column is centred on
- * the readout it pages (`align-items: center` on the summary grid).
- *
- * The readout's own height is part of the panel's geometry: the pending screen renders the same box
- * with skeleton content (`MoveDisplay` with `move: null`), so the panel is exactly as tall while the
- * route's documents are in flight as it is once they land. That is what makes a list → detail
- * navigation contribute zero layout shift (`test/browser-checks.ts` measures it).
- *
- * ## The arrows' disabled state
- *
- * A disabled arrow is dimmed but still legible (`opacity: 0.5` on the glyph plus an inert border),
- * because the reader has to be able to read *that there is a control here* and that it is not
- * available, not guess at a ghost.
- */
 import { computed } from 'vue';
 
-import { useSpeciesWarm } from '../prefetch.js';
-import { speciesLocation } from '../species-path.js';
 import type { MoveEntry } from '../species-types.js';
 import DownButton from './DownButton.vue';
 import GenerationChips from './GenerationChips.vue';
 import MoveDisplay from './MoveDisplay/MoveDisplay.vue';
-import NavLink from './NavLink.vue';
-import Panel from './Panel.vue';
+import { generationLabel } from '../../shared/dex-search.js';
+import SpeciesNavigation from './SpeciesNavigation.vue';
+import LearnsetTable from './LearnsetTable.vue';
 import UpButton from './UpButton.vue';
 
 const props = defineProps<{
   /** The move on display, or `null` while the screen's documents are in flight. */
   readonly move: MoveEntry | null;
+  readonly moves?: readonly MoveEntry[];
+  readonly types?: readonly string[];
   /** The 1-based position of {@link move} in the species' learnset, for the counter. */
   readonly position: number;
   /** How many moves the species has, for the counter and for the arrows' ends. */
@@ -69,21 +41,6 @@ const emit = defineEmits<{
   readonly selectGeneration: [generation: number];
 }>();
 
-/**
- * Hovering a species link warms that species' page **and its sprite**: the destination hero paints its
- * own `<img>` the frame the route commits, so the bitmap has to be decoded before the press rather
- * than fetched after it (`useSpeciesWarm`, `src/prefetch.ts`).
- */
-const warmSpecies = useSpeciesWarm();
-
-/**
- * The counter's text, `3 / 48`. The dash pair is the pending readout: the species has not answered, so
- * the panel shows the box it will fill rather than a number it does not have. The box itself is a
- * fixed `10ch` (`min-width`), so the panel's geometry is the same before and after the payload lands,
- * and the same across generations: the learnset partitions differ in length (Bulbasaur's 23 in
- * Red/Blue, 48 in Scarlet/Violet) and the box is sized for the largest of them, not for the one on
- * screen.
- */
 const counter = computed(() =>
   props.total === 0 ? '- / -' : `${String(props.position)} / ${String(props.total)}`,
 );
@@ -93,8 +50,19 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
 </script>
 
 <template>
-  <Panel side="right" id="move-panel" title="Moves">
-    <slot name="chain" />
+  <section class="chapter browser" id="moves">
+    <header class="chapter-head">
+      <h2>Learnset</h2>
+      <small>Current move data · learn methods by generation</small>
+    </header>
+    <p
+      v-if="
+        props.speciesGeneration && props.generation && props.speciesGeneration !== props.generation
+      "
+    >
+      Generation {{ generationLabel(props.speciesGeneration) }} unavailable. Showing
+      {{ generationLabel(props.generation) }}.
+    </p>
 
     <GenerationChips
       :generations="props.generations ?? []"
@@ -111,23 +79,15 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
       </span>
     </div>
 
-    <nav class="species-nav">
-      <NavLink
-        :to="speciesLocation(props.id - 1, props.speciesGeneration ?? null)"
-        :disabled="props.id <= 1"
-        direction="back"
-        :prefetch="() => warmSpecies(props.id - 1)"
-      >
-        previous
-      </NavLink>
-      <NavLink
-        :to="speciesLocation(props.id + 1, props.speciesGeneration ?? null)"
-        :prefetch="() => warmSpecies(props.id + 1)"
-      >
-        next
-      </NavLink>
-    </nav>
-  </Panel>
+    <LearnsetTable
+      v-if="props.moves"
+      :moves="props.moves"
+      :types="props.types ?? []"
+      :generation="props.generation ?? null"
+      :id="props.id"
+    />
+    <SpeciesNavigation :id="props.id" :generation="props.speciesGeneration ?? null" />
+  </section>
 </template>
 
 <style scoped>
@@ -135,62 +95,45 @@ const nextDisabled = computed(() => props.loading || props.position >= props.tot
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.5rem;
+  gap: 10px;
+  background: var(--inset);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 16px;
 }
 .move-controls {
   display: flex;
-  flex: 0 0 auto;
   flex-direction: column;
+  gap: 6px;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+}
+.move-controls :deep(.page-button) {
+  border: 1px solid var(--rule);
+  background: var(--panel);
+  border-radius: var(--radius);
+  font-size: 1.25rem;
 }
 .move-counter {
   min-width: 10ch;
-  text-align: right;
-  font-family: var(--readout);
-  font-size: 1.15rem;
-  line-height: 1.3;
-  font-variant-numeric: tabular-nums;
+  text-align: center;
+  font: 500 0.8125rem var(--digits);
   white-space: nowrap;
 }
-.species-nav {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: auto;
-  padding-top: 0.75rem;
+.browser :deep(.species-nav) {
+  margin-top: 12px;
+  border-top: 1px solid var(--divider);
 }
-.species-nav :deep(a),
-.species-nav :deep([data-disabled='true']) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 45%;
-  height: 2.75rem;
-  border-radius: 3px;
-  border-top: 2px solid var(--ink-soft);
-  border-right: 2px solid var(--ink-soft);
-  background: var(--outline);
-  color: white;
-  font-family: var(--readout);
-  font-size: 1.4rem;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+@media (max-width: 22rem) {
+  .move-summary {
+    padding-inline: 8px;
+    gap: 6px;
+  }
+  .move-counter {
+    font-size: 0.75rem;
+  }
 }
-.species-nav :deep([data-disabled='true']) {
-  border: none;
-  background: var(--ink-soft);
-  color: var(--ink-faint);
-}
-.species-nav :deep(a:hover) {
-  background: var(--ink-soft);
-  border-top-color: var(--shell-light);
-  border-right-color: var(--shell-light);
-}
-.species-nav :deep(a:active) {
-  background: var(--shell-deep);
+.browser :deep(.species-nav a:hover) {
+  color: var(--key);
 }
 </style>
