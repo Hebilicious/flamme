@@ -22,6 +22,7 @@ import {
   fragmentKey,
   createClient,
   isPending,
+  NetworkError,
   type Artifact,
   type Client,
   type FieldSpec,
@@ -1458,47 +1459,76 @@ describe('a deferred patch across clearData()', () => {
   });
 });
 
-describe('pinned incremental response paths (FLM-151)', () => {
-  const usersSelection: SubscriptionSelection = {
+const usersSelection: SubscriptionSelection = {
+  fields: {
+    users: {
+      type: 'User',
+      modifiers: '[User]!',
+      keyRaw: 'users',
+      visible: true,
+      selection: {
+        fields: {
+          __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+          id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
+          name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+          bio: {
+            type: 'String',
+            modifiers: 'String',
+            keyRaw: 'bio',
+            visible: true,
+            defer: { label: 'bio', path: ['users'], kind: 'fragment' },
+          },
+        },
+      },
+    },
+  },
+};
+
+const usersDeferredArtifact: Artifact<
+  'query',
+  { users?: readonly (Record<string, unknown> | null)[] }
+> = {
+  name: 'UsersWithDeferredBio',
+  kind: 'query',
+  hash: 'users-deferred-bio',
+  raw: 'query UsersWithDeferredBio { users { id name ... @defer(label: "bio") { bio } } }',
+  rootType: 'Query',
+  stripVariables: [],
+  pluginData: {},
+  deferred: [{ label: 'bio', path: ['users'], kind: 'fragment' }],
+  selection: usersSelection,
+};
+
+const rootDeferredArtifact: Artifact<'query', { species?: Record<string, unknown> }> = {
+  name: 'RootDeferredSpecies',
+  kind: 'query',
+  hash: 'root-deferred-species',
+  raw: 'query RootDeferredSpecies { ... @defer(label: "root") { species { id name } } }',
+  rootType: 'Query',
+  stripVariables: [],
+  pluginData: {},
+  deferred: [{ label: 'root', path: [], kind: 'fragment' }],
+  selection: {
     fields: {
-      users: {
-        type: 'User',
-        modifiers: '[User]!',
-        keyRaw: 'users',
+      species: {
+        type: 'Species',
+        modifiers: 'Species',
+        keyRaw: 'species',
         visible: true,
+        defer: { label: 'root', path: [], kind: 'fragment' },
         selection: {
           fields: {
             __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
             id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
             name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-            bio: {
-              type: 'String',
-              modifiers: 'String',
-              keyRaw: 'bio',
-              visible: true,
-              defer: { label: 'bio', path: ['users'], kind: 'fragment' },
-            },
           },
         },
       },
     },
-  };
+  },
+};
 
-  const usersDeferredArtifact: Artifact<
-    'query',
-    { users?: readonly (Record<string, unknown> | null)[] }
-  > = {
-    name: 'UsersWithDeferredBio',
-    kind: 'query',
-    hash: 'users-deferred-bio',
-    raw: 'query UsersWithDeferredBio { users { id name ... @defer(label: "bio") { bio } } }',
-    rootType: 'Query',
-    stripVariables: [],
-    pluginData: {},
-    deferred: [{ label: 'bio', path: ['users'], kind: 'fragment' }],
-    selection: usersSelection,
-  };
-
+describe('pinned incremental response paths (FLM-151)', () => {
   it('writes deferred patches to the record announced at that path even after the list reorders', async () => {
     const transport = gatedIncrementalTransport(
       {
@@ -1654,34 +1684,6 @@ describe('pinned incremental response paths (FLM-151)', () => {
   });
 
   it('applies a root-level deferred patch at [] even when the initial payload was empty {}', async () => {
-    const rootDeferredArtifact: Artifact<'query', { species?: Record<string, unknown> }> = {
-      name: 'RootDeferredSpecies',
-      kind: 'query',
-      hash: 'root-deferred-species',
-      raw: 'query RootDeferredSpecies { ... @defer(label: "root") { species { id name } } }',
-      rootType: 'Query',
-      stripVariables: [],
-      pluginData: {},
-      deferred: [{ label: 'root', path: [], kind: 'fragment' }],
-      selection: {
-        fields: {
-          species: {
-            type: 'Species',
-            modifiers: 'Species',
-            keyRaw: 'species',
-            visible: true,
-            defer: { label: 'root', path: [], kind: 'fragment' },
-            selection: {
-              fields: {
-                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-                id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },
-                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-              },
-            },
-          },
-        },
-      },
-    };
     const transport = gatedIncrementalTransport({}, [
       {
         path: [],
@@ -1706,5 +1708,304 @@ describe('pinned incremental response paths (FLM-151)', () => {
     expect(store.state.deferred).toEqual({ root: 'ready' });
     expect(store.state.data?.species).toEqual({ id: 1, name: 'Bulbasaur' });
     client.dispose();
+  });
+});
+
+describe('incremental stream completeness, errors and premature EOF (FLM-152)', () => {
+  async function sendMultipart<TData>(
+    parts: readonly Record<string, unknown>[],
+    artifact: Artifact<'query', TData>,
+    variables: Record<string, unknown> = { id: 1 },
+    keys: Readonly<Record<string, readonly string[]>> = { Species: ['id'] },
+  ): Promise<{
+    readonly client: Client;
+    readonly state: QueryResult<TData>;
+    readonly snapshots: readonly QueryResult<TData>[];
+  }> {
+    const body =
+      parts
+        .map(
+          (part) =>
+            `\r\n---\r\nContent-Type: application/json; charset=utf-8\r\n\r\n${JSON.stringify(part)}`,
+        )
+        .join('') + '\r\n-----\r\n';
+    const response = responseWith(body, 'multipart/mixed; boundary="-"');
+    const client = createClient({
+      fetch: async () =>
+        readTransportResponse(response, () => {
+          throw new Error('expected multipart');
+        }),
+      keys,
+      defaultKeys: ['id'],
+    });
+    const store = client.observe({ artifact, variables });
+    const snapshots: QueryResult<TData>[] = [];
+    store.subscribe((result) => snapshots.push(result));
+    await store.send();
+    return { client, state: store.state, snapshots };
+  }
+
+  it('writes every patch when the final part carries multiple patches (hasNext: false)', async () => {
+    const { client, state } = await sendMultipart(
+      [
+        {
+          data: {
+            users: [
+              { __typename: 'User', id: 'A', name: 'Alice' },
+              { __typename: 'User', id: 'B', name: 'Bob' },
+            ],
+          },
+          hasNext: true,
+        },
+        {
+          incremental: [
+            { path: ['users', 0], data: { bio: 'Alice bio' }, label: 'bio' },
+            { path: ['users', 1], data: { bio: 'Bob bio' }, label: 'bio' },
+          ],
+          hasNext: false,
+        },
+      ],
+      usersDeferredArtifact,
+      {},
+      { User: ['id'] },
+    );
+
+    expect(client.cache.storage.get('User:A', 'bio')).toBe('Alice bio');
+    expect(client.cache.storage.get('User:B', 'bio')).toBe('Bob bio');
+    expect(state.hasNext).toBe(false);
+    expect(state.deferred).toEqual({ bio: 'ready' });
+    expect(state.errors).toBeNull();
+    client.dispose();
+  });
+
+  it('delivers completed[].errors from a later 2024 part and keeps the failed target pending', async () => {
+    const { client, state } = await sendMultipart(
+      [
+        {
+          data: { species: { __typename: 'Species', id: 1 } },
+          pending: [{ id: '0', label: 'chain', path: ['species'] }],
+          hasNext: true,
+        },
+        {
+          completed: [{ id: '0', errors: [{ message: 'completed resolver failed' }] }],
+          hasNext: false,
+        },
+      ],
+      deferredArtifact,
+    );
+
+    expect(state.hasNext).toBe(false);
+    expect(state.deferred).toEqual({ chain: 'pending' });
+    expect(state.errors?.some((err) => err.message === 'completed resolver failed')).toBe(true);
+    client.dispose();
+  });
+
+  it('delivers part-level errors from a later part with no incremental entries', async () => {
+    const { client, state } = await sendMultipart(
+      [
+        { data: { species: { __typename: 'Species', id: 1 } }, hasNext: true },
+        { errors: [{ message: 'part-level stream failure' }], hasNext: false },
+      ],
+      deferredArtifact,
+    );
+
+    expect(state.hasNext).toBe(false);
+    expect(state.deferred).toEqual({ chain: 'pending' });
+    expect(state.errors?.some((err) => err.message === 'part-level stream failure')).toBe(true);
+    client.dispose();
+  });
+
+  it('reports a NetworkError and leaves undelivered targets pending when a stream ends without hasNext: false', async () => {
+    const { client, state } = await sendMultipart(
+      [{ data: { species: { __typename: 'Species', id: 1 } }, hasNext: true }],
+      deferredArtifact,
+    );
+
+    expect(state.hasNext).toBe(false);
+    expect(state.deferred).toEqual({ chain: 'pending' });
+    expect(state.errors?.some((err) => err instanceof NetworkError)).toBe(true);
+    client.dispose();
+  });
+
+  it('reverts a previously delivered target back to pending when a later completed[] part reports errors', async () => {
+    const { client, state } = await sendMultipart(
+      [
+        {
+          data: { species: { __typename: 'Species', id: 1 } },
+          pending: [{ id: '0', label: 'chain', path: ['species'] }],
+          hasNext: true,
+        },
+        {
+          incremental: [
+            {
+              id: '0',
+              data: { evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }] },
+            },
+          ],
+          hasNext: true,
+        },
+        {
+          completed: [{ id: '0', errors: [{ message: 'late completion failure' }] }],
+          hasNext: false,
+        },
+      ],
+      deferredArtifact,
+    );
+
+    expect(state.hasNext).toBe(false);
+    expect(state.deferred).toEqual({ chain: 'pending' });
+    expect(state.errors?.some((err) => err.message === 'late completion failure')).toBe(true);
+    client.dispose();
+  });
+
+  it('marks a delivered @stream target ready on an empty terminal { hasNext: false } part or same-part completed[]', async () => {
+    const emptyTerminal = await sendMultipart(
+      [
+        {
+          data: {
+            species: {
+              __typename: 'Species',
+              id: 1,
+              moves: [{ __typename: 'Move', name: 'tackle' }],
+            },
+          },
+          hasNext: true,
+        },
+        {
+          incremental: [
+            {
+              path: ['species', 'moves', 1],
+              items: [{ __typename: 'Move', name: 'ember' }],
+              label: 'moves',
+            },
+          ],
+          hasNext: true,
+        },
+        { hasNext: false },
+      ],
+      streamArtifact,
+      { id: 1 },
+      { Species: ['id'], Move: ['name'] },
+    );
+    expect(emptyTerminal.state.hasNext).toBe(false);
+    expect(emptyTerminal.state.deferred).toEqual({ moves: 'ready' });
+    expect(emptyTerminal.state.errors).toBeNull();
+    emptyTerminal.client.dispose();
+
+    const dualArtifact: Artifact<'query', { species?: Record<string, unknown> | null }> = {
+      ...streamArtifact,
+      name: 'StreamAndDeferDual',
+      hash: 'stream-and-defer-dual',
+      deferred: [
+        ...(streamArtifact.deferred ?? []),
+        { label: 'chain', path: ['species'], kind: 'fragment' },
+      ],
+      selection: {
+        fields: {
+          species: {
+            ...streamArtifact.selection.fields!['species']!,
+            selection: {
+              fields: {
+                ...streamArtifact.selection.fields!['species']!.selection!.fields,
+                evolution_chain: {
+                  ...evolutionChainSelection.fields!['evolution_chain']!,
+                  defer: { label: 'chain', path: ['species'], kind: 'fragment' },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    const samePart = await sendMultipart(
+      [
+        {
+          data: {
+            species: {
+              __typename: 'Species',
+              id: 1,
+              moves: [{ __typename: 'Move', name: 'tackle' }],
+            },
+          },
+          pending: [
+            { id: '1', path: ['species', 'moves'] },
+            { id: '2', label: 'chain', path: ['species'] },
+          ],
+          hasNext: true,
+        },
+        {
+          incremental: [{ id: '1', items: [{ __typename: 'Move', name: 'ember' }], subPath: [1] }],
+          completed: [{ id: '1' }],
+          hasNext: true,
+        },
+        {
+          incremental: [
+            {
+              id: '2',
+              data: { evolution_chain: [{ __typename: 'Species', id: 2, name: 'Ivysaur' }] },
+            },
+          ],
+          completed: [{ id: '2' }],
+          hasNext: false,
+        },
+      ],
+      dualArtifact,
+      { id: 1 },
+      { Species: ['id'], Move: ['name'] },
+    );
+    expect(
+      samePart.snapshots.some(
+        (snapshot) =>
+          snapshot.hasNext &&
+          snapshot.deferred.moves === 'ready' &&
+          snapshot.deferred.chain === 'pending',
+      ),
+    ).toBe(true);
+    expect(samePart.state.hasNext).toBe(false);
+    expect(samePart.state.deferred).toEqual({ moves: 'ready', chain: 'ready' });
+    expect(samePart.state.errors).toBeNull();
+    samePart.client.dispose();
+  });
+
+  it('keeps an undelivered fragment pending on a payload-less completed[] entry and preserves ready root fragments across part-level errors', async () => {
+    const undelivered = await sendMultipart(
+      [
+        {
+          data: { species: { __typename: 'Species', id: 1 } },
+          pending: [{ id: '0', label: 'chain', path: ['species'] }],
+          hasNext: true,
+        },
+        { completed: [{ id: '0' }], hasNext: false },
+      ],
+      deferredArtifact,
+    );
+    expect(undelivered.state.hasNext).toBe(false);
+    expect(undelivered.state.deferred).toEqual({ chain: 'pending' });
+    undelivered.client.dispose();
+
+    const partError = await sendMultipart(
+      [
+        { data: {}, hasNext: true },
+        {
+          incremental: [
+            {
+              path: [],
+              data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+              label: 'root',
+            },
+          ],
+          hasNext: true,
+        },
+        { errors: [{ message: 'unrelated stream error' }], hasNext: false },
+      ],
+      rootDeferredArtifact,
+      {},
+    );
+    expect(partError.state.hasNext).toBe(false);
+    expect(partError.state.deferred).toEqual({ root: 'ready' });
+    expect(partError.state.errors?.some((err) => err.message === 'unrelated stream error')).toBe(
+      true,
+    );
+    partError.client.dispose();
   });
 });
