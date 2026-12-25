@@ -1,0 +1,8 @@
+{
+  "summary": "Enable runtime observer plugins outside Vite using the DEV flag while preserving 0-byte production builds.",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "tooling": "patch"
+  }
+}
