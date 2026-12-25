@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 174
+exports: 176
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -639,6 +639,18 @@ interface Diagnostic {
   readonly location: SourceLocation;
   readonly related?: readonly RelatedInformation[];
   readonly hint?: string;
+  readonly fix?: DiagnosticFix;
+}
+```
+
+### `DiagnosticFix`
+
+`interface` · `src/diagnostics.ts`
+
+```ts
+interface DiagnosticFix {
+  readonly title: string;
+  readonly edits: readonly TextFixEdit[];
 }
 ```
 
@@ -671,6 +683,24 @@ interface SourceLocation {
   readonly line: number;
   readonly column: number;
   readonly length: number;
+}
+```
+
+### `TextFixEdit`
+
+`interface` · `src/diagnostics.ts`
+
+```ts
+interface TextFixEdit {
+  readonly file: string;
+  readonly startLine: number;
+  readonly startColumn: number;
+  readonly endLine: number;
+  readonly endColumn: number;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly expectedText: string;
+  readonly newText: string;
 }
 ```
 
