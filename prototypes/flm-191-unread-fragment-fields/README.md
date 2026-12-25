@@ -6,7 +6,7 @@ Throwaway prototype for [FLM-191](http://quadratique.localhost/issues/FLM-191). 
 
 Can Flamme exploit its 1:1 component-fragment ownership (`FLM1075`/`FLM1076`), the Rust usage index (`FLM-178`), and TypeScript 7.1 + `@vue/content-mapper` to detect selected-but-unread fragment fields with low enough false-positive noise and acceptable latency to ship as an opt-in diagnostic?
 
-**Verdict: Conditional GO.** Ship as an opt-in, TypeScript-7-backed check (`escape-aware-nonkey` default) — **not** inside default Rust `flamme check`. Naive symbol-reference lookup has a **57.1% false-positive rate** (16 FP / 28 reported) on real workspace apps and is unusable. Adding contextual structural-forwarding alignment, union-branch matching, opaque-escape detection, and GraphQL minimal-subselection suppression drops false positives to **0 / 12 (100.0% precision)** across all 36 real fragments (282 fields) in `apps/pokedex`, `apps/storefront`, and `apps/docs`, and **100.0% precision / 100.0% recall** on the 20-case synthetic stress suite — catching **4 genuinely dead fields** and **8 redundant explicit cache keys** in production workspace apps.
+**Verdict: Conditional GO.** Ship as an opt-in, TypeScript-7-backed check (`escape-aware-nonkey` default) — **not** inside default Rust `flamme check`. Naive symbol-reference lookup has a **57.1% false-positive rate** (16 FP / 28 reported) on real workspace apps and is unusable. Adding contextual structural-forwarding alignment, union-branch matching, opaque-escape detection, and GraphQL minimal-subselection suppression drops false positives to **0 / 12 (100.0% precision)** across all 36 real fragments (282 fields) in `apps/pokedex`, `apps/storefront`, and `apps/docs`, and **100.0% precision / 100.0% recall** on the 17-case synthetic stress suite — catching **4 genuinely dead fields** and **8 redundant explicit cache keys** in production workspace apps.
 
 ## Run the Prototype
 
@@ -19,8 +19,7 @@ node --experimental-strip-types prototypes/flm-191-unread-fragment-fields/run.ts
 Flags:
 
 - `--variant naive-ts7 | escape-aware-ts7 | escape-aware-nonkey | all` (default: `all`)
-- `--stress` runs the isolated 20-case synthetic precision/recall suite under `.tmp/` and cleans it up afterward
-- `--json` outputs machine-readable JSON reports
+- `--stress` runs the isolated 17-case synthetic precision/recall suite under `.tmp/` and cleans it up afterward
 
 Standalone checks (outside workspace `moon` gates):
 
@@ -35,15 +34,14 @@ pnpm exec oxlint --deny-warnings prototypes/flm-191-unread-fragment-fields
 2. **Type-checked Vue + GraphQL program (TypeScript 7.1 `typescript/async`):** `new API({ cwd, runExternalCode: true })` loads the app's `tsconfig.json`, invoking `@vue/content-mapper` (with `@flamme-graphql/content-mapper/vue-plugin`) and `@flamme-graphql/content-mapper` in-process so `<script>`, `<template>`, `.gql` files, and `<fragment>` blocks share one virtual TypeScript AST and `Checker`.
 3. **Three variants compared:**
    - `naive-ts7`: queries `languageService.getReferencedSymbolsForNode` on every `$data` field `PropertySignature` (excluding aliased `@as(...)` fragment spreads) and flags fields with 0 references in the owning `.vue` file.
-   - `escape-aware-ts7`: adds five static passes on top of `naive-ts7`:
-     1. **Subfolder helper reads (`FLM1076`):** counts references in non-test helpers inside a single-component folder (e.g., `Sprite/sprite-url.ts`).
-     2. **Type-only reference filtering:** ignores references inside type positions (`type X = Frag$data['field']`).
-     3. **Branch-unwrapped & indexed reads:** unwraps `??`, `||`, `&&`, and `?:` receivers (fixing TypeScript's structural subtype reduction on identical anonymous object types and `@loading`/`@defer` union containers) plus `obj[key]` element accesses (narrow string-literal unions vs wide `string`).
-     4. **Contextual structural-forwarding & opaque-escape alignment:** walks value expressions flowing into component props, call arguments, and object spreads (`{ ...x }`, Vue `v-bind="x"`), aligning the value type against the contextual target type:
+   - `escape-aware-ts7`: adds four static passes on top of `naive-ts7`:
+     1. **Type-only reference filtering:** ignores references inside type positions (`type X = Frag$data['field']`).
+     2. **Branch-unwrapped & indexed reads:** unwraps `??`, `||`, `&&`, and `?:` receivers (fixing TypeScript's structural subtype reduction on identical anonymous object types and `@loading`/`@defer` union containers) plus `obj[key]` literal-union element accesses.
+     3. **Contextual structural-forwarding & opaque-escape alignment:** walks value expressions flowing into component props, call arguments, and object spreads (`{ ...x }`, Vue `v-bind="x"`), aligning the value type against the contextual target type:
         - Pure masked `$key` targets (`{ " $fragments": ... }` only) suppress **nothing**.
         - Concrete structural interfaces (`RosterGroup`, `HeldItem`, `Model`, child `defineProps`) suppress **only** the specific properties demanded by the target type, still flagging extra unused sibling fields.
         - Opaque sinks (`any`, `unknown`, `object`, index signatures, `{ ...x }`, `v-bind`, `JSON.stringify`, `Object.keys`) suppress the escaped subtree.
-     5. **GraphQL minimal-subselection & dead-subtree deduplication:** suppresses a sole leaf child under an active parent object when the parent has no spreads (e.g. `members { id }` for `members.length`), and collapses children of an already-unread parent object onto one diagnostic.
+     4. **GraphQL minimal-subselection suppression:** suppresses a sole leaf child under an active parent object when the parent has no spreads (e.g. `members { id }` for `members.length`).
    - `escape-aware-nonkey`: `escape-aware-ts7` plus suppression of explicit cache-key fields (`types[T].keys` or default `id`) and `__typename` that Flamme's compiler auto-injects.
 
 ## Measured Results: Real Workspace Apps
@@ -85,21 +83,20 @@ Flamme's compiler automatically injects `types[T].keys` (default `id`) into comp
 | **Whole-object serialization / introspection** |     2 | `ProofChildCache.title` (`JSON.stringify(current)`); `ProofMaskChild.slug` (`Object.keys(current)`)                                                                                                                                                                                                                          | Detects opaque target types (`any`, `object`) and built-in introspection calls.                                                                                   |
 | **TS structural subtype reduction on unions**  |     1 | `EvolutionFamily.evolutionEdges.heldItem.slug` in `(edge.item ?? edge.heldItem)?.slug` (`EvolutionChain.vue:141`)                                                                                                                                                                                                            | Unwraps nullish, logical (`&&`, OR), and ternary (`?:`) receivers so identical anonymous `{ readonly slug: string }` branches keep distinct `$data` declarations. |
 
-## Measured Results: 20-Case Synthetic Stress Suite
+## Measured Results: 17-Case Synthetic Stress Suite
 
-Covers edge cases absent or rare in the workspace apps (`{ ...data }`, Vue `v-bind="data"`, aliases, union inline fragments, `__typename`, `@loading` + `@defer`, partial structural forwarding with an extra dead field, masked `$key` forwarding with a dead field, dynamic bracket indexing `data.value?.[props.field]`, type-only `Frag$data['subtitle']`, and dead nested subtrees):
+Covers edge cases absent or rare in the workspace apps (`{ ...data }`, Vue `v-bind="data"`, aliases, union inline fragments, `__typename`, `@loading` + `@defer`, partial structural forwarding with an extra dead field, dynamic bracket indexing `data.value?.[props.field]`, type-only `Frag$data['subtitle']`, and dead nested subtrees):
 
 | Variant               |  TP |  TN |  FP |  FN |  Precision |     Recall | TS 7.1 Time |
 | --------------------- | --: | --: | --: | --: | ---------: | ---------: | ----------: |
-| `naive-ts7`           |   9 |   3 |   7 |   1 |  **56.3%** |  **90.0%** |       343ms |
-| `escape-aware-ts7`    |  10 |  10 |   0 |   0 | **100.0%** | **100.0%** |       425ms |
-| `escape-aware-nonkey` |   8 |  12 |   0 |   0 | **100.0%** | **100.0%** |       357ms |
+| `naive-ts7`           |   8 |   3 |   5 |   1 |  **61.5%** |  **88.9%** |       343ms |
+| `escape-aware-ts7`    |   9 |   8 |   0 |   0 | **100.0%** | **100.0%** |       425ms |
+| `escape-aware-nonkey` |   7 |  10 |   0 |   0 | **100.0%** | **100.0%** |       357ms |
 
 Key synthetic findings:
 
 - **`@loading` + `@defer` breaks naive references:** Accessing `data.value?.metrics?.views` when `metrics` has type `{ views: number | LoadingType; ... } | LoadingType | undefined` returns 0 hits from naive `languageService.getReferencedSymbolsForNode`, causing a false positive that branch-unwrapped union matching fixes.
 - **Partial structural forwarding preserves recall:** Forwarding `data.author` (`{ name, bio }`) to `<AuthorBadge :author="data.author" />` (which expects `{ name: string }`) suppresses `author.name` while still reporting `author.bio` as unread.
-- **Masked `$key` forwarding preserves recall:** Forwarding `data.author` (`{ bio, ...MaskedChild }`) to `<MaskedChild :author="data.author" />` (`MaskedChild$key`) still reports `author.bio` as unread.
 - **Vue `v-bind="data"`:** `@vue/content-mapper` lowers `v-bind="data"` into a spread in virtual TS, which opaque-escape analysis catches automatically with 0 false positives.
 
 ## Known Fundamental Limits

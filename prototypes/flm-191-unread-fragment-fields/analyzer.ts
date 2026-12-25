@@ -14,8 +14,7 @@
  *   selections that Flamme's compiler auto-injects.
  */
 
-import { readdirSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 
 import {
   analyzeSchemaUsage,
@@ -44,9 +43,7 @@ import {
   isConditionalExpression,
   isElementAccessExpression,
   isIdentifier,
-  isIndexedAccessTypeNode,
   isIntersectionTypeNode,
-  isLiteralTypeNode,
   isParenthesizedExpression,
   isParenthesizedTypeNode,
   isPropertyAccessExpression,
@@ -76,34 +73,24 @@ export type AnalysisVariant = 'naive-ts7' | 'escape-aware-ts7' | 'escape-aware-n
 /** Reason a field with zero direct symbol references in its owner was suppressed. */
 export type SuppressionReason =
   | 'direct-read'
-  | 'subfolder-helper-read'
   | 'union-branch-read'
   | 'indexed-read'
   | 'structural-forwarding'
   | 'opaque-escape'
   | 'minimal-subselection'
-  | 'unread-ancestor'
   | 'explicit-cache-key';
 
 /** One analyzed field selection inside a component-owned fragment. */
 export interface AnalyzedField {
   readonly fragment: string;
   readonly fragmentFile: string;
-  readonly ownerFile: string;
   readonly path: string;
-  readonly responseKey: string;
-  readonly parentPath: string;
-  readonly parentType: string | undefined;
-  readonly schemaField: string | undefined;
   readonly coordinate: string | undefined;
   readonly line: number | undefined;
   readonly column: number | undefined;
   readonly isLeaf: boolean;
   readonly isCacheKey: boolean;
   readonly isTypename: boolean;
-  readonly directOwnerRefCount: number;
-  readonly subfolderHelperRefCount: number;
-  readonly externalRefFiles: readonly string[];
   readonly resolution: SuppressionReason | 'unread';
   readonly evidence: string;
 }
@@ -140,7 +127,6 @@ interface FragmentRecord {
   readonly absFile: string;
   readonly ownerAbs: string;
   readonly ownerRel: string;
-  readonly isSingleComponentFolder: boolean;
   readonly rustSites: readonly RustFieldSite[];
 }
 
@@ -155,38 +141,13 @@ interface RustFieldSite {
 }
 
 const FLAMME_BRAND_PROPERTIES = new Set([' $fragments', ' $loadingFrame']);
-
-const NON_ESCAPING_CALLEES = new Set([
+const NON_ESCAPING_FLAMME_CALLS = new Set([
   'isPending',
   'isComplete',
-  'isLoading',
-  'isDeferred',
   'fragmentProp',
   'createFragmentRef',
-  'useFragment',
-  'useDeferred',
-  'watch',
-  'watchEffect',
-  'watchPostEffect',
-  'computed',
-  'ref',
-  'shallowRef',
-  'readonly',
-  'toRef',
-  'toRefs',
-  'unref',
-  'Boolean',
 ]);
-
 const MAX_TYPE_WALK_DEPTH = 6;
-const OPAQUE_BUILTIN_OBJECTS = new Set(['JSON', 'Object']);
-const OPAQUE_OBJECT_METHODS = new Set([
-  'keys',
-  'values',
-  'entries',
-  'assign',
-  'getOwnPropertyNames',
-]);
 
 function isAliasedSpreadPropertyType(typeNode: TypeNode | undefined): boolean {
   if (typeNode === undefined) {
@@ -315,25 +276,6 @@ function unwrapNamedGraphqlType(graphqlType: string): string {
   return graphqlType.replaceAll(/[[\]!]/gu, '');
 }
 
-function isSingleComponentDir(vueFilePath: string): boolean {
-  try {
-    const dir = dirname(vueFilePath);
-    const vueFiles = readdirSync(dir).filter((entry) => entry.endsWith('.vue'));
-    return vueFiles.length === 1;
-  } catch {
-    return false;
-  }
-}
-
-function isTestFilePath(relPath: string): boolean {
-  return (
-    relPath.startsWith('test/') ||
-    relPath.includes('/test/') ||
-    relPath.includes('/__tests__/') ||
-    /\.(?:test|spec|test-d)\.[cm]?[jt]sx?$/u.test(relPath)
-  );
-}
-
 function isCacheKeyOnType(
   config: ResolvedConfig,
   parentType: string | undefined,
@@ -408,13 +350,14 @@ async function isExternalLibType(type: TsType): Promise<boolean> {
   return firstDecl !== undefined && firstDecl.path.includes('/node_modules/');
 }
 
-async function collectReachableTrackedDeclKeys(
+async function recordOpaqueReachableKeys(
   type: TsType,
   checker: Checker,
   project: Project,
   trackedDeclKeys: ReadonlySet<string>,
-  out: Set<string>,
-  visited: Set<number>,
+  opaqueMatches: Map<string, string>,
+  label: string,
+  visited: Set<number> = new Set(),
   depth = 0,
 ): Promise<void> {
   if (depth > MAX_TYPE_WALK_DEPTH || visited.has(type.id)) {
@@ -425,12 +368,13 @@ async function collectReachableTrackedDeclKeys(
     const members = await type.getTypes();
     await Promise.all(
       members.map((member) =>
-        collectReachableTrackedDeclKeys(
+        recordOpaqueReachableKeys(
           member,
           checker,
           project,
           trackedDeclKeys,
-          out,
+          opaqueMatches,
+          label,
           visited,
           depth,
         ),
@@ -441,12 +385,13 @@ async function collectReachableTrackedDeclKeys(
   if (await checker.isArrayLikeType(type)) {
     const elemType = await type.getNumberIndexType();
     if (elemType !== undefined) {
-      await collectReachableTrackedDeclKeys(
+      await recordOpaqueReachableKeys(
         elemType,
         checker,
         project,
         trackedDeclKeys,
-        out,
+        opaqueMatches,
+        label,
         visited,
         depth + 1,
       );
@@ -471,16 +416,17 @@ async function collectReachableTrackedDeclKeys(
         checker.getTypeOfSymbol(prop),
       ]);
       for (const key of declKeys) {
-        if (trackedDeclKeys.has(key)) {
-          out.add(key);
+        if (trackedDeclKeys.has(key) && !opaqueMatches.has(key)) {
+          opaqueMatches.set(key, label);
         }
       }
-      await collectReachableTrackedDeclKeys(
+      await recordOpaqueReachableKeys(
         propType,
         checker,
         project,
         trackedDeclKeys,
-        out,
+        opaqueMatches,
+        label,
         visited,
         depth + 1,
       );
@@ -580,20 +526,14 @@ async function alignValueToTargetType(
     return;
   }
   if (await isOpaqueTargetType(targetType)) {
-    const reachable = new Set<string>();
-    await collectReachableTrackedDeclKeys(
+    await recordOpaqueReachableKeys(
       valType,
       checker,
       project,
       trackedDeclKeys,
-      reachable,
-      new Set(),
+      opaqueMatches,
+      label,
     );
-    for (const key of reachable) {
-      if (!opaqueMatches.has(key)) {
-        opaqueMatches.set(key, label);
-      }
-    }
     return;
   }
   if (valType.isUnionType() || valType.isIntersectionType()) {
@@ -713,36 +653,33 @@ async function alignValueToTargetType(
   );
 }
 
-function describeCallee(call: CallExpression): {
+function classifyCall(call: CallExpression): {
   readonly name: string;
-  readonly isNonEscaping: boolean;
-  readonly isOpaqueBuiltin: boolean;
+  readonly skip: boolean;
+  readonly opaque: boolean;
 } {
   const expr = call.expression;
   if (isIdentifier(expr)) {
     const name = expr.text;
     return {
       name,
-      isNonEscaping: name.startsWith('__VLS_') || NON_ESCAPING_CALLEES.has(name),
-      isOpaqueBuiltin: name === 'structuredClone',
+      skip: name.startsWith('__VLS_') || NON_ESCAPING_FLAMME_CALLS.has(name),
+      opaque: false,
     };
   }
   if (isPropertyAccessExpression(expr)) {
     const propName = expr.name.text;
     const objName = isIdentifier(expr.expression) ? expr.expression.text : '';
-    const qualified = objName.length > 0 ? `${objName}.${propName}` : propName;
-    const isOpaqueBuiltin =
-      (objName === 'JSON' && propName === 'stringify') ||
-      (OPAQUE_BUILTIN_OBJECTS.has(objName) && OPAQUE_OBJECT_METHODS.has(propName));
-    const isNonEscaping =
-      objName.startsWith('__VLS_') ||
-      propName.startsWith('__VLS_') ||
-      objName === 'console' ||
-      NON_ESCAPING_CALLEES.has(propName) ||
-      propName === 'has';
-    return { name: qualified, isNonEscaping, isOpaqueBuiltin };
+    const name = objName.length > 0 ? `${objName}.${propName}` : propName;
+    return {
+      name,
+      skip: objName.startsWith('__VLS_') || propName.startsWith('__VLS_'),
+      opaque:
+        (objName === 'JSON' && propName === 'stringify') ||
+        (objName === 'Object' && propName === 'keys'),
+    };
   }
-  return { name: '<call>', isNonEscaping: false, isOpaqueBuiltin: false };
+  return { name: '<call>', skip: false, opaque: false };
 }
 
 function collectOwnerAstNodes(ownerSf: SourceFile): {
@@ -827,18 +764,6 @@ function matchRustSite(
 }
 
 function inferRootTypeName(fragmentSf: SourceFile, fragmentName: string): string | undefined {
-  const ownerAlias = `__FlammeOwner_${fragmentName}`;
-  for (const stmt of fragmentSf.statements) {
-    if (
-      isTypeAliasDeclaration(stmt) &&
-      stmt.name.text === ownerAlias &&
-      isIndexedAccessTypeNode(stmt.type) &&
-      isLiteralTypeNode(stmt.type.indexType) &&
-      isStringLiteral(stmt.type.indexType.literal)
-    ) {
-      return stmt.type.indexType.literal.text;
-    }
-  }
   const match = new RegExp(
     `"[^"]*:${fragmentName}":\\s*\\{\\s*readonly\\s+owner:\\s*"([^"]+)"`,
     'u',
@@ -858,7 +783,6 @@ function extractFragmentsFromUsage(
       readonly absFile: string;
       readonly ownerAbs: string;
       readonly ownerRel: string;
-      readonly isSingleComponentFolder: boolean;
       readonly rustSites: RustFieldSite[];
     }
   >();
@@ -887,7 +811,6 @@ function extractFragmentsFromUsage(
           absFile,
           ownerAbs,
           ownerRel: relative(appDir, ownerAbs),
-          isSingleComponentFolder: isSingleComponentDir(ownerAbs),
           rustSites: [],
         };
         byKey.set(key, record);
@@ -908,7 +831,6 @@ function extractFragmentsFromUsage(
 }
 
 async function analyzeSingleFragment(options: {
-  readonly appDir: string;
   readonly config: ResolvedConfig;
   readonly variant: AnalysisVariant;
   readonly frag: FragmentRecord;
@@ -916,7 +838,7 @@ async function analyzeSingleFragment(options: {
   readonly checker: Checker;
   readonly languageService: LanguageService;
 }): Promise<readonly AnalyzedField[]> {
-  const { appDir, config, variant, frag, project, checker, languageService } = options;
+  const { config, variant, frag, project, checker, languageService } = options;
   const [fragmentSf, ownerSf] = await Promise.all([
     project.program.getSourceFile(frag.absFile),
     project.program.getSourceFile(frag.ownerAbs),
@@ -956,10 +878,7 @@ async function analyzeSingleFragment(options: {
     }
   }
 
-  const ownerDir = dirname(frag.ownerAbs);
   const directOwnerCounts = new Map<string, number>();
-  const subfolderHelperCounts = new Map<string, number>();
-  const externalFilesByPath = new Map<string, readonly string[]>();
   const unreadProps: DataPropRecord[] = [];
 
   const refResults = await Promise.all(
@@ -981,10 +900,11 @@ async function analyzeSingleFragment(options: {
 
   for (const { prop, resolvedNodes } of refResults) {
     let ownerHits = 0;
-    let helperHits = 0;
-    const externalFiles = new Set<string>();
 
     for (const { handle, resolved } of resolvedNodes) {
+      if (handle.path !== frag.ownerAbs) {
+        continue;
+      }
       const isSelf =
         handle.path === frag.absFile &&
         resolved !== undefined &&
@@ -996,30 +916,11 @@ async function analyzeSingleFragment(options: {
       if (variant !== 'naive-ts7' && resolved !== undefined && isInsideTypeContext(resolved)) {
         continue;
       }
-      const relPath = relative(appDir, handle.path);
-      if (relPath.startsWith('.flamme/') || isTestFilePath(relPath)) {
-        continue;
-      }
-      if (handle.path === frag.ownerAbs) {
-        ownerHits += 1;
-      } else if (
-        frag.isSingleComponentFolder &&
-        dirname(handle.path) === ownerDir &&
-        !handle.path.endsWith('.gql') &&
-        !handle.path.endsWith('.graphql')
-      ) {
-        helperHits += 1;
-        externalFiles.add(relPath);
-      } else if (handle.path !== frag.absFile) {
-        externalFiles.add(relPath);
-      }
+      ownerHits += 1;
     }
 
     directOwnerCounts.set(prop.path, ownerHits);
-    subfolderHelperCounts.set(prop.path, helperHits);
-    externalFilesByPath.set(prop.path, [...externalFiles].toSorted());
-
-    if (ownerHits === 0 && (variant === 'naive-ts7' || helperHits === 0)) {
+    if (ownerHits === 0) {
       unreadProps.push(prop);
     }
   }
@@ -1075,41 +976,14 @@ async function analyzeSingleFragment(options: {
           checker.getTypeAtLocation(elemAccess.argumentExpression),
           checker.getTypeAtLocation(elemAccess.expression),
         ]);
-        const nonNullRecv = await checker.getNonNullableType(recvType);
         const argMembers = argType.isUnionType() ? await argType.getTypes() : [argType];
-        const literalKeys: string[] = [];
-        let isWideStringKey = false;
-        for (const member of argMembers) {
-          if (member.isStringLiteralType()) {
-            literalKeys.push(member.value);
-          } else if (
-            (member.flags & (TypeFlags.String | TypeFlags.Any | TypeFlags.Unknown)) !==
-            0
-          ) {
-            isWideStringKey = true;
-          }
-        }
-        if (isWideStringKey) {
-          const reachable = new Set<string>();
-          await collectReachableTrackedDeclKeys(
-            nonNullRecv,
-            checker,
-            project,
-            trackedDeclKeys,
-            reachable,
-            new Set(),
-          );
-          for (const key of reachable) {
-            if (!opaqueHits.has(key)) {
-              opaqueHits.set(key, 'dynamic index [string]');
-            }
-          }
-          return;
-        }
-        const relevantKeys = literalKeys.filter((keyName) => unreadNameSet.has(keyName));
+        const relevantKeys = argMembers
+          .filter((member) => member.isStringLiteralType() && unreadNameSet.has(member.value))
+          .map((member) => (member.isStringLiteralType() ? member.value : ''));
         if (relevantKeys.length === 0) {
           return;
         }
+        const nonNullRecv = await checker.getNonNullableType(recvType);
         const recvMembers = nonNullRecv.isUnionType()
           ? await nonNullRecv.getTypes()
           : [nonNullRecv];
@@ -1157,28 +1031,22 @@ async function analyzeSingleFragment(options: {
 
     await Promise.all(
       ownerAst.calls.map(async (call) => {
-        const callee = describeCallee(call);
-        if (callee.isNonEscaping) {
+        const callee = classifyCall(call);
+        if (callee.skip) {
           return;
         }
         await Promise.all(
           call.arguments.map(async (arg) => {
             const valType = await checker.getTypeAtLocation(arg);
-            if (callee.isOpaqueBuiltin) {
-              const reachable = new Set<string>();
-              await collectReachableTrackedDeclKeys(
+            if (callee.opaque) {
+              await recordOpaqueReachableKeys(
                 valType,
                 checker,
                 project,
                 trackedDeclKeys,
-                reachable,
-                new Set(),
+                opaqueHits,
+                `call:${callee.name}`,
               );
-              for (const key of reachable) {
-                if (!opaqueHits.has(key)) {
-                  opaqueHits.set(key, `call:${callee.name}`);
-                }
-              }
               return;
             }
             const ctxType = await checker.getContextualType(arg);
@@ -1204,20 +1072,14 @@ async function analyzeSingleFragment(options: {
     await Promise.all(
       ownerAst.spreads.map(async (spread) => {
         const valType = await checker.getTypeAtLocation(spread.expression);
-        const reachable = new Set<string>();
-        await collectReachableTrackedDeclKeys(
+        await recordOpaqueReachableKeys(
           valType,
           checker,
           project,
           trackedDeclKeys,
-          reachable,
-          new Set(),
+          opaqueHits,
+          'spread:{...x}',
         );
-        for (const key of reachable) {
-          if (!opaqueHits.has(key)) {
-            opaqueHits.set(key, 'spread:{...x}');
-          }
-        }
       }),
     );
   }
@@ -1233,16 +1095,12 @@ async function analyzeSingleFragment(options: {
   for (const prop of props) {
     const rustSite = rustSiteByPath.get(prop.path);
     const ownerHits = directOwnerCounts.get(prop.path) ?? 0;
-    const helperHits = subfolderHelperCounts.get(prop.path) ?? 0;
     let resolution: SuppressionReason | 'unread' = 'unread';
     let evidence = 'no references in owning component';
 
     if (ownerHits > 0) {
       resolution = 'direct-read';
       evidence = `${String(ownerHits)} reference(s) in ${frag.ownerRel}`;
-    } else if (variant !== 'naive-ts7' && helperHits > 0) {
-      resolution = 'subfolder-helper-read';
-      evidence = `${String(helperHits)} reference(s) in subfolder helper`;
     } else if (variant !== 'naive-ts7' && unionBranchHits.has(prop.declKey)) {
       resolution = 'union-branch-read';
       evidence = unionBranchHits.get(prop.declKey) ?? 'union branch access';
@@ -1263,12 +1121,6 @@ async function analyzeSingleFragment(options: {
     preliminary.push({ prop, rustSite, resolution, evidence });
   }
 
-  const unreadObjectPaths = new Set(
-    preliminary
-      .filter((entry) => entry.resolution === 'unread' && !entry.prop.isLeaf)
-      .map((entry) => entry.prop.path),
-  );
-
   return preliminary.map(({ prop, rustSite, resolution, evidence }) => {
     const isTypename = prop.responseKey === '__typename' || rustSite?.schemaField === '__typename';
     const isCacheKey = isCacheKeyOnType(config, rustSite?.parentType, rustSite?.schemaField);
@@ -1276,14 +1128,6 @@ async function analyzeSingleFragment(options: {
     let finalEvidence = evidence;
 
     if (
-      finalResolution === 'unread' &&
-      variant !== 'naive-ts7' &&
-      prop.parentPath.length > 0 &&
-      unreadObjectPaths.has(prop.parentPath)
-    ) {
-      finalResolution = 'unread-ancestor';
-      finalEvidence = `parent selection "${prop.parentPath}" is already unread`;
-    } else if (
       finalResolution === 'unread' &&
       variant !== 'naive-ts7' &&
       prop.parentPath.length > 0 &&
@@ -1308,21 +1152,13 @@ async function analyzeSingleFragment(options: {
     return {
       fragment: frag.name,
       fragmentFile: frag.file,
-      ownerFile: frag.ownerRel,
       path: prop.path,
-      responseKey: prop.responseKey,
-      parentPath: prop.parentPath,
-      parentType: rustSite?.parentType,
-      schemaField: rustSite?.schemaField,
       coordinate: rustSite?.coordinate,
       line: rustSite?.line,
       column: rustSite?.column,
       isLeaf: prop.isLeaf,
       isCacheKey,
       isTypename,
-      directOwnerRefCount: directOwnerCounts.get(prop.path) ?? 0,
-      subfolderHelperRefCount: subfolderHelperCounts.get(prop.path) ?? 0,
-      externalRefFiles: externalFilesByPath.get(prop.path) ?? [],
       resolution: finalResolution,
       evidence: finalEvidence,
     };
@@ -1377,7 +1213,6 @@ export async function analyzeProjectFragments(
     const perFragment = await Promise.all(
       fragments.map((frag) =>
         analyzeSingleFragment({
-          appDir: absAppDir,
           config,
           variant,
           frag,

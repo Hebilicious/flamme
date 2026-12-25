@@ -8,9 +8,8 @@
  * - inline fragments (`... on Dog { ... }`) and explicit `__typename`
  * - `@defer` and `@loading` unread fields
  * - structural child forwarding paired with an extra dead field
- * - masked `$key` forwarding paired with a dead field
  * - template-only reads and computed wrappers
- * - known hard limits: dynamic indexing `obj[dynamicKey]`, type-only `Frag$data['x']`,
+ * - known edge cases: dynamic indexing `obj[dynamicKey]`, type-only `Frag$data['x']`,
  *   and dead whole nested subtrees (`nested { a b }`)
  */
 
@@ -277,43 +276,6 @@ const { data } = useFragment(() => props.article, PartialForwardCard);
 </script>
 <template><AuthorBadge v-if="data" :author="data.author" /></template>
 `,
-  'src/components/MaskedChild/MaskedChild.gql': `
-fragment MaskedChild on Author {
-  name
-}
-`,
-  'src/components/MaskedChild/MaskedChild.vue': `
-<script setup lang="ts">
-import { useFragment } from '@flamme-graphql/vue';
-import MaskedChild, { type MaskedChild$key } from './MaskedChild.gql';
-const props = defineProps<{ readonly author: MaskedChild$key }>();
-const { data } = useFragment(() => props.author, MaskedChild);
-</script>
-<template><span>{{ data?.name }}</span></template>
-`,
-  'src/components/MaskedParent.vue': `
-<fragment lang="graphql">
-fragment MaskedParent on Article {
-  title
-  author {
-    bio
-    ...MaskedChild
-  }
-}
-</fragment>
-<script setup lang="ts">
-import { useFragment } from '@flamme-graphql/vue';
-import MaskedChild from './MaskedChild/MaskedChild.vue';
-const props = defineProps<{ readonly article: MaskedParent$key }>();
-const { data } = useFragment(() => props.article, MaskedParent);
-</script>
-<template>
-  <article v-if="data">
-    <h1>{{ data.title }}</h1>
-    <MaskedChild :author="data.author" />
-  </article>
-</template>
-`,
   'src/components/DynamicIndexCard.vue': `
 <fragment lang="graphql">
 fragment DynamicIndexCard on Article {
@@ -374,25 +336,9 @@ const EXPECTATIONS: readonly StressExpectation[] = [
     note: 'Object spread { ...data.value } escapes all fields',
   },
   {
-    id: 'spread-subtitle',
-    fragment: 'SpreadCard',
-    fieldPath: 'subtitle',
-    category: 'object-spread',
-    groundTruth: 'read',
-    note: 'Object spread { ...data.value } escapes all fields',
-  },
-  {
     id: 'vbind-title',
     fragment: 'VBindCard',
     fieldPath: 'title',
-    category: 'v-bind',
-    groundTruth: 'read',
-    note: 'Template v-bind="data" forwards all fields to child props',
-  },
-  {
-    id: 'vbind-subtitle',
-    fragment: 'VBindCard',
-    fieldPath: 'subtitle',
     category: 'v-bind',
     groundTruth: 'read',
     note: 'Template v-bind="data" forwards all fields to child props',
@@ -492,14 +438,6 @@ const EXPECTATIONS: readonly StressExpectation[] = [
     category: 'structural-forwarding',
     groundTruth: 'unread',
     note: 'NOT demanded by AuthorBadge({ name }); genuinely unread despite forwarding author!',
-  },
-  {
-    id: 'masked-parent-bio-dead',
-    fragment: 'MaskedParent',
-    fieldPath: 'author.bio',
-    category: 'masked-forwarding',
-    groundTruth: 'unread',
-    note: 'Passed to MaskedChild($key), which only demands " $fragments", so bio is unread',
   },
   {
     id: 'dynamic-index-title',

@@ -26,12 +26,10 @@ const ALL_VARIANTS: readonly AnalysisVariant[] = [
 
 function parseArgs(argv: readonly string[]): {
   readonly variants: readonly AnalysisVariant[];
-  readonly json: boolean;
   readonly stress: boolean;
   readonly apps: readonly string[];
 } {
   let variantArg = 'all';
-  let json = false;
   let stress = false;
   const apps: string[] = [];
 
@@ -40,8 +38,6 @@ function parseArgs(argv: readonly string[]): {
     if (token === '--variant' && i + 1 < argv.length) {
       variantArg = argv[i + 1] ?? 'all';
       i += 1;
-    } else if (token === '--json') {
-      json = true;
     } else if (token === '--stress') {
       stress = true;
     } else if (token !== undefined && !token.startsWith('--')) {
@@ -60,7 +56,6 @@ function parseArgs(argv: readonly string[]): {
 
   return {
     variants,
-    json,
     stress,
     apps: apps.length > 0 ? apps : [...WORKSPACE_APPS],
   };
@@ -133,23 +128,16 @@ function printStressResults(results: readonly StressSuiteResult[]): void {
 }
 
 async function main(): Promise<void> {
-  const { variants, json, stress, apps } = parseArgs(process.argv.slice(2));
+  const { variants, stress, apps } = parseArgs(process.argv.slice(2));
   const jobs = variants.flatMap((variant) => apps.map((app) => ({ variant, app })));
   const results = await Promise.all(
     jobs.map(({ variant, app }) => analyzeProjectFragments(resolve(REPO_ROOT, app), variant)),
   );
-  if (!json) {
-    for (const report of results) {
-      printReport(report);
-    }
+  for (const report of results) {
+    printReport(report);
   }
 
   const stressResults = stress ? await runStressSuite(variants) : [];
-
-  if (json) {
-    console.log(JSON.stringify({ apps: results, stress: stressResults }, null, 2));
-    return;
-  }
 
   console.log('\n=== Variant Totals Across Workspace Apps ===');
   for (const variant of variants) {
