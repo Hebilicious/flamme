@@ -645,6 +645,48 @@ fn refetchable_query_name(node: &FragmentDefinition) -> Option<String> {
     }
 }
 
+/// Validates an explicit `resolveQuery.batchField` / `batchArg` bulk root field.
+fn resolve_configured_batch(
+    schema: &SchemaIndex,
+    query_type: &str,
+    condition: &str,
+    inline_fragment: bool,
+    batch_field: &str,
+    batch_arg: Option<&str>,
+) -> Option<(String, String, String)> {
+    let return_type = schema.field_type(query_type, batch_field)?;
+    let is_list_return = matches!(return_type, TypeNode::List(_))
+        || matches!(return_type, TypeNode::NonNull(inner) if matches!(inner.type_node.as_ref(), TypeNode::List(_)));
+    if !is_list_return {
+        return None;
+    }
+    let return_named = return_type.named_type().name.value.as_str();
+    let matches_return = if inline_fragment {
+        return_named == condition
+            || schema
+                .possible_types_of(return_named)
+                .iter()
+                .any(|name| name == condition)
+    } else {
+        return_named == condition
+    };
+    if !matches_return {
+        return None;
+    }
+    let arg_name = batch_arg.unwrap_or("ids");
+    let arg_type = schema.argument_type(query_type, batch_field, arg_name)?;
+    let is_list_arg = matches!(arg_type, TypeNode::List(_))
+        || matches!(arg_type, TypeNode::NonNull(inner) if matches!(inner.type_node.as_ref(), TypeNode::List(_)));
+    if !is_list_arg {
+        return None;
+    }
+    Some((
+        batch_field.to_string(),
+        arg_name.to_string(),
+        type_ref_string(arg_type),
+    ))
+}
+
 /// Resolves an entity via an explicit `types.<Type>.resolveQuery` config entry.
 fn resolve_configured_entity(
     schema: &SchemaIndex,
@@ -676,13 +718,25 @@ fn resolve_configured_entity(
     schema.field_type(condition, key_field)?;
     let arg_name = rq.arg.as_deref().unwrap_or(key_field);
     let arg_type = schema.argument_type(&query_type, &rq.field, arg_name)?;
+    let inline_fragment = return_named != condition;
+    let batch = match rq.batch_field.as_deref() {
+        Some(batch_field) => Some(resolve_configured_batch(
+            schema,
+            &query_type,
+            condition,
+            inline_fragment,
+            batch_field,
+            rq.batch_arg.as_deref(),
+        )?),
+        None => None,
+    };
     Some(Entity {
         field: rq.field.clone(),
         key_field: key_field.to_string(),
         arg_name: arg_name.to_string(),
         arg_type: type_ref_string(arg_type),
-        inline_fragment: return_named != condition,
-        batch: None,
+        inline_fragment,
+        batch,
     })
 }
 
