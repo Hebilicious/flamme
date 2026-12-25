@@ -1,10 +1,6 @@
 /**
  * `explain` and `refs` read the same compiler `generate` and `check` run.
  *
- * Both commands used to call the TypeScript pipeline directly, whatever the config
- * asked for, so a project could see `generate` write a tree with no diagnostics while
- * `explain` reported `FLM1007` for the same documents.
- *
  * The invariant: the diagnostics a read-only inspection reports are the diagnostics
  * the compiling command reports.
  */
@@ -14,7 +10,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { run } from '../src/index.js';
 import { createFixture, type CliFixture, type FixtureOverrides } from './fixture.js';
 
-/** The fixture schema: one query field and one keyed type. */
 const SCHEMA = `type Query {
   species(id: Int!): Species
 }
@@ -25,17 +20,12 @@ type Species {
 }
 `;
 
-/**
- * Two selections under one response key with different arguments. That is
- * `OverlappingFieldsCanBeMergedRule`'s canonical finding: `FLM1007`.
- */
 const OVERLAP = `query Overlap {
 \ta: species(id: 1) { id ...Sp }
 \ta: species(id: 2) { id ...Sp }
 }
 `;
 
-/** The fragment the overlapping selections spread, so `refs` has a target. */
 const SPREAD = `fragment Sp on Species {
 \tname
 }
@@ -59,12 +49,10 @@ afterEach(async () => {
   await Promise.all(fixtures.splice(0).map((created) => created.dispose()));
 });
 
-/** The one JSON value the run printed, whatever shape it has. */
 function json(project: CliFixture): unknown {
   return JSON.parse(project.out.join('\n'));
 }
 
-/** One object member of a JSON report, or `undefined`. */
 function member(value: unknown, key: string): unknown {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return undefined;
@@ -72,18 +60,15 @@ function member(value: unknown, key: string): unknown {
   return Reflect.get(value, key);
 }
 
-/** The `diagnostics` member of an `explain --json` or `refs --json` report. */
 function reportedDiagnostics(project: CliFixture): unknown {
   return member(json(project), 'diagnostics');
 }
 
-/** The `code` of one JSON diagnostic, or `undefined` for a shape this test does not know. */
 function codeOf(entry: unknown): string | undefined {
   const code = member(entry, 'code');
   return typeof code === 'string' ? code : undefined;
 }
 
-/** Every code in one JSON diagnostics array. */
 function codesOf(value: unknown): readonly (string | undefined)[] {
   if (!Array.isArray(value)) {
     throw new Error(`expected a JSON array of diagnostics, got ${typeof value}`);
@@ -94,36 +79,35 @@ function codesOf(value: unknown): readonly (string | undefined)[] {
 describe('the inspection commands read the same compiler as check', () => {
   it('reports exactly the diagnostics check reports', async () => {
     const project = await fixture();
-    const checkedCode = await run(['check', '--json'], project.io);
-    const checked = json(project);
+    const checkedCode = await run(['check'], project.io);
+    const checkedDiagnostics = reportedDiagnostics(project);
     project.clear();
 
-    const explainedCode = await run(['explain', 'Overlap', '--json'], project.io);
-    expect(reportedDiagnostics(project)).toEqual(checked);
+    const explainedCode = await run(['explain', 'Overlap'], project.io);
+    expect(reportedDiagnostics(project)).toEqual(checkedDiagnostics);
     expect(explainedCode).toBe(checkedCode);
-    const document = member(json(project), 'document');
-    expect(document === null).toBe(checkedCode !== 0);
+    expect(member(json(project), '_tag')).toBe('CompileFailed');
   });
 
   it('reports the same diagnostics through refs', async () => {
     const project = await fixture();
-    const checkedCode = await run(['check', '--json'], project.io);
-    const checked = json(project);
+    const checkedCode = await run(['check'], project.io);
+    const checkedDiagnostics = reportedDiagnostics(project);
     project.clear();
 
-    const refsCode = await run(['refs', 'Sp', '--json'], project.io);
-    expect(reportedDiagnostics(project)).toEqual(checked);
+    const refsCode = await run(['refs', 'Sp'], project.io);
+    expect(reportedDiagnostics(project)).toEqual(checkedDiagnostics);
     expect(refsCode).toBe(checkedCode);
   });
 
   it('reports the overlapping-fields rule through both commands', async () => {
     const project = await fixture();
-    await run(['check', '--json'], project.io);
-    const checked = codesOf(json(project));
+    await run(['check'], project.io);
+    const checked = codesOf(reportedDiagnostics(project));
     expect(checked).toContain('FLM1007');
     project.clear();
 
-    await run(['explain', 'Overlap', '--json'], project.io);
+    await run(['explain', 'Overlap'], project.io);
     const explained = codesOf(reportedDiagnostics(project));
     expect(explained).toContain('FLM1007');
     for (const code of explained) {
