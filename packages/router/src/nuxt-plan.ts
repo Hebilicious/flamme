@@ -27,6 +27,7 @@
  */
 
 import {
+  analyzeVueSfc,
   documentExtensionsOf,
   resolvePageModule,
   toPosix,
@@ -158,38 +159,159 @@ function queryOperationName(document: RawDocument): string | undefined {
   return undefined;
 }
 
+/** One top-level property lookup inside an object literal body. */
+type ObjectPropertyLookup =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'dynamic' }
+  | { readonly kind: 'value'; readonly raw: string };
+
+/** Result of scanning one script block for a `definePageMeta(...)` call. */
+type DefinePageMetaCall =
+  | { readonly found: false }
+  | { readonly found: true; readonly body: string | undefined };
+
 /**
  * Extracts the static layout name declared in a Nuxt page's `definePageMeta({ layout: '...' })`.
  *
- * Returns `{ kind: 'default' }` when `definePageMeta` is absent or omits `layout`, `{ kind: 'none' }`
- * for `layout: false` (or `''`), `{ kind: 'static', name }` for a static string literal, and
- * `{ kind: 'dynamic' }` for any non-literal expression so runtime-dynamic layouts are never
- * statically composed.
+ * Parses only the SFC's `<script>` / `<script setup>` blocks and ignores comments and strings so
+ * non-code occurrences never match. Returns `{ kind: 'default' }` when `definePageMeta` is absent
+ * or omits `layout`, `{ kind: 'none' }` for `layout: false` (or `''`), `{ kind: 'static', name }`
+ * for a static string literal, and `{ kind: 'dynamic' }` for shorthands, spreads, non-object calls,
+ * or non-literal expressions so runtime-dynamic layouts are never statically composed.
  */
 export function staticNuxtLayoutOf(source: string): StaticLayoutChoice {
-  const callMatch = /\bdefinePageMeta\s*\(\s*\{/u.exec(source);
-  if (callMatch === null) {
-    return { kind: 'default' };
-  }
-  const objectStart = callMatch.index + callMatch[0].length - 1;
-  const objectBody = extractBalancedBraces(source, objectStart);
-  if (objectBody === undefined) {
+  let scripts: readonly { readonly content: string }[];
+  try {
+    scripts = analyzeVueSfc(source, 'page.vue').scripts;
+  } catch {
     return { kind: 'dynamic' };
   }
-  const rawValue = topLevelObjectProperty(objectBody, 'layout');
-  if (rawValue === undefined) {
-    return { kind: 'default' };
+  for (const script of scripts) {
+    const call = findDefinePageMetaCall(script.content);
+    if (!call.found) {
+      continue;
+    }
+    if (call.body === undefined) {
+      return { kind: 'dynamic' };
+    }
+    const property = topLevelObjectProperty(call.body, 'layout');
+    if (property.kind === 'missing') {
+      return { kind: 'default' };
+    }
+    if (property.kind === 'dynamic') {
+      return { kind: 'dynamic' };
+    }
+    const trimmed = property.raw.trim();
+    if (trimmed === 'false' || trimmed === 'undefined' || trimmed === 'null') {
+      return { kind: 'none' };
+    }
+    const quoted = /^(?:'([^'\\]*)'|"([^"\\]*)"|`([^`\\$]*)`)$/u.exec(trimmed);
+    if (quoted !== null) {
+      const name = quoted[1] ?? quoted[2] ?? quoted[3] ?? '';
+      return name.length === 0 ? { kind: 'none' } : { kind: 'static', name };
+    }
+    return { kind: 'dynamic' };
   }
-  const trimmed = rawValue.trim();
-  if (trimmed === 'false' || trimmed === 'undefined' || trimmed === 'null') {
-    return { kind: 'none' };
+  return { kind: 'default' };
+}
+
+/** Whether `char` can appear inside a JavaScript identifier or member access before a call. */
+function isIdentifierChar(char: string): boolean {
+  return /[\w$]/u.test(char);
+}
+
+/** Advances `index` past whitespace and JavaScript line/block comments. */
+function skipTrivia(source: string, index: number): number {
+  let pos = index;
+  while (pos < source.length) {
+    const char = source[pos] ?? '';
+    const next = source[pos + 1] ?? '';
+    if (/\s/u.test(char)) {
+      pos += 1;
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      pos += 2;
+      while (pos < source.length && source[pos] !== '\n') {
+        pos += 1;
+      }
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      pos += 2;
+      while (pos + 1 < source.length && !(source[pos] === '*' && source[pos + 1] === '/')) {
+        pos += 1;
+      }
+      pos += 2;
+      continue;
+    }
+    break;
   }
-  const quoted = /^(?:'([^'\\]*)'|"([^"\\]*)"|`([^`\\$]*)`)$/u.exec(trimmed);
-  if (quoted !== null) {
-    const name = quoted[1] ?? quoted[2] ?? quoted[3] ?? '';
-    return name.length === 0 ? { kind: 'none' } : { kind: 'static', name };
+  return pos;
+}
+
+/** Locates the first live `definePageMeta(...)` call in `script`, skipping comments and strings. */
+function findDefinePageMetaCall(script: string): DefinePageMetaCall {
+  const callee = 'definePageMeta';
+  let quote: string | undefined;
+  let lineComment = false;
+  let blockComment = false;
+
+  for (let index = 0; index < script.length; index += 1) {
+    const char = script[index] ?? '';
+    const next = script[index + 1] ?? '';
+    if (lineComment) {
+      if (char === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote !== undefined) {
+      if (char === '\\') {
+        index += 1;
+      } else if (char === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (!script.startsWith(callee, index)) {
+      continue;
+    }
+    const prev = index > 0 ? (script[index - 1] ?? '') : '';
+    const after = script[index + callee.length] ?? '';
+    if ((prev !== '' && (isIdentifierChar(prev) || prev === '.')) || isIdentifierChar(after)) {
+      continue;
+    }
+    const openParen = skipTrivia(script, index + callee.length);
+    if (script[openParen] !== '(') {
+      continue;
+    }
+    const argStart = skipTrivia(script, openParen + 1);
+    if (script[argStart] !== '{') {
+      return { found: true, body: undefined };
+    }
+    return { found: true, body: extractBalancedBraces(script, argStart) };
   }
-  return { kind: 'dynamic' };
+  return { found: false };
 }
 
 /** Returns the interior of `{ ... }` starting at `openIndex`, skipping strings and comments. */
@@ -247,32 +369,38 @@ function extractBalancedBraces(source: string, openIndex: number): string | unde
 }
 
 /** Reads the raw value expression of a top-level property inside an object literal body. */
-function topLevelObjectProperty(body: string, key: string): string | undefined {
+function topLevelObjectProperty(body: string, key: string): ObjectPropertyLookup {
   let braceDepth = 0;
   let bracketDepth = 0;
   let parenDepth = 0;
   let quote: string | undefined;
   let lineComment = false;
   let blockComment = false;
-  let segmentStart = 0;
+  let current = '';
 
   const entries: string[] = [];
   for (let index = 0; index < body.length; index += 1) {
     const char = body[index] ?? '';
     const next = body[index + 1] ?? '';
     if (lineComment) {
-      if (char === '\n') lineComment = false;
+      if (char === '\n') {
+        lineComment = false;
+        current += ' ';
+      }
       continue;
     }
     if (blockComment) {
       if (char === '*' && next === '/') {
         blockComment = false;
+        current += ' ';
         index += 1;
       }
       continue;
     }
     if (quote !== undefined) {
+      current += char;
       if (char === '\\') {
+        current += next;
         index += 1;
       } else if (char === quote) {
         quote = undefined;
@@ -291,6 +419,7 @@ function topLevelObjectProperty(body: string, key: string): string | undefined {
     }
     if (char === "'" || char === '"' || char === '`') {
       quote = char;
+      current += char;
       continue;
     }
     if (char === '{') braceDepth += 1;
@@ -300,24 +429,36 @@ function topLevelObjectProperty(body: string, key: string): string | undefined {
     else if (char === '(') parenDepth += 1;
     else if (char === ')') parenDepth -= 1;
     else if (char === ',' && braceDepth === 0 && bracketDepth === 0 && parenDepth === 0) {
-      entries.push(body.slice(segmentStart, index));
-      segmentStart = index + 1;
+      entries.push(current.trim());
+      current = '';
+      continue;
     }
+    current += char;
   }
-  entries.push(body.slice(segmentStart));
+  entries.push(current.trim());
 
-  const pattern = new RegExp(`^(?:${key}|['"]${key}['"])\\s*:([\\s\\S]+)$`, 'u');
+  const valuePattern = new RegExp(`^(?:${key}|['"]${key}['"])\\s*:([\\s\\S]+)$`, 'u');
+  const methodPattern = new RegExp(`^(?:get\\s+|async\\s+)?${key}\\s*\\(`, 'u');
+  let result: ObjectPropertyLookup = { kind: 'missing' };
   for (const entry of entries) {
-    const cleaned = entry
-      .replace(/\/\*[\s\S]*?\*\//gu, '')
-      .replace(/\/\/[^\n]*/gu, '')
-      .trim();
-    const match = pattern.exec(cleaned);
+    if (entry === '') {
+      continue;
+    }
+    if (
+      entry.startsWith('...') ||
+      entry.startsWith('[') ||
+      entry === key ||
+      methodPattern.test(entry)
+    ) {
+      result = { kind: 'dynamic' };
+      continue;
+    }
+    const match = valuePattern.exec(entry);
     if (match !== null) {
-      return match[1];
+      result = { kind: 'value', raw: match[1] ?? '' };
     }
   }
-  return undefined;
+  return result;
 }
 
 /** Normalizes a layout file stem (`default`, `admin/index`) into its Nuxt layout name. */

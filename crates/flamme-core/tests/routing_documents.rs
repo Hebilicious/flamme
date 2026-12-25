@@ -162,6 +162,10 @@ fn two_nuxt_page_documents_of_one_basename_are_not_ambiguous() {
     flamme.config.include = vec!["app/**/*.gql".into()];
     flamme.config.routing.pages_dir = "app/pages".into();
     let response = flamme_core::compile_project(&flamme);
-    assert!(codes(&response).contains(&"FLM1010"), "Flamme's own convention still reports them");
+    assert_eq!(
+        codes(&response),
+        vec!["FLM1010", "FLM1010", "FLM1010"],
+        "Flamme's own convention still reports all three duplicate basenames"
+    );
     dispose(&root);
 }
