@@ -87,6 +87,27 @@ pub fn compile_project(request_json: String) -> napi::Result<String> {
     guarded(&request_json, flamme_core::compile_project)
 }
 
+/// Builds the schema-coordinate usage index and optional same-client Query root overlaps.
+#[napi]
+pub fn analyze_usage(request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::usage::UsageRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid usage request: {error}"),
+                )
+            })?;
+        let response = flamme_core::usage::analyze_usage(&request);
+        serde_json::to_string(&response).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize usage response: {error}"),
+            )
+        })
+    })
+}
+
 /// Creates a new in-process [`flamme_lsp::LspServer`] session from an optional
 /// [`flamme_lsp::WorkspacePreset`] JSON string and returns its numeric session id.
 #[napi]

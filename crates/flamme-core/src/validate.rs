@@ -725,7 +725,7 @@ fn is_routing_document(document: &RawDocument, document_files: &[String]) -> boo
 }
 
 /// Every fragment name a selection set spreads, in source order.
-fn collect_spread_names(selection_set: &SelectionSet) -> Vec<String> {
+pub(crate) fn collect_spread_names(selection_set: &SelectionSet) -> Vec<String> {
     fn visit(set: &SelectionSet, names: &mut Vec<String>) {
         for selection in &set.selections {
             match selection {
@@ -2266,7 +2266,7 @@ fn directive_def(node: &crate::graphql::ast::DirectiveDefinition) -> DirectiveDe
 }
 
 /// The `@deprecated(reason:)` reason of a member, when it is deprecated.
-fn deprecation_reason(directives: &[Directive]) -> Option<String> {
+pub(crate) fn deprecation_reason(directives: &[Directive]) -> Option<String> {
     let directive = find_directive(directives, "deprecated")?;
     Some(
         directive_string_argument(Some(directive), "reason")

@@ -23,8 +23,9 @@ import {
   projectCheck,
   projectGenerate,
   projectInit,
+  schemaUsage,
 } from './app.js';
-import { formatExplanation, formatReferences } from './inspect-output.js';
+import { formatExplanation, formatReferences, formatUsage } from './inspect-output.js';
 
 /** Renders one JSON diagnostic record in `file:line:col  FLMxxxx  message` form. */
 function formatDiagnosticRecord(diagnostic: Diagnostic): string {
@@ -92,6 +93,13 @@ export const flammeCliOutput: CliOutput = {
       value: (report) => {
         const lines = formatDiagnosticLines(report.diagnostics);
         lines.push(...formatReferences(report, report.client));
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(schemaUsage, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatUsage(report));
         return lines.join('\n');
       },
     }),

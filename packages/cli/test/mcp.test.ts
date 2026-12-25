@@ -118,10 +118,16 @@ describe('flamme mcp', () => {
         method: 'tools/call',
         params: { name: 'fragment_refs', arguments: { fragment: 'Sprite' } },
       },
+      {
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: { name: 'schema_usage', arguments: { type: 'Species' } },
+      },
     ]);
 
     const tools = responses.find((msg) => msg.id === 2)?.result?.['tools'];
-    expect(tools).toHaveLength(5);
+    expect(tools).toHaveLength(6);
     const readOnly = { readOnlyHint: true, idempotentHint: true };
     const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
     expect(tools).toEqual(
@@ -131,6 +137,7 @@ describe('flamme mcp', () => {
         expect.objectContaining({ name: 'project_check', annotations: readOnly }),
         expect.objectContaining({ name: 'project_generate', annotations: destructive }),
         expect.objectContaining({ name: 'project_init', annotations: destructive }),
+        expect.objectContaining({ name: 'schema_usage', annotations: readOnly }),
       ]),
     );
 
@@ -152,6 +159,20 @@ describe('flamme mcp', () => {
     expect(refsResult?.['structuredContent']).toMatchObject({
       fragment: 'Sprite',
       definition: { file: 'src/Sprite.gql', onType: 'Species' },
+    });
+
+    const usageResult = responses.find((msg) => msg.id === 6)?.result;
+    expect(usageResult?.['isError']).not.toBe(true);
+    expect(usageResult?.['structuredContent']).toMatchObject({
+      documents: 2,
+      unusedOnly: false,
+      entries: expect.arrayContaining([
+        expect.objectContaining({
+          coordinate: 'Species.name',
+          used: true,
+          operations: ['Info'],
+        }),
+      ]),
     });
   });
 

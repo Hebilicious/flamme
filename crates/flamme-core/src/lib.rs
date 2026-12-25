@@ -33,6 +33,7 @@ pub mod request;
 pub mod schema;
 pub mod session;
 pub mod sfc;
+pub mod usage;
 pub mod validate;
 
 pub use config::RustConfig;

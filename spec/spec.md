@@ -4775,6 +4775,7 @@ flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--d
 flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
 flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
+flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
 flamme init     [--dry-run] [--human]                                        # create config, tsconfig extends, .gitignore entry
 flamme lsp      [--config <path>] [--client <name>] [--stdio]                # GraphQL Language Server over stdio
 flamme mcp                                                                   # MCP stdio server over the same AcidCat catalog
@@ -4790,9 +4791,10 @@ flamme callCapability <id> [input]                                           # c
 | `check` | the same pipeline without writing; emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
 | `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, types, and printed wire GraphQL |
 | `refs` | find the definition and every spread site of a fragment |
+| `usage` | build a read-only per-client usage index over authored schema coordinates (objects, interfaces, unions, enums, inputs); `--unused` lists coordinates unselected by analyzed documents (not a global safe-to-delete proof); `--overlaps` lists non-failing same-client Query root-field overlaps |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both
