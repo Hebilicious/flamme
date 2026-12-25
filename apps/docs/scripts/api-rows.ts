@@ -308,6 +308,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'stamps on each page record.',
   },
   {
+    key: 'nuxt/runtime/nitro-middleware',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt/runtime/nitro-middleware',
+    entry: 'packages/nuxt/src/runtime/nitro-middleware.ts',
+    blurb:
+      'H3 v2 / Nitro 3 server middleware registered by `@flamme-graphql/nuxt` to stream CSP ' +
+      'nonce-aware `@defer` `<script>` patch chunks before `</body>`.',
+  },
+  {
     key: 'nuxt/runtime/plugin',
     pkg: 'nuxt',
     title: '@flamme-graphql/nuxt/runtime/plugin',
@@ -315,6 +324,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
     blurb:
       'The Nuxt runtime plugin registered automatically by `@flamme-graphql/nuxt`: installs one ' +
       'Flamme client per SSR request, serializes and hydrates the cache payload, and warms links.',
+  },
+  {
+    key: 'nuxt/runtime/streaming',
+    pkg: 'nuxt',
+    title: '@flamme-graphql/nuxt/runtime/streaming',
+    entry: 'packages/nuxt/src/runtime/streaming.ts',
+    blurb:
+      'Nuxt 5 / Nitro 3 streaming SSR `@defer` helpers bridging per-request `SsrDeferredStream` ' +
+      'controllers with H3 v2 streaming `Response` bodies and CSP nonces.',
   },
   {
     key: 'nuxt/runtime/transport',
