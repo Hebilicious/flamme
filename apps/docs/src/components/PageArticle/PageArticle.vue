@@ -278,10 +278,9 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
 .outline-rail-active {
   fill: none;
   stroke: var(--accent-strong);
-  stroke-width: 2.5;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent-bright) 58%, transparent));
 }
 .outline ul {
   position: relative;
@@ -294,31 +293,21 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
 .outline-link {
   position: relative;
   display: block;
-  border-radius: 0 8px 8px 0;
   text-decoration: none;
   color: var(--text-soft);
-  padding: 0.4rem 0.55rem 0.4rem 1.05rem;
-  transition:
-    color 150ms ease,
-    background-color 150ms ease;
+  padding: 0.36rem 0.5rem 0.36rem 1.05rem;
+  transition: color 150ms ease;
 }
 .outline .nested .outline-link {
-  margin-left: 0.75rem;
-  padding-left: 1.05rem;
+  padding-left: 1.85rem;
   font-size: 0.78rem;
   color: var(--text-faint);
 }
 .outline-link:hover {
   color: var(--text-strong);
-  background: linear-gradient(90deg, var(--wash), transparent 85%);
 }
 .outline-link[aria-current] {
   color: var(--accent-strong);
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--accent) 13%, transparent),
-    transparent 90%
-  );
   font-weight: 600;
 }
 .outline-toggle {
