@@ -83,15 +83,36 @@ interface PageModule {
   readonly own: { readonly document: string; readonly client: string | undefined } | undefined;
 }
 
+/** Ancestor layout loaders inherited by a Nuxt page when composition is disabled (`compose: 'document'`). */
+function ancestorLayoutLoaders(
+  route: PlannedRoute,
+  byName: ReadonlyMap<string, PlannedRoute>,
+): readonly PlannedRoute['loaders'][number][] {
+  const inherited: PlannedRoute['loaders'][number][] = [];
+  let current = route.parent === undefined ? undefined : byName.get(route.parent);
+  while (current !== undefined) {
+    if (current.kind === 'layout') {
+      inherited.unshift(...current.loaders);
+    }
+    current = current.parent === undefined ? undefined : byName.get(current.parent);
+  }
+  return inherited;
+}
+
 /** Renders one page's module, or `undefined` for a page no loader reaches. */
 function pageModule(
   route: PlannedRoute,
   name: string,
   composed: readonly ComposedRecord[],
   plan: RoutePlan,
+  byName: ReadonlyMap<string, PlannedRoute>,
 ): PageModule | undefined {
   const own = route.loaders[0];
-  if (own === undefined && composed.length === 0) {
+  const directLoaders =
+    composed.length === 0
+      ? [...ancestorLayoutLoaders(route, byName), ...route.loaders]
+      : route.loaders;
+  if (directLoaders.length === 0 && composed.length === 0) {
     return undefined;
   }
   const background = plan.loaders === 'background';
@@ -108,7 +129,7 @@ function pageModule(
   const definition: string[] = [`  key: ${quote(pageKeyOf(route, plan))},`];
   if (composed.length === 0) {
     definition.push('  loaders: [');
-    for (const loader of route.loaders) {
+    for (const loader of directLoaders) {
       definition.push(...outdent(loaderSource(loader, artifactOf, background)));
     }
     definition.push('  ],');
@@ -140,11 +161,11 @@ function pageModule(
         .join(', ')}],`,
     );
   }
-  const guards = composed.length === 0 ? route.loaders.length : composed.length;
+  const guards = composed.length === 0 ? directLoaders.length : composed.length;
   const names = exportNames(guards);
   const ownBinding = own === undefined ? undefined : artifactOf(own.document, own.client);
   const usesComposed = composed.length > 0;
-  const usesPage = route.loaders.length > 0;
+  const usesPage = directLoaders.length > 0;
   const component = toPosix(relative(plan.projectDir, route.component));
 
   const lines = [
@@ -219,12 +240,16 @@ export function emitNuxtPagesModule(
   plan: RoutePlan,
   composition?: RouteComposition,
 ): EmittedRoutes {
+  const byName = new Map(plan.routes.map((route) => [route.name, route]));
   const used = new Set<string>();
   const modules: PageModule[] = [];
   for (const route of plan.routes) {
+    if (route.kind === 'layout') {
+      continue;
+    }
     const composed = composition === undefined ? [] : composedRecordsOf(composition, route.name);
     const name = uniqueRecordName(route.name.replace(/\.vue$/u, ''), used);
-    const module = pageModule(route, name, composed, plan);
+    const module = pageModule(route, name, composed, plan, byName);
     if (module !== undefined) {
       modules.push(module);
     }

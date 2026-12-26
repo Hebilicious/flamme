@@ -68,13 +68,62 @@ const MODULE_EXTENSIONS = [
   '.graphql',
 ] as const;
 
+/** The Nuxt page-query module suffix (`<stem>.page.ts`). */
+export const NUXT_PAGE_MODULE_SUFFIX = '.page.ts';
+
+/** The Nuxt layout-query module suffix (`<stem>.layout.ts`). */
+export const NUXT_LAYOUT_MODULE_SUFFIX = '.layout.ts';
+
 /** Which routing role a file name has, or `undefined` when it is not a page module. */
-export function pageModuleRole(relativePath: string): 'page' | 'layout' | undefined {
+export function pageModuleRole(
+  relativePath: string,
+  config?: ResolvedConfig,
+): 'page' | 'layout' | undefined {
   const file = relativePath.slice(relativePath.lastIndexOf('/') + 1);
+  if (config?.routing?.convention === 'nuxt') {
+    const pagesPrefix = routingPagesPrefix(config);
+    if (
+      relativePath.startsWith(pagesPrefix) &&
+      file.endsWith(NUXT_PAGE_MODULE_SUFFIX) &&
+      file.length > NUXT_PAGE_MODULE_SUFFIX.length
+    ) {
+      return 'page';
+    }
+    const layoutsPrefix = routingLayoutsPrefix(config);
+    if (
+      layoutsPrefix !== undefined &&
+      relativePath.startsWith(layoutsPrefix) &&
+      file.endsWith(NUXT_LAYOUT_MODULE_SUFFIX) &&
+      file.length > NUXT_LAYOUT_MODULE_SUFFIX.length
+    ) {
+      return 'layout';
+    }
+    return undefined;
+  }
   if (file === PAGE_MODULE_FILE) {
     return 'page';
   }
   return file === LAYOUT_MODULE_FILE ? 'layout' : undefined;
+}
+
+/** The Nuxt layouts directory prefix (`app/layouts/`), or `undefined` outside Nuxt mode. */
+export function routingLayoutsPrefix(config: ResolvedConfig): string | undefined {
+  if (config.routing?.convention !== 'nuxt') {
+    return undefined;
+  }
+  const value = config.routing.layoutsDir;
+  let directory: string;
+  if (typeof value === 'string' && value.trim().length > 0) {
+    directory = toPosix(value.trim()).replace(/^\.\//u, '').replace(/\/+$/u, '');
+  } else {
+    const pages = routingPagesPrefix(config).replace(/\/+$/u, '');
+    const slash = pages.lastIndexOf('/');
+    directory = slash === -1 ? 'layouts' : `${pages.slice(0, slash)}/layouts`;
+  }
+  if (directory.length === 0 || directory.startsWith('/') || directory.startsWith('..')) {
+    return undefined;
+  }
+  return `${directory}/`;
 }
 
 /** The diagnostic code a page module can report. */

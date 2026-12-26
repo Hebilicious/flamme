@@ -39,7 +39,7 @@ export default module;
 `function` · `src/pages.ts`
 
 ```ts
-function nuxtRoutingPlugin(pagesDir: string): CompilerPlugin;
+function nuxtRoutingPlugin(pagesDir: string, layoutsDir?: string): CompilerPlugin;
 ```
 
 ### `stampPages`

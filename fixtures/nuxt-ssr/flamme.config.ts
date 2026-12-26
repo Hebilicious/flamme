@@ -2,7 +2,7 @@
  * The fixture's compiler config: its own schema, and every document under `app/`.
  *
  * Routing is `@flamme-graphql/nuxt`'s to configure: it points `routing.pagesDir` at Nuxt's `app/pages` with
- * Nuxt's file conventions, so a page's query is the document beside it (`product/[id].gql` for
+ * Nuxt's file conventions, so a page's query is the document beside it (`product/[id].page.gql` for
  * `product/[id].vue`). `routing.compose` keeps its default, which is what merges a parent page's
  * document and its child's into one request.
  */

@@ -142,7 +142,7 @@ export async function documentCandidatesOf(
       relativePath,
       document:
         hasDocumentExtension(relativePath, extensions) ||
-        pageModuleRole(relativePath) !== undefined ||
+        pageModuleRole(relativePath, config) !== undefined ||
         found.has(relativePath),
     });
   }
