@@ -1120,6 +1120,7 @@ export class Client {
       patch.lists !== undefined ||
       patch.pages !== undefined ||
       hasStreamItems;
+    const preExistingLists: (readonly [string, string])[] = [];
     if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
       const base = this.cache.storage.baseLayer();
       for (const entry of patch.pendingDeferred) {
@@ -1129,7 +1130,7 @@ export class Client {
           typeof entry.fieldKey === 'string' &&
           this.cache.storage.has(entry.recordId, entry.fieldKey, base)
         ) {
-          this.cache.trackSsrStreamList(entry.recordId, entry.fieldKey, { browserOwned: true });
+          preExistingLists.push([entry.recordId, entry.fieldKey]);
         }
       }
     }
@@ -1147,6 +1148,9 @@ export class Client {
       );
     }
     if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+      for (const [recordId, fieldKey] of preExistingLists) {
+        this.cache.trackSsrStreamList(recordId, fieldKey, { browserOwned: true });
+      }
       this.hydratePendingDeferred(patch.pendingDeferred);
     }
     tracker.applyStreamedSettlements(patch.deferred, patch.hasNext);

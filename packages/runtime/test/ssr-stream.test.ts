@@ -1580,7 +1580,19 @@ describe('streaming SSR @stream list protocol', () => {
           browserClient.dispose();
         },
       ),
-      { numRuns: 80 },
+      {
+        numRuns: 80,
+        examples: [
+          [
+            [],
+            [
+              { kind: 'browserEdit', items: null },
+              { kind: 'chunk', items: ['s1'] },
+              { kind: 'settle', status: 'ready' },
+            ],
+          ],
+        ],
+      },
     );
   });
 
