@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/core-linux-arm64-musl",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Prebuilt native compiler binary for @flamme-graphql/core (linux-arm64-musl).",
   "license": "MIT",
   "homepage": "https://github.com/Hebilicious/flamme#readme",

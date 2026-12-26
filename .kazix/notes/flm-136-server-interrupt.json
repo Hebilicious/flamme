@@ -1,7 +1,0 @@
-{
-  "kind": "improvement",
-  "summary": "A running `flamme mcp` or `flamme lsp` now exits with 0 and empty stderr on a clean stop via SIGINT or `RunOptions.signal`. Cancellation before dispatch, interrupted one-shot commands and forced server exits still return 130.",
-  "changes": {
-    "cli": "patch"
-  }
-}

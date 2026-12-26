@@ -1,7 +1,0 @@
-{
-  "kind": "improvement",
-  "summary": "Move page/rail styles into Vue SFC scoped styles, restore prismatic H1/H2 headings, add glowing optical sidebar rail, fix navigation flash and API sidebar/scrollspy, add TOML/Lua highlighting and red Twoslash error underlines, fix RepoList scroll hijack, and tighten parity/proofs/editor-setup/homepage studios.",
-  "changes": {
-    "tooling": "patch"
-  }
-}

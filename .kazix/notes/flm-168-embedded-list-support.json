@@ -1,7 +1,0 @@
-{
-  "summary": "Support @list(name:) registration, live membership reads, connection sites, and cold-cache subscription tracking inside embedded (unkeyed) composite objects.",
-  "kind": "fix",
-  "changes": {
-    "runtime": "patch"
-  }
-}

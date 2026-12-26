@@ -1,8 +1,0 @@
-{
-  "kind": "feature",
-  "summary": "Add tree-shakeable @flamme-graphql/runtime/core entry (createClient, createSSRClient), optimize cache writes/keys/variables and dev warning stripping, and sweep #1 across all 16 client benchmark metrics.",
-  "changes": {
-    "runtime": "minor",
-    "tooling": "patch"
-  }
-}

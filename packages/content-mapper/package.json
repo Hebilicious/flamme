@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/content-mapper",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "TypeScript 7.1 Content Mapper for Flamme GraphQL documents and schemas.",
   "license": "MIT",

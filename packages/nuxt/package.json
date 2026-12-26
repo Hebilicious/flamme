@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/nuxt",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Nuxt module: the Flamme build, one client per request, the SSR payload and the page loaders.",
   "license": "MIT",

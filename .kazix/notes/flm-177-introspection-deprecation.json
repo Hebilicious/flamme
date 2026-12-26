@@ -1,8 +1,0 @@
-{
-  "summary": "Preserve field, argument, and enum value deprecation metadata when loading schemas via URL introspection.",
-  "kind": "fix",
-  "changes": {
-    "core": "patch",
-    "tooling": "patch"
-  }
-}

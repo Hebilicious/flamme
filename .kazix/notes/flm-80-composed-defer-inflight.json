@@ -1,8 +1,0 @@
-{
-  "summary": "Keep composedRequestInFlight active across arbitration and streaming @defer patches and skip partial-recovery refetches on setup-only stores so composed @defer routes issue one HTTP request.",
-  "kind": "fix",
-  "changes": {
-    "router": "patch",
-    "runtime": "patch"
-  }
-}

@@ -1,7 +1,0 @@
-{
-  "summary": "Keep browser-only Vapor proof harnesses out of apps/docs SSR prerender bundle by lazy-loading runProof on click and splitting CHECK_NAMES, removing the dynamic Vue import and unsafe cast from mountVaporProbe.",
-  "kind": "improvement",
-  "changes": {
-    "tooling": "patch"
-  }
-}

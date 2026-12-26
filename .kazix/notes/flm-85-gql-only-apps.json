@@ -1,9 +1,0 @@
-{
-  "summary": "Migrate all apps to colocated .gql files with @flamme-graphql/content-mapper and fragmentProp(), flatten FlammeFragmentRegistry keys for multi-fragment merging, fix leaf-list @loading types, and update docs and API reference.",
-  "kind": "improvement",
-  "changes": {
-    "content-mapper": "patch",
-    "core": "patch",
-    "tooling": "patch"
-  }
-}
