@@ -5177,7 +5177,7 @@ export class SubscriptionTransportError extends FlammeRuntimeError { readonly co
 
 /** FLM4001: a payload had no value for any configured key field (dev only; see §6.3 for the fallback). */
 export class MissingRecordError extends FlammeRuntimeError { readonly code: 'FLM4001'; readonly type: string }
-/** FLM4002: `useFragment` was handed a reference whose ` $fragments` lacks the fragment. */
+/** FLM4002: `useFragment` or `useFragments` was handed a reference whose ` $fragments` lacks the fragment. */
 export class MissingFragmentSpreadError extends FlammeRuntimeError { readonly code: 'FLM4002'; readonly fragment: string; readonly parent: RecordId }
 /** FLM4003: a `@list` operation named a list that was never registered. */
 export class UnknownListError extends FlammeRuntimeError { readonly code: 'FLM4003'; readonly list: string }
@@ -5215,7 +5215,7 @@ Three rules make the taxonomy usable:
 | Code | Trigger | Consequence if ignored | Detection |
 |---|---|---|---|
 | FLM4001 | a payload has no value for any configured key field | the record is unkeyed, so a later read misses it | dev warning; in production a `<type>:<typename>-<hash>` fallback id is used |
-| FLM4002 | `useFragment` is given a reference whose ` $fragments` lacks the fragment | the component renders nothing | dev warning naming the fragment and the parent id; returns `null` data |
+| FLM4002 | `useFragment` or `useFragments` is given a reference whose ` $fragments` lacks the fragment | the component (or matching list slot) receives `null` data | dev warning naming the fragment and the parent id; returns `null` (or a `null` slot) |
 | FLM4003 | `@list` name with no registration (e.g. a hand-written artifact) | list operations are dropped | dev warning; the mutation still writes its payload |
 | FLM4004 | `fetchNextPage` on an artifact with no `refetch` spec | no-op | dev warning; the returned promise resolves |
 | FLM4005 | `hydrate` with an unknown snapshot version or a different compiler major | wrong data shapes | warning, the snapshot is ignored, the cache starts empty |
