@@ -9,8 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { nuxtRoutingPlugin, stampPages } from '../src/pages.js';
 
 describe('the Nuxt routing plugin', () => {
-  it('points routing at the pages directory with Nuxt’s conventions and keeps the rest', async () => {
-    const plugin = nuxtRoutingPlugin('app/pages');
+  it('points routing at the pages and layouts directories with Nuxt’s conventions and keeps the rest', async () => {
+    const plugin = nuxtRoutingPlugin('app/pages', 'app/layouts');
     const config: FlammeConfig = {
       schemaPath: './schema.graphql',
       routing: { loaders: 'background' },
@@ -18,7 +18,12 @@ describe('the Nuxt routing plugin', () => {
     expect(plugin.name).toBe('flamme:nuxt');
     await expect(Promise.resolve(plugin.config?.(config))).resolves.toEqual({
       schemaPath: './schema.graphql',
-      routing: { loaders: 'background', pagesDir: 'app/pages', convention: 'nuxt' },
+      routing: {
+        loaders: 'background',
+        pagesDir: 'app/pages',
+        layoutsDir: 'app/layouts',
+        convention: 'nuxt',
+      },
     });
   });
 });

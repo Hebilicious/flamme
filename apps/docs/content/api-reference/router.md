@@ -668,6 +668,7 @@ interface PlanRoutesInput {
 ```ts
 interface ResolvedRoutingConfig {
   readonly pagesDir: string;
+  readonly layoutsDir?: string;
   readonly documentFile: string;
   readonly layoutDocumentFile: string;
   readonly documentFiles: readonly string[];

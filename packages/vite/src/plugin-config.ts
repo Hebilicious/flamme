@@ -52,6 +52,7 @@ import {
   planComposition,
   planRoutes,
   RECORDS_DIRECTORY,
+  resolveRoutingConfig,
   type RouteComposition,
   type RouteWarning,
 } from '@flamme-graphql/router/codegen';
@@ -258,13 +259,12 @@ function rawDocumentOf(entry: unknown): RawDocument | undefined {
  * the planner reports as no routes.
  */
 function pageFiles(config: ResolvedConfig): Readonly<Record<string, string>> {
-  const routing: unknown = config.routing;
-  const configured =
-    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'pagesDir') : undefined;
-  const pagesDir =
-    typeof configured === 'string' && configured.length > 0 ? configured : 'src/pages';
+  const routing = resolveRoutingConfig(config);
   const files: Record<string, string> = {};
-  walk(join(config.projectDir, pagesDir), files);
+  walk(join(config.projectDir, routing.pagesDir), files);
+  if (routing.layoutsDir !== undefined && routing.layoutsDir !== '') {
+    walk(join(config.projectDir, routing.layoutsDir), files);
+  }
   return files;
 }
 

@@ -9,6 +9,7 @@ import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue';
 import ErrorCodePage from './+page.gql';
 
+import ProseBody from '../../../components/ProseBody.vue';
 import { errorGroupByTitle } from '../../../content.js';
 
 const { data } = usePageQuery(ErrorCodePage);
@@ -159,7 +160,7 @@ onBeforeUnmount(() => {
 
           <h1 class="prismatic-heading">{{ entry.title }}</h1>
 
-          <div class="body" data-testid="error-body" v-html="entry.html" />
+          <ProseBody :html="entry.html" test-id="error-body" />
         </article>
 
         <nav class="error-pager" aria-label="Adjacent error codes">

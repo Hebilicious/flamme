@@ -1,12 +1,13 @@
 /**
- * A Nuxt `pages/` directory into a route plan (`routing.convention: 'nuxt'`).
+ * A Nuxt `pages/` and `layouts/` tree into a route plan (`routing.convention: 'nuxt'`).
  *
  * Nuxt owns a Nuxt app's route table: it scans `app/pages/`, names and nests the records, and hands
- * them to vue-router. What Flamme still has to know about each page is the query it loads, and that
- * is a question about files, so this planner reads the same tree with Nuxt's file rules and answers
- * it with the {@link RoutePlan} every other stage already consumes. `planComposition` composes it
- * unchanged, and the Nuxt emitter (`./nuxt-module.ts`) turns each page into a loader module instead
- * of a route record.
+ * them to vue-router. What Flamme still has to know about each page is the query it loads (and any
+ * static layout query that composes with it), so this planner reads the same tree with Nuxt's file
+ * rules and answers with the {@link RoutePlan} every other stage already consumes.
+ * `planComposition` composes static layout + parent page + child page into one request unchanged,
+ * and the Nuxt emitter (`./nuxt-module.ts`) turns each page into a loader module instead of a route
+ * record.
  *
  * ## The file rules
  *
@@ -17,18 +18,21 @@
  * | `[...slug].vue` | `/:slug(.*)*`, catch-all param `slug` |
  * | `quotes/index.vue` | `/quotes` |
  * | `(admin)/users.vue` | `/users`: a route group adds no URL segment |
- * | `quotes.vue` beside `quotes/` | the **parent** of every page under `quotes/` (Nuxt renders the children through `<NuxtPage>`) |
- * | `quotes/[id].gql` | the query document of `quotes/[id].vue`: the document beside the page, with the page's own name |
- *
- * A page nests under the closest page named after one of its directories, so a parent page and the
- * page below it are one chain, which is exactly what a Flamme layout and its page are: composition
- * merges the parent's document and the child's into one request.
+ * | `quotes.vue` beside `quotes/` | the **parent** of every page under `quotes/` (Nuxt renders children through `<NuxtPage>`) |
+ * | `quotes/[id].page.gql` / `.page.ts` | the query loader of `quotes/[id].vue` (plain `.gql` files stay standalone queries or fragments) |
+ * | `app/layouts/<name>.layout.gql` / `.layout.ts` | the query loader of static layout `<name>`, composed into pages using it |
  *
  * Only `.vue` pages are records: the generator adds the page's loader as an export of the page's
  * `<script>` block, which only a single-file component has.
  */
 
-import { documentExtensionsOf, toPosix, type RawDocument } from '@flamme-graphql/core';
+import {
+  analyzeVueSfc,
+  documentExtensionsOf,
+  resolvePageModule,
+  toPosix,
+  type RawDocument,
+} from '@flamme-graphql/core';
 import { Kind } from 'graphql';
 
 import type { RouteSegment } from './conventions.js';
@@ -54,15 +58,31 @@ const MODE_SUFFIX = /\.(?:client|server)$/u;
 /** One `[param]` token of a Nuxt segment: `[id]`, `[[id]]`, `[...slug]` or `[[...slug]]`. */
 const PARAM_TOKEN = /\[(\[)?(\.\.\.)?([^\][]+?)\]\]?/gu;
 
-/** One page file of the tree, before it is planned. */
+/** Prefix of synthetic layout records emitted into the Nuxt `RoutePlan` for composition. */
+const LAYOUT_RECORD_PREFIX = '@layout/';
+
+/** Suffix of Nuxt programmatic page loader modules (`<stem>.page.ts`). */
+const NUXT_PAGE_MODULE_SUFFIX = '.page.ts';
+
+/** Suffix of Nuxt programmatic layout loader modules (`<stem>.layout.ts`). */
+const NUXT_LAYOUT_MODULE_SUFFIX = '.layout.ts';
+
+/** One page or layout file of the tree, before it is planned. */
 interface PageFile {
-  /** The pages-relative path, with its extension (`quotes/[id].vue`). */
+  /** The directory-relative path, with its extension (`quotes/[id].vue`). */
   readonly key: string;
-  /** The pages-relative path without the extension (`quotes/[id]`). */
+  /** The directory-relative path without the extension (`quotes/[id]`). */
   readonly stem: string;
   /** The absolute path. */
   readonly absolute: string;
 }
+
+/** One static `definePageMeta({ layout })` outcome extracted from a page `.vue` file. */
+type StaticLayoutChoice =
+  | { readonly kind: 'default' }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'dynamic' }
+  | { readonly kind: 'static'; readonly name: string };
 
 /** The URL piece and the params of one Nuxt path segment. */
 interface ParsedSegment {
@@ -139,32 +159,363 @@ function queryOperationName(document: RawDocument): string | undefined {
   return undefined;
 }
 
+/** One top-level property lookup inside an object literal body. */
+type ObjectPropertyLookup =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'dynamic' }
+  | { readonly kind: 'value'; readonly raw: string };
+
+/** Result of scanning one script block for a `definePageMeta(...)` call. */
+type DefinePageMetaCall =
+  | { readonly found: false }
+  | { readonly found: true; readonly body: string | undefined };
+
 /**
- * Plans a Nuxt pages tree: one record per `.vue` page, nested the way Nuxt nests them, each with the
- * loader of the query document beside it.
+ * Extracts the static layout name declared in a Nuxt page's `definePageMeta({ layout: '...' })`.
+ *
+ * Parses only the SFC's `<script>` / `<script setup>` blocks and ignores comments and strings so
+ * non-code occurrences never match. Returns `{ kind: 'default' }` when `definePageMeta` is absent
+ * or omits `layout`, `{ kind: 'none' }` for `layout: false` (or `''`), `{ kind: 'static', name }`
+ * for a static string literal, and `{ kind: 'dynamic' }` for shorthands, spreads, non-object calls,
+ * or non-literal expressions so runtime-dynamic layouts are never statically composed.
+ */
+export function staticNuxtLayoutOf(source: string): StaticLayoutChoice {
+  let scripts: readonly { readonly content: string }[];
+  try {
+    scripts = analyzeVueSfc(source, 'page.vue').scripts;
+  } catch {
+    return { kind: 'dynamic' };
+  }
+  for (const script of scripts) {
+    const call = findDefinePageMetaCall(script.content);
+    if (!call.found) {
+      continue;
+    }
+    if (call.body === undefined) {
+      return { kind: 'dynamic' };
+    }
+    const property = topLevelObjectProperty(call.body, 'layout');
+    if (property.kind === 'missing') {
+      return { kind: 'default' };
+    }
+    if (property.kind === 'dynamic') {
+      return { kind: 'dynamic' };
+    }
+    const trimmed = property.raw.trim();
+    if (trimmed === 'false' || trimmed === 'undefined' || trimmed === 'null') {
+      return { kind: 'none' };
+    }
+    const quoted = /^(?:'([^'\\]*)'|"([^"\\]*)"|`([^`\\$]*)`)$/u.exec(trimmed);
+    if (quoted !== null) {
+      const name = quoted[1] ?? quoted[2] ?? quoted[3] ?? '';
+      return name.length === 0 ? { kind: 'none' } : { kind: 'static', name };
+    }
+    return { kind: 'dynamic' };
+  }
+  return { kind: 'default' };
+}
+
+/** Whether `char` can appear inside a JavaScript identifier or member access before a call. */
+function isIdentifierChar(char: string): boolean {
+  return /[\w$]/u.test(char);
+}
+
+/** Advances `index` past whitespace and JavaScript line/block comments. */
+function skipTrivia(source: string, index: number): number {
+  let pos = index;
+  while (pos < source.length) {
+    const char = source[pos] ?? '';
+    const next = source[pos + 1] ?? '';
+    if (/\s/u.test(char)) {
+      pos += 1;
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      pos += 2;
+      while (pos < source.length && source[pos] !== '\n') {
+        pos += 1;
+      }
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      pos += 2;
+      while (pos + 1 < source.length && !(source[pos] === '*' && source[pos + 1] === '/')) {
+        pos += 1;
+      }
+      pos += 2;
+      continue;
+    }
+    break;
+  }
+  return pos;
+}
+
+/** Locates the first live `definePageMeta(...)` call in `script`, skipping comments and strings. */
+function findDefinePageMetaCall(script: string): DefinePageMetaCall {
+  const callee = 'definePageMeta';
+  let quote: string | undefined;
+  let lineComment = false;
+  let blockComment = false;
+
+  for (let index = 0; index < script.length; index += 1) {
+    const char = script[index] ?? '';
+    const next = script[index + 1] ?? '';
+    if (lineComment) {
+      if (char === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote !== undefined) {
+      if (char === '\\') {
+        index += 1;
+      } else if (char === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (!script.startsWith(callee, index)) {
+      continue;
+    }
+    const prev = index > 0 ? (script[index - 1] ?? '') : '';
+    const after = script[index + callee.length] ?? '';
+    if ((prev !== '' && (isIdentifierChar(prev) || prev === '.')) || isIdentifierChar(after)) {
+      continue;
+    }
+    const openParen = skipTrivia(script, index + callee.length);
+    if (script[openParen] !== '(') {
+      continue;
+    }
+    const argStart = skipTrivia(script, openParen + 1);
+    if (script[argStart] !== '{') {
+      return { found: true, body: undefined };
+    }
+    return { found: true, body: extractBalancedBraces(script, argStart) };
+  }
+  return { found: false };
+}
+
+/** Returns the interior of `{ ... }` starting at `openIndex`, skipping strings and comments. */
+function extractBalancedBraces(source: string, openIndex: number): string | undefined {
+  let depth = 0;
+  let quote: string | undefined;
+  let lineComment = false;
+  let blockComment = false;
+  for (let index = openIndex; index < source.length; index += 1) {
+    const char = source[index] ?? '';
+    const next = source[index + 1] ?? '';
+    if (lineComment) {
+      if (char === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote !== undefined) {
+      if (char === '\\') {
+        index += 1;
+      } else if (char === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return source.slice(openIndex + 1, index);
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Reads the raw value expression of a top-level property inside an object literal body. */
+function topLevelObjectProperty(body: string, key: string): ObjectPropertyLookup {
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let parenDepth = 0;
+  let quote: string | undefined;
+  let lineComment = false;
+  let blockComment = false;
+  let current = '';
+
+  const entries: string[] = [];
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index] ?? '';
+    const next = body[index + 1] ?? '';
+    if (lineComment) {
+      if (char === '\n') {
+        lineComment = false;
+        current += ' ';
+      }
+      continue;
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false;
+        current += ' ';
+        index += 1;
+      }
+      continue;
+    }
+    if (quote !== undefined) {
+      current += char;
+      if (char === '\\') {
+        current += next;
+        index += 1;
+      } else if (char === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === '{') braceDepth += 1;
+    else if (char === '}') braceDepth -= 1;
+    else if (char === '[') bracketDepth += 1;
+    else if (char === ']') bracketDepth -= 1;
+    else if (char === '(') parenDepth += 1;
+    else if (char === ')') parenDepth -= 1;
+    else if (char === ',' && braceDepth === 0 && bracketDepth === 0 && parenDepth === 0) {
+      entries.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  entries.push(current.trim());
+
+  const valuePattern = new RegExp(`^(?:${key}|['"]${key}['"])\\s*:([\\s\\S]+)$`, 'u');
+  const methodPattern = new RegExp(`^(?:get\\s+|async\\s+)?${key}\\s*\\(`, 'u');
+  let result: ObjectPropertyLookup = { kind: 'missing' };
+  for (const entry of entries) {
+    if (entry === '') {
+      continue;
+    }
+    if (
+      entry.startsWith('...') ||
+      entry.startsWith('[') ||
+      entry === key ||
+      methodPattern.test(entry)
+    ) {
+      result = { kind: 'dynamic' };
+      continue;
+    }
+    const match = valuePattern.exec(entry);
+    if (match !== null) {
+      result = { kind: 'value', raw: match[1] ?? '' };
+    }
+  }
+  return result;
+}
+
+/** Normalizes a layout file stem (`default`, `admin/index`) into its Nuxt layout name. */
+function layoutNameOf(stem: string): string {
+  return stem.endsWith('/index') ? stem.slice(0, -'/index'.length) : stem;
+}
+
+/**
+ * Plans a Nuxt pages + layouts tree: one record per `.vue` page, nested the way Nuxt nests them,
+ * with static `app/layouts/<name>.layout.{gql,ts}` records wired as ancestors for composition.
  */
 export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingConfig): RoutePlan {
   const artifacts = input.artifacts === undefined ? undefined : new Set(input.artifacts);
   const warnings: RouteWarning[] = [];
   const pagesPrefix = routing.pagesDir === '' ? '' : `${routing.pagesDir}/`;
+  const layoutsPrefix =
+    routing.layoutsDir === undefined || routing.layoutsDir === ''
+      ? undefined
+      : `${routing.layoutsDir}/`;
+  const extensions = documentExtensionsOf(input.config.routing);
 
   const pages = new Map<string, PageFile>();
   const scriptPages: string[] = [];
+  const layouts = new Map<string, PageFile>();
+  const filesByRelative = new Map<string, { readonly absolute: string; readonly source: string }>();
+
   for (const absolute of Object.keys(input.files).toSorted()) {
     const relative = relativeTo(input.projectDir, absolute);
-    if (pagesPrefix !== '' && !relative.startsWith(pagesPrefix)) {
+    const source = input.files[absolute] ?? '';
+    filesByRelative.set(relative, { absolute: toPosix(absolute), source });
+
+    if (pagesPrefix === '' || relative.startsWith(pagesPrefix)) {
+      const key = relative.slice(pagesPrefix.length);
+      if (key.endsWith(NUXT_PAGE_MODULE_SUFFIX)) {
+        continue;
+      }
+      if (SCRIPT_PAGE.test(key)) {
+        scriptPages.push(key);
+        continue;
+      }
+      if (key.endsWith('.vue')) {
+        const stem = key.slice(0, -'.vue'.length).replace(MODE_SUFFIX, '');
+        pages.set(stem, { key, stem, absolute: toPosix(absolute) });
+      }
       continue;
     }
-    const key = relative.slice(pagesPrefix.length);
-    if (SCRIPT_PAGE.test(key)) {
-      scriptPages.push(key);
-      continue;
+
+    if (layoutsPrefix !== undefined && relative.startsWith(layoutsPrefix)) {
+      const key = relative.slice(layoutsPrefix.length);
+      if (key.endsWith('.vue')) {
+        const stem = key.slice(0, -'.vue'.length).replace(MODE_SUFFIX, '');
+        const layoutName = layoutNameOf(stem);
+        if (!layouts.has(layoutName)) {
+          layouts.set(layoutName, { key, stem, absolute: toPosix(absolute) });
+        }
+      }
     }
-    if (!key.endsWith('.vue')) {
-      continue;
-    }
-    const stem = key.slice(0, -'.vue'.length).replace(MODE_SUFFIX, '');
-    pages.set(stem, { key, stem, absolute: toPosix(absolute) });
   }
 
   const documentsByPath = new Map<string, RawDocument[]>();
@@ -187,99 +538,136 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
     return undefined;
   };
 
-  /** The query documents of the document files beside one page. */
-  const queriesOf = (page: PageFile): readonly RawDocument[] => {
-    const found: RawDocument[] = [];
-    for (const extension of documentExtensionsOf(input.config.routing)) {
-      const relative = `${pagesPrefix}${page.stem}${extension}`;
-      for (const document of documentsByPath.get(relative) ?? []) {
-        if (document.kind === 'query' && queryOperationName(document) !== undefined) {
-          found.push(document);
-        }
-      }
-    }
-    return found;
-  };
-
-  /** The loader one page's own document produces, with its warnings. */
-  const loaderOf = (
-    page: PageFile,
+  /** Discovers the colocated `.page.<ext>` / `.layout.<ext>` or `.page.ts` / `.layout.ts` loader. */
+  const resolveRoleLoader = (
+    entry: PageFile,
+    prefix: string,
+    role: 'page' | 'layout',
     path: string,
     params: readonly RouteSegment[],
   ): PlannedLoader | undefined => {
-    const queries = queriesOf(page);
-    const chosen = queries[0];
+    const marker = role === 'page' ? '.page' : '.layout';
+    const moduleSuffix = role === 'page' ? NUXT_PAGE_MODULE_SUFFIX : NUXT_LAYOUT_MODULE_SUFFIX;
+    const found: {
+      readonly document: RawDocument;
+      readonly surface: 'file' | 'page-module';
+      readonly source: string;
+    }[] = [];
+
+    for (const extension of extensions) {
+      const relative = `${prefix}${entry.stem}${marker}${extension}`;
+      for (const document of documentsByPath.get(relative) ?? []) {
+        if (document.kind === 'query' && queryOperationName(document) !== undefined) {
+          found.push({ document, surface: 'file', source: toPosix(document.relativePath) });
+        }
+      }
+    }
+
+    if (found.length === 0) {
+      const moduleRelative = `${prefix}${entry.stem}${moduleSuffix}`;
+      const moduleFile = filesByRelative.get(moduleRelative);
+      if (moduleFile !== undefined) {
+        const resolution = resolvePageModule({
+          file: moduleFile.absolute,
+          relativePath: moduleRelative,
+          source: moduleFile.source,
+          documents: input.documents,
+        });
+        if (
+          resolution.document !== undefined &&
+          resolution.document.kind === 'query' &&
+          queryOperationName(resolution.document) !== undefined
+        ) {
+          found.push({
+            document: resolution.document,
+            surface: 'page-module',
+            source: moduleRelative,
+          });
+        }
+      }
+    }
+
+    const chosen = found[0];
     if (chosen === undefined) {
       return undefined;
     }
-    const source = toPosix(chosen.relativePath);
-    if (queries.length > 1) {
+    if (found.length > 1) {
       warnings.push({
         code: 'FLM3023',
-        file: source,
+        file: chosen.source,
         message:
-          `"${source}" declares ${String(queries.length)} query documents ` +
-          `(${queries.map((document) => document.name).join(', ')}); using "${chosen.name}" ` +
-          `as the loader of "${pagesPrefix}${page.key}".`,
+          `"${chosen.source}" declares ${String(found.length)} query documents ` +
+          `(${found.map((item) => item.document.name).join(', ')}); using "${chosen.document.name}" ` +
+          `as the loader of "${prefix}${entry.key}".`,
       });
     }
-    if (artifacts !== undefined && !artifacts.has(chosen.name)) {
+    if (artifacts !== undefined && !artifacts.has(chosen.document.name)) {
       warnings.push({
         code: 'FLM3021',
-        file: source,
+        file: chosen.source,
         message:
-          `"${source}" declares "${chosen.name}" but the compiler emitted no such artifact; the ` +
-          'page will have no loader for it.',
+          `"${chosen.source}" declares "${chosen.document.name}" but the compiler emitted no such artifact; the ` +
+          `${role} will have no loader for it.`,
       });
       return undefined;
     }
-    const variables = variablesOfDocument(chosen.raw, input.config);
+    const variables = variablesOfDocument(chosen.document.raw, input.config);
     const names = params.map((param) => param.name);
     const sources = paramSources(path, variables, names, routing.params);
     for (const variable of variables) {
       if (
         PAGING_VARIABLES.has(variable.name) ||
         variable.defaultValue !== undefined ||
-        sources.some((entry) => entry.variable === variable.name)
+        sources.some((item) => item.variable === variable.name)
       ) {
         continue;
       }
       warnings.push({
         code: 'FLM3022',
-        file: source,
+        file: chosen.source,
         message:
-          `"${source}" reads $${variable.name} (${variable.type}) but the page "${path}" declares ` +
+          `"${chosen.source}" reads $${variable.name} (${variable.type}) but the ${role} "${path}" declares ` +
           `no "${variable.name}" param and the document has no default; add a param, give the ` +
           'variable a default, or map it in `routing.params`.',
       });
     }
     return {
-      document: chosen.name,
+      document: chosen.document.name,
       variables,
       params: sources,
-      surface: 'file',
-      source,
-      ...(chosen.client === undefined ? {} : { client: chosen.client }),
+      surface: chosen.surface,
+      source: chosen.source,
+      ...(chosen.document.client === undefined ? {} : { client: chosen.document.client }),
     };
   };
 
-  const documentStems = new Map<string, string>();
+  const pageLoaderStems = new Map<string, string>();
   for (const document of input.documents) {
     const relative = toPosix(document.relativePath);
     if (pagesPrefix !== '' && !relative.startsWith(pagesPrefix)) {
       continue;
     }
     const inside = relative.slice(pagesPrefix.length);
-    const extension = documentExtensionsOf(input.config.routing).find((entry) =>
-      inside.endsWith(entry),
-    );
+    const extension = extensions.find((entry) => inside.endsWith(`.page${entry}`));
     if (extension !== undefined) {
-      documentStems.set(inside.slice(0, -extension.length), relative);
+      pageLoaderStems.set(inside.slice(0, -`.page${extension}`.length), relative);
+    }
+  }
+  for (const relative of filesByRelative.keys()) {
+    if (pagesPrefix !== '' && !relative.startsWith(pagesPrefix)) {
+      continue;
+    }
+    const inside = relative.slice(pagesPrefix.length);
+    if (inside.endsWith(NUXT_PAGE_MODULE_SUFFIX)) {
+      const stem = inside.slice(0, -NUXT_PAGE_MODULE_SUFFIX.length);
+      if (!pageLoaderStems.has(stem)) {
+        pageLoaderStems.set(stem, relative);
+      }
     }
   }
   for (const key of scriptPages) {
     const stem = key.replace(SCRIPT_PAGE, '').replace(MODE_SUFFIX, '');
-    const document = documentStems.get(stem);
+    const document = pageLoaderStems.get(stem);
     if (document === undefined || pages.has(stem)) {
       continue;
     }
@@ -293,20 +681,61 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
     });
   }
 
-  const routes: PlannedRoute[] = [];
+  const layoutRoutes = new Map<string, PlannedRoute>();
+  if (layoutsPrefix !== undefined) {
+    for (const [layoutName, layoutFile] of [...layouts.entries()].toSorted(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    )) {
+      const loader = resolveRoleLoader(layoutFile, layoutsPrefix, 'layout', '/', []);
+      if (loader === undefined) {
+        continue;
+      }
+      const recordName = `${LAYOUT_RECORD_PREFIX}${layoutName}`;
+      layoutRoutes.set(layoutName, {
+        name: recordName,
+        path: '',
+        segment: '',
+        parent: undefined,
+        kind: 'layout',
+        component: layoutFile.absolute,
+        params: [],
+        loaders: [loader],
+        children: [],
+        indexRedirect: undefined,
+      });
+    }
+  }
+
+  const pageRoutes: PlannedRoute[] = [];
+  const layoutChildren = new Map<string, string[]>();
   for (const page of [...pages.values()].toSorted((a, b) =>
     a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0,
   )) {
     const { path, params } = nuxtPathOf(page.stem);
-    const parent = parentOf(page.stem);
-    const loader = loaderOf(page, path, params);
-    const parentPath = parent === undefined ? '' : nuxtPathOf(parent.stem).path;
-    routes.push({
+    const parentPage = parentOf(page.stem);
+    const loader = resolveRoleLoader(page, pagesPrefix, 'page', path, params);
+    let parentName = parentPage?.key;
+    if (parentPage === undefined) {
+      const choice = staticNuxtLayoutOf(input.files[page.absolute] ?? '');
+      const layoutName =
+        choice.kind === 'default' ? 'default' : choice.kind === 'static' ? choice.name : undefined;
+      const layoutRoute = layoutName === undefined ? undefined : layoutRoutes.get(layoutName);
+      if (layoutRoute !== undefined) {
+        parentName = layoutRoute.name;
+        const list = layoutChildren.get(layoutRoute.name) ?? [];
+        list.push(page.key);
+        layoutChildren.set(layoutRoute.name, list);
+      }
+    }
+    const parentPath = parentPage === undefined ? '' : nuxtPathOf(parentPage.stem).path;
+    pageRoutes.push({
       name: page.key,
       path,
       segment:
-        parent === undefined ? path : path.slice(parentPath === '/' ? 1 : parentPath.length + 1),
-      parent: parent?.key,
+        parentPage === undefined
+          ? path
+          : path.slice(parentPath === '/' ? 1 : parentPath.length + 1),
+      parent: parentName,
       kind: 'page',
       component: page.absolute,
       params,
@@ -318,6 +747,23 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
       indexRedirect: undefined,
     });
   }
+
+  const resolvedLayouts: PlannedRoute[] = [];
+  for (const route of layoutRoutes.values()) {
+    resolvedLayouts.push({
+      name: route.name,
+      path: route.path,
+      segment: route.segment,
+      parent: route.parent,
+      kind: route.kind,
+      component: route.component,
+      params: route.params,
+      loaders: route.loaders,
+      children: (layoutChildren.get(route.name) ?? []).toSorted(),
+      indexRedirect: route.indexRedirect,
+    });
+  }
+  const routes: PlannedRoute[] = [...resolvedLayouts, ...pageRoutes];
 
   return {
     routes,

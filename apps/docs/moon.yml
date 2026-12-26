@@ -33,13 +33,18 @@ tasks:
       - 'scripts/build-content.ts'
     deps:
       - '^:build'
+      - 'nuxt:build'
     inputs:
       - 'scripts/build-content.ts'
       - 'scripts/content-plugin.ts'
       - 'scripts/figures.mjs'
       - 'scripts/twoslash.ts'
+      - 'src/agent-prompt.ts'
+      - 'src/fragment-tokens.ts'
       - 'content-source/**/*'
       - 'content/**/*'
+      - '/crates/flamme-core/src/schema.rs'
+      - '/packages/*/dist/**/*.d.ts'
       - '/brand/favicon.*'
       - '/brand/favicon-*.png'
       - '/brand/apple-touch-icon.png'

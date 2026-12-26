@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { installCodeCopy } from '../src/code-copy.js';
+import { installFilesSwitch } from '../src/files-switch.js';
 import { installPmSwitch, PM_KEY } from '../src/pm-switch.js';
 
 import { backlinksFor, docs } from '../src/content.js';
@@ -26,6 +27,7 @@ import {
   buildSitemapXml,
   llmsFullTxtPublicPath,
   llmsTxtPublicPath,
+  renderFilesMarkdown,
   renderMarkdown,
   robotsTxtPublicPath,
   searchTextOf,
@@ -53,16 +55,24 @@ describe('the generated content module', () => {
     }
   });
 
-  it('walks the reading order with prev and next', () => {
+  it('walks the reading order with prev and next scoped within Docs and Guides', () => {
     const first = docs.pages[0];
     expect(first?.prev).toBeNull();
     expect(first?.next?.slug).toBe(docs.pages[1]?.slug);
     const last = docs.pages.at(-1);
     expect(last?.next).toBeNull();
+    const firstGuide = docs.pages.find((page) => page.group === 'Guides');
+    expect(firstGuide?.prev).toBeNull();
     for (const page of docs.pages) {
       labeled(page.slug, () => {
         expect(page.prev?.slug ?? null).not.toBe(page.slug);
         expect(page.next?.slug ?? null).not.toBe(page.slug);
+        expect(
+          page.prev === null || (page.prev.group === 'Guides') === (page.group === 'Guides'),
+        ).toBe(true);
+        expect(
+          page.next === null || (page.next.group === 'Guides') === (page.group === 'Guides'),
+        ).toBe(true);
       });
     }
   });
@@ -159,6 +169,11 @@ describe('the generated content module', () => {
 
     const errorsMd = readFileSync(resolve(appDir, 'public/errors.md'), 'utf8');
     expect(errorsMd).toContain('/errors/FLM1062.md');
+
+    const pokedexMd = readFileSync(resolve(appDir, 'public/tutorial-pokedex.md'), 'utf8');
+    expect(pokedexMd).not.toContain('::: files');
+    expect(pokedexMd).toContain('`src/components/DexRow/DexRow.gql`');
+    expect(pokedexMd).toContain('`src/components/SpeciesTile.vue (excerpt)`');
 
     const llmsFull = readFileSync(llmsFullTxtPublicPath, 'utf8');
     expect(llmsFull.startsWith(`# ${docs.site.name}`)).toBe(true);
@@ -352,6 +367,93 @@ describe('renderMarkdown', () => {
     expect(plain).toContain('bun add -d @flamme-graphql/vite');
     expect(plain).toContain('npx flamme check');
     expect(plain).toContain('bunx flamme check');
+  });
+
+  it('renders ::: files into an accessible tabbed viewer with clean copy and keyboard reset', async () => {
+    const tsSource = [
+      "import { defineConfig } from '@flamme-graphql/core';",
+      'const cfg = defineConfig({ schemaPath: "./schema.graphql" });',
+    ].join('\n');
+    const { html } = await render(
+      [
+        '::: files Paired fragment',
+        '```graphql:src/SpriteInfo.gql',
+        'fragment SpriteInfo on Species @loading {',
+        '  name',
+        '}',
+        '```',
+        '',
+        '```ts:src/config.ts (excerpt)',
+        tsSource,
+        '//    ^?',
+        '```',
+        ':::',
+        '',
+      ].join('\n'),
+    );
+
+    expect(html).toContain('role="tablist" aria-label="Paired fragment"');
+    expect(html).toContain('--hls-light');
+    expect(html).toContain('class="twoslash-query-line"');
+
+    const { host, writeText } = clipboard(html);
+    const stopFiles = installFilesSwitch();
+    onTestFinished(() => stopFiles());
+
+    const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    const panels = host.querySelectorAll<HTMLElement>('[role="tabpanel"]');
+    const copyBtns = host.querySelectorAll<HTMLButtonElement>('.code-copy-btn');
+    expect(tabs).toHaveLength(2);
+    expect(tabs[1]?.textContent?.trim()).toBe('config.ts');
+    expect(panels[0]?.hidden).toBe(false);
+    expect(panels[1]?.hidden).toBe(true);
+
+    copyBtns[0]?.click();
+    await Promise.resolve();
+    expect(writeText).toHaveBeenLastCalledWith(
+      'fragment SpriteInfo on Species @loading {\n  name\n}',
+    );
+    expect(copyBtns[0]?.hasAttribute('data-copied')).toBe(true);
+
+    tabs[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false');
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(panels[0]?.hidden).toBe(true);
+    expect(panels[1]?.hidden).toBe(false);
+    expect(copyBtns[0]?.hasAttribute('data-copied')).toBe(false);
+
+    copyBtns[1]?.click();
+    await Promise.resolve();
+    expect(writeText).toHaveBeenLastCalledWith(tsSource);
+
+    tabs[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(panels[0]?.hidden).toBe(false);
+    expect(copyBtns[1]?.hasAttribute('data-copied')).toBe(false);
+  });
+
+  it('exports backtick, tilde, and indented fences inside ::: files cleanly to Markdown', () => {
+    const exported = renderFilesMarkdown([
+      '~~~graphql:src/a.gql',
+      'query A { id }',
+      '~~~',
+      '',
+      '  ```ts:src/b.ts',
+      '  const x = 1;',
+      '  ```',
+    ]).join('\n');
+    expect(exported).toContain('`src/a.gql`\n\n```graphql\nquery A { id }\n```');
+    expect(exported).toContain('`src/b.ts`\n\n```ts\nconst x = 1;\n```');
+  });
+
+  it('rejects malformed ::: files containers', async () => {
+    await expect(render('::: files\n\n:::\n')).rejects.toThrow('at least one fenced code block');
+    await expect(render('::: files\n```ts\nconst x = 1;\n```\n:::\n')).rejects.toThrow(
+      'must include a file path',
+    );
+    await expect(render('::: files\nJust prose.\n:::\n')).rejects.toThrow(
+      'may only contain fenced code blocks',
+    );
   });
 });
 

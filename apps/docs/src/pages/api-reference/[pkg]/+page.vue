@@ -9,6 +9,8 @@ import { usePageQuery } from '@flamme-graphql/router/auto';
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchPostEffect } from 'vue';
 import ApiPackagePage from './+page.gql';
 
+import ProseBody from '../../../components/ProseBody.vue';
+
 const { data } = usePageQuery(ApiPackagePage);
 const entry = computed(() => data.value?.apiPackage ?? null);
 const railExpanded = ref(false);
@@ -109,7 +111,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <article class="ref-detail">
+        <article ref="body" class="ref-detail">
           <div class="ref-meta">
             <code class="ref-code-pill">{{ entry.packageName }}</code>
             <span class="ref-group">{{ entry.exports }} exports</span>
@@ -122,7 +124,7 @@ onBeforeUnmount(() => {
             <code v-for="subpath in entry.subpaths" :key="subpath">{{ subpath }}</code>
           </div>
 
-          <div ref="body" class="body" data-testid="api-body" v-html="entry.html" />
+          <ProseBody :html="entry.html" test-id="api-body" />
         </article>
 
         <nav class="ref-pager" aria-label="Adjacent packages">
