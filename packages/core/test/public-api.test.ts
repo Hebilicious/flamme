@@ -58,6 +58,7 @@ const VALUES = [
   'formatDiagnostics',
   'fragmentImportViolation',
   'generate',
+  'generateDocumentFixture',
   'hasDocumentExtension',
   'isMultiClient',
   'hasErrors',

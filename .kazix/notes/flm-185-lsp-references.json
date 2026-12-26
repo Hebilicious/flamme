@@ -1,0 +1,8 @@
+{
+  "summary": "Add textDocument/references to flamme-lsp for fragments, schema fields, and schema types backed by the shared Rust UsageIndex.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "tooling": "patch"
+  }
+}

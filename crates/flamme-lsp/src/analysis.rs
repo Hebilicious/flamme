@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use flamme_core::extract::GraphQLBlock;
+use flamme_core::graphql::ast::{Loc, TypeDefinition, TypeSystemDefinition};
 use flamme_core::offsets::{Offset, SourceText, column_at, line_at};
 use flamme_core::schema::{SchemaField, SchemaIndex, SchemaTypeKind, type_ref_string};
 
@@ -785,11 +786,14 @@ fn complete_fragment_spreads(
     }
 }
 
-/// Resolved symbol under the cursor for hover and go-to-definition.
+/// Resolved symbol under the cursor for hover, go-to-definition, and references.
 enum SymbolAtCursor {
     Directive {
         name: String,
         range: Range,
+    },
+    FragmentDef {
+        name: String,
     },
     FragmentSpread {
         name: String,
@@ -803,6 +807,17 @@ enum SymbolAtCursor {
         name: String,
         range: Range,
     },
+}
+
+/// Resolved target for `textDocument/references`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReferenceTarget {
+    /// A named GraphQL fragment (`fragment Foo on Bar` or `...Foo`).
+    Fragment { name: String },
+    /// A schema member coordinate (`Type.field`, `Input.field`, `Enum.VALUE`).
+    SchemaMember { parent_type: String, name: String },
+    /// A schema type name (`Species`, `Node`, `FilterInput`, `Status`, `SearchResult`, etc.).
+    SchemaType { name: String },
 }
 
 fn symbol_at_cursor(
@@ -845,16 +860,45 @@ fn symbol_at_cursor(
         });
     }
 
-    if token_idx >= 1
+    let state = compute_state(&tokens, token_idx, ctx.schema, ctx.schema_meta);
+
+    if state.brace_stack.is_empty()
+        && state.paren_stack.is_empty()
+        && token_idx >= 1
+        && tokens[token_idx - 1].kind == TokenKind::Name
+        && tokens[token_idx - 1].text == "fragment"
+    {
+        return Some(SymbolAtCursor::FragmentDef {
+            name: token.text.clone(),
+        });
+    }
+
+    if state.paren_stack.is_empty()
+        && token_idx >= 1
         && tokens[token_idx - 1].kind == TokenKind::Name
         && tokens[token_idx - 1].text == "on"
+        && matches!(
+            state.pending,
+            PendingHeader::FragmentDef { saw_on: true, .. }
+                | PendingHeader::InlineFragment { saw_on: true, .. }
+        )
     {
         return Some(SymbolAtCursor::TypeName {
             name: token.text.clone(),
         });
     }
 
-    let state = compute_state(&tokens, token_idx, ctx.schema, ctx.schema_meta);
+    if matches!(state.paren_stack.last(), Some(ParenFrame::Variables))
+        && token_idx >= 1
+        && (tokens[token_idx - 1].kind == TokenKind::Colon
+            || (tokens[token_idx - 1].kind == TokenKind::Other
+                && tokens[token_idx - 1].text == "["))
+    {
+        return Some(SymbolAtCursor::TypeName {
+            name: token.text.clone(),
+        });
+    }
+
     if !state.paren_stack.is_empty() {
         return None;
     }
@@ -872,6 +916,199 @@ fn symbol_at_cursor(
     }
 
     None
+}
+
+/// Resolves the symbol target for `textDocument/references` in an executable source file.
+pub fn reference_target_at_cursor(
+    file_text: &str,
+    blocks: &[GraphQLBlock],
+    position: Position,
+    ctx: &AnalysisContext<'_>,
+) -> Option<ReferenceTarget> {
+    match symbol_at_cursor(file_text, blocks, position, ctx)? {
+        SymbolAtCursor::FragmentDef { name } | SymbolAtCursor::FragmentSpread { name, .. } => {
+            Some(ReferenceTarget::Fragment { name })
+        }
+        SymbolAtCursor::Field {
+            parent_type, name, ..
+        } => {
+            if name.starts_with("__") {
+                return None;
+            }
+            ctx.schema.field_type(&parent_type, &name)?;
+            Some(ReferenceTarget::SchemaMember { parent_type, name })
+        }
+        SymbolAtCursor::TypeName { name } => {
+            ctx.schema.named_type(&name)?;
+            Some(ReferenceTarget::SchemaType { name })
+        }
+        SymbolAtCursor::Directive { .. } => None,
+    }
+}
+
+fn loc_contains(loc: Option<Loc>, offset: Offset) -> bool {
+    loc.is_some_and(|span| span.start <= offset && offset <= span.end)
+}
+
+/// Visits every non-declaration named type reference inside one schema definition.
+fn visit_schema_type_refs(def: &TypeSystemDefinition, mut visit: impl FnMut(&str, Loc)) {
+    let mut emit = |named: &flamme_core::graphql::ast::NamedType| {
+        if let Some(loc) = named.name.loc {
+            visit(&named.name.value, loc);
+        }
+    };
+    match def {
+        TypeSystemDefinition::Schema(schema_def) => {
+            for op in &schema_def.operation_types {
+                if let Some(loc) = op.type_name.loc {
+                    visit(&op.type_name.value, loc);
+                }
+            }
+        }
+        TypeSystemDefinition::Type(type_def) => match type_def {
+            TypeDefinition::Object(node) => {
+                visit_composite_refs(&node.interfaces, &node.fields, &mut emit);
+            }
+            TypeDefinition::Interface(node) => {
+                visit_composite_refs(&node.interfaces, &node.fields, &mut emit);
+            }
+            TypeDefinition::InputObject(node) => {
+                for field in &node.fields {
+                    emit(field.type_node.named_type());
+                }
+            }
+            TypeDefinition::Union(node) => {
+                for member in &node.types {
+                    emit(member);
+                }
+            }
+            TypeDefinition::Enum(_) | TypeDefinition::Scalar(_) => {}
+        },
+        TypeSystemDefinition::Directive(dir) => {
+            for arg in &dir.arguments {
+                emit(arg.type_node.named_type());
+            }
+        }
+    }
+}
+
+fn visit_composite_refs(
+    interfaces: &[flamme_core::graphql::ast::NamedType],
+    fields: &[flamme_core::graphql::ast::FieldDefinition],
+    emit: &mut impl FnMut(&flamme_core::graphql::ast::NamedType),
+) {
+    for iface in interfaces {
+        emit(iface);
+    }
+    for field in fields {
+        emit(field.type_node.named_type());
+        for arg in &field.arguments {
+            emit(arg.type_node.named_type());
+        }
+    }
+}
+
+/// Resolves the symbol target for `textDocument/references` inside the schema SDL file.
+pub fn schema_reference_target_at_cursor(
+    schema_source: &SourceText,
+    schema_lines: &[Offset],
+    schema: &SchemaIndex,
+    position: Position,
+) -> Option<ReferenceTarget> {
+    let offset = position_to_offset(schema_source, schema_lines, position);
+    let user_sdl_len = schema_source.utf16_len();
+
+    for def in &schema.document.definitions {
+        if user_sdl_len > 0 && def.loc().is_some_and(|loc| loc.start >= user_sdl_len) {
+            continue;
+        }
+        if let TypeSystemDefinition::Type(type_def) = def {
+            let (name_loc, fields) = match type_def {
+                TypeDefinition::Object(node) => (node.name.loc, Some(node.fields.as_slice())),
+                TypeDefinition::Interface(node) => (node.name.loc, Some(node.fields.as_slice())),
+                TypeDefinition::InputObject(node) => {
+                    if loc_contains(node.name.loc, offset) {
+                        return Some(ReferenceTarget::SchemaType {
+                            name: node.name.value.clone(),
+                        });
+                    }
+                    for field in &node.fields {
+                        if loc_contains(field.name.loc, offset) {
+                            return Some(ReferenceTarget::SchemaMember {
+                                parent_type: node.name.value.clone(),
+                                name: field.name.value.clone(),
+                            });
+                        }
+                    }
+                    (None, None)
+                }
+                TypeDefinition::Enum(node) => {
+                    if loc_contains(node.name.loc, offset) {
+                        return Some(ReferenceTarget::SchemaType {
+                            name: node.name.value.clone(),
+                        });
+                    }
+                    for val in &node.values {
+                        if loc_contains(val.name.loc, offset) {
+                            return Some(ReferenceTarget::SchemaMember {
+                                parent_type: node.name.value.clone(),
+                                name: val.name.value.clone(),
+                            });
+                        }
+                    }
+                    (None, None)
+                }
+                TypeDefinition::Union(node) => (node.name.loc, None),
+                TypeDefinition::Scalar(node) => (node.name.loc, None),
+            };
+            if loc_contains(name_loc, offset) {
+                return Some(ReferenceTarget::SchemaType {
+                    name: type_def.name().to_string(),
+                });
+            }
+            if let Some(fields) = fields {
+                for field in fields {
+                    if loc_contains(field.name.loc, offset) {
+                        return Some(ReferenceTarget::SchemaMember {
+                            parent_type: type_def.name().to_string(),
+                            name: field.name.value.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        let mut matched_type: Option<String> = None;
+        visit_schema_type_refs(def, |name, loc| {
+            if matched_type.is_none() && loc_contains(Some(loc), offset) {
+                matched_type = Some(name.to_string());
+            }
+        });
+        if let Some(name) = matched_type {
+            return Some(ReferenceTarget::SchemaType { name });
+        }
+    }
+
+    None
+}
+
+/// Collects every non-declaration reference to `type_name` inside the user's schema SDL.
+pub fn schema_type_usage_locs(
+    schema: &SchemaIndex,
+    user_sdl_len: Offset,
+    type_name: &str,
+) -> Vec<Loc> {
+    let mut locs = Vec::new();
+    for def in &schema.document.definitions {
+        if user_sdl_len > 0 && def.loc().is_some_and(|loc| loc.start >= user_sdl_len) {
+            continue;
+        }
+        visit_schema_type_refs(def, |name, loc| {
+            if name == type_name {
+                locs.push(loc);
+            }
+        });
+    }
+    locs
 }
 
 /// Computes hover documentation at `position` inside `file_text`.
@@ -944,7 +1181,7 @@ pub fn hover(
                 range: Some(range),
             })
         }
-        SymbolAtCursor::TypeName { .. } => None,
+        SymbolAtCursor::FragmentDef { .. } | SymbolAtCursor::TypeName { .. } => None,
     }
 }
 
@@ -978,7 +1215,9 @@ pub fn definition(
                 range,
             })
         }
-        SymbolAtCursor::Directive { .. } | SymbolAtCursor::Field { .. } => None,
+        SymbolAtCursor::Directive { .. }
+        | SymbolAtCursor::Field { .. }
+        | SymbolAtCursor::FragmentDef { .. } => None,
     }
 }
 

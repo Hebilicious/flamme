@@ -12,7 +12,7 @@
 //! with no template or script) and the tokenizer's structural errors (missing
 //! end tag, invalid end tag, `<?` outside XML, duplicate attribute, EOF in tag).
 
-use crate::extract::Utf16Map;
+use crate::offsets::SourceText;
 
 /// One `<script>` block of an SFC.
 #[derive(Clone, Debug)]
@@ -197,7 +197,7 @@ struct Scanner<'a> {
     source: &'a str,
     bytes: &'a [u8],
     /// The source's byte to UTF-16 offset conversion.
-    map: Utf16Map,
+    map: SourceText,
 }
 
 impl<'a> Scanner<'a> {
@@ -576,7 +576,7 @@ fn block_lang(attrs: &[Attr]) -> String {
 
 /// Scans one `.vue` file into its script blocks.
 pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcParseError> {
-    let scanner = Scanner { source, bytes: source.as_bytes(), map: Utf16Map::new(source) };
+    let scanner = Scanner { source, bytes: source.as_bytes(), map: SourceText::new(source) };
     let elements = scanner.scan_root()?;
 
     let mut has_template = false;
@@ -678,7 +678,7 @@ pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcP
         let start = scanner.utf16(element.content_start);
         let end = scanner.utf16(element.content_end);
         scripts.push(SfcScriptBlock {
-            content: scanner.map.slice(source, start, end),
+            content: scanner.map.slice_utf16(start, end),
             offset: start,
             lang: block_lang(&element.attrs),
             setup: kind_setup,
@@ -693,7 +693,7 @@ pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcP
         let start = scanner.utf16(element.content_start);
         let end = scanner.utf16(element.content_end);
         fragments.push(SfcFragmentBlock {
-            content: scanner.map.slice(source, start, end),
+            content: scanner.map.slice_utf16(start, end),
             offset: start,
             lang: element
                 .attr("lang")
