@@ -3455,7 +3455,9 @@ Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr
    `hydrate(snapshot, options?)` defaults to `merge: 'preserve'` (field-level fill into the base
    layer without overwriting existing base values or touching optimistic layers); `merge: 'replace'`
    resets the base layer and obsolete base list registrations while still leaving live optimistic
-   layers untouched. `hydrateMissing(snapshot, options?)` keeps the record-level fill contract.
+   layers untouched. `hydrateMissing(snapshot, options?)` keeps the record-level fill contract for
+   entity records while preserving existing `_ROOT_` fields/links and filling missing root entries so
+   persisted pages stay reachable offline after SSR hydration.
 8. **The payload is JSON with data-only values, and the transport is
    `<script type="application/json" id="__FLAMME__">` read with `JSON.parse`.** There is no `devalue`
    on either side: the encoder is `JSON.stringify(snapshot)` and the decoder is `JSON.parse`. The
@@ -5142,13 +5144,16 @@ two replacements. Two query documents among one record's loader candidates is FL
 candidate wins. The retirement of the named-document handle API is recorded in `decisions.md` D9.
 
 **Nuxt convention (`routing.convention: 'nuxt'`).** Under `@flamme-graphql/nuxt`, Nuxt owns `app/pages/`
-and `app/layouts/`. Route loaders use `<stem>.page.{gql,graphql,ts}` beside `<stem>.vue` (leaving plain
-`*.gql` files in `app/pages/` as standalone queries or fragments, with `FLM1010` exempting only
-`*.page.<ext>` and `*.layout.<ext>`). Static Nuxt layouts (`app/layouts/<name>.layout.{gql,graphql,ts}`,
-defaulting to `default` and honoring static string literals in `definePageMeta({ layout })`) compose with
-matched page loaders into one request; runtime-dynamic layouts (`setPageLayout()` or non-literal
-expressions) are not statically composed and use `await useAwaitedQuery()`. `@flamme-graphql/nuxt` adds
-`*.page.ts` and `*.layout.ts` to `nuxt.options.ignore` so Nuxt's scanners ignore them.
+and `app/layouts/`. Route loaders use `<stem>.page.{gql,graphql,ts}` beside `<stem>.vue` or script pages
+(`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.mjs`), leaving plain `*.gql` files in `app/pages/` as standalone
+queries or fragments, with `FLM1010` exempting only `*.page.<ext>` and `*.layout.<ext>`). Static Nuxt
+layouts (`app/layouts/<name>.layout.{gql,graphql,ts}`, defaulting to `default` and honoring static string
+literals in `definePageMeta({ layout })` across both `.vue` SFCs and script pages) compose with matched
+page loaders into one request; runtime-dynamic layouts (`setPageLayout()` or non-literal expressions) are
+not statically composed and use `await useAwaitedQuery()`. `@flamme-graphql/nuxt` adds `*.page.ts` and
+`*.layout.ts` to `nuxt.options.ignore` so Nuxt's scanners ignore them. Setting `flamme.local` in
+`nuxt.config.ts` forwards opt-in `@flamme-graphql/local` persistence to `createFlamme({ local })` only in
+browser runtime while keeping SSR clients strictly request-scoped and auto-importing `useSyncStatus`.
 
 ---
 

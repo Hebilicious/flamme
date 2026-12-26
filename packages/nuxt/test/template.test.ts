@@ -71,8 +71,15 @@ describe('the #build/flamme.mjs template', () => {
         user: 'u-1',
       },
     });
-    expect(source).toContain(
-      'export const local = {"key":"app.local.v1","retry":{"initialDelayMs":500,"maxDelayMs":5000,"factor":2},"user":"u-1","maxAge":60000,"queryMaxAge":{"Site":5000},"maxBytes":1048576}',
-    );
+    const match = /^export const local = (.+)$/mu.exec(source);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(match?.[1] ?? 'null')).toEqual({
+      key: 'app.local.v1',
+      retry: { initialDelayMs: 500, maxDelayMs: 5_000, factor: 2 },
+      user: 'u-1',
+      maxAge: 60_000,
+      queryMaxAge: { Site: 5_000 },
+      maxBytes: 1024 * 1024,
+    });
   });
 });
