@@ -1,0 +1,38 @@
+# @flamme-graphql/vue
+
+## 0.1.0 (2026-12-26)
+
+### Features
+
+- Generate <Fragment>_Refetch_Query companions for Node fragments, add tick-batched missing-field recovery (useFragment(..., { fetchMissing: true })) with loop prevention and account isolation, and support client-side @defer (defer: 'client'). ([#107](https://github.com/Hebilicious/flamme/pull/107), [`2a8be3a`](https://github.com/Hebilicious/flamme/commit/2a8be3ae6ceec8b905d67e7c1acb0bf53e236052))
+- Migrate @flamme-graphql/cli to AcidCat with JSON-first output by default and an MCP stdio server (`flamme mcp`), remove `--watch` / watch mode, drop internal CLI package exports, and bump minimum Node.js support to >=24.0.0. ([#154](https://github.com/Hebilicious/flamme/pull/154), [`ddccdd4`](https://github.com/Hebilicious/flamme/commit/ddccdd4d0b112200ced1fd74d22d63cc6f641f5d))
+- Add maxAge persistence lifetimes and maxBytes LRU eviction budgets with pending mutation durability guarantees to @flamme-graphql/local. ([#96](https://github.com/Hebilicious/flamme/pull/96), [`37452ca`](https://github.com/Hebilicious/flamme/commit/37452ca3e10154ab771e42ab06d4b8929f913a57))
+- Add useFragment().refetch() with abort-on-supersede and unmount cleanup, useMutation(artifact, { local: false }), per-call mutateOutcome() with explicit failed status and discard(entryId), and createFlamme({ mergeTypes }). ([#212](https://github.com/Hebilicious/flamme/pull/212), [`cbad1fa`](https://github.com/Hebilicious/flamme/commit/cbad1fab5ca8f9f62f359cd635042b45d0b4724e))
+- Ship @flamme-graphql/runtime/testing and @flamme-graphql/vue/testing subpath testing harness with createMockClient, mockFragment, mountWithFlamme, and createFlammeTestingPlugin. ([#224](https://github.com/Hebilicious/flamme/pull/224), [`0deefae`](https://github.com/Hebilicious/flamme/commit/0deefae65661da3d10757953ef126754768f463e))
+- Add DEV-only causal request observability, requestLog(client) in testing subpaths, and Vue DevTools causality with 0-byte production builds. ([#230](https://github.com/Hebilicious/flamme/pull/230), [`bcaf4b3`](https://github.com/Hebilicious/flamme/commit/bcaf4b309a4e0e9d316d618a36e2ed5551f605ad))
+- Add targeted per-label retry for failed @defer occurrences in useDeferred and <Deferred>, clearing MissingFieldBatcher attempt tracking without refetching the parent query. ([#223](https://github.com/Hebilicious/flamme/pull/223), [`da566f0`](https://github.com/Hebilicious/flamme/commit/da566f0fcbedaee45a4766135f3c041ccb184033))
+- Add Strategy A streaming SSR @defer protocol in @flamme-graphql/runtime (Client.createSsrStream, Client.applyStreamPatch) and @flamme-graphql/vue/ssr (streamDeferredHtml, streamDeferredChunks, CSP nonce + script escaping, attachDeferredStream) with zero Vapor hydration warnings and zero duplicate client GraphQL requests. ([#236](https://github.com/Hebilicious/flamme/pull/236), [`d34ae72`](https://github.com/Hebilicious/flamme/commit/d34ae72ff274e54b2453c80f2159bea2acf9eb79))
+- Add reactive useFragments composable with deduplicated subscriptions, zero-churn reorder, tick-batched fetchMissing, and batched NetworkOnly refetch; wire bindClient, generated client bindings, and Nuxt auto-imports; migrate Pokédex FavoritesContainer. ([#244](https://github.com/Hebilicious/flamme/pull/244), [`c18a02a`](https://github.com/Hebilicious/flamme/commit/c18a02a70c6727aa5d814c0af5a2294fce760e71))
+- Emit readonly __id on @includeListID types, expose persistedQueries on createFlamme(), support dynamic sync/async headers in createFetchTransport with an Auth guide, and clarify local-first delivery semantics. ([#105](https://github.com/Hebilicious/flamme/pull/105), [`885c48e`](https://github.com/Hebilicious/flamme/commit/885c48ecad3667f1c5567fad1cfb027788b447c8))
+- Expose cache GarbageCollector and gc config, harden unkeyed array positional merges and @listID targeting, and preserve structured GraphQL errors in useMutation. ([#94](https://github.com/Hebilicious/flamme/pull/94), [`0cf1031`](https://github.com/Hebilicious/flamme/commit/0cf103125bc62ec10655f28682e61235f650931d))
+- Add @refetchable(queryName:) directive, useRefetchableFragment composable with abort-on-supersede refetch lifecycle, and per-type types.<Type>.resolveQuery config for non-Node @paginate and @refetchable fragments. ([#108](https://github.com/Hebilicious/flamme/pull/108), [`4b0d8a7`](https://github.com/Hebilicious/flamme/commit/4b0d8a74b0e568da1424e31617120a3c96a2ab36))
+- Add Vue DevTools inspector and operations timeline plugin to @flamme-graphql/vue (tree-shaken to 0 bytes in production builds) with Nuxt DevTools integration in @flamme-graphql/nuxt and cache/local layer inspection metadata. ([#111](https://github.com/Hebilicious/flamme/pull/111), [`c020e31`](https://github.com/Hebilicious/flamme/commit/c020e317a047ff1771b4d4d33e2dae28d4f1013f))
+- Add runtime custom scalar marshalling and unmarshalling codecs (marshal/unmarshal) wired from flamme.config.ts into generated artifacts, variable marshalling, optimistic writes, and JSON-safe cache reads. ([#106](https://github.com/Hebilicious/flamme/pull/106), [`4b3e266`](https://github.com/Hebilicious/flamme/commit/4b3e2665c427afc5eb1bda3438c8197bb5ff67a5))
+- Add visibility-aware query polling, focus/reconnect refetching with listener cleanup, HTTP GET/APQ transport mode, and GraphQL multipart file uploads. ([#95](https://github.com/Hebilicious/flamme/pull/95), [`dd65cb9`](https://github.com/Hebilicious/flamme/commit/dd65cb967d888c13c76fb5acde85933b6700dad7))
+- Add @flamme-graphql/content-mapper for TypeScript 7.1 native .gql/.graphql mapping backed by Rust, fragmentProp() Vue runtime prop helper, and document-checked usePageQuery(Doc). ([#124](https://github.com/Hebilicious/flamme/pull/124), [`295818a`](https://github.com/Hebilicious/flamme/commit/295818a0f3390d0ca7f266ddc45bf86159997ac6))
+- Upgrade workspace to Vue 3.6.0-rc.20 (Vapor), Vue Router 5.7.6, and Nuxt 5.0.0-alpha.0 + Nitro 3. Migrate apps/pokedex, apps/storefront, and apps/docs to pure Vue Vapor without vaporInteropPlugin, and enable Nuxt 5 Vapor mode in apps/nuxt-pokedex. ([#131](https://github.com/Hebilicious/flamme/pull/131), [`908c396`](https://github.com/Hebilicious/flamme/commit/908c3966684ff087149142e276e31622e2297794))
+
+### Improvements
+
+- Trim internal classes and helpers from public @flamme-graphql/* package barrels before freezing the 0.1.0 API surface. ([#119](https://github.com/Hebilicious/flamme/pull/119), [`fe33a63`](https://github.com/Hebilicious/flamme/commit/fe33a63a8dfdfecdc44aa1e5d36526f4694e112f))
+- Upgrade workspace toolchain to TypeScript 7.1.2 and @vue/content-mapper, drop removed baseUrl from emitted tsconfigs, and keep all packages compatible with strict TS 7.1 checks. ([#123](https://github.com/Hebilicious/flamme/pull/123), [`d5fa01b`](https://github.com/Hebilicious/flamme/commit/d5fa01bf2da2a94054d34d2385e6fe247aa2a507))
+
+### Fixes
+
+- Propagate GraphQL errors from missing-field recovery, scope optimistic-layer suppression to the target record, preserve D2 hash integrity and strict persisted-query compatibility, and default fetchMissing to false across dev and prod. ([#242](https://github.com/Hebilicious/flamme/pull/242), [`a3bdcbb`](https://github.com/Hebilicious/flamme/commit/a3bdcbb3270d89f03813abb8d8d3c21cd3830695))
+- Preserve nested structural sharing in Client.subscribeFragment and seed initial CacheSubscriptions snapshots so unchanged first dirty flushes do not re-emit. ([#241](https://github.com/Hebilicious/flamme/pull/241), [`77e4a71`](https://github.com/Hebilicious/flamme/commit/77e4a71fea43e6ee11424822e71b06c1e68eab7f))
+
+### Updated dependencies
+
+- Updated dependency `@flamme-graphql/local@0.1.0`
+- Updated dependency `@flamme-graphql/runtime@0.1.0`

@@ -1,7 +1,0 @@
-{
-  "kind": "fix",
-  "summary": "Install the Flamme client in the browser on Nuxt 5: the runtime plugin now takes $fetch from #build/fetch instead of a global Nuxt 5 no longer defines.",
-  "changes": {
-    "nuxt": "patch"
-  }
-}

@@ -1,7 +1,0 @@
-{
-  "kind": "improvement",
-  "summary": "Adopt @hebilicious/cssforge and @hebilicious/cssforge-unplugin in apps/docs for build-time Solar Observatory design tokens and split the 1,994-line styles.css monolith into modular CSS partials.",
-  "changes": {
-    "tooling": "patch"
-  }
-}

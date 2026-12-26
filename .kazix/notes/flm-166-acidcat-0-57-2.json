@@ -1,8 +1,0 @@
-{
-  "kind": "improvement",
-  "summary": "Update `@acid-cat/*` to `0.57.2` for faster CLI startup.",
-  "changes": {
-    "cli": "patch",
-    "tooling": "patch"
-  }
-}

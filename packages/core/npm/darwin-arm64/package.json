@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/core-darwin-arm64",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Prebuilt native compiler binary for @flamme-graphql/core (darwin-arm64).",
   "license": "MIT",
   "homepage": "https://github.com/Hebilicious/flamme#readme",

@@ -1,9 +1,0 @@
-{
-  "summary": "Add AST-span diagnostic fixes, LSP textDocument/codeAction quick fixes, and atomic flamme fix (project.fix) CLI/MCP capability.",
-  "kind": "feature",
-  "changes": {
-    "cli": "minor",
-    "core": "minor",
-    "tooling": "patch"
-  }
-}
