@@ -106,6 +106,18 @@ If any selected field is omitted (a scalar, nested object, array element, alias,
 | **Composite keys**           | Extracts all configured key fields in order (`Repo:owner__name`), or accepts `{ key: [...] }`.           |
 | **Unkeyed / embedded types** | Generates a deterministic synthetic record key so `useFragment` reads without an `id` field.             |
 
+## Generating deterministic fixtures (`flamme fixture`)
+
+Instead of hand-writing large payloads for `createMockClient` or `mockFragment`, generate a deterministic JSON fixture straight from the compiled IR:
+
+```bash
+pnpm exec flamme fixture SpeciesDetail
+pnpm exec flamme fixture SpeciesCard --fragment
+pnpm exec flamme fixture SearchCard --fragment --type Trainer --seed 7
+```
+
+Pass the returned `data` (and optional `variables`) directly to `mock.respond(SpeciesDetail, { data })` or `mockFragment(mock, SpeciesCard, data)` unedited. Cyclic schemas terminate cleanly (`[]` for cyclic lists, `null` for cyclic nullable objects), enums pick declared members, abstract types always emit a concrete `__typename`, and custom scalars are reported explicitly under `customScalars`. The same capability is available to coding agents over MCP as `document_fixture`.
+
 ## Testing Vue components
 
 Import `mountWithFlamme` from `@flamme-graphql/vue/testing` to mount components with a `MockClient` and zero extra test-runner dependencies:

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use crate::config::RustConfig;
 use crate::contract::{ArtifactKind, GraphQLValue, ListSpec};
 use crate::diagnostics::{
-    Diagnostic, DiagnosticInput, RelatedInformation, SourceLocation,
+    Diagnostic, DiagnosticFix, DiagnosticInput, RelatedInformation, SourceLocation, TextFixEdit,
 };
 use crate::extract::{DocumentSurface, GqlImport, RawDocument};
 use crate::fragment_arguments::{self, DeclaredArgument};
@@ -249,6 +249,79 @@ fn line_column_of(document: &RawDocument, offset: Offset) -> (u32, u32) {
     let index = text.build_line_index();
     let safe = offset.min(text.utf16_len());
     (line_at(&index, safe), column_at(&index, safe))
+}
+
+/// Maps a raw GraphQL UTF-16 span `[raw_start, raw_end)` to a verified host-file [`TextFixEdit`].
+///
+/// Refuses synthetic documents (`DocumentSurface::Composed`), missing source maps,
+/// and spans whose host-file slice differs from the raw GraphQL text (such as
+/// escaped characters inside JS string literals).
+fn verified_host_fix_edit(
+    document: &RawDocument,
+    raw_start: Offset,
+    raw_end: Offset,
+    new_text: &str,
+) -> Option<TextFixEdit> {
+    if document.surface == DocumentSurface::Composed || document.source_offsets.is_empty() {
+        return None;
+    }
+    let raw_source = SourceText::new(document.raw.as_str());
+    let raw_len = raw_source.utf16_len();
+    if raw_start >= raw_end || raw_end > raw_len {
+        return None;
+    }
+    let start_offset = file_offset_of(document, raw_start);
+    let end_offset = file_offset_of(document, raw_end);
+    if start_offset >= end_offset || end_offset > document.source.utf16_len() {
+        return None;
+    }
+    let expected = raw_source.slice_utf16(raw_start, raw_end);
+    if document.source.slice_utf16(start_offset, end_offset) != expected {
+        return None;
+    }
+    let line_index = document.source.build_line_index();
+    Some(TextFixEdit {
+        file: document.relative_path.clone(),
+        start_line: line_at(&line_index, start_offset).saturating_sub(1),
+        start_column: column_at(&line_index, start_offset).saturating_sub(1),
+        end_line: line_at(&line_index, end_offset).saturating_sub(1),
+        end_column: column_at(&line_index, end_offset).saturating_sub(1),
+        start_offset,
+        end_offset,
+        expected_text: expected,
+        new_text: new_text.to_string(),
+    })
+}
+
+/// Builds a deletion fix for a directive, trimming one adjacent horizontal space when safe.
+fn directive_removal_fix(
+    document: &RawDocument,
+    directive: &Directive,
+    title: &str,
+) -> Option<DiagnosticFix> {
+    let loc = directive.loc?;
+    let raw_source = SourceText::new(document.raw.as_str());
+    let raw_len = raw_source.utf16_len();
+    if loc.start >= loc.end || loc.end > raw_len {
+        return None;
+    }
+    let mut start = loc.start;
+    let mut end = loc.end;
+    let before = raw_source.slice_utf16(0, start);
+    let line_prefix = before.rsplit(['\n', '\r']).next().unwrap_or("");
+    let has_non_space_before_on_line = line_prefix.chars().any(|ch| ch != ' ' && ch != '\t');
+    let prev_is_hspace = before.ends_with(' ') || before.ends_with('\t');
+    if has_non_space_before_on_line && prev_is_hspace {
+        start -= 1;
+    } else if end < raw_len {
+        let next = raw_source.slice_utf16(end, end + 1);
+        if next == " " || next == "\t" {
+            end += 1;
+        }
+    }
+    let edit = verified_host_fix_edit(document, start, end, "")
+        .or_else(|| verified_host_fix_edit(document, loc.start, loc.end, ""))?;
+    Some(DiagnosticFix { title: title.to_string(), edits: vec![edit] })
 }
 
 /// Builds the project-wide fragment/list index over the extracted documents.
@@ -1157,17 +1230,41 @@ fn validate_document(
         }
         if name == "cache" {
             if let Some(arg) = directive.argument("partial") {
+                let fix = if document.kind == ArtifactKind::Query
+                    && directive.arguments.len() == 1
+                    && matches!(arg.value, Value::BooleanValue { value: true, .. })
+                    && find_directive(definition_directives(definition), "partial").is_none()
+                    && !has_document_loading(definition)
+                    && !has_selection_loading(Some(definition_selection_set(definition)))
+                {
+                    directive.loc.and_then(|loc| {
+                        verified_host_fix_edit(document, loc.start, loc.end, "@partial").map(
+                            |edit| DiagnosticFix {
+                                title: "Replace @cache(partial: true) with @partial".to_string(),
+                                edits: vec![edit],
+                            },
+                        )
+                    })
+                } else {
+                    None
+                };
                 diagnostics.push(
                     DiagnosticInput::error(
                         "FLM1077",
                         "@cache(partial:) was removed; place @partial on the query or fragment definition instead.",
                         ctx.at(arg.loc),
                     )
+                    .with_fix(fix)
                     .build(),
                 );
             }
         }
         if name == "cache" && document.kind != ArtifactKind::Query {
+            let fix = directive_removal_fix(
+                document,
+                directive,
+                "Remove ineffective @cache directive",
+            );
             diagnostics.push(DiagnosticInput::warning(
                 "FLM1071",
                 format!(
@@ -1175,7 +1272,9 @@ fn validate_document(
                     document.kind.as_str()
                 ),
                 ctx.at(directive.loc),
-            ).build());
+            )
+            .with_fix(fix)
+            .build());
         }
         if name == "partial" {
             if !matches!(document.kind, ArtifactKind::Query | ArtifactKind::Fragment) {

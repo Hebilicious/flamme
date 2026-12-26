@@ -14,18 +14,19 @@ use crate::contract::ArtifactKind;
 use crate::diagnostics::{Diagnostic, DiagnosticInput, SourceLocation, create_diagnostic};
 use crate::extract::{DocumentSurface, RawDocument, extract_project};
 use crate::graphql::ast::{
-    Argument, Definition, Directive, Selection, SelectionSet, TypeDefinition, TypeNode,
+    Argument, Definition, Directive, Loc, Selection, SelectionSet, TypeDefinition, TypeNode,
     TypeSystemDefinition, Value,
 };
 use crate::graphql::print_value;
 use crate::ir::root_type_of;
 use crate::naming::compare_names;
+use crate::offsets::{Offset, SourceText, location_at_indexed};
 use crate::request::SchemaInput;
 use crate::schema::{SchemaIndex, SchemaIndexOptions, SchemaTypeKind, build_schema_index, type_ref_string};
 use crate::session::load_source_files;
 use crate::validate::{
     DocumentIndex, ValidateOptions, collect_spread_names, deprecation_reason, document_location,
-    prepare_project, validate_project,
+    file_offset_of, prepare_project, validate_project,
 };
 
 /// Schema type kind as reported in usage entries.
@@ -71,11 +72,32 @@ pub struct UsageSite {
     pub line: u32,
     /// 1-based column number of the authored token.
     pub column: u32,
+    /// Host-file 1-based UTF-16 end line of the authored token (in-process callers such as `flamme-lsp`).
+    #[serde(skip)]
+    pub end_line: u32,
+    /// Host-file 1-based UTF-16 end column (exclusive) of the authored token (in-process callers such as `flamme-lsp`).
+    #[serde(skip)]
+    pub end_column: u32,
     /// Response alias when the selection aliased the schema field.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub alias: Option<String>,
     /// Sorted unique authored operations that transitively reach this site.
     pub operations: Vec<String>,
+}
+
+/// One authored token span for a fragment spread or schema type reference.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ReferenceSpan {
+    /// Project-relative POSIX file path.
+    pub file: String,
+    /// 1-based UTF-16 start line.
+    pub line: u32,
+    /// 1-based UTF-16 start column.
+    pub column: u32,
+    /// 1-based UTF-16 end line.
+    pub end_line: u32,
+    /// 1-based UTF-16 end column (exclusive).
+    pub end_column: u32,
 }
 
 /// Usage record for one schema coordinate (`Type.field`, `Enum.VALUE`, `Input.field`, `Union.Member`).
@@ -159,6 +181,10 @@ pub struct UsageIndex {
     pub available_types: Vec<String>,
     /// Number of authored documents analyzed (excluding `DocumentSurface::Composed`).
     pub documents: usize,
+    /// Authored fragment spread sites (`...FragmentName`), keyed by fragment name.
+    pub fragment_spreads: BTreeMap<String, Vec<ReferenceSpan>>,
+    /// Authored schema type references (`on Type`, `$var: Type`), keyed by type name.
+    pub type_references: BTreeMap<String, Vec<ReferenceSpan>>,
 }
 
 impl UsageIndex {
@@ -177,6 +203,8 @@ impl UsageIndex {
         let (mut entries, lookup, available_types) = seed_schema_entries(schema);
         let directive_args = collect_directive_arguments(schema);
         let fragment_ops = compute_fragment_operations(&authored_docs, index);
+        let mut fragment_spreads: BTreeMap<String, Vec<ReferenceSpan>> = BTreeMap::new();
+        let mut type_references: BTreeMap<String, Vec<ReferenceSpan>> = BTreeMap::new();
 
         let mut collector = UsageCollector {
             schema,
@@ -185,18 +213,24 @@ impl UsageIndex {
             directive_args: &directive_args,
             entries: &mut entries,
             lookup: &lookup,
+            fragment_spreads: &mut fragment_spreads,
+            type_references: &mut type_references,
+            current_line_index: Vec::new(),
         };
 
         for doc in &authored_docs {
             let Some(definition) = doc.ast.definitions.first() else {
                 continue;
             };
+            collector.current_line_index = doc.source.build_line_index();
             match definition {
                 Definition::Operation(op) => {
                     let root_type = root_type_of(doc.kind, schema);
                     let ops = vec![doc.name.clone()];
                     collector.walk_directives(doc, &op.directives, &ops);
                     for var in &op.variable_definitions {
+                        let named = var.type_node.named_type();
+                        collector.record_type_reference(&named.name.value, doc, named.name.loc);
                         collector.walk_directives(doc, &var.directives, &ops);
                         if let Some(default) = &var.default_value {
                             collector.walk_value(doc, default, &var.type_node, &ops);
@@ -206,8 +240,15 @@ impl UsageIndex {
                 }
                 Definition::Fragment(frag) => {
                     let ops = fragment_ops.get(&doc.name).cloned().unwrap_or_default();
+                    collector.record_type_reference(
+                        &frag.type_condition.name.value,
+                        doc,
+                        frag.type_condition.name.loc,
+                    );
                     collector.walk_directives(doc, &frag.directives, &ops);
                     for var in &frag.variable_definitions {
+                        let named = var.type_node.named_type();
+                        collector.record_type_reference(&named.name.value, doc, named.name.loc);
                         collector.walk_directives(doc, &var.directives, &ops);
                         if let Some(default) = &var.default_value {
                             collector.walk_value(doc, default, &var.type_node, &ops);
@@ -227,6 +268,14 @@ impl UsageIndex {
         for entry in &mut entries {
             finalize_entry(entry);
         }
+        for spans in fragment_spreads.values_mut() {
+            spans.sort();
+            spans.dedup();
+        }
+        for spans in type_references.values_mut() {
+            spans.sort();
+            spans.dedup();
+        }
 
         let overlaps = if include_overlaps {
             compute_root_field_overlaps(schema, &authored_docs, documents, index)
@@ -239,6 +288,8 @@ impl UsageIndex {
             overlaps,
             available_types,
             documents: authored_docs.len(),
+            fragment_spreads,
+            type_references,
         }
     }
 }
@@ -400,7 +451,7 @@ fn seed_schema_entries(
     schema: &SchemaIndex,
 ) -> (Vec<UsageEntry>, HashMap<(String, String), usize>, Vec<String>) {
     let enum_deprecations = collect_enum_deprecations(schema);
-    let user_sdl_len = schema.sdl.len() as u32;
+    let user_sdl_len = SourceText::new(&schema.sdl).utf16_len();
 
     let mut entries = Vec::new();
     let mut available_types = Vec::new();
@@ -605,9 +656,55 @@ struct UsageCollector<'a> {
     directive_args: &'a HashMap<(String, String), TypeNode>,
     entries: &'a mut [UsageEntry],
     lookup: &'a HashMap<(String, String), usize>,
+    fragment_spreads: &'a mut BTreeMap<String, Vec<ReferenceSpan>>,
+    type_references: &'a mut BTreeMap<String, Vec<ReferenceSpan>>,
+    current_line_index: Vec<Offset>,
 }
 
 impl<'a> UsageCollector<'a> {
+    fn span_of(&self, doc: &RawDocument, loc: Option<Loc>) -> (SourceLocation, u32, u32) {
+        let start_local = loc.map(|l| l.start).unwrap_or(0);
+        let end_local = loc.map(|l| l.end).unwrap_or(start_local);
+        let start_file = file_offset_of(doc, start_local);
+        let end_file = file_offset_of(doc, end_local).max(start_file);
+        let start_loc = location_at_indexed(
+            &self.current_line_index,
+            doc.source.utf16_len(),
+            &doc.relative_path,
+            start_file,
+            1,
+        );
+        let end_loc = location_at_indexed(
+            &self.current_line_index,
+            doc.source.utf16_len(),
+            &doc.relative_path,
+            end_file,
+            1,
+        );
+        (start_loc, end_loc.line, end_loc.column)
+    }
+
+    fn reference_span(&self, doc: &RawDocument, loc: Option<Loc>) -> ReferenceSpan {
+        let (start_loc, end_line, end_column) = self.span_of(doc, loc);
+        ReferenceSpan {
+            file: start_loc.file,
+            line: start_loc.line,
+            column: start_loc.column,
+            end_line,
+            end_column,
+        }
+    }
+
+    fn record_fragment_spread(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
+        let span = self.reference_span(doc, loc);
+        self.fragment_spreads.entry(name.to_string()).or_default().push(span);
+    }
+
+    fn record_type_reference(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
+        let span = self.reference_span(doc, loc);
+        self.type_references.entry(name.to_string()).or_default().push(span);
+    }
+
     fn walk_directives(
         &mut self,
         doc: &RawDocument,
@@ -632,20 +729,22 @@ impl<'a> UsageCollector<'a> {
         parent_type: &str,
         member: &str,
         doc: &RawDocument,
-        loc: Option<crate::graphql::ast::Loc>,
+        loc: Option<Loc>,
         alias: Option<String>,
         operations: &[String],
     ) {
         let Some(&idx) = self.lookup.get(&(parent_type.to_string(), member.to_string())) else {
             return;
         };
-        let where_ = document_location(doc, loc);
+        let (where_, end_line, end_column) = self.span_of(doc, loc);
         self.entries[idx].sites.push(UsageSite {
             document: doc.name.clone(),
             kind: doc.kind,
             file: where_.file,
             line: where_.line,
             column: where_.column,
+            end_line,
+            end_column,
             alias,
             operations: operations.to_vec(),
         });
@@ -725,11 +824,13 @@ impl<'a> UsageCollector<'a> {
                     self.walk_directives(doc, &inline.directives, operations);
                     let target = match &inline.type_condition {
                         Some(cond) => {
+                            let cond_loc = cond.name.loc.or(inline.loc);
+                            self.record_type_reference(&cond.name.value, doc, cond_loc);
                             self.record_union_condition(
                                 parent_type,
                                 &cond.name.value,
                                 doc,
-                                cond.name.loc.or(inline.loc),
+                                cond_loc,
                                 operations,
                             );
                             cond.name.value.as_str()
@@ -740,13 +841,15 @@ impl<'a> UsageCollector<'a> {
                 }
                 Selection::FragmentSpread(spread) => {
                     self.walk_directives(doc, &spread.directives, operations);
+                    let spread_loc = spread.name.loc.or(spread.loc);
+                    self.record_fragment_spread(&spread.name.value, doc, spread_loc);
                     if let Some(frag_def) = self.index.fragments.get(&spread.name.value) {
                         let condition = frag_def.type_condition.clone();
                         self.record_union_condition(
                             parent_type,
                             &condition,
                             doc,
-                            spread.name.loc.or(spread.loc),
+                            spread_loc,
                             operations,
                         );
                     }

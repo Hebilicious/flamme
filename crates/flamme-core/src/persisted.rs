@@ -170,6 +170,7 @@ pub fn persisted_manifest_diagnostic(
             location,
             related: None,
             hint: Some(hint.into()),
+            fix: None,
         }));
     };
     let drift = persisted_id_drift(documents, Some(committed));
@@ -187,6 +188,7 @@ pub fn persisted_manifest_diagnostic(
         location,
         related: None,
         hint: Some(hint.into()),
+        fix: None,
     }))
 }
 

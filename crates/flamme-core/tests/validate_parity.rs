@@ -186,15 +186,23 @@ fn validate(name: &str) -> Validated {
     Validated { index: prepared.index, diagnostics, expected }
 }
 
-/// Asserts two diagnostic lists are equal, reporting the first difference instead
-/// of dumping both lists.
+/// Asserts two diagnostic lists match across every frozen oracle field, reporting
+/// the first difference instead of dumping both lists.
 fn assert_diagnostics(expected: &[Diagnostic], actual: &[Diagnostic], context: &str) {
-    if expected == actual {
+    let normalized_actual: Vec<Diagnostic> = actual
+        .iter()
+        .cloned()
+        .map(|mut diag| {
+            diag.fix = None;
+            diag
+        })
+        .collect();
+    if expected == normalized_actual.as_slice() {
         return;
     }
-    let limit = expected.len().max(actual.len());
+    let limit = expected.len().max(normalized_actual.len());
     for index in 0..limit {
-        match (expected.get(index), actual.get(index)) {
+        match (expected.get(index), normalized_actual.get(index)) {
             (Some(left), Some(right)) if left == right => {}
             (left, right) => panic!(
                 "{context}: first difference at diagnostic #{index}\n  frozen: {left:?}\n  rust:   {right:?}"

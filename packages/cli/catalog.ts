@@ -28,7 +28,9 @@ export function buildFlammeCatalog(): Catalog {
         aliases: {
           generate: { capability: 'project.generate' },
           check: { capability: 'project.check' },
+          fix: { capability: 'project.fix' },
           explain: { capability: 'document.explain', arguments: ['name'] },
+          fixture: { capability: 'document.fixture', arguments: ['name'] },
           refs: { capability: 'fragment.refs', arguments: ['fragment'] },
           usage: { capability: 'schema.usage', arguments: ['type'] },
           impact: { capability: 'schema.impact', arguments: ['nextSchema'] },
@@ -521,6 +523,43 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const fixEdit = catalog.type('FixEdit', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['file', 'startLine', 'startColumn', 'endLine', 'endColumn', 'newText'],
+    properties: {
+      file: { type: 'string' },
+      startLine: { type: 'integer', minimum: 0 },
+      startColumn: { type: 'integer', minimum: 0 },
+      endLine: { type: 'integer', minimum: 0 },
+      endColumn: { type: 'integer', minimum: 0 },
+      newText: { type: 'string' },
+    },
+  });
+
+  const appliedFix = catalog.type('AppliedFix', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['code', 'title', 'file', 'edits'],
+    properties: {
+      code: { type: 'string' },
+      title: { type: 'string' },
+      file: { type: 'string' },
+      edits: { type: 'array', items: fixEdit },
+    },
+  });
+
+  const fixConflictError = catalog.type('FixConflictError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'FixConflictError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
   const configError = catalog.type('ConfigError', {
     type: 'object',
     additionalProperties: false,
@@ -646,6 +685,43 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  catalog.capability('project.fix', {
+    description:
+      'Apply proven-safe, AST-span-backed diagnostic quick fixes atomically across project source files.',
+    audience: ['cli', 'mcp'],
+    destructive: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        config: configProp,
+        client: clientProp,
+        dryRun: {
+          type: 'boolean',
+          description: 'Plan safe fixes and report edits without writing any files.',
+        },
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['dryRun', 'applied', 'filesChanged', 'diagnostics'],
+      properties: {
+        dryRun: { type: 'boolean' },
+        applied: { type: 'array', items: appliedFix },
+        filesChanged: { type: 'array', items: { type: 'string' } },
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      FixConflictError: fixConflictError,
+    },
+  });
+
   catalog.capability('project.generate', {
     description: 'Compile GraphQL documents and write generated artifacts or declarations.',
     audience: ['cli', 'mcp'],
@@ -723,6 +799,86 @@ export function buildFlammeCatalog(): Catalog {
       required: ['document', 'diagnostics'],
       properties: {
         document: documentExplanation,
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      CompileFailed: compileFailed,
+      NotFound: notFound,
+    },
+  });
+
+  const customScalarFixture = catalog.type('CustomScalarFixture', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['name', 'example'],
+    properties: {
+      name: { type: 'string' },
+      tsType: { type: 'string' },
+      example: {},
+    },
+  });
+
+  catalog.capability('document.fixture', {
+    description:
+      'Generate a deterministic JSON test fixture from the compiled IR of an operation or fragment for @flamme-graphql/runtime/testing.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name'],
+      properties: {
+        name: {
+          type: 'string',
+          minLength: 1,
+          description: 'Operation or fragment name to generate a fixture for.',
+        },
+        fragment: {
+          type: 'boolean',
+          description: 'Resolve only fragment definitions matching name.',
+        },
+        type: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Concrete object type name to pick for abstract union or interface selections.',
+        },
+        seed: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Deterministic PRNG seed (defaults to 1).',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'name',
+        'kind',
+        'rootType',
+        'seed',
+        'data',
+        'customScalars',
+        'selectedTypes',
+        'diagnostics',
+      ],
+      properties: {
+        name: { type: 'string' },
+        kind: artifactKind,
+        rootType: { type: 'string' },
+        seed: { type: 'integer', minimum: 0 },
+        data: { type: 'object', additionalProperties: true },
+        variables: { type: 'object', additionalProperties: true },
+        customScalars: { type: 'array', items: customScalarFixture },
+        selectedTypes: { type: 'object', additionalProperties: { type: 'string' } },
         diagnostics: { type: 'array', items: diagnostic },
         client: { type: 'string' },
       },

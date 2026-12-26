@@ -137,18 +137,29 @@ describe('flamme mcp', () => {
           arguments: { nextSchema: 'server/schema.graphql' },
         },
       },
+      {
+        jsonrpc: '2.0',
+        id: 8,
+        method: 'tools/call',
+        params: {
+          name: 'document_fixture',
+          arguments: { name: 'Info', seed: 7 },
+        },
+      },
     ]);
 
     const tools = responses.find((msg) => msg.id === 2)?.result?.['tools'];
-    expect(tools).toHaveLength(8);
+    expect(tools).toHaveLength(10);
     const readOnly = { readOnlyHint: true, idempotentHint: true };
     const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
     expect(tools).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'document_explain', annotations: readOnly }),
+        expect.objectContaining({ name: 'document_fixture', annotations: readOnly }),
         expect.objectContaining({ name: 'fragment_refs', annotations: readOnly }),
         expect.objectContaining({ name: 'operations_diff', annotations: readOnly }),
         expect.objectContaining({ name: 'project_check', annotations: readOnly }),
+        expect.objectContaining({ name: 'project_fix', annotations: destructive }),
         expect.objectContaining({ name: 'project_generate', annotations: destructive }),
         expect.objectContaining({ name: 'project_init', annotations: destructive }),
         expect.objectContaining({ name: 'schema_impact', annotations: readOnly }),
@@ -203,6 +214,16 @@ describe('flamme mcp', () => {
         sourceDocuments: 2,
       },
       changes: [],
+    });
+
+    const fixtureResult = responses.find((msg) => msg.id === 8)?.result;
+    expect(fixtureResult?.['isError']).not.toBe(true);
+    expect(fixtureResult?.['structuredContent']).toMatchObject({
+      name: 'Info',
+      kind: 'query',
+      rootType: 'Query',
+      seed: 7,
+      diagnostics: [],
     });
   });
 
