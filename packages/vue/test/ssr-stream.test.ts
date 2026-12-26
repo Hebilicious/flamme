@@ -42,6 +42,17 @@ function isSingleBootstrap(value: unknown): value is SerializedSsrBootstrap {
   );
 }
 
+function isStreamPatch(value: unknown): value is SerializedStreamPatch {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  return (
+    Reflect.get(value, 'v') === 2 &&
+    Array.isArray(Reflect.get(value, 'deferred')) &&
+    typeof Reflect.get(value, 'hasNext') === 'boolean'
+  );
+}
+
 function createStreamingApp(flamme: ReturnType<typeof createFlamme>) {
   const Page = defineComponent({
     name: 'StreamingSsrPage',
@@ -566,9 +577,13 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     expect(patchMatch).not.toBeNull();
     const parsedBootstrap: unknown = JSON.parse(bootMatch?.[1] ?? 'null');
     const parsedPatch: unknown = JSON.parse(patchMatch?.[1] ?? 'null');
+    expect(isSingleBootstrap(parsedBootstrap)).toBe(true);
+    expect(isStreamPatch(parsedPatch)).toBe(true);
+    if (!isSingleBootstrap(parsedBootstrap) || !isStreamPatch(parsedPatch)) {
+      return;
+    }
     const queue: ClientDeferredStreamQueue = {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parsed directly from renderBootstrapScript output
-      bootstrap: parsedBootstrap as SerializedSsrBootstrap,
+      bootstrap: parsedBootstrap,
       queue: [],
       sink: null,
       push(patch) {
@@ -579,8 +594,7 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
         }
       },
     };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parsed directly from renderPatchScriptChunk output
-    queue.push(parsedPatch as SerializedStreamPatch);
+    queue.push(parsedPatch);
     const sandbox: Record<string, unknown> = { __FLAMME_STREAM__: queue };
 
     const bootstrap = readDeferredBootstrap({ target: sandbox });
