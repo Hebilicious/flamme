@@ -31,6 +31,7 @@ import App from './App.vue';
 
 import { installCodeCopy } from './code-copy.js';
 import { createDocsClient } from './client.js';
+import { installFilesSwitch } from './files-switch.js';
 import { applyDocumentHead } from './head.js';
 import { createDocsBrowserTransport } from './http-transport.js';
 import { readHydratePayload } from './hydrate.js';
@@ -44,8 +45,6 @@ import { registerServiceWorker, checkForUpdate } from './sw.js';
 import 'virtual:cssforge.css';
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles/base.css';
-// oxlint-disable-next-line import/no-unassigned-import
-import './styles/prose.css';
 
 async function start(): Promise<void> {
   const hydrate = readHydratePayload();
@@ -71,6 +70,7 @@ async function start(): Promise<void> {
   });
   installStyleSwitch();
   installPmSwitch();
+  installFilesSwitch();
   installCodeCopy();
   if (import.meta.env.PROD) {
     registerServiceWorker();

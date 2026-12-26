@@ -111,6 +111,8 @@ import {
 export interface ResolvedRoutingConfig {
   /** Directory that holds the pages, relative to the project root. Default `src/pages`. */
   readonly pagesDir: string;
+  /** Directory that holds Nuxt layouts, relative to the project root (Nuxt mode only). */
+  readonly layoutsDir?: string;
   /**
    * The primary colocated document file name for a page (`+page.gql`).
    *
@@ -342,16 +344,36 @@ function joinPath(...parts: readonly string[]): string {
     .join('/');
 }
 
+/** Derives the default Nuxt layouts directory beside `pagesDir` (`app/pages` → `app/layouts`). */
+function defaultNuxtLayoutsDir(pagesDir: string): string | undefined {
+  const normalized = toPosix(pagesDir.trim()).replace(/^\.\//u, '').replace(/\/+$/u, '');
+  if (normalized.length === 0 || normalized.startsWith('/') || normalized.startsWith('..')) {
+    return undefined;
+  }
+  const slash = normalized.lastIndexOf('/');
+  return slash === -1 ? 'layouts' : `${normalized.slice(0, slash)}/layouts`;
+}
+
 /** Reads `config.routing`, filling in every default (`FlammeConfig.routing`). */
 export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingConfig {
   const routing: unknown = config.routing;
   const record = typeof routing === 'object' && routing !== null ? routing : {};
+  const pagesDir = stringOption(record, 'pagesDir', DEFAULT_PAGES_DIR);
+  const convention = Reflect.get(record, 'convention') === 'nuxt' ? 'nuxt' : 'flamme';
+  const configuredLayouts = Reflect.get(record, 'layoutsDir');
+  const layoutsDir =
+    typeof configuredLayouts === 'string' && configuredLayouts.length > 0
+      ? toPosix(configuredLayouts)
+      : convention === 'nuxt'
+        ? defaultNuxtLayoutsDir(pagesDir)
+        : undefined;
   const configuredPage = stringOption(record, 'documentFile', PAGE_DOCUMENT_FILE);
   const configuredLayout = stringOption(record, 'layoutDocumentFile', LAYOUT_DOCUMENT_FILE);
   const documentFiles = documentFileNames(record, 'page');
   const layoutDocumentFiles = documentFileNames(record, 'layout');
   return {
-    pagesDir: stringOption(record, 'pagesDir', DEFAULT_PAGES_DIR),
+    pagesDir,
+    ...(layoutsDir === undefined ? {} : { layoutsDir }),
     documentFile: documentFiles.includes(configuredPage)
       ? configuredPage
       : (documentFiles[0] ?? PAGE_DOCUMENT_FILE),
@@ -363,7 +385,7 @@ export function resolveRoutingConfig(config: ResolvedConfig): ResolvedRoutingCon
     documentExtensions: documentExtensionsOf(record),
     compose: composeOption(record),
     loaders: loadersOption(record),
-    convention: Reflect.get(record, 'convention') === 'nuxt' ? 'nuxt' : 'flamme',
+    convention,
     params: paramsOption(record),
   };
 }

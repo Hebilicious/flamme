@@ -149,7 +149,7 @@ describe('config', () => {
     expect(background.routing?.loaders).toBe('background');
   });
 
-  it('carries routing.convention through resolution, and a Nuxt pages directory compiles every document in it', () => {
+  it('carries routing.convention through resolution, and Nuxt includes *.page.{gql,graphql,ts} and *.layout.{gql,graphql,ts}', () => {
     const config = resolveConfig({ schemaPath: './schema.graphql' }, root);
     expect(config.routing?.convention).toBe('flamme');
 
@@ -162,10 +162,15 @@ describe('config', () => {
       root,
     );
     expect(nuxt.routing?.convention).toBe('nuxt');
+    expect(nuxt.routing?.layoutsDir).toBe('app/layouts');
     expect(nuxt.include).toEqual([
       'app/**/*.{vue,ts}',
-      'app/pages/**/*.gql',
-      'app/pages/**/*.graphql',
+      'app/pages/**/*.page.gql',
+      'app/pages/**/*.page.graphql',
+      'app/pages/**/*.page.ts',
+      'app/layouts/**/*.layout.gql',
+      'app/layouts/**/*.layout.graphql',
+      'app/layouts/**/*.layout.ts',
     ]);
   });
 

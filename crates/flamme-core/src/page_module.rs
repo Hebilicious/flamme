@@ -12,6 +12,10 @@ use crate::offsets::{location_at, to_posix};
 pub const PAGE_MODULE_FILE: &str = "+page.ts";
 /// The layout-query module file name.
 pub const LAYOUT_MODULE_FILE: &str = "+layout.ts";
+/// The Nuxt page-query module suffix (`<stem>.page.ts`).
+pub const NUXT_PAGE_MODULE_SUFFIX: &str = ".page.ts";
+/// The Nuxt layout-query module suffix (`<stem>.layout.ts`).
+pub const NUXT_LAYOUT_MODULE_SUFFIX: &str = ".layout.ts";
 /// The default colocated page document file name.
 pub const DEFAULT_PAGE_DOCUMENT_FILE: &str = "+page.gql";
 /// The default colocated layout document file name.
@@ -36,6 +40,61 @@ pub fn page_module_role(relative_path: &str) -> Option<&'static str> {
     }
 }
 
+/// Which routing role a file has under `config`, covering both Flamme (`+page.ts`/`+layout.ts`)
+/// and Nuxt (`*.page.ts` under `pages_dir`, `*.layout.ts` under `layouts_dir`).
+pub fn page_module_role_for(config: &RustConfig, relative_path: &str) -> Option<&'static str> {
+    let pages_prefix = routing_pages_prefix(config);
+    if !config.routing.is_nuxt() {
+        return if relative_path.starts_with(&pages_prefix) {
+            page_module_role(relative_path)
+        } else {
+            None
+        };
+    }
+    let file = relative_path.rsplit('/').next().unwrap_or(relative_path);
+    if relative_path.starts_with(&pages_prefix)
+        && file.ends_with(NUXT_PAGE_MODULE_SUFFIX)
+        && file.len() > NUXT_PAGE_MODULE_SUFFIX.len()
+    {
+        return Some("page");
+    }
+    if let Some(layouts_prefix) = routing_layouts_prefix(config) {
+        if relative_path.starts_with(&layouts_prefix)
+            && file.ends_with(NUXT_LAYOUT_MODULE_SUFFIX)
+            && file.len() > NUXT_LAYOUT_MODULE_SUFFIX.len()
+        {
+            return Some("layout");
+        }
+    }
+    None
+}
+
+/// The sibling colocated document paths that collide (`FLM1030`) with one page/layout module.
+pub fn colocated_documents_for_module(
+    config: &RustConfig,
+    relative_path: &str,
+    role: &str,
+) -> Vec<String> {
+    if !config.routing.is_nuxt() {
+        let dir = relative_path.rfind('/').map(|at| &relative_path[..at]).unwrap_or("");
+        return config
+            .routing
+            .document_file_names(role)
+            .into_iter()
+            .map(|name| if dir.is_empty() { name } else { format!("{dir}/{name}") })
+            .collect();
+    }
+    let suffix = if role == "page" { NUXT_PAGE_MODULE_SUFFIX } else { NUXT_LAYOUT_MODULE_SUFFIX };
+    let stem = relative_path.strip_suffix(suffix).unwrap_or(relative_path);
+    let marker = if role == "page" { ".page" } else { ".layout" };
+    config
+        .routing
+        .document_extensions()
+        .into_iter()
+        .map(|extension| format!("{stem}{marker}{extension}"))
+        .collect()
+}
+
 /// The routing pages prefix, as a project-relative posix path.
 pub fn routing_pages_prefix(config: &RustConfig) -> String {
     let value = config.routing.pages_dir.as_str();
@@ -50,6 +109,32 @@ pub fn routing_pages_prefix(config: &RustConfig) -> String {
         return "src/pages/".to_string();
     }
     format!("{directory}/")
+}
+
+/// The Nuxt layouts directory prefix, as a project-relative posix path.
+pub fn routing_layouts_prefix(config: &RustConfig) -> Option<String> {
+    if !config.routing.is_nuxt() {
+        return None;
+    }
+    let raw = match config.routing.layouts_dir.as_deref() {
+        Some(value) if !value.trim().is_empty() => {
+            let posix = to_posix(value.trim());
+            let without_dot = posix.strip_prefix("./").map(str::to_string).unwrap_or(posix);
+            without_dot.trim_end_matches('/').to_string()
+        }
+        _ => {
+            let pages = routing_pages_prefix(config);
+            let trimmed = pages.trim_end_matches('/');
+            match trimmed.rfind('/') {
+                Some(at) => format!("{}/layouts", &trimmed[..at]),
+                None => "layouts".to_string(),
+            }
+        }
+    };
+    if raw.is_empty() || raw.starts_with('/') || raw.starts_with("..") {
+        return None;
+    }
+    Some(format!("{raw}/"))
 }
 
 /// The document name a routing role's own module declares.

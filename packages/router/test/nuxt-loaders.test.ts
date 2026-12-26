@@ -90,14 +90,15 @@ const SCHEMA = [
 /** The Nuxt pages tree: a parent page and its child, two param pages, and a page with no query. */
 const PAGE_FILES: Readonly<Record<string, string>> = {
   'app/pages/generation.vue': '<template><NuxtPage /></template>\n',
-  'app/pages/generation.gql': 'query Chrome { site { name } }',
+  'app/pages/generation.page.gql': 'query Chrome { site { name } }',
   'app/pages/generation/[gen].vue': '<template><p /></template>\n',
-  'app/pages/generation/[gen].gql': 'query Generation($gen: Int!) { list(gen: $gen) { id name } }',
+  'app/pages/generation/[gen].page.gql':
+    'query Generation($gen: Int!) { list(gen: $gen) { id name } }',
   'app/pages/generation/index.vue': '<template><p /></template>\n',
   'app/pages/species/[id].vue': '<template><p /></template>\n',
-  'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }',
+  'app/pages/species/[id].page.gql': 'query Species($id: Int!) { species(id: $id) { id name } }',
   'app/pages/mixed/[id].vue': '<template><p /></template>\n',
-  'app/pages/mixed/[id].gql': 'query Mixed($id: Int!) { species(id: $id) { id name } }',
+  'app/pages/mixed/[id].page.gql': 'query Mixed($id: Int!) { species(id: $id) { id name } }',
 };
 
 const PROJECT_DIR = mkdtempSync(join(tmpdir(), 'flamme-nuxt-loaders-'));

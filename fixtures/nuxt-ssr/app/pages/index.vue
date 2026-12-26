@@ -1,6 +1,6 @@
 <script setup vapor lang="ts">
-/** The catalog: the page's query is `index.gql` beside it, and its loader runs in the navigation. */
-import Catalog from './index.gql';
+/** The catalog: the page's query is `index.page.gql` beside it, and its loader runs in the navigation. */
+import Catalog from './index.page.gql';
 
 const { data } = usePageQuery(Catalog);
 </script>

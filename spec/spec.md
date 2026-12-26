@@ -5145,6 +5145,15 @@ or the standalone document that replaces them. `usePageQuery({ document })` thro
 two replacements. Two query documents among one record's loader candidates is FLM3023, and the first
 candidate wins. The retirement of the named-document handle API is recorded in `decisions.md` D9.
 
+**Nuxt convention (`routing.convention: 'nuxt'`).** Under `@flamme-graphql/nuxt`, Nuxt owns `app/pages/`
+and `app/layouts/`. Route loaders use `<stem>.page.{gql,graphql,ts}` beside `<stem>.vue` (leaving plain
+`*.gql` files in `app/pages/` as standalone queries or fragments, with `FLM1010` exempting only
+`*.page.<ext>` and `*.layout.<ext>`). Static Nuxt layouts (`app/layouts/<name>.layout.{gql,graphql,ts}`,
+defaulting to `default` and honoring static string literals in `definePageMeta({ layout })`) compose with
+matched page loaders into one request; runtime-dynamic layouts (`setPageLayout()` or non-literal
+expressions) are not statically composed and use `await useAwaitedQuery()`. `@flamme-graphql/nuxt` adds
+`*.page.ts` and `*.layout.ts` to `nuxt.options.ignore` so Nuxt's scanners ignore them.
+
 ---
 
 ## 12. Error handling
