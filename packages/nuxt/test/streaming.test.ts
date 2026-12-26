@@ -140,9 +140,10 @@ function gate(): { readonly promise: Promise<void>; readonly resolve: () => void
   return { promise, resolve };
 }
 
-function multipartRawFetch(
-  deferGate: Promise<void>,
-  secondName: string,
+function multipartSequenceRawFetch(
+  initialPayload: unknown,
+  followupPayload: unknown,
+  followupGate: Promise<void>,
   onSignal?: (signal: AbortSignal | undefined) => void,
 ): RawFetch {
   return (_url, options) => {
@@ -151,35 +152,21 @@ function multipartRawFetch(
     const boundary = '---';
     const body = new ReadableStream<Uint8Array>({
       async start(controller) {
-        const part1 =
-          `\r\n--${boundary}\r\ncontent-type: application/json\r\n\r\n` +
-          JSON.stringify({
-            data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
-            hasNext: true,
-          });
-        controller.enqueue(encoder.encode(part1));
-        await deferGate;
+        controller.enqueue(
+          encoder.encode(
+            `\r\n--${boundary}\r\ncontent-type: application/json\r\n\r\n${JSON.stringify(initialPayload)}`,
+          ),
+        );
+        await followupGate;
         if (options.signal?.aborted) {
           controller.close();
           return;
         }
-        const part2 =
-          `\r\n--${boundary}\r\ncontent-type: application/json\r\n\r\n` +
-          JSON.stringify({
-            incremental: [
-              {
-                label: 'chain',
-                path: ['species'],
-                data: {
-                  __typename: 'Species',
-                  evolution_chain: [{ __typename: 'Species', id: 2, name: secondName }],
-                },
-              },
-            ],
-            hasNext: false,
-          }) +
-          `\r\n--${boundary}--\r\n`;
-        controller.enqueue(encoder.encode(part2));
+        controller.enqueue(
+          encoder.encode(
+            `\r\n--${boundary}\r\ncontent-type: application/json\r\n\r\n${JSON.stringify(followupPayload)}\r\n--${boundary}--\r\n`,
+          ),
+        );
         controller.close();
       },
     });
@@ -189,6 +176,34 @@ function multipartRawFetch(
       _data: body,
     });
   };
+}
+
+function multipartRawFetch(
+  deferGate: Promise<void>,
+  secondName: string,
+  onSignal?: (signal: AbortSignal | undefined) => void,
+): RawFetch {
+  return multipartSequenceRawFetch(
+    {
+      data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+      hasNext: true,
+    },
+    {
+      incremental: [
+        {
+          label: 'chain',
+          path: ['species'],
+          data: {
+            __typename: 'Species',
+            evolution_chain: [{ __typename: 'Species', id: 2, name: secondName }],
+          },
+        },
+      ],
+      hasNext: false,
+    },
+    deferGate,
+    onSignal,
+  );
 }
 
 afterEach(() => {
@@ -484,42 +499,23 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
       config: { endpoint: '/graphql' },
       headers: {},
       ssrEvent,
-      fetch: () => {
-        const encoder = new TextEncoder();
-        const body = new ReadableStream<Uint8Array>({
-          async start(controller) {
-            controller.enqueue(
-              encoder.encode(
-                `\r\n---\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({
-                  data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
-                  hasNext: true,
-                })}`,
-              ),
-            );
-            await chunkGate.promise;
-            controller.enqueue(
-              encoder.encode(
-                `\r\n---\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({
-                  incremental: [
-                    {
-                      label: 'items',
-                      path: ['products', 1],
-                      items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
-                    },
-                  ],
-                  hasNext: false,
-                })}\r\n-----\r\n`,
-              ),
-            );
-            controller.close();
-          },
-        });
-        return Promise.resolve({
-          status: 200,
-          headers: new Headers({ 'content-type': 'multipart/mixed; boundary="-"' }),
-          _data: body,
-        });
-      },
+      fetch: multipartSequenceRawFetch(
+        {
+          data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+          hasNext: true,
+        },
+        {
+          incremental: [
+            {
+              label: 'items',
+              path: ['products', 1],
+              items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
+            },
+          ],
+          hasNext: false,
+        },
+        chunkGate.promise,
+      ),
       router: createRouter({ history: createMemoryHistory(), routes: [] }),
     });
 
@@ -564,52 +560,41 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     const scripts = [...tail.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gu)].map(
       (match) => match[1] ?? '',
     );
-    const carrier = globalThis as Record<string, unknown>;
-    const previous = carrier['__FLAMME_STREAM__'];
-    try {
-      delete carrier['__FLAMME_STREAM__'];
-      for (const script of scripts) {
-        runInNewContext(script, { window: globalThis });
-      }
-
-      let browserCalls = 0;
-      const browserApp = nuxtApp(serverApp.payload);
-      const browserFlamme = installFlamme(browserApp, {
-        server: false,
-        clients: [{ name: undefined, keys: { Product: ['id'] }, defaultKeys: ['id'] }],
-        payloadKey: 'flamme',
-        config: { endpoint: '/graphql' },
-        headers: {},
-        fetch: () => {
-          browserCalls += 1;
-          return Promise.reject(new Error('unexpected browser fetch'));
-        },
-        router: createRouter({ history: createMemoryHistory(), routes: [] }),
-      });
-
-      expect(browserFlamme.client.readQuery(streamArtifact, {}).data?.products).toEqual([
-        { id: 1, name: 'Lamp' },
-      ]);
-      expect(browserFlamme.client.readQuery(streamArtifact, {}).deferred).toEqual({
-        items: 'pending',
-      });
-
-      await browserApp.call('app:mounted');
-      expect(browserCalls).toBe(0);
-      expect(browserFlamme.client.readQuery(streamArtifact, {}).data?.products).toEqual([
-        { id: 1, name: 'Lamp' },
-        { id: 2, name: 'Desk' },
-      ]);
-      expect(browserFlamme.client.readQuery(streamArtifact, {}).deferred).toEqual({
-        items: 'ready',
-      });
-      browserFlamme.dispose();
-    } finally {
-      if (previous === undefined) {
-        delete carrier['__FLAMME_STREAM__'];
-      } else {
-        carrier['__FLAMME_STREAM__'] = previous;
-      }
+    for (const script of scripts) {
+      runInNewContext(script, { window: globalThis });
     }
+
+    let browserCalls = 0;
+    const browserApp = nuxtApp(serverApp.payload);
+    const browserFlamme = installFlamme(browserApp, {
+      server: false,
+      clients: [{ name: undefined, keys: { Product: ['id'] }, defaultKeys: ['id'] }],
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      fetch: () => {
+        browserCalls += 1;
+        return Promise.reject(new Error('unexpected browser fetch'));
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    expect(browserFlamme.client.readQuery(streamArtifact, {}).data?.products).toEqual([
+      { id: 1, name: 'Lamp' },
+    ]);
+    expect(browserFlamme.client.readQuery(streamArtifact, {}).deferred).toEqual({
+      items: 'pending',
+    });
+
+    await browserApp.call('app:mounted');
+    expect(browserCalls).toBe(0);
+    expect(browserFlamme.client.readQuery(streamArtifact, {}).data?.products).toEqual([
+      { id: 1, name: 'Lamp' },
+      { id: 2, name: 'Desk' },
+    ]);
+    expect(browserFlamme.client.readQuery(streamArtifact, {}).deferred).toEqual({
+      items: 'ready',
+    });
+    browserFlamme.dispose();
   });
 });

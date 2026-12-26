@@ -108,7 +108,6 @@ interface HydratedPendingEntry {
   readonly ownerFragment?: string;
   readonly kind: 'fragment' | 'list';
   readonly fieldKey?: string;
-  readonly initialCount?: number;
 }
 
 interface StreamedSettledEntry {
@@ -720,7 +719,6 @@ export class DeferredOccurrenceTracker {
         ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
         kind,
         ...(fieldKey === undefined ? {} : { fieldKey }),
-        ...(typeof entry.initialCount === 'number' ? { initialCount: entry.initialCount } : {}),
       });
       affected.add(entry.recordId);
     }
@@ -851,14 +849,16 @@ export class DeferredOccurrenceTracker {
               specFieldKey,
             )
           : spec.kind === 'list'
-            ? matchActiveEntriesAcrossRequests(
-                this.#byRequest.values(),
-                spec.path,
-                targetRecords,
-                spec.label,
-                sourceLabel,
-                spec.ownerFragment,
-                specFieldKey,
+            ? [...this.#byRequest.values()].flatMap((map) =>
+                matchEntriesForQuery(
+                  map,
+                  spec.path,
+                  targetRecords,
+                  spec.label,
+                  sourceLabel,
+                  spec.ownerFragment,
+                  specFieldKey,
+                ),
               )
             : [];
       if (activeEntries.length > 0) {
@@ -1441,32 +1441,6 @@ function matchEntriesForQuery<T extends QueryMatchableOccurrence>(
       continue;
     }
     matched.push(entry);
-  }
-  return matched;
-}
-
-function matchActiveEntriesAcrossRequests(
-  maps: Iterable<ReadonlyMap<string, OccurrenceEntry>>,
-  specPath: readonly string[],
-  targetRecords: ReadonlySet<RecordId> | undefined,
-  wireLabel: string,
-  sourceLabel: string,
-  ownerFragment: string | undefined,
-  fieldKey?: string,
-): OccurrenceEntry[] {
-  const matched: OccurrenceEntry[] = [];
-  for (const map of maps) {
-    matched.push(
-      ...matchEntriesForQuery(
-        map,
-        specPath,
-        targetRecords,
-        wireLabel,
-        sourceLabel,
-        ownerFragment,
-        fieldKey,
-      ),
-    );
   }
   return matched;
 }

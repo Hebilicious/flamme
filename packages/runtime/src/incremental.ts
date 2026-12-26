@@ -30,6 +30,7 @@ import type {
 } from './artifact.js';
 import type { Cache } from './cache.js';
 import type { GraphQLResponseError } from './client.js';
+import type { DeferredAnnouncement } from './deferred-tracker.js';
 import { asRecord, computeID, evaluateKey, recordIdFor } from './cache/keys.js';
 import { concreteType, selectionForWrite } from './cache/write.js';
 import { NetworkError } from './errors.js';
@@ -617,30 +618,12 @@ export function announcedDeferredOccurrences(
   artifact: Artifact,
   variables: Variables,
   targets: IncrementalTargetIndex | undefined,
-): readonly {
-  readonly path: readonly (string | number)[];
-  readonly recordId: RecordId;
-  readonly wireLabel: string;
-  readonly sourceLabel?: string;
-  readonly ownerFragment?: string;
-  readonly kind?: 'fragment' | 'list';
-  readonly fieldKey?: string;
-  readonly initialCount?: number;
-}[] {
+): readonly DeferredAnnouncement[] {
   const specs = artifact.deferred;
   if (specs === undefined || specs.length === 0 || targets === undefined) {
     return [];
   }
-  const out: {
-    readonly path: readonly (string | number)[];
-    readonly recordId: RecordId;
-    readonly wireLabel: string;
-    readonly sourceLabel?: string;
-    readonly ownerFragment?: string;
-    readonly kind?: 'fragment' | 'list';
-    readonly fieldKey?: string;
-    readonly initialCount?: number;
-  }[] = [];
+  const out: DeferredAnnouncement[] = [];
   for (const spec of specs) {
     if (spec.client === true && spec.ownerFragment !== undefined) {
       continue;
@@ -648,67 +631,51 @@ export function announcedDeferredOccurrences(
     if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
       continue;
     }
-    if (spec.kind === 'list') {
-      const fieldName = spec.path.at(-1);
-      if (fieldName === undefined) {
-        continue;
-      }
-      const parentSteps = spec.path.slice(0, -1);
-      for (const [key, node] of targets.targets) {
-        const parsed: unknown = JSON.parse(key);
-        if (!Array.isArray(parsed)) {
-          continue;
-        }
-        const parentPath = parsed.filter(
-          (step): step is string | number => typeof step === 'string' || typeof step === 'number',
-        );
-        if (
-          parentPath.length !== parsed.length ||
-          !samePath(parentSteps, fieldPathSteps(parentPath))
-        ) {
-          continue;
-        }
-        const fieldSpec = node.selection.fields?.[fieldName];
-        if (fieldSpec === undefined) {
-          continue;
-        }
-        const listPath = [...parentPath, fieldName];
-        const listPathKey = pathKey(listPath);
-        if (!targets.arrayLengths.has(listPathKey)) {
-          continue;
-        }
-        const fieldKey = evaluateKey(fieldSpec.keyRaw, variables);
-        const initialCount = targets.arrayLengths.get(listPathKey) ?? spec.initialCount ?? 0;
-        out.push({
-          path: listPath,
-          recordId: node.recordId,
-          wireLabel: spec.label,
-          kind: 'list',
-          fieldKey,
-          initialCount,
-          ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
-          ...(spec.ownerFragment === undefined ? {} : { ownerFragment: spec.ownerFragment }),
-        });
-      }
+    const isList = spec.kind === 'list';
+    const fieldName = isList ? spec.path.at(-1) : undefined;
+    if (isList && fieldName === undefined) {
       continue;
     }
+    const matchSteps = isList ? spec.path.slice(0, -1) : spec.path;
     for (const [key, node] of targets.targets) {
       const parsed: unknown = JSON.parse(key);
       if (!Array.isArray(parsed)) {
         continue;
       }
-      const path = parsed.filter(
+      const targetPath = parsed.filter(
         (step): step is string | number => typeof step === 'string' || typeof step === 'number',
       );
-      if (path.length !== parsed.length || !samePath(spec.path, fieldPathSteps(path))) {
+      if (
+        targetPath.length !== parsed.length ||
+        !samePath(matchSteps, fieldPathSteps(targetPath))
+      ) {
         continue;
       }
-      out.push({
-        path,
+      const baseAnnouncement = {
         recordId: node.recordId,
         wireLabel: spec.label,
         ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
         ...(spec.ownerFragment === undefined ? {} : { ownerFragment: spec.ownerFragment }),
+      };
+      if (!isList) {
+        out.push({ path: targetPath, ...baseAnnouncement });
+        continue;
+      }
+      const fieldSpec = node.selection.fields?.[fieldName!];
+      if (fieldSpec === undefined) {
+        continue;
+      }
+      const listPath = [...targetPath, fieldName!];
+      const listPathKey = pathKey(listPath);
+      if (!targets.arrayLengths.has(listPathKey)) {
+        continue;
+      }
+      out.push({
+        path: listPath,
+        ...baseAnnouncement,
+        kind: 'list',
+        fieldKey: evaluateKey(fieldSpec.keyRaw, variables),
+        initialCount: targets.arrayLengths.get(listPathKey) ?? spec.initialCount ?? 0,
       });
     }
   }

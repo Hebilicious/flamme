@@ -715,18 +715,24 @@ async function consumePatches(
         patch.terminal !== true && patch.unscopedError !== true
           ? matchDeferred(ctx.artifact.deferred ?? [], patch)
           : undefined;
-      const matchedWireLabel = patch.label ?? matchedSpec?.label;
-      if (deferredRequestId !== undefined && matchedSpec?.kind === 'list') {
-        const lastStep = patch.path.at(-1);
-        const listPath = typeof lastStep === 'number' ? patch.path.slice(0, -1) : patch.path;
-        const parentRecordId = targetRecordAtPath(targets, listPath.slice(0, -1));
-        if (tracker.isSettled(deferredRequestId, listPath, parentRecordId, matchedWireLabel)) {
-          if (!patch.hasNext) {
-            receiveIncrementalPatch(stream, ctx.artifact, patch);
-            state.deferred = stream.deferred;
-          }
-          continue;
+      const wireLabel = patch.label ?? matchedSpec?.label;
+      const isListSpec = matchedSpec?.kind === 'list';
+      const lastStep = patch.path.at(-1);
+      const listPath =
+        isListSpec && typeof lastStep === 'number' ? patch.path.slice(0, -1) : patch.path;
+      const listParentRecordId = isListSpec
+        ? targetRecordAtPath(targets, listPath.slice(0, -1))
+        : undefined;
+      if (
+        deferredRequestId !== undefined &&
+        isListSpec &&
+        tracker.isSettled(deferredRequestId, listPath, listParentRecordId, wireLabel)
+      ) {
+        if (!patch.hasNext) {
+          receiveIncrementalPatch(stream, ctx.artifact, patch);
+          state.deferred = stream.deferred;
         }
+        continue;
       }
       const outcome = applyIncrementalPatch(
         ctx.client.cache,
@@ -743,7 +749,7 @@ async function consumePatches(
       }
       if (outcome.missingPath) {
         devWarn(
-          `The incremental patch at [${patch.path.join(', ')}] (label "${patch.label ?? matchDeferred(ctx.artifact.deferred ?? [], patch)?.label ?? '?'}") found no record to write, so its fields stay absent.`,
+          `The incremental patch at [${patch.path.join(', ')}] (label "${wireLabel ?? '?'}") found no record to write, so its fields stay absent.`,
           'the cache no longer holds that path: a reset or an eviction happened while the response was streaming',
         );
       }
@@ -763,14 +769,12 @@ async function consumePatches(
         patch.terminal !== true &&
         patch.unscopedError !== true
       ) {
-        const matched = matchDeferred(ctx.artifact.deferred ?? [], patch);
-        const wireLabel = patch.label ?? matched?.label;
         if (
-          matched !== undefined &&
-          matched.ownerFragment === undefined &&
+          matchedSpec !== undefined &&
+          matchedSpec.ownerFragment === undefined &&
           normalizedPatchErrors !== undefined
         ) {
-          tracker.recordQueryLabelErrors(queryKey, matched.label, normalizedPatchErrors);
+          tracker.recordQueryLabelErrors(queryKey, matchedSpec.label, normalizedPatchErrors);
         }
         if (outcome.streamList !== undefined) {
           const done = patch.failed === true || patch.completed === true || !patch.hasNext;
@@ -786,20 +790,17 @@ async function consumePatches(
             ...(patch.failed === true ? { failed: true } : {}),
             ...(normalizedPatchErrors === undefined ? {} : { errors: normalizedPatchErrors }),
           });
-        } else if (matched?.kind === 'list') {
-          const lastStep = patch.path.at(-1);
-          const listPath = typeof lastStep === 'number' ? patch.path.slice(0, -1) : patch.path;
-          const parentRecordId = targetRecordAtPath(targets, listPath.slice(0, -1));
+        } else if (isListSpec) {
           if (patch.failed === true) {
             tracker.fail(
               deferredRequestId,
               listPath,
-              parentRecordId,
+              listParentRecordId,
               wireLabel,
               normalizedPatchErrors,
             );
           } else if (patch.completed === true) {
-            tracker.deliver(deferredRequestId, listPath, parentRecordId, wireLabel);
+            tracker.deliver(deferredRequestId, listPath, listParentRecordId, wireLabel);
           }
         } else {
           const recordId = targetRecordAtPath(targets, patch.path);

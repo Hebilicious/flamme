@@ -39,32 +39,6 @@ import * as productPage from '../.flamme/pages/product__id_';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isSerializedCache(value: unknown): value is SerializedCache {
-  return (
-    isRecord(value) &&
-    typeof value['v'] === 'number' &&
-    isRecord(value['records']) &&
-    isRecord(value['links'])
-  );
-}
-
-function isPendingDeferredList(value: unknown): value is readonly SerializedDeferredOccurrence[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (entry) =>
-        isRecord(entry) &&
-        typeof entry['recordId'] === 'string' &&
-        typeof entry['label'] === 'string' &&
-        Array.isArray(entry['path']),
-    )
-  );
-}
-
 /** A free port for the server this suite starts. */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -136,19 +110,39 @@ const REVIVERS: Record<string, (value: unknown) => unknown> = {
   NuxtError: (value) => value,
 };
 
-/** The Flamme snapshot in a page's Nuxt payload. */
-function snapshotOf(document: string): SerializedCache {
+function payloadEntry(document: string, key: string): unknown {
   const match =
     /<script type="application\/json"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/u.exec(document);
   expect(match).not.toBeNull();
   const payload: unknown = parse(match?.[1] ?? '', REVIVERS);
-  const flamme: unknown =
-    typeof payload === 'object' && payload !== null ? Reflect.get(payload, 'flamme') : undefined;
-  const snapshot: unknown =
-    typeof flamme === 'object' && flamme !== null ? Reflect.get(flamme, '') : undefined;
+  const map: unknown =
+    typeof payload === 'object' && payload !== null ? Reflect.get(payload, key) : undefined;
+  return typeof map === 'object' && map !== null ? Reflect.get(map, '') : undefined;
+}
+
+/** The Flamme snapshot in a page's Nuxt payload. */
+function snapshotOf(document: string): SerializedCache {
+  const snapshot = payloadEntry(document, 'flamme');
   expect(snapshot).toMatchObject({ v: 2 });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server wrote it with `client.serialize()`, and `hydrate` validates it before it writes anything
   return snapshot as SerializedCache;
+}
+
+/** The pending `@defer`/`@stream` occurrences in a page's Nuxt payload. */
+function pendingDeferredOf(document: string): readonly SerializedDeferredOccurrence[] {
+  const pending = payloadEntry(document, 'flamme:deferred');
+  const entries = Array.isArray(pending)
+    ? pending.filter(
+        (entry): entry is SerializedDeferredOccurrence =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          typeof Reflect.get(entry, 'recordId') === 'string' &&
+          typeof Reflect.get(entry, 'label') === 'string' &&
+          Array.isArray(Reflect.get(entry, 'path')),
+      )
+    : [];
+  expect(Array.isArray(pending) && entries.length === pending.length).toBe(true);
+  return entries;
 }
 
 /** One recorded wire request. */
@@ -636,26 +630,8 @@ describe('streaming SSR @defer through the built Nuxt 5 server', () => {
       expect(await settledClients()).toBe(0);
 
       const fullHtml = shell.text + rest.text;
-      const nuxtDataMatch =
-        /<script type="application\/json"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/u.exec(
-          fullHtml,
-        );
-      expect(nuxtDataMatch).not.toBeNull();
-      const payload: unknown = parse(nuxtDataMatch?.[1] ?? '', REVIVERS);
-      const flammeMap: unknown =
-        typeof payload === 'object' && payload !== null
-          ? Reflect.get(payload, 'flamme')
-          : undefined;
-      const deferredMap: unknown =
-        typeof payload === 'object' && payload !== null
-          ? Reflect.get(payload, 'flamme:deferred')
-          : undefined;
-      const rawSnapshot: unknown = isRecord(flammeMap) ? Reflect.get(flammeMap, '') : undefined;
-      const rawPending: unknown = isRecord(deferredMap) ? Reflect.get(deferredMap, '') : undefined;
-      const snapshot = isSerializedCache(rawSnapshot) ? rawSnapshot : undefined;
-      const pendingDeferred = isPendingDeferredList(rawPending) ? rawPending : undefined;
-      expect(snapshot).toBeDefined();
-      expect(pendingDeferred).toBeDefined();
+      const snapshot = snapshotOf(fullHtml);
+      const pendingDeferred = pendingDeferredOf(fullHtml);
 
       const scripts = [...rest.text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gu)].map(
         (match) => match[1] ?? '',
@@ -671,7 +647,7 @@ describe('streaming SSR @defer through the built Nuxt 5 server', () => {
         keys: cacheKeys,
         defaultKeys,
         schemaHash,
-        ...(snapshot === undefined ? {} : { hydrate: snapshot }),
+        hydrate: snapshot,
       });
       browserFlamme.client.hydratePendingDeferred(pendingDeferred);
 

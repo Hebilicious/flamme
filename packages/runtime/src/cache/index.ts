@@ -884,29 +884,24 @@ export class Cache {
       }
       const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
       const next = spliceStreamItems(current ?? [], listPatch.items, listPatch.index);
+      let written: readonly unknown[];
       if (listPatch.storage === 'links') {
         const nextLinks = next.filter(
           (entry): entry is string | null => entry === null || typeof entry === 'string',
         );
         this.storage.setLink(listPatch.recordId, listPatch.fieldKey, nextLinks, base);
-        if (listPatch.done) {
-          this.#ssrStreamLists.delete(ownershipKey);
-        } else {
-          this.#ssrStreamLists.set(ownershipKey, {
-            state: 'ssr-owned',
-            serialized: serializeSsrListField({ found: true, value: nextLinks }),
-          });
-        }
+        written = nextLinks;
       } else {
         this.storage.set(listPatch.recordId, listPatch.fieldKey, next, base);
-        if (listPatch.done) {
-          this.#ssrStreamLists.delete(ownershipKey);
-        } else {
-          this.#ssrStreamLists.set(ownershipKey, {
-            state: 'ssr-owned',
-            serialized: serializeSsrListField({ found: true, value: next }),
-          });
-        }
+        written = next;
+      }
+      if (listPatch.done) {
+        this.#ssrStreamLists.delete(ownershipKey);
+      } else {
+        this.#ssrStreamLists.set(ownershipKey, {
+          state: 'ssr-owned',
+          serialized: serializeSsrListField({ found: true, value: written }),
+        });
       }
       touched.add(listPatch.recordId);
     }

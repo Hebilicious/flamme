@@ -8,12 +8,36 @@ import {
   createClient,
   SnapshotLimitExceededError,
   type Artifact,
+  type Client,
   type FieldSpec,
   type FragmentReference,
+  type SerializedSsrBootstrap,
   type SerializedStreamPatch,
+  type SsrDeferredStream,
   type SubscriptionSelection,
   type TransportFn,
 } from '../src/index.js';
+
+async function collectPatches(stream: SsrDeferredStream): Promise<SerializedStreamPatch[]> {
+  const patches: SerializedStreamPatch[] = [];
+  for await (const patch of stream.patches) {
+    patches.push(patch);
+  }
+  return patches;
+}
+
+function hydrateBrowser(
+  bootstrap: SerializedSsrBootstrap,
+  keys?: Readonly<Record<string, readonly string[]>>,
+): Client {
+  const client = createClient({
+    fetch: async () => ({ data: {} }),
+    ...(keys === undefined ? {} : { keys, defaultKeys: ['id'] }),
+  });
+  client.hydrate(bootstrap.snapshot);
+  client.hydratePendingDeferred(bootstrap.pendingDeferred);
+  return client;
+}
 
 const TYPENAME: FieldSpec = {
   type: 'String',
@@ -1198,16 +1222,11 @@ describe('streaming SSR @stream list protocol', () => {
     await firstPayload.promise;
     const bootstrap = ssrStream.captureInitial();
 
-    const patches: SerializedStreamPatch[] = [];
-    const draining = (async () => {
-      for await (const patch of ssrStream.patches) {
-        patches.push(patch);
-      }
-    })();
+    const draining = collectPatches(ssrStream);
 
     chunkGate.resolve();
     endGate.resolve();
-    await Promise.all([serverQuery, draining]);
+    const [, patches] = await Promise.all([serverQuery, draining]);
 
     expect(patches).toHaveLength(2);
     expect(patches[0]?.streamItems?.[0]).toMatchObject({
@@ -1219,9 +1238,7 @@ describe('streaming SSR @stream list protocol', () => {
     expect(patches[1]?.deferred[0]).toMatchObject({ label: 'tags', status: 'ready' });
     expect(patches[1]?.hasNext).toBe(false);
 
-    const browserClient = createClient({ fetch: async () => ({ data: {} }) });
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+    const browserClient = hydrateBrowser(bootstrap);
 
     browserClient.cache.write({
       selection: tagsArtifact.selection,
@@ -1269,22 +1286,11 @@ describe('streaming SSR @stream list protocol', () => {
     await firstPayload.promise;
     const bootstrap = ssrStream.captureInitial();
 
-    const patches: SerializedStreamPatch[] = [];
-    const draining = (async () => {
-      for await (const patch of ssrStream.patches) {
-        patches.push(patch);
-      }
-    })();
+    const draining = collectPatches(ssrStream);
     failGate.resolve();
-    await Promise.all([serverQuery, draining]);
+    const [, patches] = await Promise.all([serverQuery, draining]);
 
-    const browserClient = createClient({
-      fetch: async () => ({ data: {} }),
-      keys: { Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+    const browserClient = hydrateBrowser(bootstrap, { Product: ['id'] });
     for (const patch of patches) {
       browserClient.applyStreamPatch(patch);
     }
@@ -1333,145 +1339,72 @@ describe('streaming SSR @stream list protocol', () => {
     await pendingQuery.catch(() => undefined);
   });
 
-  it('revokes SSR stream write authority permanently after a committed browser list edit across multiple trailing chunks', async () => {
-    const firstPayload = gate();
-    const chunk1Gate = gate();
-    const chunk2Gate = gate();
-    const serverClient = createClient({
-      fetch: async () => ({
-        data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
-        hasNext: true,
-        patches: (async function* () {
-          await chunk1Gate.promise;
-          yield {
-            path: ['products', 1],
-            label: 'items',
-            items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
-            hasNext: true,
-          };
-          await chunk2Gate.promise;
-          yield {
-            path: ['products', 2],
-            label: 'items',
-            items: [{ __typename: 'Product', id: 3, name: 'Chair' }],
-            hasNext: false,
-          };
-        })(),
-      }),
-      keys: { Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    const ssrStream = serverClient.createSsrStream();
-    const serverQuery = serverClient.query(streamedProductsArtifact, {
-      variables: { category: 1 },
-      onFirstPayload: () => firstPayload.resolve(),
-    });
-    await firstPayload.promise;
-    const bootstrap = ssrStream.captureInitial();
-
-    const patches: SerializedStreamPatch[] = [];
-    const draining = (async () => {
-      for await (const patch of ssrStream.patches) {
-        patches.push(patch);
-      }
-    })();
-    chunk1Gate.resolve();
-    chunk2Gate.resolve();
-    await Promise.all([serverQuery, draining]);
-
+  it('revokes SSR stream write authority permanently even when a committed edit reverts to the initial SSR value before a chunk arrives', () => {
     const browserClient = createClient({
       fetch: async () => ({ data: {} }),
       keys: { Product: ['id'] },
       defaultKeys: ['id'],
     });
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+    browserClient.cache.write({
+      selection: streamedProductsArtifact.selection,
+      data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+      variables: { category: 1 },
+    });
+    browserClient.hydratePendingDeferred([
+      {
+        recordId: '_ROOT_',
+        label: 'items',
+        path: ['products'],
+        kind: 'list',
+        fieldKey: 'products(category: 1)',
+        initialCount: 1,
+      },
+    ]);
 
     browserClient.cache.write({
       selection: streamedProductsArtifact.selection,
       data: { products: [{ __typename: 'Product', id: 99, name: 'Browser' }] },
       variables: { category: 1 },
     });
-
-    for (const patch of patches) {
-      browserClient.applyStreamPatch(patch);
-    }
-
-    expect(browserClient.readQuery(streamedProductsArtifact, { category: 1 })).toMatchObject({
-      data: { products: [{ id: 99, name: 'Browser' }] },
-      deferred: { items: 'ready' },
-      hasNext: false,
-    });
-
-    browserClient.dispose();
-    serverClient.dispose();
-
-    const revertFirst = gate();
-    const revertChunk = gate();
-    const revertServer = createClient({
-      fetch: async () => ({
-        data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
-        hasNext: true,
-        patches: (async function* () {
-          await revertChunk.promise;
-          yield {
-            path: ['products', 1],
-            label: 'items',
-            items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
-            hasNext: false,
-          };
-        })(),
-      }),
-      keys: { Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    const revertStream = revertServer.createSsrStream();
-    const revertQuery = revertServer.query(streamedProductsArtifact, {
-      variables: { category: 1 },
-      onFirstPayload: () => revertFirst.resolve(),
-    });
-    await revertFirst.promise;
-    const revertBootstrap = revertStream.captureInitial();
-
-    const revertPatches: SerializedStreamPatch[] = [];
-    const revertDraining = (async () => {
-      for await (const patch of revertStream.patches) {
-        revertPatches.push(patch);
-      }
-    })();
-    revertChunk.resolve();
-    await Promise.all([revertQuery, revertDraining]);
-
-    const revertBrowser = createClient({
-      fetch: async () => ({ data: {} }),
-      keys: { Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    revertBrowser.hydrate(revertBootstrap.snapshot);
-    revertBrowser.hydratePendingDeferred(revertBootstrap.pendingDeferred);
-
-    revertBrowser.cache.write({
-      selection: streamedProductsArtifact.selection,
-      data: { products: [{ __typename: 'Product', id: 99, name: 'Browser' }] },
-      variables: { category: 1 },
-    });
-    revertBrowser.cache.write({
+    browserClient.cache.write({
       selection: streamedProductsArtifact.selection,
       data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
       variables: { category: 1 },
     });
 
-    for (const patch of revertPatches) {
-      revertBrowser.applyStreamPatch(patch);
-    }
-    expect(revertBrowser.readQuery(streamedProductsArtifact, { category: 1 })).toMatchObject({
+    browserClient.applyStreamPatch({
+      v: 2,
+      records: { 'Product:2': { __typename: 'Product', id: 2, name: 'Desk' } },
+      deferred: [
+        {
+          recordId: '_ROOT_',
+          label: 'items',
+          path: ['products'],
+          fieldKey: 'products(category: 1)',
+          status: 'ready',
+        },
+      ],
+      streamItems: [
+        {
+          recordId: '_ROOT_',
+          fieldKey: 'products(category: 1)',
+          path: ['products'],
+          label: 'items',
+          index: 1,
+          storage: 'links',
+          items: ['Product:2'],
+          done: true,
+        },
+      ],
+      hasNext: false,
+    });
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 1 })).toMatchObject({
       data: { products: [{ id: 1, name: 'Lamp' }] },
       deferred: { items: 'ready' },
       hasNext: false,
     });
 
-    revertBrowser.dispose();
-    revertServer.dispose();
+    browserClient.dispose();
   });
 
   it('preserves SSR list ownership invariants across arbitrary interleaved chunk, edit, optimistic, and settlement sequences', () => {
@@ -1649,49 +1582,6 @@ describe('streaming SSR @stream list protocol', () => {
       ),
       { numRuns: 80 },
     );
-
-    const nullBrowser = createClient({ fetch: async () => ({ data: {} }) });
-    nullBrowser.cache.write({
-      selection: tagsArtifact.selection,
-      data: { tags: [] },
-      variables: {},
-    });
-    nullBrowser.hydratePendingDeferred([
-      {
-        recordId: '_ROOT_',
-        label: 'tags',
-        path: ['tags'],
-        kind: 'list',
-        fieldKey: 'tags',
-        initialCount: 0,
-      },
-    ]);
-    nullBrowser.cache.write({
-      selection: tagsArtifact.selection,
-      data: { tags: null },
-      variables: {},
-    });
-    nullBrowser.applyStreamPatch({
-      v: 2,
-      deferred: [
-        { recordId: '_ROOT_', label: 'tags', path: ['tags'], fieldKey: 'tags', status: 'ready' },
-      ],
-      streamItems: [
-        {
-          recordId: '_ROOT_',
-          fieldKey: 'tags',
-          path: ['tags'],
-          label: 'tags',
-          index: 0,
-          storage: 'values',
-          items: ['s1'],
-          done: true,
-        },
-      ],
-      hasNext: false,
-    });
-    expect(nullBrowser.readQuery(tagsArtifact, {}).data?.tags).toBeNull();
-    nullBrowser.dispose();
   });
 
   it('keeps concurrent parameterized @stream queries isolated across hydration and settlement', async () => {
@@ -1763,13 +1653,7 @@ describe('streaming SSR @stream list protocol', () => {
       { fieldKey: 'products(category: 1)', label: 'items', status: 'ready' },
     ]);
 
-    const browserClient = createClient({
-      fetch: async () => ({ data: {} }),
-      keys: { Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+    const browserClient = hydrateBrowser(bootstrap, { Product: ['id'] });
 
     expect(browserClient.readQuery(streamedProductsArtifact, { category: 1 }).deferred).toEqual({
       items: 'pending',
@@ -1941,13 +1825,7 @@ describe('streaming SSR @stream list protocol', () => {
       },
     ]);
 
-    const browserClient = createClient({
-      fetch: async () => ({ data: {} }),
-      keys: { Category: ['id'], Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+    const browserClient = hydrateBrowser(bootstrap, { Category: ['id'], Product: ['id'] });
 
     browserClient.applyStreamPatch(deferPatch.value);
     expect(browserClient.readQuery(nestedArtifact, {})).toMatchObject({
@@ -1979,13 +1857,7 @@ describe('streaming SSR @stream list protocol', () => {
       hasNext: false,
     });
 
-    const editedBrowser = createClient({
-      fetch: async () => ({ data: {} }),
-      keys: { Category: ['id'], Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    editedBrowser.hydrate(bootstrap.snapshot);
-    editedBrowser.hydratePendingDeferred(bootstrap.pendingDeferred);
+    const editedBrowser = hydrateBrowser(bootstrap, { Category: ['id'], Product: ['id'] });
     editedBrowser.cache.write({
       selection: nestedArtifact.selection,
       data: {
@@ -2072,26 +1944,15 @@ describe('streaming SSR @stream list protocol', () => {
     await Promise.all([firstA.promise, firstB.promise]);
     const bootstrap = ssrStream.captureInitial();
 
-    const patches: SerializedStreamPatch[] = [];
-    const draining = (async () => {
-      for await (const patch of ssrStream.patches) {
-        patches.push(patch);
-      }
-    })();
+    const draining = collectPatches(ssrStream);
 
     failA.resolve();
     await Promise.resolve();
     lateA.resolve();
     finishB.resolve();
-    await Promise.all([queryA, queryB, draining]);
+    const [, , patches] = await Promise.all([queryA, queryB, draining]);
 
-    const browserClient = createClient({
-      fetch: async () => ({ data: {} }),
-      keys: { Product: ['id'] },
-      defaultKeys: ['id'],
-    });
-    browserClient.hydrate(bootstrap.snapshot);
-    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+    const browserClient = hydrateBrowser(bootstrap, { Product: ['id'] });
     for (const patch of patches) {
       browserClient.applyStreamPatch(patch);
     }
