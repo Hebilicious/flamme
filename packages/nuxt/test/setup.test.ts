@@ -103,6 +103,16 @@ function payloadEntry(app: NuxtAppLike, name: string): unknown {
     : undefined;
 }
 
+/** Extracts numeric `variables.id` from a JSON GraphQL request body, defaulting to `1`. */
+function idFromBody(body: string): number {
+  const parsed: unknown = JSON.parse(body);
+  const vars: unknown =
+    typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'variables') : undefined;
+  const raw: unknown =
+    typeof vars === 'object' && vars !== null ? Reflect.get(vars, 'id') : undefined;
+  return typeof raw === 'number' ? raw : 1;
+}
+
 const SINGLE = [{ name: undefined, keys: {}, defaultKeys: ['id'] }] as const;
 
 describe('installing Flamme into a Nuxt app', () => {
@@ -472,5 +482,197 @@ describe('the runtime config the module wrote', () => {
 
     expect(browserFlamme.client.readQuery(SITE, {}).data).toEqual({ site: 'Flamme' });
     browserFlamme.dispose();
+  });
+
+  it('forwards local only in the browser and preserves fresher SSR payload data while restoring cached queries and queued offline mutations', async () => {
+    const ITEM: Artifact<
+      'query',
+      { readonly item: { readonly id: number; readonly name: string } | null }
+    > = {
+      name: 'Item',
+      kind: 'query',
+      hash: 'item',
+      raw: 'query Item($id: Int!) { item(id: $id) { id name } }',
+      rootType: 'Query',
+      selection: {
+        fields: {
+          item: {
+            type: 'Item',
+            modifiers: 'Item',
+            keyRaw: 'item(id: $id)',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+    const RENAME_ITEM: Artifact<
+      'mutation',
+      { readonly renameItem: { readonly id: number; readonly name: string } | null }
+    > = {
+      name: 'RenameItem',
+      kind: 'mutation',
+      hash: 'rename-item',
+      raw: 'mutation RenameItem($id: Int!, $name: String!) { renameItem(id: $id, name: $name) { id name } }',
+      rootType: 'Mutation',
+      selection: {
+        fields: {
+          renameItem: {
+            type: 'Item',
+            modifiers: 'Item',
+            keyRaw: 'renameItem(id: $id, name: $name)',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    const storage = new Map<string, string>();
+    let adapterTouches = 0;
+    const adapter = {
+      get: async (key: string) => {
+        adapterTouches += 1;
+        return storage.get(key) ?? null;
+      },
+      set: async (key: string, value: string) => {
+        adapterTouches += 1;
+        storage.set(key, value);
+      },
+      remove: async (key: string) => {
+        adapterTouches += 1;
+        storage.delete(key);
+      },
+    };
+    const CLIENTS = [{ name: undefined, keys: { Item: ['id'] }, defaultKeys: ['id'] }] as const;
+
+    const ssrApp = nuxtApp();
+    const ssrFlamme = installFlamme(ssrApp, {
+      server: true,
+      clients: CLIENTS,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      local: { adapter, events: null, locks: null, channel: null },
+      fetch: (_url, options) => {
+        const id = idFromBody(options.body);
+        const response = new Response(
+          JSON.stringify({
+            data: { item: { __typename: 'Item', id, name: 'Fresh SSR Item 1' } },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+    expect(ssrFlamme.local).toBeNull();
+    await ssrFlamme.client.query(ITEM, { variables: { id: 1 } });
+    await ssrApp.call('app:rendered');
+    expect(adapterTouches).toBe(0);
+
+    let online = false;
+    const onlineSource = (): boolean => online;
+    const firstBrowser = installFlamme(nuxtApp(), {
+      server: false,
+      clients: CLIENTS,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      local: {
+        adapter,
+        online: onlineSource,
+        events: null,
+        locks: null,
+        channel: null,
+      },
+      fetch: (_url, options) => {
+        const id = idFromBody(options.body);
+        const name = id === 1 ? 'Stale Local Item 1' : 'Cached Local Item 2';
+        const response = new Response(
+          JSON.stringify({ data: { item: { __typename: 'Item', id, name } } }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+    expect(firstBrowser.local).not.toBeNull();
+    await firstBrowser.ready;
+    await firstBrowser.client.query(ITEM, { variables: { id: 1 } });
+    await firstBrowser.client.query(ITEM, { variables: { id: 2 } });
+    const queuedOutcome = await firstBrowser.local!.mutate(RENAME_ITEM, {
+      variables: { id: 2, name: 'Offline Renamed Item 2' },
+      optimistic: {
+        renameItem: { __typename: 'Item', id: 2, name: 'Offline Renamed Item 2' },
+      },
+    });
+    expect(queuedOutcome.status).toBe('queued');
+    await firstBrowser.local!.persist();
+    firstBrowser.dispose();
+
+    const replayedBodies: string[] = [];
+    const hydratedBrowser = installFlamme(nuxtApp({ flamme: ssrApp.payload['flamme'] }), {
+      server: false,
+      clients: CLIENTS,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      local: {
+        adapter,
+        online: onlineSource,
+        events: null,
+        locks: null,
+        channel: null,
+      },
+      fetch: (_url, options) => {
+        replayedBodies.push(options.body);
+        const response = new Response(
+          JSON.stringify({
+            data: { renameItem: { __typename: 'Item', id: 2, name: 'Confirmed Item 2' } },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+    expect(hydratedBrowser.client.readQuery(ITEM, { id: 1 }).data).toEqual({
+      item: { id: 1, name: 'Fresh SSR Item 1' },
+    });
+    await hydratedBrowser.ready;
+    expect(hydratedBrowser.client.readQuery(ITEM, { id: 1 }).data).toEqual({
+      item: { id: 1, name: 'Fresh SSR Item 1' },
+    });
+    expect(hydratedBrowser.client.readQuery(ITEM, { id: 2 }).data).toEqual({
+      item: { id: 2, name: 'Offline Renamed Item 2' },
+    });
+    expect(hydratedBrowser.local?.status.pending).toBe(1);
+    expect(replayedBodies).toEqual([]);
+
+    online = true;
+    await hydratedBrowser.local!.flush();
+    expect(replayedBodies).toHaveLength(1);
+    expect(hydratedBrowser.local?.status.pending).toBe(0);
+    expect(hydratedBrowser.client.readQuery(ITEM, { id: 2 }).data).toEqual({
+      item: { id: 2, name: 'Confirmed Item 2' },
+    });
+    hydratedBrowser.dispose();
   });
 });

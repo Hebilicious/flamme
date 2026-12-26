@@ -42,6 +42,22 @@ app.mount('#app');
 
 Defaults for `local: true`: `browserAdapter()` (IndexedDB -> `localStorage` -> memory), key `'flamme.local.v1'`, and `navigator.onLine`. Customize storage via `local: { adapter: indexedDBAdapter(), key: 'pokedex.local.v1' }` (available adapters: `browserAdapter`, `indexedDBAdapter`, `localStorageAdapter`, `memoryAdapter`).
 
+### Nuxt setup (`flamme.local`)
+
+In Nuxt 5, enable browser-only persistence directly through `nuxt.config.ts` without a custom plugin:
+
+```ts:nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@flamme-graphql/nuxt'],
+  flamme: {
+    endpoint: '/graphql',
+    local: true,
+  },
+});
+```
+
+`@flamme-graphql/nuxt` forwards `flamme.local` (or a serializable options object with `key`, `maxAge`, `queryMaxAge`, `maxBytes`, `retry`, `maxAttempts`, `user`) only in browser runtime, keeps SSR clients strictly request-scoped, hydrates fresher SSR payload data first, merges missing cached entries on restore, and auto-imports `useSyncStatus()`. See [Nuxt](/nuxt).
+
 ### Manual setup (without `createFlamme`)
 
 ```ts:src/main.ts

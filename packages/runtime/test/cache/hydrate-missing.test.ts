@@ -216,4 +216,53 @@ describe('hydrateMissing — the fresh payload wins, the snapshot fills the gaps
     cache.hydrateMissing(snapshot());
     expect(cache.serialize().records[SPECIES]?.['flavor_text']).toBe('WRITTEN');
   });
+
+  it('preserves fresher _ROOT_ fields/links while restoring missing _ROOT_ entries from a persisted snapshot', () => {
+    const cache = new Cache(CONFIG, clock);
+    cache.hydrate({
+      v: 2,
+      compiler: '0.0.0',
+      records: {
+        _ROOT_: { site: 'Fresh SSR' },
+        'Species:1': { __typename: 'Species', id: 1, name: 'Fresh SSR Species' },
+      },
+      links: {
+        _ROOT_: { 'species(id: 1)': 'Species:1' },
+      },
+      lists: {},
+      pages: {},
+      fetchedAt: 5_000,
+    });
+
+    cache.hydrateMissing({
+      v: 2,
+      compiler: '0.0.0',
+      records: {
+        _ROOT_: { site: 'Stale Local', tagline: 'Cached tagline' },
+        'Species:1': { __typename: 'Species', id: 1, name: 'Stale Local Species' },
+        'Species:99': { __typename: 'Species', id: 99, name: 'Cached Local Species' },
+      },
+      links: {
+        _ROOT_: {
+          'species(id: 1)': 'Species:99',
+          'species(id: 99)': 'Species:99',
+        },
+      },
+      lists: {},
+      pages: {},
+      fetchedAt: 1_000,
+    });
+
+    const serialized = cache.serialize();
+    expect(serialized.records['_ROOT_']).toEqual({
+      site: 'Fresh SSR',
+      tagline: 'Cached tagline',
+    });
+    expect(serialized.links['_ROOT_']).toEqual({
+      'species(id: 1)': 'Species:1',
+      'species(id: 99)': 'Species:99',
+    });
+    expect(serialized.records['Species:1']?.['name']).toBe('Fresh SSR Species');
+    expect(serialized.records['Species:99']?.['name']).toBe('Cached Local Species');
+  });
 });

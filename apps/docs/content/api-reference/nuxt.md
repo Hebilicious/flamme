@@ -2,13 +2,41 @@
 slug: "nuxt"
 package: "@flamme-graphql/nuxt"
 subpaths: "@flamme-graphql/nuxt/runtime/nitro-middleware, @flamme-graphql/nuxt/runtime/plugin, @flamme-graphql/nuxt/runtime/transport"
-exports: 9
+exports: 11
 summary: "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it stamps on each page record."
 ---
 
 ## `@flamme-graphql/nuxt`
 
 **Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it stamps on each page record.
+
+### `NuxtLocalRetryOptions`
+
+`interface` · `src/module.ts`
+
+```ts
+interface NuxtLocalRetryOptions {
+  readonly initialDelayMs?: number;
+  readonly maxDelayMs?: number;
+  readonly factor?: number;
+}
+```
+
+### `NuxtLocalOptions`
+
+`interface` · `src/module.ts`
+
+```ts
+interface NuxtLocalOptions {
+  readonly key?: string;
+  readonly retry?: NuxtLocalRetryOptions;
+  readonly maxAttempts?: number;
+  readonly user?: string | null;
+  readonly maxAge?: number;
+  readonly queryMaxAge?: Readonly<Record<string, number>>;
+  readonly maxBytes?: number;
+}
+```
 
 ### `ModuleOptions`
 
@@ -23,6 +51,7 @@ interface ModuleOptions {
   readonly configFile?: string;
   readonly prefetchLinks?: boolean;
   readonly devtools?: boolean;
+  readonly local?: boolean | NuxtLocalOptions;
 }
 ```
 

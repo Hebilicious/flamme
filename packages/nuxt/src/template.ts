@@ -8,6 +8,8 @@
  * Nuxt-specific options the module was given.
  */
 
+import type { NuxtLocalOptions } from './module.js';
+
 /** The key the cache is written under in `nuxtApp.payload`. */
 export const PAYLOAD_KEY = 'flamme';
 
@@ -23,6 +25,31 @@ export interface ClientTemplateInput {
   readonly prefetchLinks: boolean;
   /** Whether the Flamme Vue DevTools inspector is enabled in dev builds. Default `true`. */
   readonly devtools?: boolean;
+  /** Opt-in browser-only local-first persistence config (`flamme.local`). Default `false`. */
+  readonly local?: boolean | NuxtLocalOptions;
+}
+
+/** Normalizes `local` for JSON serialization into `#build/flamme.mjs` using an explicit field allowlist. */
+function serializeLocalOption(local: boolean | NuxtLocalOptions | undefined): string {
+  if (local === undefined || local === false) {
+    return 'false';
+  }
+  if (local === true) {
+    return 'true';
+  }
+  return JSON.stringify(
+    {
+      key: local.key,
+      retry: local.retry,
+      maxAttempts: local.maxAttempts,
+      user: local.user,
+      maxAge: local.maxAge,
+      queryMaxAge: local.queryMaxAge,
+      maxBytes: local.maxBytes,
+    },
+    (_key, value: unknown) =>
+      typeof value === 'number' && !Number.isFinite(value) ? undefined : value,
+  );
 }
 
 /** Renders `#build/flamme.mjs`. */
@@ -43,6 +70,7 @@ export function clientTemplate(input: ClientTemplateInput): string {
   lines.push(`export const forwardHeadersTo = ${JSON.stringify(input.forwardHeadersTo)}`);
   lines.push(`export const prefetchLinks = ${JSON.stringify(input.prefetchLinks)}`);
   lines.push(`export const devtools = ${JSON.stringify(input.devtools ?? true)}`);
+  lines.push(`export const local = ${serializeLocalOption(input.local)}`);
   if (input.clients === undefined) {
     lines.push(
       'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',

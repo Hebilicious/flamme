@@ -28,6 +28,7 @@ import {
   devtools,
   forwardHeaders,
   forwardHeadersTo,
+  local,
   payloadKey,
   prefetchLinks,
 } from '#build/flamme.mjs';
@@ -44,6 +45,7 @@ export default defineNuxtPlugin({
       payloadKey,
       prefetchLinks,
       devtools,
+      local: import.meta.server ? false : local,
       config: useRuntimeConfig().public['flamme'],
       headers: import.meta.server ? useRequestHeaders([...forwardHeaders]) : {},
       requestOrigin: import.meta.server ? useRequestURL().origin : undefined,

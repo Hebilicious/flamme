@@ -624,6 +624,8 @@ export class Cache {
 
   /**
    * Fills the cache from a snapshot **without replacing** records it already holds (§6.10 rule 4).
+   * Entity records preserve whole records; the singleton `_ROOT_` record preserves existing query
+   * fields and links while filling missing root entries so persisted pages stay reachable offline.
    */
   hydrateMissing(snapshot: SerializedCache, options: Omit<HydrateOptions, 'merge'> = {}): void {
     const limits = resolveLimits(options.limits);
@@ -634,40 +636,38 @@ export class Cache {
       limits,
       { bytes: 0, maxBytes: limits.maxBytes },
     );
-    this.#restorePreserve(validated, 'record');
+    const touched = new Set<RecordId>();
+    this.#restorePreserve(validated, 'record', touched, true);
+    if (touched.size > 0) {
+      this.#markRecordsDirty(touched);
+    }
   }
 
   #restorePreserve(
     validated: ValidatedSnapshot,
     granularity: 'field' | 'record',
     touched?: Set<RecordId>,
+    updateSnapshotTime = touched === undefined,
   ): void {
     const base = this.storage.baseLayer();
     const hadRecords = this.storage.knownRecords().size > 0;
 
     const records: Record<RecordId, Record<string, unknown>> = {};
     const links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
-    if (granularity === 'record') {
-      for (const [recordId, fields] of Object.entries(validated.storage.records)) {
+    const mergeMissing = <V>(
+      target: Record<RecordId, Record<string, V>>,
+      source: Readonly<Record<RecordId, Record<string, V>>>,
+    ): void => {
+      for (const [recordId, fields] of Object.entries(source)) {
         if (!this.storage.hasRecord(recordId, base)) {
-          records[recordId] = fields;
-          touched?.add(recordId);
-        }
-      }
-      for (const [recordId, fields] of Object.entries(validated.storage.links)) {
-        if (!this.storage.hasRecord(recordId, base)) {
-          links[recordId] = fields;
-          touched?.add(recordId);
-        }
-      }
-    } else {
-      for (const [recordId, fields] of Object.entries(validated.storage.records)) {
-        if (!this.storage.hasRecord(recordId, base)) {
-          records[recordId] = fields;
+          target[recordId] = fields;
           touched?.add(recordId);
           continue;
         }
-        const missing: Record<string, unknown> = {};
+        if (granularity === 'record' && recordId !== '_ROOT_') {
+          continue;
+        }
+        const missing: Record<string, V> = {};
         let hasMissing = false;
         for (const [field, value] of Object.entries(fields)) {
           if (!this.storage.has(recordId, field, base)) {
@@ -676,30 +676,13 @@ export class Cache {
           }
         }
         if (hasMissing) {
-          records[recordId] = missing;
+          target[recordId] = missing;
           touched?.add(recordId);
         }
       }
-      for (const [recordId, fields] of Object.entries(validated.storage.links)) {
-        if (!this.storage.hasRecord(recordId, base)) {
-          links[recordId] = fields;
-          touched?.add(recordId);
-          continue;
-        }
-        const missing: Record<string, string | readonly (string | null)[] | null> = {};
-        let hasMissing = false;
-        for (const [field, value] of Object.entries(fields)) {
-          if (!this.storage.has(recordId, field, base)) {
-            missing[field] = value;
-            hasMissing = true;
-          }
-        }
-        if (hasMissing) {
-          links[recordId] = missing;
-          touched?.add(recordId);
-        }
-      }
-    }
+    };
+    mergeMissing(records, validated.storage.records);
+    mergeMissing(links, validated.storage.links);
     this.storage.fillMissing({ records, links });
 
     for (const [name, list] of Object.entries(validated.lists)) {
@@ -734,7 +717,7 @@ export class Cache {
       this.#trackPage(key);
     }
 
-    if (!hadRecords && touched === undefined) {
+    if (!hadRecords && updateSnapshotTime) {
       this.stale.setSnapshotTime(validated.fetchedAt);
     }
   }
@@ -770,7 +753,7 @@ export class Cache {
       fetchedAt: fetchedAt ?? 0,
     };
     const touched = new Set<RecordId>();
-    this.#restorePreserve(validated, 'field', touched);
+    this.#restorePreserve(validated, 'field', touched, false);
     if (fetchedAt !== undefined) {
       this.stale.setSnapshotTime(fetchedAt);
     }
