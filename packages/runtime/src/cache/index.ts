@@ -624,6 +624,8 @@ export class Cache {
 
   /**
    * Fills the cache from a snapshot **without replacing** records it already holds (§6.10 rule 4).
+   * Entity records preserve whole records; the singleton `_ROOT_` record preserves existing query
+   * fields and links while filling missing root entries so persisted pages stay reachable offline.
    */
   hydrateMissing(snapshot: SerializedCache, options: Omit<HydrateOptions, 'merge'> = {}): void {
     const limits = resolveLimits(options.limits);
@@ -634,70 +636,88 @@ export class Cache {
       limits,
       { bytes: 0, maxBytes: limits.maxBytes },
     );
-    this.#restorePreserve(validated, 'record');
+    const touched = new Set<RecordId>();
+    this.#restorePreserve(validated, 'record', touched, true);
+    if (touched.size > 0) {
+      this.#markRecordsDirty(touched);
+    }
   }
 
   #restorePreserve(
     validated: ValidatedSnapshot,
     granularity: 'field' | 'record',
     touched?: Set<RecordId>,
+    updateSnapshotTime = touched === undefined,
   ): void {
     const base = this.storage.baseLayer();
     const hadRecords = this.storage.knownRecords().size > 0;
 
     const records: Record<RecordId, Record<string, unknown>> = {};
     const links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
+    const mergeRecordFields = (recordId: RecordId, fields: Record<string, unknown>): void => {
+      if (!this.storage.hasRecord(recordId, base)) {
+        records[recordId] = fields;
+        touched?.add(recordId);
+        return;
+      }
+      const missing: Record<string, unknown> = {};
+      let hasMissing = false;
+      for (const [field, value] of Object.entries(fields)) {
+        if (!this.storage.has(recordId, field, base)) {
+          missing[field] = value;
+          hasMissing = true;
+        }
+      }
+      if (hasMissing) {
+        records[recordId] = missing;
+        touched?.add(recordId);
+      }
+    };
+    const mergeRecordLinks = (
+      recordId: RecordId,
+      fields: Record<string, string | readonly (string | null)[] | null>,
+    ): void => {
+      if (!this.storage.hasRecord(recordId, base)) {
+        links[recordId] = fields;
+        touched?.add(recordId);
+        return;
+      }
+      const missing: Record<string, string | readonly (string | null)[] | null> = {};
+      let hasMissing = false;
+      for (const [field, value] of Object.entries(fields)) {
+        if (!this.storage.has(recordId, field, base)) {
+          missing[field] = value;
+          hasMissing = true;
+        }
+      }
+      if (hasMissing) {
+        links[recordId] = missing;
+        touched?.add(recordId);
+      }
+    };
     if (granularity === 'record') {
       for (const [recordId, fields] of Object.entries(validated.storage.records)) {
-        if (!this.storage.hasRecord(recordId, base)) {
+        if (recordId === '_ROOT_') {
+          mergeRecordFields(recordId, fields);
+        } else if (!this.storage.hasRecord(recordId, base)) {
           records[recordId] = fields;
           touched?.add(recordId);
         }
       }
       for (const [recordId, fields] of Object.entries(validated.storage.links)) {
-        if (!this.storage.hasRecord(recordId, base)) {
+        if (recordId === '_ROOT_') {
+          mergeRecordLinks(recordId, fields);
+        } else if (!this.storage.hasRecord(recordId, base)) {
           links[recordId] = fields;
           touched?.add(recordId);
         }
       }
     } else {
       for (const [recordId, fields] of Object.entries(validated.storage.records)) {
-        if (!this.storage.hasRecord(recordId, base)) {
-          records[recordId] = fields;
-          touched?.add(recordId);
-          continue;
-        }
-        const missing: Record<string, unknown> = {};
-        let hasMissing = false;
-        for (const [field, value] of Object.entries(fields)) {
-          if (!this.storage.has(recordId, field, base)) {
-            missing[field] = value;
-            hasMissing = true;
-          }
-        }
-        if (hasMissing) {
-          records[recordId] = missing;
-          touched?.add(recordId);
-        }
+        mergeRecordFields(recordId, fields);
       }
       for (const [recordId, fields] of Object.entries(validated.storage.links)) {
-        if (!this.storage.hasRecord(recordId, base)) {
-          links[recordId] = fields;
-          touched?.add(recordId);
-          continue;
-        }
-        const missing: Record<string, string | readonly (string | null)[] | null> = {};
-        let hasMissing = false;
-        for (const [field, value] of Object.entries(fields)) {
-          if (!this.storage.has(recordId, field, base)) {
-            missing[field] = value;
-            hasMissing = true;
-          }
-        }
-        if (hasMissing) {
-          links[recordId] = missing;
-          touched?.add(recordId);
-        }
+        mergeRecordLinks(recordId, fields);
       }
     }
     this.storage.fillMissing({ records, links });
@@ -734,7 +754,7 @@ export class Cache {
       this.#trackPage(key);
     }
 
-    if (!hadRecords && touched === undefined) {
+    if (!hadRecords && updateSnapshotTime) {
       this.stale.setSnapshotTime(validated.fetchedAt);
     }
   }
@@ -770,7 +790,7 @@ export class Cache {
       fetchedAt: fetchedAt ?? 0,
     };
     const touched = new Set<RecordId>();
-    this.#restorePreserve(validated, 'field', touched);
+    this.#restorePreserve(validated, 'field', touched, false);
     if (fetchedAt !== undefined) {
       this.stale.setSnapshotTime(fetchedAt);
     }

@@ -165,9 +165,29 @@ if (event !== undefined) {
 
 Failed reads write nothing to the serialized cache, so the client retries failed queries while keeping successful layout data cached.
 
-## Prefetching and DevTools
+## Prefetching, local-first, and DevTools
 
-`beforeEach` warms target queries in parallel with lazy page chunks via `prefetchOnNavigate`, and `NuxtLink` prefetching warms GraphQL data automatically (`prefetchLinks: false` disables it). In `nuxi dev`, the module also registers the Vue/Nuxt DevTools **Flamme GraphQL** inspector and **Flamme Operations** timeline automatically (0 bytes in production; disable via `flamme: { devtools: false }`). See [DevTools](/devtools).
+`beforeEach` warms target queries in parallel with lazy page chunks via `prefetchOnNavigate`, and `NuxtLink` prefetching warms GraphQL data automatically (`prefetchLinks: false` disables it).
+
+Enable browser-only local-first persistence and offline mutation queuing directly in `nuxt.config.ts` with `flamme.local`:
+
+```ts:nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@flamme-graphql/nuxt'],
+  flamme: {
+    endpoint: '/graphql',
+    local: {
+      key: 'my-app.local.v1',
+      maxAge: 24 * 60 * 60 * 1000,
+      maxBytes: 2 * 1024 * 1024,
+    },
+  },
+});
+```
+
+`flamme.local` is forwarded to `createFlamme({ local })` only in browser builds and runtime (`!import.meta.server`), so SSR requests stay strictly request-scoped and never touch browser storage. On hydration, the browser hydrates the fresher SSR payload first, merges only missing records and root links from persisted storage, and restores queued offline mutations on top via `useSyncStatus()` and `useMutation()`. See [Local-first](/local-first).
+
+In `nuxi dev`, the module also registers the Vue/Nuxt DevTools **Flamme GraphQL** inspector and **Flamme Operations** timeline automatically (0 bytes in production; disable via `flamme: { devtools: false }`). See [DevTools](/devtools).
 
 ## Module options and auto-imports
 
@@ -179,10 +199,11 @@ Failed reads write nothing to the serialized cache, so the client retries failed
 | `forwardHeadersTo` | `[]`                          | Additional trusted origins for forwarded headers              |
 | `prefetchLinks`    | `true`                        | Warm route queries when `NuxtLink` prefetches                 |
 | `devtools`         | `true`                        | Register Vue/Nuxt DevTools panels in dev                      |
+| `local`            | `false`                       | Browser-only `@flamme-graphql/local` persistence options      |
 | `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                      |
 
-Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
+Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useSyncStatus`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
 
 ## Current limitations
 
-`@flamme-graphql/local` persistence is browser-only and configured manually, and `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).
+`@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).

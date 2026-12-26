@@ -13,6 +13,22 @@ declare module '#build/flamme.mjs' {
   export const prefetchLinks: boolean;
   /** Whether the Flamme Vue DevTools inspector is enabled in dev builds. */
   export const devtools: boolean;
+  /** Opt-in browser-only local-first persistence config (`flamme.local`). */
+  export const local:
+    | boolean
+    | {
+        readonly key?: string;
+        readonly retry?: {
+          readonly initialDelayMs?: number;
+          readonly maxDelayMs?: number;
+          readonly factor?: number;
+        };
+        readonly maxAttempts?: number;
+        readonly user?: string | null;
+        readonly maxAge?: number;
+        readonly queryMaxAge?: Readonly<Record<string, number>>;
+        readonly maxBytes?: number;
+      };
   /** One entry per client: its generated name (`undefined` for one schema) and its cache keys. */
   export const clients: readonly {
     readonly name: string | undefined;

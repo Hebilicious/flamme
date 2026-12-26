@@ -270,6 +270,101 @@ describe('the built Nuxt fixture', () => {
     ]);
     browser.dispose();
   });
+
+  it('hydrates fresher SSR payload data while restoring persisted local-first cache entries and queued offline mutations', async () => {
+    const ssrSnapshot = snapshotOf(await html('/product/5'));
+    const storage = new Map<string, string>();
+    const adapter = {
+      get: async (key: string) => storage.get(key) ?? null,
+      set: async (key: string, value: string) => {
+        storage.set(key, value);
+      },
+      remove: async (key: string) => {
+        storage.delete(key);
+      },
+    };
+    const online = false;
+    const onlineSource = (): boolean => online;
+
+    const seed = createFlamme({
+      fetch: async (request) => {
+        const id = typeof request.variables['id'] === 'number' ? request.variables['id'] : 5;
+        return {
+          data: {
+            product: {
+              __typename: 'Product',
+              id,
+              name: id === 5 ? 'Stale Local Ruler' : 'Cached Local Lamp',
+              sku: `SKU-${String(id)}`,
+              description: id === 5 ? 'Stale local description.' : 'Cached local description.',
+            },
+          },
+        };
+      },
+      keys: cacheKeys,
+      defaultKeys,
+      schemaHash,
+      local: { adapter, online: onlineSource, events: null, locks: null, channel: null },
+    });
+    await seed.ready;
+    await seed.client.query(productPage.flammePage.read!.artifact, { variables: { id: 5 } });
+    await seed.client.query(productPage.flammePage.read!.artifact, { variables: { id: 1 } });
+    const offlineNoteMutation = {
+      name: 'SaveProductNote',
+      kind: 'mutation' as const,
+      hash: 'save-product-note',
+      raw: 'mutation SaveProductNote($id: Int!) { saveProductNote(id: $id) { id name } }',
+      rootType: 'Mutation',
+      selection: {
+        fields: {
+          saveProductNote: {
+            type: 'Product',
+            modifiers: 'Product',
+            keyRaw: 'saveProductNote(id: $id)',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+            },
+          },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+    const queued = await seed.local!.mutate(offlineNoteMutation, {
+      variables: { id: 1 },
+      optimistic: { saveProductNote: { __typename: 'Product', id: 1, name: 'Queued Lamp Edit' } },
+    });
+    expect(queued.status).toBe('queued');
+    await seed.local!.persist();
+    seed.dispose();
+
+    const browser = createFlamme({
+      fetch: countingTransport().fetch,
+      keys: cacheKeys,
+      defaultKeys,
+      schemaHash,
+      hydrate: ssrSnapshot,
+      local: { adapter, online: onlineSource, events: null, locks: null, channel: null },
+    });
+    await browser.ready;
+    expect(
+      browser.client.readQuery(productPage.flammePage.read!.artifact, { id: 5 }).data,
+    ).toMatchObject({
+      product: { name: 'Ruler', description: 'Ruler from the desk shelf.' },
+    });
+    expect(
+      browser.client.readQuery(productPage.flammePage.read!.artifact, { id: 1 }).data,
+    ).toMatchObject({
+      product: { name: 'Queued Lamp Edit' },
+    });
+    expect(browser.local?.status.pending).toBe(1);
+    browser.dispose();
+  });
 });
 
 /** The status and the body of one request, without following a redirect. */

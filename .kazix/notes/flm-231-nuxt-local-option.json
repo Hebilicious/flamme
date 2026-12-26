@@ -1,0 +1,11 @@
+{
+  "summary": "Add opt-in browser-only flamme.local option to @flamme-graphql/nuxt and preserve fresher SSR _ROOT_ fields/links on local cache restore",
+  "kind": "feature",
+  "changes": {
+    "nuxt": "minor",
+    "runtime": "patch",
+    "router": "patch",
+    "tooling": "patch",
+    "vite": "patch"
+  }
+}
