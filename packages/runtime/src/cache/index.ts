@@ -654,72 +654,35 @@ export class Cache {
 
     const records: Record<RecordId, Record<string, unknown>> = {};
     const links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
-    const mergeRecordFields = (recordId: RecordId, fields: Record<string, unknown>): void => {
-      if (!this.storage.hasRecord(recordId, base)) {
-        records[recordId] = fields;
-        touched?.add(recordId);
-        return;
-      }
-      const missing: Record<string, unknown> = {};
-      let hasMissing = false;
-      for (const [field, value] of Object.entries(fields)) {
-        if (!this.storage.has(recordId, field, base)) {
-          missing[field] = value;
-          hasMissing = true;
-        }
-      }
-      if (hasMissing) {
-        records[recordId] = missing;
-        touched?.add(recordId);
-      }
-    };
-    const mergeRecordLinks = (
-      recordId: RecordId,
-      fields: Record<string, string | readonly (string | null)[] | null>,
+    const mergeMissing = <V>(
+      target: Record<RecordId, Record<string, V>>,
+      source: Readonly<Record<RecordId, Record<string, V>>>,
     ): void => {
-      if (!this.storage.hasRecord(recordId, base)) {
-        links[recordId] = fields;
-        touched?.add(recordId);
-        return;
-      }
-      const missing: Record<string, string | readonly (string | null)[] | null> = {};
-      let hasMissing = false;
-      for (const [field, value] of Object.entries(fields)) {
-        if (!this.storage.has(recordId, field, base)) {
-          missing[field] = value;
-          hasMissing = true;
+      for (const [recordId, fields] of Object.entries(source)) {
+        if (!this.storage.hasRecord(recordId, base)) {
+          target[recordId] = fields;
+          touched?.add(recordId);
+          continue;
         }
-      }
-      if (hasMissing) {
-        links[recordId] = missing;
-        touched?.add(recordId);
+        if (granularity === 'record' && recordId !== '_ROOT_') {
+          continue;
+        }
+        const missing: Record<string, V> = {};
+        let hasMissing = false;
+        for (const [field, value] of Object.entries(fields)) {
+          if (!this.storage.has(recordId, field, base)) {
+            missing[field] = value;
+            hasMissing = true;
+          }
+        }
+        if (hasMissing) {
+          target[recordId] = missing;
+          touched?.add(recordId);
+        }
       }
     };
-    if (granularity === 'record') {
-      for (const [recordId, fields] of Object.entries(validated.storage.records)) {
-        if (recordId === '_ROOT_') {
-          mergeRecordFields(recordId, fields);
-        } else if (!this.storage.hasRecord(recordId, base)) {
-          records[recordId] = fields;
-          touched?.add(recordId);
-        }
-      }
-      for (const [recordId, fields] of Object.entries(validated.storage.links)) {
-        if (recordId === '_ROOT_') {
-          mergeRecordLinks(recordId, fields);
-        } else if (!this.storage.hasRecord(recordId, base)) {
-          links[recordId] = fields;
-          touched?.add(recordId);
-        }
-      }
-    } else {
-      for (const [recordId, fields] of Object.entries(validated.storage.records)) {
-        mergeRecordFields(recordId, fields);
-      }
-      for (const [recordId, fields] of Object.entries(validated.storage.links)) {
-        mergeRecordLinks(recordId, fields);
-      }
-    }
+    mergeMissing(records, validated.storage.records);
+    mergeMissing(links, validated.storage.links);
     this.storage.fillMissing({ records, links });
 
     for (const [name, list] of Object.entries(validated.lists)) {
