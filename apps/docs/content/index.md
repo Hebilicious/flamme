@@ -14,7 +14,7 @@ Each component declares the fields it renders in a `<fragment lang="graphql">` S
 Register `@vue/content-mapper` and `@flamme-graphql/content-mapper` in `tsconfig.json`. TypeScript (`tsc --runExternalCode`) checks `.vue` files, inline `<fragment lang="graphql">` blocks, and `.gql` imports straight from memory through the Rust compiler, while Vite serves compiled runtime artifacts via virtual modules (`virtual: true` by default).
 
 - **1:1 fragment ownership:** Each fragment belongs to one component (`FLM1075`, `FLM1076`). Put fragments inside `<fragment lang="graphql">` in the `.vue` file or beside it in a component folder (`Sprite/Sprite.vue` + `SpriteInfo.gql`).
-- **Pure Vue Vapor composables:** `fragmentProp`, `useFragment`, `useQuery`, and `usePageQuery` work natively with `createVaporApp` and `vue-router/experimental/vapor`.
+- **Pure Vue Vapor composables:** `fragmentProp`, `useFragment`, `useFragments`, `useQuery`, and `usePageQuery` work natively with `createVaporApp` and `vue-router/experimental/vapor`.
 
 ## One request per navigation
 
