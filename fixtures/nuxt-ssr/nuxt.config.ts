@@ -27,6 +27,7 @@ export default defineNuxtConfig({
     '/**': { streaming: false },
     '/category/**': { streaming: true },
     '/deferred/1': { streaming: true },
+    '/streamed/2': { streaming: true },
   },
   devtools: {
     enabled: false,
@@ -34,6 +35,7 @@ export default defineNuxtConfig({
   telemetry: false,
   typescript: {
     tsConfig: {
+      include: ['../test/*.ts'],
       contentMappers: [
         {
           package: '@vue/content-mapper',

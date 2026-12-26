@@ -1,0 +1,10 @@
+{
+  "summary": "Stream @stream list chunks incrementally during SSR across runtime, Vue SSR, and Nuxt, and remove Current limitations from Nuxt docs",
+  "kind": "feature",
+  "changes": {
+    "runtime": "minor",
+    "vue": "patch",
+    "nuxt": "patch",
+    "tooling": "patch"
+  }
+}

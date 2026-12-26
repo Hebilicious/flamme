@@ -16,16 +16,22 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
-import { usePageQuery } from '@flamme-graphql/router/auto';
-import type { SerializedCache, TransportFn } from '@flamme-graphql/runtime';
+import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
+import type {
+  SerializedCache,
+  SerializedDeferredOccurrence,
+  TransportFn,
+} from '@flamme-graphql/runtime';
 import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { parse } from 'devalue';
 import { createApp, defineComponent, h, type Component } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import DocStreamedCategoryPage from '../.flamme/artifacts/StreamedCategoryPage';
 import { cacheKeys, defaultKeys, schemaHash } from '../.flamme/index';
 import * as categoryChildPage from '../.flamme/pages/category__category_';
 import * as categoryPage from '../.flamme/pages/category';
@@ -104,19 +110,39 @@ const REVIVERS: Record<string, (value: unknown) => unknown> = {
   NuxtError: (value) => value,
 };
 
-/** The Flamme snapshot in a page's Nuxt payload. */
-function snapshotOf(document: string): SerializedCache {
+function payloadEntry(document: string, key: string): unknown {
   const match =
     /<script type="application\/json"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/u.exec(document);
   expect(match).not.toBeNull();
   const payload: unknown = parse(match?.[1] ?? '', REVIVERS);
-  const flamme: unknown =
-    typeof payload === 'object' && payload !== null ? Reflect.get(payload, 'flamme') : undefined;
-  const snapshot: unknown =
-    typeof flamme === 'object' && flamme !== null ? Reflect.get(flamme, '') : undefined;
+  const map: unknown =
+    typeof payload === 'object' && payload !== null ? Reflect.get(payload, key) : undefined;
+  return typeof map === 'object' && map !== null ? Reflect.get(map, '') : undefined;
+}
+
+/** The Flamme snapshot in a page's Nuxt payload. */
+function snapshotOf(document: string): SerializedCache {
+  const snapshot = payloadEntry(document, 'flamme');
   expect(snapshot).toMatchObject({ v: 2 });
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server wrote it with `client.serialize()`, and `hydrate` validates it before it writes anything
   return snapshot as SerializedCache;
+}
+
+/** The pending `@defer`/`@stream` occurrences in a page's Nuxt payload. */
+function pendingDeferredOf(document: string): readonly SerializedDeferredOccurrence[] {
+  const pending = payloadEntry(document, 'flamme:deferred');
+  const entries = Array.isArray(pending)
+    ? pending.filter(
+        (entry): entry is SerializedDeferredOccurrence =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          typeof Reflect.get(entry, 'recordId') === 'string' &&
+          typeof Reflect.get(entry, 'label') === 'string' &&
+          Array.isArray(Reflect.get(entry, 'path')),
+      )
+    : [];
+  expect(Array.isArray(pending) && entries.length === pending.length).toBe(true);
+  return entries;
 }
 
 /** One recorded wire request. */
@@ -147,11 +173,15 @@ function countingTransport(): { readonly fetch: TransportFn; readonly calls: Wir
 }
 
 /** A page component that reads its own query, and the handles it received. */
-function page(name: string, reads: Map<string, unknown>): Component {
+function page(
+  name: string,
+  readPage: () => { readonly data: unknown },
+  reads: Map<string, unknown>,
+): Component {
   return defineComponent({
     name,
     setup() {
-      const { data } = usePageQuery();
+      const { data } = readPage();
       reads.set(name, data);
       return () => h(RouterView);
     },
@@ -194,21 +224,21 @@ async function hydrate(
       {
         path: '/product/:id',
         component: async () => ({
-          default: page('product', reads),
+          default: page('product', productPage.usePageQuery, reads),
           useFlammePage: productPage.useFlammePage,
         }),
       },
       {
         path: '/category',
         component: async () => ({
-          default: page('category', reads),
+          default: page('category', categoryPage.usePageQuery, reads),
           useFlammePage: categoryPage.useFlammePage,
         }),
         children: [
           {
             path: ':category',
             component: async () => ({
-              default: page('category-child', reads),
+              default: page('category-child', categoryChildPage.usePageQuery, reads),
               useFlammePage: categoryChildPage.useFlammePage,
             }),
           },
@@ -563,6 +593,83 @@ describe('streaming SSR @defer through the built Nuxt 5 server', () => {
       abort.abort();
       await reader.cancel().catch(() => undefined);
       expect(await settledClients()).toBe(0);
+    } finally {
+      await setDeferGate('release');
+    }
+  });
+
+  it('flushes initialCount @stream items before remaining chunks settle and hydrates remaining items without refetching', async () => {
+    await setDeferGate('hold');
+    try {
+      const response = await fetch(`${origin}/streamed/1`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-length')).toBeNull();
+      const reader = response.body?.getReader();
+      expect(reader).toBeDefined();
+      if (reader === undefined) {
+        return;
+      }
+      const decoder = new TextDecoder();
+
+      const shell = await readUntil(reader, decoder, (chunk) => chunk.includes('__NUXT_DATA__'));
+      expect(shell.done).toBe(false);
+      expect(textOf(shell.text, 'stream-item-1')).toBe('Lamp');
+      expect(textOf(shell.text, 'stream-pending')).toBe('Loading more items...');
+      expect(textOf(shell.text, 'stream-item-5')).toBeUndefined();
+      expect(shell.text).not.toContain('</body>');
+      expect(shell.text).toContain('flamme:deferred');
+
+      await setDeferGate('release');
+      const rest = await readUntil(reader, decoder, () => false);
+      expect(rest.done).toBe(true);
+      const patchIdx = rest.text.indexOf('__FLAMME_STREAM__');
+      const bodyCloseIdx = rest.text.lastIndexOf('</body>');
+      expect(patchIdx).toBeGreaterThanOrEqual(0);
+      expect(bodyCloseIdx).toBeGreaterThan(patchIdx);
+      expect(rest.text).toContain('Ruler');
+      expect(await settledClients()).toBe(0);
+
+      const fullHtml = shell.text + rest.text;
+      const snapshot = snapshotOf(fullHtml);
+      const pendingDeferred = pendingDeferredOf(fullHtml);
+
+      const scripts = [...rest.text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gu)].map(
+        (match) => match[1] ?? '',
+      );
+      const sandbox: Record<string, unknown> = {};
+      for (const script of scripts) {
+        runInNewContext(script, { window: sandbox });
+      }
+
+      const transport = countingTransport();
+      const browserFlamme = createFlamme({
+        fetch: transport.fetch,
+        keys: cacheKeys,
+        defaultKeys,
+        schemaHash,
+        hydrate: snapshot,
+      });
+      browserFlamme.client.hydratePendingDeferred(pendingDeferred);
+
+      const beforeAttach = browserFlamme.client.readQuery(DocStreamedCategoryPage, {
+        category: 1,
+      });
+      expect(beforeAttach.data?.products).toHaveLength(1);
+      expect(beforeAttach.deferred).toEqual({ items: 'pending' });
+
+      const detach = attachDeferredStream(browserFlamme.client, { target: sandbox });
+      const afterAttach = browserFlamme.client.readQuery(DocStreamedCategoryPage, {
+        category: 1,
+      });
+      expect(transport.calls).toEqual([]);
+      expect((afterAttach.data?.products ?? []).length).toBeGreaterThan(1);
+      expect(afterAttach.data?.products?.map((item) => item?.name)).toContain('Lamp');
+      expect(afterAttach.data?.products?.map((item) => item?.name)).toContain('Ruler');
+      expect(afterAttach.deferred).toEqual({ items: 'ready' });
+      expect(afterAttach.hasNext).toBe(false);
+
+      detach();
+      browserFlamme.dispose();
     } finally {
       await setDeferGate('release');
     }

@@ -31,7 +31,7 @@ import type { GraphQLResponseError } from './client.js';
 import { evaluateValue } from './directives.js';
 import { NO_DEFERRED } from './incremental.js';
 import { isPending } from './loading.js';
-import type { SerializedDeferredSettlement } from './ssr-stream.js';
+import type { SerializedDeferredSettlement, SerializedStreamListPatch } from './ssr-stream.js';
 
 /** Reactive deferred state for one fragment occurrence (`useFragment().deferred` + `hasNext`). */
 export interface FragmentDeferredSnapshot {
@@ -40,7 +40,7 @@ export interface FragmentDeferredSnapshot {
   readonly errors: readonly GraphQLResponseError[] | null;
 }
 
-/** One announced deferred occurrence for a streaming or client-mode request. */
+/** One announced deferred or streamed list occurrence for a streaming or client-mode request. */
 export interface DeferredAnnouncement {
   readonly path: readonly (string | number)[];
   readonly recordId: RecordId;
@@ -48,15 +48,21 @@ export interface DeferredAnnouncement {
   readonly sourceLabel?: string;
   readonly ownerFragment?: string;
   readonly parentRequestId?: number;
+  readonly kind?: 'fragment' | 'list';
+  readonly fieldKey?: string;
+  readonly initialCount?: number;
 }
 
-/** Serializable record of a deferred occurrence left pending during SSR. */
+/** Serializable record of a deferred or streamed occurrence left pending during SSR. */
 export interface SerializedDeferredOccurrence {
   readonly recordId: RecordId;
   readonly label: string;
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+  readonly kind?: 'fragment' | 'list';
+  readonly fieldKey?: string;
+  readonly initialCount?: number;
 }
 
 interface OccurrenceEntry {
@@ -68,6 +74,9 @@ interface OccurrenceEntry {
   readonly wireLabel: string;
   readonly label: string;
   readonly ownerFragment?: string;
+  readonly kind: 'fragment' | 'list';
+  readonly fieldKey?: string;
+  cursor: number;
   state: 'pending' | 'ready' | 'failed';
   errors: readonly GraphQLResponseError[] | null;
   previousCompanion?: OccurrenceEntry | undefined;
@@ -83,10 +92,11 @@ export interface QueryDeferredSnapshot {
   readonly pendingLabels: ReadonlySet<string>;
 }
 
-/** Listener invoked whenever tracked occurrences transition out of `'pending'`. */
+/** Listener invoked whenever tracked occurrences transition out of `'pending'` or append `@stream` items. */
 export type DeferredSettlementListener = (
   settlements: readonly SerializedDeferredSettlement[],
   hasPending: boolean,
+  streamItems: readonly SerializedStreamListPatch[],
 ) => void;
 
 interface HydratedPendingEntry {
@@ -96,6 +106,8 @@ interface HydratedPendingEntry {
   readonly label: string;
   readonly wireLabel: string;
   readonly ownerFragment?: string;
+  readonly kind: 'fragment' | 'list';
+  readonly fieldKey?: string;
 }
 
 interface StreamedSettledEntry {
@@ -105,6 +117,7 @@ interface StreamedSettledEntry {
   readonly label: string;
   readonly wireLabel: string;
   readonly ownerFragment?: string;
+  readonly fieldKey?: string;
   readonly status: 'ready' | 'failed';
   readonly errors: readonly GraphQLResponseError[] | null;
 }
@@ -119,8 +132,13 @@ function pathKeyOf(path: readonly (string | number)[]): string {
   return path.length === 0 ? '' : JSON.stringify(path);
 }
 
-function entryKey(pathKey: string, recordId: RecordId, wireLabel: string): string {
-  return `${pathKey}\0${recordId}\0${wireLabel}`;
+function entryKey(
+  pathKey: string,
+  recordId: RecordId,
+  wireLabel: string,
+  fieldKey?: string,
+): string {
+  return `${pathKey}\0${recordId}\0${wireLabel}\0${fieldKey ?? ''}`;
 }
 
 function ownerLabelKey(
@@ -136,8 +154,9 @@ function hydratedKey(
   pathKey: string,
   ownerFragment: string | undefined,
   label: string,
+  fieldKey?: string,
 ): string {
-  return `${recordId}\0${pathKey}\0${ownerFragment ?? ''}\0${label}`;
+  return `${recordId}\0${pathKey}\0${ownerFragment ?? ''}\0${label}\0${fieldKey ?? ''}`;
 }
 
 function companionKey(
@@ -229,7 +248,7 @@ export class DeferredOccurrenceTracker {
     for (const item of announcements) {
       const label = item.sourceLabel ?? item.wireLabel;
       const pk = pathKeyOf(item.path);
-      const key = entryKey(pk, item.recordId, item.wireLabel);
+      const key = entryKey(pk, item.recordId, item.wireLabel, item.fieldKey);
       if (map.has(key)) {
         continue;
       }
@@ -242,6 +261,9 @@ export class DeferredOccurrenceTracker {
         wireLabel: item.wireLabel,
         label,
         ...(item.ownerFragment === undefined ? {} : { ownerFragment: item.ownerFragment }),
+        kind: item.kind ?? 'fragment',
+        ...(item.fieldKey === undefined ? {} : { fieldKey: item.fieldKey }),
+        cursor: item.initialCount ?? 0,
         state: 'pending',
         errors: null,
       };
@@ -389,8 +411,105 @@ export class DeferredOccurrenceTracker {
     }
   }
 
-  /** Transitions any remaining undelivered `pending` occurrences of `requestId` to `failed`. */
-  finish(requestId: number, errors?: readonly GraphQLResponseError[]): void {
+  /**
+   * `true` when matching occurrences for `requestId` exist and every one has already reached a
+   * terminal state (`'ready'` or `'failed'`).
+   */
+  isSettled(
+    requestId: number,
+    path: readonly (string | number)[],
+    recordId: RecordId | undefined,
+    wireLabel: string | undefined,
+    fieldKey?: string,
+  ): boolean {
+    const entries = this.#matchingEntries(requestId, path, recordId, wireLabel, fieldKey);
+    return entries.length > 0 && entries.every((entry) => entry.state !== 'pending');
+  }
+
+  /**
+   * Advances an in-flight `@stream` list occurrence cursor, emits its incremental
+   * {@link SerializedStreamListPatch} to SSR stream listeners, and settles the occurrence when
+   * `chunk.done` or `chunk.failed` is set.
+   */
+  appendListChunk(
+    requestId: number,
+    chunk: {
+      readonly path: readonly (string | number)[];
+      readonly recordId: RecordId | undefined;
+      readonly wireLabel: string | undefined;
+      readonly fieldKey: string;
+      readonly index: number;
+      readonly storage: 'links' | 'values';
+      readonly items: readonly unknown[];
+      readonly done: boolean;
+      readonly failed?: boolean;
+      readonly errors?: readonly GraphQLResponseError[];
+    },
+  ): void {
+    const entries = this.#matchingEntries(
+      requestId,
+      chunk.path,
+      chunk.recordId,
+      chunk.wireLabel,
+      chunk.fieldKey,
+    );
+    if (entries.length === 0) {
+      return;
+    }
+    const frozenErrors =
+      chunk.errors === undefined || chunk.errors.length === 0
+        ? null
+        : Object.freeze([...chunk.errors]);
+    const affected = new Set<RecordId>();
+    const settled: SerializedDeferredSettlement[] = [];
+    const listPatches: SerializedStreamListPatch[] = [];
+    for (const entry of entries) {
+      if (entry.state !== 'pending') {
+        continue;
+      }
+      entry.cursor = Math.max(entry.cursor, chunk.index + chunk.items.length);
+      listPatches.push({
+        recordId: entry.recordId,
+        fieldKey: chunk.fieldKey,
+        path: [...entry.path],
+        label: entry.label,
+        ...(entry.wireLabel === entry.label ? {} : { wireLabel: entry.wireLabel }),
+        ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+        index: chunk.index,
+        storage: chunk.storage,
+        items: [...chunk.items],
+        done: chunk.done || chunk.failed === true,
+        ...(frozenErrors === null ? {} : { errors: frozenErrors }),
+      });
+      if (chunk.failed === true) {
+        entry.state = 'failed';
+        entry.errors = frozenErrors;
+        entry.previousCompanion = undefined;
+        entry.previousLatest = undefined;
+        this.#clearHydratedMatch(entry);
+        settled.push(toSettlement(entry, 'failed', frozenErrors));
+      } else if (chunk.done) {
+        entry.state = 'ready';
+        entry.errors = frozenErrors;
+        entry.previousCompanion = undefined;
+        entry.previousLatest = undefined;
+        this.#clearHydratedMatch(entry);
+        settled.push(toSettlement(entry, 'ready', frozenErrors));
+      }
+      affected.add(entry.recordId);
+    }
+    this.#notify(affected);
+    if (settled.length > 0 || listPatches.length > 0) {
+      this.#emitSettlements(settled, listPatches);
+    }
+  }
+
+  /** Transitions any remaining undelivered `pending` occurrences of `requestId` to `failed` (or `ready` for cleanly ended `@stream` lists). */
+  finish(
+    requestId: number,
+    errors?: readonly GraphQLResponseError[],
+    options?: { readonly cleanStreamEnd?: boolean },
+  ): void {
     const map = this.#byRequest.get(requestId);
     if (map === undefined) {
       return;
@@ -398,10 +517,20 @@ export class DeferredOccurrenceTracker {
     this.#byRequest.delete(requestId);
     const frozenErrors =
       errors === undefined || errors.length === 0 ? null : Object.freeze([...errors]);
+    const cleanEnd = options?.cleanStreamEnd === true;
     const affected = new Set<RecordId>();
     const settled: SerializedDeferredSettlement[] = [];
     for (const entry of map.values()) {
       if (entry.state !== 'pending') {
+        continue;
+      }
+      if (entry.kind === 'list' && cleanEnd) {
+        entry.state = 'ready';
+        entry.previousCompanion = undefined;
+        entry.previousLatest = undefined;
+        this.#clearHydratedMatch(entry);
+        affected.add(entry.recordId);
+        settled.push(toSettlement(entry, 'ready', entry.errors));
         continue;
       }
       entry.state = 'failed';
@@ -446,7 +575,10 @@ export class DeferredOccurrenceTracker {
         deferred[spec.label] = 'ready';
         continue;
       }
-      const present = fragmentDeferredFieldsPresent(cache, artifact, reference, spec);
+      const present =
+        spec.kind === 'list'
+          ? false
+          : fragmentDeferredFieldsPresent(cache, artifact, reference, spec);
       const entry = this.#lookupOccurrence(
         reference.deferredOccurrence,
         reference.parent,
@@ -531,7 +663,7 @@ export class DeferredOccurrenceTracker {
     };
   }
 
-  /** Serializes still-pending deferred occurrences for SSR hydration. */
+  /** Serializes still-pending deferred and `@stream` occurrences for SSR hydration. */
   serializePending(): readonly SerializedDeferredOccurrence[] {
     const out: SerializedDeferredOccurrence[] = [];
     for (const map of this.#byRequest.values()) {
@@ -543,6 +675,13 @@ export class DeferredOccurrenceTracker {
             ...(entry.wireLabel === entry.label ? {} : { wireLabel: entry.wireLabel }),
             ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
             path: [...entry.path],
+            ...(entry.kind === 'list'
+              ? {
+                  kind: 'list' as const,
+                  ...(entry.fieldKey === undefined ? {} : { fieldKey: entry.fieldKey }),
+                  initialCount: entry.cursor,
+                }
+              : {}),
           });
         }
       }
@@ -550,7 +689,7 @@ export class DeferredOccurrenceTracker {
     return out;
   }
 
-  /** Restores SSR-pending deferred occurrences before the browser renders. */
+  /** Restores SSR-pending deferred and `@stream` occurrences before the browser renders. */
   hydratePending(entries: readonly SerializedDeferredOccurrence[] | undefined): void {
     if (entries === undefined || entries.length === 0) {
       return;
@@ -568,7 +707,9 @@ export class DeferredOccurrenceTracker {
       }
       const pk = pathKeyOf(entry.path);
       const wireLabel = entry.wireLabel ?? entry.label;
-      const key = hydratedKey(entry.recordId, pk, entry.ownerFragment, entry.label);
+      const fieldKey = typeof entry.fieldKey === 'string' ? entry.fieldKey : undefined;
+      const key = hydratedKey(entry.recordId, pk, entry.ownerFragment, entry.label, fieldKey);
+      const kind = entry.kind === 'list' ? 'list' : 'fragment';
       this.#hydratedPending.set(key, {
         recordId: entry.recordId,
         path: [...entry.path],
@@ -576,6 +717,8 @@ export class DeferredOccurrenceTracker {
         label: entry.label,
         wireLabel,
         ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+        kind,
+        ...(fieldKey === undefined ? {} : { fieldKey }),
       });
       affected.add(entry.recordId);
     }
@@ -598,10 +741,16 @@ export class DeferredOccurrenceTracker {
         settlement.errors === undefined || settlement.errors.length === 0
           ? null
           : Object.freeze([...settlement.errors]);
-      const key = hydratedKey(settlement.recordId, pk, settlement.ownerFragment, settlement.label);
+      const key = hydratedKey(
+        settlement.recordId,
+        pk,
+        settlement.ownerFragment,
+        settlement.label,
+        settlement.fieldKey,
+      );
       this.#hydratedPending.delete(key);
       this.#hydratedPending.delete(
-        hydratedKey(settlement.recordId, pk, undefined, settlement.label),
+        hydratedKey(settlement.recordId, pk, undefined, settlement.label, settlement.fieldKey),
       );
       this.#streamedSettled.set(key, {
         recordId: settlement.recordId,
@@ -612,6 +761,7 @@ export class DeferredOccurrenceTracker {
         ...(settlement.ownerFragment === undefined
           ? {}
           : { ownerFragment: settlement.ownerFragment }),
+        ...(settlement.fieldKey === undefined ? {} : { fieldKey: settlement.fieldKey }),
         status: settlement.status,
         errors,
       });
@@ -626,6 +776,7 @@ export class DeferredOccurrenceTracker {
           label: entry.label,
           wireLabel: entry.wireLabel,
           ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+          ...(entry.fieldKey === undefined ? {} : { fieldKey: entry.fieldKey }),
           status: 'failed',
           errors: null,
         });
@@ -660,6 +811,7 @@ export class DeferredOccurrenceTracker {
       activeRequestId === undefined ? undefined : this.#byRequest.get(activeRequestId);
     if (
       activeMap === undefined &&
+      this.#byRequest.size === 0 &&
       this.#hydratedPending.size === 0 &&
       this.#streamedSettled.size === 0
     ) {
@@ -680,19 +832,35 @@ export class DeferredOccurrenceTracker {
         continue;
       }
       const sourceLabel = spec.sourceLabel ?? spec.label;
-      const targetRecords = resolveQueryTargetRecords(cache, artifact, spec.path, variables);
+      const targetPath = spec.kind === 'list' ? spec.path.slice(0, -1) : spec.path;
+      const targetRecords = resolveQueryTargetRecords(cache, artifact, targetPath, variables);
+      const specFieldKey =
+        spec.kind === 'list' ? resolveListFieldKey(artifact, spec.path, variables) : undefined;
 
       const activeEntries =
-        activeMap === undefined
-          ? []
-          : matchEntriesForQuery(
+        activeMap !== undefined
+          ? matchEntriesForQuery(
               activeMap,
               spec.path,
               targetRecords,
               spec.label,
               sourceLabel,
               spec.ownerFragment,
-            );
+              specFieldKey,
+            )
+          : spec.kind === 'list'
+            ? [...this.#byRequest.values()].flatMap((map) =>
+                matchEntriesForQuery(
+                  map,
+                  spec.path,
+                  targetRecords,
+                  spec.label,
+                  sourceLabel,
+                  spec.ownerFragment,
+                  specFieldKey,
+                ),
+              )
+            : [];
       if (activeEntries.length > 0) {
         matchedAny = true;
         const anyPending = activeEntries.some((entry) => entry.state === 'pending');
@@ -721,6 +889,7 @@ export class DeferredOccurrenceTracker {
         spec.label,
         sourceLabel,
         spec.ownerFragment,
+        specFieldKey,
       ).length;
       const streamedMatches = matchEntriesForQuery(
         this.#streamedSettled,
@@ -729,6 +898,7 @@ export class DeferredOccurrenceTracker {
         spec.label,
         sourceLabel,
         spec.ownerFragment,
+        specFieldKey,
       );
       if (hydratedCount > 0) {
         matchedAny = true;
@@ -1034,8 +1204,20 @@ export class DeferredOccurrenceTracker {
   }
 
   #clearHydratedMatch(entry: OccurrenceEntry): void {
-    const exact = hydratedKey(entry.recordId, entry.pathKey, entry.ownerFragment, entry.label);
-    const unscoped = hydratedKey(entry.recordId, entry.pathKey, undefined, entry.label);
+    const exact = hydratedKey(
+      entry.recordId,
+      entry.pathKey,
+      entry.ownerFragment,
+      entry.label,
+      entry.fieldKey,
+    );
+    const unscoped = hydratedKey(
+      entry.recordId,
+      entry.pathKey,
+      undefined,
+      entry.label,
+      entry.fieldKey,
+    );
     this.#hydratedPending.delete(exact);
     this.#hydratedPending.delete(unscoped);
     this.#streamedSettled.delete(exact);
@@ -1083,6 +1265,7 @@ export class DeferredOccurrenceTracker {
     path: readonly (string | number)[],
     recordId: RecordId | undefined,
     wireLabel: string | undefined,
+    fieldKey?: string,
   ): OccurrenceEntry[] {
     const map = this.#byRequest.get(requestId);
     if (map === undefined) {
@@ -1090,8 +1273,16 @@ export class DeferredOccurrenceTracker {
     }
     const pk = pathKeyOf(path);
     if (recordId !== undefined && wireLabel !== undefined) {
-      const exact = map.get(entryKey(pk, recordId, wireLabel));
-      return exact === undefined ? [] : [exact];
+      const exact = map.get(entryKey(pk, recordId, wireLabel, fieldKey));
+      if (exact !== undefined) {
+        return [exact];
+      }
+      if (fieldKey !== undefined) {
+        const withoutField = map.get(entryKey(pk, recordId, wireLabel));
+        if (withoutField !== undefined) {
+          return [withoutField];
+        }
+      }
     }
     const matched: OccurrenceEntry[] = [];
     for (const entry of map.values()) {
@@ -1099,6 +1290,9 @@ export class DeferredOccurrenceTracker {
         continue;
       }
       if (recordId !== undefined && entry.recordId !== recordId) {
+        continue;
+      }
+      if (fieldKey !== undefined && entry.fieldKey !== undefined && entry.fieldKey !== fieldKey) {
         continue;
       }
       if (entry.pathKey === pk) {
@@ -1126,13 +1320,16 @@ export class DeferredOccurrenceTracker {
     }
   }
 
-  #emitSettlements(settlements: readonly SerializedDeferredSettlement[]): void {
+  #emitSettlements(
+    settlements: readonly SerializedDeferredSettlement[],
+    streamItems: readonly SerializedStreamListPatch[] = [],
+  ): void {
     if (this.#settlementListeners.size === 0) {
       return;
     }
     const pending = this.hasPending();
     for (const listener of Array.from(this.#settlementListeners)) {
-      listener(settlements, pending);
+      listener(settlements, pending, streamItems);
     }
   }
 }
@@ -1147,6 +1344,7 @@ function toSettlement(
     label: entry.label,
     ...(entry.wireLabel === entry.label ? {} : { wireLabel: entry.wireLabel }),
     ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+    ...(entry.fieldKey === undefined ? {} : { fieldKey: entry.fieldKey }),
     path: [...entry.path],
     status,
     ...(errors === null || errors.length === 0 ? {} : { errors }),
@@ -1176,6 +1374,7 @@ interface QueryMatchableOccurrence {
   readonly label: string;
   readonly wireLabel: string;
   readonly ownerFragment?: string;
+  readonly fieldKey?: string;
 }
 
 function lookupOccurrenceMap<
@@ -1222,6 +1421,7 @@ function matchEntriesForQuery<T extends QueryMatchableOccurrence>(
   wireLabel: string,
   sourceLabel: string,
   ownerFragment: string | undefined,
+  fieldKey?: string,
 ): T[] {
   const matched: T[] = [];
   for (const entry of map.values()) {
@@ -1237,9 +1437,29 @@ function matchEntriesForQuery<T extends QueryMatchableOccurrence>(
     if (entry.ownerFragment !== ownerFragment) {
       continue;
     }
+    if (fieldKey !== undefined && entry.fieldKey !== undefined && entry.fieldKey !== fieldKey) {
+      continue;
+    }
     matched.push(entry);
   }
   return matched;
+}
+
+function resolveListFieldKey(
+  artifact: Artifact,
+  path: readonly string[],
+  variables: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const fieldName = path.at(-1);
+  if (fieldName === undefined) {
+    return undefined;
+  }
+  let selection: SubscriptionSelection | undefined = artifact.selection;
+  for (const step of path.slice(0, -1)) {
+    selection = selection?.fields?.[step]?.selection;
+  }
+  const field = selection?.fields?.[fieldName];
+  return field === undefined ? undefined : evaluateKey(field.keyRaw, variables);
 }
 
 function resolveQueryTargetRecords(

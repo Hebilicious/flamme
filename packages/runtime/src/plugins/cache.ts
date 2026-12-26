@@ -711,6 +711,29 @@ async function consumePatches(
         ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
         return scopedPatchErrors;
       }
+      const matchedSpec =
+        patch.terminal !== true && patch.unscopedError !== true
+          ? matchDeferred(ctx.artifact.deferred ?? [], patch)
+          : undefined;
+      const wireLabel = patch.label ?? matchedSpec?.label;
+      const isListSpec = matchedSpec?.kind === 'list';
+      const lastStep = patch.path.at(-1);
+      const listPath =
+        isListSpec && typeof lastStep === 'number' ? patch.path.slice(0, -1) : patch.path;
+      const listParentRecordId = isListSpec
+        ? targetRecordAtPath(targets, listPath.slice(0, -1))
+        : undefined;
+      if (
+        deferredRequestId !== undefined &&
+        isListSpec &&
+        tracker.isSettled(deferredRequestId, listPath, listParentRecordId, wireLabel)
+      ) {
+        if (!patch.hasNext) {
+          receiveIncrementalPatch(stream, ctx.artifact, patch);
+          state.deferred = stream.deferred;
+        }
+        continue;
+      }
       const outcome = applyIncrementalPatch(
         ctx.client.cache,
         ctx.artifact,
@@ -718,9 +741,15 @@ async function consumePatches(
         patch,
         targets,
       );
+      if (outcome.applied && deferredRequestId !== undefined) {
+        tracker.announce(
+          deferredRequestId,
+          announcedDeferredOccurrences(ctx.artifact, queryVars, targets),
+        );
+      }
       if (outcome.missingPath) {
         devWarn(
-          `The incremental patch at [${patch.path.join(', ')}] (label "${patch.label ?? matchDeferred(ctx.artifact.deferred ?? [], patch)?.label ?? '?'}") found no record to write, so its fields stay absent.`,
+          `The incremental patch at [${patch.path.join(', ')}] (label "${wireLabel ?? '?'}") found no record to write, so its fields stay absent.`,
           'the cache no longer holds that path: a reset or an eviction happened while the response was streaming',
         );
       }
@@ -740,20 +769,46 @@ async function consumePatches(
         patch.terminal !== true &&
         patch.unscopedError !== true
       ) {
-        const matched = matchDeferred(ctx.artifact.deferred ?? [], patch);
-        const wireLabel = patch.label ?? matched?.label;
-        const recordId = targetRecordAtPath(targets, patch.path);
         if (
-          matched !== undefined &&
-          matched.ownerFragment === undefined &&
+          matchedSpec !== undefined &&
+          matchedSpec.ownerFragment === undefined &&
           normalizedPatchErrors !== undefined
         ) {
-          tracker.recordQueryLabelErrors(queryKey, matched.label, normalizedPatchErrors);
+          tracker.recordQueryLabelErrors(queryKey, matchedSpec.label, normalizedPatchErrors);
         }
-        if (patch.failed === true) {
-          tracker.fail(deferredRequestId, patch.path, recordId, wireLabel, normalizedPatchErrors);
-        } else if (outcome.applied) {
-          tracker.deliver(deferredRequestId, patch.path, recordId, wireLabel);
+        if (outcome.streamList !== undefined) {
+          const done = patch.failed === true || patch.completed === true || !patch.hasNext;
+          tracker.appendListChunk(deferredRequestId, {
+            path: outcome.streamList.path,
+            recordId: outcome.streamList.recordId,
+            wireLabel,
+            fieldKey: outcome.streamList.fieldKey,
+            index: outcome.streamList.index,
+            storage: outcome.streamList.storage,
+            items: outcome.streamList.items,
+            done,
+            ...(patch.failed === true ? { failed: true } : {}),
+            ...(normalizedPatchErrors === undefined ? {} : { errors: normalizedPatchErrors }),
+          });
+        } else if (isListSpec) {
+          if (patch.failed === true) {
+            tracker.fail(
+              deferredRequestId,
+              listPath,
+              listParentRecordId,
+              wireLabel,
+              normalizedPatchErrors,
+            );
+          } else if (patch.completed === true) {
+            tracker.deliver(deferredRequestId, listPath, listParentRecordId, wireLabel);
+          }
+        } else {
+          const recordId = targetRecordAtPath(targets, patch.path);
+          if (patch.failed === true) {
+            tracker.fail(deferredRequestId, patch.path, recordId, wireLabel, normalizedPatchErrors);
+          } else if (outcome.applied) {
+            tracker.deliver(deferredRequestId, patch.path, recordId, wireLabel);
+          }
         }
       }
       receiveIncrementalPatch(stream, ctx.artifact, patch);
@@ -788,9 +843,10 @@ async function consumePatches(
     });
     return scopedPatchErrors;
   }
+  const cleanStreamEnd = stream.phase === 'ended';
   finishIncrementalStream(stream);
   if (deferredRequestId !== undefined) {
-    tracker.finish(deferredRequestId, stream.errors);
+    tracker.finish(deferredRequestId, stream.errors, { cleanStreamEnd });
   }
   state.deferred = stream.deferred;
   ctx.commit({
