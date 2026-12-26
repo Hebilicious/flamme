@@ -3455,7 +3455,9 @@ Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr
    `hydrate(snapshot, options?)` defaults to `merge: 'preserve'` (field-level fill into the base
    layer without overwriting existing base values or touching optimistic layers); `merge: 'replace'`
    resets the base layer and obsolete base list registrations while still leaving live optimistic
-   layers untouched. `hydrateMissing(snapshot, options?)` keeps the record-level fill contract.
+   layers untouched. `hydrateMissing(snapshot, options?)` keeps the record-level fill contract for
+   entity records while preserving existing `_ROOT_` fields/links and filling missing root entries so
+   persisted pages stay reachable offline after SSR hydration.
 8. **The payload is JSON with data-only values, and the transport is
    `<script type="application/json" id="__FLAMME__">` read with `JSON.parse`.** There is no `devalue`
    on either side: the encoder is `JSON.stringify(snapshot)` and the decoder is `JSON.parse`. The
@@ -5149,7 +5151,9 @@ layouts (`app/layouts/<name>.layout.{gql,graphql,ts}`, defaulting to `default` a
 literals in `definePageMeta({ layout })` across both `.vue` SFCs and script pages) compose with matched
 page loaders into one request; runtime-dynamic layouts (`setPageLayout()` or non-literal expressions) are
 not statically composed and use `await useAwaitedQuery()`. `@flamme-graphql/nuxt` adds `*.page.ts` and
-`*.layout.ts` to `nuxt.options.ignore` so Nuxt's scanners ignore them.
+`*.layout.ts` to `nuxt.options.ignore` so Nuxt's scanners ignore them. Setting `flamme.local` in
+`nuxt.config.ts` forwards opt-in `@flamme-graphql/local` persistence to `createFlamme({ local })` only in
+browser runtime while keeping SSR clients strictly request-scoped and auto-importing `useSyncStatus`.
 
 ---
 

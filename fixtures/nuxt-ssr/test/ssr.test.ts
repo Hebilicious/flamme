@@ -343,8 +343,9 @@ describe('the built Nuxt fixture', () => {
     await seed.local!.persist();
     seed.dispose();
 
+    const transport = countingTransport();
     const browser = createFlamme({
-      fetch: countingTransport().fetch,
+      fetch: transport.fetch,
       keys: cacheKeys,
       defaultKeys,
       schemaHash,
@@ -352,11 +353,36 @@ describe('the built Nuxt fixture', () => {
       local: { adapter, online: onlineSource, events: null, locks: null, channel: null },
     });
     await browser.ready;
+
+    const reads = new Map<string, unknown>();
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/product/:id',
+          component: async () => ({
+            default: page('product', reads),
+            useFlammePage: productPage.useFlammePage,
+          }),
+        },
+      ],
+    });
+    const app = createApp({ render: () => h(RouterView) });
+    app.use(browser.plugin);
+    app.use(router);
+    app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
+
+    await router.push('/product/5');
+    await router.isReady();
+    expect(transport.calls).toEqual([]);
     expect(
       browser.client.readQuery(productPage.flammePage.read!.artifact, { id: 5 }).data,
     ).toMatchObject({
       product: { name: 'Ruler', description: 'Ruler from the desk shelf.' },
     });
+
+    await router.push('/product/1');
+    expect(transport.calls).toEqual([]);
     expect(
       browser.client.readQuery(productPage.flammePage.read!.artifact, { id: 1 }).data,
     ).toMatchObject({
