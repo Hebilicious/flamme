@@ -62,7 +62,7 @@ const lessons = [
 </script>
 
 <template>
-  <div class="landing">
+  <div class="landing prismatic-headings">
     <section class="hero">
       <SolarScene class="scene" />
       <div class="copy">
@@ -516,6 +516,46 @@ h2 {
   }
   .actions {
     gap: 0.45rem;
+  }
+}
+@media (forced-colors: none) {
+  :is(h1, h2) em {
+    background: var(--gilt);
+    background-clip: text;
+    color: transparent;
+    padding-inline-end: 0.075em;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .directory a:hover svg {
+    transform: scale(1.1);
+    color: var(--accent);
+  }
+  .directory svg {
+    transition:
+      transform 0.4s,
+      color 0.4s;
+  }
+  .directory a:last-child circle {
+    transform-origin: center;
+    animation: spin 28s linear infinite;
+  }
+  .directory a:hover svg path {
+    stroke-dasharray: 130;
+    animation: draw-path 1.15s ease-out;
+  }
+  @keyframes draw-path {
+    from {
+      stroke-dashoffset: 130;
+    }
+  }
+  @supports (animation-timeline: view()) {
+    .lesson > :is(.eyebrow, .intro, .studio, .lab),
+    .directory {
+      animation: rising linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 25%;
+    }
   }
 }
 </style>

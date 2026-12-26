@@ -10,7 +10,7 @@ up:
 - **The app owns `DataLoaderPlugin`**: `app/plugins/data-loaders.ts`, `dependsOn: ['nuxt:router']`,
   `isSSR: import.meta.server`. The module never installs it.
 - **Loaders are exported from the page component**: a page with a document beside it
-  (`product/[id].gql` for `product/[id].vue`) exports its generated Flamme loader, and
+  (`product/[id].page.gql` for `product/[id].vue`) exports its generated Flamme loader, and
   `mixed/[id].vue` exports a `defineBasicLoader` loader of its own beside it.
 
 The schema (`server/schema.graphql`) and its data (`server/catalog.ts`) are a small product catalog the
@@ -18,8 +18,8 @@ fixture owns, served at `/graphql` by a Nitro route.
 
 | Page                  | What it shows                                                         |
 | --------------------- | --------------------------------------------------------------------- |
-| `/`                   | a Flamme page loader (`index.gql`)                                    |
-| `/product/:id`        | a Flamme page loader with a coerced param (`product/[id].gql`)        |
+| `/`                   | a Flamme page loader (`index.page.gql`)                               |
+| `/product/:id`        | a Flamme page loader with a coerced param (`product/[id].page.gql`)   |
 | `/mixed/:id`          | a Flamme loader and a `defineBasicLoader` loader on one navigation    |
 | `/category/:category` | a parent page and its child, whose documents compose into one request |
 | every page            | the layout's own query (`layouts/default.vue`, `useAwaitedQuery`)     |

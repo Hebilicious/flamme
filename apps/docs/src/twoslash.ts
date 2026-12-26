@@ -28,6 +28,26 @@ function findTarget(node: EventTarget | null): HoverTarget | null {
   return null;
 }
 
+/** Looks up pre-highlighted signature HTML from the nearest ancestor `<template class="twoslash-sigs">`. */
+function lookupSignatureHtml(target: HTMLElement, sigId: string): string | undefined {
+  if (!/^[A-Za-z0-9_-]+$/.test(sigId)) {
+    return undefined;
+  }
+  let scope: Element | null = target.parentElement;
+  while (scope !== null) {
+    for (const child of scope.children) {
+      if (child instanceof HTMLTemplateElement && child.classList.contains('twoslash-sigs')) {
+        const entry = child.content.querySelector<HTMLElement>(`[data-twoslash-sig="${sigId}"]`);
+        if (entry !== null) {
+          return entry.innerHTML;
+        }
+      }
+    }
+    scope = scope.parentElement;
+  }
+  return undefined;
+}
+
 /** Places a floating popover above or below `anchor`, clamped inside the viewport. */
 function positionFloating(popup: HTMLElement, anchor: HTMLElement, gap: number): void {
   const rect = anchor.getBoundingClientRect();
@@ -60,7 +80,7 @@ export function mountTwoslashPopover(): () => void {
   popup.hidden = true;
 
   const typeEl = document.createElement('code');
-  typeEl.className = 'twoslash-popup-type';
+  typeEl.className = 'twoslash-popup-type highlights';
   popup.appendChild(typeEl);
 
   const docsEl = document.createElement('p');
@@ -138,7 +158,13 @@ export function mountTwoslashPopover(): () => void {
     }
     activeTarget = target;
     openedAt = Date.now();
-    typeEl.textContent = typeText;
+    const sigId = target.dataset['twoslashSig'];
+    const highlightedHtml = sigId === undefined ? undefined : lookupSignatureHtml(target, sigId);
+    if (highlightedHtml !== undefined) {
+      typeEl.innerHTML = highlightedHtml;
+    } else {
+      typeEl.textContent = typeText;
+    }
     const docsText = target.dataset['twoslashDocs'];
     if (docsText !== undefined && docsText.length > 0) {
       docsEl.textContent = docsText;

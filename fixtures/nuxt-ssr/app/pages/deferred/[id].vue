@@ -6,7 +6,7 @@
  */
 import { useDeferred } from '@flamme-graphql/vue';
 
-import DeferredProductPage from './[id].gql';
+import DeferredProductPage from './[id].page.gql';
 
 const query = usePageQuery(DeferredProductPage);
 const { data } = query;

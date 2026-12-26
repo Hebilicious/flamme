@@ -149,6 +149,8 @@ export interface ResolvedClientConfig extends ClientConfig {
 export interface RoutingConfig {
   /** Directory that holds the pages, relative to `projectDir`. Default `src/pages`. */
   readonly pagesDir?: string;
+  /** Directory that holds Nuxt layouts, relative to `projectDir` (defaults beside `pagesDir`). */
+  readonly layoutsDir?: string;
   /** The colocated query document next to a page. Default `+page.gql`. */
   readonly documentFile?: string;
   /** The colocated query document next to a `+layout.vue`. Default `+layout.gql`. */
@@ -953,7 +955,7 @@ function assertRouting(value: unknown): void {
   if (typeof value !== 'object' || value === null) {
     throw new ConfigError('FLM2001', '"routing" must be an object.');
   }
-  for (const option of ['pagesDir', 'documentFile', 'layoutDocumentFile'] as const) {
+  for (const option of ['pagesDir', 'layoutsDir', 'documentFile', 'layoutDocumentFile'] as const) {
     const entry = Reflect.get(value, option);
     if (entry !== undefined && (typeof entry !== 'string' || entry.length === 0)) {
       throw new ConfigError('FLM2001', `"routing.${option}" must be a non-empty string.`);
@@ -1025,17 +1027,32 @@ const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
  * discovery, extraction, the route document names, the ambient declarations and the import rewrite,
  * and every one of them has to see the same list.
  */
+/** The default Nuxt layouts directory derived beside `pagesDir` (`app/pages` → `app/layouts`). */
+export function defaultNuxtLayoutsDir(pagesDir: string): string | undefined {
+  const normalized = relativeDirectory(pagesDir);
+  if (normalized === undefined) {
+    return undefined;
+  }
+  const slash = normalized.lastIndexOf('/');
+  return slash === -1 ? 'layouts' : `${normalized.slice(0, slash)}/layouts`;
+}
+
 function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
   const configured = typeof routing === 'object' && routing !== null ? routing : {};
+  const pagesDir = configured.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR;
+  const convention = configured.convention ?? 'flamme';
+  const layoutsDir =
+    configured.layoutsDir ?? (convention === 'nuxt' ? defaultNuxtLayoutsDir(pagesDir) : undefined);
   return {
-    pagesDir: configured.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR,
+    pagesDir,
+    ...(layoutsDir === undefined ? {} : { layoutsDir }),
     documentFile: configured.documentFile ?? DEFAULT_PAGE_DOCUMENT_FILE,
     layoutDocumentFile: configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT_FILE,
     documentExtensions: documentExtensionsOf(configured),
     document: configured.document ?? 'auto',
     compose: configured.compose ?? 'route',
     loaders: configured.loaders ?? 'await',
-    convention: configured.convention ?? 'flamme',
+    convention,
     params: configured.params ?? {},
   };
 }
@@ -1074,8 +1091,21 @@ function withRoutingDocuments(
   }
   if (routing.convention === 'nuxt') {
     const extensions = documentExtensionsOf(routing);
+    const layoutsDir = relativeDirectory(
+      routing.layoutsDir ?? defaultNuxtLayoutsDir(pagesDir) ?? '',
+    );
     return [
-      ...new Set([...include, ...extensions.map((extension) => `${pagesDir}/**/*${extension}`)]),
+      ...new Set([
+        ...include,
+        ...extensions.map((extension) => `${pagesDir}/**/*.page${extension}`),
+        `${pagesDir}/**/*.page.ts`,
+        ...(layoutsDir === undefined
+          ? []
+          : [
+              ...extensions.map((extension) => `${layoutsDir}/**/*.layout${extension}`),
+              `${layoutsDir}/**/*.layout.ts`,
+            ]),
+      ]),
     ];
   }
   const names = [
