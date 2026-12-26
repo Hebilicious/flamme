@@ -35,6 +35,7 @@ export default defineNuxtConfig({
   telemetry: false,
   typescript: {
     tsConfig: {
+      include: ['../test/*.ts'],
       contentMappers: [
         {
           package: '@vue/content-mapper',

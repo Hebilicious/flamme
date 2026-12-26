@@ -19,7 +19,6 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
-import { usePageQuery } from '@flamme-graphql/router/auto';
 import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
 import type {
   SerializedCache,
@@ -32,11 +31,11 @@ import { createApp, defineComponent, h, type Component } from 'vue';
 import { RouterView, createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import DocStreamedCategoryPage from '../.flamme/artifacts/StreamedCategoryPage';
 import { cacheKeys, defaultKeys, schemaHash } from '../.flamme/index';
 import * as categoryChildPage from '../.flamme/pages/category__category_';
 import * as categoryPage from '../.flamme/pages/category';
 import * as productPage from '../.flamme/pages/product__id_';
-import * as streamedPage from '../.flamme/pages/streamed__category_';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -180,11 +179,15 @@ function countingTransport(): { readonly fetch: TransportFn; readonly calls: Wir
 }
 
 /** A page component that reads its own query, and the handles it received. */
-function page(name: string, reads: Map<string, unknown>): Component {
+function page(
+  name: string,
+  readPage: () => { readonly data: unknown },
+  reads: Map<string, unknown>,
+): Component {
   return defineComponent({
     name,
     setup() {
-      const { data } = usePageQuery();
+      const { data } = readPage();
       reads.set(name, data);
       return () => h(RouterView);
     },
@@ -221,21 +224,21 @@ async function hydrate(snapshot: SerializedCache, path: string): Promise<Browser
       {
         path: '/product/:id',
         component: async () => ({
-          default: page('product', reads),
+          default: page('product', productPage.usePageQuery, reads),
           useFlammePage: productPage.useFlammePage,
         }),
       },
       {
         path: '/category',
         component: async () => ({
-          default: page('category', reads),
+          default: page('category', categoryPage.usePageQuery, reads),
           useFlammePage: categoryPage.useFlammePage,
         }),
         children: [
           {
             path: ':category',
             component: async () => ({
-              default: page('category-child', reads),
+              default: page('category-child', categoryChildPage.usePageQuery, reads),
               useFlammePage: categoryChildPage.useFlammePage,
             }),
           },
@@ -394,7 +397,7 @@ describe('the built Nuxt fixture', () => {
         {
           path: '/product/:id',
           component: async () => ({
-            default: page('product', reads),
+            default: page('product', productPage.usePageQuery, reads),
             useFlammePage: productPage.useFlammePage,
           }),
         },
@@ -690,14 +693,14 @@ describe('streaming SSR @defer through the built Nuxt 5 server', () => {
       });
       browserFlamme.client.hydratePendingDeferred(pendingDeferred);
 
-      const beforeAttach = browserFlamme.client.readQuery(streamedPage.flammePage.read!.artifact, {
+      const beforeAttach = browserFlamme.client.readQuery(DocStreamedCategoryPage, {
         category: 1,
       });
       expect(beforeAttach.data?.products).toHaveLength(1);
       expect(beforeAttach.deferred).toEqual({ items: 'pending' });
 
       const detach = attachDeferredStream(browserFlamme.client, { target: sandbox });
-      const afterAttach = browserFlamme.client.readQuery(streamedPage.flammePage.read!.artifact, {
+      const afterAttach = browserFlamme.client.readQuery(DocStreamedCategoryPage, {
         category: 1,
       });
       expect(transport.calls).toEqual([]);

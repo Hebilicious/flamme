@@ -711,6 +711,23 @@ async function consumePatches(
         ctx.commit({ hasNext: false, fetching: false, deferred: state.deferred });
         return scopedPatchErrors;
       }
+      const matchedSpec =
+        patch.terminal !== true && patch.unscopedError !== true
+          ? matchDeferred(ctx.artifact.deferred ?? [], patch)
+          : undefined;
+      const matchedWireLabel = patch.label ?? matchedSpec?.label;
+      if (deferredRequestId !== undefined && matchedSpec?.kind === 'list') {
+        const lastStep = patch.path.at(-1);
+        const listPath = typeof lastStep === 'number' ? patch.path.slice(0, -1) : patch.path;
+        const parentRecordId = targetRecordAtPath(targets, listPath.slice(0, -1));
+        if (tracker.isSettled(deferredRequestId, listPath, parentRecordId, matchedWireLabel)) {
+          if (!patch.hasNext) {
+            receiveIncrementalPatch(stream, ctx.artifact, patch);
+            state.deferred = stream.deferred;
+          }
+          continue;
+        }
+      }
       const outcome = applyIncrementalPatch(
         ctx.client.cache,
         ctx.artifact,

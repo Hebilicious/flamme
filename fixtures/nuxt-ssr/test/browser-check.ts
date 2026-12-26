@@ -239,6 +239,7 @@ function streamingStreamListSnippet(
             null,
           pending:
             document.querySelector('[data-test=stream-pending]')?.textContent?.trim() ?? null,
+          itemCount: document.querySelectorAll('[data-test=streamed-list] li').length,
           hasTrailing:
             document.querySelector(\`[data-test=stream-item-\${trailingId}]\`) !== null,
         };
@@ -402,11 +403,15 @@ try {
     ],
   ];
   for (const [mode, path, firstItem, trailingItem, expectedCount] of streamRoutes) {
+    const startedAt = Date.now();
     // oxlint-disable-next-line eslint/no-await-in-loop -- sequential browser navigations sharing the page
     const streamed = await inPage(
       streamingStreamListSnippet(path, firstItem, trailingItem, expectedCount),
     );
-    console.log(`     streaming @stream (${mode} ${path}): ${JSON.stringify(streamed)}`);
+    const elapsedMs = Date.now() - startedAt;
+    console.log(
+      `     streaming @stream (${mode} ${path}) [${String(elapsedMs)}ms]: ${JSON.stringify(streamed)}`,
+    );
     const beforeRelease =
       typeof streamed === 'object' && streamed !== null
         ? Reflect.get(streamed, 'beforeRelease')
@@ -443,7 +448,12 @@ try {
     check(
       `streaming @stream (${mode}) paints initialCount items and pending indicator before remaining chunks resolve`,
       beforeRelease,
-      { firstItem: firstItem.name, pending: 'Loading more items...', hasTrailing: false },
+      {
+        firstItem: firstItem.name,
+        pending: 'Loading more items...',
+        itemCount: 1,
+        hasTrailing: false,
+      },
     );
     check(
       `streaming @stream (${mode}) hydrates in place and appends streamed items with 0 duplicate requests`,

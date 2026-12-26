@@ -1397,13 +1397,81 @@ describe('streaming SSR @stream list protocol', () => {
       browserClient.applyStreamPatch(patch);
     }
 
-    const result = browserClient.readQuery(streamedProductsArtifact, { category: 1 });
-    expect(result.data?.products).toEqual([{ id: 99, name: 'Browser' }]);
-    expect(result.deferred).toEqual({ items: 'ready' });
-    expect(result.hasNext).toBe(false);
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 1 })).toMatchObject({
+      data: { products: [{ id: 99, name: 'Browser' }] },
+      deferred: { items: 'ready' },
+      hasNext: false,
+    });
 
     browserClient.dispose();
     serverClient.dispose();
+
+    const revertFirst = gate();
+    const revertChunk = gate();
+    const revertServer = createClient({
+      fetch: async () => ({
+        data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+        hasNext: true,
+        patches: (async function* () {
+          await revertChunk.promise;
+          yield {
+            path: ['products', 1],
+            label: 'items',
+            items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const revertStream = revertServer.createSsrStream();
+    const revertQuery = revertServer.query(streamedProductsArtifact, {
+      variables: { category: 1 },
+      onFirstPayload: () => revertFirst.resolve(),
+    });
+    await revertFirst.promise;
+    const revertBootstrap = revertStream.captureInitial();
+
+    const revertPatches: SerializedStreamPatch[] = [];
+    const revertDraining = (async () => {
+      for await (const patch of revertStream.patches) {
+        revertPatches.push(patch);
+      }
+    })();
+    revertChunk.resolve();
+    await Promise.all([revertQuery, revertDraining]);
+
+    const revertBrowser = createClient({
+      fetch: async () => ({ data: {} }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    revertBrowser.hydrate(revertBootstrap.snapshot);
+    revertBrowser.hydratePendingDeferred(revertBootstrap.pendingDeferred);
+
+    revertBrowser.cache.write({
+      selection: streamedProductsArtifact.selection,
+      data: { products: [{ __typename: 'Product', id: 99, name: 'Browser' }] },
+      variables: { category: 1 },
+    });
+    revertBrowser.cache.write({
+      selection: streamedProductsArtifact.selection,
+      data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+      variables: { category: 1 },
+    });
+
+    for (const patch of revertPatches) {
+      revertBrowser.applyStreamPatch(patch);
+    }
+    expect(revertBrowser.readQuery(streamedProductsArtifact, { category: 1 })).toMatchObject({
+      data: { products: [{ id: 1, name: 'Lamp' }] },
+      deferred: { items: 'ready' },
+      hasNext: false,
+    });
+
+    revertBrowser.dispose();
+    revertServer.dispose();
   });
 
   it('preserves SSR list ownership invariants across arbitrary interleaved chunk, edit, optimistic, and settlement sequences', () => {
@@ -1450,7 +1518,7 @@ describe('streaming SSR @stream list protocol', () => {
       }),
       fc.record({
         kind: fc.constant('browserEdit' as const),
-        items: fc.array(fc.constantFrom('b1', 'b2'), { minLength: 1, maxLength: 2 }),
+        items: fc.array(fc.constantFrom('s0', 's1', 'b1', 'b2'), { minLength: 1, maxLength: 2 }),
       }),
       fc.record({
         kind: fc.constant('optimisticWrite' as const),
@@ -1861,6 +1929,33 @@ describe('streaming SSR @stream list protocol', () => {
       hasNext: false,
     });
 
+    const editedBrowser = createClient({
+      fetch: async () => ({ data: {} }),
+      keys: { Category: ['id'], Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    editedBrowser.hydrate(bootstrap.snapshot);
+    editedBrowser.hydratePendingDeferred(bootstrap.pendingDeferred);
+    editedBrowser.cache.write({
+      selection: nestedArtifact.selection,
+      data: {
+        category: {
+          __typename: 'Category',
+          id: 1,
+          products: [{ __typename: 'Product', id: 99, name: 'Browser Lamp' }],
+        },
+      },
+      variables: {},
+    });
+    editedBrowser.applyStreamPatch(deferPatch.value);
+    editedBrowser.applyStreamPatch(streamPatch.value);
+    expect(editedBrowser.readQuery(nestedArtifact, {})).toMatchObject({
+      data: { category: { id: 1, products: [{ id: 99, name: 'Browser Lamp' }] } },
+      deferred: { details: 'ready', items: 'ready' },
+      hasNext: false,
+    });
+    editedBrowser.dispose();
+
     browserClient.dispose();
     serverClient.dispose();
   });
@@ -1951,7 +2046,11 @@ describe('streaming SSR @stream list protocol', () => {
       browserClient.applyStreamPatch(patch);
     }
 
+    const serverResultA = serverClient.readQuery(streamedProductsArtifact, { category: 1 });
+    expect(serverResultA.data?.products).toEqual([{ id: 1, name: 'Lamp' }]);
+
     const resultA = browserClient.readQuery(streamedProductsArtifact, { category: 1 });
+    expect(resultA.data?.products).toEqual([{ id: 1, name: 'Lamp' }]);
     expect(resultA.deferred).toEqual({ items: 'failed' });
     expect(resultA.errors?.map((err) => err.message)).toEqual(['category 1 failed']);
     expect(browserClient.readQuery(streamedProductsArtifact, { category: 2 })).toMatchObject({

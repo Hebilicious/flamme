@@ -281,6 +281,9 @@ export class Cache {
   /** Writes a payload into a layer, then marks the exact keys whose fields changed dirty. */
   write(options: WriteOptions): WriteResult {
     const outcome = writeSelection(this.#writeContext(), options);
+    if (options.layer === undefined || options.layer === this.storage.baseLayer()) {
+      this.#syncSsrStreamOwnership();
+    }
     const dirty = this.#markDirty(this.subscriptions.keysForChanges(outcome.changes));
     if (this.storage.knownRecords().size > this.gc.maxRecords) {
       this.gc.collect();
@@ -329,6 +332,9 @@ export class Cache {
     const layer = options.layer ?? this.storage.baseLayer();
     this.storage.deleteRecord(recordId, layer);
     this.lists.remove(recordId, layer);
+    if (layer === this.storage.baseLayer()) {
+      this.#syncSsrStreamOwnership();
+    }
     this.stale.markRecordStale(recordId);
     this.#markRecordsDirty([recordId]);
   }
@@ -349,6 +355,7 @@ export class Cache {
     }
     if (options.resolve === true) {
       this.storage.resolveLayer(layer);
+      this.#syncSsrStreamOwnership();
       this.#markRecordsDirty(recordsOf(layer));
       return;
     }
@@ -780,12 +787,45 @@ export class Cache {
   }
 
   /**
-   * Records the initial SSR base-layer list state for `(recordId, fieldKey)` so incoming `@stream`
-   * list chunks can detect committed browser mutations and avoid clobbering them.
+   * Transitions any SSR-owned `@stream` list whose base-layer value diverged to `'browser-owned'`
+   * as soon as a committed write, deletion, or resolved layer mutates it.
    */
-  trackSsrStreamList(recordId: RecordId, fieldKey: string): void {
+  #syncSsrStreamOwnership(): void {
+    if (this.#ssrStreamLists.size === 0) {
+      return;
+    }
+    const base = this.storage.baseLayer();
+    for (const [key, ownership] of this.#ssrStreamLists) {
+      if (ownership.state !== 'ssr-owned') {
+        continue;
+      }
+      const sep = key.indexOf('\0');
+      const recordId = key.slice(0, sep);
+      const fieldKey = key.slice(sep + 1);
+      const resolved = this.storage.resolve(recordId, fieldKey, base);
+      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : [];
+      if (JSON.stringify(current) !== ownership.serialized) {
+        this.#ssrStreamLists.set(key, { state: 'browser-owned' });
+      }
+    }
+  }
+
+  /**
+   * Records the initial SSR base-layer list state for `(recordId, fieldKey)` so incoming `@stream`
+   * list chunks can detect committed browser mutations and avoid clobbering them. Pass
+   * `{ browserOwned: true }` when a browser write already occupied the field before SSR delivered it.
+   */
+  trackSsrStreamList(
+    recordId: RecordId,
+    fieldKey: string,
+    options?: { readonly browserOwned?: boolean },
+  ): void {
     const key = `${recordId}\0${fieldKey}`;
     if (this.#ssrStreamLists.has(key)) {
+      return;
+    }
+    if (options?.browserOwned === true) {
+      this.#ssrStreamLists.set(key, { state: 'browser-owned' });
       return;
     }
     const base = this.storage.baseLayer();

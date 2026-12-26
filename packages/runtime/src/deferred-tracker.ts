@@ -413,6 +413,21 @@ export class DeferredOccurrenceTracker {
   }
 
   /**
+   * `true` when matching occurrences for `requestId` exist and every one has already reached a
+   * terminal state (`'ready'` or `'failed'`).
+   */
+  isSettled(
+    requestId: number,
+    path: readonly (string | number)[],
+    recordId: RecordId | undefined,
+    wireLabel: string | undefined,
+    fieldKey?: string,
+  ): boolean {
+    const entries = this.#matchingEntries(requestId, path, recordId, wireLabel, fieldKey);
+    return entries.length > 0 && entries.every((entry) => entry.state !== 'pending');
+  }
+
+  /**
    * Advances an in-flight `@stream` list occurrence cursor, emits its incremental
    * {@link SerializedStreamListPatch} to SSR stream listeners, and settles the occurrence when
    * `chunk.done` or `chunk.failed` is set.
