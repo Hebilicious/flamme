@@ -11,6 +11,7 @@ import { cliFailureFormat, cliFormat, type CliOutput } from '@acid-cat/core-ts';
 import {
   FailureCompileFailed,
   FailureConfigError,
+  FailureFixConflictError,
   FailureGitError,
   FailureManifestError,
   FailureNativeUnavailable,
@@ -21,9 +22,11 @@ import {
 } from './acidcatgen/catalog.js';
 import {
   documentExplain,
+  documentFixture,
   fragmentRefs,
   operationsDiff,
   projectCheck,
+  projectFix,
   projectGenerate,
   projectInit,
   schemaImpact,
@@ -32,6 +35,7 @@ import {
 import {
   formatDiff,
   formatExplanation,
+  formatFixture,
   formatImpact,
   formatReferences,
   formatUsage,
@@ -81,6 +85,27 @@ export const flammeCliOutput: CliOutput = {
         return lines.join('\n');
       },
     }),
+    cliFormat(projectFix, {
+      value: (report) => {
+        const lines: string[] = [];
+        for (const entry of report.applied) {
+          lines.push(`${entry.file}  ${entry.code}  ${entry.title}`);
+        }
+        lines.push(...formatDiagnosticLines(report.diagnostics));
+        if (report.applied.length === 0) {
+          lines.push('flamme: no fixable diagnostics found.');
+        } else if (report.dryRun) {
+          lines.push(
+            `flamme: dry run; ${report.applied.length} fix(es) planned across ${report.filesChanged.length} file(s), nothing written.`,
+          );
+        } else {
+          lines.push(
+            `flamme: applied ${report.applied.length} fix(es) across ${report.filesChanged.length} file(s).`,
+          );
+        }
+        return lines.join('\n');
+      },
+    }),
     cliFormat(projectGenerate, {
       value: (report) => {
         const lines = formatDiagnosticLines(report.diagnostics);
@@ -96,6 +121,13 @@ export const flammeCliOutput: CliOutput = {
       value: (report) => {
         const lines = formatDiagnosticLines(report.diagnostics);
         lines.push(...formatExplanation(report.document, report.client));
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(documentFixture, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatFixture(report));
         return lines.join('\n');
       },
     }),
@@ -168,6 +200,11 @@ export const flammeCliOutput: CliOutput = {
     cliFailureFormat(
       'GitError',
       FailureGitError,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat(
+      'FixConflictError',
+      FailureFixConflictError,
       (failure) => `flamme: ${failure.code}: ${failure.message}`,
     ),
     cliFailureFormat(

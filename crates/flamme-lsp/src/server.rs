@@ -3,11 +3,11 @@
 use serde_json::{Value, json};
 
 use crate::protocol::{
-    DidChangeTextDocumentParams, DidChangeWatchedFilesParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DidSaveTextDocumentParams, ERROR_INVALID_PARAMS,
-    ERROR_INVALID_REQUEST, ERROR_METHOD_NOT_FOUND, ERROR_PARSE_ERROR, ERROR_SERVER_NOT_INITIALIZED,
-    IncomingMessage, InitializeParams, NotificationMessage, PublishDiagnosticsParams,
-    ResponseMessage, TextDocumentPositionParams,
+    CodeActionParams, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    ERROR_INVALID_PARAMS, ERROR_INVALID_REQUEST, ERROR_METHOD_NOT_FOUND, ERROR_PARSE_ERROR,
+    ERROR_SERVER_NOT_INITIALIZED, IncomingMessage, InitializeParams, NotificationMessage,
+    PublishDiagnosticsParams, ReferenceParams, ResponseMessage, TextDocumentPositionParams,
 };
 use crate::uri::uri_to_path;
 use crate::workspace::{Workspace, WorkspacePreset};
@@ -270,6 +270,50 @@ impl LspServer {
                         .unwrap_or(Value::Null);
                     vec![serialize_response(ResponseMessage::ok(id, result))]
                 }
+                "textDocument/references" => {
+                    let Some(id) = message.id else {
+                        return Vec::new();
+                    };
+                    let params = match parse_params::<ReferenceParams>(message.params) {
+                        Ok(parsed) => parsed,
+                        Err(error) => {
+                            return vec![serialize_response(ResponseMessage::err(
+                                id,
+                                ERROR_INVALID_PARAMS,
+                                error,
+                            ))];
+                        }
+                    };
+                    let result = workspace
+                        .references(
+                            &params.text_document.uri,
+                            params.position,
+                            params.context.include_declaration,
+                        )
+                        .map(|locs| serde_json::to_value(locs).unwrap_or(Value::Null))
+                        .unwrap_or(Value::Null);
+                    vec![serialize_response(ResponseMessage::ok(id, result))]
+                }
+                "textDocument/codeAction" => {
+                    let Some(id) = message.id else {
+                        return Vec::new();
+                    };
+                    let params = match parse_params::<CodeActionParams>(message.params) {
+                        Ok(parsed) => parsed,
+                        Err(error) => {
+                            return vec![serialize_response(ResponseMessage::err(
+                                id,
+                                ERROR_INVALID_PARAMS,
+                                error,
+                            ))];
+                        }
+                    };
+                    let result = workspace
+                        .code_actions(&params.text_document.uri, params.range, &params.context)
+                        .map(|actions| serde_json::to_value(actions).unwrap_or(Value::Null))
+                        .unwrap_or_else(|| Value::Array(Vec::new()));
+                    vec![serialize_response(ResponseMessage::ok(id, result))]
+                }
                 "$/cancelRequest" | "$/setTrace" => Vec::new(),
                 _ => {
                     if let Some(id) = message.id {
@@ -300,7 +344,11 @@ fn initialize_result() -> Value {
                 "triggerCharacters": [".", "@", ":", "(", "\"", "$"]
             },
             "hoverProvider": true,
-            "definitionProvider": true
+            "definitionProvider": true,
+            "referencesProvider": true,
+            "codeActionProvider": {
+                "codeActionKinds": ["quickfix"]
+            }
         },
         "serverInfo": {
             "name": "flamme-lsp",

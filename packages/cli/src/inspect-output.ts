@@ -12,6 +12,7 @@ import type {
 } from '@flamme-graphql/core';
 
 import type {
+  DocumentFixtureOutput,
   OperationsDiffOutput,
   SchemaImpactOutput,
   SchemaUsageOutput,
@@ -340,5 +341,50 @@ export function formatDiff(report: OperationsDiffOutput): readonly string[] {
     const note = op.regression === undefined ? '' : `  [${op.regression}]`;
     lines.push(`  ${op.status.padEnd(8)} ${op.name.padEnd(KEY_COLUMN)} ${transition}${note}`);
   }
+  return lines;
+}
+
+/** Every line `flamme fixture --human` prints for one generated fixture. */
+export function formatFixture(report: DocumentFixtureOutput): readonly string[] {
+  const lines: string[] = [
+    `${report.name} — ${report.kind} fixture`,
+    line('rootType', report.rootType),
+    line('seed', String(report.seed)),
+  ];
+  if (report.client !== undefined) {
+    lines.push(line('client', report.client));
+  }
+  const selectedEntries = Object.entries(report.selectedTypes);
+  if (selectedEntries.length > 0) {
+    lines.push(
+      line('types', selectedEntries.map(([path, typeName]) => `${path}=${typeName}`).join(', ')),
+    );
+  }
+  if (report.customScalars.length > 0) {
+    lines.push(
+      line(
+        'scalars',
+        report.customScalars
+          .map((entry) =>
+            entry.tsType === undefined ? entry.name : `${entry.name} (${entry.tsType})`,
+          )
+          .join(', '),
+      ),
+    );
+  }
+  if (report.variables !== undefined) {
+    lines.push('variables:');
+    lines.push(
+      ...JSON.stringify(report.variables, null, 2)
+        .split('\n')
+        .map((row) => `  ${row}`),
+    );
+  }
+  lines.push('data:');
+  lines.push(
+    ...JSON.stringify(report.data, null, 2)
+      .split('\n')
+      .map((row) => `  ${row}`),
+  );
   return lines;
 }
