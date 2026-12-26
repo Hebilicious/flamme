@@ -208,7 +208,11 @@ interface Browser {
  * payload, the router installed, then the app's `DataLoaderPlugin`. The page modules are the
  * generated ones the built app's page components export.
  */
-async function hydrate(snapshot: SerializedCache, path: string): Promise<Browser> {
+async function hydrate(
+  snapshot: SerializedCache,
+  path: string,
+  local?: Parameters<typeof createFlamme>[0]['local'],
+): Promise<Browser> {
   const transport = countingTransport();
   const flamme = createFlamme({
     fetch: transport.fetch,
@@ -216,7 +220,9 @@ async function hydrate(snapshot: SerializedCache, path: string): Promise<Browser
     defaultKeys,
     schemaHash,
     hydrate: snapshot,
+    ...(local === undefined ? {} : { local }),
   });
+  await flamme.ready;
   const reads = new Map<string, unknown>();
   const router = createRouter({
     history: createMemoryHistory(),
@@ -379,52 +385,28 @@ describe('the built Nuxt fixture', () => {
     await seed.local!.persist();
     seed.dispose();
 
-    const transport = countingTransport();
-    const browser = createFlamme({
-      fetch: transport.fetch,
-      keys: cacheKeys,
-      defaultKeys,
-      schemaHash,
-      hydrate: ssrSnapshot,
-      local: { adapter, online: onlineSource, events: null, locks: null, channel: null },
+    const browser = await hydrate(ssrSnapshot, '/product/5', {
+      adapter,
+      online: onlineSource,
+      events: null,
+      locks: null,
+      channel: null,
     });
-    await browser.ready;
-
-    const reads = new Map<string, unknown>();
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        {
-          path: '/product/:id',
-          component: async () => ({
-            default: page('product', productPage.usePageQuery, reads),
-            useFlammePage: productPage.useFlammePage,
-          }),
-        },
-      ],
-    });
-    const app = createApp({ render: () => h(RouterView) });
-    app.use(browser.plugin);
-    app.use(router);
-    app.use(DataLoaderPlugin, { router, errors: [QueryLoaderError] });
-
-    await router.push('/product/5');
-    await router.isReady();
-    expect(transport.calls).toEqual([]);
+    expect(browser.calls).toEqual([]);
     expect(
-      browser.client.readQuery(productPage.flammePage.read!.artifact, { id: 5 }).data,
+      browser.flamme.client.readQuery(productPage.flammePage.read!.artifact, { id: 5 }).data,
     ).toMatchObject({
       product: { name: 'Ruler', description: 'Ruler from the desk shelf.' },
     });
 
-    await router.push('/product/1');
-    expect(transport.calls).toEqual([]);
+    await browser.router.push('/product/1');
+    expect(browser.calls).toEqual([]);
     expect(
-      browser.client.readQuery(productPage.flammePage.read!.artifact, { id: 1 }).data,
+      browser.flamme.client.readQuery(productPage.flammePage.read!.artifact, { id: 1 }).data,
     ).toMatchObject({
       product: { name: 'Queued Lamp Edit' },
     });
-    expect(browser.local?.status.pending).toBe(1);
+    expect(browser.flamme.local?.status.pending).toBe(1);
     browser.dispose();
   });
 });

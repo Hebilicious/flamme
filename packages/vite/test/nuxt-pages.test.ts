@@ -318,34 +318,27 @@ describe('the plugin over a Nuxt pages tree', () => {
     const ctx = context();
     await runBuildStart(state, ctx);
 
-    const tsxPage = await runTransform(
-      state,
-      ctx,
-      scriptPage,
-      join(dir, 'app/pages/species/[id].tsx'),
+    const scriptCases = [
+      ['app/pages/species/[id].tsx', 'species__id_'],
+      ['app/pages/about.ts', 'about'],
+      ['app/pages/widget.jsx', 'widget'],
+      ['app/pages/legacy.js', 'legacy'],
+    ] as const;
+    const transformed = await Promise.all(
+      scriptCases.map(async ([file, slug]) => ({
+        slug,
+        result: await runTransform(state, ctx, scriptPage, join(dir, file)),
+      })),
     );
-    expect(tsxPage?.code).toMatch(
-      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/species__id_['"]/u,
-    );
-    expectInjectedLoader(tsxPage?.code, '\\$flamme/pages/species__id_');
-
-    const tsPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/about.ts'));
-    expect(tsPage?.code).toMatch(
-      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/about['"]/u,
-    );
-    expectInjectedLoader(tsPage?.code, '\\$flamme/pages/about');
-
-    const jsxPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/widget.jsx'));
-    expect(jsxPage?.code).toMatch(
-      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/widget['"]/u,
-    );
-    expectInjectedLoader(jsxPage?.code, '\\$flamme/pages/widget');
-
-    const jsPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/legacy.js'));
-    expect(jsPage?.code).toMatch(
-      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/legacy['"]/u,
-    );
-    expectInjectedLoader(jsPage?.code, '\\$flamme/pages/legacy');
+    for (const { slug, result } of transformed) {
+      expect(result?.code).toMatch(
+        new RegExp(
+          `import\\s*\\{\\s*usePageQuery\\s*\\}\\s*from\\s*['"]\\$flamme/pages/${slug}['"]`,
+          'u',
+        ),
+      );
+      expectInjectedLoader(result?.code, `\\$flamme/pages/${slug}`);
+    }
 
     const mjsCarrier = await runTransform(
       state,

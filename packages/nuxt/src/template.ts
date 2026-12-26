@@ -37,29 +37,9 @@ function serializeLocalOption(local: boolean | NuxtLocalOptions | undefined): st
   if (local === true) {
     return 'true';
   }
-  const normalized: Record<string, unknown> = {};
-  if (local.key !== undefined) {
-    normalized['key'] = local.key;
-  }
-  if (local.retry !== undefined) {
-    normalized['retry'] = local.retry;
-  }
-  if (local.maxAttempts !== undefined && Number.isFinite(local.maxAttempts)) {
-    normalized['maxAttempts'] = local.maxAttempts;
-  }
-  if (local.user !== undefined) {
-    normalized['user'] = local.user;
-  }
-  if (local.maxAge !== undefined && Number.isFinite(local.maxAge)) {
-    normalized['maxAge'] = local.maxAge;
-  }
-  if (local.queryMaxAge !== undefined) {
-    normalized['queryMaxAge'] = local.queryMaxAge;
-  }
-  if (local.maxBytes !== undefined && Number.isFinite(local.maxBytes)) {
-    normalized['maxBytes'] = local.maxBytes;
-  }
-  return JSON.stringify(normalized);
+  return JSON.stringify(local, (_key, value: unknown) =>
+    typeof value === 'number' && !Number.isFinite(value) ? undefined : value,
+  );
 }
 
 /** Renders `#build/flamme.mjs`. */
