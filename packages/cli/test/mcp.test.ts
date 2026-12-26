@@ -140,7 +140,7 @@ describe('flamme mcp', () => {
     ]);
 
     const tools = responses.find((msg) => msg.id === 2)?.result?.['tools'];
-    expect(tools).toHaveLength(8);
+    expect(tools).toHaveLength(9);
     const readOnly = { readOnlyHint: true, idempotentHint: true };
     const destructive = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
     expect(tools).toEqual(
@@ -149,6 +149,7 @@ describe('flamme mcp', () => {
         expect.objectContaining({ name: 'fragment_refs', annotations: readOnly }),
         expect.objectContaining({ name: 'operations_diff', annotations: readOnly }),
         expect.objectContaining({ name: 'project_check', annotations: readOnly }),
+        expect.objectContaining({ name: 'project_fix', annotations: destructive }),
         expect.objectContaining({ name: 'project_generate', annotations: destructive }),
         expect.objectContaining({ name: 'project_init', annotations: destructive }),
         expect.objectContaining({ name: 'schema_impact', annotations: readOnly }),

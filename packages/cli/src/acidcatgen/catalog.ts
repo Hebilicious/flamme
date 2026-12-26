@@ -123,6 +123,34 @@ const $def_AffectedSourceSite = {
   "type": "object"
 } as const;
 
+const $def_AppliedFix = {
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "type": "string"
+    },
+    "edits": {
+      "items": {
+        "$ref": "#/$defs/FixEdit"
+      },
+      "type": "array"
+    },
+    "file": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "title",
+    "file",
+    "edits"
+  ],
+  "type": "object"
+} as const;
+
 const $def_ArtifactKind = {
   "enum": [
     "query",
@@ -618,6 +646,64 @@ const $def_ExplainVariable = {
     "name",
     "type",
     "hasDefault"
+  ],
+  "type": "object"
+} as const;
+
+const $def_FixConflictError = {
+  "additionalProperties": false,
+  "properties": {
+    "_tag": {
+      "const": "FixConflictError"
+    },
+    "code": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "_tag",
+    "code",
+    "message"
+  ],
+  "type": "object"
+} as const;
+
+const $def_FixEdit = {
+  "additionalProperties": false,
+  "properties": {
+    "endColumn": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "endLine": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "file": {
+      "type": "string"
+    },
+    "newText": {
+      "type": "string"
+    },
+    "startColumn": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "startLine": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "file",
+    "startLine",
+    "startColumn",
+    "endLine",
+    "endColumn",
+    "newText"
   ],
   "type": "object"
 } as const;
@@ -1428,6 +1514,7 @@ const $def_UsageSite = {
 export const $defs = {
   "AffectedDeployedOperation": $def_AffectedDeployedOperation,
   "AffectedSourceSite": $def_AffectedSourceSite,
+  "AppliedFix": $def_AppliedFix,
   "ArtifactKind": $def_ArtifactKind,
   "CardinalityBound": $def_CardinalityBound,
   "CardinalityEntry": $def_CardinalityEntry,
@@ -1441,6 +1528,8 @@ export const $defs = {
   "ExplainList": $def_ExplainList,
   "ExplainSelection": $def_ExplainSelection,
   "ExplainVariable": $def_ExplainVariable,
+  "FixConflictError": $def_FixConflictError,
+  "FixEdit": $def_FixEdit,
   "FragmentDefinitionSite": $def_FragmentDefinitionSite,
   "FragmentSpreadSite": $def_FragmentSpreadSite,
   "GitError": $def_GitError,
@@ -1572,6 +1661,46 @@ function checkAffectedSourceSite(value: unknown, path: Path, issues: Issues): va
   return issues.length === count;
 }
 export const AffectedSourceSite = standard(checkAffectedSourceSite, { "$ref":"#/$defs/AffectedSourceSite", $defs: { "AffectedSourceSite": $def_AffectedSourceSite, "ArtifactKind": $def_ArtifactKind } });
+
+export type AppliedFix = { readonly "code": string; readonly "edits": ReadonlyArray<FixEdit>; readonly "file": string; readonly "title": string };
+function checkAppliedFix(value: unknown, path: Path, issues: Issues): value is AppliedFix {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "code")) report(issues, path, "must have the property \"code\"");
+    if (!Object.hasOwn(value, "title")) report(issues, path, "must have the property \"title\"");
+    if (!Object.hasOwn(value, "file")) report(issues, path, "must have the property \"file\"");
+    if (!Object.hasOwn(value, "edits")) report(issues, path, "must have the property \"edits\"");
+    if (Object.hasOwn(value, "code")) {
+      const value1 = value["code"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "code"], "must be a string");
+    }
+    if (Object.hasOwn(value, "edits")) {
+      const value2 = value["edits"];
+      if (!Array.isArray(value2)) report(issues, [...path, "edits"], "must be an array");
+      if (Array.isArray(value2)) {
+        for (const [index3, item4] of value2.entries()) {
+          checkFixEdit(item4, [...path, "edits", index3], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "file")) {
+      const value5 = value["file"];
+      if (!(typeof value5 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "title")) {
+      const value6 = value["title"];
+      if (!(typeof value6 === "string")) report(issues, [...path, "title"], "must be a string");
+    }
+    for (const key7 of Object.keys(value)) {
+      if (!(["code","edits","file","title"].includes(key7))) {
+        report(issues, [...path, key7], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const AppliedFix = standard(checkAppliedFix, { "$ref":"#/$defs/AppliedFix", $defs: { "AppliedFix": $def_AppliedFix, "FixEdit": $def_FixEdit } });
 
 export type ArtifactKind = "query" | "mutation" | "subscription" | "fragment";
 function checkArtifactKind(value: unknown, path: Path, issues: Issues): value is ArtifactKind {
@@ -2226,6 +2355,93 @@ function checkExplainVariable(value: unknown, path: Path, issues: Issues): value
   return issues.length === count;
 }
 export const ExplainVariable = standard(checkExplainVariable, { "$ref":"#/$defs/ExplainVariable", $defs: { "ExplainVariable": $def_ExplainVariable } });
+
+export type FixConflictError = { readonly "_tag": "FixConflictError"; readonly "code": string; readonly "message": string };
+function checkFixConflictError(value: unknown, path: Path, issues: Issues): value is FixConflictError {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "_tag")) report(issues, path, "must have the property \"_tag\"");
+    if (!Object.hasOwn(value, "code")) report(issues, path, "must have the property \"code\"");
+    if (!Object.hasOwn(value, "message")) report(issues, path, "must have the property \"message\"");
+    if (Object.hasOwn(value, "_tag")) {
+      const value1 = value["_tag"];
+      if (!equalsOneOf(value1, ["FixConflictError"])) report(issues, [...path, "_tag"], "must be \"FixConflictError\"");
+    }
+    if (Object.hasOwn(value, "code")) {
+      const value2 = value["code"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "code"], "must be a string");
+    }
+    if (Object.hasOwn(value, "message")) {
+      const value3 = value["message"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "message"], "must be a string");
+    }
+    for (const key4 of Object.keys(value)) {
+      if (!(["_tag","code","message"].includes(key4))) {
+        report(issues, [...path, key4], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const FixConflictError = standard(checkFixConflictError, { "$ref":"#/$defs/FixConflictError", $defs: { "FixConflictError": $def_FixConflictError } });
+
+export type FixEdit = { readonly "endColumn": number; readonly "endLine": number; readonly "file": string; readonly "newText": string; readonly "startColumn": number; readonly "startLine": number };
+function checkFixEdit(value: unknown, path: Path, issues: Issues): value is FixEdit {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "file")) report(issues, path, "must have the property \"file\"");
+    if (!Object.hasOwn(value, "startLine")) report(issues, path, "must have the property \"startLine\"");
+    if (!Object.hasOwn(value, "startColumn")) report(issues, path, "must have the property \"startColumn\"");
+    if (!Object.hasOwn(value, "endLine")) report(issues, path, "must have the property \"endLine\"");
+    if (!Object.hasOwn(value, "endColumn")) report(issues, path, "must have the property \"endColumn\"");
+    if (!Object.hasOwn(value, "newText")) report(issues, path, "must have the property \"newText\"");
+    if (Object.hasOwn(value, "endColumn")) {
+      const value1 = value["endColumn"];
+      if (!Number.isInteger(value1)) report(issues, [...path, "endColumn"], "must be an integer");
+      if (typeof value1 === "number") {
+        if (value1 < 0) report(issues, [...path, "endColumn"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "endLine")) {
+      const value2 = value["endLine"];
+      if (!Number.isInteger(value2)) report(issues, [...path, "endLine"], "must be an integer");
+      if (typeof value2 === "number") {
+        if (value2 < 0) report(issues, [...path, "endLine"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "file")) {
+      const value3 = value["file"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "newText")) {
+      const value4 = value["newText"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "newText"], "must be a string");
+    }
+    if (Object.hasOwn(value, "startColumn")) {
+      const value5 = value["startColumn"];
+      if (!Number.isInteger(value5)) report(issues, [...path, "startColumn"], "must be an integer");
+      if (typeof value5 === "number") {
+        if (value5 < 0) report(issues, [...path, "startColumn"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "startLine")) {
+      const value6 = value["startLine"];
+      if (!Number.isInteger(value6)) report(issues, [...path, "startLine"], "must be an integer");
+      if (typeof value6 === "number") {
+        if (value6 < 0) report(issues, [...path, "startLine"], "must be at least 0");
+      }
+    }
+    for (const key7 of Object.keys(value)) {
+      if (!(["endColumn","endLine","file","newText","startColumn","startLine"].includes(key7))) {
+        report(issues, [...path, key7], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const FixEdit = standard(checkFixEdit, { "$ref":"#/$defs/FixEdit", $defs: { "FixEdit": $def_FixEdit } });
 
 export type FragmentDefinitionSite = { readonly "column": number; readonly "file": string; readonly "line": number; readonly "onType": string };
 function checkFragmentDefinitionSite(value: unknown, path: Path, issues: Issues): value is FragmentDefinitionSite {
@@ -3707,6 +3923,101 @@ function checkProjectCheckOutput(value: unknown, path: Path, issues: Issues): va
 }
 export const ProjectCheckOutput = standard(checkProjectCheckOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"clients":{"items":{"type":"string"},"type":"array"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"documents":{"minimum":0,"type":"integer"},"ok":{"type":"boolean"}},"required":["ok","documents","diagnostics"],"type":"object", $defs: { "Diagnostic": $def_Diagnostic } });
 
+export type ProjectFixInput = { readonly "client"?: string; readonly "config"?: string; readonly "dryRun"?: boolean };
+function checkProjectFixInput(value: unknown, path: Path, issues: Issues): value is ProjectFixInput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (Object.hasOwn(value, "client")) {
+      const value1 = value["client"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "client"], "must be a string");
+      if (typeof value1 === "string") {
+        if (Array.from(value1).length < 1) report(issues, [...path, "client"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "config")) {
+      const value2 = value["config"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "config"], "must be a string");
+      if (typeof value2 === "string") {
+        if (Array.from(value2).length < 1) report(issues, [...path, "config"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "dryRun")) {
+      const value3 = value["dryRun"];
+      if (!(typeof value3 === "boolean")) report(issues, [...path, "dryRun"], "must be a boolean");
+    }
+    for (const key4 of Object.keys(value)) {
+      if (!(["client","config","dryRun"].includes(key4))) {
+        report(issues, [...path, key4], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ProjectFixInput = standard(checkProjectFixInput, {"additionalProperties":false,"properties":{"client":{"description":"Scope the command to one client of a multi-client project.","minLength":1,"type":"string"},"config":{"description":"Use an explicit config file instead of searching.","minLength":1,"type":"string"},"dryRun":{"description":"Plan safe fixes and report edits without writing any files.","type":"boolean"}},"type":"object"});
+
+export type ProjectFixOutput = { readonly "applied": ReadonlyArray<AppliedFix>; readonly "client"?: string; readonly "diagnostics": ReadonlyArray<Diagnostic>; readonly "dryRun": boolean; readonly "filesChanged": ReadonlyArray<string> };
+function checkProjectFixOutput(value: unknown, path: Path, issues: Issues): value is ProjectFixOutput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "dryRun")) report(issues, path, "must have the property \"dryRun\"");
+    if (!Object.hasOwn(value, "applied")) report(issues, path, "must have the property \"applied\"");
+    if (!Object.hasOwn(value, "filesChanged")) report(issues, path, "must have the property \"filesChanged\"");
+    if (!Object.hasOwn(value, "diagnostics")) report(issues, path, "must have the property \"diagnostics\"");
+    if (Object.hasOwn(value, "applied")) {
+      const value1 = value["applied"];
+      if (!Array.isArray(value1)) report(issues, [...path, "applied"], "must be an array");
+      if (Array.isArray(value1)) {
+        for (const [index2, item3] of value1.entries()) {
+          checkAppliedFix(item3, [...path, "applied", index2], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value4 = value["client"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "diagnostics")) {
+      const value5 = value["diagnostics"];
+      if (!Array.isArray(value5)) report(issues, [...path, "diagnostics"], "must be an array");
+      if (Array.isArray(value5)) {
+        for (const [index6, item7] of value5.entries()) {
+          checkDiagnostic(item7, [...path, "diagnostics", index6], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "dryRun")) {
+      const value8 = value["dryRun"];
+      if (!(typeof value8 === "boolean")) report(issues, [...path, "dryRun"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "filesChanged")) {
+      const value9 = value["filesChanged"];
+      if (!Array.isArray(value9)) report(issues, [...path, "filesChanged"], "must be an array");
+      if (Array.isArray(value9)) {
+        for (const [index10, item11] of value9.entries()) {
+          if (!(typeof item11 === "string")) report(issues, [...path, "filesChanged", index10], "must be a string");
+        }
+      }
+    }
+    for (const key12 of Object.keys(value)) {
+      if (!(["applied","client","diagnostics","dryRun","filesChanged"].includes(key12))) {
+        report(issues, [...path, key12], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ProjectFixOutput = standard(checkProjectFixOutput, { "additionalProperties":false,"properties":{"applied":{"items":{"$ref":"#/$defs/AppliedFix"},"type":"array"},"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"dryRun":{"type":"boolean"},"filesChanged":{"items":{"type":"string"},"type":"array"}},"required":["dryRun","applied","filesChanged","diagnostics"],"type":"object", $defs: { "AppliedFix": $def_AppliedFix, "Diagnostic": $def_Diagnostic, "FixEdit": $def_FixEdit } });
+
+export type FailureFixConflictError = FixConflictError;
+function checkFailureFixConflictError(value: unknown, path: Path, issues: Issues): value is FailureFixConflictError {
+  const count = issues.length;
+  checkFixConflictError(value, path, issues);
+  return issues.length === count;
+}
+export const FailureFixConflictError = standard(checkFailureFixConflictError, { "$ref":"#/$defs/FixConflictError", $defs: { "FixConflictError": $def_FixConflictError } });
+
 export type ProjectGenerateInput = { readonly "client"?: string; readonly "config"?: string; readonly "declarations"?: boolean; readonly "force"?: boolean; readonly "persisted"?: boolean };
 function checkProjectGenerateInput(value: unknown, path: Path, issues: Issues): value is ProjectGenerateInput {
   const count = issues.length;
@@ -4127,6 +4438,17 @@ export const projectCheck = {
   failures: { "ConfigError": FailureConfigError, "SchemaError": FailureSchemaError },
 } as const;
 
+export const projectFix = {
+  id: "project.fix",
+  "description": "Apply proven-safe, AST-span-backed diagnostic quick fixes atomically across project source files.",
+  "destructive": true,
+  "idempotent": true,
+  "audience": ["cli","mcp"],
+  input: ProjectFixInput,
+  output: ProjectFixOutput,
+  failures: { "ConfigError": FailureConfigError, "FixConflictError": FailureFixConflictError, "SchemaError": FailureSchemaError },
+} as const;
+
 export const projectGenerate = {
   id: "project.generate",
   "description": "Compile GraphQL documents and write generated artifacts or declarations.",
@@ -4172,7 +4494,7 @@ export const schemaUsage = {
 } as const;
 
 export const declarations = {
-  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, operationsDiff, projectCheck, projectGenerate, projectInit, schemaImpact, schemaUsage],
+  capabilities: [documentExplain, fragmentRefs, lspServe, mcpServe, operationsDiff, projectCheck, projectFix, projectGenerate, projectInit, schemaImpact, schemaUsage],
 } as const;
 
 export const application = {
@@ -4198,6 +4520,9 @@ export const application = {
                 "name"
               ],
               "capability": "document.explain"
+            },
+            "fix": {
+              "capability": "project.fix"
             },
             "generate": {
               "capability": "project.generate"

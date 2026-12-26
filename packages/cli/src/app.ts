@@ -34,6 +34,15 @@ export const projectCheck = capability({
   },
 });
 
+/** `project.fix` (`flamme fix`). */
+export const projectFix = capability({
+  ...catalog.projectFix,
+  run: async (input, { context }) => {
+    const { executeFix } = await import('./commands/fix.js');
+    return await executeFix(context.cwd, input);
+  },
+});
+
 /** `project.generate` (`flamme generate`). */
 export const projectGenerate = capability({
   ...catalog.projectGenerate,
@@ -146,6 +155,7 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
     mcpServe,
     operationsDiff,
     projectCheck,
+    projectFix,
     projectGenerate,
     projectInit,
     schemaImpact,

@@ -59,9 +59,11 @@ export {
   hasErrors,
   sortDiagnostics,
   type Diagnostic,
+  type DiagnosticFix,
   type DiagnosticSeverity,
   type RelatedInformation,
   type SourceLocation,
+  type TextFixEdit,
 } from './diagnostics.js';
 export {
   INTROSPECTION_QUERY,

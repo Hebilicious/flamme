@@ -28,6 +28,7 @@ export function buildFlammeCatalog(): Catalog {
         aliases: {
           generate: { capability: 'project.generate' },
           check: { capability: 'project.check' },
+          fix: { capability: 'project.fix' },
           explain: { capability: 'document.explain', arguments: ['name'] },
           refs: { capability: 'fragment.refs', arguments: ['fragment'] },
           usage: { capability: 'schema.usage', arguments: ['type'] },
@@ -521,6 +522,43 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const fixEdit = catalog.type('FixEdit', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['file', 'startLine', 'startColumn', 'endLine', 'endColumn', 'newText'],
+    properties: {
+      file: { type: 'string' },
+      startLine: { type: 'integer', minimum: 0 },
+      startColumn: { type: 'integer', minimum: 0 },
+      endLine: { type: 'integer', minimum: 0 },
+      endColumn: { type: 'integer', minimum: 0 },
+      newText: { type: 'string' },
+    },
+  });
+
+  const appliedFix = catalog.type('AppliedFix', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['code', 'title', 'file', 'edits'],
+    properties: {
+      code: { type: 'string' },
+      title: { type: 'string' },
+      file: { type: 'string' },
+      edits: { type: 'array', items: fixEdit },
+    },
+  });
+
+  const fixConflictError = catalog.type('FixConflictError', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'FixConflictError' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
   const configError = catalog.type('ConfigError', {
     type: 'object',
     additionalProperties: false,
@@ -643,6 +681,43 @@ export function buildFlammeCatalog(): Catalog {
     failures: {
       ConfigError: configError,
       SchemaError: schemaError,
+    },
+  });
+
+  catalog.capability('project.fix', {
+    description:
+      'Apply proven-safe, AST-span-backed diagnostic quick fixes atomically across project source files.',
+    audience: ['cli', 'mcp'],
+    destructive: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        config: configProp,
+        client: clientProp,
+        dryRun: {
+          type: 'boolean',
+          description: 'Plan safe fixes and report edits without writing any files.',
+        },
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['dryRun', 'applied', 'filesChanged', 'diagnostics'],
+      properties: {
+        dryRun: { type: 'boolean' },
+        applied: { type: 'array', items: appliedFix },
+        filesChanged: { type: 'array', items: { type: 'string' } },
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      FixConflictError: fixConflictError,
     },
   });
 

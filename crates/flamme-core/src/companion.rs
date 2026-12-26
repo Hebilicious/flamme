@@ -587,6 +587,7 @@ fn companion_unresolvable(
         hint: Some(format!(
             "make \"{condition}\" implement Node with an `id: ID!` field, or configure a valid `types.{condition}.resolveQuery` (`field`, `arg`, `key`, and optional list `batchField`/`batchArg`)"
         )),
+        fix: None,
     }
     .build()
 }
