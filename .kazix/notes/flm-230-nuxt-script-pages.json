@@ -1,0 +1,10 @@
+{
+  "summary": "Support .ts/.tsx/.js/.jsx/.mts/.mjs Nuxt pages with generated Flamme loaders and static layout composition",
+  "kind": "feature",
+  "changes": {
+    "router": "minor",
+    "vite": "minor",
+    "nuxt": "patch",
+    "tooling": "patch"
+  }
+}

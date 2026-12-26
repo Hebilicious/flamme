@@ -37,13 +37,15 @@ describe('stamping the page records', () => {
         meta: { layout: 'wide' },
         children: [{ path: ':gen()', file: '/app/app/pages/generation/[gen].vue' }],
       },
+      { path: '/dashboard', file: '/app/app/pages/dashboard.tsx' },
       { path: '/external', file: '/app/layers/base/pages/external.vue' },
       { path: '/redirect' },
     ];
     stampPages(pages, '/app/app/pages');
     expect(pages[0]?.meta).toEqual({ layout: 'wide', flammePage: 'generation.vue' });
     expect(pages[0]?.children?.[0]?.meta).toEqual({ flammePage: 'generation/[gen].vue' });
-    expect(pages[1]?.meta).toBeUndefined();
+    expect(pages[1]?.meta).toEqual({ flammePage: 'dashboard.tsx' });
     expect(pages[2]?.meta).toBeUndefined();
+    expect(pages[3]?.meta).toBeUndefined();
   });
 });

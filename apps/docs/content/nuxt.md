@@ -44,7 +44,7 @@ import { defineConfig } from '@flamme-graphql/core';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
-  include: ['app/**/*.{gql,graphql,vue}'],
+  include: ['app/**/*.{gql,graphql,vue,ts,tsx,js,jsx}'],
 });
 ```
 
@@ -75,12 +75,13 @@ export default defineNuxtPlugin({
 
 ## Pages and colocated queries
 
-Place a `<name>.page.gql` (or `.page.graphql`, or programmatic `<name>.page.ts` exporting `Page`) beside any Nuxt page with the same basename. Plain `.gql` files inside `app/pages/` stay standalone queries (`useQuery`) or fragments (`useFragment`), matching Vite's `+page.gql` boundary:
+Place a `<name>.page.gql` (or `.page.graphql`, or programmatic `<name>.page.ts` exporting `Page`) beside any Nuxt page (`.vue`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, or `.mjs`) with the same basename. Plain `.gql` files inside `app/pages/` stay standalone queries (`useQuery`) or fragments (`useFragment`), matching Vite's `+page.gql` boundary:
 
 | Nuxt page                        | Page loader                           | Route                      |
 | -------------------------------- | ------------------------------------- | -------------------------- |
 | `app/pages/index.vue`            | `app/pages/index.page.gql`            | `/`                        |
 | `app/pages/species/[id].vue`     | `app/pages/species/[id].page.gql`     | `/species/:id`             |
+| `app/pages/dashboard.tsx`        | `app/pages/dashboard.page.gql`        | `/dashboard`               |
 | `app/pages/about.vue`            | `app/pages/about.page.ts` (`Page`)    | `/about`                   |
 | `app/pages/generation.vue`       | `app/pages/generation.page.gql`       | `/generation` (parent)     |
 | `app/pages/generation/[gen].vue` | `app/pages/generation/[gen].page.gql` | `/generation/:gen` (child) |
@@ -99,7 +100,7 @@ const { data, errors } = usePageQuery(Species);
 </template>
 ```
 
-At build time, Flamme injects `export { useFlammePage }` into each page with a colocated or inherited loader so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write in `<script lang="ts">`.
+At build time, Flamme injects `export { useFlammePage }` into each page with a colocated or inherited loader (into the non-setup `<script>` block for `.vue` SFCs, or appended directly to `.ts`/`.tsx`/`.js`/`.jsx`/`.mts`/`.mjs` page modules) so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write. Inline page operations remain disallowed (`FLM1027`): page queries live in colocated `*.page.{gql,graphql,ts}` files.
 
 ## Static layouts, dynamic layouts, and nested pages
 
@@ -184,4 +185,4 @@ Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragme
 
 ## Current limitations
 
-Page queries must live beside `.vue` pages (`FLM1027` for inline operations; `FLM3017` for `.ts`/`.tsx` pages). `@flamme-graphql/local` persistence is browser-only and configured manually, and `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).
+`@flamme-graphql/local` persistence is browser-only and configured manually, and `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).

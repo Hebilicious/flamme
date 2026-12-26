@@ -824,7 +824,7 @@ export async function runTransform(
   if (hasDocumentExtension(file, documentExtensionsOf(state.config.routing))) {
     return serveDocumentFile(state, context, file);
   }
-  if (!/\.(vue|ts|tsx|js|jsx|mts|cts)$/.test(file)) {
+  if (!/\.(vue|ts|tsx|js|jsx|mts|mjs|cts)$/.test(file)) {
     return null;
   }
   const relativePath = toPosix(relative(state.config.projectDir, file));

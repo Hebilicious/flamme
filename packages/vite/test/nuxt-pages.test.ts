@@ -274,6 +274,77 @@ describe('the plugin over a Nuxt pages tree', () => {
     const component = await runTransform(state, ctx, page, join(dir, 'app/components/Card.vue'));
     expect(component).toBeNull();
   });
+
+  it('appends exported page loaders to .ts/.tsx/.js/.jsx/.mjs Nuxt pages and excludes *.page.ts / *.layout.ts', async () => {
+    const scriptPage =
+      "import { usePageQuery } from '@flamme-graphql/router/auto'\nexport default { setup() { return usePageQuery() } }\n";
+    const pageModule =
+      "import { graphql } from '$flamme'\nexport const Page = graphql`query About { site }`\n";
+    const layoutModule =
+      "import { graphql } from '$flamme'\nexport const Page = graphql`query LayoutChrome { site }`\n";
+    const dir = await project({
+      'schema.graphql': SCHEMA,
+      'flamme.config.ts':
+        "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,ts,tsx,js,jsx,mjs,gql}'], routing: { pagesDir: 'app/pages', layoutsDir: 'app/layouts', convention: 'nuxt' } }\n",
+      'app/layouts/default.vue': '<template><slot /></template>\n',
+      'app/layouts/default.layout.ts': layoutModule,
+      'app/pages/species/[id].tsx': scriptPage,
+      'app/pages/species/[id].page.gql':
+        'query Species($id: Int!) { species(id: $id) { id name } }\n',
+      'app/pages/about.ts': scriptPage,
+      'app/pages/about.page.ts': pageModule,
+      'app/pages/widget.jsx': scriptPage,
+      'app/pages/widget.page.gql': 'query Widget { site }\n',
+      'app/pages/esm.mjs': 'export default {}\n',
+    });
+    const state = createPluginState({ virtual: false });
+    await runConfig(state, { root: dir });
+    await runConfigResolved(state, {
+      root: dir,
+      command: 'build',
+      isProduction: true,
+      plugins: [],
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    const ctx = context();
+    await runBuildStart(state, ctx);
+
+    const tsxPage = await runTransform(
+      state,
+      ctx,
+      scriptPage,
+      join(dir, 'app/pages/species/[id].tsx'),
+    );
+    expect(tsxPage?.code).toContain("import { usePageQuery } from '$flamme/pages/species__id_'");
+    expect(tsxPage?.code).toContain(
+      "import { useFlammePage } from '$flamme/pages/species__id_'\nexport { useFlammePage }",
+    );
+
+    const tsPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/about.ts'));
+    expect(tsPage?.code).toContain("import { usePageQuery } from '$flamme/pages/about'");
+    expect(tsPage?.code).toContain(
+      "import { useFlammePage } from '$flamme/pages/about'\nexport { useFlammePage }",
+    );
+
+    const jsxPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/widget.jsx'));
+    expect(jsxPage?.code).toContain("import { usePageQuery } from '$flamme/pages/widget'");
+    expect(jsxPage?.code).toContain(
+      "import { useFlammePage } from '$flamme/pages/widget'\nexport { useFlammePage }",
+    );
+
+    const mjsCarrier = await runTransform(
+      state,
+      ctx,
+      'export default {}\n',
+      join(dir, 'app/pages/esm.mjs'),
+    );
+    expect(mjsCarrier?.code).toContain(
+      "import { useFlammePage } from '$flamme/pages/esm'\nexport { useFlammePage }",
+    );
+
+    expect(state.recordModules.has(join(dir, 'app/pages/about.page.ts'))).toBe(false);
+    expect(state.recordModules.has(join(dir, 'app/layouts/default.layout.ts'))).toBe(false);
+  });
 });
 
 describe('a page document edited under the dev server', () => {

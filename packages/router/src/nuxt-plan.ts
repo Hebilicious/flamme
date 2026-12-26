@@ -22,8 +22,9 @@
  * | `quotes/[id].page.gql` / `.page.ts` | the query loader of `quotes/[id].vue` (plain `.gql` files stay standalone queries or fragments) |
  * | `app/layouts/<name>.layout.gql` / `.layout.ts` | the query loader of static layout `<name>`, composed into pages using it |
  *
- * Only `.vue` pages are records: the generator adds the page's loader as an export of the page's
- * `<script>` block, which only a single-file component has.
+ * Both `.vue` single-file components and script pages (`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`,
+ * `.mjs`) are planned: Vite adds the page's loader export to a `.vue` component's `<script>` block
+ * or appends it directly to a script page module.
  */
 
 import {
@@ -49,8 +50,11 @@ import { paramSources, variablesOfDocument } from './variables.js';
 /** The variable names a connection document adds for its own paging, which no param drives. */
 const PAGING_VARIABLES = new Set(['first', 'after', 'last', 'before']);
 
-/** The page extensions Nuxt routes besides `.vue`, none of which can export a generated loader. */
+/** The non-`.vue` page extensions Nuxt routes (`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.mjs`). */
 const SCRIPT_PAGE = /\.(?:tsx|ts|jsx|js|mjs|mts)$/u;
+
+/** TypeScript declaration files under `pages/` or `layouts/`, which Nuxt never routes. */
+const DECLARATION_FILE = /\.d\.(?:ts|mts|cts)$/u;
 
 /** The suffixes Nuxt strips from a page's name before it routes it (`about.client.vue`). */
 const MODE_SUFFIX = /\.(?:client|server)$/u;
@@ -173,18 +177,24 @@ type DefinePageMetaCall =
 /**
  * Extracts the static layout name declared in a Nuxt page's `definePageMeta({ layout: '...' })`.
  *
- * Parses only the SFC's `<script>` / `<script setup>` blocks and ignores comments and strings so
- * non-code occurrences never match. Returns `{ kind: 'default' }` when `definePageMeta` is absent
- * or omits `layout`, `{ kind: 'none' }` for `layout: false` (or `''`), `{ kind: 'static', name }`
- * for a static string literal, and `{ kind: 'dynamic' }` for shorthands, spreads, non-object calls,
- * or non-literal expressions so runtime-dynamic layouts are never statically composed.
+ * For `.vue` files (the default when `filename` is omitted), parses only `<script>` / `<script setup>`
+ * blocks via `analyzeVueSfc`. For non-`.vue` script pages (`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`,
+ * `.mjs`), scans the TS/JS source directly. Ignores comments and strings so non-code occurrences
+ * never match. Returns `{ kind: 'default' }` when `definePageMeta` is absent or omits `layout`,
+ * `{ kind: 'none' }` for `layout: false` (or `''`), `{ kind: 'static', name }` for a static string
+ * literal, and `{ kind: 'dynamic' }` for shorthands, spreads, non-object calls, or non-literal
+ * expressions so runtime-dynamic layouts are never statically composed.
  */
-export function staticNuxtLayoutOf(source: string): StaticLayoutChoice {
+export function staticNuxtLayoutOf(source: string, filename?: string): StaticLayoutChoice {
   let scripts: readonly { readonly content: string }[];
-  try {
-    scripts = analyzeVueSfc(source, 'page.vue').scripts;
-  } catch {
-    return { kind: 'dynamic' };
+  if (filename !== undefined && !filename.endsWith('.vue')) {
+    scripts = [{ content: source }];
+  } else {
+    try {
+      scripts = analyzeVueSfc(source, filename ?? 'page.vue').scripts;
+    } catch {
+      return { kind: 'dynamic' };
+    }
   }
   for (const script of scripts) {
     const call = findDefinePageMetaCall(script.content);
@@ -467,8 +477,9 @@ function layoutNameOf(stem: string): string {
 }
 
 /**
- * Plans a Nuxt pages + layouts tree: one record per `.vue` page, nested the way Nuxt nests them,
- * with static `app/layouts/<name>.layout.{gql,ts}` records wired as ancestors for composition.
+ * Plans a Nuxt pages + layouts tree: one record per `.vue` or script (`.ts`/`.tsx`/`.js`/`.jsx`/`.mts`/`.mjs`)
+ * page, nested the way Nuxt nests them, with static `app/layouts/<name>.layout.{gql,ts}` records
+ * wired as ancestors for composition.
  */
 export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingConfig): RoutePlan {
   const artifacts = input.artifacts === undefined ? undefined : new Set(input.artifacts);
@@ -481,7 +492,6 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
   const extensions = documentExtensionsOf(input.config.routing);
 
   const pages = new Map<string, PageFile>();
-  const scriptPages: string[] = [];
   const layouts = new Map<string, PageFile>();
   const filesByRelative = new Map<string, { readonly absolute: string; readonly source: string }>();
 
@@ -492,24 +502,40 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
 
     if (pagesPrefix === '' || relative.startsWith(pagesPrefix)) {
       const key = relative.slice(pagesPrefix.length);
-      if (key.endsWith(NUXT_PAGE_MODULE_SUFFIX)) {
-        continue;
-      }
-      if (SCRIPT_PAGE.test(key)) {
-        scriptPages.push(key);
+      if (
+        key.endsWith(NUXT_PAGE_MODULE_SUFFIX) ||
+        key.endsWith(NUXT_LAYOUT_MODULE_SUFFIX) ||
+        DECLARATION_FILE.test(key)
+      ) {
         continue;
       }
       if (key.endsWith('.vue')) {
         const stem = key.slice(0, -'.vue'.length).replace(MODE_SUFFIX, '');
         pages.set(stem, { key, stem, absolute: toPosix(absolute) });
+      } else if (SCRIPT_PAGE.test(key)) {
+        const stem = key.replace(SCRIPT_PAGE, '').replace(MODE_SUFFIX, '');
+        if (!pages.has(stem)) {
+          pages.set(stem, { key, stem, absolute: toPosix(absolute) });
+        }
       }
       continue;
     }
 
     if (layoutsPrefix !== undefined && relative.startsWith(layoutsPrefix)) {
       const key = relative.slice(layoutsPrefix.length);
+      if (
+        key.endsWith(NUXT_LAYOUT_MODULE_SUFFIX) ||
+        key.endsWith(NUXT_PAGE_MODULE_SUFFIX) ||
+        DECLARATION_FILE.test(key)
+      ) {
+        continue;
+      }
       if (key.endsWith('.vue')) {
         const stem = key.slice(0, -'.vue'.length).replace(MODE_SUFFIX, '');
+        const layoutName = layoutNameOf(stem);
+        layouts.set(layoutName, { key, stem, absolute: toPosix(absolute) });
+      } else if (SCRIPT_PAGE.test(key)) {
+        const stem = key.replace(SCRIPT_PAGE, '').replace(MODE_SUFFIX, '');
         const layoutName = layoutNameOf(stem);
         if (!layouts.has(layoutName)) {
           layouts.set(layoutName, { key, stem, absolute: toPosix(absolute) });
@@ -641,46 +667,6 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
     };
   };
 
-  const pageLoaderStems = new Map<string, string>();
-  for (const document of input.documents) {
-    const relative = toPosix(document.relativePath);
-    if (pagesPrefix !== '' && !relative.startsWith(pagesPrefix)) {
-      continue;
-    }
-    const inside = relative.slice(pagesPrefix.length);
-    const extension = extensions.find((entry) => inside.endsWith(`.page${entry}`));
-    if (extension !== undefined) {
-      pageLoaderStems.set(inside.slice(0, -`.page${extension}`.length), relative);
-    }
-  }
-  for (const relative of filesByRelative.keys()) {
-    if (pagesPrefix !== '' && !relative.startsWith(pagesPrefix)) {
-      continue;
-    }
-    const inside = relative.slice(pagesPrefix.length);
-    if (inside.endsWith(NUXT_PAGE_MODULE_SUFFIX)) {
-      const stem = inside.slice(0, -NUXT_PAGE_MODULE_SUFFIX.length);
-      if (!pageLoaderStems.has(stem)) {
-        pageLoaderStems.set(stem, relative);
-      }
-    }
-  }
-  for (const key of scriptPages) {
-    const stem = key.replace(SCRIPT_PAGE, '').replace(MODE_SUFFIX, '');
-    const document = pageLoaderStems.get(stem);
-    if (document === undefined || pages.has(stem)) {
-      continue;
-    }
-    warnings.push({
-      code: 'FLM3017',
-      file: document,
-      message:
-        `"${document}" is the document of the page "${pagesPrefix}${key}", but only a .vue page can ` +
-        'export a generated loader, so the page has none and usePageQuery() fails there (FLM4010). ' +
-        'Make the page a .vue component, or read the document with useQuery in the page.',
-    });
-  }
-
   const layoutRoutes = new Map<string, PlannedRoute>();
   if (layoutsPrefix !== undefined) {
     for (const [layoutName, layoutFile] of [...layouts.entries()].toSorted(([a], [b]) =>
@@ -716,7 +702,7 @@ export function planNuxtRoutes(input: PlanRoutesInput, routing: ResolvedRoutingC
     const loader = resolveRoleLoader(page, pagesPrefix, 'page', path, params);
     let parentName = parentPage?.key;
     if (parentPage === undefined) {
-      const choice = staticNuxtLayoutOf(input.files[page.absolute] ?? '');
+      const choice = staticNuxtLayoutOf(input.files[page.absolute] ?? '', page.absolute);
       const layoutName =
         choice.kind === 'default' ? 'default' : choice.kind === 'static' ? choice.name : undefined;
       const layoutRoute = layoutName === undefined ? undefined : layoutRoutes.get(layoutName);
