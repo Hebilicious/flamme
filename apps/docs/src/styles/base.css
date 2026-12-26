@@ -206,6 +206,17 @@ pre {
   color: var(--text-strong);
   font-size: 0.87em;
 }
+.highlights {
+  background: transparent;
+  font-variant-ligatures: none;
+}
+.highlights,
+.highlights span {
+  color: color-mix(in srgb, var(--hls-dark, var(--text-strong)) 81%, white);
+}
+html[data-theme='light'] :is(.highlights, .highlights span) {
+  color: color-mix(in srgb, var(--hls-light, var(--text-strong)) 78%, black);
+}
 
 .studio,
 .lab,
@@ -265,12 +276,14 @@ html[data-theme='light'] .wordmark {
   background: linear-gradient(175deg, #3d210e, #95561f 40%, #49260e 64%, #ad6a27);
   mask: url('/wordmark.svg') center / contain no-repeat;
 }
+@keyframes refracted-light {
+  to {
+    background-position: 100% 50%;
+  }
+}
 @media (forced-colors: none) {
-  .landing :is(h1, h2),
-  .body h1,
-  .body h2:not(:target),
   .prismatic-heading,
-  .proofs-title {
+  .prismatic-headings :is(h1, h2) {
     background: var(--spectral) 0% 50% / 175% 100%;
     background-clip: text;
     color: transparent;
@@ -278,42 +291,27 @@ html[data-theme='light'] .wordmark {
     padding-inline-end: 0.04em;
     animation: refracted-light 15s ease-in-out alternate infinite;
   }
-  .landing :is(h1, h2) em {
-    background: var(--gilt);
-    background-clip: text;
-    color: transparent;
-    padding-inline-end: 0.075em;
-  }
 }
-@keyframes refracted-light {
+@keyframes rising {
+  from {
+    opacity: 0.6;
+    translate: 0 12px;
+  }
   to {
-    background-position: 100% 50%;
+    opacity: 1;
+    translate: 0 0;
   }
 }
 
 .facet,
-.switches button,
-.style-switch-tab,
-.pm-switch-tab,
-.files-tab {
+.switches button {
   position: relative;
   overflow: hidden;
   transition:
     color 0.24s,
     box-shadow 0.24s;
 }
-:is(.facet, .switches button, .style-switch-tab, .files-tab):is(
-  :hover,
-  [aria-current],
-  [aria-pressed='true'],
-  [aria-selected='true']
-),
-.pm-switch-tab:hover,
-html:not([data-pm]) .pm-switch-tab[data-pm='pnpm'],
-html[data-pm='pnpm'] .pm-switch-tab[data-pm='pnpm'],
-html[data-pm='npm'] .pm-switch-tab[data-pm='npm'],
-html[data-pm='yarn'] .pm-switch-tab[data-pm='yarn'],
-html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
+:is(.facet, .switches button):is(:hover, [aria-current], [aria-pressed='true']) {
   background: var(--facet);
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--metal) 25%, transparent),
@@ -321,7 +319,7 @@ html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
     inset 0 -1px 0 color-mix(in srgb, var(--sky) 18%, transparent);
   color: var(--text-strong);
 }
-:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab, .files-tab)::before {
+:is(.facet, .switches button)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -336,7 +334,7 @@ html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
     transparent 72%
   );
 }
-:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab, .files-tab):hover::before {
+:is(.facet, .switches button):hover::before {
   animation: specular 0.85s both;
 }
 
@@ -362,49 +360,6 @@ html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .directory a:hover svg {
-    transform: scale(1.1);
-    color: var(--accent);
-  }
-  .directory svg {
-    transition:
-      transform 0.4s,
-      color 0.4s;
-  }
-  .directory a:last-child circle {
-    transform-origin: center;
-    animation: spin 28s linear infinite;
-  }
-  .directory a:hover svg path {
-    stroke-dasharray: 130;
-    animation: draw-path 1.15s ease-out;
-  }
-  @keyframes draw-path {
-    from {
-      stroke-dashoffset: 130;
-    }
-  }
-  @supports (animation-timeline: view()) {
-    .lesson > :is(.eyebrow, .intro, .studio, .lab),
-    .directory,
-    .diagram {
-      animation: rising linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 25%;
-    }
-    @keyframes rising {
-      from {
-        opacity: 0.6;
-        translate: 0 12px;
-      }
-      to {
-        opacity: 1;
-        translate: 0 0;
-      }
-    }
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -21,6 +21,7 @@ import {
   watch,
 } from 'vue';
 import ArticleBody, { type ArticleBody$key } from './ArticleBody.gql';
+import ProseBody from '../ProseBody.vue';
 import { applyPm, currentPm } from '../../pm-switch.js';
 import { applyStyle, currentStyle } from '../../style-switch.js';
 import {
@@ -215,11 +216,11 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
           </ul>
         </div>
       </nav>
-      <div class="prose">
+      <div ref="body" class="prose">
         <slot />
-        <div v-if="article.titleHtml" class="body" v-html="article.titleHtml" />
+        <ProseBody v-if="article.titleHtml" :html="article.titleHtml" />
         <slot name="afterTitle" />
-        <div ref="body" class="body" data-testid="page-body" v-html="article.html" />
+        <ProseBody :html="article.html" test-id="page-body" />
       </div>
     </template>
     <p v-else class="loading" data-testid="page-loading">Loading…</p>
@@ -372,5 +373,227 @@ onBeforeUnmount(() => window.removeEventListener('scroll', track));
   .columns.benchmark-article .outline ul {
     padding-bottom: 1rem;
   }
+}
+
+.prose :deep(.diagram) {
+  margin: 1.8rem 0;
+}
+.prose :deep(.diagram-body) {
+  position: relative;
+  container-type: inline-size;
+  padding: clamp(0.5rem, 1.35vw, 1.25rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  background:
+    radial-gradient(var(--border) 0.65px, transparent 0.85px) 0 0 / 14px 14px,
+    var(--bg-raised);
+  overflow-x: auto;
+}
+.prose :deep(.diagram-body::before) {
+  content: '';
+  position: absolute;
+  inset: 0 35% auto 0;
+  height: 1px;
+  background: var(--beam);
+  opacity: 0.75;
+}
+.prose :deep(.diagram figcaption) {
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--text-faint);
+}
+.prose :deep(.figure-svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 48rem;
+  margin: auto;
+}
+.prose :deep(.figure-svg[data-figure='nested-fragments']) {
+  max-width: 32rem;
+}
+.prose :deep(.fig-compact) {
+  display: none;
+}
+@container (max-width: 34rem) {
+  .prose :deep(.fig-wide) {
+    display: none;
+  }
+  .prose :deep(.fig-compact) {
+    display: block;
+  }
+}
+.prose :deep(.fig-node) {
+  color: var(--metal);
+}
+.prose :deep(.fig-node:nth-of-type(3n)) {
+  color: var(--sky);
+}
+.prose :deep(.fig-node:nth-of-type(3n + 1)) {
+  color: var(--violet);
+}
+.prose :deep(.fig-node:last-child) {
+  color: var(--ok);
+}
+.prose :deep(.fig-box) {
+  fill: color-mix(in srgb, currentColor 6%, var(--code-bg));
+  stroke: color-mix(in srgb, currentColor 40%, var(--bg));
+  stroke-width: 1.3;
+}
+.prose :deep(.fig-shadow) {
+  fill: var(--bg);
+  stroke: var(--border);
+}
+.prose :deep(.fig-rim) {
+  stroke: currentColor;
+  opacity: 0.7;
+}
+.prose :deep(.fig-title) {
+  font-weight: 750;
+  fill: var(--text-strong);
+}
+.prose :deep(.fig-detail) {
+  font-family: var(--mono);
+  fill: currentColor;
+}
+.prose :deep(.fig-light) {
+  fill: currentColor;
+  filter: drop-shadow(0 0 5px currentColor);
+}
+.prose :deep(.fig-wire) {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.prose :deep(.fig-link) {
+  opacity: 0.55;
+}
+.prose :deep(.fig-pulse) {
+  stroke: var(--accent-strong);
+  stroke-width: 3.5;
+  stroke-dasharray: 12 108;
+  filter: drop-shadow(0 0 4px var(--accent-bright));
+  animation: transmit 2.3s linear infinite;
+}
+@keyframes transmit {
+  from {
+    stroke-dashoffset: 12;
+  }
+  to {
+    stroke-dashoffset: -108;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .prose :deep(.diagram) {
+      animation: rising linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 25%;
+    }
+  }
+}
+
+.prose :deep(.agent-prompt-card) {
+  position: relative;
+  margin: 1.5rem 0 2rem;
+  border: 1px solid color-mix(in srgb, var(--metal) 38%, var(--border));
+  border-radius: var(--radius);
+  background:
+    radial-gradient(ellipse 68% 90% at 100% 0%, var(--wash), transparent 72%),
+    linear-gradient(155deg, var(--bg-raised), var(--code-bg));
+  box-shadow: var(--shadow), var(--glint);
+  overflow: hidden;
+}
+.prose :deep(.agent-prompt-card::before) {
+  content: '';
+  position: absolute;
+  inset: 0 28% auto 0;
+  height: 1px;
+  background: var(--beam);
+  opacity: 0.85;
+}
+.prose :deep(.agent-prompt-top) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  padding: 1.15rem 1.35rem;
+  flex-wrap: wrap;
+}
+.prose :deep(.agent-prompt-copy) {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+.prose :deep(.agent-prompt-eyebrow) {
+  margin: 0 0 0.3rem;
+  color: var(--metal);
+  font: 600 0.68rem/1.4 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.prose :deep(.agent-prompt-heading) {
+  margin: 0 0 0.28rem;
+  color: var(--text-strong);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.prose :deep(.agent-prompt-desc) {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+.prose :deep(.agent-prompt-actions) {
+  flex: none;
+}
+.prose :deep(.agent-prompt-card .agent-prompt-cta) {
+  padding: 0.62rem 1.05rem;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  border-radius: 8px;
+  background: var(--facet);
+  color: var(--text-strong);
+  font-size: 0.84rem;
+  font-weight: 650;
+  box-shadow: var(--shadow);
+}
+.prose :deep(.agent-prompt-card .agent-prompt-cta:is(:hover, :focus-visible)) {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.prose :deep(.agent-prompt-preview) {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--code-bg) 70%, transparent);
+}
+.prose :deep(.agent-prompt-preview summary) {
+  cursor: pointer;
+  padding: 0.6rem 1.35rem;
+  color: var(--text-soft);
+  font: 600 0.78rem/1.4 var(--mono);
+  letter-spacing: 0.03em;
+  user-select: none;
+}
+.prose :deep(.agent-prompt-preview summary:hover) {
+  color: var(--text-strong);
+}
+.prose :deep(.agent-prompt-preview pre) {
+  margin: 0;
+  padding: 0.85rem 1.35rem 1.15rem;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.prose :deep(.agent-prompt-preview code) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 0.8rem;
+  line-height: 1.65;
 }
 </style>
