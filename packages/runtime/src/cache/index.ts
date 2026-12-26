@@ -931,7 +931,7 @@ export class Cache {
         } else {
           this.#ssrStreamLists.set(ownershipKey, {
             state: 'ssr-owned',
-            serialized: `present:${JSON.stringify(nextLinks)}`,
+            serialized: serializeSsrListField({ found: true, value: nextLinks }),
           });
         }
       } else {
@@ -941,7 +941,7 @@ export class Cache {
         } else {
           this.#ssrStreamLists.set(ownershipKey, {
             state: 'ssr-owned',
-            serialized: `present:${JSON.stringify(next)}`,
+            serialized: serializeSsrListField({ found: true, value: next }),
           });
         }
       }
