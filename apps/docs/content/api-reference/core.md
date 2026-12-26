@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 176
+exports: 182
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -1678,6 +1678,86 @@ interface OperationsDiffSummary {
 }
 ```
 
+### `generateDocumentFixture`
+
+`function` · `src/fixture.ts`
+
+```ts
+async function generateDocumentFixture(
+  config: ResolvedConfig,
+  name: string,
+  options?: DocumentFixtureOptions,
+): Promise<DocumentFixtureResult>;
+```
+
+### `CustomScalarFixture`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface CustomScalarFixture {
+  readonly name: string;
+  readonly tsType?: string;
+  readonly example: unknown;
+}
+```
+
+### `DocumentFixture`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface DocumentFixture {
+  readonly name: string;
+  readonly kind: ArtifactKind;
+  readonly rootType: string;
+  readonly seed: number;
+  readonly data: Record<string, unknown>;
+  readonly variables?: Record<string, unknown>;
+  readonly customScalars: readonly CustomScalarFixture[];
+  readonly selectedTypes: Readonly<Record<string, string>>;
+}
+```
+
+### `DocumentFixtureOptions`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface DocumentFixtureOptions {
+  readonly fragment?: boolean | undefined;
+  readonly type?: string | undefined;
+  readonly seed?: number | undefined;
+  readonly client?: string | undefined;
+}
+```
+
+### `DocumentFixtureResult`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface DocumentFixtureResult {
+  readonly fixture?: DocumentFixture;
+  readonly available: readonly string[];
+  readonly diagnostics: readonly Diagnostic[];
+  readonly invalidType?: InvalidTypeDetail;
+  readonly client?: string;
+}
+```
+
+### `InvalidTypeDetail`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface InvalidTypeDetail {
+  readonly requested: string;
+  readonly abstractType: string;
+  readonly possibleTypes: readonly string[];
+}
+```
+
 ### `fragmentImportViolation`
 
 `function` · `src/fragment-ownership.ts`
@@ -1818,6 +1898,7 @@ interface NativeModule {
   analyzeImpact?(requestJson: string): string;
   analyzeCardinality?(requestJson: string): string;
   analyzeDiff?(requestJson: string): string;
+  generateFixture?(requestJson: string): string;
   lspCreateSession?(presetJson: string): number;
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   lspCloseSession?(sessionId: number): void;

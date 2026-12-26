@@ -22,6 +22,7 @@ import {
 } from './acidcatgen/catalog.js';
 import {
   documentExplain,
+  documentFixture,
   fragmentRefs,
   operationsDiff,
   projectCheck,
@@ -34,6 +35,7 @@ import {
 import {
   formatDiff,
   formatExplanation,
+  formatFixture,
   formatImpact,
   formatReferences,
   formatUsage,
@@ -119,6 +121,13 @@ export const flammeCliOutput: CliOutput = {
       value: (report) => {
         const lines = formatDiagnosticLines(report.diagnostics);
         lines.push(...formatExplanation(report.document, report.client));
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(documentFixture, {
+      value: (report) => {
+        const lines = formatDiagnosticLines(report.diagnostics);
+        lines.push(...formatFixture(report));
         return lines.join('\n');
       },
     }),

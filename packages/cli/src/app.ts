@@ -62,6 +62,15 @@ export const documentExplain = capability({
   },
 });
 
+/** `document.fixture` (`flamme fixture`). */
+export const documentFixture = capability({
+  ...catalog.documentFixture,
+  run: async (input, { context }) => {
+    const { executeFixture } = await import('./commands/fixture.js');
+    return await executeFixture(context.cwd, input);
+  },
+});
+
 /** `fragment.refs` (`flamme refs`). */
 export const fragmentRefs = capability({
   ...catalog.fragmentRefs,
@@ -150,6 +159,7 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
   ...catalog.application,
   capabilities: [
     documentExplain,
+    documentFixture,
     fragmentRefs,
     lspServe,
     mcpServe,
