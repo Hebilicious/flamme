@@ -1481,11 +1481,11 @@ describe('streaming SSR @stream list protocol', () => {
       kind: 'list' as const,
       initialCount: 1,
     };
-    const tagsArtifact: Artifact<'query', { readonly tags: readonly string[] }> = {
+    const tagsArtifact: Artifact<'query', { readonly tags: readonly string[] | null }> = {
       name: 'PropStreamTags',
       kind: 'query',
       hash: 'prop-stream-tags-hash',
-      raw: 'query PropStreamTags { tags @stream(initialCount: 1, label: "tags") }',
+      raw: 'query PropStreamTags { tags @stream(initialCount: 0, label: "tags") }',
       rootType: 'Query',
       stripVariables: [],
       pluginData: {},
@@ -1495,7 +1495,8 @@ describe('streaming SSR @stream list protocol', () => {
         fields: {
           tags: {
             type: 'String',
-            modifiers: '[String!]!',
+            modifiers: '[String!]',
+            nullable: true,
             keyRaw: 'tags',
             visible: true,
             defer: tagsSpec,
@@ -1506,7 +1507,7 @@ describe('streaming SSR @stream list protocol', () => {
 
     type Step =
       | { readonly kind: 'chunk'; readonly items: readonly string[] }
-      | { readonly kind: 'browserEdit'; readonly items: readonly string[] }
+      | { readonly kind: 'browserEdit'; readonly items: readonly string[] | null }
       | { readonly kind: 'optimisticWrite'; readonly items: readonly string[] }
       | { readonly kind: 'optimisticClear' }
       | { readonly kind: 'settle'; readonly status: 'ready' | 'failed' };
@@ -1518,7 +1519,10 @@ describe('streaming SSR @stream list protocol', () => {
       }),
       fc.record({
         kind: fc.constant('browserEdit' as const),
-        items: fc.array(fc.constantFrom('s0', 's1', 'b1', 'b2'), { minLength: 1, maxLength: 2 }),
+        items: fc.oneof(
+          fc.constant(null),
+          fc.array(fc.constantFrom('s0', 's1', 'b1', 'b2'), { minLength: 0, maxLength: 2 }),
+        ),
       }),
       fc.record({
         kind: fc.constant('optimisticWrite' as const),
@@ -1532,116 +1536,162 @@ describe('streaming SSR @stream list protocol', () => {
     );
 
     fc.assert(
-      fc.property(fc.array(stepArb, { minLength: 1, maxLength: 12 }), (steps) => {
-        const browserClient = createClient({ fetch: async () => ({ data: {} }) });
-        const initial: readonly string[] = ['s0'];
-        browserClient.cache.write({
-          selection: tagsArtifact.selection,
-          data: { tags: initial },
-          variables: {},
-        });
-        browserClient.hydratePendingDeferred([
-          {
-            recordId: '_ROOT_',
-            label: 'tags',
-            path: ['tags'],
-            kind: 'list',
-            fieldKey: 'tags',
-            initialCount: 1,
-          },
-        ]);
+      fc.property(
+        fc.constantFrom<readonly string[]>([], ['s0']),
+        fc.array(stepArb, { minLength: 1, maxLength: 12 }),
+        (initial, steps) => {
+          const browserClient = createClient({ fetch: async () => ({ data: {} }) });
+          browserClient.cache.write({
+            selection: tagsArtifact.selection,
+            data: { tags: initial },
+            variables: {},
+          });
+          browserClient.hydratePendingDeferred([
+            {
+              recordId: '_ROOT_',
+              label: 'tags',
+              path: ['tags'],
+              kind: 'list',
+              fieldKey: 'tags',
+              initialCount: initial.length,
+            },
+          ]);
 
-        let expectedBase: readonly string[] = [...initial];
-        let ssrIndex = initial.length;
-        let browserOwned = false;
-        let settled = false;
-        let optimisticLayer: ReturnType<typeof browserClient.cache.createLayer> | null = null;
+          let expectedBase: readonly string[] | null = [...initial];
+          let ssrIndex = initial.length;
+          let browserOwned = false;
+          let settled = false;
+          let optimisticLayer: ReturnType<typeof browserClient.cache.createLayer> | null = null;
 
-        for (const step of steps) {
-          if (settled) {
-            break;
+          for (const step of steps) {
+            if (settled) {
+              break;
+            }
+            if (step.kind === 'browserEdit') {
+              browserClient.cache.write({
+                selection: tagsArtifact.selection,
+                data: { tags: step.items },
+                variables: {},
+              });
+              if (JSON.stringify(step.items) !== JSON.stringify(expectedBase)) {
+                browserOwned = true;
+              }
+              expectedBase = step.items === null ? null : [...step.items];
+            } else if (step.kind === 'optimisticWrite') {
+              if (optimisticLayer !== null) {
+                browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
+              }
+              optimisticLayer = browserClient.cache.createLayer(true);
+              browserClient.cache.write({
+                selection: tagsArtifact.selection,
+                data: { tags: step.items },
+                variables: {},
+                layer: optimisticLayer,
+              });
+            } else if (step.kind === 'optimisticClear') {
+              if (optimisticLayer !== null) {
+                browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
+                optimisticLayer = null;
+              }
+            } else if (step.kind === 'chunk') {
+              browserClient.applyStreamPatch({
+                v: 2,
+                deferred: [],
+                streamItems: [
+                  {
+                    recordId: '_ROOT_',
+                    fieldKey: 'tags',
+                    path: ['tags'],
+                    label: 'tags',
+                    index: ssrIndex,
+                    storage: 'values',
+                    items: step.items,
+                    done: false,
+                  },
+                ],
+                hasNext: true,
+              });
+              if (!browserOwned && expectedBase !== null) {
+                expectedBase = [...expectedBase, ...step.items];
+              }
+              ssrIndex += step.items.length;
+            } else {
+              browserClient.applyStreamPatch({
+                v: 2,
+                deferred: [
+                  {
+                    recordId: '_ROOT_',
+                    label: 'tags',
+                    path: ['tags'],
+                    fieldKey: 'tags',
+                    status: step.status,
+                  },
+                ],
+                hasNext: false,
+              });
+              settled = true;
+            }
+
+            const baseValue = browserClient.cache.storage.resolve(
+              '_ROOT_',
+              'tags',
+              browserClient.cache.storage.baseLayer(),
+            ).value;
+            expect(baseValue).toEqual(expectedBase);
           }
-          if (step.kind === 'browserEdit') {
-            browserClient.cache.write({
-              selection: tagsArtifact.selection,
-              data: { tags: step.items },
-              variables: {},
-            });
-            if (JSON.stringify(step.items) !== JSON.stringify(expectedBase)) {
-              browserOwned = true;
-            }
-            expectedBase = [...step.items];
-          } else if (step.kind === 'optimisticWrite') {
-            if (optimisticLayer !== null) {
-              browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
-            }
-            optimisticLayer = browserClient.cache.createLayer(true);
-            browserClient.cache.write({
-              selection: tagsArtifact.selection,
-              data: { tags: step.items },
-              variables: {},
-              layer: optimisticLayer,
-            });
-          } else if (step.kind === 'optimisticClear') {
-            if (optimisticLayer !== null) {
-              browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
-              optimisticLayer = null;
-            }
-          } else if (step.kind === 'chunk') {
-            browserClient.applyStreamPatch({
-              v: 2,
-              deferred: [],
-              streamItems: [
-                {
-                  recordId: '_ROOT_',
-                  fieldKey: 'tags',
-                  path: ['tags'],
-                  label: 'tags',
-                  index: ssrIndex,
-                  storage: 'values',
-                  items: step.items,
-                  done: false,
-                },
-              ],
-              hasNext: true,
-            });
-            if (!browserOwned) {
-              expectedBase = [...expectedBase, ...step.items];
-            }
-            ssrIndex += step.items.length;
-          } else {
-            browserClient.applyStreamPatch({
-              v: 2,
-              deferred: [
-                {
-                  recordId: '_ROOT_',
-                  label: 'tags',
-                  path: ['tags'],
-                  fieldKey: 'tags',
-                  status: step.status,
-                },
-              ],
-              hasNext: false,
-            });
-            settled = true;
+
+          if (optimisticLayer !== null) {
+            browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
           }
-
-          const baseValue = browserClient.cache.storage.resolve(
-            '_ROOT_',
-            'tags',
-            browserClient.cache.storage.baseLayer(),
-          ).value;
-          expect(baseValue).toEqual(expectedBase);
-        }
-
-        if (optimisticLayer !== null) {
-          browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
-        }
-        expect(browserClient.readQuery(tagsArtifact, {}).data?.tags).toEqual(expectedBase);
-        browserClient.dispose();
-      }),
-      { numRuns: 60 },
+          expect(browserClient.readQuery(tagsArtifact, {}).data?.tags).toEqual(expectedBase);
+          browserClient.dispose();
+        },
+      ),
+      { numRuns: 80 },
     );
+
+    const nullBrowser = createClient({ fetch: async () => ({ data: {} }) });
+    nullBrowser.cache.write({
+      selection: tagsArtifact.selection,
+      data: { tags: [] },
+      variables: {},
+    });
+    nullBrowser.hydratePendingDeferred([
+      {
+        recordId: '_ROOT_',
+        label: 'tags',
+        path: ['tags'],
+        kind: 'list',
+        fieldKey: 'tags',
+        initialCount: 0,
+      },
+    ]);
+    nullBrowser.cache.write({
+      selection: tagsArtifact.selection,
+      data: { tags: null },
+      variables: {},
+    });
+    nullBrowser.applyStreamPatch({
+      v: 2,
+      deferred: [
+        { recordId: '_ROOT_', label: 'tags', path: ['tags'], fieldKey: 'tags', status: 'ready' },
+      ],
+      streamItems: [
+        {
+          recordId: '_ROOT_',
+          fieldKey: 'tags',
+          path: ['tags'],
+          label: 'tags',
+          index: 0,
+          storage: 'values',
+          items: ['s1'],
+          done: true,
+        },
+      ],
+      hasNext: false,
+    });
+    expect(nullBrowser.readQuery(tagsArtifact, {}).data?.tags).toBeNull();
+    nullBrowser.dispose();
   });
 
   it('keeps concurrent parameterized @stream queries isolated across hydration and settlement', async () => {

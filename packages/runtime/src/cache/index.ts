@@ -109,6 +109,14 @@ function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map
   return created;
 }
 
+/** Distinguishes absent fields, `null`, empty lists, and populated lists for SSR stream ownership. */
+function serializeSsrListField(resolved: {
+  readonly found: boolean;
+  readonly value: unknown;
+}): string {
+  return resolved.found ? `present:${JSON.stringify(resolved.value)}` : 'absent';
+}
+
 /**
  * Explicit ownership state for one `(recordId, fieldKey)` list while receiving incremental SSR
  * `@stream` chunks on the browser:
@@ -803,8 +811,7 @@ export class Cache {
       const recordId = key.slice(0, sep);
       const fieldKey = key.slice(sep + 1);
       const resolved = this.storage.resolve(recordId, fieldKey, base);
-      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : [];
-      if (JSON.stringify(current) !== ownership.serialized) {
+      if (serializeSsrListField(resolved) !== ownership.serialized) {
         this.#ssrStreamLists.set(key, { state: 'browser-owned' });
       }
     }
@@ -830,8 +837,10 @@ export class Cache {
     }
     const base = this.storage.baseLayer();
     const resolved = this.storage.resolve(recordId, fieldKey, base);
-    const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : [];
-    this.#ssrStreamLists.set(key, { state: 'ssr-owned', serialized: JSON.stringify(current) });
+    this.#ssrStreamLists.set(key, {
+      state: 'ssr-owned',
+      serialized: serializeSsrListField(resolved),
+    });
   }
 
   /** Releases SSR stream ownership for one settled `(recordId, fieldKey)` list. */
@@ -892,8 +901,7 @@ export class Cache {
         continue;
       }
       const resolved = this.storage.resolve(listPatch.recordId, listPatch.fieldKey, base);
-      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
-      if (ownership !== undefined && JSON.stringify(current ?? []) !== ownership.serialized) {
+      if (ownership !== undefined && serializeSsrListField(resolved) !== ownership.serialized) {
         if (listPatch.done) {
           this.#ssrStreamLists.delete(ownershipKey);
         } else {
@@ -901,12 +909,17 @@ export class Cache {
         }
         continue;
       }
-      if (ownership === undefined && current !== undefined && current.length > listPatch.index) {
+      if (
+        ownership === undefined &&
+        resolved.found &&
+        (!Array.isArray(resolved.value) || resolved.value.length > listPatch.index)
+      ) {
         if (!listPatch.done) {
           this.#ssrStreamLists.set(ownershipKey, { state: 'browser-owned' });
         }
         continue;
       }
+      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
       const next = spliceStreamItems(current ?? [], listPatch.items, listPatch.index);
       if (listPatch.storage === 'links') {
         const nextLinks = next.filter(
@@ -918,7 +931,7 @@ export class Cache {
         } else {
           this.#ssrStreamLists.set(ownershipKey, {
             state: 'ssr-owned',
-            serialized: JSON.stringify(nextLinks),
+            serialized: `present:${JSON.stringify(nextLinks)}`,
           });
         }
       } else {
@@ -928,7 +941,7 @@ export class Cache {
         } else {
           this.#ssrStreamLists.set(ownershipKey, {
             state: 'ssr-owned',
-            serialized: JSON.stringify(next),
+            serialized: `present:${JSON.stringify(next)}`,
           });
         }
       }

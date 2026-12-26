@@ -2146,7 +2146,13 @@ class Cache {
   hasSerializedChanges(): boolean;
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
-  trackSsrStreamList(recordId: RecordId, fieldKey: string): void;
+  trackSsrStreamList(
+    recordId: RecordId,
+    fieldKey: string,
+    options?: {
+      readonly browserOwned?: boolean;
+    },
+  ): void;
   releaseSsrStreamList(recordId: RecordId, fieldKey: string): void;
   clearSsrStreamLists(): void;
   applyStreamDelta(
