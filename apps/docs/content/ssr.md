@@ -50,7 +50,7 @@ await router.isReady();
 const html = await renderToString(app);
 ```
 
-Because loaders seed the normalized cache during navigation, `usePageQuery(Doc)`, `useQuery()`, and `useFragment()` read synchronously during `setup()` with no SSR branches in your components. On the client, initial navigation hits the hydrated cache and sends **0 requests**.
+Because loaders seed the normalized cache during navigation, `usePageQuery(Doc)`, `useQuery()`, `useFragment()`, and `useFragments()` read synchronously during `setup()` with no SSR branches in your components. On the client, initial navigation hits the hydrated cache and sends **0 requests**.
 
 ### Non-route queries with `useAwaitedQuery`
 

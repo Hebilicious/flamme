@@ -66,7 +66,7 @@ await flamme.ready;
 app.use(flamme.plugin);
 ```
 
-Each entry gets its own isolated normalized cache, subscription transport, SSR snapshot, and optional local-first store (`<key>.<name>`), so two schemas can both define a `User` type without collisions. Standard composables (`useQuery`, `useFragment`, `useMutation`, `usePageQuery`) read `artifact.client` and route to the right client automatically (`flamme.clients`, `flamme.locals`, and `flamme.resolver` expose the full registry).
+Each entry gets its own isolated normalized cache, subscription transport, SSR snapshot, and optional local-first store (`<key>.<name>`), so two schemas can both define a `User` type without collisions. Standard composables (`useQuery`, `useFragment`, `useFragments`, `useMutation`, `usePageQuery`) read `artifact.client` and route to the right client automatically (`flamme.clients`, `flamme.locals`, and `flamme.resolver` expose the full registry).
 
 ## Routing across multiple clients
 
