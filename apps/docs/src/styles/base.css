@@ -294,14 +294,15 @@ html[data-theme='light'] .wordmark {
 .facet,
 .switches button,
 .style-switch-tab,
-.pm-switch-tab {
+.pm-switch-tab,
+.files-tab {
   position: relative;
   overflow: hidden;
   transition:
     color 0.24s,
     box-shadow 0.24s;
 }
-:is(.facet, .switches button, .style-switch-tab):is(
+:is(.facet, .switches button, .style-switch-tab, .files-tab):is(
   :hover,
   [aria-current],
   [aria-pressed='true'],
@@ -320,7 +321,7 @@ html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
     inset 0 -1px 0 color-mix(in srgb, var(--sky) 18%, transparent);
   color: var(--text-strong);
 }
-:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab)::before {
+:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab, .files-tab)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -335,7 +336,7 @@ html[data-pm='bun'] .pm-switch-tab[data-pm='bun'] {
     transparent 72%
   );
 }
-:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab):hover::before {
+:is(.facet, .switches button, .style-switch-tab, .pm-switch-tab, .files-tab):hover::before {
   animation: specular 0.85s both;
 }
 

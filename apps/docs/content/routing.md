@@ -78,6 +78,13 @@ check: composition-one-request
 expected: Navigation issues one `Route<record>_<hash>` request without requesting individual participant documents, while keeping the page's own loader on `meta.pageLoaders`.
 ```
 
+```proof
+id: one-request-per-navigation
+claim: Navigating to a page issues one request for its route document, and returning to an already-loaded page issues zero.
+check: one-request-per-navigation
+expected: A cold navigation to `/routing` sends one `DocPage` request; when `/routing` is already cached or revisited, it reads completely from cache with zero requests.
+```
+
 ### What composition costs
 
 Measured across a 402-route project (one query document per record) with the Rust compiler:

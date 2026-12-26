@@ -433,6 +433,7 @@ interface PageRender {
   readonly proofs: ProofContent[];
   readonly anchorCounts: Map<string, number>;
   figures: number;
+  fileGroups: number;
 }
 
 interface FenceSpec {
@@ -489,11 +490,30 @@ function highlight(page: PageRender, code: string, spec: FenceSpec): string {
   return html;
 }
 
+/** Renders a file path with muted directory segments, emphasized filename, and an optional `excerpt` pill. */
+function renderStyledFilePath(caption: string): string {
+  const isExcerpt = /\s+\(excerpt\)$/u.test(caption);
+  const rawPath = isExcerpt ? caption.replace(/\s+\(excerpt\)$/u, '') : caption;
+  const slash = rawPath.lastIndexOf('/');
+  const pathHtml =
+    slash === -1
+      ? `<span class="code-path-file">${escapeHtml(rawPath)}</span>`
+      : `<span class="code-path-dir">${escapeHtml(rawPath.slice(0, slash + 1))}</span><span class="code-path-file">${escapeHtml(rawPath.slice(slash + 1))}</span>`;
+  const excerptHtml = isExcerpt ? '<span class="code-excerpt">excerpt</span>' : '';
+  return `<span class="code-path"><span class="code-path-text">${pathHtml}</span>${excerptHtml}</span>`;
+}
+
 function codeFrame(body: string, spec: FenceSpec, action = COPY_CODE): string {
-  const badge = spec.label === '' ? '' : `<span class="code-lang">${escapeHtml(spec.label)}</span>`;
-  const caption =
-    spec.caption === '' ? '' : `<span class="code-caption">${escapeHtml(spec.caption)}</span>`;
-  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${badge}${caption}${body}${action}</div>`;
+  const hasHeader = spec.caption !== '' || action !== '';
+  let head = '';
+  if (hasHeader) {
+    const meta =
+      spec.caption !== ''
+        ? renderStyledFilePath(spec.caption)
+        : `<span class="code-lang-name">${escapeHtml(spec.label)}</span>`;
+    head = `<header class="code-head"><span class="code-meta">${fileLangIcon(spec.lang)}${meta}</span>${action}</header>`;
+  }
+  return `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${head}${body}</div>`;
 }
 
 /**
@@ -616,6 +636,7 @@ export async function renderMarkdown(
     proofs: [],
     anchorCounts: new Map(),
     figures: 0,
+    fileGroups: 0,
   };
   const errorMetaByCode = options.errorMetaByCode ?? new Map<string, ErrorTooltipMeta>();
   const skipErrorCode = options.skipErrorCode;
@@ -852,9 +873,123 @@ function renderApiIndex(apiPackages: readonly ApiPackageContent[]): string {
   return `<div class="api-index"><ul class="error-index-list api-index-list" role="list">${rows}</ul></div>`;
 }
 
+/** Computes shortest unambiguous tab labels for a `::: files` group (keeping parent dir for `+page`/`+layout`/`index` files). */
+function compactFileLabels(paths: readonly string[]): string[] {
+  const cleanPaths = paths.map((p) => p.replace(/\s+\(excerpt\)$/u, ''));
+  const segments = cleanPaths.map((p) => p.split('/').filter((s) => s.length > 0));
+  const lengths: number[] = segments.map((parts) => {
+    const base = parts.at(-1) ?? '';
+    return parts.length > 1 && /^(?:\+page|\+layout|index)\./u.test(base) ? 2 : 1;
+  });
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const counts = new Map<string, number>();
+    for (let i = 0; i < segments.length; i += 1) {
+      const label = (segments[i] ?? []).slice(-(lengths[i] ?? 1)).join('/');
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    for (let i = 0; i < segments.length; i += 1) {
+      const parts = segments[i] ?? [];
+      const len = lengths[i] ?? 1;
+      const label = parts.slice(-len).join('/');
+      if ((counts.get(label) ?? 0) > 1 && len < parts.length) {
+        lengths[i] = len + 1;
+        changed = true;
+      }
+    }
+  }
+  return segments.map((parts, i) => parts.slice(-(lengths[i] ?? 1)).join('/') || (paths[i] ?? ''));
+}
+
+/** Crisp inline SVG language logo (`14×14`, pure vector paths) for `::: files` tabs. */
+function fileLangIcon(lang: string | null): string {
+  switch (lang) {
+    case 'graphql':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,2.2 13,5.1 13,10.9 8,13.8 3,10.9 3,5.1" fill="none" stroke="#e535ab" stroke-width="1.15"/><polygon points="8,2.2 13,10.9 3,10.9" fill="none" stroke="#e535ab" stroke-width="1.15"/><circle cx="8" cy="2.2" r="1.45" fill="#e535ab"/><circle cx="13" cy="5.1" r="1.45" fill="#e535ab"/><circle cx="13" cy="10.9" r="1.45" fill="#e535ab"/><circle cx="8" cy="13.8" r="1.45" fill="#e535ab"/><circle cx="3" cy="10.9" r="1.45" fill="#e535ab"/><circle cx="3" cy="5.1" r="1.45" fill="#e535ab"/></svg>';
+    case 'vue':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h3.2L8 8.3l3.3-5.8h3.2L8 14 1.5 2.5Z" fill="#42b883"/><path d="M4.7 2.5h2.1L8 4.7l1.2-2.2h2.1L8 8.3 4.7 2.5Z" fill="#35495e"/></svg>';
+    case 'typescript':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.2" y="1.2" width="13.6" height="13.6" rx="2.4" fill="#3178c6"/><path d="M3.4 7.2h4.4v1.1H6.2V12H5V8.3H3.4V7.2Zm5.2 3.2c.3.3.8.5 1.4.5.5 0 .8-.2.8-.5 0-.3-.2-.5-1-.7-1.1-.3-1.8-.7-1.8-1.6 0-.9.8-1.5 2-1.5.7 0 1.4.2 1.8.6l-.6.9c-.3-.2-.7-.4-1.2-.4-.4 0-.7.2-.7.4 0 .3.2.4 1 .6 1.2.3 1.8.8 1.8 1.7 0 1-.8 1.7-2.2 1.7-.9 0-1.6-.3-2.1-.7l.8-1Z" fill="#fff"/></svg>';
+    case 'javascript':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.2" y="1.2" width="13.6" height="13.6" rx="2.4" fill="#f7df1e"/><path d="M6.4 7.2h1.2v3.3c0 1.2-.7 1.8-1.8 1.8-.7 0-1.3-.3-1.6-.8l.9-.7c.2.3.4.4.7.4.4 0 .6-.2.6-.7V7.2Zm2.8 3.2c.3.3.8.5 1.4.5.5 0 .8-.2.8-.5 0-.3-.2-.5-1-.7-1.1-.3-1.8-.7-1.8-1.6 0-.9.8-1.5 2-1.5.7 0 1.4.2 1.8.6l-.6.9c-.3-.2-.7-.4-1.2-.4-.4 0-.7.2-.7.4 0 .3.2.4 1 .6 1.2.3 1.8.8 1.8 1.7 0 1-.8 1.7-2.2 1.7-.9 0-1.6-.3-2.1-.7l.8-1Z" fill="#1a1a1a"/></svg>';
+    case 'json':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3c-1.1 0-1.5.6-1.5 1.6v1.8c0 .8-.4 1.3-1 1.6.6.3 1 .8 1 1.6v1.8c0 1 .4 1.6 1.5 1.6M10 3c1.1 0 1.5.6 1.5 1.6v1.8c0 .8.4 1.3 1 1.6-.6.3-1 .8-1 1.6v1.8c0 1-.4 1.6-1.5 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+    case 'bash':
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5 6.8 8 3 11.5M8 11.5h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    default:
+      return '<svg class="files-tab-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2h5.5L13 5.5V14H4V2Zm5 0v4h4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+  }
+}
+
+/** Renders a `::: files` container into an accessible tabbed file viewer. */
+function renderFilesViewer(page: PageRender, title: string, tokens: readonly Token[]): string {
+  const entries: { readonly spec: FenceSpec; readonly html: string }[] = [];
+  for (const child of tokens) {
+    if (child.type === 'space') continue;
+    if (!isCodeToken(child)) {
+      throw new Error(`${page.source}: ::: files may only contain fenced code blocks`);
+    }
+    const info = child.lang ?? '';
+    if (isProofFence(info)) {
+      throw new Error(`${page.source}: ::: files cannot contain a proof block`);
+    }
+    const spec = parseInfo(info, page, child.text);
+    if (spec.caption === '') {
+      throw new Error(
+        `${page.source}: every fence inside ::: files must include a file path (lang:path/to/file)`,
+      );
+    }
+    entries.push({ spec, html: highlight(page, child.text, spec) });
+  }
+  if (entries.length === 0) {
+    throw new Error(`${page.source}: ::: files must contain at least one fenced code block`);
+  }
+  const groupId = `files-${page.fileGroups}`;
+  page.fileGroups += 1;
+  const label = title === '' ? 'Files' : title;
+  const tabLabels = compactFileLabels(entries.map(({ spec }) => spec.caption));
+  const tabs = entries
+    .map(({ spec }, index) => {
+      const active = index === 0;
+      const shortName = tabLabels[index] ?? spec.caption;
+      return (
+        `<button class="files-tab" type="button" role="tab"` +
+        ` id="${groupId}-tab-${index}"` +
+        ` aria-selected="${active}"` +
+        ` aria-controls="${groupId}-panel-${index}"` +
+        ` tabindex="${active ? 0 : -1}"` +
+        ` title="${escapeAttr(spec.caption)}">` +
+        fileLangIcon(spec.lang) +
+        `<span class="files-tab-name">${escapeHtml(shortName)}</span></button>`
+      );
+    })
+    .join('');
+  const panels = entries
+    .map(({ spec, html }, index) => {
+      const hiddenAttr = index === 0 ? '' : ' hidden';
+      return (
+        `<div class="files-panel" role="tabpanel"` +
+        ` id="${groupId}-panel-${index}"` +
+        ` aria-labelledby="${groupId}-tab-${index}"${hiddenAttr}>` +
+        `<div class="files-bar">${renderStyledFilePath(spec.caption)}${COPY_CODE}</div>` +
+        `<div class="code-block" data-lang="${escapeAttr(spec.label)}">${html}</div>` +
+        `</div>`
+      );
+    })
+    .join('');
+  return (
+    `<div class="files-viewer">` +
+    `<div class="files-tabs" role="tablist" aria-label="${escapeAttr(label)}">${tabs}</div>` +
+    panels +
+    `</div>`
+  );
+}
+
 /**
- * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts, `diagram` figures, the
- * `error-index` block on `/errors`, and the `api-index` block on `/api-reference`.
+ * The `:::` containers: `note`/`tip`/`warning`/`danger` callouts, `diagram` figures, `files`
+ * tabbed file viewers, the `error-index` block on `/errors`, and the `api-index` block on
+ * `/api-reference`.
  */
 function calloutExtension(
   page: PageRender,
@@ -919,6 +1054,9 @@ function calloutExtension(
         const svg = renderFigure(text);
         const caption = `<figcaption>Figure ${page.figures}${title === '' ? '' : ` · ${escapeHtml(title)}`}</figcaption>`;
         return `<figure class="diagram"><div class="diagram-body">${svg}</div>${caption}</figure>`;
+      }
+      if (kind === 'files') {
+        return renderFilesViewer(page, title, nestedTokens(token));
       }
       if (!['note', 'tip', 'warning', 'danger'].includes(kind)) {
         throw new Error(`${page.source}: unknown ::: container ${JSON.stringify(kind)}`);
@@ -1309,6 +1447,44 @@ function renderProofMarkdown(body: string): string {
   return `> **Verified check (\`${id}\`):** ${claim} Expected: ${expected}`;
 }
 
+/** Formats a Markdown fenced code block with optional `lang:path` caption for plain Markdown export. */
+function formatMarkdownFence(marker: string, info: string, bodyLines: readonly string[]): string[] {
+  if (isProofFence(info)) {
+    return [renderProofMarkdown(bodyLines.join('\n'))];
+  }
+  const cleanedInfo = info.replace(STYLE_TAG, '').trim();
+  const colon = cleanedInfo.indexOf(':');
+  const lang = (colon === -1 ? cleanedInfo : cleanedInfo.slice(0, colon)).trim();
+  const caption = colon === -1 ? '' : cleanedInfo.slice(colon + 1).trim();
+  const lines: string[] = [];
+  if (caption !== '') {
+    lines.push(`\`${caption}\``, '');
+  }
+  lines.push(`${marker}${lang}`, ...bodyLines, marker);
+  return lines;
+}
+
+/** Expands the fenced code blocks inside a `::: files` container into plain Markdown using `marked`. */
+export function renderFilesMarkdown(bodyLines: readonly string[]): string[] {
+  const tokens = new Marked({ gfm: true }).lexer(bodyLines.join('\n'));
+  const out: string[] = [];
+  for (const token of tokens) {
+    if (!isCodeToken(token)) continue;
+    const info = token.lang ?? '';
+    const inner = token.text.split('\n');
+    const maxTicks = Math.max(
+      2,
+      ...[...token.text.matchAll(/`+/gu)].map((match) => match[0].length),
+    );
+    const marker = '`'.repeat(maxTicks + 1);
+    if (out.length > 0) {
+      out.push('');
+    }
+    out.push(...formatMarkdownFence(marker, info, inner));
+  }
+  return out;
+}
+
 /**
  * Converts a source documentation page into clean UTF-8 CommonMark/GFM for `/<slug>.md` and
  * `/llms-full.txt`, expanding site-specific `:::` containers, `proof` blocks, and `{style=...}`
@@ -1337,18 +1513,7 @@ function buildPageMarkdown(
         bodyLines.push(lines[j] ?? '');
         j += 1;
       }
-      if (isProofFence(info)) {
-        out.push(renderProofMarkdown(bodyLines.join('\n')));
-      } else {
-        const cleanedInfo = info.replace(STYLE_TAG, '').trim();
-        const colon = cleanedInfo.indexOf(':');
-        const lang = (colon === -1 ? cleanedInfo : cleanedInfo.slice(0, colon)).trim();
-        const caption = colon === -1 ? '' : cleanedInfo.slice(colon + 1).trim();
-        if (caption !== '') {
-          out.push(`\`${caption}\``, '');
-        }
-        out.push(`${marker}${lang}`, ...bodyLines, marker);
-      }
+      out.push(...formatMarkdownFence(marker, info, bodyLines));
       i = j;
       continue;
     }
@@ -1381,6 +1546,8 @@ function buildPageMarkdown(
         if (title !== '') {
           out.push(`_[Diagram: ${title}]_`);
         }
+      } else if (kind === 'files') {
+        out.push(...renderFilesMarkdown(bodyLines));
       } else {
         const label = kind.charAt(0).toUpperCase() + kind.slice(1);
         const heading = title === '' ? `**${label}**` : `**${label}: ${title}**`;
@@ -1556,12 +1723,30 @@ export async function buildContent(): Promise<{
 
   const ordered = rendered.toSorted(compareReadingOrder);
   const items = ordered.map((page) => navItemOf(page));
-  const pages = ordered.map((page, index) =>
-    Object.assign(page, {
-      prev: items[index - 1] ?? null,
-      next: items[index + 1] ?? null,
-    }),
-  );
+  const trackPositions = new Map<boolean, number[]>([
+    [false, []],
+    [true, []],
+  ]);
+  for (let index = 0; index < ordered.length; index += 1) {
+    const page = ordered[index];
+    if (page === undefined) continue;
+    trackPositions.get(page.group === 'Guides')?.push(index);
+  }
+  for (const positions of trackPositions.values()) {
+    for (let pos = 0; pos < positions.length; pos += 1) {
+      const index = positions[pos];
+      if (index === undefined) continue;
+      const page = ordered[index];
+      if (page === undefined) continue;
+      const prevIdx = positions[pos - 1];
+      const nextIdx = positions[pos + 1];
+      Object.assign(page, {
+        prev: prevIdx === undefined ? null : (items[prevIdx] ?? null),
+        next: nextIdx === undefined ? null : (items[nextIdx] ?? null),
+      });
+    }
+  }
+  const pages = ordered;
 
   const sourceBySlug = new Map(sourcePages.map((page) => [page.slug, page]));
   const pageMarkdowns: PageMarkdownAsset[] = pages.flatMap((page) => {
