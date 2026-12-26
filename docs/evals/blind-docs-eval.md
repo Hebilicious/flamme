@@ -14,12 +14,64 @@ Each evaluator scores 5 dimensions from **1** (broken) to **5** (best-in-class) 
 
 ## Score history
 
-| Run          | Date       | Commit    | Target         | Panel                       | Ergonomics | Arch & DX | Accuracy & API | Credibility | 0.1.0 Ready | Verdicts              |
-| ------------ | ---------- | --------- | -------------- | --------------------------- | ---------- | --------- | -------------- | ----------- | ----------- | --------------------- |
-| 2            | 2026-12-20 | `7deffe1` | Production     | Opus 5.5, Astra 6.3, Neon 4 | 4          | 4         | 2              | 3           | 2           | Pilot / Pilot / Pilot |
-| 1 (baseline) | 2026-12-20 | `e71c63a` | PR #78 preview | Opus 5.5, Astra 6.3, Neon 4 | —          | —         | —              | —           | —           | Wait / Pilot / Wait   |
+| Run          | Date       | Commit    | Target         | Panel                               | Ergonomics | Arch & DX | Accuracy & API | Credibility | 0.1.0 Ready | Verdicts              |
+| ------------ | ---------- | --------- | -------------- | ----------------------------------- | ---------- | --------- | -------------- | ----------- | ----------- | --------------------- |
+| 3            | 2026-12-26 | `f3cbc4b` | Production     | Neon 4, Ember 1.1\*, DeepSeek 4.1\* | 4          | 3         | 3              | 3           | 2           | Wait / Wait / Wait    |
+| 2            | 2026-12-20 | `7deffe1` | Production     | Opus 5.5, Astra 6.3, Neon 4         | 4          | 4         | 2              | 3           | 2           | Pilot / Pilot / Pilot |
+| 1 (baseline) | 2026-12-20 | `e71c63a` | PR #78 preview | Opus 5.5, Astra 6.3, Neon 4         | —          | —         | —              | —           | —           | Wait / Pilot / Wait   |
 
-_(Run 1 predates the 1–5 numeric rubric; Run 2 establishes the numeric baseline, and numeric deltas start on Run 3.)_
+_(Run 1 predates the 1–5 numeric rubric; Run 2 establishes the numeric baseline, and numeric deltas start on Run 3. \*Run 3 substituted Muse Ember 1.1 for Claude Opus 5.6 due to low API credit balance and DeepSeek V4.1 Flash for Codex GPT 6.3 Astra due to `429 Too Many Requests`.)_
+
+---
+
+## Run 3 — 2026-12-26 (Post-Vapor / Content Mappers / Streaming SSR `@defer` / Testing Harness)
+
+- **Commit:** `f3cbc4b` (`main`, deployed docs/code tree `b8842a13`)
+- **Target:** `https://flamme.hebilicious.workers.dev/llms.txt`
+- **Completed panel (3/3 distinct model families):**
+  - Gemini 4 Neon (`antigravity`, `thought_level: high`) — Ergonomics **4** (Run 2: 3, `+1`), Arch & DX **4** (4, `0`), Accuracy & API **3** (2, `+1`), Credibility **3** (3, `0`), 0.1.0 Ready **2** (3, `-1`) — Verdict: **Wait** (Run 2: `Pilot`)
+  - Muse Ember 1.1 (`muse`, `reasoningEffort: high`, fallback for Claude Opus 5.6: `Credit balance is too low`) — Ergonomics **4**, Arch & DX **3**, Accuracy & API **2**, Credibility **3**, 0.1.0 Ready **2** — Verdict: **Wait**
+  - DeepSeek V4.1 Flash (`dsh`, `reasoning_effort: high`, fallback for Codex GPT 6.3 Astra: `429 Too Many Requests`) — Ergonomics **4**, Arch & DX **3**, Accuracy & API **3**, Credibility **3**, 0.1.0 Ready **2** — Verdict: **Wait**
+- **Median delta (Run 2 -> Run 3):** Ergonomics `4 -> 4`, Arch & DX `4 -> 3` (`-1`), Accuracy & API `2 -> 3` (`+1`), Credibility `3 -> 3`, 0.1.0 Ready `2 -> 2`. **Verdict delta:** `Pilot / Pilot / Pilot` -> `Wait / Wait / Wait` (driven unanimously by lock-in to 4 simultaneous prereleases — Vue `3.6.0-rc.20` Vapor, Vue Router `^5.7.0`, Nuxt `5x`, TypeScript `7.1.2` native preview — with Vue VDOM support left unstated).
+
+### Resolved since Run 2 (verified on live production)
+
+- [x] Wrong API names in `/parity.md` (`refetchOnWindowFocus`, `method: 'GET'`, `ttlMs`, `cache.evict()`, `cache.gc()`).
+- [x] Contradictory `@listID` fallback row and JS `/** ... */` comment banners in `/directives.md`.
+- [x] Overstated zero-arg `usePageQuery()` inference and duplicate `query Species` collision in `/getting-started.md`.
+- [x] `/index.md` `"replays it once"` wording and nested `retry.maxAttempts` in `/local-first.md`.
+- [x] Invalid `export const label` inside `<script setup>` in `/agents-and-ci.md` and standalone `.gql` fragment contradiction in `/fragments.md`.
+
+### Remaining blockers from Run 2 (still verified present)
+
+- [ ] Real `0.1.0` npm packages not published yet — `FLM-52`.
+- [ ] Standalone VS Code / Open VSX Marketplace extension for `flamme-lsp` — `FLM-109`.
+- [ ] **Duplicate `Content-Type` header on `/errors/*.md` and `/api-reference/*.md`** (`content-type: text/markdown; charset=utf-8, text/markdown; charset=utf-8`) plus 0-byte 404 bodies on unknown `.md` paths (unfiled).
+- [ ] **Broken 3-arg `prefetchFragment()` calls** in `/routing.md:277` and `/router.md:211` vs 4-arg signature in `packages/router/src/loader.ts:793` (unfiled).
+- [ ] **`local.scope` in `/local-first.md:208`** vs `FlammeLocalOptions` in `packages/vue/src/client.ts` (top-level `FlammeOptions.scope` only; unfiled).
+- [ ] **Four untyped optional params** in `/api-reference/{core,runtime,vue}.md` (`walkFiles`, `checkSnapshotScope`, `createDevtoolsTracker`, `buildInspectorTree`; unfiled).
+- [ ] **Raw HTML in `/client-benchmarks.md` and `/proofs.md`** leaking into `/llms-full.txt` (`644 KB`), missing 10 package slugs in `/llms.txt`, and 5 proof card `id:` vs `/proofs.md` `check:` Markdown mismatches (unfiled).
+
+### Newly surfaced findings (verified against `https://flamme.hebilicious.workers.dev` and `f3cbc4b`)
+
+**Confirmed P0 (unfiled):**
+
+1. **Prerelease-only stack & unstated Vue VDOM support (3/3):** Every walkthrough requires Vue `3.6.0-rc.20` Vapor (`vue@rc`), Vue Router `^5.7.0`, Nuxt `5x` (`pnpm add ... nuxt@5x nitro vue@rc`), and TS `7.1.2` native preview (`tsc --runExternalCode --noEmit`), with no explicit statement on whether standard Vue 3.6 VDOM apps work or are unsupported.
+2. **Factual errors & stale contradictions in `/parity.md` (3/3):** Line 57 gives **Houdini** `✓` for **"First-party Nuxt 5 module"**; line 62 still claims incremental `@defer`/`@stream` SSR HTML streaming is not streamed chunk-by-chunk (contradicting `/ssr.md` and `/nuxt.md`'s `streamDeferredHtml`); footer cites `Flamme (e0093e80)` while `/client-benchmarks.md` measures `261fa28d`.
+3. **Undocumented `$flamme` alias vs `virtual:flamme/*` (3/3):** `/index.md` advertises _"no generated barrels"_, yet `/testing.md` (all 7 snippets), `/clients.md`, and `/tutorial-pokedex.md` import from `$flamme` / `$flamme/routes` / `$flamme/<client>` without documenting how `$flamme` is configured or whether it works under default `virtual: true`.
+4. **Contradictory `@cache(partial:)` and missing `@partial` in `/directives.md` (2/3):** Line 30 quick-reference table lists `@cache` arguments `policy, partial` and omits `@partial`, directly contradicting line 148 (_"`@cache(partial:)` was removed (`FLM1077`); use `@partial` instead"_).
+5. **Broken `Manual setup` snippet in `/local-first.md:45–62` (1/3 — Neon):** Installs `localFirstPlugin(local)` without `FlammePlugin` (`app.use(FlammePlugin, { client })`), leaving `useQuery`/`useMutation` without an injected client.
+6. **`useSyncStatus().durable` mismatch in `/concepts.md:205` (2/3):** Lists `durable` as a top-level Ref returned by `useSyncStatus()`, whereas `SyncStatusHandle` only exposes `status.value.durable`.
+7. **Auth guide defects in `/auth.md:73,152` (2/3):** `createAuthTransport` passes the first caller's `AbortSignal` into shared `refreshInFlight` (cancelling request A aborts request B's token refresh), and `createRequestFlamme` omits `keys: cacheKeys, defaultKeys`.
+8. **Incomplete streaming SSR snippet in `/ssr.md:116–139` (2/3):** Calls `router.push(...)` and `router.isReady()` without creating/registering `router` or `DataLoaderPlugin`, and only calls `flamme.dispose()` in `onAbort`/`onCancel` (not on normal completion).
+
+**Confirmed P1 / polish:**
+
+- `/api-reference/runtime` SSR HTML is `1.58 MB` (`1,580,375` bytes vs `66 KB` `.md`); `/client-benchmarks.md` measures `18.0 kB` gzip for `@flamme-graphql/runtime/core` only (not full runtime + Vue + Router) and ran under heavy host load (`22.35 -> 5.16`) with zero Vue DOM benchmarks; `FLM2005.md` omits the `context.emit` path-escape template referenced by `/plugins.md`; `/llms.txt` auto-summaries for `/editor-setup` and `/plugins` start mid-detail.
+
+**Evaluator error (disproved against `f3cbc4b`):**
+
+- Muse P0-1 ("Every guide-critical subpath API page 404s"): **False** — subpaths (`@flamme-graphql/runtime/core`, `/testing`, `@flamme-graphql/vue/ssr`, `/devtools`, `/testing`, `@flamme-graphql/local/server`, `/envelop`, `@flamme-graphql/router/auto`, `/codegen`) are all documented as sections inside their parent `/api-reference/<pkg>.md` page rather than nested `/api-reference/<pkg>/<subpath>.md` routes.
 
 ---
 
