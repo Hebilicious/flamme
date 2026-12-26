@@ -29,7 +29,7 @@ export interface ClientTemplateInput {
   readonly local?: boolean | NuxtLocalOptions;
 }
 
-/** Normalizes `local` for JSON serialization into `#build/flamme.mjs`. */
+/** Normalizes `local` for JSON serialization into `#build/flamme.mjs` using an explicit field allowlist. */
 function serializeLocalOption(local: boolean | NuxtLocalOptions | undefined): string {
   if (local === undefined || local === false) {
     return 'false';
@@ -37,8 +37,18 @@ function serializeLocalOption(local: boolean | NuxtLocalOptions | undefined): st
   if (local === true) {
     return 'true';
   }
-  return JSON.stringify(local, (_key, value: unknown) =>
-    typeof value === 'number' && !Number.isFinite(value) ? undefined : value,
+  return JSON.stringify(
+    {
+      key: local.key,
+      retry: local.retry,
+      maxAttempts: local.maxAttempts,
+      user: local.user,
+      maxAge: local.maxAge,
+      queryMaxAge: local.queryMaxAge,
+      maxBytes: local.maxBytes,
+    },
+    (_key, value: unknown) =>
+      typeof value === 'number' && !Number.isFinite(value) ? undefined : value,
   );
 }
 
