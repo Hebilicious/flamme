@@ -201,6 +201,84 @@ function streamingDeferSnippet(
 }`;
 }
 
+function streamingStreamListSnippet(
+  path: string,
+  firstItem: { readonly id: number; readonly name: string },
+  trailingItem: { readonly id: number; readonly name: string },
+  expectedCount: number,
+): string {
+  return `async (page) => {
+  const operations = [];
+  const pageErrors = [];
+  const onRequest = (request) => {
+    if (request.url().endsWith('/graphql')) {
+      operations.push(JSON.parse(request.postData() ?? '{}').operationName);
+    }
+  };
+  const onPageError = (error) => {
+    pageErrors.push(error.message);
+  };
+  page.on('request', onRequest);
+  page.on('pageerror', onPageError);
+
+  await fetch('${ORIGIN}/api/defer-gate?mode=hold', { method: 'POST' });
+  try {
+    const navigation = page.goto('${ORIGIN}${path}', { waitUntil: 'commit' });
+    await page.waitForFunction(
+      ([firstId, firstName]) =>
+        document.querySelector(\`[data-test=stream-item-\${firstId}]\`)?.textContent?.trim() === firstName &&
+        document.querySelector('[data-test=stream-pending]')?.textContent?.trim() === 'Loading more items...',
+      [${JSON.stringify(firstItem.id)}, ${JSON.stringify(firstItem.name)}],
+    );
+    const beforeRelease = await page.evaluate(
+      ([firstId, trailingId]) => {
+        window.__flammeSsrStreamSection = document.querySelector('[data-test=streamed-category]');
+        return {
+          firstItem:
+            document.querySelector(\`[data-test=stream-item-\${firstId}]\`)?.textContent?.trim() ??
+            null,
+          pending:
+            document.querySelector('[data-test=stream-pending]')?.textContent?.trim() ?? null,
+          hasTrailing:
+            document.querySelector(\`[data-test=stream-item-\${trailingId}]\`) !== null,
+        };
+      },
+      [${JSON.stringify(firstItem.id)}, ${JSON.stringify(trailingItem.id)}],
+    );
+
+    await fetch('${ORIGIN}/api/defer-gate?mode=release', { method: 'POST' });
+    await navigation;
+    await page.waitForFunction(
+      ([trailingId, trailingName, count]) =>
+        document.querySelector('#__nuxt')?.__vue_app__ !== undefined &&
+        document.querySelector('[data-test=stream-done]')?.textContent?.trim() === 'All items loaded' &&
+        document.querySelector(\`[data-test=stream-item-\${trailingId}]\`)?.textContent?.trim() === trailingName &&
+        document.querySelectorAll('[data-test=streamed-list] li').length === count,
+      [${JSON.stringify(trailingItem.id)}, ${JSON.stringify(trailingItem.name)}, ${JSON.stringify(expectedCount)}],
+    );
+    const afterRelease = await page.evaluate(
+      ([trailingId]) => ({
+        doneText: document.querySelector('[data-test=stream-done]')?.textContent?.trim() ?? null,
+        trailingItem:
+          document.querySelector(\`[data-test=stream-item-\${trailingId}]\`)?.textContent?.trim() ??
+          null,
+        itemCount: document.querySelectorAll('[data-test=streamed-list] li').length,
+        preservedSectionNode:
+          window.__flammeSsrStreamSection !== null &&
+          window.__flammeSsrStreamSection ===
+            document.querySelector('[data-test=streamed-category]'),
+      }),
+      [${JSON.stringify(trailingItem.id)}],
+    );
+    return JSON.stringify({ beforeRelease, ...afterRelease, operations, pageErrors });
+  } finally {
+    await fetch('${ORIGIN}/api/defer-gate?mode=release', { method: 'POST' }).catch(() => undefined);
+    page.off('request', onRequest);
+    page.off('pageerror', onPageError);
+  }
+}`;
+}
+
 const server = spawn(process.execPath, [join(APP_DIR, '.output/server/index.mjs')], {
   env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', NITRO_HOST: '127.0.0.1' },
   stdio: 'ignore',
@@ -301,6 +379,87 @@ try {
       {
         description: expectedDescription,
         preservedArticleNode: true,
+        ownOperations: [],
+        pageErrors: [],
+      },
+    );
+  }
+
+  const streamRoutes: readonly (readonly [
+    string,
+    string,
+    { readonly id: number; readonly name: string },
+    { readonly id: number; readonly name: string },
+    number,
+  ])[] = [
+    ['buffered SSR', '/streamed/1', { id: 1, name: 'Lamp' }, { id: 5, name: 'Ruler' }, 9],
+    [
+      'experimental.ssrStreaming',
+      '/streamed/2',
+      { id: 10, name: 'Kettle' },
+      { id: 16, name: 'Teapot' },
+      7,
+    ],
+  ];
+  for (const [mode, path, firstItem, trailingItem, expectedCount] of streamRoutes) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- sequential browser navigations sharing the page
+    const streamed = await inPage(
+      streamingStreamListSnippet(path, firstItem, trailingItem, expectedCount),
+    );
+    console.log(`     streaming @stream (${mode} ${path}): ${JSON.stringify(streamed)}`);
+    const beforeRelease =
+      typeof streamed === 'object' && streamed !== null
+        ? Reflect.get(streamed, 'beforeRelease')
+        : null;
+    const doneText =
+      typeof streamed === 'object' && streamed !== null ? Reflect.get(streamed, 'doneText') : null;
+    const trailingName =
+      typeof streamed === 'object' && streamed !== null
+        ? Reflect.get(streamed, 'trailingItem')
+        : null;
+    const itemCount =
+      typeof streamed === 'object' && streamed !== null ? Reflect.get(streamed, 'itemCount') : null;
+    const preservedSectionNode =
+      typeof streamed === 'object' && streamed !== null
+        ? Reflect.get(streamed, 'preservedSectionNode')
+        : null;
+    const streamedOps =
+      typeof streamed === 'object' && streamed !== null
+        ? Reflect.get(streamed, 'operations')
+        : null;
+    const streamedPageErrors =
+      typeof streamed === 'object' && streamed !== null
+        ? Reflect.get(streamed, 'pageErrors')
+        : null;
+    const ownOps = Array.isArray(streamedOps)
+      ? streamedOps.filter(
+          (operation) =>
+            typeof operation === 'string' &&
+            (operation.startsWith('Routestreamed') ||
+              operation === 'StreamedCategoryPage' ||
+              operation === 'CatalogSize'),
+        )
+      : ['unreadable'];
+    check(
+      `streaming @stream (${mode}) paints initialCount items and pending indicator before remaining chunks resolve`,
+      beforeRelease,
+      { firstItem: firstItem.name, pending: 'Loading more items...', hasTrailing: false },
+    );
+    check(
+      `streaming @stream (${mode}) hydrates in place and appends streamed items with 0 duplicate requests`,
+      {
+        doneText,
+        trailingItem: trailingName,
+        itemCount,
+        preservedSectionNode,
+        ownOperations: ownOps,
+        pageErrors: streamedPageErrors,
+      },
+      {
+        doneText: 'All items loaded',
+        trailingItem: trailingItem.name,
+        itemCount: expectedCount,
+        preservedSectionNode: true,
         ownOperations: [],
         pageErrors: [],
       },

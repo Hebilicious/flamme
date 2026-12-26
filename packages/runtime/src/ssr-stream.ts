@@ -33,13 +33,14 @@ import type {
   SerializedRecordLinks,
 } from './serialize.js';
 
-/** One deferred occurrence transition carried inside a streamed SSR patch. */
+/** One deferred or streamed occurrence transition carried inside a streamed SSR patch. */
 export interface SerializedDeferredSettlement {
   readonly recordId: RecordId;
   readonly label: string;
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+  readonly fieldKey?: string;
   readonly status: 'ready' | 'failed';
   readonly errors?: readonly GraphQLResponseError[];
 }
@@ -86,6 +87,8 @@ export interface SerializedStreamPatch {
   readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
   readonly fetchedAt?: number;
   readonly deferred: readonly SerializedDeferredSettlement[];
+  /** Newly discovered pending `@defer` / `@stream` occurrences introduced by this patch. */
+  readonly pendingDeferred?: readonly SerializedDeferredOccurrence[];
   /** Incremental `@stream` list-item append patches delivered in this chunk. */
   readonly streamItems?: readonly SerializedStreamListPatch[];
   readonly hasNext: boolean;
@@ -195,12 +198,17 @@ function stripStreamedListFields<V>(
   return Object.keys(table).length === 0 ? undefined : table;
 }
 
+function pendingOccurrenceKey(entry: SerializedDeferredOccurrence): string {
+  return `${entry.recordId}\0${JSON.stringify(entry.path)}\0${entry.ownerFragment ?? ''}\0${entry.label}\0${entry.fieldKey ?? ''}`;
+}
+
 function buildStreamPatch(
   clientName: string | undefined,
   changes: SerializedChanges,
   baseline: SentBaseline,
   deferred: readonly SerializedDeferredSettlement[],
   streamItems: readonly SerializedStreamListPatch[],
+  pendingDeferred: readonly SerializedDeferredOccurrence[],
   hasNext: boolean,
 ): SerializedStreamPatch {
   if (changes.full) {
@@ -224,6 +232,7 @@ function buildStreamPatch(
       ...(isNonEmptyRecord(snap.pages) ? { pages: snap.pages } : {}),
       fetchedAt: snap.fetchedAt,
       deferred,
+      ...(pendingDeferred.length === 0 ? {} : { pendingDeferred }),
       ...(streamItems.length === 0 ? {} : { streamItems }),
       hasNext,
     };
@@ -249,6 +258,7 @@ function buildStreamPatch(
     ...(pages === undefined ? {} : { pages }),
     fetchedAt: changes.fetchedAt,
     deferred,
+    ...(pendingDeferred.length === 0 ? {} : { pendingDeferred }),
     ...(streamItems.length === 0 ? {} : { streamItems }),
     hasNext,
   };
@@ -264,6 +274,7 @@ export function createSsrDeferredStream(
   let initial: SerializedSsrBootstrap | null = null;
   let abortedNotified = false;
   const baseline: SentBaseline = { records: new Map(), links: new Map() };
+  const announcedPending = new Set<string>();
   const queue: SerializedStreamPatch[] = [];
   const waiters: ((result: IteratorResult<SerializedStreamPatch>) => void)[] = [];
   const cleanups: (() => void)[] = [];
@@ -317,6 +328,14 @@ export function createSsrDeferredStream(
           closeStream(false);
           return;
         }
+        const newlyPending: SerializedDeferredOccurrence[] = [];
+        for (const entry of client.serializePendingDeferred()) {
+          const key = pendingOccurrenceKey(entry);
+          if (!announcedPending.has(key)) {
+            announcedPending.add(key);
+            newlyPending.push(entry);
+          }
+        }
         const changes = client.serializeChanges();
         const patch = buildStreamPatch(
           client.config.name,
@@ -324,6 +343,7 @@ export function createSsrDeferredStream(
           baseline,
           settlements,
           streamItems,
+          newlyPending,
           hasPending,
         );
         pushPatch(patch);
@@ -356,6 +376,9 @@ export function createSsrDeferredStream(
     void client.serializeChanges();
     const snapshot = client.serialize();
     const pendingDeferred = client.serializePendingDeferred();
+    for (const entry of pendingDeferred) {
+      announcedPending.add(pendingOccurrenceKey(entry));
+    }
     diffRecordEntries(Object.entries(snapshot.records), baseline.records);
     diffRecordEntries(Object.entries(snapshot.links), baseline.links);
     initial = { snapshot, pendingDeferred };

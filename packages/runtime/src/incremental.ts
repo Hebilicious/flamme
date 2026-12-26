@@ -673,8 +673,12 @@ export function announcedDeferredOccurrences(
           continue;
         }
         const listPath = [...parentPath, fieldName];
+        const listPathKey = pathKey(listPath);
+        if (!targets.arrayLengths.has(listPathKey)) {
+          continue;
+        }
         const fieldKey = evaluateKey(fieldSpec.keyRaw, variables);
-        const initialCount = targets.arrayLengths.get(pathKey(listPath)) ?? spec.initialCount ?? 0;
+        const initialCount = targets.arrayLengths.get(listPathKey) ?? spec.initialCount ?? 0;
         out.push({
           path: listPath,
           recordId: node.recordId,

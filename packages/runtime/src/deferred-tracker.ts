@@ -118,6 +118,7 @@ interface StreamedSettledEntry {
   readonly label: string;
   readonly wireLabel: string;
   readonly ownerFragment?: string;
+  readonly fieldKey?: string;
   readonly status: 'ready' | 'failed';
   readonly errors: readonly GraphQLResponseError[] | null;
 }
@@ -132,8 +133,13 @@ function pathKeyOf(path: readonly (string | number)[]): string {
   return path.length === 0 ? '' : JSON.stringify(path);
 }
 
-function entryKey(pathKey: string, recordId: RecordId, wireLabel: string): string {
-  return `${pathKey}\0${recordId}\0${wireLabel}`;
+function entryKey(
+  pathKey: string,
+  recordId: RecordId,
+  wireLabel: string,
+  fieldKey?: string,
+): string {
+  return `${pathKey}\0${recordId}\0${wireLabel}\0${fieldKey ?? ''}`;
 }
 
 function ownerLabelKey(
@@ -149,8 +155,9 @@ function hydratedKey(
   pathKey: string,
   ownerFragment: string | undefined,
   label: string,
+  fieldKey?: string,
 ): string {
-  return `${recordId}\0${pathKey}\0${ownerFragment ?? ''}\0${label}`;
+  return `${recordId}\0${pathKey}\0${ownerFragment ?? ''}\0${label}\0${fieldKey ?? ''}`;
 }
 
 function companionKey(
@@ -242,7 +249,7 @@ export class DeferredOccurrenceTracker {
     for (const item of announcements) {
       const label = item.sourceLabel ?? item.wireLabel;
       const pk = pathKeyOf(item.path);
-      const key = entryKey(pk, item.recordId, item.wireLabel);
+      const key = entryKey(pk, item.recordId, item.wireLabel, item.fieldKey);
       if (map.has(key)) {
         continue;
       }
@@ -425,7 +432,13 @@ export class DeferredOccurrenceTracker {
       readonly errors?: readonly GraphQLResponseError[];
     },
   ): void {
-    const entries = this.#matchingEntries(requestId, chunk.path, chunk.recordId, chunk.wireLabel);
+    const entries = this.#matchingEntries(
+      requestId,
+      chunk.path,
+      chunk.recordId,
+      chunk.wireLabel,
+      chunk.fieldKey,
+    );
     if (entries.length === 0) {
       return;
     }
@@ -437,7 +450,9 @@ export class DeferredOccurrenceTracker {
     const settled: SerializedDeferredSettlement[] = [];
     const listPatches: SerializedStreamListPatch[] = [];
     for (const entry of entries) {
-      const wasPending = entry.state === 'pending';
+      if (entry.state !== 'pending') {
+        continue;
+      }
       entry.cursor = Math.max(entry.cursor, chunk.index + chunk.items.length);
       listPatches.push({
         recordId: entry.recordId,
@@ -458,18 +473,14 @@ export class DeferredOccurrenceTracker {
         entry.previousCompanion = undefined;
         entry.previousLatest = undefined;
         this.#clearHydratedMatch(entry);
-        if (wasPending) {
-          settled.push(toSettlement(entry, 'failed', frozenErrors));
-        }
+        settled.push(toSettlement(entry, 'failed', frozenErrors));
       } else if (chunk.done) {
         entry.state = 'ready';
         entry.errors = frozenErrors;
         entry.previousCompanion = undefined;
         entry.previousLatest = undefined;
         this.#clearHydratedMatch(entry);
-        if (wasPending) {
-          settled.push(toSettlement(entry, 'ready', frozenErrors));
-        }
+        settled.push(toSettlement(entry, 'ready', frozenErrors));
       }
       affected.add(entry.recordId);
     }
@@ -682,7 +693,8 @@ export class DeferredOccurrenceTracker {
       }
       const pk = pathKeyOf(entry.path);
       const wireLabel = entry.wireLabel ?? entry.label;
-      const key = hydratedKey(entry.recordId, pk, entry.ownerFragment, entry.label);
+      const fieldKey = typeof entry.fieldKey === 'string' ? entry.fieldKey : undefined;
+      const key = hydratedKey(entry.recordId, pk, entry.ownerFragment, entry.label, fieldKey);
       const kind = entry.kind === 'list' ? 'list' : 'fragment';
       this.#hydratedPending.set(key, {
         recordId: entry.recordId,
@@ -692,7 +704,7 @@ export class DeferredOccurrenceTracker {
         wireLabel,
         ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
         kind,
-        ...(typeof entry.fieldKey === 'string' ? { fieldKey: entry.fieldKey } : {}),
+        ...(fieldKey === undefined ? {} : { fieldKey }),
         ...(typeof entry.initialCount === 'number' ? { initialCount: entry.initialCount } : {}),
       });
       affected.add(entry.recordId);
@@ -716,10 +728,16 @@ export class DeferredOccurrenceTracker {
         settlement.errors === undefined || settlement.errors.length === 0
           ? null
           : Object.freeze([...settlement.errors]);
-      const key = hydratedKey(settlement.recordId, pk, settlement.ownerFragment, settlement.label);
+      const key = hydratedKey(
+        settlement.recordId,
+        pk,
+        settlement.ownerFragment,
+        settlement.label,
+        settlement.fieldKey,
+      );
       this.#hydratedPending.delete(key);
       this.#hydratedPending.delete(
-        hydratedKey(settlement.recordId, pk, undefined, settlement.label),
+        hydratedKey(settlement.recordId, pk, undefined, settlement.label, settlement.fieldKey),
       );
       this.#streamedSettled.set(key, {
         recordId: settlement.recordId,
@@ -730,6 +748,7 @@ export class DeferredOccurrenceTracker {
         ...(settlement.ownerFragment === undefined
           ? {}
           : { ownerFragment: settlement.ownerFragment }),
+        ...(settlement.fieldKey === undefined ? {} : { fieldKey: settlement.fieldKey }),
         status: settlement.status,
         errors,
       });
@@ -744,6 +763,7 @@ export class DeferredOccurrenceTracker {
           label: entry.label,
           wireLabel: entry.wireLabel,
           ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+          ...(entry.fieldKey === undefined ? {} : { fieldKey: entry.fieldKey }),
           status: 'failed',
           errors: null,
         });
@@ -815,15 +835,17 @@ export class DeferredOccurrenceTracker {
               spec.ownerFragment,
               specFieldKey,
             )
-          : matchActiveEntriesAcrossRequests(
-              this.#byRequest.values(),
-              spec.path,
-              targetRecords,
-              spec.label,
-              sourceLabel,
-              spec.ownerFragment,
-              specFieldKey,
-            );
+          : spec.kind === 'list'
+            ? matchActiveEntriesAcrossRequests(
+                this.#byRequest.values(),
+                spec.path,
+                targetRecords,
+                spec.label,
+                sourceLabel,
+                spec.ownerFragment,
+                specFieldKey,
+              )
+            : [];
       if (activeEntries.length > 0) {
         matchedAny = true;
         const anyPending = activeEntries.some((entry) => entry.state === 'pending');
@@ -1167,8 +1189,20 @@ export class DeferredOccurrenceTracker {
   }
 
   #clearHydratedMatch(entry: OccurrenceEntry): void {
-    const exact = hydratedKey(entry.recordId, entry.pathKey, entry.ownerFragment, entry.label);
-    const unscoped = hydratedKey(entry.recordId, entry.pathKey, undefined, entry.label);
+    const exact = hydratedKey(
+      entry.recordId,
+      entry.pathKey,
+      entry.ownerFragment,
+      entry.label,
+      entry.fieldKey,
+    );
+    const unscoped = hydratedKey(
+      entry.recordId,
+      entry.pathKey,
+      undefined,
+      entry.label,
+      entry.fieldKey,
+    );
     this.#hydratedPending.delete(exact);
     this.#hydratedPending.delete(unscoped);
     this.#streamedSettled.delete(exact);
@@ -1216,6 +1250,7 @@ export class DeferredOccurrenceTracker {
     path: readonly (string | number)[],
     recordId: RecordId | undefined,
     wireLabel: string | undefined,
+    fieldKey?: string,
   ): OccurrenceEntry[] {
     const map = this.#byRequest.get(requestId);
     if (map === undefined) {
@@ -1223,8 +1258,16 @@ export class DeferredOccurrenceTracker {
     }
     const pk = pathKeyOf(path);
     if (recordId !== undefined && wireLabel !== undefined) {
-      const exact = map.get(entryKey(pk, recordId, wireLabel));
-      return exact === undefined ? [] : [exact];
+      const exact = map.get(entryKey(pk, recordId, wireLabel, fieldKey));
+      if (exact !== undefined) {
+        return [exact];
+      }
+      if (fieldKey !== undefined) {
+        const withoutField = map.get(entryKey(pk, recordId, wireLabel));
+        if (withoutField !== undefined) {
+          return [withoutField];
+        }
+      }
     }
     const matched: OccurrenceEntry[] = [];
     for (const entry of map.values()) {
@@ -1232,6 +1275,9 @@ export class DeferredOccurrenceTracker {
         continue;
       }
       if (recordId !== undefined && entry.recordId !== recordId) {
+        continue;
+      }
+      if (fieldKey !== undefined && entry.fieldKey !== undefined && entry.fieldKey !== fieldKey) {
         continue;
       }
       if (entry.pathKey === pk) {
@@ -1283,6 +1329,7 @@ function toSettlement(
     label: entry.label,
     ...(entry.wireLabel === entry.label ? {} : { wireLabel: entry.wireLabel }),
     ...(entry.ownerFragment === undefined ? {} : { ownerFragment: entry.ownerFragment }),
+    ...(entry.fieldKey === undefined ? {} : { fieldKey: entry.fieldKey }),
     path: [...entry.path],
     status,
     ...(errors === null || errors.length === 0 ? {} : { errors }),

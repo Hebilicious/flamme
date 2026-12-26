@@ -109,6 +109,19 @@ function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map
   return created;
 }
 
+/**
+ * Explicit ownership state for one `(recordId, fieldKey)` list while receiving incremental SSR
+ * `@stream` chunks on the browser:
+ *
+ * - `ssr-owned`: the base-layer list matches `serialized` (the initial SSR snapshot or the last
+ *   accepted SSR chunk), so subsequent chunks may splice into it.
+ * - `browser-owned`: a committed browser write diverged from the SSR-owned list; every remaining
+ *   chunk for this occurrence is ignored until the occurrence settles or the SSR stream ends.
+ */
+type SsrStreamListOwnership =
+  | { readonly state: 'ssr-owned'; readonly serialized: string }
+  | { readonly state: 'browser-owned' };
+
 /** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
 export class Cache {
   readonly config: CacheConfig;
@@ -149,11 +162,11 @@ export class Cache {
   /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
   readonly #pages = new Map<PageKey, PageEntry>();
   /**
-   * Serialized SSR-owned list baselines keyed by `${recordId}\0${fieldKey}` while a `@stream` list
-   * is receiving incremental SSR chunks on the browser, so committed browser writes to that list
-   * are never overwritten by trailing SSR chunks.
+   * Explicit SSR list ownership keyed by `${recordId}\0${fieldKey}` while a `@stream` list is
+   * receiving incremental SSR chunks on the browser, so committed browser writes permanently revoke
+   * SSR write authority until that occurrence settles.
    */
-  readonly #ssrListBaselines = new Map<string, string>();
+  readonly #ssrStreamLists = new Map<string, SsrStreamListOwnership>();
   /**
    * List names whose **registration** changed since the previous {@link Cache.serializeChanges}.
    *
@@ -771,10 +784,24 @@ export class Cache {
    * list chunks can detect committed browser mutations and avoid clobbering them.
    */
   trackSsrStreamList(recordId: RecordId, fieldKey: string): void {
+    const key = `${recordId}\0${fieldKey}`;
+    if (this.#ssrStreamLists.has(key)) {
+      return;
+    }
     const base = this.storage.baseLayer();
     const resolved = this.storage.resolve(recordId, fieldKey, base);
     const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : [];
-    this.#ssrListBaselines.set(`${recordId}\0${fieldKey}`, JSON.stringify(current));
+    this.#ssrStreamLists.set(key, { state: 'ssr-owned', serialized: JSON.stringify(current) });
+  }
+
+  /** Releases SSR stream ownership for one settled `(recordId, fieldKey)` list. */
+  releaseSsrStreamList(recordId: RecordId, fieldKey: string): void {
+    this.#ssrStreamLists.delete(`${recordId}\0${fieldKey}`);
+  }
+
+  /** Releases SSR stream ownership for every tracked list once the SSR stream ends. */
+  clearSsrStreamLists(): void {
+    this.#ssrStreamLists.clear();
   }
 
   /**
@@ -816,15 +843,28 @@ export class Cache {
     this.#restorePreserve(validated, 'field', touched, false);
     const base = this.storage.baseLayer();
     for (const listPatch of validatedStreamItems) {
-      const baselineKey = `${listPatch.recordId}\0${listPatch.fieldKey}`;
-      const resolved = this.storage.resolve(listPatch.recordId, listPatch.fieldKey, base);
-      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
-      const expected = this.#ssrListBaselines.get(baselineKey);
-      if (expected !== undefined && JSON.stringify(current ?? []) !== expected) {
-        this.#ssrListBaselines.delete(baselineKey);
+      const ownershipKey = `${listPatch.recordId}\0${listPatch.fieldKey}`;
+      const ownership = this.#ssrStreamLists.get(ownershipKey);
+      if (ownership?.state === 'browser-owned') {
+        if (listPatch.done) {
+          this.#ssrStreamLists.delete(ownershipKey);
+        }
         continue;
       }
-      if (expected === undefined && current !== undefined && current.length > listPatch.index) {
+      const resolved = this.storage.resolve(listPatch.recordId, listPatch.fieldKey, base);
+      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
+      if (ownership !== undefined && JSON.stringify(current ?? []) !== ownership.serialized) {
+        if (listPatch.done) {
+          this.#ssrStreamLists.delete(ownershipKey);
+        } else {
+          this.#ssrStreamLists.set(ownershipKey, { state: 'browser-owned' });
+        }
+        continue;
+      }
+      if (ownership === undefined && current !== undefined && current.length > listPatch.index) {
+        if (!listPatch.done) {
+          this.#ssrStreamLists.set(ownershipKey, { state: 'browser-owned' });
+        }
         continue;
       }
       const next = spliceStreamItems(current ?? [], listPatch.items, listPatch.index);
@@ -834,16 +874,22 @@ export class Cache {
         );
         this.storage.setLink(listPatch.recordId, listPatch.fieldKey, nextLinks, base);
         if (listPatch.done) {
-          this.#ssrListBaselines.delete(baselineKey);
+          this.#ssrStreamLists.delete(ownershipKey);
         } else {
-          this.#ssrListBaselines.set(baselineKey, JSON.stringify(nextLinks));
+          this.#ssrStreamLists.set(ownershipKey, {
+            state: 'ssr-owned',
+            serialized: JSON.stringify(nextLinks),
+          });
         }
       } else {
         this.storage.set(listPatch.recordId, listPatch.fieldKey, next, base);
         if (listPatch.done) {
-          this.#ssrListBaselines.delete(baselineKey);
+          this.#ssrStreamLists.delete(ownershipKey);
         } else {
-          this.#ssrListBaselines.set(baselineKey, JSON.stringify(next));
+          this.#ssrStreamLists.set(ownershipKey, {
+            state: 'ssr-owned',
+            serialized: JSON.stringify(next),
+          });
         }
       }
       touched.add(listPatch.recordId);
@@ -1123,7 +1169,7 @@ export class Cache {
     this.stale.clear();
     this.gc.clear();
     this.#pages.clear();
-    this.#ssrListBaselines.clear();
+    this.#ssrStreamLists.clear();
     this.#fragments.clear();
     this.#dirtyLists.clear();
     this.#clearPageTracking();
@@ -1147,7 +1193,7 @@ export class Cache {
     this.stale.clear();
     this.gc.clear();
     this.#pages.clear();
-    this.#ssrListBaselines.clear();
+    this.#ssrStreamLists.clear();
     this.#dirtyLists.clear();
     this.#clearPageTracking();
     this.subscriptions.markAllDirty();

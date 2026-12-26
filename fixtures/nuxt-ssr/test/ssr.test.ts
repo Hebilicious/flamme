@@ -40,6 +40,32 @@ import * as streamedPage from '../.flamme/pages/streamed__category_';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isSerializedCache(value: unknown): value is SerializedCache {
+  return (
+    isRecord(value) &&
+    typeof value['v'] === 'number' &&
+    isRecord(value['records']) &&
+    isRecord(value['links'])
+  );
+}
+
+function isPendingDeferredList(value: unknown): value is readonly SerializedDeferredOccurrence[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        isRecord(entry) &&
+        typeof entry['recordId'] === 'string' &&
+        typeof entry['label'] === 'string' &&
+        Array.isArray(entry['path']),
+    )
+  );
+}
+
 /** A free port for the server this suite starts. */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -639,14 +665,10 @@ describe('streaming SSR @defer through the built Nuxt 5 server', () => {
         typeof payload === 'object' && payload !== null
           ? Reflect.get(payload, 'flamme:deferred')
           : undefined;
-      const snapshot =
-        typeof flammeMap === 'object' && flammeMap !== null
-          ? (Reflect.get(flammeMap, '') as SerializedCache)
-          : undefined;
-      const pendingDeferred =
-        typeof deferredMap === 'object' && deferredMap !== null
-          ? (Reflect.get(deferredMap, '') as readonly SerializedDeferredOccurrence[])
-          : undefined;
+      const rawSnapshot: unknown = isRecord(flammeMap) ? Reflect.get(flammeMap, '') : undefined;
+      const rawPending: unknown = isRecord(deferredMap) ? Reflect.get(deferredMap, '') : undefined;
+      const snapshot = isSerializedCache(rawSnapshot) ? rawSnapshot : undefined;
+      const pendingDeferred = isPendingDeferredList(rawPending) ? rawPending : undefined;
       expect(snapshot).toBeDefined();
       expect(pendingDeferred).toBeDefined();
 

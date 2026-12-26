@@ -1133,7 +1133,18 @@ export class Client {
         options,
       );
     }
+    if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+      this.hydratePendingDeferred(patch.pendingDeferred);
+    }
     tracker.applyStreamedSettlements(patch.deferred, patch.hasNext);
+    for (const settlement of patch.deferred) {
+      if (settlement.fieldKey !== undefined) {
+        this.cache.releaseSsrStreamList(settlement.recordId, settlement.fieldKey);
+      }
+    }
+    if (!patch.hasNext) {
+      this.cache.clearSsrStreamLists();
+    }
     if (hasCacheDelta) {
       this.cache.flush();
     }

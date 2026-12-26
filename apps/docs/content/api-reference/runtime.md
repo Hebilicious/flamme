@@ -2147,6 +2147,8 @@ class Cache {
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
   trackSsrStreamList(recordId: RecordId, fieldKey: string): void;
+  releaseSsrStreamList(recordId: RecordId, fieldKey: string): void;
+  clearSsrStreamLists(): void;
   applyStreamDelta(
     delta: {
       readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
@@ -2768,6 +2770,7 @@ interface SerializedDeferredSettlement {
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+  readonly fieldKey?: string;
   readonly status: "ready" | "failed";
   readonly errors?: readonly GraphQLResponseError[];
 }
@@ -2818,6 +2821,7 @@ interface SerializedStreamPatch {
   readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
   readonly fetchedAt?: number;
   readonly deferred: readonly SerializedDeferredSettlement[];
+  readonly pendingDeferred?: readonly SerializedDeferredOccurrence[];
   readonly streamItems?: readonly SerializedStreamListPatch[];
   readonly hasNext: boolean;
 }

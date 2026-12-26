@@ -27,13 +27,15 @@ function encodeMultipartChunk(payload: unknown): Uint8Array {
   return new TextEncoder().encode(`\r\n---\r\nContent-Type: application/json\r\n\r\n${json}`);
 }
 
-function streamDeferredProduct(
-  variables: Readonly<Record<string, unknown>>,
+/**
+ * Creates a gated `multipart/mixed` response with explicit `'open' | 'closed'` stream lifecycle so
+ * abort/cancel never races `controller.close()`.
+ */
+function createGatedMultipartResponse(
+  initialPayload: unknown,
+  followupPayload: (() => unknown) | null,
   signal: AbortSignal | undefined,
 ): Response {
-  const rawId = variables['id'];
-  const id = typeof rawId === 'number' ? rawId : Number.NaN;
-  const product = Number.isInteger(id) ? catalog.product({ id }) : null;
   const cancelController = new AbortController();
   const forwardAbort = (): void => {
     cancelController.abort(signal?.reason);
@@ -44,58 +46,84 @@ function streamDeferredProduct(
     signal?.addEventListener('abort', forwardAbort, { once: true });
   }
   const encoder = new TextEncoder();
+  let state: 'open' | 'closed' = 'open';
+  const isClosed = (): boolean => state === 'closed';
+  const closeOnce = (controller?: ReadableStreamDefaultController<Uint8Array>): void => {
+    if (isClosed()) {
+      return;
+    }
+    state = 'closed';
+    signal?.removeEventListener('abort', forwardAbort);
+    controller?.close();
+  };
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        if (product === null) {
-          controller.enqueue(encodeMultipartChunk({ data: { product: null }, hasNext: false }));
+        if (isClosed() || cancelController.signal.aborted) {
+          closeOnce(controller);
+          return;
+        }
+        controller.enqueue(encodeMultipartChunk(initialPayload));
+        if (followupPayload === null) {
           controller.enqueue(encoder.encode('\r\n-----\r\n'));
-          controller.close();
+          closeOnce(controller);
           return;
         }
-        controller.enqueue(
-          encodeMultipartChunk({
-            data: {
-              product: {
-                id: product.id,
-                name: product.name,
-                sku: product.sku,
-              },
-            },
-            hasNext: true,
-          }),
-        );
         const proceed = await waitDeferGate(cancelController.signal);
-        if (!proceed || cancelController.signal.aborted) {
-          controller.close();
+        if (!proceed || isClosed() || cancelController.signal.aborted) {
+          closeOnce(controller);
           return;
         }
-        controller.enqueue(
-          encodeMultipartChunk({
-            incremental: [
-              {
-                label: 'details',
-                path: ['product'],
-                data: { description: product.description },
-              },
-            ],
-            hasNext: false,
-          }),
-        );
+        controller.enqueue(encodeMultipartChunk(followupPayload()));
         controller.enqueue(encoder.encode('\r\n-----\r\n'));
-        controller.close();
+        closeOnce(controller);
       } finally {
         signal?.removeEventListener('abort', forwardAbort);
       }
     },
     cancel() {
       cancelController.abort();
-      signal?.removeEventListener('abort', forwardAbort);
+      closeOnce();
     },
   });
   return new Response(body, {
     headers: { 'content-type': 'multipart/mixed; boundary="-"' },
   });
+}
+
+function streamDeferredProduct(
+  variables: Readonly<Record<string, unknown>>,
+  signal: AbortSignal | undefined,
+): Response {
+  const rawId = variables['id'];
+  const id = typeof rawId === 'number' ? rawId : Number.NaN;
+  const product = Number.isInteger(id) ? catalog.product({ id }) : null;
+  if (product === null) {
+    return createGatedMultipartResponse({ data: { product: null }, hasNext: false }, null, signal);
+  }
+  return createGatedMultipartResponse(
+    {
+      data: {
+        product: {
+          id: product.id,
+          name: product.name,
+          sku: product.sku,
+        },
+      },
+      hasNext: true,
+    },
+    () => ({
+      incremental: [
+        {
+          label: 'details',
+          path: ['product'],
+          data: { description: product.description },
+        },
+      ],
+      hasNext: false,
+    }),
+    signal,
+  );
 }
 
 function streamCategoryProducts(
@@ -107,71 +135,35 @@ function streamCategoryProducts(
   const all = catalog.products({ category });
   const initial = all.slice(0, 1);
   const rest = all.slice(1);
-  const cancelController = new AbortController();
-  const forwardAbort = (): void => {
-    cancelController.abort(signal?.reason);
-  };
-  if (signal?.aborted === true) {
-    forwardAbort();
-  } else {
-    signal?.addEventListener('abort', forwardAbort, { once: true });
-  }
-  const encoder = new TextEncoder();
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        controller.enqueue(
-          encodeMultipartChunk({
-            data: {
-              products: initial.map((item) => ({
+  return createGatedMultipartResponse(
+    {
+      data: {
+        products: initial.map((item) => ({
+          __typename: 'Product',
+          id: item.id,
+          name: item.name,
+        })),
+      },
+      hasNext: rest.length > 0,
+    },
+    rest.length === 0
+      ? null
+      : () => ({
+          incremental: [
+            {
+              label: 'items',
+              path: ['products', initial.length],
+              items: rest.map((item) => ({
                 __typename: 'Product',
                 id: item.id,
                 name: item.name,
               })),
             },
-            hasNext: rest.length > 0,
-          }),
-        );
-        if (rest.length === 0) {
-          controller.enqueue(encoder.encode('\r\n-----\r\n'));
-          controller.close();
-          return;
-        }
-        const proceed = await waitDeferGate(cancelController.signal);
-        if (!proceed || cancelController.signal.aborted) {
-          controller.close();
-          return;
-        }
-        controller.enqueue(
-          encodeMultipartChunk({
-            incremental: [
-              {
-                label: 'items',
-                path: ['products', initial.length],
-                items: rest.map((item) => ({
-                  __typename: 'Product',
-                  id: item.id,
-                  name: item.name,
-                })),
-              },
-            ],
-            hasNext: false,
-          }),
-        );
-        controller.enqueue(encoder.encode('\r\n-----\r\n'));
-        controller.close();
-      } finally {
-        signal?.removeEventListener('abort', forwardAbort);
-      }
-    },
-    cancel() {
-      cancelController.abort();
-      signal?.removeEventListener('abort', forwardAbort);
-    },
-  });
-  return new Response(body, {
-    headers: { 'content-type': 'multipart/mixed; boundary="-"' },
-  });
+          ],
+          hasNext: false,
+        }),
+    signal,
+  );
 }
 
 export default defineEventHandler(async (event) => {

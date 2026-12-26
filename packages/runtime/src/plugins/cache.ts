@@ -718,6 +718,12 @@ async function consumePatches(
         patch,
         targets,
       );
+      if (outcome.applied && deferredRequestId !== undefined) {
+        tracker.announce(
+          deferredRequestId,
+          announcedDeferredOccurrences(ctx.artifact, queryVars, targets),
+        );
+      }
       if (outcome.missingPath) {
         devWarn(
           `The incremental patch at [${patch.path.join(', ')}] (label "${patch.label ?? matchDeferred(ctx.artifact.deferred ?? [], patch)?.label ?? '?'}") found no record to write, so its fields stay absent.`,
