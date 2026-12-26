@@ -100,7 +100,7 @@ const { data, errors } = usePageQuery(Species);
 </template>
 ```
 
-At build time, Flamme injects `export { useFlammePage }` into each page with a colocated or inherited loader (into the non-setup `<script>` block for `.vue` SFCs, or appended directly to `.ts`/`.tsx`/`.js`/`.jsx`/`.mts`/`.mjs` page modules) so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write. Inline page operations remain disallowed (`FLM1027`): page queries live in colocated `*.page.{gql,graphql,ts}` files.
+At build time, Flamme injects `export { useFlammePage }` into each page with a colocated or inherited loader (into the non-setup `<script>` block for `.vue` SFCs, or appended directly to `.ts`/`.tsx`/`.js`/`.jsx`/`.mts`/`.mjs` page modules) so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write. Inline queries inside `.vue` single-file components remain disallowed (`FLM1027`): page queries live in colocated `*.page.{gql,graphql,ts}` files.
 
 ## Static layouts, dynamic layouts, and nested pages
 

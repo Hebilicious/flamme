@@ -221,6 +221,13 @@ describe('a change-set pass', () => {
   });
 });
 
+function expectInjectedLoader(code: string | undefined, specifier: string): void {
+  expect(code).toMatch(
+    new RegExp(`import\\s*\\{\\s*useFlammePage\\s*\\}\\s*from\\s*['"]${specifier}['"]`, 'u'),
+  );
+  expect(code).toMatch(/export\s*\{\s*useFlammePage\s*\}/u);
+}
+
 /** A plugin-context stand-in. */
 function context(): PluginContextLike {
   return {
@@ -295,6 +302,8 @@ describe('the plugin over a Nuxt pages tree', () => {
       'app/pages/about.page.ts': pageModule,
       'app/pages/widget.jsx': scriptPage,
       'app/pages/widget.page.gql': 'query Widget { site }\n',
+      'app/pages/legacy.js': scriptPage,
+      'app/pages/legacy.page.gql': 'query Legacy { site }\n',
       'app/pages/esm.mjs': 'export default {}\n',
     });
     const state = createPluginState({ virtual: false });
@@ -315,22 +324,28 @@ describe('the plugin over a Nuxt pages tree', () => {
       scriptPage,
       join(dir, 'app/pages/species/[id].tsx'),
     );
-    expect(tsxPage?.code).toContain("import { usePageQuery } from '$flamme/pages/species__id_'");
-    expect(tsxPage?.code).toContain(
-      "import { useFlammePage } from '$flamme/pages/species__id_'\nexport { useFlammePage }",
+    expect(tsxPage?.code).toMatch(
+      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/species__id_['"]/u,
     );
+    expectInjectedLoader(tsxPage?.code, '\\$flamme/pages/species__id_');
 
     const tsPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/about.ts'));
-    expect(tsPage?.code).toContain("import { usePageQuery } from '$flamme/pages/about'");
-    expect(tsPage?.code).toContain(
-      "import { useFlammePage } from '$flamme/pages/about'\nexport { useFlammePage }",
+    expect(tsPage?.code).toMatch(
+      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/about['"]/u,
     );
+    expectInjectedLoader(tsPage?.code, '\\$flamme/pages/about');
 
     const jsxPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/widget.jsx'));
-    expect(jsxPage?.code).toContain("import { usePageQuery } from '$flamme/pages/widget'");
-    expect(jsxPage?.code).toContain(
-      "import { useFlammePage } from '$flamme/pages/widget'\nexport { useFlammePage }",
+    expect(jsxPage?.code).toMatch(
+      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/widget['"]/u,
     );
+    expectInjectedLoader(jsxPage?.code, '\\$flamme/pages/widget');
+
+    const jsPage = await runTransform(state, ctx, scriptPage, join(dir, 'app/pages/legacy.js'));
+    expect(jsPage?.code).toMatch(
+      /import\s*\{\s*usePageQuery\s*\}\s*from\s*['"]\$flamme\/pages\/legacy['"]/u,
+    );
+    expectInjectedLoader(jsPage?.code, '\\$flamme/pages/legacy');
 
     const mjsCarrier = await runTransform(
       state,
@@ -338,9 +353,7 @@ describe('the plugin over a Nuxt pages tree', () => {
       'export default {}\n',
       join(dir, 'app/pages/esm.mjs'),
     );
-    expect(mjsCarrier?.code).toContain(
-      "import { useFlammePage } from '$flamme/pages/esm'\nexport { useFlammePage }",
-    );
+    expectInjectedLoader(mjsCarrier?.code, '\\$flamme/pages/esm');
 
     expect(state.recordModules.has(join(dir, 'app/pages/about.page.ts'))).toBe(false);
     expect(state.recordModules.has(join(dir, 'app/layouts/default.layout.ts'))).toBe(false);
