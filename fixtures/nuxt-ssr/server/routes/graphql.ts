@@ -98,6 +98,82 @@ function streamDeferredProduct(
   });
 }
 
+function streamCategoryProducts(
+  variables: Readonly<Record<string, unknown>>,
+  signal: AbortSignal | undefined,
+): Response {
+  const rawCategory = variables['category'];
+  const category = typeof rawCategory === 'number' ? rawCategory : 1;
+  const all = catalog.products({ category });
+  const initial = all.slice(0, 1);
+  const rest = all.slice(1);
+  const cancelController = new AbortController();
+  const forwardAbort = (): void => {
+    cancelController.abort(signal?.reason);
+  };
+  if (signal?.aborted === true) {
+    forwardAbort();
+  } else {
+    signal?.addEventListener('abort', forwardAbort, { once: true });
+  }
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        controller.enqueue(
+          encodeMultipartChunk({
+            data: {
+              products: initial.map((item) => ({
+                __typename: 'Product',
+                id: item.id,
+                name: item.name,
+              })),
+            },
+            hasNext: rest.length > 0,
+          }),
+        );
+        if (rest.length === 0) {
+          controller.enqueue(encoder.encode('\r\n-----\r\n'));
+          controller.close();
+          return;
+        }
+        const proceed = await waitDeferGate(cancelController.signal);
+        if (!proceed || cancelController.signal.aborted) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(
+          encodeMultipartChunk({
+            incremental: [
+              {
+                label: 'items',
+                path: ['products', initial.length],
+                items: rest.map((item) => ({
+                  __typename: 'Product',
+                  id: item.id,
+                  name: item.name,
+                })),
+              },
+            ],
+            hasNext: false,
+          }),
+        );
+        controller.enqueue(encoder.encode('\r\n-----\r\n'));
+        controller.close();
+      } finally {
+        signal?.removeEventListener('abort', forwardAbort);
+      }
+    },
+    cancel() {
+      cancelController.abort();
+      signal?.removeEventListener('abort', forwardAbort);
+    },
+  });
+  return new Response(body, {
+    headers: { 'content-type': 'multipart/mixed; boundary="-"' },
+  });
+}
+
 export default defineEventHandler(async (event) => {
   const body: unknown = await readBody(event);
   const query: unknown = isRecord(body) ? body['query'] : undefined;
@@ -109,6 +185,9 @@ export default defineEventHandler(async (event) => {
   const accept = getRequestHeader(event, 'accept') ?? '';
   if (query.includes('@defer') && accept.includes('multipart/mixed')) {
     return streamDeferredProduct(isRecord(variables) ? variables : {}, event.req.signal);
+  }
+  if (query.includes('@stream') && accept.includes('multipart/mixed')) {
+    return streamCategoryProducts(isRecord(variables) ? variables : {}, event.req.signal);
   }
   const document = parse(query);
   const errors = validate(schema, document);

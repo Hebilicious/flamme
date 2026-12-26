@@ -1069,15 +1069,29 @@ export class Client {
     return internalsOf(this, 'serializePendingDeferred').deferredTracker.serializePending();
   }
 
-  /** Hydrates SSR-pending `@defer` occurrences so the browser sees them as `'pending'` until fetched. */
+  /** Hydrates SSR-pending `@defer` and `@stream` occurrences so the browser sees them as `'pending'` until settled. */
   hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void {
     assertAlive(this, 'hydratePendingDeferred');
     internalsOf(this, 'hydratePendingDeferred').deferredTracker.hydratePending(entries);
+    if (entries !== undefined) {
+      for (const entry of entries) {
+        if (
+          typeof entry === 'object' &&
+          entry !== null &&
+          entry.kind === 'list' &&
+          typeof entry.recordId === 'string' &&
+          typeof entry.fieldKey === 'string'
+        ) {
+          this.cache.trackSsrStreamList(entry.recordId, entry.fieldKey);
+        }
+      }
+    }
   }
 
   /**
-   * Creates a request-scoped streaming SSR `@defer` controller that captures the initial shell
-   * snapshot and emits normalized {@link SerializedStreamPatch} deltas as deferred targets settle.
+   * Creates a request-scoped streaming SSR `@defer`/`@stream` controller that captures the initial
+   * shell snapshot and emits normalized {@link SerializedStreamPatch} deltas as deferred targets
+   * settle and `@stream` list chunks arrive.
    */
   createSsrStream(options?: SsrStreamOptions): SsrDeferredStream {
     assertAlive(this, 'createSsrStream');
@@ -1089,9 +1103,9 @@ export class Client {
   }
 
   /**
-   * Applies one streamed SSR `@defer` patch on the browser: validates and merges its normalized
-   * cache delta into the base layer, settles matching deferred occurrences, and notifies live
-   * query and fragment subscribers.
+   * Applies one streamed SSR `@defer`/`@stream` patch on the browser: validates and merges its
+   * normalized cache delta and incremental list chunks into the base layer without overwriting
+   * browser mutations, settles matching occurrences, and notifies live subscribers.
    */
   applyStreamPatch(patch: SerializedStreamPatch, options?: Omit<HydrateOptions, 'merge'>): void {
     assertAlive(this, 'applyStreamPatch');
@@ -1099,11 +1113,13 @@ export class Client {
       return;
     }
     const tracker = internalsOf(this, 'applyStreamPatch').deferredTracker;
+    const hasStreamItems = patch.streamItems !== undefined && patch.streamItems.length > 0;
     const hasCacheDelta =
       patch.records !== undefined ||
       patch.links !== undefined ||
       patch.lists !== undefined ||
-      patch.pages !== undefined;
+      patch.pages !== undefined ||
+      hasStreamItems;
     if (hasCacheDelta) {
       this.cache.applyStreamDelta(
         {
@@ -1111,6 +1127,7 @@ export class Client {
           ...(patch.links === undefined ? {} : { links: patch.links }),
           ...(patch.lists === undefined ? {} : { lists: patch.lists }),
           ...(patch.pages === undefined ? {} : { pages: patch.pages }),
+          ...(hasStreamItems ? { streamItems: patch.streamItems } : {}),
           ...(patch.fetchedAt === undefined ? {} : { fetchedAt: patch.fetchedAt }),
         },
         options,

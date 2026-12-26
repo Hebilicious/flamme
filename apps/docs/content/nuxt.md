@@ -127,8 +127,8 @@ const { data } = useQuery(DefaultChrome);
 
 The runtime plugin handles [Server rendering](/ssr) isolation automatically:
 
-- **Per-request client:** Creates one client per SSR request and disposes it when rendering ends, or keeps the client alive when `@defer` streams remain pending after `app:rendered` until all deferred patches finish or the client disconnects (Node `res` `finish`/`close` or Web `Request.signal` `abort`, `FLM4021` if a loader runs outside an app context).
-- **Streaming `@defer` SSR:** Registers an H3 v2 / Nitro 3 server middleware (`addServerHandler({ middleware: true })`) that wraps SSR HTML `Response` objects with a streaming `ReadableStream<Uint8Array>`, injects CSP nonce-aware (`event.context.nonce`) `<script>` patch chunks before `</body>`, and auto-attaches `attachDeferredStream` on `app:mounted` in the browser (0 Vapor hydration warnings, 0 duplicate GraphQL requests).
+- **Per-request client:** Creates one client per SSR request and disposes it when rendering ends, or keeps the client alive when `@defer` fragments or `@stream` lists remain pending after `app:rendered` until all incremental patches finish or the client disconnects (Node `res` `finish`/`close` or Web `Request.signal` `abort`, `FLM4021` if a loader runs outside an app context).
+- **Streaming `@defer` and `@stream` SSR:** Registers an H3 v2 / Nitro 3 server middleware (`addServerHandler({ middleware: true })`) that wraps SSR HTML `Response` objects with a streaming `ReadableStream<Uint8Array>`, flushes initial shell data (including `@stream` `initialCount` items) immediately, injects CSP nonce-aware (`event.context.nonce`) `<script>` patch chunks before `</body>`, and auto-attaches `attachDeferredStream` on `app:mounted` in the browser (0 Vapor hydration warnings, 0 duplicate GraphQL requests).
 - **Zero-refetch hydration:** Serializes `client.serialize()` into `nuxtApp.payload.flamme` on `app:rendered` and hydrates synchronously before initial client navigation (**0 client requests**).
 - **Origin-safe headers:** Forwards `cookie` and `authorization` (`forwardHeaders`) through `$fetch` only to same-origin endpoints by default; allowlist external origins explicitly with `forwardHeadersTo`.
 
@@ -203,7 +203,3 @@ In `nuxi dev`, the module also registers the Vue/Nuxt DevTools **Flamme GraphQL*
 | `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                      |
 
 Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useSyncStatus`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
-
-## Current limitations
-
-`@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).

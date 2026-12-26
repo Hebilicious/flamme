@@ -432,4 +432,184 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(result).toBe(original);
     expect(original.headers.get('content-length')).toBe('32');
   });
+
+  it('streams @stream list chunks through Nuxt middleware and hydrates remaining items with 0 browser refetches', async () => {
+    const itemsSpec = {
+      label: 'items',
+      path: ['products'],
+      kind: 'list' as const,
+      initialCount: 1,
+    };
+    const streamArtifact: Artifact<
+      'query',
+      { readonly products: readonly { readonly id: number; readonly name: string }[] }
+    > = {
+      name: 'StreamedCatalog',
+      kind: 'query',
+      hash: 'nuxt-streamed-catalog-hash',
+      raw: 'query StreamedCatalog { products @stream(initialCount: 1, label: "items") { id name } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      deferred: [itemsSpec],
+      selection: {
+        fields: {
+          products: {
+            type: 'Product',
+            modifiers: '[Product!]!',
+            keyRaw: 'products',
+            visible: true,
+            defer: itemsSpec,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const firstPayload = gate();
+    const chunkGate = gate();
+    const ssrEvent = { context: { nonce: 'nuxt-stream-nonce' } };
+    const serverApp = nuxtApp();
+    const serverFlamme = installFlamme(serverApp, {
+      server: true,
+      clients: [{ name: undefined, keys: { Product: ['id'] }, defaultKeys: ['id'] }],
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      ssrEvent,
+      fetch: () => {
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `\r\n---\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({
+                  data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+                  hasNext: true,
+                })}`,
+              ),
+            );
+            await chunkGate.promise;
+            controller.enqueue(
+              encoder.encode(
+                `\r\n---\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({
+                  incremental: [
+                    {
+                      label: 'items',
+                      path: ['products', 1],
+                      items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
+                    },
+                  ],
+                  hasNext: false,
+                })}\r\n-----\r\n`,
+              ),
+            );
+            controller.close();
+          },
+        });
+        return Promise.resolve({
+          status: 200,
+          headers: new Headers({ 'content-type': 'multipart/mixed; boundary="-"' }),
+          _data: body,
+        });
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    const queryPromise = serverFlamme.client.query(streamArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    await serverApp.call('app:rendered');
+
+    const wrapped = await flammeStreamingMiddleware(
+      ssrEvent,
+      () =>
+        new Response('<html><body><div id="app">Lamp</div></body></html>', {
+          headers: { 'content-type': 'text/html; charset=utf-8', 'content-length': '49' },
+        }),
+    );
+    if (!(wrapped instanceof Response) || wrapped.body === null) {
+      throw new Error('expected streaming Response');
+    }
+    const reader = wrapped.body.getReader();
+    const decoder = new TextDecoder();
+    const readUntilMarker = async (marker: string | null, acc = ''): Promise<string> => {
+      if (marker !== null && acc.includes(marker)) {
+        return acc;
+      }
+      const next = await reader.read();
+      if (next.done) {
+        return acc + decoder.decode();
+      }
+      return readUntilMarker(marker, acc + decoder.decode(next.value, { stream: true }));
+    };
+    const initial = await readUntilMarker('<div id="app">Lamp</div>');
+    expect(initial).not.toContain('Desk');
+
+    chunkGate.resolve();
+    const tail = await readUntilMarker(null);
+    await queryPromise;
+    expect(tail).toContain('<script nonce="nuxt-stream-nonce">');
+    expect(tail).toContain('Desk');
+
+    const scripts = [...tail.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gu)].map(
+      (match) => match[1] ?? '',
+    );
+    const carrier = globalThis as Record<string, unknown>;
+    const previous = carrier['__FLAMME_STREAM__'];
+    try {
+      delete carrier['__FLAMME_STREAM__'];
+      for (const script of scripts) {
+        runInNewContext(script, { window: globalThis });
+      }
+
+      let browserCalls = 0;
+      const browserApp = nuxtApp(serverApp.payload);
+      const browserFlamme = installFlamme(browserApp, {
+        server: false,
+        clients: [{ name: undefined, keys: { Product: ['id'] }, defaultKeys: ['id'] }],
+        payloadKey: 'flamme',
+        config: { endpoint: '/graphql' },
+        headers: {},
+        fetch: () => {
+          browserCalls += 1;
+          return Promise.reject(new Error('unexpected browser fetch'));
+        },
+        router: createRouter({ history: createMemoryHistory(), routes: [] }),
+      });
+
+      expect(browserFlamme.client.readQuery(streamArtifact, {}).data?.products).toEqual([
+        { id: 1, name: 'Lamp' },
+      ]);
+      expect(browserFlamme.client.readQuery(streamArtifact, {}).deferred).toEqual({
+        items: 'pending',
+      });
+
+      await browserApp.call('app:mounted');
+      expect(browserCalls).toBe(0);
+      expect(browserFlamme.client.readQuery(streamArtifact, {}).data?.products).toEqual([
+        { id: 1, name: 'Lamp' },
+        { id: 2, name: 'Desk' },
+      ]);
+      expect(browserFlamme.client.readQuery(streamArtifact, {}).deferred).toEqual({
+        items: 'ready',
+      });
+      browserFlamme.dispose();
+    } finally {
+      if (previous === undefined) {
+        delete carrier['__FLAMME_STREAM__'];
+      } else {
+        carrier['__FLAMME_STREAM__'] = previous;
+      }
+    }
+  });
 });

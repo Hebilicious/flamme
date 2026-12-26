@@ -45,6 +45,7 @@ import {
   type SerializedRecordLinks,
   type SnapshotLimits,
 } from '../serialize.js';
+import type { SerializedStreamListPatch } from '../ssr-stream.js';
 import { GarbageCollector } from './gc.js';
 import type { ReadContext, WriteContext } from './internal.js';
 import {
@@ -147,6 +148,12 @@ export class Cache {
   #fragmentsVersion = 0;
   /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
   readonly #pages = new Map<PageKey, PageEntry>();
+  /**
+   * Serialized SSR-owned list baselines keyed by `${recordId}\0${fieldKey}` while a `@stream` list
+   * is receiving incremental SSR chunks on the browser, so committed browser writes to that list
+   * are never overwritten by trailing SSR chunks.
+   */
+  readonly #ssrListBaselines = new Map<string, string>();
   /**
    * List names whose **registration** changed since the previous {@link Cache.serializeChanges}.
    *
@@ -760,9 +767,20 @@ export class Cache {
   }
 
   /**
-   * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`) into the base
-   * layer with preserve-existing-field semantics (never overwriting committed browser writes or
-   * touching optimistic layers), then marks touched records dirty for the caller to flush.
+   * Records the initial SSR base-layer list state for `(recordId, fieldKey)` so incoming `@stream`
+   * list chunks can detect committed browser mutations and avoid clobbering them.
+   */
+  trackSsrStreamList(recordId: RecordId, fieldKey: string): void {
+    const base = this.storage.baseLayer();
+    const resolved = this.storage.resolve(recordId, fieldKey, base);
+    const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : [];
+    this.#ssrListBaselines.set(`${recordId}\0${fieldKey}`, JSON.stringify(current));
+  }
+
+  /**
+   * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`, `streamItems`)
+   * into the base layer with preserve-existing-field semantics (never overwriting committed browser
+   * writes or touching optimistic layers), then marks touched records dirty for the caller to flush.
    */
   applyStreamDelta(
     delta: {
@@ -770,6 +788,7 @@ export class Cache {
       readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
       readonly lists?: Readonly<Record<string, SerializedList>>;
       readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly streamItems?: readonly SerializedStreamListPatch[];
       readonly fetchedAt?: number;
     },
     options: Omit<HydrateOptions, 'merge'> = {},
@@ -789,8 +808,46 @@ export class Cache {
       pages: delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget),
       fetchedAt: fetchedAt ?? 0,
     };
+    const validatedStreamItems =
+      delta.streamItems === undefined
+        ? []
+        : validateStreamListPatches(delta.streamItems, limits, budget);
     const touched = new Set<RecordId>();
     this.#restorePreserve(validated, 'field', touched, false);
+    const base = this.storage.baseLayer();
+    for (const listPatch of validatedStreamItems) {
+      const baselineKey = `${listPatch.recordId}\0${listPatch.fieldKey}`;
+      const resolved = this.storage.resolve(listPatch.recordId, listPatch.fieldKey, base);
+      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
+      const expected = this.#ssrListBaselines.get(baselineKey);
+      if (expected !== undefined && JSON.stringify(current ?? []) !== expected) {
+        this.#ssrListBaselines.delete(baselineKey);
+        continue;
+      }
+      if (expected === undefined && current !== undefined && current.length > listPatch.index) {
+        continue;
+      }
+      const next = spliceStreamItems(current ?? [], listPatch.items, listPatch.index);
+      if (listPatch.storage === 'links') {
+        const nextLinks = next.filter(
+          (entry): entry is string | null => entry === null || typeof entry === 'string',
+        );
+        this.storage.setLink(listPatch.recordId, listPatch.fieldKey, nextLinks, base);
+        if (listPatch.done) {
+          this.#ssrListBaselines.delete(baselineKey);
+        } else {
+          this.#ssrListBaselines.set(baselineKey, JSON.stringify(nextLinks));
+        }
+      } else {
+        this.storage.set(listPatch.recordId, listPatch.fieldKey, next, base);
+        if (listPatch.done) {
+          this.#ssrListBaselines.delete(baselineKey);
+        } else {
+          this.#ssrListBaselines.set(baselineKey, JSON.stringify(next));
+        }
+      }
+      touched.add(listPatch.recordId);
+    }
     if (fetchedAt !== undefined) {
       this.stale.setSnapshotTime(fetchedAt);
     }
@@ -1066,6 +1123,7 @@ export class Cache {
     this.stale.clear();
     this.gc.clear();
     this.#pages.clear();
+    this.#ssrListBaselines.clear();
     this.#fragments.clear();
     this.#dirtyLists.clear();
     this.#clearPageTracking();
@@ -1089,6 +1147,7 @@ export class Cache {
     this.stale.clear();
     this.gc.clear();
     this.#pages.clear();
+    this.#ssrListBaselines.clear();
     this.#dirtyLists.clear();
     this.#clearPageTracking();
     this.subscriptions.markAllDirty();
@@ -1860,6 +1919,105 @@ function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<Sn
     maxStringLength: limits.maxStringLength ?? DEFAULT_SNAPSHOT_LIMITS.maxStringLength,
     maxDepth: limits.maxDepth ?? DEFAULT_SNAPSHOT_LIMITS.maxDepth,
   };
+}
+
+function spliceStreamItems(
+  current: readonly unknown[],
+  items: readonly unknown[],
+  startIndex: number,
+): readonly unknown[] {
+  const list = [...current];
+  if (startIndex >= list.length) {
+    return [...list, ...items];
+  }
+  list.splice(Math.max(0, startIndex), items.length, ...items);
+  return list;
+}
+
+function validateStreamListPatches(
+  value: unknown,
+  limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
+): readonly SerializedStreamListPatch[] {
+  if (!Array.isArray(value)) {
+    fail(SNAPSHOT_VERSION, 'the streamItems table is not an array');
+  }
+  checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
+  chargeBytes(budget, 2);
+  const out: SerializedStreamListPatch[] = [];
+  for (const entry of value) {
+    const patch = asObject(entry);
+    if (patch === null) {
+      fail(SNAPSHOT_VERSION, 'a streamItems entry is not an object');
+    }
+    const recordId = patch['recordId'];
+    const fieldKey = patch['fieldKey'];
+    const label = patch['label'];
+    const index = patch['index'];
+    const storage = patch['storage'];
+    const items = patch['items'];
+    const done = patch['done'];
+    const path = patch['path'];
+    if (
+      typeof recordId !== 'string' ||
+      typeof fieldKey !== 'string' ||
+      typeof label !== 'string' ||
+      typeof index !== 'number' ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      (storage !== 'links' && storage !== 'values') ||
+      !Array.isArray(items) ||
+      typeof done !== 'boolean' ||
+      !Array.isArray(path)
+    ) {
+      fail(SNAPSHOT_VERSION, 'a streamItems entry has an invalid shape');
+    }
+    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
+    checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
+    checkLimit('maxStringLength', label.length, limits.maxStringLength);
+    checkLimit('maxCollectionLength', items.length, limits.maxCollectionLength);
+    chargeString(budget, recordId);
+    chargeString(budget, fieldKey);
+    chargeString(budget, label);
+    chargeBytes(budget, 2);
+    if (storage === 'links') {
+      for (const item of items) {
+        if (item === null) {
+          chargeBytes(budget, 4);
+          continue;
+        }
+        if (typeof item !== 'string') {
+          fail(
+            SNAPSHOT_VERSION,
+            `streamItems "${recordId}.${fieldKey}" links must be strings or null`,
+          );
+        }
+        checkLimit('maxStringLength', item.length, limits.maxStringLength);
+        chargeString(budget, item);
+      }
+    } else {
+      for (const item of items) {
+        validateInlineValue(item, limits, 0, budget);
+      }
+    }
+    out.push({
+      recordId,
+      fieldKey,
+      path: path.filter(
+        (step): step is string | number => typeof step === 'string' || typeof step === 'number',
+      ),
+      label,
+      ...(typeof patch['wireLabel'] === 'string' ? { wireLabel: patch['wireLabel'] } : {}),
+      ...(typeof patch['ownerFragment'] === 'string'
+        ? { ownerFragment: patch['ownerFragment'] }
+        : {}),
+      index,
+      storage,
+      items: [...items],
+      done,
+    });
+  }
+  return out;
 }
 
 function validateInlineValue(

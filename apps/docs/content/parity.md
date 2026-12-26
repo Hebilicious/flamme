@@ -55,11 +55,11 @@ expected: One POST carries the document with `accept: text/event-stream`; stream
 | Vue Vapor native                                                      | ✓      | ✓          | ✓                 | ✓      | ✓                        | –     | –       |
 | Filesystem route loader composition (one request/route)               | ✓      | –          | –                 | –      | –                        | ◐     | ◐       |
 | First-party Nuxt 5 module                                             | ✓      | ◐          | ◐                 | –      | ◐                        | –     | ✓       |
-| SSR cache transfer & zero-request hydration                           | ◐      | ◐          | ◐                 | ◐      | ◐                        | ◐     | ◐       |
+| SSR cache transfer & zero-request hydration                           | ✓      | ◐          | ◐                 | ◐      | ◐                        | ◐     | ◐       |
 | Vue / Nuxt DevTools inspector (0 B in prod)                           | ✓      | ✓          | ✓                 | –      | ✓                        | ✓     | –       |
 | Dedicated GraphQL LSP + agent CLI (`check --json`, `explain`, `refs`) | ✓      | ◐          | ◐                 | –      | ◐                        | ◐     | ◐       |
 
-Layouts and pages compose into a single pre-mount GraphQL query via `vue-router` data loaders (`usePageQuery(Doc)`). SSR hydrates with zero client requests (`serializeJSON()` / `hydrateJSON()`); incremental `@defer`/`@stream` SSR HTML streaming is not yet streamed chunk-by-chunk. See [Client bundle size](/client-benchmarks#client-bundle-size) for production gzip sizes.
+Layouts and pages compose into a single pre-mount GraphQL query via `vue-router` data loaders (`usePageQuery(Doc)`). SSR hydrates with zero client requests (`serializeJSON()` / `hydrateJSON()`) and streams `@defer` fragments and `@stream` list chunks incrementally via `@flamme-graphql/vue/ssr` and `@flamme-graphql/nuxt`. See [Client bundle size](/client-benchmarks#client-bundle-size) for production gzip sizes.
 
 ## Why Flamme has its own compiler
 

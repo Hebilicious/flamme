@@ -64,6 +64,16 @@ export interface IncrementalPatch {
   readonly hasNext: boolean;
 }
 
+/** Normalized list-chunk metadata captured when `applyIncrementalPatch` applies a `@stream` chunk. */
+export interface AppliedStreamList {
+  readonly recordId: RecordId;
+  readonly fieldKey: string;
+  readonly path: readonly (string | number)[];
+  readonly index: number;
+  readonly storage: 'links' | 'values';
+  readonly items: readonly unknown[];
+}
+
 /** What one patch did, so the caller can decide what to commit. */
 export interface PatchOutcome {
   /** `true` when the patch's data reached the cache. */
@@ -72,6 +82,8 @@ export interface PatchOutcome {
   readonly missingPath: boolean;
   /** The normalized patch. */
   readonly patch: IncrementalPatch;
+  /** Normalized list-chunk metadata when `patch` appended `@stream` `items`. */
+  readonly streamList?: AppliedStreamList;
 }
 
 /** `true` when `label` has been delivered for `result` (§7.13). */
@@ -456,15 +468,17 @@ function applyItemsPatch(
   }
   const current = readFieldValue(cache, parent.recordId, String(fieldKey), spec, variables);
   const startIndex = startIndexOf(patch.path);
+  const prevLen = Array.isArray(current) ? current.length : 0;
+  const writeIndex =
+    startIndex === undefined || startIndex >= prevLen ? prevLen : Math.max(0, startIndex);
   const baseIndex =
     startIndex !== undefined
       ? Math.max(0, startIndex)
       : targets !== undefined
         ? (targets.arrayLengths.get(pathKey(path)) ?? 0)
-        : Array.isArray(current)
-          ? current.length
-          : 0;
+        : prevLen;
   const next = insertItems(current, items, startIndex);
+  const storageFieldKey = evaluateKey(spec.keyRaw, variables);
   cache.write({
     selection: { fields: { [String(fieldKey)]: spec } },
     parent: parent.recordId,
@@ -483,7 +497,28 @@ function applyItemsPatch(
       targets.arrayLengths,
     );
   }
-  return { applied: true, missingPath: false, patch };
+  const resolved = cache.storage.resolve(
+    parent.recordId,
+    storageFieldKey,
+    cache.storage.baseLayer(),
+  );
+  const streamList: AppliedStreamList | undefined =
+    resolved.found && Array.isArray(resolved.value)
+      ? {
+          recordId: parent.recordId,
+          fieldKey: storageFieldKey,
+          path,
+          index: writeIndex,
+          storage: resolved.link ? 'links' : 'values',
+          items: resolved.value.slice(writeIndex, writeIndex + items.length),
+        }
+      : undefined;
+  return {
+    applied: true,
+    missingPath: false,
+    patch,
+    ...(streamList === undefined ? {} : { streamList }),
+  };
 }
 
 /** The index a stream patch starts at, when the server sent one (20220824 does). */
@@ -587,6 +622,10 @@ export function announcedDeferredOccurrences(
   readonly recordId: RecordId;
   readonly wireLabel: string;
   readonly sourceLabel?: string;
+  readonly ownerFragment?: string;
+  readonly kind?: 'fragment' | 'list';
+  readonly fieldKey?: string;
+  readonly initialCount?: number;
 }[] {
   const specs = artifact.deferred;
   if (specs === undefined || specs.length === 0 || targets === undefined) {
@@ -598,15 +637,55 @@ export function announcedDeferredOccurrences(
     readonly wireLabel: string;
     readonly sourceLabel?: string;
     readonly ownerFragment?: string;
+    readonly kind?: 'fragment' | 'list';
+    readonly fieldKey?: string;
+    readonly initialCount?: number;
   }[] = [];
   for (const spec of specs) {
-    if (spec.kind !== 'fragment') {
-      continue;
-    }
     if (spec.client === true && spec.ownerFragment !== undefined) {
       continue;
     }
     if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
+      continue;
+    }
+    if (spec.kind === 'list') {
+      const fieldName = spec.path.at(-1);
+      if (fieldName === undefined) {
+        continue;
+      }
+      const parentSteps = spec.path.slice(0, -1);
+      for (const [key, node] of targets.targets) {
+        const parsed: unknown = JSON.parse(key);
+        if (!Array.isArray(parsed)) {
+          continue;
+        }
+        const parentPath = parsed.filter(
+          (step): step is string | number => typeof step === 'string' || typeof step === 'number',
+        );
+        if (
+          parentPath.length !== parsed.length ||
+          !samePath(parentSteps, fieldPathSteps(parentPath))
+        ) {
+          continue;
+        }
+        const fieldSpec = node.selection.fields?.[fieldName];
+        if (fieldSpec === undefined) {
+          continue;
+        }
+        const listPath = [...parentPath, fieldName];
+        const fieldKey = evaluateKey(fieldSpec.keyRaw, variables);
+        const initialCount = targets.arrayLengths.get(pathKey(listPath)) ?? spec.initialCount ?? 0;
+        out.push({
+          path: listPath,
+          recordId: node.recordId,
+          wireLabel: spec.label,
+          kind: 'list',
+          fieldKey,
+          initialCount,
+          ...(spec.sourceLabel === undefined ? {} : { sourceLabel: spec.sourceLabel }),
+          ...(spec.ownerFragment === undefined ? {} : { ownerFragment: spec.ownerFragment }),
+        });
+      }
       continue;
     }
     for (const [key, node] of targets.targets) {
@@ -668,15 +747,18 @@ function captureObject(
 ): void {
   targets.set(pathKey(path), { recordId, selection });
   for (const [name, spec] of Object.entries(selection.fields ?? {})) {
-    if (
-      !Object.hasOwn(data, name) ||
-      !isIncluded(spec, variables) ||
-      spec.selection === undefined
-    ) {
+    if (!Object.hasOwn(data, name) || !isIncluded(spec, variables)) {
       continue;
     }
     const raw = data[name];
     if (raw === null || raw === undefined) {
+      continue;
+    }
+    if (spec.selection === undefined) {
+      if (Array.isArray(raw)) {
+        const key = pathKey([...path, name]);
+        arrayLengths.set(key, Math.max(arrayLengths.get(key) ?? 0, raw.length));
+      }
       continue;
     }
     const fieldKey = evaluateKey(spec.keyRaw, variables);

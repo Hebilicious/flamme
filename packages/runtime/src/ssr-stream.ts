@@ -1,19 +1,21 @@
 /**
- * Request-scoped SSR `@defer` streaming protocol (`Client.createSsrStream` / `Client.applyStreamPatch`).
+ * Request-scoped SSR `@defer` and `@stream` streaming protocol (`Client.createSsrStream` / `Client.applyStreamPatch`).
  *
  * Implements Strategy A (post-hydration patch buffer) at the runtime layer:
  *
  * 1. During SSR, `createSsrDeferredStream` attaches to the client's `DeferredOccurrenceTracker` in
  *    `buffering` state. Patches that settle before `captureInitial()` are already part of the
- *    initial shell snapshot and are never double-streamed.
+ *    initial shell snapshot (including `@stream` `initialCount` items) and are never double-streamed.
  * 2. Calling `captureInitial()` drains `client.serializeChanges()` to establish a delta baseline
- *    and returns `{ snapshot, pendingDeferred }`. If any `@defer` occurrence is still pending, the
- *    stream transitions to `'streaming'` and emits one `SerializedStreamPatch` per subsequent
- *    settlement (diffed at field/link granularity against already-sent records) until all pending
- *    occurrences finish or `AbortSignal` / `close()` cancels it.
- * 3. On the browser, `Client.applyStreamPatch` validates and merges missing fields/links into the
- *    base layer (never overwriting committed browser writes or touching optimistic layers),
- *    updates `DeferredOccurrenceTracker`, and flushes cache + deferred subscribers.
+ *    and returns `{ snapshot, pendingDeferred }`. If any `@defer` or `@stream` target is still
+ *    pending, the stream transitions to `'streaming'` and emits one `SerializedStreamPatch` per
+ *    subsequent settlement or incremental list-item chunk (diffed at field/link granularity against
+ *    already-sent records) until all pending occurrences finish or `AbortSignal` / `close()`
+ *    cancels it.
+ * 3. On the browser, `Client.applyStreamPatch` validates and merges missing fields/links and
+ *    incremental `@stream` list chunks into the base layer (never overwriting committed browser
+ *    writes or touching optimistic layers), updates `DeferredOccurrenceTracker`, and flushes cache
+ *    + deferred subscribers.
  */
 import type { RecordId } from './artifact.js';
 import type { Client, GraphQLResponseError } from './client.js';
@@ -48,6 +50,32 @@ export interface SerializedSsrBootstrap {
   readonly pendingDeferred: readonly SerializedDeferredOccurrence[];
 }
 
+/** One incremental `@stream` list-item append patch carried inside {@link SerializedStreamPatch}. */
+export interface SerializedStreamListPatch {
+  /** Parent record holding the streamed list field (for example `_ROOT_` or `Species:1`). */
+  readonly recordId: RecordId;
+  /** Cache storage field/link key on `recordId` (for example `products(category: 1)` or `moves`). */
+  readonly fieldKey: string;
+  /** Response-key path to the list field (without the trailing item index). */
+  readonly path: readonly (string | number)[];
+  /** Source label of the `@stream` target. */
+  readonly label: string;
+  /** Wire label when distinct from source `label`. */
+  readonly wireLabel?: string;
+  /** Fragment owner when declared inside a fragment. */
+  readonly ownerFragment?: string;
+  /** Zero-based index at which `items` are appended or spliced into the streamed list. */
+  readonly index: number;
+  /** Storage representation of `items`: `'links'` for keyed record IDs, `'values'` for inline/scalar items. */
+  readonly storage: 'links' | 'values';
+  /** Normalized items to splice at `index` (record IDs / nulls for `'links'`, or values for `'values'`). */
+  readonly items: readonly unknown[];
+  /** `true` once this `@stream` list has finished streaming (no more items will arrive). */
+  readonly done: boolean;
+  /** Errors scoped to this chunk or stream failure, if any. */
+  readonly errors?: readonly GraphQLResponseError[];
+}
+
 /** One normalized cache + deferred-state delta emitted by a streaming SSR request. */
 export interface SerializedStreamPatch {
   readonly v: 2;
@@ -58,6 +86,8 @@ export interface SerializedStreamPatch {
   readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
   readonly fetchedAt?: number;
   readonly deferred: readonly SerializedDeferredSettlement[];
+  /** Incremental `@stream` list-item append patches delivered in this chunk. */
+  readonly streamItems?: readonly SerializedStreamListPatch[];
   readonly hasNext: boolean;
 }
 
@@ -141,17 +171,50 @@ function isNonEmptyRecord(value: Readonly<Record<string, unknown>> | undefined):
   return value !== undefined && Object.keys(value).length > 0;
 }
 
+function stripStreamedListFields<V>(
+  table: Record<RecordId, Record<string, V>> | undefined,
+  streamItems: readonly SerializedStreamListPatch[],
+  storage: 'links' | 'values',
+): Record<RecordId, Record<string, V>> | undefined {
+  if (table === undefined || streamItems.length === 0) {
+    return table;
+  }
+  for (const item of streamItems) {
+    if (item.storage !== storage) {
+      continue;
+    }
+    const entry = table[item.recordId];
+    if (entry === undefined) {
+      continue;
+    }
+    delete entry[item.fieldKey];
+    if (Object.keys(entry).length === 0) {
+      delete table[item.recordId];
+    }
+  }
+  return Object.keys(table).length === 0 ? undefined : table;
+}
+
 function buildStreamPatch(
   clientName: string | undefined,
   changes: SerializedChanges,
   baseline: SentBaseline,
   deferred: readonly SerializedDeferredSettlement[],
+  streamItems: readonly SerializedStreamListPatch[],
   hasNext: boolean,
 ): SerializedStreamPatch {
   if (changes.full) {
     const snap = changes.snapshot;
-    const records = diffRecordEntries(Object.entries(snap.records), baseline.records);
-    const links = diffRecordEntries(Object.entries(snap.links), baseline.links);
+    const records = stripStreamedListFields(
+      diffRecordEntries(Object.entries(snap.records), baseline.records),
+      streamItems,
+      'values',
+    );
+    const links = stripStreamedListFields(
+      diffRecordEntries(Object.entries(snap.links), baseline.links),
+      streamItems,
+      'links',
+    );
     return {
       v: 2,
       ...(clientName === undefined ? {} : { client: clientName }),
@@ -161,11 +224,20 @@ function buildStreamPatch(
       ...(isNonEmptyRecord(snap.pages) ? { pages: snap.pages } : {}),
       fetchedAt: snap.fetchedAt,
       deferred,
+      ...(streamItems.length === 0 ? {} : { streamItems }),
       hasNext,
     };
   }
-  const records = diffRecordEntries(changes.records, baseline.records);
-  const links = diffRecordEntries(changes.links, baseline.links);
+  const records = stripStreamedListFields(
+    diffRecordEntries(changes.records, baseline.records),
+    streamItems,
+    'values',
+  );
+  const links = stripStreamedListFields(
+    diffRecordEntries(changes.links, baseline.links),
+    streamItems,
+    'links',
+  );
   const lists = collectNonNullMap(changes.lists);
   const pages = collectNonNullMap(changes.pages);
   return {
@@ -177,6 +249,7 @@ function buildStreamPatch(
     ...(pages === undefined ? {} : { pages }),
     fetchedAt: changes.fetchedAt,
     deferred,
+    ...(streamItems.length === 0 ? {} : { streamItems }),
     hasNext,
   };
 }
@@ -236,11 +309,11 @@ export function createSsrDeferredStream(
 
   if (state !== 'closed') {
     cleanups.push(
-      tracker.onSettlement((settlements, hasPending) => {
+      tracker.onSettlement((settlements, hasPending, streamItems) => {
         if (state !== 'streaming') {
           return;
         }
-        if (settlements.length === 0 && !hasPending) {
+        if (settlements.length === 0 && streamItems.length === 0 && !hasPending) {
           closeStream(false);
           return;
         }
@@ -250,6 +323,7 @@ export function createSsrDeferredStream(
           changes,
           baseline,
           settlements,
+          streamItems,
           hasPending,
         );
         pushPatch(patch);

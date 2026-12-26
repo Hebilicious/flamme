@@ -742,7 +742,6 @@ async function consumePatches(
       ) {
         const matched = matchDeferred(ctx.artifact.deferred ?? [], patch);
         const wireLabel = patch.label ?? matched?.label;
-        const recordId = targetRecordAtPath(targets, patch.path);
         if (
           matched !== undefined &&
           matched.ownerFragment === undefined &&
@@ -750,10 +749,42 @@ async function consumePatches(
         ) {
           tracker.recordQueryLabelErrors(queryKey, matched.label, normalizedPatchErrors);
         }
-        if (patch.failed === true) {
-          tracker.fail(deferredRequestId, patch.path, recordId, wireLabel, normalizedPatchErrors);
-        } else if (outcome.applied) {
-          tracker.deliver(deferredRequestId, patch.path, recordId, wireLabel);
+        if (outcome.streamList !== undefined) {
+          const done = patch.failed === true || patch.completed === true || !patch.hasNext;
+          tracker.appendListChunk(deferredRequestId, {
+            path: outcome.streamList.path,
+            recordId: outcome.streamList.recordId,
+            wireLabel,
+            fieldKey: outcome.streamList.fieldKey,
+            index: outcome.streamList.index,
+            storage: outcome.streamList.storage,
+            items: outcome.streamList.items,
+            done,
+            ...(patch.failed === true ? { failed: true } : {}),
+            ...(normalizedPatchErrors === undefined ? {} : { errors: normalizedPatchErrors }),
+          });
+        } else if (matched?.kind === 'list') {
+          const lastStep = patch.path.at(-1);
+          const listPath = typeof lastStep === 'number' ? patch.path.slice(0, -1) : patch.path;
+          const parentRecordId = targetRecordAtPath(targets, listPath.slice(0, -1));
+          if (patch.failed === true) {
+            tracker.fail(
+              deferredRequestId,
+              listPath,
+              parentRecordId,
+              wireLabel,
+              normalizedPatchErrors,
+            );
+          } else if (patch.completed === true) {
+            tracker.deliver(deferredRequestId, listPath, parentRecordId, wireLabel);
+          }
+        } else {
+          const recordId = targetRecordAtPath(targets, patch.path);
+          if (patch.failed === true) {
+            tracker.fail(deferredRequestId, patch.path, recordId, wireLabel, normalizedPatchErrors);
+          } else if (outcome.applied) {
+            tracker.deliver(deferredRequestId, patch.path, recordId, wireLabel);
+          }
         }
       }
       receiveIncrementalPatch(stream, ctx.artifact, patch);
@@ -788,9 +819,10 @@ async function consumePatches(
     });
     return scopedPatchErrors;
   }
+  const cleanStreamEnd = stream.phase === 'ended';
   finishIncrementalStream(stream);
   if (deferredRequestId !== undefined) {
-    tracker.finish(deferredRequestId, stream.errors);
+    tracker.finish(deferredRequestId, stream.errors, { cleanStreamEnd });
   }
   state.deferred = stream.deferred;
   ctx.commit({

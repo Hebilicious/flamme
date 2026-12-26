@@ -8,7 +8,13 @@ import { createSSRApp, defineComponent, h } from 'vue';
 import { renderToNodeStream, renderToWebStream } from 'vue/server-renderer';
 import { describe, expect, it } from 'vitest';
 
-import { createClient, type TransportFn } from '@flamme-graphql/runtime';
+import {
+  createClient,
+  type Artifact,
+  type SerializedSsrBootstrap,
+  type SerializedStreamPatch,
+  type TransportFn,
+} from '@flamme-graphql/runtime';
 import { createFlamme, Deferred, useQuery } from '../src/index.js';
 import {
   attachDeferredStream,
@@ -21,6 +27,20 @@ import {
   type ClientDeferredStreamQueue,
 } from '../src/ssr.js';
 import { chainSelection, gate, pageArtifact } from './fixtures/ssr-stream-fixture.js';
+
+function isSingleBootstrap(value: unknown): value is SerializedSsrBootstrap {
+  if (typeof value !== 'object' || value === null || !('snapshot' in value)) {
+    return false;
+  }
+  const snapshot: unknown = Reflect.get(value, 'snapshot');
+  const pending: unknown = Reflect.get(value, 'pendingDeferred');
+  return (
+    typeof snapshot === 'object' &&
+    snapshot !== null &&
+    Reflect.get(snapshot, 'v') === 2 &&
+    Array.isArray(pending)
+  );
+}
 
 function createStreamingApp(flamme: ReturnType<typeof createFlamme>) {
   const Page = defineComponent({
@@ -424,5 +444,175 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     expect(afterCancel.done).toBe(true);
     expect(returnCalls).toBeGreaterThanOrEqual(1);
     expect(onCancelCount).toBe(1);
+  });
+
+  it('streams @stream list chunks incrementally during SSR and hydrates remaining items in Vue without refetching', async () => {
+    const itemsSpec = {
+      label: 'items',
+      path: ['products'],
+      kind: 'list' as const,
+      initialCount: 1,
+    };
+    const streamArtifact: Artifact<
+      'query',
+      { readonly products: readonly { readonly id: number; readonly name: string }[] }
+    > = {
+      name: 'StreamedCatalog',
+      kind: 'query',
+      hash: 'streamed-catalog-hash',
+      raw: 'query StreamedCatalog { products @stream(initialCount: 1, label: "items") { id name } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      deferred: [itemsSpec],
+      selection: {
+        fields: {
+          products: {
+            type: 'Product',
+            modifiers: '[Product!]!',
+            keyRaw: 'products',
+            visible: true,
+            defer: itemsSpec,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const firstPayload = gate();
+    const chunkGate = gate();
+    const serverFlamme = createFlamme({
+      fetch: async () => ({
+        data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+        hasNext: true,
+        patches: (async function* () {
+          await chunkGate.promise;
+          yield {
+            path: ['products', 1],
+            label: 'items',
+            items: [
+              { __typename: 'Product', id: 2, name: 'Desk' },
+              { __typename: 'Product', id: 3, name: 'Chair' },
+            ],
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const ssrStream = serverFlamme.client.createSsrStream();
+    const serverQuery = serverFlamme.client.query(streamArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+
+    const App = defineComponent({
+      setup() {
+        const { data, deferred } = useQuery(streamArtifact);
+        return () =>
+          h('section', [
+            h(
+              'ul',
+              (data.value?.products ?? []).map((item) => h('li', { key: item.id }, item.name)),
+            ),
+            h('span', deferred.value['items'] === 'ready' ? 'done' : 'streaming'),
+          ]);
+      },
+    });
+    const serverApp = createSSRApp(App);
+    serverApp.use(serverFlamme.plugin);
+
+    const htmlStream = streamDeferredHtml({
+      shell: renderToWebStream(serverApp),
+      stream: ssrStream,
+      nonce: 'stream-nonce',
+    });
+    const reader = htmlStream.getReader();
+    const decoder = new TextDecoder();
+    const readUntilMarker = async (marker: string | null, acc = ''): Promise<string> => {
+      if (marker !== null && acc.includes(marker)) {
+        return acc;
+      }
+      const next = await reader.read();
+      if (next.done) {
+        return acc + decoder.decode();
+      }
+      return readUntilMarker(marker, acc + decoder.decode(next.value, { stream: true }));
+    };
+    const initialHtml = await readUntilMarker('.bootstrap=');
+    expect(initialHtml).toContain('<li>Lamp</li>');
+    expect(initialHtml).toContain('<span>streaming</span>');
+    expect(initialHtml).not.toContain('Desk');
+
+    chunkGate.resolve();
+    const tailHtml = await readUntilMarker(null);
+    await serverQuery;
+    expect(tailHtml).toContain('<script nonce="stream-nonce">');
+    expect(tailHtml).toContain('Desk');
+    expect(tailHtml).toContain('Chair');
+
+    const bootMatch = /\.bootstrap=(\{[\s\S]*?\});<\/script>/u.exec(initialHtml);
+    const patchMatch = /\.push\((\{[\s\S]*?\})\);<\/script>/u.exec(tailHtml);
+    expect(bootMatch).not.toBeNull();
+    expect(patchMatch).not.toBeNull();
+    const parsedBootstrap: unknown = JSON.parse(bootMatch?.[1] ?? 'null');
+    const parsedPatch: unknown = JSON.parse(patchMatch?.[1] ?? 'null');
+    const queue: ClientDeferredStreamQueue = {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parsed directly from renderBootstrapScript output
+      bootstrap: parsedBootstrap as SerializedSsrBootstrap,
+      queue: [],
+      sink: null,
+      push(patch) {
+        if (this.sink !== null) {
+          this.sink(patch);
+        } else {
+          this.queue.push(patch);
+        }
+      },
+    };
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parsed directly from renderPatchScriptChunk output
+    queue.push(parsedPatch as SerializedStreamPatch);
+    const sandbox: Record<string, unknown> = { __FLAMME_STREAM__: queue };
+
+    const bootstrap = readDeferredBootstrap({ target: sandbox });
+    const singleBootstrap = isSingleBootstrap(bootstrap) ? bootstrap : undefined;
+    expect(singleBootstrap).toBeDefined();
+    let browserFetches = 0;
+    const browserFlamme = createFlamme({
+      fetch: async () => {
+        browserFetches += 1;
+        return { data: {} };
+      },
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+      ...(singleBootstrap === undefined ? {} : { hydrate: singleBootstrap.snapshot }),
+    });
+    if (singleBootstrap !== undefined) {
+      browserFlamme.client.hydratePendingDeferred(singleBootstrap.pendingDeferred);
+    }
+
+    const detach = attachDeferredStream(browserFlamme.client, { target: sandbox });
+    const hydrated = browserFlamme.client.readQuery(streamArtifact, {});
+    expect(browserFetches).toBe(0);
+    expect(hydrated.data?.products).toEqual([
+      { id: 1, name: 'Lamp' },
+      { id: 2, name: 'Desk' },
+      { id: 3, name: 'Chair' },
+    ]);
+    expect(hydrated.deferred).toEqual({ items: 'ready' });
+    expect(hydrated.hasNext).toBe(false);
+
+    detach();
+    browserFlamme.dispose();
+    serverFlamme.dispose();
   });
 });

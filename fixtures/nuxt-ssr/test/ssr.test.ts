@@ -16,10 +16,16 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
 import { usePageQuery } from '@flamme-graphql/router/auto';
-import type { SerializedCache, TransportFn } from '@flamme-graphql/runtime';
+import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
+import type {
+  SerializedCache,
+  SerializedDeferredOccurrence,
+  TransportFn,
+} from '@flamme-graphql/runtime';
 import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
 import { parse } from 'devalue';
 import { createApp, defineComponent, h, type Component } from 'vue';
@@ -30,6 +36,7 @@ import { cacheKeys, defaultKeys, schemaHash } from '../.flamme/index';
 import * as categoryChildPage from '../.flamme/pages/category__category_';
 import * as categoryPage from '../.flamme/pages/category';
 import * as productPage from '../.flamme/pages/product__id_';
+import * as streamedPage from '../.flamme/pages/streamed__category_';
 
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -555,6 +562,105 @@ describe('streaming SSR @defer through the built Nuxt 5 server', () => {
       abort.abort();
       await reader.cancel().catch(() => undefined);
       expect(await settledClients()).toBe(0);
+    } finally {
+      await setDeferGate('release');
+    }
+  });
+
+  it('flushes initialCount @stream items before remaining chunks settle and hydrates remaining items without refetching', async () => {
+    await setDeferGate('hold');
+    try {
+      const response = await fetch(`${origin}/streamed/1`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-length')).toBeNull();
+      const reader = response.body?.getReader();
+      expect(reader).toBeDefined();
+      if (reader === undefined) {
+        return;
+      }
+      const decoder = new TextDecoder();
+
+      const shell = await readUntil(reader, decoder, (chunk) => chunk.includes('__NUXT_DATA__'));
+      expect(shell.done).toBe(false);
+      expect(textOf(shell.text, 'stream-item-1')).toBe('Lamp');
+      expect(textOf(shell.text, 'stream-pending')).toBe('Loading more items...');
+      expect(textOf(shell.text, 'stream-item-5')).toBeUndefined();
+      expect(shell.text).not.toContain('</body>');
+      expect(shell.text).toContain('flamme:deferred');
+
+      await setDeferGate('release');
+      const rest = await readUntil(reader, decoder, () => false);
+      expect(rest.done).toBe(true);
+      const patchIdx = rest.text.indexOf('__FLAMME_STREAM__');
+      const bodyCloseIdx = rest.text.lastIndexOf('</body>');
+      expect(patchIdx).toBeGreaterThanOrEqual(0);
+      expect(bodyCloseIdx).toBeGreaterThan(patchIdx);
+      expect(rest.text).toContain('Ruler');
+      expect(await settledClients()).toBe(0);
+
+      const fullHtml = shell.text + rest.text;
+      const nuxtDataMatch =
+        /<script type="application\/json"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/u.exec(
+          fullHtml,
+        );
+      expect(nuxtDataMatch).not.toBeNull();
+      const payload: unknown = parse(nuxtDataMatch?.[1] ?? '', REVIVERS);
+      const flammeMap: unknown =
+        typeof payload === 'object' && payload !== null
+          ? Reflect.get(payload, 'flamme')
+          : undefined;
+      const deferredMap: unknown =
+        typeof payload === 'object' && payload !== null
+          ? Reflect.get(payload, 'flamme:deferred')
+          : undefined;
+      const snapshot =
+        typeof flammeMap === 'object' && flammeMap !== null
+          ? (Reflect.get(flammeMap, '') as SerializedCache)
+          : undefined;
+      const pendingDeferred =
+        typeof deferredMap === 'object' && deferredMap !== null
+          ? (Reflect.get(deferredMap, '') as readonly SerializedDeferredOccurrence[])
+          : undefined;
+      expect(snapshot).toBeDefined();
+      expect(pendingDeferred).toBeDefined();
+
+      const scripts = [...rest.text.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gu)].map(
+        (match) => match[1] ?? '',
+      );
+      const sandbox: Record<string, unknown> = {};
+      for (const script of scripts) {
+        runInNewContext(script, { window: sandbox });
+      }
+
+      const transport = countingTransport();
+      const browserFlamme = createFlamme({
+        fetch: transport.fetch,
+        keys: cacheKeys,
+        defaultKeys,
+        schemaHash,
+        ...(snapshot === undefined ? {} : { hydrate: snapshot }),
+      });
+      browserFlamme.client.hydratePendingDeferred(pendingDeferred);
+
+      const beforeAttach = browserFlamme.client.readQuery(streamedPage.flammePage.read!.artifact, {
+        category: 1,
+      });
+      expect(beforeAttach.data?.products).toHaveLength(1);
+      expect(beforeAttach.deferred).toEqual({ items: 'pending' });
+
+      const detach = attachDeferredStream(browserFlamme.client, { target: sandbox });
+      const afterAttach = browserFlamme.client.readQuery(streamedPage.flammePage.read!.artifact, {
+        category: 1,
+      });
+      expect(transport.calls).toEqual([]);
+      expect((afterAttach.data?.products ?? []).length).toBeGreaterThan(1);
+      expect(afterAttach.data?.products?.map((item) => item?.name)).toContain('Lamp');
+      expect(afterAttach.data?.products?.map((item) => item?.name)).toContain('Ruler');
+      expect(afterAttach.deferred).toEqual({ items: 'ready' });
+      expect(afterAttach.hasNext).toBe(false);
+
+      detach();
+      browserFlamme.dispose();
     } finally {
       await setDeferGate('release');
     }
