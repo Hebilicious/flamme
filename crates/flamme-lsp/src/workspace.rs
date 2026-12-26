@@ -6,26 +6,30 @@ use std::fs;
 use std::path::Path;
 
 use flamme_core::config::RustConfig;
-use flamme_core::diagnostics::{Diagnostic, Severity, SourceLocation, sort_diagnostics};
+use flamme_core::diagnostics::{Diagnostic, DiagnosticFix, Severity, SourceLocation, sort_diagnostics};
 use flamme_core::extract::{
     GraphQLBlock, SourceFile, extract_graphql_blocks, extract_project, is_included,
 };
 use flamme_core::graphql::ast::Definition;
 use flamme_core::offsets::{Offset, SourceText, to_posix};
 use flamme_core::schema::{SchemaIndex, SchemaIndexOptions, build_schema_index};
+use flamme_core::usage::UsageIndex;
 use flamme_core::validate::{ValidateOptions, file_offset_of, prepare_project, validate_project};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::analysis::{
-    AnalysisContext, FragmentIndexEntry, apply_text_change, complete, definition, hover,
-    offsets_to_range, scan_block_fragments, schema_file_uri,
+    AnalysisContext, FragmentIndexEntry, ReferenceTarget, apply_text_change, complete, definition,
+    hover, offsets_to_range, reference_target_at_cursor, scan_block_fragments, schema_file_uri,
+    schema_reference_target_at_cursor, schema_type_usage_locs,
 };
 use crate::docs::SchemaMeta;
 use crate::protocol::{
-    CodeDescription, CompletionList, DIAGNOSTIC_SEVERITY_ERROR, DIAGNOSTIC_SEVERITY_INFO,
-    DIAGNOSTIC_SEVERITY_WARNING, DiagnosticRelatedInformation, Hover, Location, LspDiagnostic,
-    Position, PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent,
+    CodeAction, CodeActionContext, CodeDescription, CompletionList, DIAGNOSTIC_SEVERITY_ERROR,
+    DIAGNOSTIC_SEVERITY_INFO, DIAGNOSTIC_SEVERITY_WARNING, DiagnosticRelatedInformation, Hover,
+    Location, LspDiagnostic, OptionalVersionedTextDocumentIdentifier, Position,
+    PublishDiagnosticsParams, Range, TextDocumentContentChangeEvent, TextDocumentEdit, TextEdit,
+    WorkspaceEdit,
 };
 use crate::uri::{join_project_path, path_to_uri, relative_to_project, uri_to_path};
 
@@ -80,6 +84,8 @@ pub struct Workspace {
     disk_files: BTreeMap<String, SourceFile>,
     open_files: HashMap<String, OpenDocument>,
     fragments: HashMap<String, FragmentIndexEntry>,
+    usage_index: Option<UsageIndex>,
+    fixes_by_uri: HashMap<String, Vec<(LspDiagnostic, DiagnosticFix)>>,
     published_uris: HashSet<String>,
 }
 
@@ -156,6 +162,8 @@ impl Workspace {
             disk_files: BTreeMap::new(),
             open_files: HashMap::new(),
             fragments: HashMap::new(),
+            usage_index: None,
+            fixes_by_uri: HashMap::new(),
             published_uris: HashSet::new(),
         };
 
@@ -402,6 +410,195 @@ impl Workspace {
         definition(&source_file.text, &blocks, position, &ctx)
     }
 
+    /// Finds workspace-wide references to the fragment, schema field, or schema type at `position`.
+    pub fn references(
+        &self,
+        uri: &str,
+        position: Position,
+        include_declaration: bool,
+    ) -> Option<Vec<Location>> {
+        let absolute = uri_to_path(uri)?;
+        let schema = self.schema_index.as_ref()?;
+        let schema_meta = self.schema_meta.as_ref()?;
+        let usage = self.usage_index.as_ref()?;
+
+        let target = if self.is_schema_path(&absolute) {
+            schema_reference_target_at_cursor(
+                &self.schema_source,
+                &self.schema_lines,
+                schema,
+                position,
+            )?
+        } else {
+            let (source_file, blocks) = self.document_and_blocks(uri)?;
+            let ctx = self.analysis_context()?;
+            reference_target_at_cursor(&source_file.text, &blocks, position, &ctx)?
+        };
+
+        let mut locations = Vec::new();
+        let source_loc = |file: &str, line: u32, col: u32, end_line: u32, end_col: u32| Location {
+            uri: self.resolve_diagnostic_uri(file),
+            range: one_based_span_to_range(line, col, end_line, end_col),
+        };
+        let schema_loc = |schema_uri: &str, loc: flamme_core::graphql::ast::Loc| Location {
+            uri: schema_uri.to_string(),
+            range: offsets_to_range(
+                &self.schema_lines,
+                self.schema_source.utf16_len(),
+                loc.start,
+                loc.end,
+            ),
+        };
+
+        match target {
+            ReferenceTarget::Fragment { name } => {
+                if let Some(spans) = usage.fragment_spreads.get(&name) {
+                    locations.extend(spans.iter().map(|s| {
+                        source_loc(&s.file, s.line, s.column, s.end_line, s.end_column)
+                    }));
+                }
+                if include_declaration {
+                    if let Some(entry) = self.fragments.get(&name) {
+                        locations.push(Location {
+                            uri: entry.uri.clone(),
+                            range: entry.name_range,
+                        });
+                    }
+                }
+            }
+            ReferenceTarget::SchemaMember { parent_type, name } => {
+                if let Some(entry) = usage
+                    .entries
+                    .iter()
+                    .find(|item| item.parent_type == parent_type && item.name == name)
+                {
+                    locations.extend(entry.sites.iter().map(|s| {
+                        source_loc(&s.file, s.line, s.column, s.end_line, s.end_column)
+                    }));
+                }
+                if include_declaration {
+                    if let Some(schema_uri) = self.schema_uri.as_deref() {
+                        if let Some(type_meta) = schema_meta.types.get(&parent_type) {
+                            let decl_loc = type_meta
+                                .fields
+                                .get(&name)
+                                .and_then(|field| field.name_loc)
+                                .or_else(|| type_meta.enum_values.get(&name).copied());
+                            if let Some(loc) = decl_loc {
+                                locations.push(schema_loc(schema_uri, loc));
+                            }
+                        }
+                    }
+                }
+            }
+            ReferenceTarget::SchemaType { name } => {
+                if let Some(spans) = usage.type_references.get(&name) {
+                    locations.extend(spans.iter().map(|s| {
+                        source_loc(&s.file, s.line, s.column, s.end_line, s.end_column)
+                    }));
+                }
+                if let Some(schema_uri) = self.schema_uri.as_deref() {
+                    let user_sdl_len = self.schema_source.utf16_len();
+                    locations.extend(
+                        schema_type_usage_locs(schema, user_sdl_len, &name)
+                            .into_iter()
+                            .map(|loc| schema_loc(schema_uri, loc)),
+                    );
+                    if include_declaration {
+                        if let Some(loc) =
+                            schema_meta.types.get(&name).and_then(|meta| meta.name_loc)
+                        {
+                            locations.push(schema_loc(schema_uri, loc));
+                        }
+                    }
+                }
+            }
+        }
+
+        locations.sort();
+        locations.dedup();
+        Some(locations)
+    }
+
+    /// Returns quick-fix [`CodeAction`] items overlapping `range` in `uri`.
+    pub fn code_actions(
+        &self,
+        uri: &str,
+        range: Range,
+        context: &CodeActionContext,
+    ) -> Option<Vec<CodeAction>> {
+        let absolute = uri_to_path(uri)?;
+        let relative = self.included_relative_path(&absolute)?;
+        if let Some(only) = &context.only {
+            let allows_quickfix = only
+                .iter()
+                .any(|kind| kind.is_empty() || kind == "quickfix" || kind.starts_with("quickfix."));
+            if !allows_quickfix {
+                return Some(Vec::new());
+            }
+        }
+
+        let canonical_uri = self.resolve_diagnostic_uri(&relative);
+        let Some(entries) = self.fixes_by_uri.get(&canonical_uri) else {
+            return Some(Vec::new());
+        };
+
+        let mut actions = Vec::new();
+        for (lsp_diag, fix) in entries {
+            if !context.diagnostics.is_empty()
+                && !context
+                    .diagnostics
+                    .iter()
+                    .any(|item| item.code == lsp_diag.code && item.range == lsp_diag.range)
+            {
+                continue;
+            }
+            let matches_diag = ranges_intersect(lsp_diag.range, range);
+            let matches_edit = fix.edits.iter().any(|edit| {
+                self.resolve_diagnostic_uri(&edit.file) == canonical_uri
+                    && ranges_intersect(fix_edit_range(edit), range)
+            });
+            if !matches_diag && !matches_edit {
+                continue;
+            }
+
+            let mut edits_by_uri: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
+            for edit in &fix.edits {
+                let target_uri = self.resolve_diagnostic_uri(&edit.file);
+                edits_by_uri.entry(target_uri).or_default().push(TextEdit {
+                    range: fix_edit_range(edit),
+                    new_text: edit.new_text.clone(),
+                });
+            }
+
+            let document_changes: Vec<TextDocumentEdit> = edits_by_uri
+                .into_iter()
+                .map(|(target_uri, edits)| {
+                    let version = uri_to_path(&target_uri)
+                        .and_then(|path| self.open_files.get(&to_posix(&path)))
+                        .map(|doc| doc.version);
+                    TextDocumentEdit {
+                        text_document: OptionalVersionedTextDocumentIdentifier {
+                            uri: target_uri,
+                            version,
+                        },
+                        edits,
+                    }
+                })
+                .collect();
+
+            actions.push(CodeAction {
+                title: fix.title.clone(),
+                kind: "quickfix".to_string(),
+                diagnostics: Some(vec![lsp_diag.clone()]),
+                is_preferred: Some(true),
+                edit: WorkspaceEdit { document_changes },
+            });
+        }
+
+        Some(actions)
+    }
+
     /// Re-extracts and validates the entire workspace (with open overlays), returning
     /// `textDocument/publishDiagnostics` payloads for all affected URIs.
     pub fn recompute_diagnostics(&mut self) -> Vec<PublishDiagnosticsParams> {
@@ -411,6 +608,8 @@ impl Workspace {
         all_diagnostics.extend(extracted.diagnostics.iter().cloned());
 
         self.fragments.clear();
+        self.usage_index = None;
+        self.fixes_by_uri.clear();
 
         for doc in &extracted.documents {
             let uri = path_to_uri(&doc.file);
@@ -458,6 +657,13 @@ impl Workspace {
             let prepared = prepare_project(&self.config, schema, &extracted.documents);
             all_diagnostics.extend(prepared.diagnostics.iter().cloned());
 
+            self.usage_index = Some(UsageIndex::build(
+                schema,
+                &extracted.documents,
+                &prepared.index,
+                false,
+            ));
+
             let validation = validate_project(&ValidateOptions {
                 schema,
                 documents: &extracted.documents,
@@ -485,6 +691,7 @@ impl Workspace {
                 },
                 related: None,
                 hint: None,
+                fix: None,
             });
         }
 
@@ -499,6 +706,12 @@ impl Workspace {
         for diag in &all_diagnostics {
             let uri = self.resolve_diagnostic_uri(&diag.location.file);
             let lsp_diag = self.to_lsp_diagnostic(diag, file_texts.get(&uri));
+            if let Some(fix) = &diag.fix {
+                self.fixes_by_uri
+                    .entry(uri.clone())
+                    .or_default()
+                    .push((lsp_diag.clone(), fix.clone()));
+            }
             grouped.entry(uri).or_default().push(lsp_diag);
         }
 
@@ -691,6 +904,46 @@ impl Workspace {
             message,
             related_information,
         }
+    }
+}
+
+fn fix_edit_range(edit: &flamme_core::diagnostics::TextFixEdit) -> Range {
+    Range {
+        start: Position {
+            line: edit.start_line,
+            character: edit.start_column,
+        },
+        end: Position {
+            line: edit.end_line,
+            character: edit.end_column,
+        },
+    }
+}
+
+/// True when two LSP ranges overlap, or a zero-width cursor sits within the other range.
+fn ranges_intersect(a: Range, b: Range) -> bool {
+    if a.start == a.end {
+        b.start <= a.start && a.start <= b.end
+    } else if b.start == b.end {
+        a.start <= b.start && b.start <= a.end
+    } else {
+        a.start < b.end && b.start < a.end
+    }
+}
+
+/// Converts 1-based UTF-16 start and end coordinates into a 0-based LSP [`Range`].
+fn one_based_span_to_range(line: u32, column: u32, end_line: u32, end_column: u32) -> Range {
+    let start = Position {
+        line: line.saturating_sub(1),
+        character: column.saturating_sub(1),
+    };
+    let end = Position {
+        line: end_line.max(line).saturating_sub(1),
+        character: end_column.saturating_sub(1),
+    };
+    Range {
+        start,
+        end: end.max(start),
     }
 }
 

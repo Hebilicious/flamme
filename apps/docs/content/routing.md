@@ -53,6 +53,10 @@ export default defineConfig({
 
 Route documents under `routing.pagesDir` are discovered automatically; standalone `.gql` files need an `include` glob (`FLM1017` warns if missing). Both `.gql` and `.graphql` compile identically (`routing.documentExtensions`).
 
+::: note Using Nuxt?
+With `@flamme-graphql/nuxt` (`routing.convention: 'nuxt'`), Nuxt keeps ownership of `app/pages/` and `app/layouts/`. Page loaders use `<name>.page.{gql,graphql,ts}` beside `<name>.vue`, static layout loaders use `app/layouts/<name>.layout.{gql,graphql,ts}` (composing into 1 request for `default` and static `definePageMeta({ layout: '<name>' })`), and plain `.gql` files stay standalone queries or fragments. See [Nuxt](/nuxt#pages-and-colocated-queries).
+:::
+
 ```proof
 id: graphql-document-is-a-page-document
 claim: `.graphql` page documents compile identically to `.gql` documents.
@@ -76,6 +80,13 @@ id: one-composed-request-per-navigation
 claim: Navigating to a layout and nested page sends a single composed request for the deepest matched record.
 check: composition-one-request
 expected: Navigation issues one `Route<record>_<hash>` request without requesting individual participant documents, while keeping the page's own loader on `meta.pageLoaders`.
+```
+
+```proof
+id: one-request-per-navigation
+claim: Navigating to a page issues one request for its route document, and returning to an already-loaded page issues zero.
+check: one-request-per-navigation
+expected: A cold navigation to `/routing` sends one `DocPage` request; when `/routing` is already cached or revisited, it reads completely from cache with zero requests.
 ```
 
 ### What composition costs

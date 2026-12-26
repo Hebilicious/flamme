@@ -15,30 +15,32 @@ scriptable-surfaces
 
 ## Exit codes
 
-| Code  | Meaning                                                                                                                                         | Action                                        |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `0`   | Clean run (warnings may still appear) or clean shutdown of `mcp` or `lsp` after `SIGINT`                                                        | Continue pipeline                             |
-| `1`   | Negative check/impact/diff verdict or declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `CompileFailed`, `NotFound`) | Inspect JSON `_tag` / `diagnostics` on stdout |
-| `2`   | Unknown command                                                                                                                                 | Check `flamme --help`                         |
-| `3`   | Invalid CLI flags or missing required input                                                                                                     | Fix CLI invocation                            |
-| `5`   | Internal error                                                                                                                                  | Report bug                                    |
-| `130` | Cancellation before dispatch, an interrupted one-shot command or a forced server exit                                                           | Re-run when ready                             |
+| Code  | Meaning                                                                                                                                                             | Action                                        |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `0`   | Clean run (warnings may still appear) or clean shutdown of `mcp` or `lsp` after `SIGINT`                                                                            | Continue pipeline                             |
+| `1`   | Negative check/impact/diff verdict or declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `FixConflictError`, `CompileFailed`, `NotFound`) | Inspect JSON `_tag` / `diagnostics` on stdout |
+| `2`   | Unknown command                                                                                                                                                     | Check `flamme --help`                         |
+| `3`   | Invalid CLI flags or missing required input                                                                                                                         | Fix CLI invocation                            |
+| `5`   | Internal error                                                                                                                                                      | Report bug                                    |
+| `130` | Cancellation before dispatch, an interrupted one-shot command or a forced server exit                                                                               | Re-run when ready                             |
 
 ## Command overview
 
-| Command                                                                                 | Purpose                                                                                                                                                                |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `flamme check [--persisted] [--client <name>]`                                          | Read-only validation (plus persisted manifest drift check `FLM1025`)                                                                                                   |
-| `flamme explain <name> [--fragment] [--client <name>]`                                  | Prints hash, variables, cache keys, static list cardinality, types, and printed wire GraphQL                                                                           |
-| `flamme refs <fragment> [--client <name>]`                                              | Lists every file, line, and column spreading a fragment                                                                                                                |
-| `flamme usage [Type] [--unused] [--overlaps] [--client <name>]`                         | Indexes authored schema coordinate usage and optional same-client Query root overlaps                                                                                  |
-| `flamme impact <next-schema> [--manifest <path>] [--fail-on <level>] [--client <name>]` | Compares the workspace schema against a proposed schema across source documents and deployed `persisted.json` manifests                                                |
-| `flamme diff [--base <ref>] [--markdown] [--fail-on <level>] [--client <name>]`         | Diffs current operations and static list cardinality against a git merge-base (in-memory compile or base `persisted.json`)                                             |
-| `flamme generate [--declarations] [--persisted] [--force]`                              | Materializes `.flamme/`, `*.d.gql.ts` sidecars, or `persisted.json`                                                                                                    |
-| `flamme init [--dry-run]`                                                               | Scaffolds `flamme.config.ts`, `tsconfig.json` extends, and `.gitignore`                                                                                                |
-| `flamme lsp [--stdio]`                                                                  | Rust-backed GraphQL LSP ([Editor setup](/editor-setup))                                                                                                                |
-| `flamme mcp`                                                                            | Serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` over MCP stdio |
-| `tsc --runExternalCode --noEmit`                                                        | Native typechecking over `.vue`, `<fragment>`, `.gql`, and `.ts`                                                                                                       |
+| Command                                                                                 | Purpose                                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `flamme check [--persisted] [--client <name>]`                                          | Read-only validation (plus persisted manifest drift check `FLM1025`)                                                                                                                                      |
+| `flamme fix [--dry-run] [--client <name>]`                                              | Applies proven-safe, AST-span-backed diagnostic fixes atomically (`project.fix`, separate from read-only `project.check`)                                                                                 |
+| `flamme explain <name> [--fragment] [--client <name>]`                                  | Prints hash, variables, cache keys, static list cardinality, types, and printed wire GraphQL                                                                                                              |
+| `flamme fixture <name> [--fragment] [--type <Name>] [--seed <n>] [--client <name>]`     | Generates a deterministic JSON test fixture from the compiled IR for `@flamme-graphql/runtime/testing`                                                                                                    |
+| `flamme refs <fragment> [--client <name>]`                                              | Lists every file, line, and column spreading a fragment                                                                                                                                                   |
+| `flamme usage [Type] [--unused] [--overlaps] [--client <name>]`                         | Indexes authored schema coordinate usage and optional same-client Query root overlaps                                                                                                                     |
+| `flamme impact <next-schema> [--manifest <path>] [--fail-on <level>] [--client <name>]` | Compares the workspace schema against a proposed schema across source documents and deployed `persisted.json` manifests                                                                                   |
+| `flamme diff [--base <ref>] [--markdown] [--fail-on <level>] [--client <name>]`         | Diffs current operations and static list cardinality against a git merge-base (in-memory compile or base `persisted.json`)                                                                                |
+| `flamme generate [--declarations] [--persisted] [--force]`                              | Materializes `.flamme/`, `*.d.gql.ts` sidecars, or `persisted.json`                                                                                                                                       |
+| `flamme init [--dry-run]`                                                               | Scaffolds `flamme.config.ts`, `tsconfig.json` extends, and `.gitignore`                                                                                                                                   |
+| `flamme lsp [--stdio]`                                                                  | Rust-backed GraphQL LSP ([Editor setup](/editor-setup))                                                                                                                                                   |
+| `flamme mcp`                                                                            | Serves `project_check`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` over MCP stdio |
+| `tsc --runExternalCode --noEmit`                                                        | Native typechecking over `.vue`, `<fragment>`, `.gql`, and `.ts`                                                                                                                                          |
 
 Pass `--human` to any command for human-formatted terminal output; `--json` remains accepted as an explicit JSON flag.
 
@@ -60,6 +62,19 @@ expected: The JSON output is a report object whose `diagnostics` array contains 
 ```
 
 For persisted-query allowlists, commit `.flamme/persisted.json` locally (`flamme generate --persisted`) and run `flamme check --persisted` alone in CI so drift fails with `FLM1025`.
+
+## Applying safe quick fixes (`flamme fix`)
+
+`flamme fix` (`project.fix`, marked `destructive: true`, `idempotent: true`) applies deterministic, semantics-preserving diagnostic fixes computed from real AST spans mapped through `sourceOffsets` (such as removing ineffective `@cache` directives reported by `FLM1071`, or migrating single-argument `@cache(partial: true)` reported by `FLM1077`), while keeping `flamme check` (`project.check`) strictly read-only.
+
+```bash
+pnpm exec flamme fix --dry-run
+pnpm exec flamme fix
+```
+
+- `--dry-run` returns the planned `{ applied, filesChanged, diagnostics }` JSON report without writing to disk.
+- Edits are validated against host-file UTF-16 spans before writing; overlapping edits, out-of-project paths, or files modified on disk fail with `FixConflictError` (`FLM2015`), and mid-batch write errors roll back earlier files atomically.
+- Re-running `flamme fix` after fixes land applies zero edits and touches no files.
 
 ## Inspecting documents (`explain` and `refs`)
 
@@ -92,6 +107,20 @@ spreads     2
   SpeciesPreview            src/components/SpeciesPreview/SpeciesPreview.gql:4:3  fragment
   Info                      src/pages/[[id]]/+page.gql:8:4  query
 ```
+
+## Generating deterministic test fixtures (`flamme fixture`)
+
+`flamme fixture <name>` (`document.fixture`, `readOnly: true`) walks the compiled IR of an operation or fragment and emits a deterministic JSON payload ready for `@flamme-graphql/runtime/testing` (`createMockClient` and `mockFragment`) without editing.
+
+```bash
+pnpm exec flamme fixture SpeciesDetail
+pnpm exec flamme fixture SearchCard --fragment --type Trainer --seed 7
+```
+
+- Pass `--fragment` to restrict resolution to fragment definitions.
+- Pass `--type <Name>` to pick a concrete object type for abstract union or interface selections (fails with `NotFound` listing `possibleTypes` when the requested type matches none of the document's abstract selections).
+- Pass `--seed <n>` to vary generated values deterministically (defaults to `1`).
+- Cyclic schemas terminate cleanly (`[]` for cyclic lists, `null` for cyclic nullable objects), and materialized custom scalars are listed explicitly under `customScalars`.
 
 ## Inspecting schema usage (`usage`)
 
@@ -137,7 +166,7 @@ pnpm exec flamme diff --base origin/main --markdown --fail-on regression
 
 ## Serving coding agents over MCP (`flamme mcp`)
 
-`flamme mcp` starts a local MCP server over stdio exposing the same validated catalog (`project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init`):
+`flamme mcp` starts a local MCP server over stdio exposing the same validated catalog (`project_check`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init`):
 
 ```bash
 pnpm exec flamme mcp
@@ -147,7 +176,7 @@ Every tool carries MCP hint annotations (`readOnlyHint`, `idempotentHint`) and r
 
 ## Structured JSON output
 
-Every command prints one valid JSON object on stdout by default (pretty-printed on a TTY, compact one-line JSON when piped). Declared failures carry a `_tag` (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `CompileFailed`, or `NotFound`). Every diagnostic record shares seven keys:
+Every command prints one valid JSON object on stdout by default (pretty-printed on a TTY, compact one-line JSON when piped). Declared failures carry a `_tag` (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `FixConflictError`, `CompileFailed`, or `NotFound`). Every diagnostic record shares seven keys:
 
 | Key        | Type             | Meaning                             |
 | ---------- | ---------------- | ----------------------------------- |

@@ -165,6 +165,14 @@ fn init_server(workspace: &TempWorkspace) -> LspServer {
         init_responses[0]["result"]["capabilities"]["definitionProvider"],
         true
     );
+    assert_eq!(
+        init_responses[0]["result"]["capabilities"]["referencesProvider"],
+        true
+    );
+    assert_eq!(
+        init_responses[0]["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"],
+        json!(["quickfix"])
+    );
     let _ = send(
         &mut server,
         json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
@@ -1095,4 +1103,456 @@ fn stdio_binary_handles_framed_lsp_session_end_to_end() {
         std::thread::sleep(Duration::from_millis(10));
     };
     assert!(status.success(), "expected exit 0, got {status:?}");
+}
+
+fn locations_of(response: &Value) -> Vec<(String, u64, u64, u64, u64)> {
+    response["result"]
+        .as_array()
+        .expect("references location array")
+        .iter()
+        .map(|loc| {
+            (
+                loc["uri"].as_str().expect("uri").to_string(),
+                loc["range"]["start"]["line"].as_u64().expect("start line"),
+                loc["range"]["start"]["character"]
+                    .as_u64()
+                    .expect("start char"),
+                loc["range"]["end"]["line"].as_u64().expect("end line"),
+                loc["range"]["end"]["character"].as_u64().expect("end char"),
+            )
+        })
+        .collect()
+}
+
+fn request_references(
+    server: &mut LspServer,
+    id: u64,
+    uri: &str,
+    line: u64,
+    character: u64,
+    include_declaration: bool,
+) -> Value {
+    send(
+        server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/references",
+            "params": {
+                "textDocument": { "uri": uri },
+                "position": { "line": line, "character": character },
+                "context": { "includeDeclaration": include_declaration }
+            }
+        }),
+    )
+    .into_iter()
+    .next()
+    .expect("references response")
+}
+
+#[test]
+fn references_finds_fragments_and_schema_fields_across_gql_vue_fragment_ts_and_schema() {
+    let ws = TempWorkspace::new("references");
+    let card_vue_uri = ws.write(
+        "src/components/Card.vue",
+        concat!(
+            "<template><div>🔥 Pokémon</div></template><fragment lang=\"graphql\">fragment Card on Species {\n",
+            "  id\n",
+            "  # 🔥 é\n",
+            "  displayName: name\n",
+            "  flavor_text\n",
+            "}\n",
+            "</fragment>\n",
+        ),
+    );
+    let info_gql_uri = ws.write(
+        "src/Info.gql",
+        "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    name\n    ...Card\n  }\n}\n",
+    );
+    let list_ts_uri = ws.write(
+        "src/list.ts",
+        r#"import { graphql } from '$flamme';
+
+export const List = graphql(`
+  query List {
+    favorites {
+      id
+      label: name
+      ...Card
+    }
+  }
+`);
+"#,
+    );
+    let schema_uri = path_to_uri(&ws.path().join("schema.graphql").to_string_lossy());
+
+    let mut server = init_server(&ws);
+
+    let line0 = "<template><div>🔥 Pokémon</div></template><fragment lang=\"graphql\">fragment Card on Species {";
+    let card_def_start: u64 = line0[..line0.find("Card").unwrap()].encode_utf16().count() as u64;
+    let card_def_end = card_def_start + 4;
+    let species_on_start: u64 = line0[..line0.find("Species").unwrap()]
+        .encode_utf16()
+        .count() as u64;
+
+    let frag_refs_no_decl =
+        request_references(&mut server, 100, &card_vue_uri, 0, card_def_start + 1, false);
+    let mut expected_spreads = vec![
+        (info_gql_uri.clone(), 4, 7, 4, 11),
+        (list_ts_uri.clone(), 7, 9, 7, 13),
+    ];
+    expected_spreads.sort();
+    assert_eq!(locations_of(&frag_refs_no_decl), expected_spreads);
+
+    let frag_refs_with_decl = request_references(&mut server, 101, &info_gql_uri, 4, 8, true);
+    let mut expected_with_decl = expected_spreads.clone();
+    expected_with_decl.push((card_vue_uri.clone(), 0, card_def_start, 0, card_def_end));
+    expected_with_decl.sort();
+    assert_eq!(locations_of(&frag_refs_with_decl), expected_with_decl);
+
+    let schema_name_line = TEST_SCHEMA
+        .lines()
+        .position(|line| line.contains("name: String!"))
+        .expect("Species.name line") as u64;
+    let schema_name_col = TEST_SCHEMA
+        .lines()
+        .nth(schema_name_line as usize)
+        .unwrap()
+        .find("name")
+        .unwrap() as u64;
+
+    let field_refs_from_schema = request_references(
+        &mut server,
+        102,
+        &schema_uri,
+        schema_name_line,
+        schema_name_col + 1,
+        false,
+    );
+    let mut expected_name_refs = vec![
+        (card_vue_uri.clone(), 3, 15, 3, 19),
+        (info_gql_uri.clone(), 3, 4, 3, 8),
+        (list_ts_uri.clone(), 6, 13, 6, 17),
+    ];
+    expected_name_refs.sort();
+    assert_eq!(locations_of(&field_refs_from_schema), expected_name_refs);
+
+    let field_refs_from_aliased_vue =
+        request_references(&mut server, 103, &card_vue_uri, 3, 16, true);
+    let mut expected_name_with_decl = expected_name_refs.clone();
+    expected_name_with_decl.push((
+        schema_uri.clone(),
+        schema_name_line,
+        schema_name_col,
+        schema_name_line,
+        schema_name_col + 4,
+    ));
+    expected_name_with_decl.sort();
+    assert_eq!(
+        locations_of(&field_refs_from_aliased_vue),
+        expected_name_with_decl
+    );
+
+    let alias_cursor = request_references(&mut server, 104, &card_vue_uri, 3, 5, false);
+    assert_eq!(alias_cursor["result"], Value::Null);
+
+    let type_refs_from_vue =
+        request_references(&mut server, 105, &card_vue_uri, 0, species_on_start + 2, false);
+    let mut expected_type_refs = vec![
+        (schema_uri.clone(), 4, 33, 4, 40),
+        (schema_uri.clone(), 6, 14, 6, 21),
+        (schema_uri.clone(), 14, 11, 14, 18),
+        (
+            card_vue_uri.clone(),
+            0,
+            species_on_start,
+            0,
+            species_on_start + 7,
+        ),
+    ];
+    expected_type_refs.sort();
+    assert_eq!(locations_of(&type_refs_from_vue), expected_type_refs);
+
+    let schema_species_line = TEST_SCHEMA
+        .lines()
+        .position(|line| line.starts_with("type Species {"))
+        .expect("type Species line") as u64;
+    let type_refs_with_decl =
+        request_references(&mut server, 106, &schema_uri, schema_species_line, 6, true);
+    let mut expected_type_with_decl = expected_type_refs;
+    expected_type_with_decl.push((
+        schema_uri.clone(),
+        schema_species_line,
+        5,
+        schema_species_line,
+        12,
+    ));
+    expected_type_with_decl.sort();
+    assert_eq!(locations_of(&type_refs_with_decl), expected_type_with_decl);
+}
+
+#[test]
+fn references_tracks_unsaved_editor_overlays_and_reverts_on_close() {
+    let ws = TempWorkspace::new("references-overlay");
+    let card_vue_uri = ws.write(
+        "src/components/Card.vue",
+        "<template><div /></template>\n<fragment lang=\"graphql\">\nfragment Card on Species {\n  id\n}\n</fragment>\n",
+    );
+    let info_gql_uri = ws.write(
+        "src/Info.gql",
+        "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n  }\n}\n",
+    );
+    let schema_uri = path_to_uri(&ws.path().join("schema.graphql").to_string_lossy());
+
+    let mut server = init_server(&ws);
+
+    let initial = request_references(&mut server, 110, &card_vue_uri, 2, 10, false);
+    assert!(locations_of(&initial).is_empty());
+
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": info_gql_uri,
+                    "languageId": "graphql",
+                    "version": 1,
+                    "text": "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n    flavor_text\n    ...Card\n  }\n}\n"
+                }
+            }
+        }),
+    );
+
+    let after_open = request_references(&mut server, 111, &card_vue_uri, 2, 10, false);
+    assert_eq!(
+        locations_of(&after_open),
+        vec![(info_gql_uri.clone(), 4, 7, 4, 11)]
+    );
+
+    let shifted_schema = format!("\n\n{TEST_SCHEMA}");
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": schema_uri,
+                    "languageId": "graphql",
+                    "version": 1,
+                    "text": shifted_schema
+                }
+            }
+        }),
+    );
+    let shifted_flavor_line = shifted_schema
+        .lines()
+        .position(|line| line.contains("flavor_text: String!"))
+        .expect("flavor_text line") as u64;
+    let flavor_refs =
+        request_references(&mut server, 112, &schema_uri, shifted_flavor_line, 3, true);
+    let mut expected_flavor = vec![
+        (info_gql_uri.clone(), 3, 4, 3, 15),
+        (
+            schema_uri.clone(),
+            shifted_flavor_line,
+            2,
+            shifted_flavor_line,
+            13,
+        ),
+    ];
+    expected_flavor.sort();
+    assert_eq!(locations_of(&flavor_refs), expected_flavor);
+
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": info_gql_uri } }
+        }),
+    );
+
+    let after_close = request_references(&mut server, 113, &card_vue_uri, 2, 10, false);
+    assert!(locations_of(&after_close).is_empty());
+}
+
+#[test]
+fn references_respects_client_scoping_in_multi_client_workspaces() {
+    let ws = TempWorkspace::new("references-client-scope");
+    let admin_uri = ws.write(
+        "src/admin/AdminSpecies.gql",
+        "query AdminSpecies($id: Int! = 1) {\n  species(id: $id) {\n    id\n    name\n  }\n}\n",
+    );
+    let storefront_uri = ws.write(
+        "src/storefront/ShopSpecies.gql",
+        "query ShopSpecies($id: Int! = 1) {\n  species(id: $id) {\n    id\n    name\n  }\n}\n",
+    );
+    let schema_path = ws
+        .path()
+        .join("schema.graphql")
+        .to_string_lossy()
+        .into_owned();
+    let schema_uri = path_to_uri(&schema_path);
+
+    let mut admin_server = LspServer::with_preset(flamme_lsp::WorkspacePreset {
+        config: Some(flamme_core::RustConfig {
+            project_dir: ws.path().to_string_lossy().into_owned(),
+            include: vec!["src/admin/**/*.{vue,ts,gql,graphql}".to_string()],
+            client: Some("admin".to_string()),
+            ..flamme_core::RustConfig::default()
+        }),
+        schema_sdl: Some(TEST_SCHEMA.to_string()),
+        schema_file: Some(schema_path),
+    });
+    let _ = send(
+        &mut admin_server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "rootUri": ws.root_uri() }
+        }),
+    );
+
+    let schema_name_line = TEST_SCHEMA
+        .lines()
+        .position(|line| line.contains("name: String!"))
+        .expect("Species.name line") as u64;
+
+    let admin_refs =
+        request_references(&mut admin_server, 2, &schema_uri, schema_name_line, 3, false);
+    assert_eq!(locations_of(&admin_refs), vec![(admin_uri, 3, 4, 3, 8)]);
+
+    let storefront_refs = request_references(&mut admin_server, 3, &storefront_uri, 3, 5, false);
+    assert_eq!(storefront_refs["result"], Value::Null);
+}
+
+fn request_code_actions(
+    server: &mut LspServer,
+    id: u64,
+    uri: &str,
+    start_line: u64,
+    start_char: u64,
+    end_line: u64,
+    end_char: u64,
+) -> Value {
+    send(
+        server,
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": uri },
+                "range": {
+                    "start": { "line": start_line, "character": start_char },
+                    "end": { "line": end_line, "character": end_char }
+                },
+                "context": { "diagnostics": [] }
+            }
+        }),
+    )
+    .into_iter()
+    .next()
+    .expect("codeAction response")
+}
+
+#[test]
+fn code_actions_return_versioned_workspace_edits_in_gql_vue_and_ts() {
+    let ws = TempWorkspace::new("code-actions");
+    let mut_gql_uri = ws.write(
+        "src/Toggle.gql",
+        "mutation Toggle($id: Int!) @cache(policy: NetworkOnly) {\n  toggleFavorite(id: $id) {\n    species { id }\n  }\n}\n",
+    );
+    let card_vue_uri = ws.write(
+        "src/components/Card.vue",
+        concat!(
+            "<template><div>🔥 Pokémon</div></template>",
+            "<fragment lang=\"graphql\">fragment Card on Species @cache(policy: CacheOnly) {\n",
+            "  id @required\n",
+            "  name\n",
+            "}\n</fragment>\n",
+        ),
+    );
+    let partial_ts_uri = ws.write(
+        "src/partial.ts",
+        "import { graphql } from '$flamme';\n\nexport const Partial = graphql(`\n  query Partial @cache(partial: true) {\n    species(id: 1) { id ...Card }\n  }\n`);\n",
+    );
+
+    let mut server = init_server(&ws);
+
+    let _ = send(
+        &mut server,
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": mut_gql_uri,
+                    "languageId": "graphql",
+                    "version": 7,
+                    "text": "mutation Toggle($id: Int!) @cache(policy: NetworkOnly) {\n  toggleFavorite(id: $id) {\n    species { id }\n  }\n}\n"
+                }
+            }
+        }),
+    );
+
+    let gql_actions = request_code_actions(&mut server, 200, &mut_gql_uri, 0, 27, 0, 33);
+    let gql_list = gql_actions["result"].as_array().expect("actions array");
+    assert_eq!(gql_list.len(), 1);
+    assert_eq!(gql_list[0]["kind"], "quickfix");
+    assert_eq!(gql_list[0]["title"], "Remove ineffective @cache directive");
+    assert_eq!(
+        gql_list[0]["edit"]["documentChanges"][0]["textDocument"],
+        json!({ "uri": mut_gql_uri, "version": 7 })
+    );
+    assert_eq!(
+        gql_list[0]["edit"]["documentChanges"][0]["edits"],
+        json!([{
+            "range": { "start": { "line": 0, "character": 26 }, "end": { "line": 0, "character": 54 } },
+            "newText": ""
+        }])
+    );
+
+    let vue_line0 = "<template><div>🔥 Pokémon</div></template><fragment lang=\"graphql\">fragment Card on Species @cache(policy: CacheOnly) {";
+    let vue_edit_start = vue_line0[..vue_line0.find(" @cache").unwrap()]
+        .encode_utf16()
+        .count() as u64;
+    let vue_edit_end = vue_edit_start + " @cache(policy: CacheOnly)".encode_utf16().count() as u64;
+    let vue_actions =
+        request_code_actions(&mut server, 201, &card_vue_uri, 0, vue_edit_start + 1, 0, vue_edit_end);
+    let vue_list = vue_actions["result"].as_array().expect("vue actions");
+    assert_eq!(vue_list.len(), 1);
+    assert_eq!(
+        vue_list[0]["edit"]["documentChanges"][0]["textDocument"],
+        json!({ "uri": card_vue_uri, "version": Value::Null })
+    );
+    assert_eq!(
+        vue_list[0]["edit"]["documentChanges"][0]["edits"],
+        json!([{
+            "range": {
+                "start": { "line": 0, "character": vue_edit_start },
+                "end": { "line": 0, "character": vue_edit_end }
+            },
+            "newText": ""
+        }])
+    );
+
+    let required_actions = request_code_actions(&mut server, 202, &card_vue_uri, 1, 5, 1, 14);
+    assert_eq!(required_actions["result"], json!([]));
+
+    let ts_actions = request_code_actions(&mut server, 203, &partial_ts_uri, 3, 16, 3, 37);
+    let ts_list = ts_actions["result"].as_array().expect("ts actions");
+    assert_eq!(ts_list.len(), 1);
+    assert_eq!(ts_list[0]["title"], "Replace @cache(partial: true) with @partial");
+    assert_eq!(
+        ts_list[0]["edit"]["documentChanges"][0]["edits"],
+        json!([{
+            "range": { "start": { "line": 3, "character": 16 }, "end": { "line": 3, "character": 37 } },
+            "newText": "@partial"
+        }])
+    );
 }

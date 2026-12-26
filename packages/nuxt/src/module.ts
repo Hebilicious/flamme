@@ -131,14 +131,22 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     const root = nuxt.options.rootDir;
     const pagesDirectory = resolve(nuxt.options.srcDir, nuxt.options.dir.pages);
     const pagesDir = toPosix(relative(root, pagesDirectory));
+    const layoutsDirectory = resolve(nuxt.options.srcDir, nuxt.options.dir.layouts);
+    const layoutsDir = toPosix(relative(root, layoutsDirectory));
+    const ignore = nuxt.options.ignore;
+    for (const pattern of [`${pagesDir}/**/*.page.ts`, `${layoutsDir}/**/*.layout.ts`]) {
+      if (!ignore.includes(pattern)) {
+        ignore.push(pattern);
+      }
+    }
     const pluginOptions: FlammePluginOptions = {
       config: { projectDir: root },
       ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
-      plugins: [{ name: 'flamme:nuxt', compiler: nuxtRoutingPlugin(pagesDir) }],
+      plugins: [{ name: 'flamme:nuxt', compiler: nuxtRoutingPlugin(pagesDir, layoutsDir) }],
     };
     const config: ResolvedConfig = await loadConfig(root, {
       ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
-      extraPlugins: [nuxtRoutingPlugin(pagesDir)],
+      extraPlugins: [nuxtRoutingPlugin(pagesDir, layoutsDir)],
     });
     const runtimeDir = config.runtimeDir;
 

@@ -118,7 +118,7 @@ export type RoutesDocument = Parameters<typeof planRoutes>[0]['documents'][numbe
 export async function generateRoutes(options: GenerateRoutesOptions): Promise<RoutesRun> {
   const { config } = options;
   const routing = resolveRoutingConfig(config);
-  const walked = await pageFiles(config, routing.pagesDir);
+  const walked = await pageFiles(config, routing.pagesDir, routing.layoutsDir);
   const plan = planRoutes({
     config,
     projectDir: toPosix(config.projectDir),
@@ -165,18 +165,23 @@ export function routeModuleFiles(
   ]);
 }
 
-/** The pages tree, as absolute posix path -> source, plus the walk's diagnostics. */
+/** The pages (and Nuxt layouts) tree, as absolute posix path -> source, plus the walk's diagnostics. */
 async function pageFiles(
   config: ResolvedConfig,
   pagesDir: string,
+  layoutsDir?: string,
 ): Promise<{
   readonly files: Record<string, string>;
   readonly diagnostics: readonly Diagnostic[];
 }> {
   const diagnostics: Diagnostic[] = [];
+  const globs = [pagesDir === '' ? '**/*' : `${pagesDir}/**/*`];
+  if (layoutsDir !== undefined && layoutsDir !== '') {
+    globs.push(`${layoutsDir}/**/*`);
+  }
   const discovered = await walkFiles(
     config.projectDir,
-    [pagesDir === '' ? '**/*' : `${pagesDir}/**/*`],
+    globs,
     config.exclude,
     diagnostics,
     'flamme.config.ts',

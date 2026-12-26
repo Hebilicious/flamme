@@ -340,60 +340,6 @@ fn relative_path(from: &str, to: &str) -> String {
     out
 }
 
-/// Byte ↔ UTF-16 offset conversion for one text.
-///
-/// [`crate::offsets::SourceText`]'s own conversion subtracts the *number* of astral
-/// characters, but each of them costs two bytes over its two UTF-16 code units, so
-/// it lands one unit early per astral character (and `to_byte`/`slice_utf16` mirror
-/// that). Extraction needs the exact JavaScript string indices, so it converts with
-/// this map; it can go away once the shared conversion is fixed.
-pub(crate) struct Utf16Map {
-    /// Byte offsets of every astral character, ascending.
-    astral: Vec<usize>,
-}
-
-impl Utf16Map {
-    /// Builds the map for one text.
-    pub(crate) fn new(text: &str) -> Self {
-        Self {
-            astral: text
-                .char_indices()
-                .filter(|(_, character)| character.len_utf16() == 2)
-                .map(|(at, _)| at)
-                .collect(),
-        }
-    }
-
-    /// The UTF-16 offset of a byte offset.
-    pub(crate) fn to_utf16(&self, byte: usize) -> Offset {
-        (byte - 2 * self.astral.partition_point(|at| *at < byte)) as Offset
-    }
-
-    /// The byte offset of a UTF-16 offset; an offset inside a surrogate pair
-    /// rounds down to the pair's first byte.
-    pub(crate) fn to_byte(&self, text_length: usize, offset: Offset) -> usize {
-        let mut passed = 0usize;
-        for (index, at) in self.astral.iter().enumerate() {
-            let utf16_start = at - 2 * index;
-            if offset as usize <= utf16_start {
-                break;
-            }
-            if (offset as usize) < utf16_start + 2 {
-                return *at;
-            }
-            passed = index + 1;
-        }
-        (offset as usize + 2 * passed).min(text_length)
-    }
-
-    /// `text.slice(start, end)` in UTF-16 units.
-    pub(crate) fn slice(&self, text: &str, start: Offset, end: Offset) -> String {
-        let start_byte = self.to_byte(text.len(), start);
-        let end_byte = self.to_byte(text.len(), end.max(start)).max(start_byte);
-        text[start_byte..end_byte].to_string()
-    }
-}
-
 /// One string literal discovered by the scanner, before parsing.
 #[derive(Clone, Debug)]
 pub(crate) struct Candidate {
@@ -708,7 +654,7 @@ enum Pass {
 /// The scanner state for one code block.
 struct CodeScanner<'a> {
     /// The block's byte to UTF-16 conversion.
-    code_map: Utf16Map,
+    code_map: SourceText,
     /// Absolute offset of the block's first character in the file.
     base: Offset,
     /// Absolute path of the file the block came from.
@@ -717,8 +663,6 @@ struct CodeScanner<'a> {
     relative_path: &'a str,
     /// The file's full text, for diagnostics and for the candidates' source slices.
     source: &'a SourceText,
-    /// The file's byte to UTF-16 conversion.
-    source_map: Utf16Map,
     result: ScanResult,
     bound: HashSet<String>,
     declarations: Vec<DocDeclaration>,
@@ -1273,10 +1217,7 @@ impl<'a> CodeScanner<'a> {
                 Argument::StringLiteral(literal) => {
                     let start = self.at(literal.span.start) + 1;
                     let end = self.at(literal.span.end) - 1;
-                    let cooked = cook_template(
-                        &self.source_map.slice(self.source.as_str(), start, end),
-                        start,
-                    );
+                    let cooked = cook_template(&self.source.slice_utf16(start, end), start);
                     let at = self.start_of(node);
                     self.candidate_at.insert(at, self.result.candidates.len());
                     self.result.candidates.push(cooked.into_candidate(start));
@@ -1308,8 +1249,7 @@ impl<'a> CodeScanner<'a> {
         }
         let start = self.at(quasi.span.start) + 1;
         let end = self.at(quasi.span.end) - 1;
-        let cooked =
-            cook_template(&self.source_map.slice(self.source.as_str(), start, end), start);
+        let cooked = cook_template(&self.source.slice_utf16(start, end), start);
         Some(cooked.into_candidate(start))
     }
 
@@ -2040,12 +1980,11 @@ pub(crate) fn scan_code_with_extensions(
     document_extensions: &[String],
 ) -> ScanResult {
     let mut scanner = CodeScanner {
-        code_map: Utf16Map::new(code),
+        code_map: SourceText::new(code),
         base: offset,
         file,
         relative_path,
         source,
-        source_map: Utf16Map::new(source.as_str()),
         result: ScanResult::new(),
         bound: HashSet::new(),
         declarations: Vec::new(),
@@ -2078,10 +2017,9 @@ pub(crate) fn scan_code_with_extensions(
     if let Some(failure) = failure {
         let message = match failure.labels.as_ref().and_then(|labels| labels.first()) {
             Some(label) => {
-                let code_map = Utf16Map::new(code);
                 let code_text = SourceText::new(code);
                 let where_ =
-                    location_at(&code_text, relative_path, code_map.to_utf16(label.offset()), 1);
+                    location_at(&code_text, relative_path, code_text.to_utf16(label.offset()), 1);
                 format!("{} ({}:{})", failure.message, where_.line, where_.column)
             }
             None => failure.message.to_string(),
@@ -2545,21 +2483,6 @@ fn group_page_diagnostic(relative: &str, group: &str, source: &SourceText) -> Di
     )
 }
 
-/// The existing sibling path of any document file name (`+page.gql`, `+page.graphql`).
-fn colocated_document_any(relative_path: &str, file_names: &[String]) -> Option<String> {
-    file_names.iter().find_map(|name| colocated_document(relative_path, name))
-}
-
-fn colocated_document(relative_path: &str, file_name: &str) -> Option<String> {
-    if file_name.is_empty() || file_name.contains('/') {
-        return None;
-    }
-    match relative_path.rfind('/') {
-        Some(at) => Some(format!("{}/{}", &relative_path[..at], file_name)),
-        None => Some(file_name.to_string()),
-    }
-}
-
 /// Resolves one `<script src="…">` target to an in-project path, or reports FLM1011.
 fn resolve_script_target(
     src: &str,
@@ -2924,30 +2847,30 @@ pub fn extract_project_cached(
         let Some(module_source) = residues[index].source.as_ref() else {
             continue;
         };
-        if !entry.relative.starts_with(&pages_prefix) {
-            continue;
-        }
-        let Some(role) = crate::page_module::page_module_role(&entry.relative) else {
+        let Some(role) = crate::page_module::page_module_role_for(config, &entry.relative) else {
             continue;
         };
-        let sibling =
-            colocated_document_any(&entry.relative, &config.routing.document_file_names(role));
+        let sibling = crate::page_module::colocated_documents_for_module(
+            config,
+            &entry.relative,
+            role,
+        )
+        .into_iter()
+        .find(|candidate| file_set.contains(candidate.as_str()));
         if let Some(sibling) = sibling {
-            if file_set.contains(sibling.as_str()) {
-                diagnostics.push(create_diagnostic(DiagnosticInput::error(
-                    "FLM1030",
-                    format!(
-                        "{}: this directory declares both \"{}\" and \"{}\"; \"{}\" is the {}'s loader. Delete one of them.",
-                        entry.relative,
-                        basename(&sibling),
-                        basename(&entry.relative),
-                        basename(&sibling),
-                        role
-                    ),
-                    location_at(module_source, &entry.relative, 0, 1),
-                )));
-                continue;
-            }
+            diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                "FLM1030",
+                format!(
+                    "{}: this directory declares both \"{}\" and \"{}\"; \"{}\" is the {}'s loader. Delete one of them.",
+                    entry.relative,
+                    basename(&sibling),
+                    basename(&entry.relative),
+                    basename(&sibling),
+                    role
+                ),
+                location_at(module_source, &entry.relative, 0, 1),
+            )));
+            continue;
         }
         let resolution = resolve_page_module(config, entry, &documents);
         if let Some(diagnostic) = resolution.diagnostic {

@@ -26,7 +26,12 @@ import {
   type RawDocument,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
-import { planComposition, planRoutes, type RouteComposition } from '@flamme-graphql/router/codegen';
+import {
+  planComposition,
+  planRoutes,
+  resolveRoutingConfig,
+  type RouteComposition,
+} from '@flamme-graphql/router/codegen';
 
 /**
  * The per-project state one codegen pass hands the next. It is read off
@@ -347,16 +352,16 @@ export async function composeRoutes(
   });
 }
 
-/** The pages tree, as absolute posix path -> source; the planner reads it for the record set. */
+/** The pages (and Nuxt layouts) tree, as absolute posix path -> source; the planner reads it for the record set. */
 async function pageFileSources(config: ResolvedConfig): Promise<Readonly<Record<string, string>>> {
-  const routing = config.routing;
-  const configured =
-    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'pagesDir') : undefined;
-  const pagesDir =
-    typeof configured === 'string' && configured.length > 0 ? configured : 'src/pages';
+  const routing = resolveRoutingConfig(config);
+  const globs = [routing.pagesDir === '' ? '**/*' : `${routing.pagesDir}/**/*`];
+  if (routing.layoutsDir !== undefined && routing.layoutsDir !== '') {
+    globs.push(`${routing.layoutsDir}/**/*`);
+  }
   const discovered = await walkFiles(
     config.projectDir,
-    [pagesDir === '' ? '**/*' : `${pagesDir}/**/*`],
+    globs,
     config.exclude,
     [],
     'flamme.config.ts',

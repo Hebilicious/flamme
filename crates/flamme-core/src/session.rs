@@ -366,6 +366,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                     "split the chain across fragments so no definition nests deeper than {limit} selection sets."
                 )
             }),
+            fix: None,
         }));
         false
     });
@@ -715,6 +716,7 @@ fn schema_diagnostic(message: &str) -> Diagnostic {
         location: SourceLocation::config(),
         related: None,
         hint: None,
+        fix: None,
     })
 }
 
