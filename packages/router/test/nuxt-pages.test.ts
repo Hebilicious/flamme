@@ -125,7 +125,7 @@ describe('Nuxt segments', () => {
 });
 
 describe('planning a Nuxt pages tree', () => {
-  it('plans one record per .vue page, nested the way Nuxt nests them', () => {
+  it('plans one record per page (.vue and script), nested the way Nuxt nests them', () => {
     const plan = planOf();
     expect(plan.convention).toBe('nuxt');
     expect(
@@ -139,6 +139,7 @@ describe('planning a Nuxt pages tree', () => {
       ['generation/[gen]/moves.vue', '/generation/:gen/moves', 'generation/[gen].vue', 'moves'],
       ['generation/index.vue', '/generation', 'generation.vue', ''],
       ['index.vue', '/', undefined, '/'],
+      ['notes.ts', '/notes', undefined, '/notes'],
       ['species/[id].vue', '/species/:id', undefined, '/species/:id'],
     ]);
     const generation = plan.routes.find((route) => route.name === 'generation.vue');
@@ -284,29 +285,117 @@ describe('planning a Nuxt pages tree', () => {
     expect(plan.routes.find((route) => route.name === 'generation/[gen].vue')?.loaders).toEqual([]);
   });
 
-  it('reports the document of a page that is not a .vue component, which can export no loader', () => {
+  it('plans .ts/.tsx/.js/.jsx/.mts/.mjs pages with colocated loaders and static layout composition without FLM3017', () => {
+    expect(
+      staticNuxtLayoutOf("definePageMeta({ layout: 'admin' })\nexport default {}", 'a.tsx'),
+    ).toEqual({
+      kind: 'static',
+      name: 'admin',
+    });
+    expect(
+      staticNuxtLayoutOf('definePageMeta({ layout: false })\nexport default {}', 'a.ts'),
+    ).toEqual({
+      kind: 'none',
+    });
+    expect(
+      staticNuxtLayoutOf('definePageMeta({ layout: picked })\nexport default {}', 'a.jsx'),
+    ).toEqual({
+      kind: 'dynamic',
+    });
+    expect(
+      staticNuxtLayoutOf("// definePageMeta({ layout: 'fake' })\nexport default {}", 'a.js'),
+    ).toEqual({
+      kind: 'default',
+    });
+
+    const pageModuleSource =
+      "import { graphql } from '$flamme';\nexport const Page = graphql`query TsPageQuery { site }`;";
+    const files: Readonly<Record<string, string>> = {
+      '/app/app/layouts/default.vue': '<template><slot /></template>',
+      '/app/app/layouts/admin.tsx': 'export default {}',
+      '/app/app/pages/tsx/[id].tsx': "definePageMeta({ layout: 'admin' })\nexport default {}",
+      '/app/app/pages/plain.ts': 'export default {}',
+      '/app/app/pages/plain.page.ts': pageModuleSource,
+      '/app/app/pages/widget.jsx': 'export default {}',
+      '/app/app/pages/legacy.js': 'definePageMeta({ layout: false })\nexport default {}',
+      '/app/app/pages/esm.mjs': 'export default {}',
+      '/app/app/pages/typed.mts': 'export default {}',
+      '/app/app/pages/types.d.ts': 'export type Helper = string',
+      '/app/app/pages/ignored.layout.ts': 'export const Page = null',
+    };
+    const docs: readonly RawDocument[] = [
+      document('app/layouts/default.layout.gql', 'query DefaultChrome { nav }'),
+      document('app/layouts/admin.layout.gql', 'query AdminChrome { site }'),
+      document(
+        'app/pages/tsx/[id].page.gql',
+        'query TsxSpecies($id: Int!) { species(id: $id) { id } }',
+      ),
+      { ...document('app/pages/plain.page.ts', 'query TsPageQuery { site }'), surface: 'tag' },
+      document('app/pages/widget.page.graphql', 'query Widget { site }'),
+      document('app/pages/legacy.page.gql', 'query Legacy { site }'),
+    ];
     const plan = planRoutes({
       config: CONFIG,
       projectDir: '/app',
       runtimeDir: '/app/.flamme',
-      files: {
-        ...FILES,
-        '/app/app/pages/tsx/[id].tsx': 'export default {}',
-        '/app/app/pages/plain.ts': 'export default {}',
-      },
-      documents: [
-        ...DOCUMENTS,
-        document(
-          'app/pages/tsx/[id].page.gql',
-          'query TsxSpecies($id: Int!) { species(id: $id) { id } }',
-        ),
-      ],
+      files,
+      documents: docs,
     });
-    expect(plan.warnings.map((warning) => [warning.code, warning.file])).toEqual([
-      ['FLM3017', 'app/pages/tsx/[id].page.gql'],
+    expect(plan.warnings).toEqual([]);
+    const routeNames = plan.routes
+      .filter((route) => route.kind === 'page')
+      .map((route) => route.name);
+    expect(routeNames).toEqual([
+      'esm.mjs',
+      'legacy.js',
+      'plain.ts',
+      'tsx/[id].tsx',
+      'typed.mts',
+      'widget.jsx',
     ]);
-    expect(plan.warnings[0]?.message).toContain('app/pages/tsx/[id].tsx');
-    expect(plan.routes.some((route) => route.name.startsWith('tsx/'))).toBe(false);
+    expect(plan.routes.find((route) => route.name === 'tsx/[id].tsx')?.parent).toBe(
+      '@layout/admin',
+    );
+    expect(plan.routes.find((route) => route.name === 'tsx/[id].tsx')?.loaders[0]?.document).toBe(
+      'TsxSpecies',
+    );
+    expect(plan.routes.find((route) => route.name === 'plain.ts')?.parent).toBe('@layout/default');
+    expect(plan.routes.find((route) => route.name === 'plain.ts')?.loaders[0]).toMatchObject({
+      document: 'TsPageQuery',
+      surface: 'page-module',
+      source: 'app/pages/plain.page.ts',
+    });
+    expect(plan.routes.find((route) => route.name === 'widget.jsx')?.parent).toBe(
+      '@layout/default',
+    );
+    expect(plan.routes.find((route) => route.name === 'legacy.js')?.parent).toBeUndefined();
+
+    const composition = planComposition({ plan, documents: docs, config: CONFIG });
+    expect(composedRecordsOf(composition, 'tsx/[id].tsx')[0]?.chain).toEqual([
+      'AdminChrome',
+      'TsxSpecies',
+    ]);
+    expect(composedRecordsOf(composition, 'plain.ts')[0]?.chain).toEqual([
+      'DefaultChrome',
+      'TsPageQuery',
+    ]);
+
+    const emitted = emitPlanModules(plan, composition);
+    expect([...emitted.files.keys()]).toEqual([
+      'pages/esm.ts',
+      'pages/legacy.ts',
+      'pages/plain.ts',
+      'pages/tsx__id_.ts',
+      'pages/typed.ts',
+      'pages/widget.ts',
+    ]);
+    expect(emitted.records.get('/app/app/pages/tsx/[id].tsx')).toEqual({
+      specifier: '$flamme/pages/tsx__id_',
+      file: 'pages/tsx__id_.ts',
+      document: 'TsxSpecies',
+      exports: ['useFlammePage'],
+    });
+    expect(emitted.code).toContain("readonly 'tsx/[id].tsx': PageData<typeof DocTsxSpecies>");
   });
 
   it('composes a parent page and its child into one document, and a child with none carries the parent', () => {
