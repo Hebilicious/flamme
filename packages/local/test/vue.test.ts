@@ -90,6 +90,7 @@ describe('the vue entry', () => {
     expect(handle?.syncing.value).toBe(false);
     expect(handle?.lastSyncedAt.value).toBeNull();
     expect(handle?.error.value).toBeNull();
+    expect(handle?.durable.value).toBe(true);
 
     harness.transport.failNextWith = 'graphql';
     const outcome = await handle?.mutate(toggleFavoriteArtifact(), {
