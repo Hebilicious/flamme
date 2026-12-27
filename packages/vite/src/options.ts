@@ -45,8 +45,9 @@ export interface FlammePluginOptions {
 
 /** The runtime directory a project root implies before the config file is read. */
 export function defaultRuntimeDir(root: string, options: FlammePluginOptions): string {
+  const base = projectDirOf(root, options);
   const configured = options.config?.runtimeDir ?? DEFAULT_RUNTIME_DIR;
-  return resolve(root, configured);
+  return resolve(base, configured);
 }
 
 /** The project directory a Vite root and the plugin options imply. */
@@ -68,11 +69,11 @@ export async function loadProjectConfig(
   root: string,
   options: FlammePluginOptions,
 ): Promise<ResolvedConfig> {
-  const projectDir = projectDirOf(root, options);
+  const searchDir = resolve(root);
   const fallback = options.config;
   const extraPlugins = compilerPluginsOf(options.plugins);
   const diagnostics: Diagnostic[] = [];
-  const resolved = await loadConfig(projectDir, {
+  const resolved = await loadConfig(searchDir, {
     ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
     ...(fallback === undefined ? {} : { fallback, overrides: fallback }),
     ...(extraPlugins.length === 0 ? {} : { extraPlugins }),
@@ -81,7 +82,7 @@ export async function loadProjectConfig(
   if (hasErrors(diagnostics)) {
     throw new CompileError(diagnostics);
   }
-  return resolved.projectDir === projectDir ? resolved : resolveConfig(resolved, projectDir);
+  return resolved;
 }
 
 /**
@@ -99,7 +100,7 @@ export function fallbackConfig(root: string, options: FlammePluginOptions): Reso
         ? {}
         : { plugins: [...(options.config?.plugins ?? []), ...extraPlugins] }),
     },
-    projectDirOf(root, options),
+    resolve(root),
   );
 }
 

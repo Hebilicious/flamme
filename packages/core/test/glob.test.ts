@@ -87,4 +87,39 @@ describe('walkFiles', () => {
     const files = await walkFiles(root, ['**/*.ts'], []);
     expect(files.map((file) => file.relative)).toEqual(['src/types.d.ts']);
   });
+
+  it('walks ../ monorepo sibling include globs and excludes dotdirs and d.ts files', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'flamme-glob-mono-'));
+    try {
+      const appDir = join(workspace, 'packages', 'app');
+      const sharedDir = join(workspace, 'packages', 'shared');
+      await mkdir(join(appDir, 'src'), { recursive: true });
+      await mkdir(join(sharedDir, 'src'), { recursive: true });
+      await mkdir(join(sharedDir, 'node_modules', 'dep'), { recursive: true });
+      await writeFile(join(appDir, 'src', 'Local.gql'), 'query Local { ok }');
+      await writeFile(join(sharedDir, 'src', 'Shared.gql'), 'query Shared { ok }');
+      await writeFile(join(sharedDir, 'src', 'Shared.d.ts'), 'export type X = 1;');
+      await writeFile(
+        join(sharedDir, 'node_modules', 'dep', 'Ignored.gql'),
+        'query Ignored { ok }',
+      );
+
+      const diagnostics: Parameters<typeof walkFiles>[3] = [];
+      const files = await walkFiles(
+        appDir,
+        ['src/**/*.gql', '../shared/src/**/*.{gql,ts}', '../missing/**/*.gql'],
+        ['**/*.d.ts', '**/node_modules/**'],
+        diagnostics,
+      );
+
+      expect(diagnostics).toEqual([]);
+      expect(files.map((file) => file.relative)).toEqual([
+        '../shared/src/Shared.gql',
+        'src/Local.gql',
+      ]);
+      expect(files[0]?.absolute).toBe(join(sharedDir, 'src', 'Shared.gql'));
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 });
