@@ -207,12 +207,13 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     expect(problems).toEqual([]);
   });
 
-  it('A1: a field that exists only on the concrete type is kept', async () => {
+  it('A1: a field that exists only on the concrete type is kept on its abstract branch', async () => {
     const result = await compile({
       'src/Q.gql': 'query Q { node(id: "1") { id ... on User { bestFriend { id } } } }',
     });
     const node = fieldOf(artifactOf(result, 'Q').selection, 'node');
-    expect(Object.keys(node.selection?.fields ?? {})).toContain('bestFriend');
+    expect(Object.keys(node.selection?.fields ?? {})).not.toContain('bestFriend');
+    expect(Object.keys(node.abstractFields?.['User']?.fields ?? {})).toContain('bestFriend');
   });
 
   it('A2: a union field is a total discriminated union, not `unknown`', async () => {
@@ -659,6 +660,7 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
     set: SelectionSetNode,
     parentType: string,
     selection: SubscriptionSelection | undefined,
+    abstractBranches: Readonly<Record<string, SubscriptionSelection>> | undefined,
     path: string,
     depth: number,
   ): void => {
@@ -669,13 +671,24 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
       if (node.kind === Kind.FRAGMENT_SPREAD) {
         const fragment = fragments.get(node.name.value);
         if (fragment !== undefined) {
-          walk(fragment.set, fragment.type, selection, path, depth + 1);
+          walk(fragment.set, fragment.type, selection, abstractBranches, path, depth + 1);
         }
         continue;
       }
       if (node.kind === Kind.INLINE_FRAGMENT) {
         const condition = node.typeCondition?.name.value ?? parentType;
-        walk(node.selectionSet, condition, selection, path, depth + 1);
+        const nextSelection =
+          node.typeCondition !== undefined
+            ? (abstractBranches?.[node.typeCondition.name.value] ?? selection)
+            : selection;
+        walk(
+          node.selectionSet,
+          condition,
+          nextSelection,
+          nextSelection?.abstractFields,
+          path,
+          depth + 1,
+        );
         continue;
       }
       const key = node.alias?.value ?? node.name.value;
@@ -692,7 +705,14 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
             ? owner.getFields()[node.name.value]?.type
             : undefined;
         const child = fieldType === undefined ? parentType : getNamedType(fieldType).name;
-        walk(node.selectionSet, child, spec.selection, here, depth + 1);
+        walk(
+          node.selectionSet,
+          child,
+          spec.selection,
+          spec.abstractFields ?? spec.selection?.abstractFields,
+          here,
+          depth + 1,
+        );
       }
     }
   };
@@ -705,10 +725,24 @@ async function missingKeys(artifact: IrDocument, schema: SchemaIndex): Promise<r
   );
   if (artifact.kind === 'fragment') {
     if (ownFragment?.kind === Kind.FRAGMENT_DEFINITION) {
-      walk(ownFragment.selectionSet, artifact.rootType, artifact.selection, '', 0);
+      walk(
+        ownFragment.selectionSet,
+        artifact.rootType,
+        artifact.selection,
+        artifact.selection.abstractFields,
+        '',
+        0,
+      );
     }
   } else if (operation?.kind === Kind.OPERATION_DEFINITION) {
-    walk(operation.selectionSet, artifact.rootType, artifact.selection, '', 0);
+    walk(
+      operation.selectionSet,
+      artifact.rootType,
+      artifact.selection,
+      artifact.selection.abstractFields,
+      '',
+      0,
+    );
   }
   return problems;
 }

@@ -698,4 +698,74 @@ describe('pre-merge server-omission detection (FLM-161)', () => {
       ['feed', 1, 'nickname'],
     ]);
   });
+
+  it('ignores sibling branch fields on spec.selection when abstractFields includes %other', () => {
+    const cache = new Cache({ defaultKeys: ['id'] });
+    const selection: SubscriptionSelection = {
+      fields: {
+        item: {
+          type: 'Item',
+          modifiers: 'Item',
+          keyRaw: 'item',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: TYPENAME,
+              id: ID,
+              bookOnly: { type: 'String', modifiers: 'String!', keyRaw: 'bookOnly', visible: true },
+              movieOnly: {
+                type: 'String',
+                modifiers: 'String!',
+                keyRaw: 'movieOnly',
+                visible: true,
+              },
+            },
+          },
+          abstractFields: {
+            Book: {
+              fields: {
+                __typename: TYPENAME,
+                id: ID,
+                bookOnly: {
+                  type: 'String',
+                  modifiers: 'String!',
+                  keyRaw: 'bookOnly',
+                  visible: true,
+                },
+              },
+            },
+            Movie: {
+              fields: {
+                __typename: TYPENAME,
+                id: ID,
+                movieOnly: {
+                  type: 'String',
+                  modifiers: 'String!',
+                  keyRaw: 'movieOnly',
+                  visible: true,
+                },
+              },
+            },
+            '%other': {
+              fields: { __typename: TYPENAME, id: ID },
+            },
+          },
+        },
+      },
+    };
+
+    expect(
+      cache.detectPayloadOmissions(
+        selection,
+        { item: { __typename: 'Movie', id: 'm1', movieOnly: 'Inception' } },
+        {},
+        null,
+      ),
+    ).toEqual([]);
+    expect(
+      cache
+        .detectPayloadOmissions(selection, { item: { __typename: 'Movie', id: 'm1' } }, {}, null)
+        .map((entry) => entry.path),
+    ).toEqual([['item', 'movieOnly']]);
+  });
 });

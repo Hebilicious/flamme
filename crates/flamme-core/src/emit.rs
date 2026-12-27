@@ -346,7 +346,8 @@ fn graphql_value_text(value: &GraphQLValue) -> String {
 }
 
 /// One selection, its field and fragment maps sorted by key.
-fn selection_lit(selection: &SubscriptionSelection) -> Lit {
+fn selection_lit(selection: &SubscriptionSelection, include_abstract: bool) -> Lit {
+    let emit_abstract = include_abstract && !selection.abstract_fields.is_empty();
     let mut fields: Vec<(&str, &FieldSpec)> = selection.fields.iter().collect();
     fields.sort_by(|a, b| compare_names(a.0, b.0));
     let mut fragments: Vec<(&str, &FragmentSpec)> = selection.fragments.iter().collect();
@@ -363,7 +364,8 @@ fn selection_lit(selection: &SubscriptionSelection) -> Lit {
             })
             .collect()),
     )];
-    if !fields.is_empty()
+    if !emit_abstract
+        && !fields.is_empty()
         && fields.iter().all(|(name, field)| {
             field.key_raw == *name
                 && field.selection.is_none()
@@ -391,6 +393,25 @@ fn selection_lit(selection: &SubscriptionSelection) -> Lit {
                 .map(|(index, (name, alias))| LitEntry {
                     key: (*name).to_string(),
                     value: fragment_alias_lit(alias),
+                    sep: index > 0,
+                })
+                .collect()),
+        ));
+    }
+    if emit_abstract {
+        let mut names: Vec<&str> = selection.abstract_fields.keys();
+        names.sort_by(|a, b| compare_names(a, b));
+        entries.push(sep_entry(
+            "abstractFields",
+            obj(names
+                .into_iter()
+                .enumerate()
+                .map(|(index, name)| LitEntry {
+                    key: name.to_string(),
+                    value: selection_lit(
+                        selection.abstract_fields.get(name).expect("key from keys()"),
+                        true,
+                    ),
                     sep: index > 0,
                 })
                 .collect()),
@@ -535,9 +556,11 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.abstract_has_required == Some(true) {
         entries.push(entry("abstractHasRequired", bool_lit(true)));
     }
+    let mut emitted_abstract = false;
     if spec.abstract_ == Some(true) {
         if let Some(branches) = &spec.abstract_fields {
             if !branches.is_empty() {
+                emitted_abstract = true;
                 let mut names: Vec<&str> = branches.keys();
                 names.sort_by(|a, b| compare_names(a, b));
                 entries.push(entry("abstract", bool_lit(true)));
@@ -550,6 +573,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
                             key: name.to_string(),
                             value: selection_lit(
                                 branches.get(name).expect("key from keys()"),
+                                true,
                             ),
                             sep: index > 0,
                         })
@@ -566,7 +590,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.selection.is_some() && !early_loading {
         entries.push(sep_entry(
             "selection",
-            selection_lit(spec.selection.as_ref().expect("selection present")),
+            selection_lit(spec.selection.as_ref().expect("selection present"), !emitted_abstract),
         ));
     }
     if let Some(loading) = &spec.loading {
@@ -592,7 +616,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.selection.is_some() && early_loading {
         entries.push(sep_entry(
             "selection",
-            selection_lit(spec.selection.as_ref().expect("selection present")),
+            selection_lit(spec.selection.as_ref().expect("selection present"), !emitted_abstract),
         ));
     }
     if let Some(list) = &spec.list {
@@ -885,7 +909,7 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
     if document.optimistic_keys == Some(true) {
         entries.push(entry("optimisticKeys", bool_lit(true)));
     }
-    entries.push(sep_entry("selection", selection_lit(&document.selection)));
+    entries.push(sep_entry("selection", selection_lit(&document.selection, true)));
     if document.kind != ArtifactKind::Fragment || !document.input.fields.is_empty() {
         entries.push(sep_entry("input", input_lit(&document.input)));
     }
@@ -1438,8 +1462,19 @@ fn deferred_target(document: &IrDocument, spec: &DeferredSpec) -> DeferredTarget
     let mut keys: Vec<String> = Vec::new();
     if let Some(selection) = selection {
         for (key, field) in selection.fields.iter() {
-            if field.defer.as_ref().map(|defer| defer.label == spec.label).unwrap_or(false) {
+            if field.defer.as_ref().map(|defer| defer.label == spec.label).unwrap_or(false)
+                && !keys.iter().any(|existing| existing == key)
+            {
                 keys.push(key.to_string());
+            }
+        }
+        for branch in selection.abstract_fields.values() {
+            for (key, field) in branch.fields.iter() {
+                if field.defer.as_ref().map(|defer| defer.label == spec.label).unwrap_or(false)
+                    && !keys.iter().any(|existing| existing == key)
+                {
+                    keys.push(key.to_string());
+                }
             }
         }
     }
@@ -1453,7 +1488,14 @@ fn selection_at_path<'a>(
 ) -> Option<&'a SubscriptionSelection> {
     let mut current: Option<&SubscriptionSelection> = Some(selection);
     for part in path {
-        let field = current.and_then(|current| current.fields.get(part));
+        let field = current.and_then(|current| {
+            current.fields.get(part).or_else(|| {
+                current
+                    .abstract_fields
+                    .values()
+                    .find_map(|branch| branch.fields.get(part))
+            })
+        });
         current = field.and_then(|field| field.selection.as_ref());
     }
     current
@@ -1477,7 +1519,14 @@ fn path_object_type(
     let mut expression = base_type.to_string();
     let mut current: Option<&SubscriptionSelection> = Some(selection);
     for part in path {
-        let field = current.and_then(|current| current.fields.get(part));
+        let field = current.and_then(|current| {
+            current.fields.get(part).or_else(|| {
+                current
+                    .abstract_fields
+                    .values()
+                    .find_map(|branch| branch.fields.get(part))
+            })
+        });
         let key = json_string(part);
         let access = if is_abstract_selection(current) {
             format!("Extract<{expression}, {{ readonly {}?: unknown }}>[{key}]", quote_if_needed(part))
@@ -3088,6 +3137,14 @@ fn collect_lists(selection: &SubscriptionSelection, out: &mut Vec<(String, ListR
         if let Some(selection) = &field.selection {
             collect_lists(selection, out);
         }
+        if let Some(branches) = &field.abstract_fields {
+            for branch in branches.values() {
+                collect_lists(branch, out);
+            }
+        }
+    }
+    for branch in selection.abstract_fields.values() {
+        collect_lists(branch, out);
     }
 }
 
