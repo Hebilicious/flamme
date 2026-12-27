@@ -75,7 +75,13 @@ function configOf(
 
 /** One client's contribution to `mergeAmbient`, as the driver builds it. */
 function declaration(client: string, name: string, imported: boolean): ClientAmbientDeclaration {
-  return { client, name, modulePath: `./${client}/artifacts/${name}`, imported };
+  return {
+    client,
+    name,
+    filename: `${name}.gql`,
+    modulePath: `./${client}/artifacts/${name}`,
+    imported,
+  };
 }
 
 describe('the clients config refusals', () => {
@@ -317,44 +323,30 @@ describe('the synthesized root of the generated tree', () => {
     }
   });
 
-  it('merges the declarations, and reports the ambiguity only when something imports it', async () => {
-    const root = await project();
-    try {
-      const config = configOf(root.root);
-      const clean = mergeAmbient(config, [
-        declaration('shop', 'Product', false),
-        declaration('cms', 'Page', false),
-      ]);
-      expect(clean.diagnostics).toEqual([]);
-      expect(clean.contents).toContain("declare module '*/Product.gql'");
-      expect(clean.contents).toContain("typeof import('./shop/artifacts/Product')");
+  it('merges the declarations, and reports the ambiguity only when something imports it', () => {
+    const clean = mergeAmbient([
+      declaration('shop', 'Product', false),
+      declaration('cms', 'Page', false),
+    ]);
+    expect(clean.diagnostics).toEqual([]);
+    expect(clean.contents).toContain("declare module '*/Product.gql'");
+    expect(clean.contents).toContain("typeof import('./shop/artifacts/Product')");
 
-      const ambiguous = mergeAmbient(config, [
-        declaration('shop', 'Info', false),
-        declaration('cms', 'Info', true),
-      ]);
-      expect(ambiguous.diagnostics).toHaveLength(1);
-      expect(ambiguous.diagnostics[0]?.code).toBe('FLM2008');
-      expect(ambiguous.diagnostics[0]?.message).toContain('"shop" and "cms"');
+    const ambiguous = mergeAmbient([
+      declaration('shop', 'Info', false),
+      declaration('cms', 'Info', true),
+    ]);
+    expect(ambiguous.diagnostics).toHaveLength(1);
+    expect(ambiguous.diagnostics[0]?.code).toBe('FLM2008');
+    expect(ambiguous.diagnostics[0]?.message).toContain('"shop" and "cms"');
+    expect(ambiguous.diagnostics[0]?.message).toContain('Rename one of the files');
 
-      const quiet = mergeAmbient(config, [
-        declaration('shop', 'Info', false),
-        declaration('cms', 'Info', false),
-      ]);
-      expect(quiet.diagnostics).toEqual([]);
-      expect(quiet.contents).toContain("typeof import('./shop/artifacts/Info')");
-
-      const byFilename = mergeAmbient(config, [
-        { ...declaration('shop', 'ShopPending', false), filename: "user's.graphql" },
-        { ...declaration('cms', 'CmsPending', true), filename: "user's.graphql" },
-      ]);
-      expect(byFilename.diagnostics).toHaveLength(1);
-      expect(byFilename.diagnostics[0]?.code).toBe('FLM2008');
-      expect(byFilename.diagnostics[0]?.message).toContain('Rename one of the files');
-      expect(byFilename.contents).toContain("declare module '*/user\\'s.graphql'");
-    } finally {
-      await root.dispose();
-    }
+    const quiet = mergeAmbient([
+      declaration('shop', 'Info', false),
+      declaration('cms', 'Info', false),
+    ]);
+    expect(quiet.diagnostics).toEqual([]);
+    expect(quiet.contents).toContain("typeof import('./shop/artifacts/Info')");
   });
 
   it('aggregates the manifest per client and per document', async () => {

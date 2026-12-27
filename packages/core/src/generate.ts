@@ -21,12 +21,12 @@ import {
   clientsOf,
   documentExtensionsOf,
   documentFileNames,
-  hasDocumentExtension,
   loadConfig,
   resolveConfig,
   type FlammeConfig,
   type ResolvedConfig,
 } from './config.js';
+import { routingLayoutsPrefix, routingPagesPrefix } from './page-module.js';
 import { isCancellation, stopIfCancelled } from './cancellation.js';
 import { clientOwnershipDiagnostics, documentCandidatesOf } from './clients.js';
 import { matchesAny } from './glob.js';
@@ -1655,17 +1655,16 @@ function isRoutingDocumentPath(
       }
     }
   }
-  const routing = config.routing;
-  if (routing?.convention === 'nuxt') {
+  if (config.routing?.convention === 'nuxt') {
     const lower = filename.toLowerCase();
-    const pagesDir = (routing.pagesDir ?? 'pages').replace(/^\.?\//u, '').replace(/\/+$/u, '');
-    const layoutsDir = routing.layoutsDir?.replace(/^\.?\//u, '').replace(/\/+$/u, '');
-    if (docPath.startsWith(`${pagesDir}/`)) {
+    const pagesPrefix = routingPagesPrefix(config);
+    const layoutsPrefix = routingLayoutsPrefix(config);
+    if (docPath.startsWith(pagesPrefix)) {
       return extensions.some(
         (ext) => lower.endsWith(`.page${ext}`) && lower.length > `.page${ext}`.length,
       );
     }
-    if (layoutsDir !== undefined && docPath.startsWith(`${layoutsDir}/`)) {
+    if (layoutsPrefix !== undefined && docPath.startsWith(layoutsPrefix)) {
       return extensions.some(
         (ext) => lower.endsWith(`.layout${ext}`) && lower.length > `.layout${ext}`.length,
       );
@@ -1722,7 +1721,6 @@ function fillClientTree(
       }
       const filename = document.relativePath.split('/').at(-1) ?? document.relativePath;
       if (
-        !hasDocumentExtension(filename, extensions) ||
         isRoutingDocumentPath(
           document.relativePath,
           filename,
@@ -1893,7 +1891,7 @@ async function generateClients(
       }
     }
   }
-  const merged = mergeAmbient(config, ambient);
+  const merged = mergeAmbient(ambient);
   diagnostics.push(...merged.diagnostics);
   host.emit.set('clients.ts', emitClientsModule(config));
   host.emit.set('index.ts', emitRootIndex());

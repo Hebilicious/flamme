@@ -3093,6 +3093,7 @@ fn escape_ts_single_quoted(value: &str) -> String {
 /// the Vite module surface (`packages/vite/src/actions.ts`).
 pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    let routing = crate::validate::RoutingPathMatcher::new(config);
     let mut entries: Vec<(String, &str)> = Vec::new();
     for document in documents {
         if document.document.surface != crate::extract::DocumentSurface::File {
@@ -3100,10 +3101,7 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
         }
         let relative = document.document.relative_path.as_str();
         let basename = relative.rsplit('/').next().unwrap_or(relative);
-        if basename.is_empty()
-            || !config.routing.has_document_extension(basename)
-            || crate::validate::is_routing_path(config, relative)
-        {
+        if !config.routing.has_document_extension(basename) || routing.matches(relative) {
             continue;
         }
         entries.push((basename.to_string(), document.name.as_str()));

@@ -16,17 +16,12 @@
  */
 
 import { createDiagnostic, type Diagnostic } from './diagnostics.js';
-import { clientsOf, documentExtensionsOf, type ResolvedConfig } from './config.js';
+import { clientsOf, type ResolvedConfig } from './config.js';
 import { GENERATED_BANNER, COMPILER_VERSION, RUNTIME_VERSION } from './generated.js';
 
 /** Escapes a module specifier for a single-quoted TypeScript string literal. */
 function escapeSingleQuoted(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
-}
-
-/** The ambient module pattern one document declares: a star, a slash, then the file name. */
-function modulePattern(name: string, extension: string): string {
-  return `*/${name}${extension}`;
 }
 
 /**
@@ -132,7 +127,7 @@ export interface ClientAmbientDeclaration {
   /** The document's artifact name. */
   readonly name: string;
   /** The actual source file basename (for example `pendingInvites.graphql`). */
-  readonly filename?: string;
+  readonly filename: string;
   /** The client-relative artifact module (`/artifacts/Info`). */
   readonly modulePath: string;
   /** The `.gql` import that resolves to this document, when one exists. */
@@ -158,22 +153,13 @@ export interface MergedAmbient {
  *   barrel), so the declaration is emitted for the first client and no error is reported: the
  *   ambiguity has no reader whose meaning could change.
  */
-export function mergeAmbient(
-  config: ResolvedConfig,
-  declarations: readonly ClientAmbientDeclaration[],
-): MergedAmbient {
-  const extensions = documentExtensionsOf(config.routing);
+export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]): MergedAmbient {
   const byPattern = new Map<string, ClientAmbientDeclaration[]>();
   for (const declaration of declarations) {
-    const patterns =
-      declaration.filename !== undefined
-        ? [`*/${declaration.filename}`]
-        : extensions.map((extension) => modulePattern(declaration.name, extension));
-    for (const pattern of patterns) {
-      const list = byPattern.get(pattern) ?? [];
-      list.push(declaration);
-      byPattern.set(pattern, list);
-    }
+    const pattern = `*/${declaration.filename}`;
+    const list = byPattern.get(pattern) ?? [];
+    list.push(declaration);
+    byPattern.set(pattern, list);
   }
   const lines: string[] = [GENERATED_BANNER, ''];
   const diagnostics: Diagnostic[] = [];
@@ -181,25 +167,18 @@ export function mergeAmbient(
   for (const [pattern, entries] of byPattern) {
     const clients = [...new Set(entries.map((entry) => entry.client))];
     const chosen = entries[0]!;
-    const label = chosen.filename ?? chosen.name;
     if (clients.length > 1) {
       const imported = entries.filter((entry) => entry.imported);
-      if (imported.length > 0 && !reported.has(label)) {
-        reported.add(label);
-        const subject =
-          chosen.filename !== undefined
-            ? `both expose a document file named "${chosen.filename}"`
-            : `both declare a document named "${chosen.name}"`;
-        const renameHint =
-          chosen.filename !== undefined ? 'Rename one of the files' : 'Rename one of the documents';
+      if (imported.length > 0 && !reported.has(chosen.filename)) {
+        reported.add(chosen.filename);
         diagnostics.push(
           createDiagnostic({
             code: 'FLM2008',
             severity: 'error',
             message:
-              `Clients ${clients.map((name) => `"${name}"`).join(' and ')} ${subject}, ` +
-              'and a ".gql" import cannot say which one it means. ' +
-              `${renameHint}, or import the artifact from its client barrel ` +
+              `Clients ${clients.map((name) => `"${name}"`).join(' and ')} both expose a document ` +
+              `file named "${chosen.filename}", and a ".gql" import cannot say which one it means. ` +
+              'Rename one of the files, or import the artifact from its client barrel ' +
               `(\`import { ${chosen.name} } from '$flamme/${chosen.client}'\`) instead of the document path.`,
             hint: 'the ambient declaration matches the import specifier, not the file it resolves to',
             location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
