@@ -12,6 +12,7 @@ import {
   Client,
   createClient,
   createFetchTransport,
+  createFragmentRef,
   createQueryLifecycle,
   defaultPlugins,
   type FragmentReference,
@@ -381,6 +382,37 @@ describe('the client surface', () => {
     client.flushNow();
     expect(seen).toEqual(['Bulbasaur', 'Renamed']);
     off();
+  });
+
+  it('subscribeFragment unwraps masked $key references from createFragmentRef and handles nullish references', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    await client.query<InfoData>(infoArtifact(), { variables: INFO_VARIABLES });
+
+    const sprite = spriteInfoArtifact();
+    const key = createFragmentRef(sprite, 1);
+    const seen: (string | undefined | null)[] = [];
+    const off = client.subscribeFragment(sprite, key, (result) => {
+      seen.push(result.data?.name ?? null);
+    });
+    expect(seen).toEqual(['Bulbasaur']);
+
+    client.cache.write({
+      selection: sprite.selection,
+      parent: SPECIES_1,
+      data: { __typename: 'Species', id: 1, name: 'Ivysaur', sprites: null },
+      variables: {},
+    });
+    client.flushNow();
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur']);
+    off();
+
+    const emptySeen: (SpeciesData | null)[] = [];
+    const offNull = client.subscribeFragment(sprite, null, (result) => {
+      emptySeen.push(result.data);
+    });
+    expect(emptySeen).toEqual([null]);
+    offNull();
   });
 
   it('subscribeFragment preserves nested === identity, suppresses unchanged first dirty flush, and resets on clearData', async () => {
