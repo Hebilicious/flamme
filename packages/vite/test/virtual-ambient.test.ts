@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { emitDeclarations, generate, resolveConfig } from '@flamme-graphql/core';
 import { describe, expect, it } from 'vitest';
 
-import { createTempProject } from './helpers/fixtures.js';
+import { createTempProject, type FixtureFile } from './helpers/fixtures.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TSC_BIN = join(REPO_ROOT, 'node_modules/.bin/tsc');
@@ -36,117 +36,88 @@ const MAIN_TS = [
   '',
 ].join('\n');
 
-function runTsc(cwd: string): void {
+const VITE_CONFIG_TS =
+  "import { flamme } from '@flamme-graphql/vite';\nexport default { plugins: [flamme()] };\n";
+
+async function typecheckLinkedProject(
+  files: readonly FixtureFile[],
+  prepare?: (dir: string) => Promise<void>,
+): Promise<string> {
+  const project = await createTempProject([
+    { path: 'package.json', content: '{"name":"virtual-ambient","type":"module"}\n' },
+    { path: 'src/main.ts', content: MAIN_TS },
+    ...files,
+  ]);
   try {
-    execFileSync(TSC_BIN, ['--noEmit', '-p', 'tsconfig.json'], {
-      cwd,
+    const scopeDir = join(project.dir, 'node_modules', '@flamme-graphql');
+    await mkdir(scopeDir, { recursive: true });
+    await symlink(VITE_PKG_DIR, join(scopeDir, 'vite'), 'dir');
+    await symlink(RUNTIME_PKG_DIR, join(scopeDir, 'runtime'), 'dir');
+    await prepare?.(project.dir);
+    return execFileSync(TSC_BIN, ['--noEmit', '-p', 'tsconfig.json'], {
+      cwd: project.dir,
       encoding: 'utf8',
       stdio: 'pipe',
     });
-  } catch (error) {
-    const stdout =
-      typeof error === 'object' && error !== null ? String(Reflect.get(error, 'stdout') ?? '') : '';
-    const stderr =
-      typeof error === 'object' && error !== null ? String(Reflect.get(error, 'stderr') ?? '') : '';
-    throw new Error(`tsc failed:\n${stdout}${stderr}`, { cause: error });
+  } finally {
+    await project.cleanup();
   }
-}
-
-async function linkWorkspacePackages(projectDir: string): Promise<void> {
-  const scopeDir = join(projectDir, 'node_modules', '@flamme-graphql');
-  await mkdir(scopeDir, { recursive: true });
-  await symlink(VITE_PKG_DIR, join(scopeDir, 'vite'), 'dir');
-  await symlink(RUNTIME_PKG_DIR, join(scopeDir, 'runtime'), 'dir');
 }
 
 describe('virtual:flamme/* ambient TypeScript declarations', () => {
   it('types virtual:flamme/{runtime,routes,manifest} via plain generate() and vite.config.ts without manual .d.ts files', async () => {
-    const project = await createTempProject([
-      { path: 'package.json', content: '{"name":"quickstart","type":"module"}\n' },
-      { path: 'schema.graphql', content: 'type Query { ping: String! }\n' },
-      { path: 'src/Ping.gql', content: 'query Ping { ping }\n' },
-      {
-        path: 'vite.config.ts',
-        content:
-          "import { flamme } from '@flamme-graphql/vite';\nexport default { plugins: [flamme()] };\n",
-      },
-      { path: 'src/main.ts', content: MAIN_TS },
-      {
-        path: 'tsconfig.json',
-        content: JSON.stringify(
-          {
+    const output = await typecheckLinkedProject(
+      [
+        { path: 'schema.graphql', content: 'type Query { ping: String! }\n' },
+        { path: 'src/Ping.gql', content: 'query Ping { ping }\n' },
+        { path: 'vite.config.ts', content: VITE_CONFIG_TS },
+        {
+          path: 'tsconfig.json',
+          content: JSON.stringify({
             extends: './.flamme/tsconfig.json',
-            compilerOptions: {
-              skipLibCheck: true,
-            },
-          },
-          null,
-          2,
-        ),
+            compilerOptions: { skipLibCheck: true },
+          }),
+        },
+      ],
+      async (dir) => {
+        await generate(
+          resolveConfig({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] }, dir),
+        );
       },
-    ]);
-
-    try {
-      await linkWorkspacePackages(project.dir);
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-        project.dir,
-      );
-      await generate(config);
-      expect(() => runTsc(project.dir)).not.toThrow();
-    } finally {
-      await project.cleanup();
-    }
+    );
+    expect(output).toBe('');
   });
 
   it('types virtual:flamme/* via the published @flamme-graphql/vite/client export without vite.config.ts in tsconfig', async () => {
-    const project = await createTempProject([
-      { path: 'package.json', content: '{"name":"client-ref","type":"module"}\n' },
+    const output = await typecheckLinkedProject([
       {
         path: 'tsconfig.json',
-        content: JSON.stringify(
-          {
-            compilerOptions: {
-              target: 'ES2023',
-              module: 'ESNext',
-              moduleResolution: 'bundler',
-              strict: true,
-              noEmit: true,
-              skipLibCheck: false,
-              types: ['@flamme-graphql/vite/client'],
-            },
-            include: ['src/**/*.ts'],
+        content: JSON.stringify({
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            strict: true,
+            noEmit: true,
+            skipLibCheck: false,
+            types: ['@flamme-graphql/vite/client'],
           },
-          null,
-          2,
-        ),
+          include: ['src/**/*.ts'],
+        }),
       },
-      { path: 'src/main.ts', content: MAIN_TS },
     ]);
-
-    try {
-      await linkWorkspacePackages(project.dir);
-      expect(() => runTsc(project.dir)).not.toThrow();
-    } finally {
-      await project.cleanup();
-    }
+    expect(output).toBe('');
   });
 
   it('does not produce duplicate declaration conflicts when both vite.config.ts and emitDeclarations() are loaded with skipLibCheck: false', async () => {
-    const project = await createTempProject([
-      { path: 'package.json', content: '{"name":"both-sources","type":"module"}\n' },
-      { path: 'schema.graphql', content: 'type Query { ping: String! }\n' },
-      { path: 'src/Ping.gql', content: 'query Ping { ping }\n' },
-      {
-        path: 'vite.config.ts',
-        content:
-          "import { flamme } from '@flamme-graphql/vite';\nexport default { plugins: [flamme()] };\n",
-      },
-      { path: 'src/main.ts', content: MAIN_TS },
-      {
-        path: 'tsconfig.json',
-        content: JSON.stringify(
-          {
+    const output = await typecheckLinkedProject(
+      [
+        { path: 'schema.graphql', content: 'type Query { ping: String! }\n' },
+        { path: 'src/Ping.gql', content: 'query Ping { ping }\n' },
+        { path: 'vite.config.ts', content: VITE_CONFIG_TS },
+        {
+          path: 'tsconfig.json',
+          content: JSON.stringify({
             compilerOptions: {
               target: 'ES2023',
               module: 'ESNext',
@@ -156,23 +127,15 @@ describe('virtual:flamme/* ambient TypeScript declarations', () => {
               skipLibCheck: false,
             },
             include: ['.flamme/virtual.d.ts', 'vite.config.ts', 'src/**/*.ts'],
-          },
-          null,
-          2,
-        ),
+          }),
+        },
+      ],
+      async (dir) => {
+        await emitDeclarations(
+          resolveConfig({ schemaPath: './schema.graphql', include: ['src/**/*.gql'] }, dir),
+        );
       },
-    ]);
-
-    try {
-      await linkWorkspacePackages(project.dir);
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*.gql'] },
-        project.dir,
-      );
-      await emitDeclarations(config);
-      expect(() => runTsc(project.dir)).not.toThrow();
-    } finally {
-      await project.cleanup();
-    }
+    );
+    expect(output).toBe('');
   });
 });
