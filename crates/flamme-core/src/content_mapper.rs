@@ -1586,23 +1586,7 @@ fn merge_field_conditional(left: &MappedField, right: &MappedField) -> MappedFie
         (None, None) => None,
         (Some(l), None) => Some(mark_selection_conditional(l)),
         (None, Some(r)) => Some(mark_selection_conditional(r)),
-        (Some(l), Some(r)) => {
-            let l_owned;
-            let l_ref = if left.conditional {
-                l_owned = mark_selection_conditional(l);
-                &l_owned
-            } else {
-                l
-            };
-            let r_owned;
-            let r_ref = if right.conditional {
-                r_owned = mark_selection_conditional(r);
-                &r_owned
-            } else {
-                r
-            };
-            Some(merge_conditional_selections(l_ref, r_ref))
-        }
+        (Some(l), Some(r)) => Some(merge_conditional_selections(l, r)),
     };
     MappedField {
         field_name: left.field_name.clone(),
@@ -3404,12 +3388,16 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!, $c: Boolean!) {
   nestedCond: project @include(if: $a) {
     author {
       id
+      name
     }
+    ...ProjectA
   }
   nestedCond: project @include(if: $b) {
-    author {
+    author @include(if: $c) {
+      id
       email
     }
+    ...ProjectA @include(if: $c)
   }
 }
 ";
@@ -3423,6 +3411,10 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!, $c: Boolean!) {
             sdl,
             config.clone(),
             &[
+                (
+                    "/proj/src/ProjectA.gql",
+                    "fragment ProjectA on Project { id }\n",
+                ),
                 ("/proj/src/BareAbstract.gql", bare_abstract),
                 (
                     "/proj/src/ExplicitAndMerged.gql",
@@ -3527,11 +3519,16 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!, $c: Boolean!) {
         );
 
         let nested_cond = object_block_after(merged_res, "readonly nestedCond?:");
-        let nested_author = object_block_after(nested_cond, "readonly author:");
+        let nested_author = object_block_after(nested_cond, "readonly author?:");
         assert!(
-            nested_author.contains("readonly id?: string;")
+            nested_author.contains("readonly id: string;")
+                && nested_author.contains("readonly name?: string;")
                 && nested_author.contains("readonly email?: string;"),
-            "disjoint grandchildren under doubly-conditional parents must stay optional:\n{nested_author}"
+            "shared unconditional grandchildren stay required while disjoint grandchildren stay optional:\n{nested_author}"
+        );
+        assert!(
+            nested_cond.contains("readonly ProjectA: FragmentRef | undefined;"),
+            "conditional spread under doubly-conditional merge must stay optional:\n{nested_cond}"
         );
     }
 
