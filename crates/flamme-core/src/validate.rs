@@ -1454,7 +1454,7 @@ fn validate_reachability(
         }
         let document = &documents[fragment.document];
         let where_ = document_location(document, definition_loc(document, fragment.definition));
-        let mut input = DiagnosticInput::error(
+        let mut input = DiagnosticInput::warning(
             "FLM1002",
             format!(
                 "Fragment \"{}\" ({}:{}:{}) is never spread by an operation; add it to a query or delete it.",

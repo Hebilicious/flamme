@@ -2573,6 +2573,10 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
     }
 
     if extension == ".vue" {
+        if entry.text.trim().is_empty() {
+            residue.source = Some(source);
+            return residue;
+        }
         let analysis = match analyze_vue_sfc(&entry.text, &entry.absolute) {
             Ok(analysis) => analysis,
             Err(error) => {

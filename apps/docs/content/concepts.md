@@ -25,7 +25,7 @@ Flamme builds on nine ideas. Once you know how they connect, every composable an
 
 A **document** is a single named GraphQL definition: one query, mutation, subscription, or fragment. Putting two definitions in one file fails with `FLM1064`.
 
-The compiler keeps the document graph clean automatically: unreachable fragments fail with `FLM1002`, and unused GraphQL variables fail with `FLM1007`.
+The compiler keeps the document graph clean automatically: unreachable fragments warn with `FLM1002`, and unused GraphQL variables fail with `FLM1007`.
 
 ### Where to place each document
 
