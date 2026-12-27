@@ -1,8 +1,9 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { WORKER_RUN_FIRST } from '../cloudflare.config.ts';
 import { createStaticServer } from '../scripts/serve.ts';
 import { markdownPathFor, prefersMarkdown } from '../src/markdown-negotiation.js';
 import worker, { type AssetsFetcher } from '../src/worker.js';
@@ -17,7 +18,10 @@ function createMockAssets(
       );
       const entry = entries[url.pathname];
       if (entry === undefined) {
-        return Promise.resolve(new Response('Not found', { status: 404 }));
+        const headers = url.pathname.endsWith('.md')
+          ? { 'content-type': 'text/markdown; charset=utf-8' }
+          : undefined;
+        return Promise.resolve(new Response(null, { status: 404, headers }));
       }
       return Promise.resolve(
         new Response(entry.body, {
@@ -27,6 +31,25 @@ function createMockAssets(
       );
     },
   };
+}
+
+function parseCloudflareHeaders(source: string): Array<{ pattern: RegExp; headers: string[] }> {
+  const rules: Array<{ pattern: RegExp; headers: string[] }> = [];
+  let current: { pattern: RegExp; headers: string[] } | null = null;
+  for (const rawLine of source.split('\n')) {
+    const trimmed = rawLine.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) {
+      continue;
+    }
+    if (!rawLine.startsWith(' ') && !rawLine.startsWith('\t')) {
+      const escaped = trimmed.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
+      current = { pattern: new RegExp(`^${escaped}$`), headers: [] };
+      rules.push(current);
+    } else if (current !== null) {
+      current.headers.push(trimmed);
+    }
+  }
+  return rules;
 }
 
 describe('markdown content negotiation', () => {
@@ -69,6 +92,38 @@ describe('Cloudflare Worker fetch handler', () => {
     },
     '/errors/FLM1062': { body: '<html>FLM1062</html>', contentType: 'text/html; charset=utf-8' },
     '/errors/FLM1062.md': { body: '# FLM1062\n', contentType: 'text/markdown; charset=utf-8' },
+    '/api-reference/runtime.md': {
+      body: '# @flamme-graphql/runtime\n',
+      contentType: 'text/markdown; charset=utf-8',
+    },
+  });
+
+  it('configures public/_headers with a single Content-Type rule per .md route and routes .md through the Worker', () => {
+    const headersPath = resolve(import.meta.dirname, '../public/_headers');
+    const rules = parseCloudflareHeaders(readFileSync(headersPath, 'utf8'));
+    for (const path of ['/getting-started.md', '/errors/FLM1001.md', '/api-reference/runtime.md']) {
+      const contentTypes = rules
+        .filter((rule) => rule.pattern.test(path))
+        .flatMap((rule) => rule.headers)
+        .filter((header) => /^content-type:/i.test(header));
+      expect(contentTypes, `Content-Type rules for ${path}`).toEqual([
+        'Content-Type: text/markdown; charset=utf-8',
+      ]);
+    }
+    expect(WORKER_RUN_FIRST.some((pattern) => pattern.endsWith('.md'))).toBe(false);
+  });
+
+  it('serves direct .md endpoints with a single UTF-8 markdown Content-Type', async () => {
+    for (const path of ['/getting-started.md', '/errors/FLM1062.md', '/api-reference/runtime.md']) {
+      const res = await worker.fetch(new Request(`https://flamme.hebilicious.workers.dev${path}`), {
+        ASSETS: assets,
+      });
+      expect(res.status, `status for ${path}`).toBe(200);
+      expect(res.headers.get('content-type'), `content-type for ${path}`).toBe(
+        'text/markdown; charset=utf-8',
+      );
+      expect(res.headers.get('vary'), `vary for ${path}`).toBeNull();
+    }
   });
 
   it('serves HTML by default and Markdown when Accept: text/markdown is sent', async () => {
@@ -114,7 +169,14 @@ describe('Cloudflare Worker fetch handler', () => {
   });
 
   it('returns real HTTP 404 for unknown routes instead of soft-200 HTML', async () => {
-    const paths = ['/does-not-exist', '/does-not-exist.md', '/errors/FLM9999', '/a/b/c'];
+    const paths = [
+      '/does-not-exist',
+      '/does-not-exist.md',
+      '/errors/FLM9999',
+      '/errors/FLM9999.md',
+      '/api-reference/missing.md',
+      '/a/b/c',
+    ];
     await Promise.all(
       paths.map(async (path) => {
         const htmlRes = await worker.fetch(
@@ -124,7 +186,12 @@ describe('Cloudflare Worker fetch handler', () => {
           { ASSETS: assets },
         );
         expect(htmlRes.status, `HTML 404 for ${path}`).toBe(404);
-        expect(await htmlRes.text()).not.toContain('<html>');
+        expect(htmlRes.headers.get('content-type'), `404 content-type for ${path}`).toBe(
+          'text/plain; charset=utf-8',
+        );
+        const htmlBody = await htmlRes.text();
+        expect(htmlBody, `non-empty 404 body for ${path}`).toBe('Not found\n');
+        expect(htmlBody).not.toContain('<html>');
 
         const mdRes = await worker.fetch(
           new Request(`https://flamme.hebilicious.workers.dev${path}`, {
@@ -133,6 +200,10 @@ describe('Cloudflare Worker fetch handler', () => {
           { ASSETS: assets },
         );
         expect(mdRes.status, `Markdown 404 for ${path}`).toBe(404);
+        expect(mdRes.headers.get('content-type'), `Markdown 404 content-type for ${path}`).toBe(
+          'text/plain; charset=utf-8',
+        );
+        expect(await mdRes.text(), `Markdown 404 body for ${path}`).toBe('Not found\n');
       }),
     );
   });
