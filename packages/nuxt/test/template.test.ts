@@ -47,9 +47,14 @@ describe('the #build/flamme.mjs template', () => {
     expect(source).toContain(
       'import { cacheKeys as keys1, defaultKeys as defaults1, schemaHash as schemaHash1 } from "$flamme/cms"',
     );
+    expect(source).toContain(
+      "import { createLocalFirst, DEFAULT_KEY } from '@flamme-graphql/local'",
+    );
     expect(source).toContain('export const prefetchLinks = false');
     expect(source).toContain('export const devtools = false');
-    expect(source).toContain('export const local = true');
+    expect(source).toContain(
+      'export const local = (name) => createLocalFirst(name === undefined ? {} : { key: `${DEFAULT_KEY}.${name}` })',
+    );
     expect(source).toContain(
       'export const clients = [{ name: "shop", keys: keys0, defaultKeys: defaults0, schemaHash: schemaHash0 }, { name: "cms", keys: keys1, defaultKeys: defaults1, schemaHash: schemaHash1 }]',
     );
@@ -71,7 +76,13 @@ describe('the #build/flamme.mjs template', () => {
         user: 'u-1',
       },
     });
-    const match = /^export const local = (.+)$/mu.exec(source);
+    expect(source).toContain(
+      "import { createLocalFirst, DEFAULT_KEY } from '@flamme-graphql/local'",
+    );
+    const match =
+      /^export const local = \(name\) => createLocalFirst\(\{ \.\.\.\((.+)\), \.\.\.\(name === undefined/mu.exec(
+        source,
+      );
     expect(match).not.toBeNull();
     expect(JSON.parse(match?.[1] ?? 'null')).toEqual({
       key: 'app.local.v1',

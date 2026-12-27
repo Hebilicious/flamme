@@ -22,10 +22,9 @@ import type {
   GraphQLResponseError,
 } from '@flamme-graphql/runtime';
 import type { LocalError, LocalFirst, LocalMutationOutcome } from '@flamme-graphql/local';
-import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
 
 import { useClientFor } from './client.js';
-import { asVariables, isRecord } from './keys.js';
+import { asVariables, isRecord, LOCAL_KEY, localFirstKey } from './keys.js';
 
 /** The recursive optional form of a mutation result, used for `optimistic` (§8.5). */
 export type DeepPartial<T> = T extends readonly (infer U)[]

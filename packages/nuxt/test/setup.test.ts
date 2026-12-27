@@ -6,6 +6,7 @@
 import type { Artifact } from '@flamme-graphql/runtime';
 import { EventEmitter } from 'node:events';
 
+import { createLocalFirst } from '@flamme-graphql/local';
 import { ClientDisposedError } from '@flamme-graphql/runtime';
 import { DataLoaderPlugin, QueryLoaderError, queryLoader } from '@flamme-graphql/router';
 import { createApp } from 'vue';
@@ -569,7 +570,7 @@ describe('the runtime config the module wrote', () => {
       payloadKey: 'flamme',
       config: { endpoint: '/graphql' },
       headers: {},
-      local: { adapter, events: null, locks: null, channel: null },
+      local: () => createLocalFirst({ adapter, events: null, locks: null, channel: null }),
       fetch: (_url, options) => {
         const id = idFromBody(options.body);
         const response = new Response(
@@ -595,13 +596,14 @@ describe('the runtime config the module wrote', () => {
       payloadKey: 'flamme',
       config: { endpoint: '/graphql' },
       headers: {},
-      local: {
-        adapter,
-        online: onlineSource,
-        events: null,
-        locks: null,
-        channel: null,
-      },
+      local: () =>
+        createLocalFirst({
+          adapter,
+          online: onlineSource,
+          events: null,
+          locks: null,
+          channel: null,
+        }),
       fetch: (_url, options) => {
         const id = idFromBody(options.body);
         const name = id === 1 ? 'Stale Local Item 1' : 'Cached Local Item 2';
@@ -634,13 +636,14 @@ describe('the runtime config the module wrote', () => {
       payloadKey: 'flamme',
       config: { endpoint: '/graphql' },
       headers: {},
-      local: {
-        adapter,
-        online: onlineSource,
-        events: null,
-        locks: null,
-        channel: null,
-      },
+      local: () =>
+        createLocalFirst({
+          adapter,
+          online: onlineSource,
+          events: null,
+          locks: null,
+          channel: null,
+        }),
       fetch: (_url, options) => {
         replayedBodies.push(options.body);
         const response = new Response(

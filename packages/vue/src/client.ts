@@ -23,19 +23,7 @@ import {
   type InjectionKey,
 } from 'vue';
 import { createClient, createClientResolver } from '@flamme-graphql/runtime';
-import { createLocalFirst, DEFAULT_KEY } from '@flamme-graphql/local';
-import type {
-  LocalAdapter,
-  LocalChannelFactory,
-  LocalEventTarget,
-  LocalFirst,
-  LocalLockManager,
-  LocalQueryMaxAge,
-  LocalRetryOptions,
-  LocalScheduler,
-  OnlineSource,
-} from '@flamme-graphql/local';
-import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
+import type { LocalFirst } from '@flamme-graphql/local';
 import type {
   Cache,
   CacheGcConfig,
@@ -54,6 +42,7 @@ import type {
 
 import { warnOnce } from './dev.js';
 import { setupFlammeDevtools, type DevtoolsHandle } from './devtools.js';
+import { LOCAL_KEY, localFirstKey } from './keys.js';
 
 /** Injection key for the per-app (per-request on the server) client. */
 export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
@@ -71,42 +60,16 @@ export const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver> = Symbol.for('flam
 const installations = new WeakMap<Client, number>();
 
 /**
- * Local-first for the whole app: `createFlamme({ local: true })` for the browser defaults, or an
- * options object. Everything here is optional; the defaults are the ones `createLocalFirst()` uses.
+ * Builds one `LocalFirst` store per client in `createFlamme({ local })`.
+ * Receives the client's declared name in multi-client apps, or `undefined` in single-client apps.
  */
-export interface FlammeLocalOptions {
-  /** Where the snapshot lives. Default `browserAdapter()`: IndexedDB, then `localStorage`. */
-  readonly adapter?: LocalAdapter;
-  /** The adapter key of the snapshot. Default `'flamme.local.v1'`. */
-  readonly key?: string;
-  /** Connectivity source; default reads `navigator.onLine` and is `true` outside a browser. */
-  readonly online?: OnlineSource;
-  /** The backoff of a retryable transport failure. */
-  readonly retry?: LocalRetryOptions;
-  /** Attempts before a retryable failure parks the entry. Default `Infinity`. */
-  readonly maxAttempts?: number;
-  /** The clock every timestamp comes from. Default `Date.now`. */
-  readonly now?: () => number;
-  /** The delayed-retry scheduler. Default `setTimeout`; tests inject a fake. */
-  readonly schedule?: LocalScheduler;
-  /** The event target for the browser wiring; `null` disables it. Default `globalThis.window`. */
-  readonly events?: LocalEventTarget | null;
-  /** The lock manager that delivers from one tab at a time. Default `navigator.locks`. */
-  readonly locks?: LocalLockManager | null;
-  /** Opens the channel the tabs keep each other in step on. Default `BroadcastChannel`. */
-  readonly channel?: LocalChannelFactory | null;
-  /**
-   * The signed-in user's stable id, `null` when signed out. Each user's snapshot and queue live
-   * under their own key, and `setUser()` switches without a reload.
-   */
-  readonly user?: string | null;
-  /** Default time-to-live for persisted query data in milliseconds, measured from the fetch. */
-  readonly maxAge?: number;
-  /** Per-query `maxAge` overrides (milliseconds) by operation name or resolver callback. */
-  readonly queryMaxAge?: LocalQueryMaxAge;
-  /** Maximum persisted snapshot size in UTF-8 bytes; drops expired then LRU, never pending mutations. */
-  readonly maxBytes?: number;
-}
+export type LocalFirstFactory = (clientName?: string) => LocalFirst;
+
+/**
+ * Local-first store input for `createFlamme({ local })`: a pre-built store from `createLocalFirst()`
+ * (`@flamme-graphql/local`), or a {@link LocalFirstFactory} invoked once per client.
+ */
+export type FlammeLocalInput = LocalFirst | LocalFirstFactory;
 
 /** Everything one client of a multi-client app needs (`spec/spec.md` §4.10). */
 export interface FlammeClientOptions {
@@ -149,7 +112,7 @@ export interface FlammeClientOptions {
   /** Hydrated synchronously, before the app mounts (§8.11). */
   readonly hydrate?: SerializedCache;
   /** Local-first for this client, exactly as {@link FlammeOptions.local} is for a whole app. */
-  readonly local?: boolean | FlammeLocalOptions;
+  readonly local?: false | FlammeLocalInput;
 }
 
 /**
@@ -203,14 +166,16 @@ export interface FlammeOptions<N extends string = string> {
   readonly hydrate?: SerializedCache;
   /**
    * Local-first: the app gets a durable cache, an offline queue and a sync status, and
-   * `useMutation` becomes local-first (§8.5). `true` takes the browser defaults; an object
-   * configures the store exactly as `createLocalFirst()` would.
+   * `useMutation` becomes local-first (§8.5). Pass a store from `createLocalFirst()`
+   * (`@flamme-graphql/local`), or a factory `(clientName?) => LocalFirst` when shared across
+   * multiple named clients.
    *
-   * This is the mode's whole entry point: the container builds the store, adds its pipeline plugin
-   * to the client it builds, installs it with {@link FlammeApp.plugin}, and
+   * Because `@flamme-graphql/vue` never imports `@flamme-graphql/local` at runtime, apps that omit
+   * `local` bundle 0 bytes of local-first or IndexedDB code. The container adds the store's pipeline
+   * plugin to the client it builds, installs it with {@link FlammeApp.plugin}, and
    * {@link FlammeApp.ready} resolves once the snapshot is restored.
    */
-  readonly local?: boolean | FlammeLocalOptions;
+  readonly local?: false | FlammeLocalInput;
   /**
    * The clients of a multi-client app (`spec/spec.md` §4.10), keyed by the generated client names:
    * one cache, one durable snapshot, one offline queue, one subscription transport and one SSR
@@ -334,36 +299,35 @@ function clientConfigOf(
   };
 }
 
+/** `true` when `value` satisfies the `LocalFirst` runtime contract. */
+function isLocalFirst(value: unknown): value is LocalFirst {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'connect') === 'function' &&
+    typeof Reflect.get(value, 'restore') === 'function' &&
+    typeof Reflect.get(value, 'dispose') === 'function' &&
+    'plugin' in value
+  );
+}
+
 /**
- * The store `createFlamme`'s `local` option asks for, or `null`.
- *
- * `local: true` is the browser default (`createLocalFirst({})`); an object is forwarded field by
- * field, so `exactOptionalPropertyTypes` never sees an explicit `undefined`. A named client's
- * snapshot is namespaced under the app's key (`.shop`), because two stores on one key would clobber
- * each other and replay one client's queue through the other client's transport.
+ * Resolves the `LocalFirst` store for one client from `createFlamme`'s `local` option, or `null`.
  */
 function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst | null {
   if (local === undefined || local === false) {
     return null;
   }
-  const configured: FlammeLocalOptions = local === true ? {} : local;
-  const key = name === undefined ? configured.key : `${configured.key ?? DEFAULT_KEY}.${name}`;
-  return createLocalFirst({
-    ...(configured.adapter === undefined ? {} : { adapter: configured.adapter }),
-    ...(key === undefined ? {} : { key }),
-    ...(configured.online === undefined ? {} : { online: configured.online }),
-    ...(configured.retry === undefined ? {} : { retry: configured.retry }),
-    ...(configured.maxAttempts === undefined ? {} : { maxAttempts: configured.maxAttempts }),
-    ...(configured.now === undefined ? {} : { now: configured.now }),
-    ...(configured.schedule === undefined ? {} : { schedule: configured.schedule }),
-    ...(configured.events === undefined ? {} : { events: configured.events }),
-    ...(configured.locks === undefined ? {} : { locks: configured.locks }),
-    ...(configured.channel === undefined ? {} : { channel: configured.channel }),
-    ...(configured.user === undefined ? {} : { user: configured.user }),
-    ...(configured.maxAge === undefined ? {} : { maxAge: configured.maxAge }),
-    ...(configured.queryMaxAge === undefined ? {} : { queryMaxAge: configured.queryMaxAge }),
-    ...(configured.maxBytes === undefined ? {} : { maxBytes: configured.maxBytes }),
-  });
+  if (typeof local === 'function') {
+    return local(name);
+  }
+  if (isLocalFirst(local)) {
+    return local;
+  }
+  throw new Error(
+    'createFlamme({ local }) expects a LocalFirst store from createLocalFirst() ' +
+      '("@flamme-graphql/local") or a factory (clientName?) => LocalFirst.',
+  );
 }
 
 /** Reports a client that a second app installed on the server, once per client. */
@@ -405,6 +369,21 @@ function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly 
   }
   const entries: ClientEntry[] = [];
   const declared: Readonly<Record<string, FlammeClientOptions>> = { ...options.clients };
+  const inheritedLocalCount = Object.values(declared).filter(
+    (client) => client.local === undefined,
+  ).length;
+  if (
+    inheritedLocalCount > 1 &&
+    options.local !== undefined &&
+    options.local !== false &&
+    typeof options.local !== 'function'
+  ) {
+    throw new Error(
+      'createFlamme({ clients, local }) cannot share one LocalFirst store instance across ' +
+        'multiple clients; pass a factory (clientName?) => createLocalFirst(...) or configure ' +
+        'each client’s local store individually.',
+    );
+  }
   for (const [name, client] of Object.entries(declared)) {
     const entry: {
       -readonly [K in keyof ClientEntry]: ClientEntry[K];

@@ -11,9 +11,18 @@
  * and `useMutation` is the one mutation entry point. `useLocalFirst()` (the explicit path) still
  * exposes the store's own `mutate`.
  */
-import { useLocalFirst } from '@flamme-graphql/local/vue';
-import type { LocalError, LocalStatus, StoredMutation } from '@flamme-graphql/local';
-import type { ComputedRef, ShallowRef } from 'vue';
+import {
+  computed,
+  getCurrentScope,
+  inject,
+  onScopeDispose,
+  shallowRef,
+  type ComputedRef,
+  type ShallowRef,
+} from 'vue';
+import type { LocalError, LocalFirst, LocalStatus, StoredMutation } from '@flamme-graphql/local';
+
+import { LOCAL_KEY, localFirstKey } from './keys.js';
 
 /** The reactive sync state of the app's local-first store, plus the queue's controls. */
 export interface SyncStatusHandle {
@@ -55,20 +64,43 @@ export interface SyncStatusHandle {
  * ```
  *
  * Throws when the app has no store, which is the one thing that cannot be silent: enable the mode
- * with `createFlamme({ local: true })`.
+ * with `createFlamme({ local: createLocalFirst() })`.
  */
-export function useSyncStatus(): SyncStatusHandle {
-  const local = useLocalFirst();
+export function useSyncStatus(name?: string): SyncStatusHandle {
+  const local: LocalFirst | undefined = inject(
+    name === undefined ? LOCAL_KEY : localFirstKey(name),
+  );
+  if (local === undefined) {
+    throw new Error(
+      name === undefined
+        ? 'no local-first store found; enable it with createFlamme({ local: createLocalFirst() }), ' +
+            'or install a store yourself with app.use(localFirstPlugin(local))'
+        : `no local-first store found for the "${name}" client; enable it with ` +
+            `createFlamme({ clients: { ${name}: { local: createLocalFirst() } } })`,
+    );
+  }
+  const status = shallowRef<LocalStatus>(local.status);
+  const queue = shallowRef<readonly StoredMutation[]>(local.queue);
+  const off = local.subscribe((event) => {
+    if (event.type !== 'change') {
+      return;
+    }
+    status.value = event.payload;
+    queue.value = local.queue;
+  });
+  if (getCurrentScope() !== undefined) {
+    onScopeDispose(off);
+  }
   return {
-    status: local.status,
-    queue: local.queue,
-    online: local.online,
-    pending: local.pending,
-    syncing: local.syncing,
-    lastSyncedAt: local.lastSyncedAt,
-    error: local.error,
-    awaitingCredentials: local.awaitingCredentials,
-    user: local.user,
+    status,
+    queue,
+    online: computed(() => status.value.online),
+    pending: computed(() => status.value.pending),
+    syncing: computed(() => status.value.syncing),
+    lastSyncedAt: computed(() => status.value.lastSyncedAt),
+    error: computed(() => status.value.error),
+    awaitingCredentials: computed(() => status.value.awaitingCredentials),
+    user: computed(() => status.value.user),
     flush: () => local.flush(),
     retry: () => local.retry(),
     resume: () => local.resume(),

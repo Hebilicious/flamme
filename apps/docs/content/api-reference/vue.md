@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
-exports: 144
+exports: 145
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -105,31 +105,16 @@ interface FlammeClientOptions {
   readonly scope?: string;
   readonly persistedQueries?: PersistedQueryConfig;
   readonly hydrate?: SerializedCache;
-  readonly local?: boolean | FlammeLocalOptions;
+  readonly local?: false | FlammeLocalInput;
 }
 ```
 
-### `FlammeLocalOptions`
+### `FlammeLocalInput`
 
-`interface` · `src/client.ts`
+`type` · `src/client.ts`
 
 ```ts
-interface FlammeLocalOptions {
-  readonly adapter?: LocalAdapter;
-  readonly key?: string;
-  readonly online?: OnlineSource;
-  readonly retry?: LocalRetryOptions;
-  readonly maxAttempts?: number;
-  readonly now?: () => number;
-  readonly schedule?: LocalScheduler;
-  readonly events?: LocalEventTarget | null;
-  readonly locks?: LocalLockManager | null;
-  readonly channel?: LocalChannelFactory | null;
-  readonly user?: string | null;
-  readonly maxAge?: number;
-  readonly queryMaxAge?: LocalQueryMaxAge;
-  readonly maxBytes?: number;
-}
+type FlammeLocalInput = LocalFirst | LocalFirstFactory;
 ```
 
 ### `FlammeOptions`
@@ -158,7 +143,7 @@ interface FlammeOptions<N extends string = string> {
   readonly scope?: string;
   readonly persistedQueries?: PersistedQueryConfig;
   readonly hydrate?: SerializedCache;
-  readonly local?: boolean | FlammeLocalOptions;
+  readonly local?: false | FlammeLocalInput;
   readonly clients?: Readonly<Record<N, FlammeClientOptions>>;
   readonly defaultClient?: string;
   readonly devtools?: boolean;
@@ -174,6 +159,14 @@ interface FlammePluginOptions {
   readonly client: Client;
   readonly devtools?: boolean;
 }
+```
+
+### `LocalFirstFactory`
+
+`type` · `src/client.ts`
+
+```ts
+type LocalFirstFactory = (clientName?: string) => LocalFirst;
 ```
 
 ### `bindClient`
@@ -205,7 +198,7 @@ interface BoundFlammeComposables {
 `function` · `src/sync.ts`
 
 ```ts
-function useSyncStatus(): SyncStatusHandle;
+function useSyncStatus(name?: string): SyncStatusHandle;
 ```
 
 ### `SyncStatusHandle`

@@ -10,7 +10,7 @@ import { mount } from '@vue/test-utils';
 import { defineComponent, h, type App } from 'vue';
 import { describe, expect, it } from 'vitest';
 
-import { memoryAdapter } from '@flamme-graphql/local';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
 import type { Artifact, SubscriptionSelection, TransportFn } from '@flamme-graphql/runtime';
 
 import { bindClient, createFlamme, useFlamme, useQuery } from '../src/index.js';
@@ -116,14 +116,18 @@ describe('the multi-client container', () => {
   it('waits for every client’s durable snapshot, and namespaces each one', async () => {
     const adapter = memoryAdapter();
     const flamme = createFlamme({
+      local: (name) =>
+        createLocalFirst({
+          adapter,
+          key: name === undefined ? 'app' : `app.${name}`,
+          events: null,
+        }),
       clients: {
         shop: {
           fetch: transportFor('shopName', 'Lamp', []),
-          local: { adapter, key: 'app', events: null },
         },
         cms: {
           fetch: transportFor('cmsTitle', 'About', []),
-          local: { adapter, key: 'app', events: null },
         },
       },
     });

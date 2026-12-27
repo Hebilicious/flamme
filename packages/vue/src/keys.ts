@@ -2,7 +2,17 @@
  * The three keys the Vue layer derives: the store-registry key of a `(artifact, variables)` pair,
  * the variables comparison the variables watcher gates on, and a key for the once-per-site warnings.
  */
+import type { InjectionKey } from 'vue';
+import type { LocalFirst } from '@flamme-graphql/local';
 import type { Artifact, Variables } from '@flamme-graphql/runtime';
+
+/** Injection key for the app's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
+export const LOCAL_KEY: InjectionKey<LocalFirst> = Symbol.for('flamme.local');
+
+/** Injection key for a named client's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
+export function localFirstKey(name: string): InjectionKey<LocalFirst> {
+  return Symbol.for(`flamme.local.${name}`);
+}
 
 /** The registry key of an observed document: `${hash}::${stable variables}` (§5.6's dedupe key). */
 export function storeKey(artifact: Artifact, variables: Variables): string {

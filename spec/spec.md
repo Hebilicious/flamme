@@ -3792,7 +3792,7 @@ export interface FlammeClientOptions {
   readonly defaultKeys?: readonly string[]
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
   readonly hydrate?: SerializedCache
-  readonly local?: boolean | FlammeLocalOptions
+  readonly local?: false | FlammeLocalInput
 }
 
 export interface FlammeOptions {

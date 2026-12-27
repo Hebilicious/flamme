@@ -17,9 +17,10 @@ export {
 export type {
   FlammeApp,
   FlammeClientOptions,
-  FlammeLocalOptions,
+  FlammeLocalInput,
   FlammeOptions,
   FlammePluginOptions,
+  LocalFirstFactory,
 } from './client.js';
 
 /** The composables a generated per-client barrel exports (`$flamme/<client>`). */

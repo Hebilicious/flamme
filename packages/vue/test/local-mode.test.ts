@@ -24,7 +24,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { defineComponent, createApp, h } from 'vue';
 
-import { DEFAULT_KEY, memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
+import {
+  DEFAULT_KEY,
+  createLocalFirst,
+  memoryAdapter,
+  type LocalAdapter,
+  type LocalFirst,
+} from '@flamme-graphql/local';
 import type {
   SubscriptionSelection,
   TransportFn,
@@ -138,12 +144,18 @@ function mountContainer(app: FlammeApp, options: { readonly status?: boolean } =
   };
 }
 
-/** The options every container in this file takes: a memory snapshot and the injected connectivity. */
+/** Builds a local-first store with a memory snapshot and the injected connectivity. */
 function localOptions(
   network: Network,
   adapter: LocalAdapter = memoryAdapter(),
-): { adapter: LocalAdapter; online: () => boolean; events: null } {
-  return { adapter, online: () => network.online, events: null };
+  extra: { readonly user?: string | null } = {},
+): LocalFirst {
+  return createLocalFirst({
+    adapter,
+    online: () => network.online,
+    events: null,
+    ...extra,
+  });
 }
 
 describe('createFlamme({ local })', () => {
@@ -231,7 +243,10 @@ describe('createFlamme({ local })', () => {
     const network = createNetwork();
     network.online = false;
     const mounted = mountContainer(
-      createFlamme({ fetch: network.transport, local: { ...localOptions(network), user: 'ash' } }),
+      createFlamme({
+        fetch: network.transport,
+        local: localOptions(network, memoryAdapter(), { user: 'ash' }),
+      }),
     );
     await mounted.app.ready;
     expect(mounted.probe.status?.user.value).toBe('ash');
