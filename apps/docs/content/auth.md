@@ -23,7 +23,7 @@ export const flamme = createFlamme({
   defaultKeys,
   fetch: createFetchTransport({
     url: '/graphql',
-    headers: async (_request, signal) => {
+    headers: async (_request, signal): Promise<Record<string, string>> => {
       const token = await getAccessToken(signal);
       return token ? { authorization: `Bearer ${token}` } : {};
     },
@@ -33,7 +33,7 @@ export const flamme = createFlamme({
 
 ## JWT refresh on 401 and retry
 
-Wrap `createFetchTransport` in a `TransportFn` that collapses concurrent `401` or `UNAUTHENTICATED` responses into a single token refresh and replays each failed request at most once:
+Wrap `createFetchTransport` in a `TransportFn` that collapses concurrent `401` or GraphQL `UNAUTHENTICATED` execution responses (`{ data: null, errors: [...] }`) into a single token refresh and replays each failed request at most once:
 
 ```ts:src/auth-transport.ts
 import {
@@ -88,7 +88,7 @@ export function createAuthTransport(
 ): TransportFn {
   const base = createFetchTransport({
     url,
-    headers: () => {
+    headers: (): Record<string, string> => {
       const token = session.getAccessToken();
       return token ? { authorization: `Bearer ${token}` } : {};
     },
@@ -137,7 +137,7 @@ export function createAuthTransport(
 }
 ```
 
-Concurrent `401` responses share one detached `refreshAccessToken()` call so aborting one caller never cancels the refresh for sibling requests, each caller still honors its own `AbortSignal` while waiting and retrying, failed retries surface without looping, and APQ, GET queries, `@defer`/`@stream`, and multipart uploads continue working transparently.
+Concurrent `401` responses share one detached `refreshAccessToken()` call so aborting one caller never cancels the refresh for sibling requests, each caller still honors its own `AbortSignal` while waiting and retrying, failed retries surface without looping, and APQ, `@defer`/`@stream`, and multipart uploads continue working transparently (pass `preferGetForQueries` to the inner `createFetchTransport` if you also want GET queries).
 
 ## WebSocket authentication (`connectionInit`)
 
@@ -164,7 +164,7 @@ export const flamme = createFlamme({
   defaultKeys,
   fetch: createFetchTransport({
     url: 'https://api.example.com/graphql',
-    headers: () => {
+    headers: (): Record<string, string> => {
       const token = session.getAccessToken();
       return token ? { authorization: `Bearer ${token}` } : {};
     },
