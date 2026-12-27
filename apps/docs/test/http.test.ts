@@ -18,10 +18,14 @@ function createMockAssets(
       );
       const entry = entries[url.pathname];
       if (entry === undefined) {
-        const headers = url.pathname.endsWith('.md')
-          ? { 'content-type': 'text/markdown; charset=utf-8' }
-          : undefined;
-        return Promise.resolve(new Response(null, { status: 404, headers }));
+        return Promise.resolve(
+          new Response(
+            null,
+            url.pathname.endsWith('.md')
+              ? { status: 404, headers: { 'content-type': 'text/markdown; charset=utf-8' } }
+              : { status: 404 },
+          ),
+        );
       }
       return Promise.resolve(
         new Response(entry.body, {
@@ -114,16 +118,22 @@ describe('Cloudflare Worker fetch handler', () => {
   });
 
   it('serves direct .md endpoints with a single UTF-8 markdown Content-Type', async () => {
-    for (const path of ['/getting-started.md', '/errors/FLM1062.md', '/api-reference/runtime.md']) {
-      const res = await worker.fetch(new Request(`https://flamme.hebilicious.workers.dev${path}`), {
-        ASSETS: assets,
-      });
-      expect(res.status, `status for ${path}`).toBe(200);
-      expect(res.headers.get('content-type'), `content-type for ${path}`).toBe(
-        'text/markdown; charset=utf-8',
-      );
-      expect(res.headers.get('vary'), `vary for ${path}`).toBeNull();
-    }
+    const paths = ['/getting-started.md', '/errors/FLM1062.md', '/api-reference/runtime.md'];
+    await Promise.all(
+      paths.map(async (path) => {
+        const res = await worker.fetch(
+          new Request(`https://flamme.hebilicious.workers.dev${path}`),
+          {
+            ASSETS: assets,
+          },
+        );
+        expect(res.status, `status for ${path}`).toBe(200);
+        expect(res.headers.get('content-type'), `content-type for ${path}`).toBe(
+          'text/markdown; charset=utf-8',
+        );
+        expect(res.headers.get('vary'), `vary for ${path}`).toBeNull();
+      }),
+    );
   });
 
   it('serves HTML by default and Markdown when Accept: text/markdown is sent', async () => {
