@@ -3083,12 +3083,17 @@ fn ts_input_type(node: &TypeNode, schema: &SchemaIndex, config: &RustConfig) -> 
     apply_wrappers(node, &base, Mode::Unmasked, Outermost::Schema, false, false)
 }
 
+/// Escapes a module specifier for a single-quoted TypeScript string literal.
+fn escape_ts_single_quoted(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('\'', "\\'")
+}
+
 /// Module declarations for standalone `.gql`/`.graphql` document imports, keyed by actual source
 /// file basename and covering both operations and fragments with default and named exports matching
 /// the Vite module surface (`packages/vite/src/actions.ts`).
 pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
-    let mut by_basename: Vec<(String, Vec<(&str, ArtifactKind)>)> = Vec::new();
+    let mut entries: Vec<(String, &str)> = Vec::new();
     for document in documents {
         if document.document.surface != crate::extract::DocumentSurface::File {
             continue;
@@ -3101,48 +3106,20 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
         {
             continue;
         }
-        let entry = match by_basename.iter_mut().find(|(key, _)| key == basename) {
-            Some((_, docs)) => docs,
-            None => {
-                by_basename.push((basename.to_string(), Vec::new()));
-                &mut by_basename.last_mut().expect("pushed entry").1
-            }
-        };
-        if !entry.iter().any(|(name, _)| *name == document.name.as_str()) {
-            entry.push((document.name.as_str(), document.kind));
-        }
+        entries.push((basename.to_string(), document.name.as_str()));
     }
-    by_basename.sort_by(|a, b| compare_names(&a.0, &b.0));
-    for (basename, mut docs) in by_basename {
-        docs.sort_by(|a, b| compare_names(a.0, b.0));
-        lines.push(format!("declare module '*/{basename}' {{"));
-        if docs.len() == 1 {
-            let name = docs[0].0;
-            lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));
-            lines.push(format!("\texport {{ document as {name} }}"));
-            lines.push("\texport default document".into());
-        } else {
-            let mut default_idx: Option<usize> = None;
-            let op_indices: Vec<usize> = docs
-                .iter()
-                .enumerate()
-                .filter_map(|(i, (_, kind))| (*kind != ArtifactKind::Fragment).then_some(i))
-                .collect();
-            if op_indices.len() == 1 {
-                default_idx = Some(op_indices[0]);
-            } else if op_indices.is_empty() && docs.len() == 1 {
-                default_idx = Some(0);
-            }
-            for (i, (name, _)) in docs.iter().enumerate() {
-                lines.push(format!(
-                    "\tconst __doc_{i}: typeof import('./artifacts/{name}')['default']"
-                ));
-                lines.push(format!("\texport {{ __doc_{i} as {name} }}"));
-            }
-            if let Some(index) = default_idx {
-                lines.push(format!("\texport default __doc_{index}"));
-            }
+    entries.sort_by(|a, b| compare_names(&a.0, &b.0).then_with(|| compare_names(a.1, b.1)));
+    let mut seen: Vec<String> = Vec::new();
+    for (basename, name) in entries {
+        if seen.contains(&basename) {
+            continue;
         }
+        seen.push(basename.clone());
+        let specifier = escape_ts_single_quoted(&format!("*/{basename}"));
+        lines.push(format!("declare module '{specifier}' {{"));
+        lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));
+        lines.push(format!("\texport {{ document as {name} }}"));
+        lines.push("\texport default document".into());
         lines.push("}".into());
         lines.push(String::new());
     }

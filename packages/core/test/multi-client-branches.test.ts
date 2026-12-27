@@ -343,6 +343,15 @@ describe('the synthesized root of the generated tree', () => {
       ]);
       expect(quiet.diagnostics).toEqual([]);
       expect(quiet.contents).toContain("typeof import('./shop/artifacts/Info')");
+
+      const byFilename = mergeAmbient(config, [
+        { ...declaration('shop', 'ShopPending', false), filename: "user's.graphql" },
+        { ...declaration('cms', 'CmsPending', true), filename: "user's.graphql" },
+      ]);
+      expect(byFilename.diagnostics).toHaveLength(1);
+      expect(byFilename.diagnostics[0]?.code).toBe('FLM2008');
+      expect(byFilename.diagnostics[0]?.message).toContain('Rename one of the files');
+      expect(byFilename.contents).toContain("declare module '*/user\\'s.graphql'");
     } finally {
       await root.dispose();
     }

@@ -237,7 +237,7 @@ describe('emitter', () => {
     const compiled = await compile({
       'src/queries/pendingInvites.graphql':
         'query GetPendingInvites { species(id: 1) { id ...UserCard } }',
-      'src/fragments/userCard.gql': 'fragment UserCard on Species { name }',
+      "src/fragments/user'sCard.gql": 'fragment UserCard on Species { name }',
     });
     try {
       expect(compiled.diagnostics).toEqual([]);
@@ -267,7 +267,7 @@ describe('emitter', () => {
             "import type { GetPendingInvites } from './artifacts/GetPendingInvites'",
             "import type { UserCard } from './artifacts/UserCard'",
             "import DefaultPending, { GetPendingInvites as NamedPending } from '../src/queries/pendingInvites.graphql'",
-            "import DefaultCard, { UserCard as NamedCard } from '../src/fragments/userCard.gql'",
+            'import DefaultCard, { UserCard as NamedCard } from "../src/fragments/user\'sCard.gql"',
             'export const a: GetPendingInvites = DefaultPending',
             'export const b: GetPendingInvites = NamedPending',
             'export const c: UserCard = DefaultCard',
