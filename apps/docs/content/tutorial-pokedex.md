@@ -157,7 +157,7 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
 Key pieces in `createAppClient()`:
 
 - `createFetchTransport({ url: endpoint })` handles JSON POST bodies, automatic `Accept: multipart/mixed; deferSpec=20220824, application/json` for `@defer`/`@stream` operations, multipart response parsing, and typed `HttpError` / `GraphQLHttpError` failures.
-- `keys: cacheKeys`, `mergeTypes: cacheMerge`, and `defaultKeys` come straight from `virtual:flamme/runtime` (or from `$flamme` if you materialize `.flamme/` via `flamme({ virtual: false })` / `flamme generate` and map `"$flamme"` in `tsconfig.json`, as `apps/pokedex` does in the repo) so runtime normalization matches `flamme.config.ts`.
+- `keys: cacheKeys`, `mergeTypes: cacheMerge`, and `defaultKeys` come straight from `virtual:flamme/runtime` (or from `$flamme` if you materialize `.flamme/` via `flamme({ virtual: false })` / `flamme generate` and extend `./.flamme/tsconfig.json`) so runtime normalization matches `flamme.config.ts`.
 - `local` persists the base cache layer to IndexedDB (with `localStorage` fallback), expires detail pages after 1 hour (`queryMaxAge`) while keeping catalog indexes for 24 hours (`maxAge`), and queues offline mutations durably.
 - `createTelemetryPlugin(telemetry)` attaches a `ClientPlugin` whose `end` hook counts real cache hits per `Client` instance (`WeakMap<Client, TelemetryStore>`), so SSR requests and tests never share module-level counters.
 
