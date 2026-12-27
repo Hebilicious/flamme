@@ -13,7 +13,7 @@ Set up Flamme with Vue, Vite, and TypeScript content mappers and run your first 
 
 ## 1. Install the packages
 
-Flamme targets Vue 3.6 (`^3.6.0-rc.20`), Vue Router 5 (`^5.7.0`), TypeScript 7.1 (`^7.1.2`), and Node 24+.
+Flamme supports Vue 3.5+ (`^3.5.0 || ^3.6.0-rc.0`, with Vue 3.6 required for Vapor mode), Vue Router 5 (`^5.7.0`, optional when filesystem routing is unused), TypeScript 7.1 (`^7.1.2`), and Node 24+.
 
 ```bash
 pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue@rc vue-router graphql

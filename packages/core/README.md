@@ -30,7 +30,7 @@ reports the changed paths in `result.written`.
 ## Entry points
 
 - `@flamme-graphql/core`: configuration loading (`defineConfig`, `loadConfig`), compilation (`generate`, `compileProject`, `compileDocuments`), diagnostics, inspection (`explainDocumentOf`, `findReferences`, `analyzeSchemaUsage`, `analyzeSchemaImpact`, `analyzeDocumentCardinality`, `analyzeOperationsDiff`, `generateDocumentFixture`), and compiler plugins (`definePlugin`, `createCompilerHost`).
-- `@flamme-graphql/core/sfc`: backend-neutral Vue SFC analysis (`analyzeVueSfc`, `createVueAnalyzer`; uses `@vue/compiler-sfc` as an optional peer dependency).
+- `@flamme-graphql/core/sfc`: backend-neutral Vue SFC analysis (`analyzeVueSfc`, `createVueAnalyzer`; uses `@vue/compiler-sfc` as an optional peer dependency, which Vue apps provide via `vue` / `@vitejs/plugin-vue` unless using `@vizejs/native`).
 
 ## Native compiler binaries and WASM fallback
 
