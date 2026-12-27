@@ -19,9 +19,14 @@ describe('declaration sidecars', () => {
         project.root,
       );
       const sidecar = join(project.root, 'src/Ping.d.gql.ts');
+      const virtualDts = join(config.runtimeDir, 'virtual.d.ts');
       expect(emitProjectDeclaration(config)).toContain('export type ClientName = never;');
-      expect((await emitDeclarations(config)).written).toEqual([sidecar]);
+      expect((await emitDeclarations(config)).written).toEqual([sidecar, virtualDts]);
       expect(await readFile(sidecar, 'utf8')).toContain('readonly ping: string;');
+      const virtualText = await readFile(virtualDts, 'utf8');
+      expect(virtualText).toContain("declare module 'virtual:flamme/runtime'");
+      expect(virtualText).toContain("declare module 'virtual:flamme/routes'");
+      expect(virtualText).toContain("declare module 'virtual:flamme/manifest'");
       expect((await emitDeclarations(config)).written).toEqual([]);
       await writeFile(join(project.root, 'src/Ping.gql'), 'query Ping { pong }');
       expect((await emitDeclarations(config)).written).toEqual([sidecar]);
@@ -53,6 +58,7 @@ describe('declaration sidecars', () => {
         'b.d.graphql.ts',
         'src/a/Foo.d.graphql.ts',
         'src/b/Bar.d.gql.ts',
+        '.flamme/virtual.d.ts',
         '.flamme/project.d.ts',
       ];
       expect((await emitDeclarations(config)).written).toEqual(
