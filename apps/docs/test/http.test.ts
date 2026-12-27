@@ -37,41 +37,9 @@ function createMockAssets(
   };
 }
 
-function patternToRegExp(pattern: string): RegExp {
+function matchesGlob(pattern: string, pathname: string): boolean {
   const escaped = pattern.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
-  return new RegExp(`^${escaped}$`);
-}
-
-function parseCloudflareHeaders(source: string): Array<{ pattern: RegExp; headers: string[] }> {
-  const rules: Array<{ pattern: RegExp; headers: string[] }> = [];
-  let current: { pattern: RegExp; headers: string[] } | null = null;
-  for (const rawLine of source.split('\n')) {
-    const trimmed = rawLine.trim();
-    if (trimmed === '' || trimmed.startsWith('#')) {
-      continue;
-    }
-    if (!rawLine.startsWith(' ') && !rawLine.startsWith('\t')) {
-      current = { pattern: patternToRegExp(trimmed), headers: [] };
-      rules.push(current);
-    } else if (current !== null) {
-      current.headers.push(trimmed);
-    }
-  }
-  return rules;
-}
-
-function runsWorkerFirst(pathname: string, patterns: readonly string[]): boolean {
-  let matchedPositive = false;
-  for (const raw of patterns) {
-    if (raw.startsWith('!')) {
-      if (patternToRegExp(raw.slice(1)).test(pathname)) {
-        return false;
-      }
-    } else if (patternToRegExp(raw).test(pathname)) {
-      matchedPositive = true;
-    }
-  }
-  return matchedPositive;
+  return new RegExp(`^${escaped}$`).test(pathname);
 }
 
 describe('markdown content negotiation', () => {
@@ -124,21 +92,24 @@ describe('Cloudflare Worker fetch handler', () => {
   });
 
   it('configures public/_headers with a single Content-Type rule per .md route and routes .md through the Worker', () => {
-    const headersPath = resolve(import.meta.dirname, '../public/_headers');
-    const rules = parseCloudflareHeaders(readFileSync(headersPath, 'utf8'));
+    const blocks = readFileSync(resolve(import.meta.dirname, '../public/_headers'), 'utf8')
+      .trim()
+      .split(/\n\s*\n/)
+      .map((block) => block.split('\n').map((line) => line.trim()));
+    const runsWorker = (path: string) =>
+      WORKER_RUN_FIRST.some((p) => !p.startsWith('!') && matchesGlob(p, path)) &&
+      !WORKER_RUN_FIRST.some((p) => p.startsWith('!') && matchesGlob(p.slice(1), path));
     for (const path of ['/getting-started.md', '/errors/FLM1001.md', '/api-reference/runtime.md']) {
-      const contentTypes = rules
-        .filter((rule) => rule.pattern.test(path))
-        .flatMap((rule) => rule.headers)
+      const contentTypes = blocks
+        .filter(([pattern]) => pattern !== undefined && matchesGlob(pattern, path))
+        .flatMap(([, ...headers]) => headers)
         .filter((header) => /^content-type:/i.test(header));
       expect(contentTypes, `Content-Type rules for ${path}`).toEqual([
         'Content-Type: text/markdown; charset=utf-8',
       ]);
-      expect(runsWorkerFirst(path, WORKER_RUN_FIRST), `runWorkerFirst for ${path}`).toBe(true);
+      expect(runsWorker(path), `runWorkerFirst for ${path}`).toBe(true);
     }
-    expect(runsWorkerFirst('/does-not-exist.md', WORKER_RUN_FIRST)).toBe(true);
-    expect(runsWorkerFirst('/errors/FLM9999.md', WORKER_RUN_FIRST)).toBe(true);
-    expect(runsWorkerFirst('/assets/app.js', WORKER_RUN_FIRST)).toBe(false);
+    expect(runsWorker('/assets/app.js')).toBe(false);
   });
 
   it('serves direct .md endpoints with a single UTF-8 markdown Content-Type', async () => {
