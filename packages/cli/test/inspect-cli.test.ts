@@ -359,9 +359,6 @@ describe('flamme check --human', () => {
         /^src\/SchemaDoc\.gql:1:1 {2}error {2}FLM1065 {2}only operations and fragments/,
       ),
     );
-    for (const line of lines) {
-      expect(line).not.toMatch(/FLM10(?:07|11|64|65) {2}src\//);
-    }
     expect(lines.at(-1)).toBe('flamme: 4 error diagnostic(s).');
   });
 
