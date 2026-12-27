@@ -124,7 +124,9 @@ describe('flamme explain', () => {
     });
     expect(await run(['explain', 'Favorites', '--human'], project.io)).toBe(1);
     const lines = project.out.join('\n').split('\n');
-    expect(lines.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(true);
+    expect(
+      lines.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}error {2}FLM1007 {2}/.test(line)),
+    ).toBe(true);
     expect(lines.at(-1)).toBe('flamme: 1 error diagnostic(s).');
   });
 
@@ -320,23 +322,75 @@ describe('flamme refs', () => {
     });
     expect(await run(['refs', 'SpeciesPreview', '--human'], project.io)).toBe(1);
     const lines = project.out.join('\n').split('\n');
-    expect(lines.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}FLM1007 {2}/.test(line))).toBe(true);
+    expect(
+      lines.some((line) => /^src\/Broken\.gql:\d+:\d+ {2}error {2}FLM1007 {2}/.test(line)),
+    ).toBe(true);
     expect(lines.at(-1)).toBe('flamme: 1 error diagnostic(s).');
   });
 });
 
 describe('flamme check --human', () => {
-  it('prints each diagnostic and a summary line', async () => {
+  it('prints each diagnostic with severity, without duplicated location prefixes, and a summary line', async () => {
     const project = await fixture({
       'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
+      'src/BadParse.gql': 'query BadParse {\n',
+      'src/TwoOps.gql': 'query One { favorites { id } }\nquery Two { favorites { id } }\n',
+      'src/SchemaDoc.gql': 'type NotAnOp { id: ID! }\n',
     });
     expect(await run(['check', '--human'], project.io)).toBe(1);
     const lines = project.out.join('\n').split('\n');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(
-      /^src\/Broken\.gql:1:33 {2}FLM1007 {2}src\/Broken\.gql:1:33 Cannot query field "nope"/,
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^src\/Broken\.gql:1:33 {2}error {2}FLM1007 {2}Cannot query field "nope"/,
+      ),
     );
-    expect(lines[1]).toBe('flamme: 1 error diagnostic(s).');
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^src\/BadParse\.gql:\d+:\d+ {2}error {2}FLM1011 {2}cannot parse the document:/,
+      ),
+    );
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^src\/TwoOps\.gql:1:1 {2}error {2}FLM1064 {2}a document must contain exactly one/,
+      ),
+    );
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^src\/SchemaDoc\.gql:1:1 {2}error {2}FLM1065 {2}only operations and fragments/,
+      ),
+    );
+    for (const line of lines) {
+      expect(line).not.toMatch(/FLM10(?:07|11|64|65) {2}src\//);
+    }
+    expect(lines.at(-1)).toBe('flamme: 4 error diagnostic(s).');
+  });
+
+  it('keeps unrelated project warnings out of --human stdout on inspection commands', async () => {
+    const project = await fixture({
+      'src/warn.ts': 'export const doc = graphql`query Warn { species(id: 1) { id } }`;\n',
+    });
+    const runs = await Promise.all(
+      [
+        ['explain', 'Favorites', '--human'],
+        ['refs', 'SpeciesPreview', '--human'],
+        ['usage', 'Species', '--human'],
+        ['fixture', 'Favorites', '--human'],
+        ['impact', 'server/schema.graphql', '--human'],
+      ].map(async (argv) => {
+        const stdoutLines: string[] = [];
+        const code = await run(argv, {
+          cwd: project.root,
+          stdout: (line) => stdoutLines.push(line),
+          stderr: () => {},
+        });
+        return { argv, code, output: stdoutLines.join('\n') };
+      }),
+    );
+    for (const { code, output } of runs) {
+      expect(code).toBe(0);
+      expect(output).not.toContain('FLM1068');
+      expect(output).not.toContain('src/warn.ts');
+    }
   });
 });
 

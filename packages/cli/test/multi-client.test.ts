@@ -79,7 +79,7 @@ function diagnosticLines(project: CliFixture): readonly string[] {
   return project.out
     .join('\n')
     .split('\n')
-    .filter((line) => /^[^ ].*?:\d+:\d+ {2}FLM\d+ {2}/.test(line));
+    .filter((line) => /^[^ ].*?:\d+:\d+ {2}(?:error|warning) {2}FLM\d+ {2}/.test(line));
 }
 
 describe('--client in the command line', () => {
@@ -117,7 +117,7 @@ describe('check --client', () => {
     expect(await run(['check', '--client', 'shop', '--human'], project.io)).toBe(1);
     const lines = diagnosticLines(project);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^src\/shop\/Broken\.gql:1:\d+ {2}FLM1007 {2}shop {2}/);
+    expect(lines[0]).toMatch(/^src\/shop\/Broken\.gql:1:\d+ {2}error {2}FLM1007 {2}shop {2}/);
     expect(project.out.join('\n')).not.toContain('cms');
     expect(project.out.join('\n').split('\n').at(-1)).toBe(
       'flamme: checked 0 document(s) in client "shop": 1 error(s), 0 warning(s).',
@@ -159,8 +159,8 @@ describe('check on a two-client project', () => {
     expect(await run(['check', '--human'], project.io)).toBe(1);
     const lines = diagnosticLines(project);
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toMatch(/^src\/cms\/Broken\.gql:1:\d+ {2}FLM1007 {2}cms {2}/);
-    expect(lines[1]).toMatch(/^src\/shop\/Broken\.gql:1:\d+ {2}FLM1007 {2}shop {2}/);
+    expect(lines[0]).toMatch(/^src\/cms\/Broken\.gql:1:\d+ {2}error {2}FLM1007 {2}cms {2}/);
+    expect(lines[1]).toMatch(/^src\/shop\/Broken\.gql:1:\d+ {2}error {2}FLM1007 {2}shop {2}/);
   });
 
   it('reports clients on a clean run in JSON and --human', async () => {

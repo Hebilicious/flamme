@@ -41,11 +41,11 @@ import {
   formatUsage,
 } from './inspect-output.js';
 
-/** Renders one JSON diagnostic record in `file:line:col  FLMxxxx  message` form. */
+/** Renders one JSON diagnostic record in `file:line:col  severity  FLMxxxx  message` form. */
 function formatDiagnosticRecord(diagnostic: Diagnostic): string {
   const owner =
     diagnostic.client === undefined || diagnostic.client === null ? '' : `${diagnostic.client}  `;
-  return `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}  ${diagnostic.code}  ${owner}${diagnostic.message}`;
+  return `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}  ${diagnostic.severity}  ${diagnostic.code}  ${owner}${diagnostic.message}`;
 }
 
 /** Renders a list of diagnostics as lines. */
@@ -118,46 +118,22 @@ export const flammeCliOutput: CliOutput = {
       },
     }),
     cliFormat(documentExplain, {
-      value: (report) => {
-        const lines = formatDiagnosticLines(report.diagnostics);
-        lines.push(...formatExplanation(report.document, report.client));
-        return lines.join('\n');
-      },
+      value: (report) => formatExplanation(report.document, report.client).join('\n'),
     }),
     cliFormat(documentFixture, {
-      value: (report) => {
-        const lines = formatDiagnosticLines(report.diagnostics);
-        lines.push(...formatFixture(report));
-        return lines.join('\n');
-      },
+      value: (report) => formatFixture(report).join('\n'),
     }),
     cliFormat(fragmentRefs, {
-      value: (report) => {
-        const lines = formatDiagnosticLines(report.diagnostics);
-        lines.push(...formatReferences(report, report.client));
-        return lines.join('\n');
-      },
+      value: (report) => formatReferences(report, report.client).join('\n'),
     }),
     cliFormat(schemaUsage, {
-      value: (report) => {
-        const lines = formatDiagnosticLines(report.diagnostics);
-        lines.push(...formatUsage(report));
-        return lines.join('\n');
-      },
+      value: (report) => formatUsage(report).join('\n'),
     }),
     cliFormat(schemaImpact, {
-      value: (report) => {
-        const lines = formatDiagnosticLines(report.diagnostics);
-        lines.push(...formatImpact(report));
-        return lines.join('\n');
-      },
+      value: (report) => formatImpact(report).join('\n'),
     }),
     cliFormat(operationsDiff, {
-      value: (report) => {
-        const lines = formatDiagnosticLines(report.diagnostics);
-        lines.push(...formatDiff(report));
-        return lines.join('\n');
-      },
+      value: (report) => formatDiff(report).join('\n'),
     }),
     cliFormat(projectInit, {
       value: (report) => {

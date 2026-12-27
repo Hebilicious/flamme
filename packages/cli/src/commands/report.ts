@@ -12,12 +12,20 @@ import {
 import type { Diagnostic as CatalogDiagnostic } from '../acidcatgen/catalog.js';
 import { attributeClient } from '../client-scope.js';
 
+/** Strips a leading `file:line:column ` prefix when it duplicates the diagnostic's own location. */
+function stripDuplicateLocationPrefix(diagnostic: CoreDiagnostic): string {
+  const prefix = `${diagnostic.location.file}:${diagnostic.location.line}:${diagnostic.location.column} `;
+  return diagnostic.message.startsWith(prefix)
+    ? diagnostic.message.slice(prefix.length)
+    : diagnostic.message;
+}
+
 /** One JSON record for a single-schema run. */
 function jsonDiagnosticRecord(diagnostic: CoreDiagnostic): CatalogDiagnostic {
   return {
     code: diagnostic.code,
     severity: diagnostic.severity,
-    message: diagnostic.message,
+    message: stripDuplicateLocationPrefix(diagnostic),
     file: diagnostic.location.file,
     line: diagnostic.location.line,
     column: diagnostic.location.column,
