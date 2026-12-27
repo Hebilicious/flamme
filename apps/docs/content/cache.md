@@ -178,13 +178,16 @@ check: fragment-sees-cache-write
 expected: The mounted child displays the updated name after the cache write and the transport records 0 requests.
 ```
 
-| Method                                 | Effect                                        |
-| -------------------------------------- | --------------------------------------------- |
-| `cache.refresh(recordId \| recordIds)` | Marks records stale and re-reads subscribers  |
-| `cache.markRecordStale(recordId)`      | Marks one record stale                        |
-| `cache.markTypeStale(type)`            | Marks every record of that GraphQL type stale |
-| `cache.delete(recordId, { layer? })`   | Deletes record and notifies readers           |
-| `QueryLifecycle.invalidate()`          | Marks `_ROOT_` stale and re-reads the query   |
+| Method                                                     | Effect                                                                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `cache.refresh(recordId \| recordIds, { refetch? })`       | Marks records stale and re-reads subscribers; `{ refetch: true }` refetches active subscribed queries |
+| `cache.markRecordStale(recordId)`                          | Marks one record stale                                                                                |
+| `cache.markTypeStale(type, { refetch? })`                  | Marks every record of that GraphQL type stale; `{ refetch: true }` refetches active queries           |
+| `cache.modify(recordId, fields, { layer? })`               | Updates fields on one record directly or via `(current) => next` updaters and notifies subscribers    |
+| `cache.evictField(recordId, fieldName, predicate?, opts?)` | Removes matching field keys on one record, marks them stale, and notifies subscribers                 |
+| `client.writeFragment(fragment, reference, data)`          | Writes fragment fields to a record via masked `$key`, `FragmentReference`, or `RecordId`              |
+| `cache.delete(recordId, { layer? })`                       | Deletes record and notifies readers                                                                   |
+| `QueryLifecycle.invalidate()`                              | Marks `_ROOT_` stale and re-reads the query                                                           |
 
 Staleness is invalidation-driven by default (`staleTime: 'infinite'`). Set a numeric `staleTime` (ms) on `createFlamme`, `createClient`, or `new Cache` to expire fields by age.
 

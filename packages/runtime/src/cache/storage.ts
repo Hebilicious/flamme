@@ -343,6 +343,30 @@ export class InMemoryStorage {
     }
   }
 
+  /** Deletes one field key from `layer` (both scalar and link tables) and returns whether it existed. */
+  deleteField(recordId: RecordId, field: string, layer: CacheLayer): boolean {
+    const target = this.#writeTarget(layer);
+    const base = target === this.#base;
+    const existed = base && this.#exists(target, recordId);
+    const fieldMap = target.fields.get(recordId);
+    const linkMap = target.links.get(recordId);
+    const removedField = fieldMap?.delete(field) === true;
+    const removedLink = linkMap?.delete(field) === true;
+    if (!removedField && !removedLink) {
+      return false;
+    }
+    if (fieldMap !== undefined && fieldMap.size === 0) {
+      target.fields.delete(recordId);
+    }
+    if (linkMap !== undefined && linkMap.size === 0) {
+      target.links.delete(recordId);
+    }
+    if (base) {
+      this.#mark(recordId, existed);
+    }
+    return true;
+  }
+
   /** Deletes a record in `layer`: its own writes go away and every lower layer is shadowed. */
   deleteRecord(recordId: RecordId, layer: CacheLayer): void {
     const target = this.#writeTarget(layer);

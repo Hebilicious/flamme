@@ -185,11 +185,13 @@ export {
 } from './cache.js';
 export type {
   CacheConfig,
+  CacheFieldModifier,
   CacheGcConfig,
   CacheLayer,
   CacheMessage,
   ConnectionSnapshot,
   GarbageCollectorOptions,
+  InvalidateOptions,
   ListHandle,
   ListMutationOptions,
   ListSnapshot,

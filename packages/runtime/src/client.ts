@@ -18,6 +18,7 @@ import type {
   CachePolicy,
   DeferredStatus,
   FragmentReference,
+  RecordId,
   Variables,
 } from './artifact.js';
 import { Cache, type CacheGcConfig, type ConnectionSnapshot } from './cache.js';
@@ -41,6 +42,7 @@ import {
   reportPartial,
   resolveExposedData,
   ROOT_RECORD,
+  writeDocument,
   type DocumentRead,
 } from './reader.js';
 import { FragmentStatusTracker, type FragmentStatus } from './fragment-status.js';
@@ -587,6 +589,29 @@ export class Client {
       hasNext: false,
       deferred: NO_DEFERRED,
     });
+  }
+
+  /**
+   * Writes `data` into the normalized cache through `artifact`'s selection on the record identified
+   * by `reference` (a raw `FragmentReference`, a masked `$key`, or a `RecordId` string).
+   */
+  writeFragment<TData, TKey>(
+    artifact: Artifact<'fragment', TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void {
+    assertAlive(this, 'writeFragment');
+    this.cache.registerFragment(artifact.name, artifact.selection);
+    const resolved =
+      typeof reference === 'string'
+        ? reference.length === 0
+          ? null
+          : { parent: reference, variables: {} }
+        : resolveFragmentReference(artifact, reference);
+    if (resolved === null) {
+      return;
+    }
+    writeDocument(this.cache, artifact, data, resolved.variables, { parent: resolved.parent });
   }
 
   /** The subscription form of `readFragment`: accepts a raw `FragmentReference` or masked `$key` and calls `listener` immediately and on every cache update of the parent. */

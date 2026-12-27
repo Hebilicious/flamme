@@ -2370,11 +2370,16 @@ export class Client {
       : [options: TypedQueryOptions<TInput>]
   ): () => void
 
-  /** Masked read plus a subscription at fragment granularity. */
+  /** Masked read, write, and subscription at fragment granularity. */
   readFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
     reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData>
+  writeFragment<TData, TKey>(
+    artifact: Artifact<'fragment', TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void
   subscribeFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
     reference: FragmentReference | TKey | null | undefined,
@@ -2836,10 +2841,21 @@ export class Cache {
   write(options: WriteOptions): WriteResult
   subscribe(spec: SubscriptionSpec): () => void
   list(name: string): ListHandle
-  /** Marks the records and every key that reads them dirty, bypassing the field test. */
-  refresh(recordId: RecordId | readonly RecordId[]): void
+  /** Marks the records and every key that reads them dirty, bypassing the field test. Pass `{ refetch: true }` to emit `{ kind: 'refetch' }` to active query subscribers. */
+  refresh(recordId: RecordId | readonly RecordId[], options?: InvalidateOptions): void
   markRecordStale(recordId: RecordId): void
-  markTypeStale(type: string): void
+  markTypeStale(type: string, options?: InvalidateOptions): void
+  modify(
+    recordId: RecordId,
+    fields: Readonly<Record<string, CacheFieldModifier>>,
+    options?: { readonly layer?: CacheLayer },
+  ): void
+  evictField(
+    recordId: RecordId,
+    fieldName: string,
+    predicate?: (fieldKey: string) => boolean,
+    options?: { readonly layer?: CacheLayer },
+  ): boolean
   getFieldTime(recordId: RecordId, field: string): number | null
   delete(recordId: RecordId, options?: { layer?: CacheLayer }): void
 
