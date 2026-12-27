@@ -28,10 +28,10 @@ export interface StoreEntry<TData> {
   refs: number;
   /** `true` once the initial `send` has been issued, so two mounts make one request. */
   started: boolean;
-  /** `true` between scheduling a network send and the store's `beforeNetwork` commit. */
+  /** `true` while a tracked network send is in flight for this entry. */
   readonly pendingFetch: ShallowRef<boolean>;
-  /** Most recent tracked send promise so stale completions never clear a newer send. */
-  pendingSend: Promise<unknown> | null;
+  /** Number of active tracked sends holding {@link pendingFetch} open. */
+  pendingSends: number;
 }
 
 /** Dev-only metadata for an active store, read by DevTools inspection. */
@@ -102,7 +102,7 @@ export function acquireStore<TData>(
     refs: 1,
     started: false,
     pendingFetch: shallowRef(false),
-    pendingSend: null,
+    pendingSends: 0,
   };
   if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
     storeMeta.set(entry, { artifactName: artifact.name, artifactKind: artifact.kind });
@@ -129,6 +129,38 @@ export function activeStoresOf(client: Client): readonly ActiveStoreSnapshot[] {
   return result;
 }
 
+/**
+ * Single transition authority for `StoreEntry.pendingFetch`: marks `pendingFetch` synchronously
+ * before invoking `run()` and clears it only when every tracked send on `entry` has settled.
+ */
+export function trackStoreSend<TData>(
+  entry: StoreEntry<TData>,
+  run: () => Promise<unknown>,
+): Promise<unknown> {
+  entry.pendingSends += 1;
+  entry.pendingFetch.value = true;
+  let done = false;
+  const finish = (): undefined => {
+    if (done) {
+      return undefined;
+    }
+    done = true;
+    entry.pendingSends = Math.max(0, entry.pendingSends - 1);
+    if (entry.pendingSends === 0) {
+      entry.pendingFetch.value = false;
+    }
+    return undefined;
+  };
+  try {
+    const request = run();
+    void request.then(finish, finish);
+    return request;
+  } catch (error) {
+    finish();
+    throw error;
+  }
+}
+
 /** Drops one reference; the last one cleans the store up and forgets the entry (§8.10). */
 export function releaseStore(client: Client, entry: StoreEntry<unknown>): void {
   entry.refs -= 1;
@@ -139,7 +171,5 @@ export function releaseStore(client: Client, entry: StoreEntry<unknown>): void {
   if (registry?.get(entry.key) === entry) {
     registry.delete(entry.key);
   }
-  entry.pendingSend = null;
-  entry.pendingFetch.value = false;
   entry.store.cleanup();
 }

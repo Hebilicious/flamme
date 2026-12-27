@@ -290,18 +290,27 @@ describe('useQuery pagination', () => {
   });
 });
 
+function realClientHarness(fetch: () => Promise<TransportResponse>): {
+  readonly client: ReturnType<typeof createClient>;
+  readonly flamme: ReturnType<typeof createFlamme>;
+} {
+  const client = createClient({
+    fetch,
+    keys: { Species: ['id'] },
+    defaultKeys: ['id'],
+  });
+  return { client, flamme: createFlamme({ client }) };
+}
+
 describe('useQuery frame-0 fetching state (real Client)', () => {
   it('sets fetching: true synchronously on frame 0 for an uncached mount and never flashes { fetching: false, data: null }', async () => {
     let resolveFetch: ((response: TransportResponse) => void) | undefined;
-    const client = createClient({
-      fetch: () =>
+    const { flamme } = realClientHarness(
+      () =>
         new Promise<TransportResponse>((resolve) => {
           resolveFetch = resolve;
         }),
-      keys: { Species: ['id'] },
-      defaultKeys: ['id'],
-    });
-    const flamme = createFlamme({ client });
+    );
 
     const observedFrames: Array<{ readonly fetching: boolean; readonly hasData: boolean }> = [];
     let handle!: ReturnType<typeof useQuery<typeof Info>>;
@@ -309,10 +318,6 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     const Host = defineComponent({
       setup() {
         handle = useQuery(Info, () => ({ id: 1 }));
-        observedFrames.push({
-          fetching: handle.fetching.value,
-          hasData: handle.data.value !== null,
-        });
         watchEffect(
           () => {
             observedFrames.push({
@@ -360,18 +365,13 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
 
   it('renders cached hits synchronously with data and fetching: false under CacheOrNetwork', async () => {
     let fetchCount = 0;
-    const client = createClient({
-      fetch: async () => {
-        fetchCount += 1;
-        return { data: infoPayload() };
-      },
-      keys: { Species: ['id'] },
-      defaultKeys: ['id'],
+    const { client, flamme } = realClientHarness(async () => {
+      fetchCount += 1;
+      return { data: infoPayload() };
     });
     await client.query(Info, { variables: { id: 1 } });
     expect(fetchCount).toBe(1);
 
-    const flamme = createFlamme({ client });
     let frame0Fetching = true;
     let frame0Name: unknown;
 
@@ -397,33 +397,38 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     flamme.dispose();
   });
 
-  it('keeps fetching: false when disabled or CacheOnly, and shares frame-0 fetching across concurrent mounts', async () => {
+  it('keeps fetching: false when disabled or CacheOnly, and never flashes on concurrent shared-store subscribers', async () => {
     let resolveFetch: ((response: TransportResponse) => void) | undefined;
-    const client = createClient({
-      fetch: () =>
+    const { flamme } = realClientHarness(
+      () =>
         new Promise<TransportResponse>((resolve) => {
           resolveFetch = resolve;
         }),
-      keys: { Species: ['id'] },
-      defaultKeys: ['id'],
-    });
-    const flamme = createFlamme({ client });
+    );
 
     let disabledFetching = true;
     let cacheOnlyFetching = true;
-    let firstFetching = false;
-    let secondFetching = false;
+    const secondObserved: Array<{ readonly fetching: boolean; readonly hasData: boolean }> = [];
+    let firstHandle!: ReturnType<typeof useQuery<typeof Info>>;
+    let secondHandle!: ReturnType<typeof useQuery<typeof Info>>;
 
     const Host = defineComponent({
       setup() {
         const disabled = useQuery(Info, () => ({ id: 99 }), { enabled: false });
         const cacheOnly = useQuery(Info, () => ({ id: 98 }), { policy: 'CacheOnly' });
-        const first = useQuery(Info, () => ({ id: 1 }));
-        const second = useQuery(Info, () => ({ id: 1 }));
+        firstHandle = useQuery(Info, () => ({ id: 1 }));
+        secondHandle = useQuery(Info, () => ({ id: 1 }));
         disabledFetching = disabled.fetching.value;
         cacheOnlyFetching = cacheOnly.fetching.value;
-        firstFetching = first.fetching.value;
-        secondFetching = second.fetching.value;
+        watchEffect(
+          () => {
+            secondObserved.push({
+              fetching: secondHandle.fetching.value,
+              hasData: secondHandle.data.value !== null,
+            });
+          },
+          { flush: 'sync' },
+        );
         return () => h('div');
       },
     });
@@ -431,13 +436,17 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
     expect(disabledFetching).toBe(false);
     expect(cacheOnlyFetching).toBe(false);
-    expect(firstFetching).toBe(true);
-    expect(secondFetching).toBe(true);
+    expect(firstHandle.fetching.value).toBe(true);
+    expect(secondHandle.fetching.value).toBe(true);
 
     await flushPromises();
     expect(resolveFetch).toBeDefined();
+    expect(secondObserved.every((frame) => frame.fetching || frame.hasData)).toBe(true);
+
     resolveFetch!({ data: infoPayload() });
     await flushPromises();
+    expect(firstHandle.fetching.value).toBe(false);
+    expect(secondHandle.fetching.value).toBe(false);
 
     wrapper.unmount();
     flamme.dispose();
