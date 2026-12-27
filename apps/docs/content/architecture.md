@@ -69,13 +69,13 @@ Components never touch raw GraphQL strings or `fetch`; they read reactive Vue re
 runtime-flow
 :::
 
-| Layer            | Package                                         | Role                                                     |
-| ---------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Document         | App source                                      | `.gql` files and `<fragment>` SFC blocks                 |
-| Artifact         | Compiled (`@flamme-graphql/runtime` types)      | `raw`, SHA-256 `hash`, `selection`, policies, directives |
-| Client           | `@flamme-graphql/runtime`                       | Plugin pipeline, request dedupe, refcounted stores       |
-| Normalized cache | `@flamme-graphql/runtime`                       | `Type:key` store with field-level dirty tracking         |
-| Composables      | `@flamme-graphql/vue`, `@flamme-graphql/router` | `useQuery`, `useFragment`, `useMutation`, `usePageQuery` |
+| Layer            | Package                                         | Role                                                                     |
+| ---------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
+| Document         | App source                                      | `.gql` files and `<fragment>` SFC blocks                                 |
+| Artifact         | Compiled (`@flamme-graphql/runtime` types)      | `raw`, SHA-256 `hash`, `selection`, policies, directives                 |
+| Client           | `@flamme-graphql/runtime`                       | Plugin pipeline, request dedupe, refcounted stores                       |
+| Normalized cache | `@flamme-graphql/runtime`                       | `Type:key` store with field-level dirty tracking                         |
+| Composables      | `@flamme-graphql/vue`, `@flamme-graphql/router` | `useQuery`, `useFragment`, `useFragments`, `useMutation`, `usePageQuery` |
 
 Every request passes through five client plugin stages (`start`, `beforeNetwork`, `network`, `afterNetwork`, `end`, plus `cleanup`) in fixed order: `cachePlugin`, `fetchPlugin`, the operation-kind plugin, custom plugins, and `throwOnError` last. Built-in transports cover HTTP + `@defer`/`@stream` (`createFetchTransport`), `graphql-transport-ws` (`createWebSocketTransport`), and `graphql-sse` (`createSseTransport`). Subscriptions write into the same normalized cache as queries and mutations.
 
