@@ -78,6 +78,10 @@ export interface PluginState {
   server: DevServerLike | undefined;
   /** The HMR runner, once `configureServer` ran. */
   runner: HmrRunner | undefined;
+  /** `true` once initial codegen or manifest loading has completed for this plugin instance. */
+  prepared: boolean;
+  /** Single-flight preparation promise shared across concurrent serve-mode hooks (such as Vitest). */
+  preparePromise: Promise<void> | undefined;
 }
 
 /** Creates the shared state for one `flamme()` call. */
@@ -104,6 +108,8 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     warn: undefined,
     server: undefined,
     runner: undefined,
+    prepared: false,
+    preparePromise: undefined,
   };
 }
 

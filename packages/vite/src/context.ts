@@ -48,6 +48,10 @@ export interface ResolvedConfigLike {
   readonly plugins: readonly { readonly name: string }[];
   /** Vite's logger. */
   readonly logger: { warn(message: string): void; info(message: string): void };
+  /** Resolved alias entries, updated when `config.root` or `projectDir` changes after `config`. */
+  readonly resolve?: {
+    readonly alias?: readonly { find: string | RegExp; replacement: string }[];
+  };
 }
 
 /** A dev-server stand-in: only the members the HMR path uses. */

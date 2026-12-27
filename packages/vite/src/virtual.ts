@@ -76,14 +76,28 @@ export function resolveMemorySpecifier(
   runtimeDir: string | undefined,
   emittedFiles: ReadonlyMap<string, string>,
 ): string | null {
-  if (specifier === '$flamme' || specifier === '$flamme/') {
+  const cleanSpec = splitId(specifier).file;
+  if (cleanSpec === '$flamme' || cleanSpec === '$flamme/') {
     const found = matchEmittedPath('index.ts', emittedFiles);
     return found === undefined ? null : toMemoryId(found);
   }
-  if (specifier.startsWith('$flamme/')) {
-    const rest = specifier.slice('$flamme/'.length);
+  if (cleanSpec.startsWith('$flamme/')) {
+    const rest = cleanSpec.slice('$flamme/'.length);
     const found = matchEmittedPath(rest, emittedFiles);
     return found === undefined ? null : toMemoryId(found);
+  }
+  if (runtimeDir !== undefined) {
+    const normalizedRoot = resolve(runtimeDir).replaceAll('\\', '/').replace(/\/+$/u, '');
+    const normalizedSpec = cleanSpec.replaceAll('\\', '/').replace(/\/+$/u, '');
+    if (normalizedSpec === normalizedRoot) {
+      const found = matchEmittedPath('index.ts', emittedFiles);
+      return found === undefined ? null : toMemoryId(found);
+    }
+    if (normalizedSpec.startsWith(`${normalizedRoot}/`)) {
+      const rest = normalizedSpec.slice(normalizedRoot.length + 1);
+      const found = matchEmittedPath(rest, emittedFiles);
+      return found === undefined ? null : toMemoryId(found);
+    }
   }
   if (importer === undefined || !specifier.startsWith('.')) {
     return null;

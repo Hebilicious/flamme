@@ -18,7 +18,9 @@ import type { Plugin } from 'vite';
 
 import {
   assertFragmentOwnershipImport,
+  ensurePrepared,
   isDocumentImportId,
+  needsPreparedModules,
   runBuildStart,
   runConfig,
   runConfigResolved,
@@ -46,7 +48,16 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
   const transform: Plugin = {
     name: TRANSFORM_PLUGIN_NAME,
     enforce: 'pre',
+    async resolveId(id, importer) {
+      if (state.command === 'serve' && !state.prepared && needsPreparedModules(state, id)) {
+        await ensurePrepared(state);
+      }
+      return runResolveId(state, id, importer);
+    },
     async transform(code, id) {
+      if (state.command === 'serve' && !state.prepared) {
+        await ensurePrepared(state);
+      }
       return runTransform(state, this, code, id);
     },
   };
@@ -66,6 +77,9 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
       await runConfigureServer(state, server, this);
     },
     async resolveId(id, importer) {
+      if (state.command === 'serve' && !state.prepared && needsPreparedModules(state, id)) {
+        await ensurePrepared(state);
+      }
       const direct = runResolveId(state, id, importer);
       if (direct !== null) {
         return direct;
@@ -86,6 +100,9 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
       return null;
     },
     async load(id) {
+      if (state.command === 'serve' && !state.prepared && needsPreparedModules(state, id)) {
+        await ensurePrepared(state);
+      }
       return runLoad(state, this, id);
     },
     async hotUpdate(hotUpdate) {

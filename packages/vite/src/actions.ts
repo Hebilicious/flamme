@@ -23,7 +23,7 @@ import {
 } from '@flamme-graphql/core';
 import type { UserConfig } from 'vite';
 
-import { injectAliases } from './aliases.js';
+import { injectAliases, syncAliases } from './aliases.js';
 import { formatCompileError, planRoutesFor, runCodegen, type CodegenRun } from './codegen.js';
 import type {
   DevServerLike,
@@ -201,7 +201,7 @@ export async function runConfig(
   }
   state.schemaFiles = collectSchemaFiles(state.config);
   const runtimeDir = state.config.runtimeDir;
-  if (!isVirtualMode(state)) {
+  if (!isVirtualMode(state) && state.configError === undefined) {
     await writeTsconfig(runtimeDir);
   }
   return {
@@ -243,6 +243,12 @@ export async function runConfigResolved(
     resolve(config.root) !== state.root
   ) {
     await resolveConfigForRoot(state, config.root);
+  }
+  if (state.config !== undefined) {
+    syncAliases(config, state.config.runtimeDir);
+    if (!isVirtualMode(state)) {
+      await writeTsconfig(state.config.runtimeDir);
+    }
   }
   warnOnPluginOrder(config.plugins, (message) => config.logger.warn(`flamme: ${message}`));
   const choice = await selectAnalyzer({
@@ -490,6 +496,48 @@ export async function generateProject(
   return run;
 }
 
+/** Runs initial codegen or manifest loading once per plugin state, deduplicating concurrent callers. */
+export async function ensurePrepared(state: PluginState): Promise<void> {
+  if (state.prepared || state.config === undefined) {
+    return;
+  }
+  state.preparePromise ??= (async () => {
+    try {
+      await prepare(state);
+      state.prepared = true;
+    } finally {
+      state.preparePromise = undefined;
+    }
+  })();
+  await state.preparePromise;
+}
+
+/** `true` when `id` may depend on generated artifacts or virtual Flamme modules. */
+export function needsPreparedModules(state: PluginState, id: string): boolean {
+  if (
+    id === '$flamme' ||
+    id.startsWith('$flamme/') ||
+    id === MANIFEST_VIRTUAL_ID ||
+    id === RUNTIME_VIRTUAL_ID ||
+    id === PUBLIC_ROUTES_VIRTUAL_ID ||
+    id.startsWith(MEMORY_PREFIX)
+  ) {
+    return true;
+  }
+  if (isDocumentImportId(state, id)) {
+    return true;
+  }
+  const runtimeDir = state.config?.runtimeDir;
+  if (runtimeDir !== undefined) {
+    const normalizedRoot = resolve(runtimeDir).replaceAll('\\', '/').replace(/\/+$/u, '');
+    const normalizedId = splitId(id).file.replaceAll('\\', '/');
+    if (normalizedId === normalizedRoot || normalizedId.startsWith(`${normalizedRoot}/`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** The `buildStart` hook: codegen in build mode, a no-op in dev. */
 export async function runBuildStart(state: PluginState, context: ErrorContextLike): Promise<void> {
   if (state.command !== 'build') {
@@ -498,6 +546,7 @@ export async function runBuildStart(state: PluginState, context: ErrorContextLik
   state.warn = (message) => context.warn(message);
   try {
     await prepare(state);
+    state.prepared = true;
   } catch (error) {
     if (error instanceof CompileError) {
       context.error(formatCompileError(error));
@@ -515,7 +564,7 @@ export async function runConfigureServer(
   state.server = server;
   state.warn = (message) => context.warn(message);
   try {
-    await prepare(state);
+    await ensurePrepared(state);
   } catch (error) {
     if (!(error instanceof CompileError)) {
       throw error;
