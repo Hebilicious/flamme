@@ -37,31 +37,6 @@ import {
   speciesPayload,
 } from './fakes/artifacts.js';
 
-const REFETCHABLE_INFO: typeof NameOnly = {
-  ...NameOnly,
-  refetchArtifact: {
-    name: 'NameOnly_Refetch_Query',
-    kind: 'query',
-    hash: 'name-only-refetch',
-    raw: 'query NameOnly_Refetch_Query($id: Int!) { node(id: $id) { ... on Species { name } } }',
-    rootType: 'Query',
-    selection: {
-      fields: {
-        node: {
-          type: 'Species',
-          modifiers: 'Species',
-          keyRaw: 'node(id: $id)',
-          visible: true,
-          selection: NameOnly.selection,
-        },
-      },
-    },
-    operations: [],
-    stripVariables: [],
-    pluginData: {},
-  },
-};
-
 function makeSpeciesClient(name: string, subscribe?: SubscribeFn) {
   const client = createClient({
     keys: { Species: ['id'] },
@@ -122,7 +97,7 @@ describe('explicit { client } option outside setup() (FLM-266)', () => {
     let subA!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
     let fragA!: ReturnType<typeof useFragment<typeof NameOnly>>;
     let fragsA!: ReturnType<typeof useFragments<typeof NameOnly>>;
-    let refetchableA!: ReturnType<typeof useRefetchableFragment<typeof REFETCHABLE_INFO>>;
+    let refetchableA!: ReturnType<typeof useRefetchableFragment<typeof NameOnly>>;
     let paginatedA!: ReturnType<typeof usePaginatedFragment<typeof NameOnly>>;
 
     scope.run(() => {
@@ -148,11 +123,10 @@ describe('explicit { client } option outside setup() (FLM-266)', () => {
     expect(subA.data.value?.speciesFavoriteToggled.favorite).toBe(false);
 
     const refA = ref(createFragmentRef(NameOnly, 1));
-    const refRefetchable = ref(createFragmentRef(REFETCHABLE_INFO, 1));
     scope.run(() => {
       fragA = useFragment(refA, NameOnly, { client: clientA });
       fragsA = useFragments(() => [refA.value], NameOnly, { client: clientA });
-      refetchableA = useRefetchableFragment(refRefetchable, REFETCHABLE_INFO, { client: clientA });
+      refetchableA = useRefetchableFragment(refA, NameOnly, { client: clientA });
       paginatedA = usePaginatedFragment(refA, NameOnly, { client: clientA });
     });
 

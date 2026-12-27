@@ -108,12 +108,23 @@ When called inside an `effectScope()` (including Pinia setup stores), subscripti
 
 ### 2. Run inside `app.runWithContext()`
 
-When you hold the Vue `app` instance (for example in a router guard or standalone custom-element mount), `app.runWithContext()` supplies the normal injection context so composables resolve the installed client (and any local-first store) without passing `{ client }`:
+When you hold the Vue `app` instance (for example in a router guard or standalone custom-element mount), `app.runWithContext()` supplies the normal injection context so composables resolve the installed client (and any local-first store) without passing `{ client }`. Wrap per-navigation calls in an `effectScope()` and stop it in `finally` so each navigation does not retain a detached subscription on the client:
 
 ```ts
+import { effectScope } from "vue";
+import { useQuery } from "@flamme-graphql/vue";
+import { SessionQuery } from "$flamme";
+
 router.beforeEach(async (to) => {
-  const { settled } = app.runWithContext(() => useQuery(SessionQuery, { path: to.fullPath }));
-  await settled?.();
+  const scope = effectScope();
+  try {
+    const { settled } = app.runWithContext(() =>
+      scope.run(() => useQuery(SessionQuery, { path: to.fullPath }))!,
+    );
+    await settled?.();
+  } finally {
+    scope.stop();
+  }
 });
 ```
 

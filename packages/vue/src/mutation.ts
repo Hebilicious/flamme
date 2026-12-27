@@ -14,14 +14,7 @@
  * `retry()`/`discard()`) resolves instead of rejecting unless the caller asks for the rejection with
  * `throwOnError: true`.
  */
-import {
-  computed,
-  hasInjectionContext,
-  inject,
-  shallowRef,
-  type ComputedRef,
-  type ShallowRef,
-} from 'vue';
+import { computed, inject, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
 import type {
   Artifact,
   ArtifactData,
@@ -161,9 +154,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
 
   const client = useClientFor(artifact, mutationOptions?.client);
   const local =
-    mutationOptions?.local === false ||
-    mutationOptions?.client !== undefined ||
-    !hasInjectionContext()
+    mutationOptions?.local === false || mutationOptions?.client !== undefined
       ? null
       : inject(artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client), null);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)

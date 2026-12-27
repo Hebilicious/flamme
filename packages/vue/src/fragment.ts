@@ -1399,11 +1399,7 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
   options?: PaginatedFragmentOptions,
 ): PaginatedFragmentHandle<ArtifactData<A>> {
   const client = useClientFor(artifact, options?.client);
-  const fragment = useFragment(
-    reference,
-    artifact,
-    options?.client === undefined ? undefined : { client: options.client },
-  );
+  const fragment = useFragment(reference, artifact, options);
   const refetch = artifact.refetch;
   const method = refetch?.method ?? 'cursor';
   const pageSize = refetch?.pageSize ?? 0;

@@ -4008,6 +4008,8 @@ export interface QueryHandle<TData> {
 }
 
 export interface UseQueryOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client
   readonly policy?: CachePolicy
   /** `false` pauses the query without unsubscribing (the data stays). */
   readonly enabled?: MaybeRefOrGetter<boolean>
@@ -4238,6 +4240,8 @@ export type MutateArgs<TData, TInput> = Record<string, never> extends TInput
   : [options: MutateOptions<TData, TInput>]
 
 export interface UseMutationOptions {
+  /** Explicit client instance for calls outside `setup()` (D6). Bypasses any app-injected local-first queue, even when `local: true`. */
+  readonly client?: Client
   /** Route through the installed local-first queue when available (default `true`). Set `false` to execute directly via `client.mutate`. */
   readonly local?: boolean
 }
@@ -4299,6 +4303,8 @@ async function toggle(id: number) {
 
 ```ts
 export interface UseSubscriptionOptions<TData = unknown> {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client
   readonly enabled?: MaybeRefOrGetter<boolean>
   readonly onData?: (data: TData) => void
 }
