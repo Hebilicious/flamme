@@ -176,6 +176,24 @@ export interface UseQueryOptions {
   readonly persistMaxAge?: number;
 }
 
+/**
+ * `true` when sending `policy` against `seed` will enter the network stage, matching `cachePlugin`'s
+ * `requiresNetwork` decision so frame 0 reports `fetching: true` synchronously without flashing
+ * `{ fetching: false, data: null }` before `runPipeline()` yields.
+ */
+function willFetchForSeed(policy: CachePolicy, seed: QueryResult, clientEnabled: boolean): boolean {
+  if (!clientEnabled || policy === 'CacheOnly') {
+    return false;
+  }
+  if (policy === 'CacheOrNetwork') {
+    if (seed.errors !== null && !seed.partial && !seed.stale) {
+      return false;
+    }
+    return seed.data === null || isPending(seed.data) || seed.partial || seed.stale;
+  }
+  return true;
+}
+
 /** Reads the resolved variables of a `MaybeRefOrGetter`, or `null` when none were given. */
 function readVariables<A extends Artifact<'query'>>(
   variables: MaybeRefOrGetter<ArtifactInput<A>> | undefined,
@@ -205,6 +223,7 @@ export function useQuery<A extends Artifact<'query'>>(
   const initialVariables: Variables = resolvedVariables ?? {};
   const seed = client.readQuery<TData>(document, initialVariables);
   let entry: StoreEntry<TData> = acquireStore(client, document, initialVariables, seed.data);
+  const activeEntry = shallowRef<StoreEntry<TData>>(entry);
 
   const result = shallowRef<QueryResult<TData>>(entry.store.state);
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
@@ -229,6 +248,9 @@ export function useQuery<A extends Artifact<'query'>>(
   function apply(next: QueryResult<TData>): void {
     result.value = next;
     errors.value = next.errors;
+    if (next.fetching && entry.pendingFetch.value) {
+      entry.pendingFetch.value = false;
+    }
     if (
       keepPreviousData &&
       switchedFrom !== null &&
@@ -267,20 +289,51 @@ export function useQuery<A extends Artifact<'query'>>(
     };
   }
 
+  function beginPendingFetch(
+    target: StoreEntry<TData>,
+    policy: CachePolicy | undefined,
+    seedForTarget: QueryResult<TData> | undefined,
+    run: () => Promise<unknown>,
+  ): Promise<unknown> {
+    const effectivePolicy: CachePolicy = policy ?? document.policy ?? client.config.cachePolicy;
+    const currentSeed =
+      seedForTarget ?? client.readQuery<TData>(document, variablesRef.value ?? {});
+    const expectFetch = willFetchForSeed(effectivePolicy, currentSeed, client.config.enabled);
+    if (expectFetch) {
+      target.pendingFetch.value = true;
+    }
+    const request = run();
+    if (expectFetch) {
+      target.pendingSend = request;
+      const clear = (): undefined => {
+        if (target.pendingSend === request) {
+          target.pendingSend = null;
+          target.pendingFetch.value = false;
+        }
+        return undefined;
+      };
+      void request.then(clear, clear);
+    }
+    return request;
+  }
+
   /** Fires the store's request, swallowing the rejection: failures surface through `errors`. */
   function sendInBackground(
     target: StoreEntry<TData>,
     policy?: CachePolicy,
     cause?: RequestCause,
+    seedForTarget?: QueryResult<TData>,
   ): Promise<void> {
     hasFetched = true;
     target.started = true;
-    const request = target.store.send({
-      variables: variablesRef.value ?? {},
-      ...(policy === undefined ? {} : { policy }),
-      ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
-      ...(DEV && cause !== undefined ? { cause } : {}),
-    });
+    const request = beginPendingFetch(target, policy, seedForTarget, () =>
+      target.store.send({
+        variables: variablesRef.value ?? {},
+        ...(policy === undefined ? {} : { policy }),
+        ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+        ...(DEV && cause !== undefined ? { cause } : {}),
+      }),
+    );
     const settled = request.then(
       () => undefined,
       () => undefined,
@@ -290,14 +343,14 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
-  function startIfNeeded(cause?: RequestCause): boolean {
+  function startIfNeeded(cause?: RequestCause, seedForTarget?: QueryResult<TData>): boolean {
     if (entry.started || !enabled()) {
-      return entry.store.state.fetching;
+      return entry.store.state.fetching || entry.pendingFetch.value;
     }
     if (!fetchOnMount && !hasFetched) {
       return false;
     }
-    void sendInBackground(entry, options?.policy, cause);
+    void sendInBackground(entry, options?.policy, cause, seedForTarget);
     return true;
   }
 
@@ -319,6 +372,7 @@ export function useQuery<A extends Artifact<'query'>>(
       switchedFrom !== null &&
       (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data);
+    activeEntry.value = entry;
     unsubscribe = subscribeCurrent();
     const started = startIfNeeded(
       DEV
@@ -327,8 +381,14 @@ export function useQuery<A extends Artifact<'query'>>(
             ...(changed !== undefined && changed.length > 0 ? { changedVariables: changed } : {}),
           }
         : undefined,
+      nextSeed,
     );
-    if (awaitingSwitchFetch && !started && !entry.store.state.fetching) {
+    if (
+      awaitingSwitchFetch &&
+      !started &&
+      !entry.store.state.fetching &&
+      !entry.pendingFetch.value
+    ) {
       awaitingSwitchFetch = false;
       switchedFrom = null;
       data.value = entry.store.state.data;
@@ -353,7 +413,7 @@ export function useQuery<A extends Artifact<'query'>>(
     { flush: 'pre' },
   );
 
-  startIfNeeded(DEV ? { reason: 'mount' } : undefined);
+  startIfNeeded(DEV ? { reason: 'mount' } : undefined, seed);
 
   const refresh = createQueryRefreshController(refreshConfig(), (reason) => {
     if (!enabled() || entry.store.state.fetching) {
@@ -510,7 +570,7 @@ export function useQuery<A extends Artifact<'query'>>(
   const handle: QueryHandle<TData> = {
     data,
     errors,
-    fetching: computed(() => result.value.fetching),
+    fetching: computed(() => result.value.fetching || activeEntry.value.pendingFetch.value),
     partial: computed(() => result.value.partial),
     stale: computed(() => result.value.stale),
     hasNext: computed(() => result.value.hasNext),
@@ -530,12 +590,14 @@ export function useQuery<A extends Artifact<'query'>>(
       abortDeferredRetries();
       hasFetched = true;
       entry.started = true;
-      await entry.store.send({
-        variables: variablesRef.value ?? {},
-        policy: 'NetworkOnly',
-        ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
-        ...(DEV ? { cause: { reason: 'refetch' } } : {}),
-      });
+      await beginPendingFetch(entry, 'NetworkOnly', undefined, () =>
+        entry.store.send({
+          variables: variablesRef.value ?? {},
+          policy: 'NetworkOnly',
+          ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+          ...(DEV ? { cause: { reason: 'refetch' } } : {}),
+        }),
+      );
     },
     get store(): DocumentStore<TData> {
       return entry.store;

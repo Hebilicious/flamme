@@ -7,6 +7,7 @@
  * in a `WeakMap`, so it is per app/request and never a module-level cache of records (D6, SSR
  * pitfall 1); a client that goes away takes its registry with it.
  */
+import { shallowRef, type ShallowRef } from 'vue';
 import type {
   Artifact,
   ArtifactKind,
@@ -27,6 +28,10 @@ export interface StoreEntry<TData> {
   refs: number;
   /** `true` once the initial `send` has been issued, so two mounts make one request. */
   started: boolean;
+  /** `true` between scheduling a network send and the store's `beforeNetwork` commit. */
+  readonly pendingFetch: ShallowRef<boolean>;
+  /** Most recent tracked send promise so stale completions never clear a newer send. */
+  pendingSend: Promise<unknown> | null;
 }
 
 /** Dev-only metadata for an active store, read by DevTools inspection. */
@@ -96,6 +101,8 @@ export function acquireStore<TData>(
     key,
     refs: 1,
     started: false,
+    pendingFetch: shallowRef(false),
+    pendingSend: null,
   };
   if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
     storeMeta.set(entry, { artifactName: artifact.name, artifactKind: artifact.kind });
@@ -132,5 +139,7 @@ export function releaseStore(client: Client, entry: StoreEntry<unknown>): void {
   if (registry?.get(entry.key) === entry) {
     registry.delete(entry.key);
   }
+  entry.pendingSend = null;
+  entry.pendingFetch.value = false;
   entry.store.cleanup();
 }
