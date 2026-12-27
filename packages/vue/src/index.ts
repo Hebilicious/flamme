@@ -63,6 +63,7 @@ export type { DeferredBoundary, DeferredInput, DeferredSource } from './deferred
 export { useMutation } from './mutation.js';
 export type {
   DeepPartial,
+  MutateArgs,
   MutateOptions,
   MutationHandle,
   MutationOutcome,
