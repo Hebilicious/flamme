@@ -364,7 +364,8 @@ export class Cache {
     options: { readonly layer?: CacheLayer } = {},
   ): void {
     const layer = options.layer ?? this.storage.baseLayer();
-    const changes: [RecordId, string][] = [];
+    const pending: { readonly field: string; readonly link: boolean; readonly next: unknown }[] =
+      [];
     for (const [field, entry] of Object.entries(fields)) {
       const resolved = this.storage.resolve(recordId, field, layer);
       const next: unknown =
@@ -374,16 +375,20 @@ export class Cache {
       if (next === undefined) {
         continue;
       }
-      if (resolved.link && isLinkTargetValue(next)) {
+      pending.push({ field, link: resolved.link && isLinkTargetValue(next), next });
+    }
+    if (pending.length === 0) {
+      return;
+    }
+    const changes: [RecordId, string][] = [];
+    for (const { field, link, next } of pending) {
+      if (link && isLinkTargetValue(next)) {
         this.storage.setLink(recordId, field, next, layer);
       } else {
         this.storage.set(recordId, field, next, layer);
       }
       this.stale.markFresh(recordId, field, layer.id);
       changes.push([recordId, field]);
-    }
-    if (changes.length === 0) {
-      return;
     }
     if (layer === this.storage.baseLayer()) {
       this.#syncSsrStreamOwnership();

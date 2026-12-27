@@ -188,16 +188,24 @@ export class CacheSubscriptions {
   /** Rebuilds and delivers every pending key now instead of on the next microtask. */
   flush(): void {
     this.#scheduled = false;
-    const keys = [...this.#dirty];
-    const refetchKeys = new Set(this.#refetch);
+    const pending: {
+      readonly key: FragmentKey;
+      readonly entry: Entry;
+      readonly shouldRefetch: boolean;
+    }[] = [];
+    for (const key of this.#dirty) {
+      const entry = this.#entries.get(key);
+      if (entry !== undefined) {
+        pending.push({ key, entry, shouldRefetch: this.#refetch.has(key) });
+      }
+    }
     this.#dirty.clear();
     this.#refetch.clear();
     this.#flushes += 1;
     const failures: { readonly error: unknown; readonly key: FragmentKey }[] = [];
 
-    for (const key of keys) {
-      const entry = this.#entries.get(key);
-      if (entry === undefined) {
+    for (const { key, entry, shouldRefetch } of pending) {
+      if (this.#entries.get(key) !== entry) {
         continue;
       }
       const previous = entry.hasSnapshot ? entry.snapshot : undefined;
@@ -211,7 +219,6 @@ export class CacheSubscriptions {
       }
 
       const nextStale = outcome.stale ?? false;
-      const shouldRefetch = refetchKeys.has(key);
       if (
         !shouldRefetch &&
         entry.hasSnapshot &&

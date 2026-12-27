@@ -3117,6 +3117,8 @@ export class CacheSubscriptions {
   subscribe(spec: SubscriptionSpec): () => void
   /** Called by the writer with the exact keys whose data changed. */
   markDirty(keys: Iterable<FragmentKey>): void
+  /** Queues keys to emit `{ kind: 'refetch' }` on the next flush, superseding `'update'`. */
+  markRefetch(keys: Iterable<FragmentKey>): void
   /** Deliver pending notifications now instead of on the next microtask. */
   flush(): void
   clear(): void
@@ -3125,10 +3127,10 @@ export class CacheSubscriptions {
 ```
 
 * **Key**: `` `${parentID}::${artifact.hash}` `` for a fragment or query selection rooted at a record,
-  with `` `::${stableStringify(variables)}` `` appended for a fragment reference that carries bound
-  arguments (`fragmentSubscriptionKey`, §7.15): two bindings of one fragment on one record are two
-  keys, so each has its own field index and last snapshot, and a write under one binding never
-  notifies the other;
+  with `` `::${stableStringify(variables)}` `` appended when the query or fragment reference carries
+  non-empty variables (`fragmentSubscriptionKey`, §7.15): two bindings of one query or fragment on one
+  record are two keys, so each has its own field index and last snapshot, and an update or refetch under
+  one binding never notifies or refetches the other;
   `List:<name>::<artifact.hash>` for a list selection. Normalizing the key is mandatory; two components
   reading the same fragment from the same record must produce the same key or listeners multiply
   `[vue-reactivity-ssr.md B.3 failure 3]`.
@@ -3142,9 +3144,12 @@ export class CacheSubscriptions {
   `FragmentKey` and passes it to the next `read` as `ReadOptions.previous` (§6.5 rule 1). That slot is
   **the** owner of the structural-sharing invariant; `CacheSubscriptions` evicts it in the same step as
   the refcount-zero cleanup, so it is not a second leak surface.
-* **Coalescing**: `markDirty` adds to a pending set and schedules exactly one `queueMicrotask`, so N writes in
-  one tick produce one notification per key. `flush()` copies the listener set before iterating, because a
-  listener may unsubscribe during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
+* **Coalescing**: `markDirty` and `markRefetch` add to the pending batch and schedule exactly one
+  `queueMicrotask`, so N writes in one tick produce one notification per key. Within a batch, refetch
+  intent escalates monotonically (`update` → `refetch`) and bypasses unchanged-snapshot suppression on
+  flush; `flush()` binds each pending intent to the live entry reference captured at flush start and
+  copies the listener set before iterating, because a listener may unsubscribe or replace a subscription
+  during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
 * **Ordering**: the writer mutates, rebuilds snapshots, then calls `markDirty`. A `computed` re-evaluating
   during a notification therefore sees the new values `[vue-reactivity-ssr.md F risk 4]`.
 * **`flushNow()`** exists for the one case coalescing cannot serve: imperative code that writes and then

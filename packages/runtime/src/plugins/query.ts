@@ -2,11 +2,11 @@
  * `queryPlugin` (§5.2): the kind plugin for `query` artifacts.
  *
  * `end` installs the document's cache subscription exactly once, at the fragment granularity the
- * registry speaks: the key is `_ROOT_::<hash>`, the selection is the artifact's own, and the
- * variables are read from the store at message time. An `update` message re-reads the document and
- * commits it; a `refetch` message re-sends the store with `NetworkOnly`. A page request never
- * installs a subscription (`cacheParams.disableSubscriptions`), and a torn-down request does not
- * install one at all.
+ * registry speaks: the key is `_ROOT_::<hash>` (with `::<variables>` appended when variables are
+ * non-empty), the selection is the artifact's own, and the variables are read from the store at
+ * message time. An `update` message re-reads the document and commits it; a `refetch` message
+ * re-sends the store with `NetworkOnly`. A page request never installs a subscription
+ * (`cacheParams.disableSubscriptions`), and a torn-down request does not install one at all.
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
@@ -99,8 +99,12 @@ export function queryPlugin(): ClientPlugin {
         });
       };
 
+      const variableSuffix =
+        Object.keys(state.storeVariables).length === 0
+          ? ''
+          : `::${stableStringify(state.storeVariables)}`;
       const disposeCache = cache.subscribe({
-        key: `${ROOT_RECORD}::${artifact.hash}`,
+        key: `${ROOT_RECORD}::${artifact.hash}${variableSuffix}`,
         rootType: artifact.rootType,
         selection: artifact.selection,
         parentID: ROOT_RECORD,

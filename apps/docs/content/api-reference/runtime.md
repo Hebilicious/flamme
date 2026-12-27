@@ -2330,8 +2330,6 @@ type CacheFieldModifier =
   | string
   | number
   | boolean
-  | symbol
-  | bigint
   | null
   | undefined
   | readonly unknown[]

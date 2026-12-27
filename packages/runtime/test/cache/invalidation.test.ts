@@ -284,6 +284,46 @@ describe('§6.12 rules 5–9', () => {
 
     cache.modify('_ROOT_', { 'species(id: 1, delay: 500)': (prev) => prev });
     expect(cache.storage.getLink('_ROOT_', 'species(id: 1, delay: 500)')).toBe(SPECIES);
+
+    expect(() =>
+      cache.modify(SPECIES, {
+        name: 'ShouldNotCommit',
+        favorite: () => {
+          throw new Error('updater failed');
+        },
+      }),
+    ).toThrow('updater failed');
+    cache.flush();
+    expect(cache.storage.get(SPECIES, 'name')).toBe('Ivysaur');
+    expect(spriteUpdates).toHaveLength(1);
+    expect(infoUpdates).toHaveLength(2);
+  });
+
+  it('mid-flush subscription replacement under the same key does not inherit stale refetch intent', () => {
+    const cache = new Cache(CONFIG);
+    cache.registerFragment('SpriteInfo', spriteInfoSelection);
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
+    const replacementMessages: CacheMessage[] = [];
+    let disposeInfo!: () => void;
+    let disposeReplacement: (() => void) | undefined;
+
+    subscribe(cache, SPRITE_KEY, spriteInfoSelection, () => {
+      disposeInfo();
+      disposeReplacement = subscribe(cache, INFO_KEY, speciesSelection, (message) =>
+        replacementMessages.push(message),
+      );
+    });
+    disposeInfo = subscribe(cache, INFO_KEY, speciesSelection, () => {});
+
+    cache.refresh(SPECIES, { refetch: true });
+    cache.flush();
+
+    expect(replacementMessages).toEqual([]);
+    disposeReplacement?.();
   });
 
   it('cache.evictField removes matching fields (optionally filtered by predicate) and notifies subscribers', () => {
