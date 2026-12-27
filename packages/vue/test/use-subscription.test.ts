@@ -6,7 +6,7 @@
  * surfaces the payload's errors, reconnects when the variables change, and closes on teardown. A
  * client without a subscription transport gets `connected: false` and one dev warning (FLM3004).
  */
-import { createSSRApp, defineComponent, h, nextTick, ref, watch } from 'vue';
+import { createSSRApp, defineComponent, effectScope, h, nextTick, ref, watch } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
@@ -779,5 +779,106 @@ describe('useSubscription SSR guard and lifecycle options (FLM-265)', () => {
     expect(transport.requests).toHaveLength(3);
 
     flamme.dispose();
+  });
+
+  it('skips closed siblings, isolates throwing onData, and never resurrects a handle disposed during restart()', async () => {
+    const transport = fakeSubscribe();
+    const client = createClient({
+      keys: { Species: ['id'] },
+      fetch: () => Promise.resolve({ data: {} }),
+      subscribe: transport.subscribe,
+    });
+    const flamme = createFlamme({ client });
+    const seenB: boolean[] = [];
+    const seenC: boolean[] = [];
+    let handleB!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    let handleC!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+
+    const Host = defineComponent({
+      setup() {
+        useSubscription(
+          SpeciesFavoriteToggled,
+          { id: 1 },
+          {
+            onData: () => {
+              handleB.close();
+              throw new Error('listener-a boom');
+            },
+          },
+        );
+        handleB = useSubscription(
+          SpeciesFavoriteToggled,
+          { id: 1 },
+          {
+            onData: (payload) => {
+              seenB.push(payload.speciesFavoriteToggled.favorite);
+            },
+          },
+        );
+        handleC = useSubscription(
+          SpeciesFavoriteToggled,
+          { id: 1 },
+          {
+            onData: (payload) => {
+              seenC.push(payload.speciesFavoriteToggled.favorite);
+            },
+          },
+        );
+        return () => h('div');
+      },
+    });
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    expect(() => {
+      transport.handlers[0]?.next({
+        data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true } },
+      });
+    }).toThrow('listener-a boom');
+    expect(seenB).toEqual([]);
+    expect(handleB.data.value).toBeNull();
+    expect(seenC).toEqual([true]);
+    expect(handleC.data.value?.speciesFavoriteToggled.favorite).toBe(true);
+
+    wrapper.unmount();
+    flamme.dispose();
+
+    const transportD = fakeSubscribe();
+    const clientD = createClient({
+      keys: { Species: ['id'] },
+      fetch: () => Promise.resolve({ data: {} }),
+      subscribe: transportD.subscribe,
+    });
+    const flammeD = createFlamme({ client: clientD });
+    const scope = effectScope();
+    let handleD!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    const ChildD = defineComponent({
+      setup() {
+        scope.run(() => {
+          handleD = useSubscription(SpeciesFavoriteToggled, { id: 2 });
+          watch(
+            handleD.connected,
+            (value) => {
+              if (!value) {
+                scope.stop();
+              }
+            },
+            { flush: 'sync' },
+          );
+        });
+        return () => h('div');
+      },
+    });
+    const wrapperD = mount(ChildD, { global: { plugins: [flammeD.plugin] } });
+    await flushPromises();
+    const opensBefore = transportD.requests.length;
+
+    handleD.restart();
+    await flushPromises();
+    expect(transportD.requests).toHaveLength(opensBefore);
+    expect(handleD.connected.value).toBe(false);
+
+    wrapperD.unmount();
+    flammeD.dispose();
   });
 });

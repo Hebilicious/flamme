@@ -203,11 +203,26 @@ function broadcast(
   notify: (listener: SharedSubscriptionListener) => void,
   expectedEpoch?: number,
 ): void {
+  let firstError: unknown;
+  let hasError = false;
   for (const target of Array.from(shared.listeners)) {
     if (expectedEpoch !== undefined && shared.clearEpoch !== expectedEpoch) {
       break;
     }
-    notify(target);
+    if (!shared.listeners.has(target)) {
+      continue;
+    }
+    try {
+      notify(target);
+    } catch (error) {
+      if (!hasError) {
+        hasError = true;
+        firstError = error;
+      }
+    }
+  }
+  if (hasError) {
+    throw firstError;
   }
 }
 
@@ -326,8 +341,11 @@ function acquireSharedSubscription<TData>(
     const list = result.errors === null ? null : normalizeErrors(result.errors);
     shared.lastData = result.data;
     shared.lastErrors = list;
-    broadcast(shared, (target) => target.onPayload(result.data, list, true), epoch);
-    emitDevEvent(shared, 'next', list);
+    try {
+      broadcast(shared, (target) => target.onPayload(result.data, list, true), epoch);
+    } finally {
+      emitDevEvent(shared, 'next', list);
+    }
   };
 
   const handleClose = (): void => {
@@ -405,6 +423,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   let active: SharedSubscription | null = null;
   let handleState: HandleState = 'idle';
   let clearEpoch = 0;
+  const isDisposed = (): boolean => handleState === 'disposed';
 
   const listener: SharedSubscriptionListener = {
     onConnected: (value) => {
@@ -441,10 +460,13 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   }
 
   function open(): void {
-    if (handleState === 'disposed') {
+    if (isDisposed()) {
       return;
     }
     detach();
+    if (isDisposed()) {
+      return;
+    }
     if (client.config.subscribe === undefined) {
       handleState = 'idle';
       warnOnce(
@@ -455,28 +477,26 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     }
     handleState = 'active';
     const vars = asVariables(toValue(variables));
-    active = acquireSharedSubscription(client, document, vars, listener);
+    if (isDisposed()) {
+      return;
+    }
+    const nextShared = acquireSharedSubscription(client, document, vars, listener);
+    if (isDisposed()) {
+      detachSharedSubscription(nextShared, listener);
+      return;
+    }
+    active = nextShared;
   }
 
   function start(): void {
-    if (handleState === 'disposed') {
-      return;
-    }
-    if (handleState === 'active' && active !== null && isLivePhase(active.phase)) {
-      return;
-    }
-    open();
-  }
-
-  function restart(): void {
-    if (handleState === 'disposed') {
+    if (active !== null && isLivePhase(active.phase)) {
       return;
     }
     open();
   }
 
   function close(): void {
-    if (handleState === 'disposed') {
+    if (isDisposed()) {
       return;
     }
     handleState = 'idle';
@@ -493,24 +513,21 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     { flush: 'pre' },
   );
 
-  const stopEnabled =
-    options?.enabled === undefined
-      ? null
-      : watch(
-          () => toValue(options.enabled),
-          (isEnabled) => {
-            if (isEnabled) {
-              start();
-            } else {
-              close();
-            }
-          },
-          { flush: 'pre' },
-        );
-
-  const initiallyEnabled = options?.enabled === undefined ? true : toValue(options.enabled);
-  if (initiallyEnabled) {
+  let stopEnabled: (() => void) | null = null;
+  if (options?.enabled === undefined) {
     open();
+  } else {
+    stopEnabled = watch(
+      () => toValue(options.enabled),
+      (isEnabled) => {
+        if (isEnabled) {
+          start();
+        } else {
+          close();
+        }
+      },
+      { immediate: true, flush: 'pre' },
+    );
   }
 
   const stopClear = client.cache.onDataCleared(() => {
@@ -560,5 +577,5 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     );
   }
 
-  return { data, errors, connected, start, restart, close };
+  return { data, errors, connected, start, restart: open, close };
 }
