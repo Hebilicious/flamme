@@ -14,6 +14,7 @@
 import {
   Cache,
   Pending,
+  SubscriptionTransportError,
   type Artifact,
   type ArtifactKind,
   type CacheConfig,
@@ -34,6 +35,7 @@ import {
   type QueryResult,
   type SendOptions,
   type SerializedCache,
+  type SubscriptionHandlers,
   type SubscriptionSelection,
   type SubscribeFn,
   type TransportFn,
@@ -508,6 +510,7 @@ export class FakeClient {
   subscribe<TData>(
     artifact: Artifact<'subscription', TData>,
     options: QueryOptions = {},
+    handlers?: SubscriptionHandlers<TData>,
   ): () => void {
     const subscribe = this.#subscribe;
     if (subscribe === undefined) {
@@ -521,15 +524,119 @@ export class FakeClient {
       variables,
       artifact,
     };
-    return subscribe(request, {
-      next: (value: TransportResponse): void => {
-        if (value.data !== undefined && value.data !== null) {
-          this.writeArtifact(artifact, value.data, variables);
-        }
-      },
-      error: (): void => undefined,
-      complete: (): void => undefined,
+    let closed = false;
+    let opened = false;
+    let closeTransport: (() => void) | null = null;
+    let generation = 0;
+
+    const reportOpened = (): void => {
+      if (opened || closed) {
+        return;
+      }
+      opened = true;
+      handlers?.open?.();
+    };
+
+    const reportClosed = (): void => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      stopRestart();
+      const close = closeTransport;
+      closeTransport = null;
+      close?.();
+      handlers?.close?.();
+    };
+
+    const open = (): void => {
+      const currentGen = ++generation;
+      const epoch = this.cache.dataEpoch;
+      closeTransport = null;
+      const close = subscribe(request, {
+        next: (value: TransportResponse): void => {
+          if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
+            return;
+          }
+          reportOpened();
+          if (value.data !== undefined && value.data !== null) {
+            this.writeArtifact(artifact, value.data, variables);
+          }
+          const read = this.cache.read<TData>({
+            selection: artifact.selection,
+            parent: '_ROOT_',
+            variables,
+            mask: true,
+          });
+          const frame: QueryResult<TData> = {
+            data: read.data,
+            errors: value.errors ?? null,
+            fetching: false,
+            partial: read.partial,
+            stale: read.stale,
+            source: 'network',
+            variables,
+            extensions: value.extensions ?? null,
+            hasNext: false,
+            deferred: {},
+          };
+          handlers?.next(frame);
+          handlers?.payload?.(frame);
+        },
+        error: (error: unknown): void => {
+          if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
+            return;
+          }
+          const failure =
+            error instanceof SubscriptionTransportError
+              ? error
+              : new SubscriptionTransportError(
+                  `The subscription "${artifact.name}" errored before it completed.`,
+                  { cause: error },
+                );
+          handlers?.next({
+            data: null,
+            errors: [failure],
+            fetching: false,
+            partial: false,
+            stale: false,
+            source: null,
+            variables,
+            extensions: null,
+            hasNext: false,
+            deferred: {},
+          });
+          reportClosed();
+        },
+        complete: (): void => {
+          if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
+            return;
+          }
+          reportClosed();
+        },
+      });
+      if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
+        close();
+        return;
+      }
+      closeTransport = close;
+    };
+
+    const stopRestart = this.cache.onDataCleared(() => {
+      if (closed) {
+        return;
+      }
+      const prev = closeTransport;
+      closeTransport = null;
+      prev?.();
+      open();
     });
+
+    open();
+    if (!closed) {
+      reportOpened();
+    }
+    return reportClosed;
   }
 
   readFragment<TData, TKey>(

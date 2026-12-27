@@ -1,15 +1,13 @@
 /**
  * `useSubscription` (§8.6).
  *
- * The transport seam is `ClientConfig.subscribe` (the raw `SubscribeFn`), because `Client.subscribe`
- * returns only a closer and therefore has no payload channel for the handle's `data`. Each payload is
- * written into the cache through the subscription's own selection, so a mounted query or fragment that
- * reads the same records updates without the subscription knowing about it.
+ * Routes every subscription through `Client.subscribe` (`subscriptionPlugin`) so `@list` operations
+ * and `ClientPlugin` hooks (including local persistence and telemetry) fire identically to queries
+ * and mutations, while sharing one refcounted upstream stream per `(client, artifact.hash,
+ * variables)`.
  *
- * An account switch (`Cache.clearData()`) restarts the subscription: the stream opened for the
- * previous user is closed and reopened, and anything the old stream still delivers is dropped. A
- * subscription that had already errored or completed is not reopened, but its last payload and
- * errors are cleared, so nothing of the previous user stays on the handle.
+ * An account switch (`Cache.clearData()`) restarts live streams via `subscriptionPlugin` while
+ * clearing the last payload and errors of handles whose stream had already ended.
  */
 import {
   getCurrentScope,
@@ -26,14 +24,13 @@ import type {
   ArtifactInput,
   Client,
   GraphQLResponseError,
-  SubscribeFn,
-  TransportRequest,
+  QueryResult,
   Variables,
 } from '@flamme-graphql/runtime';
 
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
-import { asVariables } from './keys.js';
+import { asVariables, storeKey } from './keys.js';
 
 /** Live GraphQL subscription record tracked in dev builds for DevTools inspection. */
 export interface LiveSubscriptionRecord {
@@ -119,13 +116,217 @@ export interface SubscriptionHandle<TData> {
   close(): void;
 }
 
-/** The error list of a transport failure, as one response-shaped entry. */
-function failure(error: unknown): readonly GraphQLResponseError[] {
-  return [{ message: error instanceof Error ? error.message : String(error) }];
+type SharedPhase = 'opening' | 'connected' | 'errored' | 'completed' | 'closed';
+
+interface SharedSubscriptionListener {
+  onConnected(value: boolean): void;
+  onPayload(data: unknown, errors: readonly GraphQLResponseError[] | null): void;
+  onError(errors: readonly GraphQLResponseError[]): void;
+  onComplete(): void;
+}
+
+interface SharedSubscription {
+  readonly key: string;
+  readonly client: Client;
+  readonly name: string;
+  readonly variables: Variables;
+  readonly listeners: Set<SharedSubscriptionListener>;
+  phase: SharedPhase;
+  lastData: unknown;
+  lastErrors: readonly GraphQLResponseError[] | null;
+  closeUpstream: (() => void) | null;
+}
+
+const activeSubscriptions = new WeakMap<Client, Map<string, SharedSubscription>>();
+
+function registryOf(client: Client): Map<string, SharedSubscription> {
+  let registry = activeSubscriptions.get(client);
+  if (registry === undefined) {
+    registry = new Map();
+    activeSubscriptions.set(client, registry);
+  }
+  return registry;
+}
+
+/** `true` when `error` is a runtime `SubscriptionTransportError` (FLM3004). */
+function isTransportError(error: unknown): error is Error & { readonly cause?: unknown } {
+  return error instanceof Error && Reflect.get(error, 'code') === 'FLM3004';
+}
+
+/** Unwraps `SubscriptionTransportError` causes into plain response-shaped error entries. */
+function normalizeErrors(errors: readonly GraphQLResponseError[]): readonly GraphQLResponseError[] {
+  return errors.map((entry) => {
+    if (isTransportError(entry) && entry.cause !== undefined) {
+      const cause = entry.cause;
+      if (cause instanceof Error) {
+        return { message: cause.message };
+      }
+      return { message: typeof cause === 'string' ? cause : entry.message };
+    }
+    if (entry instanceof Error) {
+      return { message: entry.message };
+    }
+    return entry;
+  });
+}
+
+function removeFromRegistry(shared: SharedSubscription): void {
+  const registry = activeSubscriptions.get(shared.client);
+  if (registry?.get(shared.key) === shared) {
+    registry.delete(shared.key);
+  }
+}
+
+function emitDevEvent(
+  shared: SharedSubscription,
+  type: SubscriptionActivityEvent['type'],
+  errors: readonly GraphQLResponseError[] | null = null,
+): void {
+  if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+    notifySubscriptionObservers(shared.client, {
+      type,
+      name: shared.name,
+      variables: shared.variables,
+      errors: (errors ?? []).map((entry) => entry.message),
+    });
+  }
+}
+
+function acquireSharedSubscription<TData>(
+  client: Client,
+  document: Artifact<'subscription', TData>,
+  variables: Variables,
+  listener: SharedSubscriptionListener,
+): SharedSubscription {
+  const key = storeKey(document, variables);
+  const registry = registryOf(client);
+  const existing = registry.get(key);
+  if (existing !== undefined && (existing.phase === 'opening' || existing.phase === 'connected')) {
+    existing.listeners.add(listener);
+    if (existing.lastData !== null || existing.lastErrors !== null) {
+      listener.onPayload(existing.lastData, existing.lastErrors);
+    }
+    listener.onConnected(existing.phase === 'connected');
+    return existing;
+  }
+
+  const initialRead = client.cache.read<TData>({
+    selection: document.selection,
+    parent: '_ROOT_',
+    variables,
+    mask: true,
+  });
+  const shared: SharedSubscription = {
+    key,
+    client,
+    name: document.name,
+    variables,
+    listeners: new Set([listener]),
+    phase: 'opening',
+    lastData: initialRead.data,
+    lastErrors: null,
+    closeUpstream: null,
+  };
+  registry.set(key, shared);
+  if (initialRead.data !== null) {
+    listener.onPayload(initialRead.data, null);
+  }
+
+  const handleOpen = (): void => {
+    if (shared.phase !== 'opening') {
+      return;
+    }
+    shared.phase = 'connected';
+    for (const target of Array.from(shared.listeners)) {
+      target.onConnected(true);
+    }
+    emitDevEvent(shared, 'open');
+  };
+
+  const handleError = (rawErrors: readonly GraphQLResponseError[]): void => {
+    if (shared.phase !== 'opening' && shared.phase !== 'connected') {
+      return;
+    }
+    shared.phase = 'errored';
+    removeFromRegistry(shared);
+    const list = normalizeErrors(rawErrors);
+    shared.lastErrors = list;
+    for (const target of Array.from(shared.listeners)) {
+      target.onError(list);
+    }
+    emitDevEvent(shared, 'error', list);
+  };
+
+  const handlePayload = (result: QueryResult<TData>): void => {
+    if (shared.phase !== 'opening' && shared.phase !== 'connected') {
+      return;
+    }
+    if (shared.phase === 'opening') {
+      handleOpen();
+    }
+    const list = result.errors === null ? null : normalizeErrors(result.errors);
+    shared.lastData = result.data;
+    shared.lastErrors = list;
+    for (const target of Array.from(shared.listeners)) {
+      target.onPayload(result.data, list);
+    }
+    emitDevEvent(shared, 'next', list);
+  };
+
+  const handleClose = (): void => {
+    if (shared.phase !== 'opening' && shared.phase !== 'connected') {
+      return;
+    }
+    shared.phase = 'completed';
+    removeFromRegistry(shared);
+    for (const target of Array.from(shared.listeners)) {
+      target.onComplete();
+    }
+    emitDevEvent(shared, 'complete');
+  };
+
+  shared.closeUpstream = client.subscribe<TData>(
+    document,
+    { variables },
+    {
+      open: handleOpen,
+      payload: handlePayload,
+      next: (result) => {
+        if (result.errors !== null && result.errors.some(isTransportError)) {
+          handleError(result.errors);
+        }
+      },
+      close: handleClose,
+    },
+  );
+  return shared;
+}
+
+function detachSharedSubscription(
+  shared: SharedSubscription,
+  listener: SharedSubscriptionListener,
+): void {
+  shared.listeners.delete(listener);
+  if (shared.listeners.size > 0) {
+    return;
+  }
+  const wasActive = shared.phase === 'opening' || shared.phase === 'connected';
+  const wasConnected = shared.phase === 'connected';
+  shared.phase = 'closed';
+  removeFromRegistry(shared);
+  const closeUpstream = shared.closeUpstream;
+  shared.closeUpstream = null;
+  if (wasActive) {
+    closeUpstream?.();
+  }
+  if (wasConnected) {
+    emitDevEvent(shared, 'close');
+  }
 }
 
 /**
- * Opens the subscription transport for `artifact` and streams its payloads into the cache. Without a
+ * Opens the subscription transport for `artifact` via `Client.subscribe` (`subscriptionPlugin`) and
+ * deduplicates concurrent callers sharing `(client, artifact.hash, variables)`. Without a
  * `ClientConfig.subscribe` the handle stays disconnected and warns once (FLM3004).
  */
 export function useSubscription<A extends Artifact<'subscription'>>(
@@ -141,23 +342,29 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const connected = shallowRef(false);
-  let closeTransport: (() => void) | null = null;
-  let activeVars: Variables | null = null;
+  let active: SharedSubscription | null = null;
 
-  function readBack(vars: Variables): void {
-    const read = client.cache.read<TData>({
-      selection: document.selection,
-      parent: '_ROOT_',
-      variables: asVariables(vars),
-      mask: true,
-    });
-    data.value = read.data;
-  }
+  const listener: SharedSubscriptionListener = {
+    onConnected: (value) => {
+      connected.value = value;
+    },
+    onPayload: (nextData, nextErrors) => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shared registry erases TData; this listener belongs to document's TData
+      data.value = (nextData as TData | null) ?? null;
+      errors.value = nextErrors;
+    },
+    onError: (nextErrors) => {
+      connected.value = false;
+      errors.value = nextErrors;
+    },
+    onComplete: () => {
+      connected.value = false;
+    },
+  };
 
   function open(): void {
     close();
-    const subscribe: SubscribeFn | undefined = client.config.subscribe;
-    if (subscribe === undefined) {
+    if (client.config.subscribe === undefined) {
       warnOnce(
         `no-subscribe:${document.name}`,
         `${document.name}: the client has no subscribe transport, so useSubscription() stays disconnected (FLM3004).`,
@@ -165,102 +372,16 @@ export function useSubscription<A extends Artifact<'subscription'>>(
       return;
     }
     const vars = asVariables(toValue(variables));
-    const request: TransportRequest = {
-      query: document.raw,
-      operationName: document.name,
-      hash: document.hash,
-      variables: vars,
-      artifact: document,
-    };
-    let settled = false;
-    const epoch = client.cache.dataEpoch;
-    closeTransport = subscribe(request, {
-      next: (value) => {
-        if (epoch !== client.cache.dataEpoch) {
-          return;
-        }
-        errors.value = value.errors ?? null;
-        if (value.data !== undefined && value.data !== null) {
-          client.cache.write({ selection: document.selection, data: value.data, variables: vars });
-          readBack(vars);
-        }
-        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
-          notifySubscriptionObservers(client, {
-            type: 'next',
-            name: document.name,
-            variables: vars,
-            errors: (value.errors ?? []).map((entry) => entry.message),
-          });
-        }
-      },
-      error: (error) => {
-        if (epoch !== client.cache.dataEpoch) {
-          return;
-        }
-        settled = true;
-        connected.value = false;
-        const list = failure(error);
-        errors.value = list;
-        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
-          activeVars = null;
-          notifySubscriptionObservers(client, {
-            type: 'error',
-            name: document.name,
-            variables: vars,
-            errors: list.map((entry) => entry.message),
-          });
-        }
-      },
-      complete: () => {
-        if (epoch !== client.cache.dataEpoch) {
-          return;
-        }
-        settled = true;
-        connected.value = false;
-        if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
-          activeVars = null;
-          notifySubscriptionObservers(client, {
-            type: 'complete',
-            name: document.name,
-            variables: vars,
-            errors: [],
-          });
-        }
-      },
-    });
-    connected.value = !settled;
-    if (
-      !settled &&
-      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV
-    ) {
-      activeVars = vars;
-      notifySubscriptionObservers(client, {
-        type: 'open',
-        name: document.name,
-        variables: vars,
-        errors: [],
-      });
-    }
-    readBack(vars);
+    active = acquireSharedSubscription(client, document, vars, listener);
   }
 
   function close(): void {
-    closeTransport?.();
-    closeTransport = null;
-    connected.value = false;
-    if (
-      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
-      activeVars !== null
-    ) {
-      const closingVars = activeVars;
-      activeVars = null;
-      notifySubscriptionObservers(client, {
-        type: 'close',
-        name: document.name,
-        variables: closingVars,
-        errors: [],
-      });
+    if (active !== null) {
+      const current = active;
+      active = null;
+      detachSharedSubscription(current, listener);
     }
+    connected.value = false;
   }
 
   const stopVariables = watch(() => (variables === undefined ? null : toValue(variables)), open, {
@@ -268,13 +389,11 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   });
   open();
 
-  const stopRestart = client.cache.onDataCleared(() => {
-    if (connected.value) {
-      open();
-      return;
+  const stopClear = client.cache.onDataCleared(() => {
+    if (active === null || active.phase === 'errored' || active.phase === 'completed') {
+      data.value = null;
+      errors.value = null;
     }
-    data.value = null;
-    errors.value = null;
   });
 
   let unregisterLive: (() => void) | null = null;
@@ -296,7 +415,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     unregisterLive?.();
     unregisterLive = null;
     stopVariables();
-    stopRestart();
+    stopClear?.();
     close();
   }
 
