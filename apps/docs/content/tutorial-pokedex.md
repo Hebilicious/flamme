@@ -7,7 +7,7 @@ slug: "tutorial-pokedex"
 
 # Pokedex guide
 
-This guide walks through the Pokédex reference app, a pure Vue 3.6 Vapor app built with Flamme. Every file path and code excerpt below comes from the working app: compiler configuration, HTTP transport and local-first client setup, file-based routing with background loaders, fragment masking, `@loading` skeletons, `@partial` cache hydration, fragment-owned `@defer`, missing-field recovery with `createFragmentRef` and `useFragment().refetch()`, local and device-only mutations, and real-time telemetry plugins.
+This guide walks through the Pokédex reference app, a pure Vue 3.6 Vapor app built with Flamme. Every file path and code excerpt below comes from the working app (with runtime and route imports adapted to the default `virtual:flamme/*` virtual modules): compiler configuration, HTTP transport and local-first client setup, file-based routing with background loaders, fragment masking, `@loading` skeletons, `@partial` cache hydration, fragment-owned `@defer`, missing-field recovery with `createFragmentRef` and `useFragment().refetch()`, local and device-only mutations, and real-time telemetry plugins.
 
 Start with [Getting started](/getting-started) if you need the minimal `package.json`, `tsconfig.json`, and `vite.config.ts` scaffold.
 
