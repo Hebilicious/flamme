@@ -48,7 +48,9 @@ Defaults for `local: true`: `browserAdapter()` (IndexedDB -> `localStorage` -> m
 import { browserAdapter, createLocalFirst } from '@flamme-graphql/local';
 import { localFirstPlugin } from '@flamme-graphql/local/vue';
 import { createClient } from '@flamme-graphql/runtime';
+import { FlammePlugin } from '@flamme-graphql/vue';
 import { createVaporApp } from 'vue';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 
 const local = createLocalFirst({ adapter: browserAdapter() });
 const client = createClient({ fetch, keys: cacheKeys, defaultKeys, plugins: [local.plugin] });
@@ -56,6 +58,7 @@ local.connect(client);
 await local.restore();
 
 const app = createVaporApp(App);
+app.use(FlammePlugin, { client });
 app.use(localFirstPlugin(local));
 app.use(router);
 app.mount('#app');
