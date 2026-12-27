@@ -17,7 +17,6 @@ use crate::extract::{DocumentSurface, RawDocument, extract_project};
 use crate::graphql::ast::{Definition, Document, TypeDefinition, TypeNode, TypeSystemDefinition};
 use crate::graphql::{parse_document, print_value};
 use crate::naming::compare_names;
-use crate::offsets::SourceText;
 use crate::request::SchemaInput;
 use crate::schema::{
     SchemaField, SchemaIndex, SchemaIndexOptions, SchemaInputValue, SchemaType, SchemaTypeKind,
@@ -25,7 +24,8 @@ use crate::schema::{
 };
 use crate::session::load_source_files;
 use crate::usage::{
-    UsageIndex, UsageSite, collect_enum_deprecations, compute_fragment_operations,
+    DocumentUsageExtractor, UsageIndex, UsageSite, collect_enum_deprecations,
+    compute_fragment_operations,
 };
 use crate::validate::{
     DocumentIndex, PlainDiagnostic, PlainValidator, deprecation_reason, prepare_project,
@@ -336,6 +336,8 @@ fn analyze_impact_in_memory(
     }
 
     let mut deployed_ops: Vec<DeployedOp> = Vec::with_capacity(raw_manifests.len());
+    let manifest_extractor = (!raw_manifests.is_empty())
+        .then(|| DocumentUsageExtractor::new(ctx.current_schema, &baseline_usage));
     for item in raw_manifests {
         let (base_errs, base_deps) = ctx.current_validator.validate_document(&item.document);
         let (next_errs, next_deps) = ctx.next_validator.validate_document(&item.document);
@@ -349,8 +351,10 @@ fn analyze_impact_in_memory(
             .into_iter()
             .filter(|dep| !base_dep_set.contains(dep.as_str()))
             .collect();
-        let (coordinates, used_types) =
-            extract_manifest_usage(ctx.current_schema, &item.name, &item.document);
+        let (coordinates, used_types) = manifest_extractor
+            .as_ref()
+            .expect("extractor initialized when manifests are non-empty")
+            .extract(&item.document);
         let deployed_only = !source_op_names.contains(item.name.as_str());
         deployed_ops.push(DeployedOp {
             manifest: item.manifest,
@@ -644,66 +648,6 @@ fn parse_manifests(manifests: &[ImpactManifestInput]) -> Result<Vec<RawManifestO
         }
     }
     Ok(ops)
-}
-
-fn extract_manifest_usage(
-    schema: &SchemaIndex,
-    op_name: &str,
-    document: &Document,
-) -> (HashSet<(String, String)>, HashSet<String>) {
-    let mut raw_docs = Vec::new();
-    for def in &document.definitions {
-        let (name, kind) = match def {
-            Definition::Operation(op) => {
-                let kind = match op.operation {
-                    crate::graphql::ast::OperationType::Query => ArtifactKind::Query,
-                    crate::graphql::ast::OperationType::Mutation => ArtifactKind::Mutation,
-                    crate::graphql::ast::OperationType::Subscription => ArtifactKind::Subscription,
-                };
-                (
-                    op.name
-                        .as_ref()
-                        .map(|n| n.value.clone())
-                        .unwrap_or_else(|| op_name.to_string()),
-                    kind,
-                )
-            }
-            Definition::Fragment(frag) => (frag.name.value.clone(), ArtifactKind::Fragment),
-            Definition::TypeSystem(_) => continue,
-        };
-        raw_docs.push(RawDocument {
-            name,
-            kind,
-            raw: String::new(),
-            file: String::new(),
-            relative_path: String::new(),
-            surface: DocumentSurface::File,
-            offset: 0,
-            start: 0,
-            end: 0,
-            source_offsets: Vec::new(),
-            ast: Document {
-                definitions: vec![def.clone()],
-            },
-            source: SourceText::new(""),
-        });
-    }
-    let cfg = RustConfig::default();
-    let prepared = prepare_project(&cfg, schema, &raw_docs);
-    let usage = UsageIndex::build(schema, &raw_docs, &prepared.index, false);
-
-    let mut coords = HashSet::new();
-    let mut used_types = HashSet::new();
-    for entry in &usage.entries {
-        if !entry.used {
-            continue;
-        }
-        coords.insert((entry.parent_type.clone(), entry.name.clone()));
-        used_types.insert(entry.parent_type.clone());
-        let unwrapped = unwrap_type_string(&entry.type_name);
-        used_types.insert(unwrapped.to_string());
-    }
-    (coords, used_types)
 }
 
 /// How a structural schema change maps onto baseline coordinates / types.
@@ -1979,6 +1923,127 @@ enum Region {
         assert!(
             widened.affected_deployed[0].errors.is_empty(),
             "plain GraphQL validation must not fail Flamme naming/ownership rules on deployed manifests"
+        );
+    }
+
+    #[test]
+    fn shared_manifest_extractor_isolates_per_operation_fragments_and_captures_enum_and_input_usage()
+    {
+        let base_sdl = r#"
+type Query {
+  search(filter: SearchFilter): SearchResult
+}
+
+input SearchFilter {
+  region: Region
+  tag: String
+}
+
+enum Region {
+  KANTO
+  JOHTO
+}
+
+union SearchResult = Species | Trainer
+
+type Species {
+  id: ID!
+  name: String!
+}
+
+type Trainer {
+  id: ID!
+  badge: String!
+}
+"#;
+        let next_sdl = r#"
+type Query {
+  search(filter: SearchFilter): SearchResult
+}
+
+input SearchFilter {
+  region: Region
+}
+
+enum Region {
+  KANTO
+}
+
+union SearchResult = Species | Trainer
+
+type Species {
+  id: ID!
+  name: String
+}
+
+type Trainer {
+  id: ID!
+  badge: String!
+}
+"#;
+        let manifest = ImpactManifestInput {
+            path: "deployed/persisted.json".to_string(),
+            contents: r#"{
+              "operations": [
+                {
+                  "name": "OpSpecies",
+                  "body": "query OpSpecies { search(filter: { region: JOHTO, tag: \"a\" }) { ...Shared } } fragment Shared on Species { id name }"
+                },
+                {
+                  "name": "OpTrainer",
+                  "body": "query OpTrainer { search(filter: { region: KANTO }) { ...Shared } } fragment Shared on Trainer { id badge }"
+                }
+              ]
+            }"#
+            .to_string(),
+        };
+
+        let response = run_in_memory(base_sdl, next_sdl, vec![], vec![manifest], FailOnLevel::Breaking);
+        assert!(!response.ok);
+
+        let widened_name = response
+            .changes
+            .iter()
+            .find(|c| c.coordinate == "Species.name" && c.kind == "output-nullability-widened")
+            .expect("Species.name widened");
+        assert_eq!(
+            widened_name
+                .affected_deployed
+                .iter()
+                .map(|op| op.operation.as_str())
+                .collect::<Vec<_>>(),
+            vec!["OpSpecies"],
+            "same-named Shared fragments in different manifest operations must not bleed into each other"
+        );
+
+        let removed_tag = response
+            .changes
+            .iter()
+            .find(|c| c.coordinate == "SearchFilter.tag")
+            .expect("SearchFilter.tag removed");
+        assert_eq!(removed_tag.severity, ImpactSeverity::Breaking);
+        assert_eq!(
+            removed_tag
+                .affected_deployed
+                .iter()
+                .map(|op| op.operation.as_str())
+                .collect::<Vec<_>>(),
+            vec!["OpSpecies"]
+        );
+
+        let removed_enum = response
+            .changes
+            .iter()
+            .find(|c| c.coordinate == "Region.JOHTO")
+            .expect("Region.JOHTO removed");
+        assert_eq!(removed_enum.severity, ImpactSeverity::Breaking);
+        assert_eq!(
+            removed_enum
+                .affected_deployed
+                .iter()
+                .map(|op| op.operation.as_str())
+                .collect::<Vec<_>>(),
+            vec!["OpSpecies"]
         );
     }
 }
