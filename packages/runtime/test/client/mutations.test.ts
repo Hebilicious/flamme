@@ -234,14 +234,30 @@ describe('behaviour 8 — mutations', () => {
     expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
   });
 
-  it('honors an explicit client cache-only policy for mutations', async () => {
-    const mock = createMockTransport();
-    mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
-    const client = createClient({ fetch: mock.fetch, cachePolicy: 'CacheOnly' });
-    const result = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
-    expect(result.errors?.[0]?.message).toBe('CacheMiss');
-    expect(mock.requests).toHaveLength(0);
-  });
+  it.each(['CacheAndNetwork', 'CacheOnly', 'CacheOrNetwork'] as const)(
+    'keeps mutations NetworkOnly by default when client cachePolicy is %s',
+    async (cachePolicy) => {
+      const mock = createMockTransport();
+      const client = createClient({
+        fetch: mock.fetch,
+        keys: KEYS,
+        defaultKeys: DEFAULT_KEYS,
+        cachePolicy,
+      });
+
+      const pending = client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
+      await flush();
+      expect(mock.inFlight).toBe(1);
+      mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
+
+      const result = await pending;
+      expect(mock.aborted).toBe(0);
+      expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
+      expect(result.source).toBe('network');
+      expect(result.errors).toBeNull();
+      expect(result.data?.toggleFavorite?.species?.favorite).toBe(true);
+    },
+  );
 
   it('mutate threads an AbortSignal to the transport and rolls the layer back', async () => {
     const { client, mock } = subject();

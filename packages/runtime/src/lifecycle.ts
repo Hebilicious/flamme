@@ -45,7 +45,6 @@ import { sameVariables } from './cache/read.js';
 import { buildRequest, marshalInputs } from './variables.js';
 import {
   isClientDisposed,
-  mutationPolicy,
   emptyResult,
   clientRequests,
   clientFragmentStatus,
@@ -100,6 +99,8 @@ export interface QueryLifecycleOptions<TData> {
   readonly onSubscriptionClose?: () => void;
   /** `Client.subscribe`'s accepted transport payload hook (additive). */
   readonly onSubscriptionPayload?: (result: QueryResult<TData>) => void;
+  /** `true` for one-shot calls (`Client.query`/`Client.mutate`) that await network settlement even under `CacheAndNetwork`. */
+  readonly awaitNetwork?: boolean;
 }
 
 /** The lifecycle every store is built on in v1. */
@@ -123,6 +124,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #onSubscriptionOpen: (() => void) | undefined;
   readonly #onSubscriptionClose: (() => void) | undefined;
   readonly #onSubscriptionPayload: ((result: QueryResult<TData>) => void) | undefined;
+  readonly #awaitNetwork: boolean;
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
@@ -149,6 +151,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#onSubscriptionOpen = options.onSubscriptionOpen;
     this.#onSubscriptionClose = options.onSubscriptionClose;
     this.#onSubscriptionPayload = options.onSubscriptionPayload;
+    this.#awaitNetwork = options.awaitNetwork === true;
     this.#variables =
       preMarshalled ??
       resolveInputVariables(
@@ -362,8 +365,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const resolved = this.#resending
       ? variables
       : resolveInputVariables(artifact, variables, client.config.scalars);
-    const fallback =
-      artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
+    const fallback = artifact.kind === 'mutation' ? 'NetworkOnly' : client.config.cachePolicy;
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
     if (!this.#resending) {
       this.#subscriptionPolicy = policy;
@@ -482,6 +484,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       }
     }
 
+    let backgroundOwned = false;
+    const releaseController = (): void => {
+      detach();
+      if (this.#controller === controller) {
+        this.#controller = null;
+      }
+    };
+
     try {
       if (entry !== null && joined) {
         const outcome = await this.#join(entry, requestId, generation, resolved, before);
@@ -505,10 +515,13 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         DEV && correlationId !== undefined && cause !== undefined && causes !== undefined
           ? { correlationId, cause, causes, startedAt, ctx }
           : undefined;
-      if (policy === 'CacheAndNetwork' && !pageRequest) {
+      if (policy === 'CacheAndNetwork' && !pageRequest && !this.#awaitNetwork) {
         this.#seed(ctx, true);
         const background = runPipeline(this.#plugins, ctx, { setup: false });
-        void this.#complete(background, entry, requestId, generation, before, traceMeta);
+        backgroundOwned = true;
+        void this.#complete(background, entry, requestId, generation, before, traceMeta).finally(
+          releaseController,
+        );
         return { result: this.#result, failure: undefined, aborted: false, abortReason: undefined };
       }
       const failure = await this.#complete(
@@ -526,9 +539,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         abortReason: state.abortReason,
       };
     } finally {
-      detach();
-      if (this.#controller === controller) {
-        this.#controller = null;
+      if (!backgroundOwned) {
+        releaseController();
       }
     }
   }
