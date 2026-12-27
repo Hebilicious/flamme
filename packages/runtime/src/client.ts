@@ -1565,7 +1565,9 @@ export type ResolvedArtifactInput<TInput> = unknown extends TInput
   ? Variables
   : [TInput] extends [never]
     ? Variables
-    : TInput;
+    : TInput extends Variables
+      ? TInput
+      : Variables;
 
 /** `true` when `TInput` has no required keys (`Record<string, never>`, all-optional, or untyped). */
 export type OptionalArtifactInput<TInput> =
