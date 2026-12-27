@@ -47,9 +47,10 @@ Register both mappers and Flamme's Vue `<fragment>` plugin in `tsconfig.json`:
 }
 ```
 
-In VS Code or Cursor, install **TypeScript Native Preview** (`TypeScriptTeam.native-preview`). In CI, check types with:
+In VS Code or Cursor, install **TypeScript Native Preview** (`TypeScriptTeam.native-preview`). In CI, check types and unread fragment fields in one pass with `flamme typecheck` (or run native `tsc --runExternalCode --noEmit` for `--watch` and `tsc -b`):
 
 ```bash
+pnpm exec flamme typecheck
 pnpm exec tsc --runExternalCode --noEmit
 ```
 
