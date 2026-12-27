@@ -1277,6 +1277,7 @@ interface StreamDeferredHtmlOptions extends StreamScriptOptions {
   readonly suffix?: string;
   readonly signal?: AbortSignal;
   readonly onCancel?: () => void;
+  readonly onFinally?: () => void;
 }
 ```
 

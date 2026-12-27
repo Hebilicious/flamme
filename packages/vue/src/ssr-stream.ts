@@ -57,6 +57,8 @@ export interface StreamDeferredHtmlOptions extends StreamScriptOptions {
   readonly signal?: AbortSignal;
   /** Invoked once if the response stream is cancelled, aborted, or errors before finishing. */
   readonly onCancel?: () => void;
+  /** Invoked once when the response stream ends, whether it completes normally, is cancelled, aborts, or errors. */
+  readonly onFinally?: () => void;
 }
 
 /** Client-side buffer object installed on `window[globalKey]` by streamed `<script>` chunks. */
@@ -390,25 +392,39 @@ export async function* streamDeferredChunks(
         ? [[undefined, options.stream]]
         : [];
 
-  let completed = false;
-  let cancelled = false;
-  const cancelOnce = (): void => {
-    if (cancelled) {
-      return;
-    }
-    cancelled = true;
+  let state: 'streaming' | 'completed' | 'cancelled' = 'streaming';
+  const closeStreams = (): void => {
     for (const [, stream] of namedStreams) {
       stream.close();
     }
-    options.onCancel?.();
+  };
+  const finishCancelled = (): void => {
+    if (state !== 'streaming') {
+      return;
+    }
+    state = 'cancelled';
+    closeStreams();
+    try {
+      options.onCancel?.();
+    } finally {
+      options.onFinally?.();
+    }
+  };
+  const finishCompleted = (): void => {
+    if (state !== 'streaming') {
+      return;
+    }
+    state = 'completed';
+    closeStreams();
+    options.onFinally?.();
   };
 
   const onAbort = (): void => {
-    cancelOnce();
+    finishCancelled();
   };
   const isAborted = (): boolean => options.signal?.aborted === true;
   if (isAborted()) {
-    cancelOnce();
+    finishCancelled();
     return;
   }
   options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -419,13 +435,13 @@ export async function* streamDeferredChunks(
     }
     for await (const chunk of iterateHtmlShell(options.shell, options.signal)) {
       if (isAborted()) {
-        cancelOnce();
+        finishCancelled();
         return;
       }
       yield chunk;
     }
     if (isAborted()) {
-      cancelOnce();
+      finishCancelled();
       return;
     }
     if (shellClose.length > 0) {
@@ -444,28 +460,24 @@ export async function* streamDeferredChunks(
 
     for await (const patch of mergePatchStreams(namedStreams, options.signal)) {
       if (isAborted()) {
-        cancelOnce();
+        finishCancelled();
         return;
       }
       yield renderPatchScriptChunk(patch, scriptOptions);
     }
 
     if (isAborted()) {
-      cancelOnce();
+      finishCancelled();
       return;
     }
     if (suffix.length > 0) {
       yield suffix;
     }
-    completed = true;
+    finishCompleted();
   } finally {
     options.signal?.removeEventListener('abort', onAbort);
-    if (!completed) {
-      cancelOnce();
-    } else {
-      for (const [, stream] of namedStreams) {
-        stream.close();
-      }
+    if (state === 'streaming') {
+      finishCancelled();
     }
   }
 }
@@ -493,8 +505,10 @@ export function streamDeferredHtml(options: StreamDeferredHtmlOptions): Readable
   const cleanupBridge = (): void => {
     options.signal?.removeEventListener('abort', forwardAbort);
   };
+  let started = false;
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
+      started = true;
       try {
         const next = await iterator.next();
         if (next.done === true) {
@@ -511,6 +525,10 @@ export function streamDeferredHtml(options: StreamDeferredHtmlOptions): Readable
     async cancel() {
       cleanupBridge();
       cancelController.abort();
+      if (!started) {
+        started = true;
+        await iterator.next().catch(() => undefined);
+      }
       await iterator.return(undefined).catch(() => undefined);
     },
   });

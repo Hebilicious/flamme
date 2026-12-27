@@ -425,4 +425,78 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     expect(returnCalls).toBeGreaterThanOrEqual(1);
     expect(onCancelCount).toBe(1);
   });
+
+  it('invokes onFinally once on normal completion, abort, cancel, and error', async () => {
+    const eventsNormal: string[] = [];
+    await new Response(
+      streamDeferredHtml({
+        shell: (async function* () {
+          yield '<div>done</div>';
+        })(),
+        onCancel: () => {
+          eventsNormal.push('cancel');
+        },
+        onFinally: () => {
+          eventsNormal.push('finally');
+        },
+      }),
+    ).text();
+    expect(eventsNormal).toEqual(['finally']);
+
+    const abortController = new AbortController();
+    const eventsAbort: string[] = [];
+    const parked = gate();
+    const abortStream = streamDeferredHtml({
+      shell: (async function* () {
+        yield '<div>start</div>';
+        parked.resolve();
+        await new Promise<never>(() => undefined);
+      })(),
+      signal: abortController.signal,
+      onCancel: () => {
+        eventsAbort.push('cancel');
+      },
+      onFinally: () => {
+        eventsAbort.push('finally');
+      },
+    });
+    const abortReader = abortStream.getReader();
+    await abortReader.read();
+    await abortReader.read();
+    await parked.promise;
+    abortController.abort();
+    await abortReader.read();
+    expect(eventsAbort).toEqual(['cancel', 'finally']);
+
+    const eventsPreStartCancel: string[] = [];
+    const preStartStream = streamDeferredHtml({
+      shell: (async function* () {
+        yield '<div>never</div>';
+      })(),
+      onCancel: () => {
+        eventsPreStartCancel.push('cancel');
+      },
+      onFinally: () => {
+        eventsPreStartCancel.push('finally');
+      },
+    });
+    await preStartStream.cancel();
+    expect(eventsPreStartCancel).toEqual(['cancel', 'finally']);
+
+    const eventsError: string[] = [];
+    const failingStream = streamDeferredHtml({
+      shell: (async function* () {
+        yield '<div>before-fail</div>';
+        throw new Error('shell boom');
+      })(),
+      onCancel: () => {
+        eventsError.push('cancel');
+      },
+      onFinally: () => {
+        eventsError.push('finally');
+      },
+    });
+    await expect(new Response(failingStream).text()).rejects.toThrow('shell boom');
+    expect(eventsError).toEqual(['cancel', 'finally']);
+  });
 });
