@@ -468,9 +468,8 @@ fn index_document(
                 .find(|field| field.name == name)
                 .is_some_and(|field| is_leaf_named_type(&field.type_node, &slots, &positions))
         };
-        let schema_key_valid = |name: &str| name == "__typename" || leaf(name);
         let invalid: Vec<&String> =
-            from_schema.iter().filter(|name| !schema_key_valid(name.as_str())).collect();
+            from_schema.iter().filter(|name| !leaf(name.as_str())).collect();
         if !invalid.is_empty() {
             diagnostics.push(
                 DiagnosticInput::error(
@@ -490,7 +489,7 @@ fn index_document(
             );
         }
         let schema_leaf: Vec<String> =
-            from_schema.iter().filter(|name| schema_key_valid(name.as_str())).cloned().collect();
+            from_schema.iter().filter(|name| leaf(name.as_str())).cloned().collect();
         let configured_keys =
             options.types.get(&entry.name).and_then(|config| config.keys.as_ref());
         let is_known_key = |name: &str| {
@@ -1912,7 +1911,7 @@ mod tests {
         let settings = object(
             "Settings",
             Vec::new(),
-            vec![key_directive(string_values(&["__typename"]))],
+            vec![key_directive(string_values(&["theme"]))],
             vec![field("theme", non_null(named("String")))],
         );
         let schema = document(vec![
@@ -1937,7 +1936,7 @@ mod tests {
         );
         let indexed = index(&schema, &options);
         assert_eq!(indexed.key_fields_for_type("Wizard"), ["__typename"]);
-        assert_eq!(indexed.key_fields_for_type("Settings"), ["__typename"]);
+        assert_eq!(indexed.key_fields_for_type("Settings"), ["theme"]);
         assert!(!indexed.is_embedded("Wizard"));
         assert_eq!(indexed.diagnostics.len(), 2, "{:?}", indexed.diagnostics);
         assert_eq!(indexed.diagnostics[0].code, "FLM1079");

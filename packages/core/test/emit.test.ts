@@ -658,9 +658,8 @@ describe('emitter', () => {
     const compiled = await compile(
       {
         'schema.graphql': schema,
-        'src/WizardA.gql': 'query WizardA { wizardA { step ...WizardCard } }',
+        'src/WizardA.gql': 'query WizardA { wizardA { step } }',
         'src/WizardB.gql': 'query WizardB { wizardB { step } }',
-        'src/WizardCard.gql': 'fragment WizardCard on Wizard { step }',
       },
       { types: { Wizard: { keys: ['__typename'] } } },
     );
