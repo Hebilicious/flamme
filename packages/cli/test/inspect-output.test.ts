@@ -160,8 +160,7 @@ describe('formatExplanation', () => {
     expect(text).toContain(
       '  ...Frag                   on Item  visible=false inlined @loading(value) arguments={"first":{"kind":"IntValue","value":"1"}}',
     );
-    expect(text).toContain('  on Node');
-    expect(text).not.toContain('  on Node                   on Node');
+    expect(text.split('\n')).toContain('  on Node');
   });
 
   it('prints (none) for every absent section', () => {

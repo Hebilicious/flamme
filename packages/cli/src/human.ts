@@ -130,7 +130,10 @@ export const flammeCliOutput: CliOutput = {
       value: (report) => formatUsage(report).join('\n'),
     }),
     cliFormat(schemaImpact, {
-      value: (report) => formatImpact(report).join('\n'),
+      value: (report) => {
+        const errors = report.diagnostics.filter((entry) => entry.severity === 'error');
+        return [...formatDiagnosticLines(errors), ...formatImpact(report)].join('\n');
+      },
     }),
     cliFormat(operationsDiff, {
       value: (report) => formatDiff(report).join('\n'),

@@ -391,6 +391,13 @@ describe('flamme check --human', () => {
       expect(output).not.toContain('FLM1068');
       expect(output).not.toContain('src/warn.ts');
     }
+
+    await project.write('src/BadParse.gql', 'query BadParse {\n');
+    project.clear();
+    expect(await run(['impact', 'server/schema.graphql', '--human'], project.io)).toBe(0);
+    const impactOutput = project.out.join('\n');
+    expect(impactOutput).toContain('error  FLM1011');
+    expect(impactOutput).not.toContain('FLM1068');
   });
 });
 
