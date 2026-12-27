@@ -794,7 +794,14 @@ fn emit_document_module(
             body.push(&quote_key(spread_name));
             body.push_line(": FragmentRef | undefined;");
         }
-        body.push_line("\t};");
+        body.push("\t}");
+        for nested in &unmasked_nested {
+            body.push(&format!(
+                " & __FlammeMaybeRefs<__FlammeFragmentNestedSpreads<{client_key}, {}>>",
+                json_string(nested),
+            ));
+        }
+        body.push_line(";");
         body.push_line("};");
         body.push_line("");
 
@@ -1219,8 +1226,14 @@ fn emit_document_module(
     if body.text.contains("__FlammeStripFragments<") {
         header.push_line("type __FlammeStripFragments<T> = T extends unknown ? Omit<T, \" $fragments\"> : never;");
     }
+    if body.text.contains("__FlammeMaybeRefs<") || body.text.contains("__FlammeConditionalInlined<")
+    {
+        header.push_line(
+            "type __FlammeMaybeRefs<S> = { readonly [K in keyof S]: S[K] | undefined };",
+        );
+    }
     if body.text.contains("__FlammeConditionalInlined<") {
-        header.push_line("type __FlammeConditionalInlined<T> = T extends unknown ? Partial<Omit<T, \" $fragments\">> & (T extends { readonly \" $fragments\": infer F } ? { readonly \" $fragments\": Partial<F> } : {}) : never;");
+        header.push_line("type __FlammeConditionalInlined<T> = T extends unknown ? Partial<Omit<T, \" $fragments\">> & (T extends { readonly \" $fragments\": infer F } ? { readonly \" $fragments\": __FlammeMaybeRefs<F> } : {}) : never;");
     }
     if body.text.contains("__FlammeToLoading<") {
         header.push_line("type __FlammeToLoading<T> = T extends readonly (infer E)[] ? ReadonlyArray<__FlammeToLoading<E>> : T extends object ? { readonly [K in keyof T]: K extends \" $fragments\" ? T[K] : __FlammeToLoading<T[K]> } : LoadingType;");
@@ -1413,7 +1426,6 @@ fn lower_into(
                 let sub_selection = match (&field.selection_set, field_type) {
                     (Some(sub), Some(ft)) => {
                         let named = unwrap_named_type(ft);
-                        let mut child_inlining = Vec::new();
                         Some(lower_selection(
                             ctx,
                             sub,
@@ -1423,7 +1435,7 @@ fn lower_into(
                                 loading: false,
                                 strip_locs: scope.strip_locs,
                             },
-                            &mut child_inlining,
+                            inlining,
                         ))
                     }
                     _ => None,
@@ -2320,7 +2332,7 @@ fn emit_object_selection(
                     json_string(frag_name),
                 );
                 if cond {
-                    writer.push(&format!(" & Partial<{term}>"));
+                    writer.push(&format!(" & __FlammeMaybeRefs<{term}>"));
                 } else {
                     writer.push(&format!(" & {term}"));
                 }
@@ -2947,10 +2959,14 @@ query WrapperHost {
         assert!(!emit_wrapper_key.contains("SpeciesName"));
         assert!(emit_wrapper_key.contains("SpeciesFlavor"));
         assert!(
-            !cm_wrapper_key.contains("SpeciesName"),
-            "$key must exclude @mask_disable spreads:\n{cm_wrapper_key}"
+            !cm_wrapper_key.contains("readonly SpeciesName:"),
+            "$key must exclude @mask_disable spreads as direct keys:\n{cm_wrapper_key}"
         );
-        assert!(cm_wrapper_key.contains("SpeciesFlavor"));
+        assert!(
+            cm_wrapper_key.contains("__FlammeFragmentNestedSpreads<\"default\", \"SpeciesName\">"),
+            "$key must propagate nested masked spreads from cross-file @mask_disable:\n{cm_wrapper_key}"
+        );
+        assert!(cm_wrapper_key.contains("readonly SpeciesFlavor: FragmentRef | undefined;"));
 
         let default_query = "\
 query DefaultUnmasked {
@@ -3004,6 +3020,18 @@ query DefaultUnmasked {
             cm_default_result.contains("SpeciesFlavor: FragmentRef;"),
             "@mask_enable must override defaultFragmentMasking: disable:\n{cm_default_result}"
         );
+
+        let recursive_sdl = "type Query { node: Node }\ntype Node { id: ID! child: Node }\n";
+        let recursive_proj = test_project(recursive_sdl);
+        let recursive_src =
+            "fragment Loop on Node {\n  id\n  child {\n    ...Loop @mask_disable\n  }\n}\n";
+        let recursive_res = recursive_proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/src/Loop.gql".into(),
+            content: recursive_src.into(),
+        });
+        assert!(recursive_res.diagnostics.is_empty());
+        assert!(recursive_res.text.contains("export type Loop$data ="));
+        assert_valid_mappings(&recursive_res.text, recursive_src, &recursive_res.mappings);
     }
 
     fn assert_valid_mappings(virtual_text: &str, original_text: &str, mappings: &[SpanMapSegment]) {

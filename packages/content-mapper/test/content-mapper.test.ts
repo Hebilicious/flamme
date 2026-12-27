@@ -752,6 +752,7 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
             module: 'ESNext',
             moduleResolution: 'bundler',
             strict: true,
+            exactOptionalPropertyTypes: true,
             noEmit: true,
             skipLibCheck: true,
           },
@@ -765,17 +766,38 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
       ),
       'src/SpeciesName.gql': 'fragment SpeciesName on Species { name }\n',
       'src/SpeciesFlavor.gql': 'fragment SpeciesFlavor on Species { flavor }\n',
+      'src/SpeciesGroup.gql': `
+        fragment SpeciesGroup on Species {
+          name
+          ...SpeciesFlavor
+        }
+      `,
+      'src/SpeciesOuter.gql': `
+        fragment SpeciesOuter on Species {
+          id
+          ...SpeciesGroup @mask_disable
+        }
+      `,
       'src/StatsAttack.gql': 'fragment StatsAttack on Stats { attack }\n',
       'src/Info.gql': `
-        query Info {
+        query Info($show: Boolean!) {
           species {
             id
             ...SpeciesName @mask_disable
             ...SpeciesFlavor @mask_enable
+            ...SpeciesGroup @mask_disable @include(if: $show)
             stats {
               hp
               ...StatsAttack
             }
+          }
+        }
+      `,
+      'src/ConditionalOnly.gql': `
+        query ConditionalOnly($show: Boolean!) {
+          species {
+            id
+            ...SpeciesGroup @mask_disable @include(if: $show)
           }
         }
       `,
@@ -791,14 +813,23 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         }
       `,
       'src/check.ts': `
+        import type { ConditionalOnly$result } from './ConditionalOnly.gql';
         import type { Info$result } from './Info.gql';
         import type { StatsUnmasked$result } from './StatsUnmasked.gql';
         import type { SpeciesFlavor$key } from './SpeciesFlavor.gql';
         import type { SpeciesName$key } from './SpeciesName.gql';
+        import type { SpeciesOuter$key } from './SpeciesOuter.gql';
         import type { StatsAttack$key } from './StatsAttack.gql';
 
         declare const info: Info$result;
+        declare const conditionalOnly: ConditionalOnly$result;
         declare const unmaskedStats: StatsUnmasked$result;
+        declare const outerKey: SpeciesOuter$key;
+        const transitiveFlavorKey: SpeciesFlavor$key = outerKey;
+        if (conditionalOnly.species !== null) {
+          const condFlavorKey: SpeciesFlavor$key = conditionalOnly.species;
+          void condFlavorKey;
+        }
         if (info.species !== null) {
           const name: string = info.species.name;
           const flavorKey: SpeciesFlavor$key = info.species;
@@ -806,7 +837,7 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
           const nameKey: SpeciesName$key = info.species;
           // @ts-expect-error embedded Stats must not carry $fragments
           const statsKey: StatsAttack$key = info.species.stats;
-          void [name, flavorKey, nameKey, statsKey];
+          void [name, flavorKey, nameKey, statsKey, transitiveFlavorKey];
         }
         if (unmaskedStats.species !== null) {
           const atk: number = unmaskedStats.species.stats.attack;
@@ -831,6 +862,7 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
             moduleResolution: 'bundler',
             allowArbitraryExtensions: true,
             strict: true,
+            exactOptionalPropertyTypes: true,
             noEmit: true,
             skipLibCheck: true,
           },
@@ -863,6 +895,7 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
             module: 'ESNext',
             moduleResolution: 'bundler',
             strict: true,
+            exactOptionalPropertyTypes: true,
             noEmit: true,
             skipLibCheck: true,
           },
@@ -905,5 +938,31 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
     const disabledCheck = await runTsc(join(disabledDir, 'tsconfig.json'));
     expect(disabledCheck.output).toBe('');
     expect(disabledCheck.code).toBe(0);
+
+    const disabledCfg = await loadConfig(disabledDir);
+    await emitDeclarations(disabledCfg);
+    await writeFiles(disabledDir, {
+      'tsconfig.decls.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            lib: ['ES2023', 'DOM'],
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            allowArbitraryExtensions: true,
+            strict: true,
+            exactOptionalPropertyTypes: true,
+            noEmit: true,
+            skipLibCheck: true,
+          },
+          include: ['schema.d.graphql.ts', 'src/**/*.ts'],
+        },
+        null,
+        2,
+      ),
+    });
+    const disabledDeclCheck = await runTsc(join(disabledDir, 'tsconfig.decls.json'));
+    expect(disabledDeclCheck.output).toBe('');
+    expect(disabledDeclCheck.code).toBe(0);
   }, 30_000);
 });
