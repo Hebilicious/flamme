@@ -182,7 +182,7 @@ export interface InvalidateOptions {
   readonly refetch?: boolean;
 }
 
-/** A direct JSON-safe field value or an updater function receiving the field's current cached value. */
+/** A direct field value or an updater function receiving the field's current cached value. */
 export type CacheFieldModifier =
   | ((current: unknown) => unknown)
   | string

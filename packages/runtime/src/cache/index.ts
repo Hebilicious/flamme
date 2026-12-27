@@ -375,7 +375,7 @@ export class Cache {
       if (next === undefined) {
         continue;
       }
-      pending.push({ field, link: resolved.link && isLinkTargetValue(next), next });
+      pending.push({ field, link: resolved.link, next });
     }
     if (pending.length === 0) {
       return;
