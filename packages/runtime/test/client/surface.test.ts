@@ -669,6 +669,21 @@ describe('the client surface', () => {
     expect(isClientDisposed(raw)).toBe(true);
   });
 
+  it('resolves internals through a forwarding JS Proxy wrapper', async () => {
+    const { client, mock } = subject();
+    const proxied = new Proxy(client, {
+      get(target, property, receiver): unknown {
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    mock.respond('Info', { data: infoPayload() });
+    const queried = await proxied.query<InfoData>(infoArtifact(), { variables: INFO_VARIABLES });
+    expect(queried.data?.species?.name).toBe('Bulbasaur');
+    expect(proxied.readQuery(infoArtifact(), INFO_VARIABLES).data?.species?.name).toBe('Bulbasaur');
+    proxied.dispose();
+    expect(isClientDisposed(proxied)).toBe(true);
+  });
+
   it('marshalInputs keeps an explicitly undefined variable from shadowing the default', () => {
     const artifact = {
       ...infoArtifact(),
