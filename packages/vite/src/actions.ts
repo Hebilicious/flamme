@@ -529,7 +529,7 @@ export async function ensurePrepared(state: PluginState, trigger: PrepareTrigger
     return;
   }
   const current = state.preparation;
-  if (current.status === 'ready') {
+  if (current.status === 'ready' && trigger !== 'build') {
     return;
   }
   if (current.status === 'failed' && trigger === 'lazy') {

@@ -178,41 +178,44 @@ async function runLateRootViteServer(virtual: boolean): Promise<{
     },
   ]);
 
-  const frontendDir = join(project.dir, 'app/frontend');
-  const scopeDir = join(project.dir, 'node_modules', '@flamme-graphql');
-  await mkdir(scopeDir, { recursive: true });
-  await symlink(RUNTIME_PKG_DIR, join(scopeDir, 'runtime'), 'dir');
-
-  const server = await createServer({
-    configFile: false,
-    logLevel: 'silent',
-    root: project.dir,
-    server: { middlewareMode: true },
-    plugins: [
-      flamme({ virtual }),
-      {
-        name: 'late-root-override',
-        config() {
-          return { root: frontendDir };
-        },
-      },
-    ],
-  });
-
   try {
-    const loaded: Record<string, unknown> = await server.ssrLoadModule(
-      join(frontendDir, 'src/entry.ts'),
-    );
-    return {
-      barrelName: String(loaded.barrelName),
-      artifactName: String(loaded.artifactName),
-      defaultKeys: Array.isArray(loaded.runtimeDefaultKeys)
-        ? loaded.runtimeDefaultKeys.map(String)
-        : [],
-      cacheKeysEqual: loaded.cacheKeysEqual === true,
-    };
+    const frontendDir = join(project.dir, 'app/frontend');
+    const scopeDir = join(project.dir, 'node_modules', '@flamme-graphql');
+    await mkdir(scopeDir, { recursive: true });
+    await symlink(RUNTIME_PKG_DIR, join(scopeDir, 'runtime'), 'dir');
+
+    const server = await createServer({
+      configFile: false,
+      logLevel: 'silent',
+      root: project.dir,
+      server: { middlewareMode: true },
+      plugins: [
+        flamme({ virtual }),
+        {
+          name: 'late-root-override',
+          config() {
+            return { root: frontendDir };
+          },
+        },
+      ],
+    });
+
+    try {
+      const loaded: Record<string, unknown> = await server.ssrLoadModule(
+        join(frontendDir, 'src/entry.ts'),
+      );
+      return {
+        barrelName: String(loaded.barrelName),
+        artifactName: String(loaded.artifactName),
+        defaultKeys: Array.isArray(loaded.runtimeDefaultKeys)
+          ? loaded.runtimeDefaultKeys.map(String)
+          : [],
+        cacheKeysEqual: loaded.cacheKeysEqual === true,
+      };
+    } finally {
+      await server.close();
+    }
   } finally {
-    await server.close();
     await project.cleanup();
   }
 }
