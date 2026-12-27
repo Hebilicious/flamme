@@ -72,7 +72,7 @@ Four decisions in this file shape the rest of the app:
 `src/client.ts` wraps `createFetchTransport` with an offline fallback and builds a per-app container with `createFlamme`:
 
 ```ts:src/client.ts (excerpt)
-import { browserAdapter, type LocalFirst } from '@flamme-graphql/local';
+import { browserAdapter, createLocalFirst, type LocalFirst } from '@flamme-graphql/local';
 import {
   GraphQLHttpError,
   HttpError,

@@ -2,9 +2,25 @@
  * `#build/flamme.mjs`: the build's clients, the page registry import and the module's options, as the
  * runtime plugin imports them.
  */
+import { runInNewContext } from 'node:vm';
+
 import { describe, expect, it } from 'vitest';
 
 import { PAYLOAD_KEY, clientTemplate } from '../src/template.js';
+
+/** Evaluates the generated `export const local = ...` factory with a stub `createLocalFirst`. */
+function evalLocalFactory(source: string): (name?: string) => unknown {
+  const match = /^export const local = (.+)$/mu.exec(source);
+  expect(match).not.toBeNull();
+  const evaluated: unknown = runInNewContext(`(${match?.[1] ?? 'undefined'})`, {
+    createLocalFirst: (options: Record<string, unknown>) => options,
+    DEFAULT_KEY: 'flamme.local.v1',
+  });
+  if (typeof evaluated !== 'function') {
+    throw new Error('expected generated local export to be a factory function');
+  }
+  return (name?: string): unknown => Reflect.apply(evaluated, undefined, [name]);
+}
 
 describe('the #build/flamme.mjs template', () => {
   it('imports one schema’s keys from $flamme and registers the pages', () => {
@@ -14,6 +30,7 @@ describe('the #build/flamme.mjs template', () => {
       forwardHeadersTo: [],
       prefetchLinks: true,
     });
+    expect(source).not.toContain('@flamme-graphql/local');
     expect(source).toBe(
       [
         "import { cacheKeys, defaultKeys, schemaHash } from '$flamme'",
@@ -31,7 +48,7 @@ describe('the #build/flamme.mjs template', () => {
     );
   });
 
-  it('imports each client’s keys from its own barrel', () => {
+  it('imports each client’s keys from its own barrel and namespaces default local keys per client', () => {
     const source = clientTemplate({
       clients: ['shop', 'cms'],
       forwardHeaders: [],
@@ -53,14 +70,16 @@ describe('the #build/flamme.mjs template', () => {
     expect(source).toContain('export const prefetchLinks = false');
     expect(source).toContain('export const devtools = false');
     expect(source).toContain(
-      'export const local = (name) => createLocalFirst(name === undefined ? {} : { key: `${DEFAULT_KEY}.${name}` })',
-    );
-    expect(source).toContain(
       'export const clients = [{ name: "shop", keys: keys0, defaultKeys: defaults0, schemaHash: schemaHash0 }, { name: "cms", keys: keys1, defaultKeys: defaults1, schemaHash: schemaHash1 }]',
     );
+
+    const factory = evalLocalFactory(source);
+    expect(factory(undefined)).toEqual({});
+    expect(factory('shop')).toEqual({ key: 'flamme.local.v1.shop' });
+    expect(factory('cms')).toEqual({ key: 'flamme.local.v1.cms' });
   });
 
-  it('serializes NuxtLocalOptions while omitting non-finite numeric defaults', () => {
+  it('serializes NuxtLocalOptions while omitting non-finite numeric defaults and namespacing per client', () => {
     const source = clientTemplate({
       clients: undefined,
       forwardHeaders: ['cookie'],
@@ -79,13 +98,17 @@ describe('the #build/flamme.mjs template', () => {
     expect(source).toContain(
       "import { createLocalFirst, DEFAULT_KEY } from '@flamme-graphql/local'",
     );
-    const match =
-      /^export const local = \(name\) => createLocalFirst\(\{ \.\.\.\((.+)\), \.\.\.\(name === undefined/mu.exec(
-        source,
-      );
-    expect(match).not.toBeNull();
-    expect(JSON.parse(match?.[1] ?? 'null')).toEqual({
+    const factory = evalLocalFactory(source);
+    expect(factory(undefined)).toEqual({
       key: 'app.local.v1',
+      retry: { initialDelayMs: 500, maxDelayMs: 5_000, factor: 2 },
+      user: 'u-1',
+      maxAge: 60_000,
+      queryMaxAge: { Site: 5_000 },
+      maxBytes: 1024 * 1024,
+    });
+    expect(factory('shop')).toEqual({
+      key: 'app.local.v1.shop',
       retry: { initialDelayMs: 500, maxDelayMs: 5_000, factor: 2 },
       user: 'u-1',
       maxAge: 60_000,

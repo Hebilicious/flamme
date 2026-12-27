@@ -149,6 +149,29 @@ describe('the multi-client container', () => {
     flamme.dispose();
   });
 
+  it('rejects reusing the same LocalFirst instance across multiple clients', () => {
+    const shared = createLocalFirst({ adapter: memoryAdapter(), events: null });
+    expect(() =>
+      createFlamme({
+        local: shared,
+        clients: {
+          shop: { fetch: transportFor('shopName', 'Lamp', []) },
+          cms: { fetch: transportFor('cmsTitle', 'About', []) },
+        },
+      }),
+    ).toThrowError(/cannot share one LocalFirst store instance/);
+    expect(() =>
+      createFlamme({
+        local: () => shared,
+        clients: {
+          shop: { fetch: transportFor('shopName', 'Lamp', []) },
+          cms: { fetch: transportFor('cmsTitle', 'About', []) },
+        },
+      }),
+    ).toThrowError(/one store mirrors one client/);
+    shared.dispose();
+  });
+
   it('serializes and hydrates every client independently (the SSR payload)', async () => {
     const log: string[] = [];
     const server = createFlamme({

@@ -4,7 +4,7 @@
  * `@flamme-graphql/local` or IndexedDB code, and `LOCAL_KEY` / `localFirstKey`
  * stay `Symbol.for`-identical to `@flamme-graphql/local/vue` without importing it.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -143,6 +143,17 @@ describe('FLM-246: @flamme-graphql/local decoupling', () => {
   it('shares Symbol.for injection keys with @flamme-graphql/local/vue without runtime imports', () => {
     expect(LOCAL_KEY).toBe(LOCAL_VUE_KEY);
     expect(localFirstKey('shop')).toBe(localVueFirstKey('shop'));
+  });
+
+  it('emits no @flamme-graphql/local imports anywhere in packages/vue/src so published declarations stay self-contained', () => {
+    const srcDir = join(REPO_ROOT, 'packages/vue/src');
+    for (const file of readdirSync(srcDir)) {
+      if (!file.endsWith('.ts')) {
+        continue;
+      }
+      const source = readFileSync(join(srcDir, file), 'utf8');
+      expect(source).not.toMatch(/from\s+['"]@flamme-graphql\/local/u);
+    }
   });
 
   it('bundles 0 bytes of @flamme-graphql/local and IndexedDB in non-local Vite production builds', async () => {

@@ -33,7 +33,7 @@ import {
   ROOT_RECORD,
   subscriptionEntriesOf,
 } from '@flamme-graphql/runtime';
-import type { LocalError, LocalFirst, LocalStatus } from '@flamme-graphql/local';
+import type { LocalError, LocalFirst, LocalStatus } from './local-types.js';
 
 import { activeStoresOf } from './stores.js';
 import {

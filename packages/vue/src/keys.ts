@@ -3,8 +3,9 @@
  * the variables comparison the variables watcher gates on, and a key for the once-per-site warnings.
  */
 import type { InjectionKey } from 'vue';
-import type { LocalFirst } from '@flamme-graphql/local';
 import type { Artifact, Variables } from '@flamme-graphql/runtime';
+
+import type { LocalFirst } from './local-types.js';
 
 /** Injection key for the app's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
 export const LOCAL_KEY: InjectionKey<LocalFirst> = Symbol.for('flamme.local');

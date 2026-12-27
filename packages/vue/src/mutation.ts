@@ -21,10 +21,9 @@ import type {
   ArtifactInput,
   GraphQLResponseError,
 } from '@flamme-graphql/runtime';
-import type { LocalError, LocalFirst, LocalMutationOutcome } from '@flamme-graphql/local';
-
 import { useClientFor } from './client.js';
 import { asVariables, isRecord, LOCAL_KEY, localFirstKey } from './keys.js';
+import type { LocalError, LocalFirst, LocalMutationOutcome } from './local-types.js';
 
 /** The recursive optional form of a mutation result, used for `optimistic` (§8.5). */
 export type DeepPartial<T> = T extends readonly (infer U)[]

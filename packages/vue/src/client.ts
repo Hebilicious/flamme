@@ -23,7 +23,6 @@ import {
   type InjectionKey,
 } from 'vue';
 import { createClient, createClientResolver } from '@flamme-graphql/runtime';
-import type { LocalFirst } from '@flamme-graphql/local';
 import type {
   Cache,
   CacheGcConfig,
@@ -43,6 +42,7 @@ import type {
 import { warnOnce } from './dev.js';
 import { setupFlammeDevtools, type DevtoolsHandle } from './devtools.js';
 import { LOCAL_KEY, localFirstKey } from './keys.js';
+import type { LocalFirst } from './local-types.js';
 
 /** Injection key for the per-app (per-request on the server) client. */
 export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
@@ -61,7 +61,11 @@ const installations = new WeakMap<Client, number>();
 
 /**
  * Builds one `LocalFirst` store per client in `createFlamme({ local })`.
+ *
  * Receives the client's declared name in multi-client apps, or `undefined` in single-client apps.
+ * In multi-client apps, return a distinct store with a distinct storage `key` per `clientName`
+ * (for example `createLocalFirst({ key: \`app.local.v1.${clientName}\` })`) so clients never overwrite
+ * each other's persisted snapshots or replay mutations through the wrong transport.
  */
 export type LocalFirstFactory = (clientName?: string) => LocalFirst;
 

@@ -20,9 +20,8 @@ import {
   type ComputedRef,
   type ShallowRef,
 } from 'vue';
-import type { LocalError, LocalFirst, LocalStatus, StoredMutation } from '@flamme-graphql/local';
-
 import { LOCAL_KEY, localFirstKey } from './keys.js';
+import type { LocalError, LocalFirst, LocalStatus, StoredMutation } from './local-types.js';
 
 /** The reactive sync state of the app's local-first store, plus the queue's controls. */
 export interface SyncStatusHandle {

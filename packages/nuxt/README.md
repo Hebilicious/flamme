@@ -8,6 +8,12 @@ Nuxt 5 module for [Flamme](https://github.com/Hebilicious/flamme): Vite build wi
 pnpm add @flamme-graphql/nuxt
 ```
 
+If you enable `flamme.local` for browser-only offline persistence, also install `@flamme-graphql/local`:
+
+```sh
+pnpm add @flamme-graphql/local
+```
+
 ## Usage
 
 ```ts
