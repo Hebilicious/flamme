@@ -129,6 +129,7 @@ describe('check JSON-first output', () => {
     expect(project.err).toEqual([]);
     const report = objectOf(project);
     expect(report['ok']).toBe(false);
+    expect(report['documents']).toBe(1);
     const records = membersOf(report, 'diagnostics');
     expect(records).toHaveLength(1);
     const record = records[0] ?? {};
@@ -150,7 +151,10 @@ describe('check JSON-first output', () => {
       'src/Broken.gql': 'query Broken { nope }\n',
     });
     expect(await run(['check'], project.io)).toBe(1);
-    const records = membersOf(objectOf(project), 'diagnostics');
+    const report = objectOf(project);
+    expect(report['ok']).toBe(false);
+    expect(report['documents']).toBe(2);
+    const records = membersOf(report, 'diagnostics');
     expect(records.map((record) => record['severity'])).toEqual(['error', 'warning']);
     const files = records.map((record) => String(record['file']));
     expect(files).toEqual([...files].toSorted((a, b) => a.localeCompare(b)));
