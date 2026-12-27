@@ -80,7 +80,7 @@ import {
   type TransportFn,
 } from '@flamme-graphql/runtime';
 import { createFlamme, type FlammeApp } from '@flamme-graphql/vue';
-import { cacheKeys, cacheMerge, defaultKeys } from '$flamme';
+import { cacheKeys, cacheMerge, defaultKeys } from 'virtual:flamme/runtime';
 import { RETIRED_MUTATION, withDeviceTeams } from './device-teams.js';
 import Teams from './documents/Teams.gql';
 import {
@@ -157,7 +157,7 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
 Key pieces in `createAppClient()`:
 
 - `createFetchTransport({ url: endpoint })` handles JSON POST bodies, automatic `Accept: multipart/mixed; deferSpec=20220824, application/json` for `@defer`/`@stream` operations, multipart response parsing, and typed `HttpError` / `GraphQLHttpError` failures.
-- `keys: cacheKeys`, `mergeTypes: cacheMerge`, and `defaultKeys` come straight from the generated `$flamme` barrel so runtime normalization matches `flamme.config.ts`.
+- `keys: cacheKeys`, `mergeTypes: cacheMerge`, and `defaultKeys` come straight from `virtual:flamme/runtime` (or from `$flamme` if you materialize `.flamme/` via `flamme({ virtual: false })` / `flamme generate` and map `"$flamme"` in `tsconfig.json`, as `apps/pokedex` does in the repo) so runtime normalization matches `flamme.config.ts`.
 - `local` persists the base cache layer to IndexedDB (with `localStorage` fallback), expires detail pages after 1 hour (`queryMaxAge`) while keeping catalog indexes for 24 hours (`maxAge`), and queues offline mutations durably.
 - `createTelemetryPlugin(telemetry)` attaches a `ClientPlugin` whose `end` hook counts real cache hits per `Client` instance (`WeakMap<Client, TelemetryStore>`), so SSR requests and tests never share module-level counters.
 
@@ -197,11 +197,11 @@ Awaiting `flamme.ready` before `createAppRouter` ensures restored IndexedDB snap
 
 ## 4. File-based routes, loaders, and prefetch
 
-`flammeRoutesPlugin()` scans `src/pages/**` and writes `$flamme/routes`. `src/routes.ts` passes those generated records to `createFlammeRouter` alongside two handwritten redirects (`/pokemon/:id` and the catch-all fallback):
+`flammeRoutesPlugin()` scans `src/pages/**` and exposes the route records via `virtual:flamme/routes` (or `$flamme/routes` when `.flamme/` is materialized on disk). `src/routes.ts` passes those records to `createFlammeRouter` alongside two handwritten redirects (`/pokemon/:id` and the catch-all fallback):
 
 ```ts:src/routes.ts (excerpt)
 import { createFlammeRouter, type FlammeRoute } from '@flamme-graphql/router/auto';
-import { records } from '$flamme/routes';
+import { records } from 'virtual:flamme/routes';
 
 export const handwrittenRoutes: readonly FlammeRoute[] = [
   {

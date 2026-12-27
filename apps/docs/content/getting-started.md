@@ -127,7 +127,9 @@ export default defineConfig({
 });
 ```
 
-By default (`virtual: true`), `flamme()` compiles documents in memory and serves compiled artifacts plus `virtual:flamme/runtime`, `virtual:flamme/routes`, and `virtual:flamme/manifest` directly to Vite. Pass `flamme({ virtual: false })` only if you want `.flamme/` written to disk.
+By default (`virtual: true`), `flamme()` compiles documents in memory and serves compiled `.gql` artifacts plus `virtual:flamme/runtime`, `virtual:flamme/routes`, and `virtual:flamme/manifest` directly to Vite without writing `.flamme/` or `.flamme/tsconfig.json`.
+
+If you prefer materialized `$flamme`, `$flamme/routes`, or multi-client `$flamme/<client>` barrel imports, pass `flamme({ virtual: false })` (or run `flamme generate`) and extend `./.flamme/tsconfig.json` (or map `"$flamme"` and `"$flamme/*"` under `compilerOptions.paths` in `tsconfig.json`) so TypeScript resolves the `$flamme/*` alias.
 
 ::: diagram From source files to the Vue runtime
 compile-pipeline
