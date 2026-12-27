@@ -717,4 +717,193 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
     expect(broken.output).toContain('FLM1011');
     expect(broken.output).toContain('Broken.gql');
   }, 30_000);
+
+  it('honors embedded keyability, @mask_disable, @mask_enable, and defaultFragmentMasking in content-mapper and --declarations', async () => {
+    const { emitDeclarations, loadConfig } = await import('@flamme-graphql/core');
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-cm-mask-emb-'));
+    tempDirs.push(dir);
+    await linkWorkspaceDeps(dir);
+
+    await writeFiles(dir, {
+      'schema.graphql': `
+        type Query {
+          species: Species
+        }
+        type Species {
+          id: ID!
+          name: String!
+          flavor: String
+          stats: Stats!
+        }
+        type Stats {
+          hp: Int!
+          attack: Int!
+        }
+      `,
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'tsconfig.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            lib: ['ES2023', 'DOM'],
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            strict: true,
+            noEmit: true,
+            skipLibCheck: true,
+          },
+          contentMappers: [
+            { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
+          ],
+          include: ['schema.graphql', 'src/**/*.ts', 'src/**/*.gql'],
+        },
+        null,
+        2,
+      ),
+      'src/SpeciesName.gql': 'fragment SpeciesName on Species { name }\n',
+      'src/SpeciesFlavor.gql': 'fragment SpeciesFlavor on Species { flavor }\n',
+      'src/StatsAttack.gql': 'fragment StatsAttack on Stats { attack }\n',
+      'src/Info.gql': `
+        query Info {
+          species {
+            id
+            ...SpeciesName @mask_disable
+            ...SpeciesFlavor @mask_enable
+            stats {
+              hp
+              ...StatsAttack
+            }
+          }
+        }
+      `,
+      'src/StatsUnmasked.gql': `
+        query StatsUnmasked {
+          species {
+            id
+            stats {
+              hp
+              ...StatsAttack @mask_disable
+            }
+          }
+        }
+      `,
+      'src/check.ts': `
+        import type { Info$result } from './Info.gql';
+        import type { StatsUnmasked$result } from './StatsUnmasked.gql';
+        import type { SpeciesFlavor$key } from './SpeciesFlavor.gql';
+        import type { SpeciesName$key } from './SpeciesName.gql';
+        import type { StatsAttack$key } from './StatsAttack.gql';
+
+        declare const info: Info$result;
+        declare const unmaskedStats: StatsUnmasked$result;
+        if (info.species !== null) {
+          const name: string = info.species.name;
+          const flavorKey: SpeciesFlavor$key = info.species;
+          // @ts-expect-error @mask_disable removes SpeciesName from $fragments
+          const nameKey: SpeciesName$key = info.species;
+          // @ts-expect-error embedded Stats must not carry $fragments
+          const statsKey: StatsAttack$key = info.species.stats;
+          void [name, flavorKey, nameKey, statsKey];
+        }
+        if (unmaskedStats.species !== null) {
+          const atk: number = unmaskedStats.species.stats.attack;
+          void atk;
+        }
+      `,
+    });
+
+    const cmCheck = await runTsc(join(dir, 'tsconfig.json'));
+    expect(cmCheck.output).toBe('');
+    expect(cmCheck.code).toBe(0);
+
+    const cfg = await loadConfig(dir);
+    await emitDeclarations(cfg);
+    await writeFiles(dir, {
+      'tsconfig.decls.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            lib: ['ES2023', 'DOM'],
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            allowArbitraryExtensions: true,
+            strict: true,
+            noEmit: true,
+            skipLibCheck: true,
+          },
+          include: ['schema.d.graphql.ts', 'src/**/*.ts'],
+        },
+        null,
+        2,
+      ),
+    });
+    const declCheck = await runTsc(join(dir, 'tsconfig.decls.json'));
+    expect(declCheck.output).toBe('');
+    expect(declCheck.code).toBe(0);
+
+    const disabledDir = await mkdtemp(join(tmpdir(), 'flamme-cm-mask-disable-'));
+    tempDirs.push(disabledDir);
+    await linkWorkspaceDeps(disabledDir);
+    await writeFiles(disabledDir, {
+      'schema.graphql':
+        'type Query { species: Species }\ntype Species { id: ID! name: String! flavor: String }\n',
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+        defaultFragmentMasking: 'disable',
+      };\n`,
+      'tsconfig.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            lib: ['ES2023', 'DOM'],
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            strict: true,
+            noEmit: true,
+            skipLibCheck: true,
+          },
+          contentMappers: [
+            { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
+          ],
+          include: ['schema.graphql', 'src/**/*.ts', 'src/**/*.gql'],
+        },
+        null,
+        2,
+      ),
+      'src/SpeciesName.gql': 'fragment SpeciesName on Species { name }\n',
+      'src/SpeciesFlavor.gql': 'fragment SpeciesFlavor on Species { flavor }\n',
+      'src/Info.gql': `
+        query Info {
+          species {
+            id
+            ...SpeciesName
+            ...SpeciesFlavor @mask_enable
+          }
+        }
+      `,
+      'src/check.ts': `
+        import type { Info$result } from './Info.gql';
+        import type { SpeciesFlavor$key } from './SpeciesFlavor.gql';
+        import type { SpeciesName$key } from './SpeciesName.gql';
+
+        declare const info: Info$result;
+        if (info.species !== null) {
+          const name: string = info.species.name;
+          const flavorKey: SpeciesFlavor$key = info.species;
+          // @ts-expect-error defaultFragmentMasking: disable unmasks bare spreads
+          const nameKey: SpeciesName$key = info.species;
+          // @ts-expect-error @mask_enable hides flavor from parent
+          const leakedFlavor: string | null = info.species.flavor;
+          void [name, flavorKey, nameKey, leakedFlavor];
+        }
+      `,
+    });
+    const disabledCheck = await runTsc(join(disabledDir, 'tsconfig.json'));
+    expect(disabledCheck.output).toBe('');
+    expect(disabledCheck.code).toBe(0);
+  }, 30_000);
 });
