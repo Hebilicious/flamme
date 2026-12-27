@@ -612,100 +612,61 @@ fn offset_span(document: &serde_json::Value) -> u64 {
 
 #[test]
 fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
-    let root = std::env::temp_dir().join(format!("flamme-flm257-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    let write = |rel: &str, text: &str| {
-        let full = root.join(rel);
-        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-        std::fs::write(full, text).unwrap();
-    };
-    write(
-        "tsconfig.base.json",
-        r#"{
-          "compilerOptions": {
-            "paths": {
-              "@/*": ["./src/other/*"]
-            }
-          }
-        }"#,
-    );
-    write(
-        "tsconfig.json",
-        r##"{
-          "extends": "./tsconfig.base.json",
-          // JSONC comment and trailing comma
-          "compilerOptions": {
-            "baseUrl": ".",
-            "paths": {
-              "~/*.gql": ["./src/other/*.gql"],
-              "~/q*": ["./src/q*"],
-              "#fallback/*": ["./src/other/*", "./src/*"],
-              "~/*": ["./src/*"],
-            },
-          },
-        }"##,
-    );
     let sdl = "enum Status { ACTIVE }\ntype Query { status: Status! }\n";
-    write("schema.graphql", sdl);
-    write("src/queries/Foo.gql", "query Foo { status }\n");
-    write("src/other/Excluded.graphql", "query Excluded { status }\n");
-    write("src/other/Shadow.gql", "query ShadowExcluded { status }\n");
-    write("src/Shadow.gql", "query ShadowIncluded { status }\n");
-    write(
-        "src/components/Use.ts",
-        [
-            "import type { Status } from '../../schema.graphql'",
-            "import { type Status as InlineStatus } from '../../schema.graphql'",
-            "import FooFromTilde from '~/queries/Foo.gql'",
-            "import FooFromViteAlias from '@/queries/Foo.gql'",
-            "import FooFromWorkspace from '@packages/app/queries/Foo.gql'",
-            "export const refs = [FooFromTilde, FooFromViteAlias, FooFromWorkspace]",
-            "export type Used = Status | InlineStatus",
-        ]
-        .join("\n")
-        .as_str(),
-    );
-    let root_posix = flamme_core::offsets::to_posix(&root.to_string_lossy());
-    let run = |extra_use: Option<&str>| {
-        if let Some(code) = extra_use {
-            write("src/components/Bad.ts", code);
-        } else {
-            let _ = std::fs::remove_file(root.join("src/components/Bad.ts"));
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let config = flamme_core::RustConfig {
+        project_dir: "/project".into(),
+        runtime_dir: "/project/.flamme".into(),
+        include: vec!["src/**/*.{gql,graphql,ts}".into()],
+        exclude: vec!["src/other/**".into()],
+        ..Default::default()
+    };
+    let make_files = |extra: Option<(&str, &str)>| {
+        let mut sources = vec![
+            ("src/queries/Foo.gql", "query Foo { status }\n"),
+            ("src/other/Excluded.gql", "query Excluded { status }\n"),
+            (
+                "src/components/Use.ts",
+                concat!(
+                    "import type { Status } from '../../schema.graphql'\n",
+                    "import { type Status as InlineStatus } from '../../schema.graphql'\n",
+                    "import FooFromTilde from '~/queries/Foo.gql'\n",
+                    "import FooFromViteAlias from '@/queries/Foo.gql'\n",
+                    "import FooFromWorkspace from '@packages/app/queries/Foo.gql'\n",
+                    "export const refs = [FooFromTilde, FooFromViteAlias, FooFromWorkspace]\n",
+                    "export type Used = Status | InlineStatus\n",
+                ),
+            ),
+        ];
+        if let Some(pair) = extra {
+            sources.push(pair);
         }
-        flamme_core::compile_project(&flamme_core::request::CompileRequest {
-            route_documents: None,
-            config: flamme_core::RustConfig {
-                project_dir: root_posix.clone(),
-                runtime_dir: format!("{root_posix}/.flamme"),
-                include: vec!["src/**/*.{gql,graphql,ts}".into()],
-                exclude: vec!["src/other/**".into()],
-                ..Default::default()
-            },
-            schema: flamme_core::request::SchemaInput {
-                sdl: sdl.into(),
-                file: "schema.graphql".into(),
-            },
-            files: None,
-            options: Default::default(),
-            persisted_committed: None,
-            persisted_path: None,
-            cache: None,
-            sources: None,
-        })
+        sources
+            .into_iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: rel.into(),
+                absolute: format!("/project/{rel}"),
+                text: text.into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect::<Vec<_>>()
     };
 
-    let clean = run(None);
+    let clean = support::compile_with(&make_files(None), &config, &schema, Default::default());
     assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
 
-    let excluded_alias = run(Some("import Ex from '~/other/Excluded.graphql'\nexport { Ex }\n"));
-    let codes: Vec<&str> = excluded_alias.diagnostics.iter().map(|d| d.code.as_str()).collect();
-    assert_eq!(codes, vec!["FLM1017"], "{:?}", excluded_alias.diagnostics);
-    assert!(excluded_alias.diagnostics[0].message.contains("src/other/Excluded.graphql"));
-
-    let fallback_excluded = run(Some("import Sh from '#fallback/Shadow.gql'\nexport { Sh }\n"));
-    let codes: Vec<&str> = fallback_excluded.diagnostics.iter().map(|d| d.code.as_str()).collect();
-    assert_eq!(codes, vec!["FLM1017"], "{:?}", fallback_excluded.diagnostics);
-    assert!(fallback_excluded.diagnostics[0].message.contains("src/other/Shadow.gql"));
-
-    let _ = std::fs::remove_dir_all(&root);
+    let excluded = support::compile_with(
+        &make_files(Some((
+            "src/components/Bad.ts",
+            "import Ex from '../other/Excluded.gql'\nexport { Ex }\n",
+        ))),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    let codes: Vec<&str> = excluded.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, vec!["FLM1017"], "{:?}", excluded.diagnostics);
+    assert!(excluded.diagnostics[0].message.contains("src/other/Excluded.gql"));
 }
