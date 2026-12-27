@@ -84,6 +84,10 @@ export function createAuthTransport(
     return new Promise<string | null>((resolve, reject) => {
       const onAbort = () =>
         reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
       signal.addEventListener('abort', onAbort, { once: true });
       pending.then(
         (token) => {
