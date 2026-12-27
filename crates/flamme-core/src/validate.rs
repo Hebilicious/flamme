@@ -1368,33 +1368,27 @@ fn root_type_of(definition: &Definition, view: &SchemaView) -> Option<String> {
 
 /// True when nothing a spread can land on is addressable (§4.5.1, K1).
 fn unaddressable_type(view: &SchemaView, type_name: &str) -> bool {
-    if view.is_root_type(type_name) {
-        return false;
-    }
     let concrete = view.possible_types(type_name);
-    !concrete.is_empty()
-        && concrete.iter().all(|name| !view.is_root_type(name) && view.is_embedded(name))
+    !concrete.is_empty() && concrete.iter().all(|name| view.is_embedded(name))
 }
 
-/// True when `field` is a declared non-list scalar or enum field on every possible concrete type
-/// of `parent`.
-fn has_leaf_field(view: &SchemaView, parent: &str, field: &str) -> bool {
-    let concrete = view.possible_types(parent);
-    !concrete.is_empty()
-        && concrete.iter().all(|type_name| {
-            view.field_def(type_name, field).is_some_and(|entry| {
-                let unwrapped = match &entry.type_node {
-                    TypeNode::NonNull(inner) => inner.type_node.as_ref(),
-                    other => other,
-                };
-                matches!(unwrapped, TypeNode::Named(named) if view.is_leaf(&named.name.value))
-            })
-        })
+/// True when `parent` directly declares a non-list scalar `id` field.
+fn has_scalar_id_field(view: &SchemaView, parent: &str) -> bool {
+    view.field_def(parent, "id").is_some_and(|entry| {
+        let unwrapped = match &entry.type_node {
+            TypeNode::NonNull(inner) => inner.type_node.as_ref(),
+            other => other,
+        };
+        matches!(
+            unwrapped,
+            TypeNode::Named(named) if view.kind(&named.name.value) == Some(SchemaTypeKind::Scalar)
+        )
+    })
 }
 
 /// Builds the `FLM1023` hint without recommending a non-existent `id` key field.
 fn unaddressable_hint(view: &SchemaView, parent: &str) -> String {
-    if has_leaf_field(view, parent, "id") {
+    if has_scalar_id_field(view, parent) {
         return format!(
             "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [\"id\"] }} }}) to make the fragment addressable, or use @mask_disable"
         );
@@ -3683,6 +3677,7 @@ fn walk_spread(
     check_spread_condition_scope(ctx, spread, &name, diagnostics);
     if spread_hands_out_reference(ctx, spread)
         && let Some(parent) = parent_type
+        && !view.is_root_type(parent)
         && unaddressable_type(view, parent)
     {
         diagnostics.push(

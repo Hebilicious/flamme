@@ -605,11 +605,13 @@ fn flm1023_skips_root_types_and_unmasked_spreads_and_checks_id_field_for_hint() 
     let schema = flamme_core::request::SchemaInput {
         sdl: "\
 schema { query: RootQuery mutation: RootMutation subscription: RootSubscription }
-type RootQuery { pageInfo: PageInfo! unkeyedWithId: UnkeyedWithId! }
+enum TagId { A B }
+type RootQuery { pageInfo: PageInfo! unkeyedWithId: UnkeyedWithId! enumId: EnumId! }
 type RootMutation { ok: Boolean! }
 type RootSubscription { tick: Int! }
 type PageInfo { hasNextPage: Boolean! endCursor: String }
 type UnkeyedWithId { id: ID! label: String! }
+type EnumId { id: TagId! label: String! }
 "
         .into(),
         file: "schema.graphql".into(),
@@ -674,13 +676,24 @@ type UnkeyedWithId { id: ID! label: String! }
             ..Default::default()
         },
         &[
-            ("src/Q.gql", "query Q { unkeyedWithId { ...WithIdFields } }"),
+            ("src/Q.gql", "query Q { unkeyedWithId { ...WithIdFields } enumId { ...EnumIdFields } }"),
             ("src/WithIdFields.gql", "fragment WithIdFields on UnkeyedWithId { label }"),
+            ("src/EnumIdFields.gql", "fragment EnumIdFields on EnumId { label }"),
         ],
     );
     let with_id_warnings: Vec<&Diagnostic> =
         custom_default_keys.diagnostics.iter().filter(|d| d.code == "FLM1023").collect();
-    assert_eq!(with_id_warnings.len(), 1, "{:?}", with_id_warnings);
-    let with_id_hint = with_id_warnings[0].hint.as_deref().expect("hint");
-    assert!(with_id_hint.contains("keys: [\"id\"]"), "expected id hint: {with_id_hint}");
+    assert_eq!(with_id_warnings.len(), 2, "{:?}", with_id_warnings);
+    let scalar_id_hint = with_id_warnings
+        .iter()
+        .find(|d| d.message.contains("UnkeyedWithId"))
+        .and_then(|d| d.hint.as_deref())
+        .expect("scalar id hint");
+    assert!(scalar_id_hint.contains("keys: [\"id\"]"), "expected id hint: {scalar_id_hint}");
+    let enum_id_hint = with_id_warnings
+        .iter()
+        .find(|d| d.message.contains("EnumId"))
+        .and_then(|d| d.hint.as_deref())
+        .expect("enum id hint");
+    assert!(!enum_id_hint.contains("keys: [\"id\"]"), "unexpected enum id hint: {enum_id_hint}");
 }
