@@ -1819,7 +1819,7 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1007 | any `graphql.validate` failure (unknown field, unknown argument, unknown type, missing required argument, wrong argument type, undefined/unused variable, impossible fragment spread) | the `graphql` message, prefixed with the source position |
 | FLM1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by flamme 0.x; it is reserved (see spec/spec.md §7.11).` |
 | FLM1009 | more than one `@paginate` field in one document | `Document "Info" paginates two fields ("moves", "pokemon"); only one paginated field per document is supported.` |
-| FLM1010 | two standalone documents share a basename | `Ambiguous document filename "Info.gql": src/routes/Info.gql and src/other/Info.gql cannot both be imported as './Info.gql'.` |
+| FLM1010 | retired (previously banned duplicate `.gql` basenames; `ambient.d.ts` now disambiguates shared basenames by shortest unique trailing path suffix) | — |
 | FLM1011 | GraphQL syntax parse error | `<path:line:col> cannot parse the document: <message>` |
 | FLM1012 | `@list` name reused for a different element type | `List "FavoriteSpecies" is also declared on type "Move" at …` |
 | FLM1013 | `@loading(count:)` on a non-list field | `@loading(count: 3) requires a list field; "name" is Species.name.` |
@@ -1932,7 +1932,7 @@ semantic and never sorted.
 
 ```
 .flamme/
-├── ambient.d.ts          # module declarations for .gql/.graphql imports (one per basename, FLM1010)
+├── ambient.d.ts          # module declarations for .gql/.graphql imports (by basename or shortest unique trailing path)
 ├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
 ├── runtime/index.ts      # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
 │                         #   and the compiler/runtime version stamps
@@ -5152,7 +5152,7 @@ candidate wins. The retirement of the named-document handle API is recorded in `
 **Nuxt convention (`routing.convention: 'nuxt'`).** Under `@flamme-graphql/nuxt`, Nuxt owns `app/pages/`
 and `app/layouts/`. Route loaders use `<stem>.page.{gql,graphql,ts}` beside `<stem>.vue` or script pages
 (`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.mjs`), leaving plain `*.gql` files in `app/pages/` as standalone
-queries or fragments, with `FLM1010` exempting only `*.page.<ext>` and `*.layout.<ext>`). Static Nuxt
+queries or fragments, with `ambient.d.ts` excluding `*.page.<ext>` and `*.layout.<ext>`). Static Nuxt
 layouts (`app/layouts/<name>.layout.{gql,graphql,ts}`, defaulting to `default` and honoring static string
 literals in `definePageMeta({ layout })` across both `.vue` SFCs and script pages) compose with matched
 page loaders into one request; runtime-dynamic layouts (`setPageLayout()` or non-literal expressions) are

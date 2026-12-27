@@ -53,7 +53,7 @@ describe('the routing document exemption', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  it('still reports FLM1010 for two hand-written documents of one basename', async () => {
+  it('allows two hand-written documents in different directories sharing a basename', async () => {
     const project = await createFixtureProject({
       'flamme.config.ts': `export default { schemaPath: './server/schema.graphql', include: ['src/**/*.{gql,graphql}'] }\n`,
       'server/schema.graphql': SCHEMA,
@@ -66,7 +66,7 @@ describe('the routing document exemption', () => {
         project.root,
       );
       const result = await generate(config, { check: true });
-      expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['FLM1010']);
+      expect(result.diagnostics).toEqual([]);
     } finally {
       await project.dispose();
     }

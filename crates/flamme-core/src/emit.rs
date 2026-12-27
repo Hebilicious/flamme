@@ -3088,13 +3088,41 @@ fn escape_ts_single_quoted(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
+/// Computes the shortest unique trailing POSIX path suffix for each `relative_path`.
+///
+/// A unique basename stays `<basename>` (for example `Info.gql`); colliding basenames expand
+/// upward one directory segment at a time until unique (for example `teams/Details.gql` and
+/// `users/Details.gql`).
+fn shortest_unique_suffixes(paths: &[&str]) -> Vec<String> {
+    let segments: Vec<Vec<&str>> = paths.iter().map(|path| path.split('/').collect()).collect();
+    segments
+        .iter()
+        .enumerate()
+        .map(|(index, segs)| {
+            for len in 1..=segs.len() {
+                let tail = &segs[segs.len() - len..];
+                let unique = segments.iter().enumerate().all(|(other_index, other)| {
+                    other_index == index
+                        || other.len() < len
+                        || &other[other.len() - len..] != tail
+                });
+                if unique {
+                    return tail.join("/");
+                }
+            }
+            segs.join("/")
+        })
+        .collect()
+}
+
 /// Module declarations for standalone `.gql`/`.graphql` document imports, keyed by actual source
-/// file basename and covering both operations and fragments with default and named exports matching
-/// the Vite module surface (`packages/vite/src/actions.ts`).
+/// file basename (or shortest unique trailing path suffix when multiple folders share a basename)
+/// and covering both operations and fragments with default and named exports matching the Vite
+/// module surface (`packages/vite/src/actions.ts`).
 pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
     let routing = crate::validate::RoutingPathMatcher::new(config);
-    let mut entries: Vec<(String, &str)> = Vec::new();
+    let mut raw_entries: Vec<(&str, &str)> = Vec::new();
     for document in documents {
         if document.document.surface != crate::extract::DocumentSurface::File {
             continue;
@@ -3104,16 +3132,24 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
         if !config.routing.has_document_extension(basename) || routing.matches(relative) {
             continue;
         }
-        entries.push((basename.to_string(), document.name.as_str()));
+        if !raw_entries.iter().any(|(path, _)| *path == relative) {
+            raw_entries.push((relative, document.name.as_str()));
+        }
     }
+    let paths: Vec<&str> = raw_entries.iter().map(|(path, _)| *path).collect();
+    let suffixes = shortest_unique_suffixes(&paths);
+    let mut entries: Vec<(String, &str)> = suffixes
+        .into_iter()
+        .zip(raw_entries.into_iter().map(|(_, name)| name))
+        .collect();
     entries.sort_by(|a, b| compare_names(&a.0, &b.0).then_with(|| compare_names(a.1, b.1)));
     let mut seen: Vec<String> = Vec::new();
-    for (basename, name) in entries {
-        if seen.contains(&basename) {
+    for (suffix, name) in entries {
+        if seen.contains(&suffix) {
             continue;
         }
-        seen.push(basename.clone());
-        let specifier = escape_ts_single_quoted(&format!("*/{basename}"));
+        seen.push(suffix.clone());
+        let specifier = escape_ts_single_quoted(&format!("*/{suffix}"));
         lines.push(format!("declare module '{specifier}' {{"));
         lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));
         lines.push(format!("\texport {{ document as {name} }}"));

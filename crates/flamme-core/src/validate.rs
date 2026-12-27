@@ -326,13 +326,12 @@ fn directive_removal_fix(
 
 /// Builds the project-wide fragment/list index over the extracted documents.
 pub fn prepare_project(
-    config: &RustConfig,
+    _config: &RustConfig,
     schema: &SchemaIndex,
     documents: &[RawDocument],
 ) -> PreparedProject {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let routing_matcher = RoutingPathMatcher::new(config);
-    let mut index = index_project(documents, schema, &mut diagnostics, &routing_matcher);
+    let mut index = index_project(documents, schema, &mut diagnostics);
     register_lists(documents, schema, &mut index, &mut diagnostics);
     PreparedProject { index, diagnostics }
 }
@@ -565,16 +564,11 @@ pub fn field_response_key(field: &Field) -> &str {
     field.response_key()
 }
 
-/// Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1020.
-///
-/// FLM1010 skips the routing convention's own documents, which nothing imports by path: the
-/// colocated `+page.gql`/`+layout.gql` names, and Nuxt `*.page.<ext>`/`*.layout.<ext>` documents
-/// under the configured pages/layouts directories.
+/// Builds the fragment/list index and reports FLM1004 and FLM1020.
 fn index_project(
     documents: &[RawDocument],
     _schema: &SchemaIndex,
     diagnostics: &mut Vec<Diagnostic>,
-    routing: &RoutingPathMatcher<'_>,
 ) -> DocumentIndex {
     let mut operations: Vec<usize> = Vec::new();
     let mut fragments: HashMap<String, FragmentDefinition> = HashMap::new();
@@ -737,47 +731,6 @@ fn index_project(
             .with_hint("artifact filenames must stay unique when lowercased so TypeScript forceConsistentCasingInFileNames and case-insensitive filesystems do not collide")
             .build(),
         );
-    }
-
-    let mut by_basename: HashMap<String, usize> = HashMap::new();
-    for (position, document) in documents.iter().enumerate() {
-        if document.surface != DocumentSurface::File
-            || document.surface == DocumentSurface::Composed
-            || routing.matches(&document.relative_path)
-        {
-            continue;
-        }
-        let basename = document
-            .relative_path
-            .rsplit('/')
-            .next()
-            .unwrap_or(document.relative_path.as_str())
-            .to_string();
-        if let Some(existing) = by_basename.get(&basename) {
-            let existing = &documents[*existing];
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1010",
-                    format!(
-                        "Ambiguous document filename \"{basename}\": {} and {} cannot both be imported as './{basename}'.",
-                        existing.relative_path, document.relative_path
-                    ),
-                    location_at(&document.source, &document.relative_path, document.offset, 1),
-                )
-                .with_related(vec![RelatedInformation {
-                    message: "the other document with this filename".to_string(),
-                    location: location_at(
-                        &existing.source,
-                        &existing.relative_path,
-                        existing.offset,
-                        1,
-                    ),
-                }])
-                .build(),
-            );
-            continue;
-        }
-        by_basename.insert(basename, position);
     }
 
     DocumentIndex {
