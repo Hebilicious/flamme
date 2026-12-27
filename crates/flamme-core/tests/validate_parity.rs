@@ -478,32 +478,26 @@ fn unported_rules_are_named() {
 
 #[test]
 fn case_insensitive_artifact_filename_collisions_report_flm1020() {
-    let sdl = "type Milestone { id: ID! title: String! }\ntype Query { milestone: Milestone }";
-    let compile_case = |sources: &[(&str, &str)]| {
-        let files: Vec<flamme_core::extract::SourceFile> = sources
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Milestone { id: ID! title: String! }\ntype Query { milestone: Milestone }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let compile = |sources: &[(&str, &str)]| {
+        let files: Vec<_> = sources
             .iter()
-            .map(|(relative, text)| flamme_core::extract::SourceFile {
-                relative: (*relative).into(),
-                absolute: format!("/project/{relative}"),
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: (*rel).into(),
+                absolute: format!("/project/{rel}"),
                 text: (*text).into(),
                 size: text.len() as u64,
                 mtime_ms: 0.0,
             })
             .collect();
-        let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
-        let schema =
-            flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
-        support::compile_with(
-            &files,
-            &config,
-            &schema,
-            flamme_core::request::CompileOptions::default(),
-        )
+        support::compile_with(&files, &config, &schema, Default::default())
     };
-
-    for (label, expected_first, expected_second, sources) in [
+    for (first, second, sources) in [
         (
-            "operation vs fragment",
             "src/Milestone.fragment.gql",
             "src/milestone.query.gql",
             &[
@@ -512,7 +506,6 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
             ][..],
         ),
         (
-            "operation vs operation",
             "src/a.gql",
             "src/b.gql",
             &[
@@ -521,7 +514,6 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
             ][..],
         ),
         (
-            "fragment vs fragment",
             "src/a.gql",
             "src/b.gql",
             &[
@@ -531,28 +523,19 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
             ][..],
         ),
     ] {
-        let response = compile_case(sources);
+        let response = compile(sources);
         let collisions: Vec<&Diagnostic> =
             response.diagnostics.iter().filter(|d| d.code == "FLM1020").collect();
-        assert_eq!(
-            collisions.len(),
-            1,
-            "{label}: expected 1 FLM1020, got {:?}",
-            response.diagnostics
-        );
-        assert_eq!(collisions[0].location.file, expected_second);
+        assert_eq!(collisions.len(), 1, "{:?}", response.diagnostics);
+        assert_eq!(collisions[0].location.file, second);
         let related = collisions[0].related.as_ref().expect("related location");
         assert_eq!(related.len(), 1);
-        assert_eq!(related[0].location.file, expected_first);
-        assert!(
-            response.files.is_empty(),
-            "{label}: no artifacts should emit on case-insensitive collision"
-        );
+        assert_eq!(related[0].location.file, first);
+        assert!(response.files.is_empty());
     }
-
-    let clean = compile_case(&[
+    let clean = compile(&[
         ("src/milestone.query.gql", "query milestone { milestone { id ...MilestoneDetail } }"),
         ("src/MilestoneDetail.gql", "fragment MilestoneDetail on Milestone { title }"),
     ]);
-    assert!(clean.diagnostics.is_empty(), "distinct names compile cleanly: {:?}", clean.diagnostics);
+    assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
 }
