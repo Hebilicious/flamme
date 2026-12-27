@@ -1787,10 +1787,7 @@ name; there is no import statement for fragments and no per-file scoping. Conseq
 * A spread with no definition anywhere is FLM1001 UnknownFragment. The message includes the spread's
   `file:line:column`, computed from the document offset plus the block offset (`loc.start.offset + n`, then
   a line/column binary search over newline offsets, as Houdini does `[extraction-and-vite.md B.1]`).
-* A fragment that no root operation can reach is FLM1002 UnusedFragment (warning, so standalone cache-only or `readFragment` fragments still emit artifacts). The Pokedex
-  requirement is explicit that a fragment used by a child but not reachable from a route document must fail
-  the build `[pokedex-example-spec.md H.1]`, and colocation makes dead fragments common
-  `[fragments-first-class.md F risk 8]`.
+* A fragment that no root operation can reach is FLM1002 UnusedFragment (warning, so standalone cache-only or `readFragment` fragments still emit artifacts while colocation dead fragments remain visible `[fragments-first-class.md F risk 8]`).
 * Reachability is computed over the spread graph from every operation (query, mutation, subscription) in the
   project, following spreads inside fragments. A project with **zero** operations and at least one fragment
   reports every fragment as unreachable, with a hint naming the likely cause (`include` glob mismatch).
