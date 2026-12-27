@@ -134,8 +134,8 @@ with a **Run check** button.
 
 `test/checks.test.ts` runs every proof the content declares against a CI host and fails when the claim
 does not hold, printing what the check observed. It also asserts that every proof names a registered
-check and that no registered check is unnamed, so neither side can drift. 27 checks back 28 proof
-blocks: `fragment-sees-cache-write` is claimed on both `cache.md` and `fragments.md`.
+check and that no registered check is unnamed, so neither side can drift. 27 checks back 27 proof
+blocks, with every proof block's `id` matching its registered `check` name.
 
 Two of the checks are about the list and pagination surface, whose compiler half only exists in Node:
 the fixture project under `fixtures/proof-project/` is compiled by the **published CLI** into
