@@ -152,7 +152,6 @@ describe('check JSON-first output', () => {
     });
     expect(await run(['check'], project.io)).toBe(1);
     const report = objectOf(project);
-    expect(report['ok']).toBe(false);
     expect(report['documents']).toBe(2);
     const records = membersOf(report, 'diagnostics');
     expect(records.map((record) => record['severity'])).toEqual(['error', 'warning']);

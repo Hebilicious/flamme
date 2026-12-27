@@ -1494,11 +1494,6 @@ export interface CompilerPlugin {
     document: IrDocument,
     context: PluginContext,
   ): IrDocument | undefined | Promise<IrDocument | undefined>
-  /** Plans composed route documents after discovery and parsing. */
-  routeDocuments?(
-    input: RouteDocumentInput,
-    context: PluginContext,
-  ): RouteDocumentResult | undefined | Promise<RouteDocumentResult | undefined>
   /** @deprecated Unsupported in the Rust compiler (fails with `FLM2005`); validation runs in Rust. */
   validate?(document: IrDocument, diagnostics: DiagnosticSink): void
   beforeEmit?(context: PluginContext): unknown
@@ -1596,7 +1591,6 @@ cannot change the artifact shape (the emitter is closed), so the seam is the sta
 | `beforeExtract` | after the schema, before discovery | observe; read the config |
 | `afterExtract` | mid-compile AST stage | `@deprecated` — unsupported (`FLM2005`; runs in Rust) |
 | `transformDocument` | mid-compile IR stage | `@deprecated` — unsupported (`FLM2005`; IR lives in Rust) |
-| `routeDocuments` | once, after discovery and parsing | return synthetic composed route documents |
 | `validate` | mid-compile validation stage | `@deprecated` — unsupported (`FLM2005`; runs in Rust) |
 | `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit`, or call `ctx.report()` |
 | `afterEmit` | once, after the tree is on disk (not in check mode) | observe `ctx.written` |
