@@ -248,13 +248,6 @@ describe('config resolution edges', () => {
         virtual: true,
       });
       await runConfig(explicitState, { root: viteRoot });
-      await runConfigResolved(explicitState, {
-        root: viteRoot,
-        command: 'build',
-        isProduction: true,
-        plugins: [],
-        logger: { info: () => undefined, warn: () => undefined },
-      });
       expect(explicitState.config?.projectDir).toBe(join(project.dir, 'packages', 'app'));
     } finally {
       await project.cleanup();

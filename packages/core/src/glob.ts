@@ -113,53 +113,20 @@ function externalWalkTargets(resolvedRoot: string, include: readonly string[]): 
       if (normalized !== '..' && !normalized.startsWith('../')) {
         continue;
       }
-      const segments = normalized.split('/');
       const staticSegments: string[] = [];
-      for (const segment of segments) {
+      for (const segment of normalized.split('/')) {
         if (segment.includes('*') || segment.includes('?')) {
           break;
         }
         staticSegments.push(segment);
       }
-      if (staticSegments.length > 0) {
-        const candidate = resolve(resolvedRoot, staticSegments.join('/'));
-        if (candidate !== resolvedRoot) {
-          targets.add(candidate);
-        }
+      const candidate = resolve(resolvedRoot, staticSegments.join('/'));
+      if (candidate !== resolvedRoot) {
+        targets.add(candidate);
       }
     }
   }
   return [...targets].toSorted();
-}
-
-function isMissingEntryError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) {
-    return false;
-  }
-  const code: unknown = Reflect.get(error, 'code');
-  return code === 'ENOENT' || code === 'ENOTDIR';
-}
-
-function matchesExternalInclude(patterns: readonly string[], rel: string): boolean {
-  let matched = false;
-  for (const pattern of patterns) {
-    if (pattern.startsWith('!')) {
-      if (matchesGlob(pattern.slice(1), rel)) {
-        matched = false;
-      }
-    } else if (
-      expandBraces(pattern).some((expanded) => {
-        const normalized = toPosix(expanded);
-        return (
-          (normalized === '..' || normalized.startsWith('../')) &&
-          globToRegExp(normalized).test(rel)
-        );
-      })
-    ) {
-      matched = true;
-    }
-  }
-  return matched;
 }
 
 /**
@@ -176,6 +143,14 @@ export async function walkFiles(
   reportFile = 'flamme.config.ts',
 ): Promise<readonly DiscoveredFile[]> {
   const resolvedRoot = resolve(root);
+  const externalInclude = include.flatMap((pattern) =>
+    pattern.startsWith('!')
+      ? [pattern]
+      : expandBraces(pattern).filter((expanded) => {
+          const normalized = toPosix(expanded);
+          return normalized === '..' || normalized.startsWith('../');
+        }),
+  );
   const visitedDirs = new Set<string>();
   const discoveredByAbsolute = new Map<string, DiscoveredFile>();
 
@@ -185,7 +160,7 @@ export async function walkFiles(
     }
     const rel = toPosix(relativePath(resolvedRoot, absolute));
     const isExternal = rel === '..' || rel.startsWith('../');
-    const included = isExternal ? matchesExternalInclude(include, rel) : matchesAny(include, rel);
+    const included = matchesAny(isExternal ? externalInclude : include, rel);
     if (included && !matchesAny(exclude, rel)) {
       discoveredByAbsolute.set(absolute, { absolute, relative: rel });
     }
@@ -248,7 +223,9 @@ export async function walkFiles(
       try {
         info = await lstat(target);
       } catch (error) {
-        if (isMissingEntryError(error)) {
+        const code: unknown =
+          typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
           return;
         }
         diagnostics.push({
