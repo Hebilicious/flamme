@@ -529,6 +529,9 @@ export class FakeClient {
     let closeTransport: (() => void) | null = null;
     let generation = 0;
 
+    const isStale = (gen: number, epoch: number): boolean =>
+      closed || gen !== generation || epoch !== this.cache.dataEpoch;
+
     const reportOpened = (): void => {
       if (opened || closed) {
         return;
@@ -555,7 +558,7 @@ export class FakeClient {
       closeTransport = null;
       const close = subscribe(request, {
         next: (value: TransportResponse): void => {
-          if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
+          if (isStale(currentGen, epoch)) {
             return;
           }
           reportOpened();
@@ -569,22 +572,20 @@ export class FakeClient {
             mask: true,
           });
           const frame: QueryResult<TData> = {
+            ...emptyResult<TData>(),
             data: read.data,
             errors: value.errors ?? null,
-            fetching: false,
             partial: read.partial,
             stale: read.stale,
             source: 'network',
             variables,
             extensions: value.extensions ?? null,
-            hasNext: false,
-            deferred: {},
           };
           handlers?.next(frame);
           handlers?.payload?.(frame);
         },
         error: (error: unknown): void => {
-          if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
+          if (isStale(currentGen, epoch)) {
             return;
           }
           const failure =
@@ -594,28 +595,16 @@ export class FakeClient {
                   `The subscription "${artifact.name}" errored before it completed.`,
                   { cause: error },
                 );
-          handlers?.next({
-            data: null,
-            errors: [failure],
-            fetching: false,
-            partial: false,
-            stale: false,
-            source: null,
-            variables,
-            extensions: null,
-            hasNext: false,
-            deferred: {},
-          });
+          handlers?.next({ ...emptyResult<TData>(), variables, errors: [failure] });
           reportClosed();
         },
         complete: (): void => {
-          if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
-            return;
+          if (!isStale(currentGen, epoch)) {
+            reportClosed();
           }
-          reportClosed();
         },
       });
-      if (closed || currentGen !== generation || epoch !== this.cache.dataEpoch) {
+      if (isStale(currentGen, epoch)) {
         close();
         return;
       }

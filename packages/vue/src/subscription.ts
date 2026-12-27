@@ -6,8 +6,8 @@
  * and mutations, while sharing one refcounted upstream stream per `(client, artifact.hash,
  * variables)`.
  *
- * An account switch (`Cache.clearData()`) restarts live streams via `subscriptionPlugin` while
- * clearing the last payload and errors of handles whose stream had already ended.
+ * An account switch (`Cache.clearData()`) clears shared snapshots and attached handles immediately,
+ * restarts live streams via `subscriptionPlugin`, and leaves already-ended handles closed.
  */
 import {
   getCurrentScope,
@@ -135,18 +135,10 @@ interface SharedSubscription {
   lastData: unknown;
   lastErrors: readonly GraphQLResponseError[] | null;
   closeUpstream: (() => void) | null;
+  stopClearData: (() => void) | null;
 }
 
 const activeSubscriptions = new WeakMap<Client, Map<string, SharedSubscription>>();
-
-function registryOf(client: Client): Map<string, SharedSubscription> {
-  let registry = activeSubscriptions.get(client);
-  if (registry === undefined) {
-    registry = new Map();
-    activeSubscriptions.set(client, registry);
-  }
-  return registry;
-}
 
 /** `true` when `error` is a runtime `SubscriptionTransportError` (FLM3004). */
 function isTransportError(error: unknown): error is Error & { readonly cause?: unknown } {
@@ -156,21 +148,38 @@ function isTransportError(error: unknown): error is Error & { readonly cause?: u
 /** Unwraps `SubscriptionTransportError` causes into plain response-shaped error entries. */
 function normalizeErrors(errors: readonly GraphQLResponseError[]): readonly GraphQLResponseError[] {
   return errors.map((entry) => {
-    if (isTransportError(entry) && entry.cause !== undefined) {
-      const cause = entry.cause;
-      if (cause instanceof Error) {
-        return { message: cause.message };
-      }
-      return { message: typeof cause === 'string' ? cause : entry.message };
+    const target: unknown =
+      isTransportError(entry) && entry.cause !== undefined ? entry.cause : entry;
+    if (target instanceof Error) {
+      return { message: target.message };
     }
-    if (entry instanceof Error) {
-      return { message: entry.message };
+    if (typeof target === 'string') {
+      return { message: target };
     }
-    return entry;
+    return entry instanceof Error ? { message: entry.message } : entry;
   });
 }
 
-function removeFromRegistry(shared: SharedSubscription): void {
+function isLivePhase(phase: SharedPhase): boolean {
+  return phase === 'opening' || phase === 'connected';
+}
+
+function broadcast(
+  shared: SharedSubscription,
+  notify: (listener: SharedSubscriptionListener) => void,
+): void {
+  for (const target of Array.from(shared.listeners)) {
+    notify(target);
+  }
+}
+
+function retireShared(
+  shared: SharedSubscription,
+  nextPhase: 'errored' | 'completed' | 'closed',
+): void {
+  shared.phase = nextPhase;
+  shared.stopClearData?.();
+  shared.stopClearData = null;
   const registry = activeSubscriptions.get(shared.client);
   if (registry?.get(shared.key) === shared) {
     registry.delete(shared.key);
@@ -199,13 +208,15 @@ function acquireSharedSubscription<TData>(
   listener: SharedSubscriptionListener,
 ): SharedSubscription {
   const key = storeKey(document, variables);
-  const registry = registryOf(client);
+  let registry = activeSubscriptions.get(client);
+  if (registry === undefined) {
+    registry = new Map();
+    activeSubscriptions.set(client, registry);
+  }
   const existing = registry.get(key);
-  if (existing !== undefined && (existing.phase === 'opening' || existing.phase === 'connected')) {
+  if (existing !== undefined && isLivePhase(existing.phase)) {
     existing.listeners.add(listener);
-    if (existing.lastData !== null || existing.lastErrors !== null) {
-      listener.onPayload(existing.lastData, existing.lastErrors);
-    }
+    listener.onPayload(existing.lastData, existing.lastErrors);
     listener.onConnected(existing.phase === 'connected');
     return existing;
   }
@@ -226,39 +237,42 @@ function acquireSharedSubscription<TData>(
     lastData: initialRead.data,
     lastErrors: null,
     closeUpstream: null,
+    stopClearData: null,
   };
   registry.set(key, shared);
-  if (initialRead.data !== null) {
-    listener.onPayload(initialRead.data, null);
-  }
+  listener.onPayload(initialRead.data, null);
+
+  shared.stopClearData = client.cache.onDataCleared(() => {
+    if (!isLivePhase(shared.phase)) {
+      return;
+    }
+    shared.lastData = null;
+    shared.lastErrors = null;
+    broadcast(shared, (target) => target.onPayload(null, null));
+  });
 
   const handleOpen = (): void => {
     if (shared.phase !== 'opening') {
       return;
     }
     shared.phase = 'connected';
-    for (const target of Array.from(shared.listeners)) {
-      target.onConnected(true);
-    }
+    broadcast(shared, (target) => target.onConnected(true));
     emitDevEvent(shared, 'open');
   };
 
   const handleError = (rawErrors: readonly GraphQLResponseError[]): void => {
-    if (shared.phase !== 'opening' && shared.phase !== 'connected') {
+    if (!isLivePhase(shared.phase)) {
       return;
     }
-    shared.phase = 'errored';
-    removeFromRegistry(shared);
+    retireShared(shared, 'errored');
     const list = normalizeErrors(rawErrors);
     shared.lastErrors = list;
-    for (const target of Array.from(shared.listeners)) {
-      target.onError(list);
-    }
+    broadcast(shared, (target) => target.onError(list));
     emitDevEvent(shared, 'error', list);
   };
 
   const handlePayload = (result: QueryResult<TData>): void => {
-    if (shared.phase !== 'opening' && shared.phase !== 'connected') {
+    if (!isLivePhase(shared.phase)) {
       return;
     }
     if (shared.phase === 'opening') {
@@ -267,21 +281,16 @@ function acquireSharedSubscription<TData>(
     const list = result.errors === null ? null : normalizeErrors(result.errors);
     shared.lastData = result.data;
     shared.lastErrors = list;
-    for (const target of Array.from(shared.listeners)) {
-      target.onPayload(result.data, list);
-    }
+    broadcast(shared, (target) => target.onPayload(result.data, list));
     emitDevEvent(shared, 'next', list);
   };
 
   const handleClose = (): void => {
-    if (shared.phase !== 'opening' && shared.phase !== 'connected') {
+    if (!isLivePhase(shared.phase)) {
       return;
     }
-    shared.phase = 'completed';
-    removeFromRegistry(shared);
-    for (const target of Array.from(shared.listeners)) {
-      target.onComplete();
-    }
+    retireShared(shared, 'completed');
+    broadcast(shared, (target) => target.onComplete());
     emitDevEvent(shared, 'complete');
   };
 
@@ -310,10 +319,9 @@ function detachSharedSubscription(
   if (shared.listeners.size > 0) {
     return;
   }
-  const wasActive = shared.phase === 'opening' || shared.phase === 'connected';
+  const wasActive = isLivePhase(shared.phase);
   const wasConnected = shared.phase === 'connected';
-  shared.phase = 'closed';
-  removeFromRegistry(shared);
+  retireShared(shared, 'closed');
   const closeUpstream = shared.closeUpstream;
   shared.closeUpstream = null;
   if (wasActive) {
@@ -390,7 +398,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   open();
 
   const stopClear = client.cache.onDataCleared(() => {
-    if (active === null || active.phase === 'errored' || active.phase === 'completed') {
+    if (active === null || !isLivePhase(active.phase)) {
       data.value = null;
       errors.value = null;
     }

@@ -251,6 +251,14 @@ function makeFavoriteSubscriptionHost(
 }
 
 describe('useSubscription plugin routing and deduplication (FLM-202)', () => {
+  const SPECIES_NAME_SELECTION = {
+    fields: {
+      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+      id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+      name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+    },
+  } as const;
+
   const FAVORITES_QUERY: Artifact<
     'query',
     { readonly favorites: readonly { readonly id: number; readonly name: string }[] }
@@ -268,13 +276,7 @@ describe('useSubscription plugin routing and deduplication (FLM-202)', () => {
           keyRaw: 'favorites',
           visible: true,
           list: { name: 'FavoriteSpecies', type: 'Species', connection: false },
-          selection: {
-            fields: {
-              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-              id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-            },
-          },
+          selection: SPECIES_NAME_SELECTION,
         },
       },
     },
@@ -299,13 +301,7 @@ describe('useSubscription plugin routing and deduplication (FLM-202)', () => {
           modifiers: 'Species!',
           keyRaw: 'favoriteAdded',
           visible: true,
-          selection: {
-            fields: {
-              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-              id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
-              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
-            },
-          },
+          selection: SPECIES_NAME_SELECTION,
         },
       },
     },
@@ -449,6 +445,63 @@ describe('useSubscription plugin routing and deduplication (FLM-202)', () => {
     showOther.value = false;
     await nextTick();
     expect(transport.closes).toBe(2);
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('clears shared data and errors on clearData() and resets stale data when switching to uncached variables', async () => {
+    const transport = fakeSubscribe();
+    const client = createClient({
+      fetch: async () => ({ data: {} }),
+      subscribe: transport.subscribe,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const flamme = createFlamme({ client });
+
+    const activeId = ref(1);
+    const mountLate = ref(false);
+    let primary!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    let lateJoiner: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>> | undefined;
+
+    const LateChild = makeFavoriteSubscriptionHost(1, (sub) => {
+      lateJoiner = sub;
+    });
+    const Host = defineComponent({
+      setup() {
+        primary = useSubscription(SpeciesFavoriteToggled, () => ({ id: activeId.value }));
+        return () => h('div', [mountLate.value ? h(LateChild) : null]);
+      },
+    });
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    transport.handlers[0]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true } },
+    });
+    await flushPromises();
+    expect(primary.data.value?.speciesFavoriteToggled.favorite).toBe(true);
+
+    client.cache.clearData();
+    expect(primary.data.value).toBeNull();
+    expect(primary.errors.value).toBeNull();
+
+    mountLate.value = true;
+    await nextTick();
+    expect(lateJoiner?.data.value).toBeNull();
+    expect(lateJoiner?.errors.value).toBeNull();
+
+    transport.handlers[1]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: false } },
+    });
+    await flushPromises();
+    expect(primary.data.value?.speciesFavoriteToggled.favorite).toBe(false);
+
+    activeId.value = 2;
+    await nextTick();
+    expect(primary.data.value).toBeNull();
+    expect(primary.errors.value).toBeNull();
 
     wrapper.unmount();
     flamme.dispose();
