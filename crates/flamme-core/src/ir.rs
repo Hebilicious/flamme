@@ -1678,7 +1678,7 @@ fn inline_fragment(
         field_conditions.extend(conds.iter().cloned());
     }
     for (name, spec) in built.fields.iter() {
-        let contributed = if name == TYPENAME {
+        let contributed = if name == TYPENAME && spec.visible != Some(true) {
             mark_spread(spec, when, required, defer.as_ref())
         } else {
             mark_spread(spec, &field_conditions, required, defer.as_ref())

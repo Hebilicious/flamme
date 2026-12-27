@@ -463,18 +463,24 @@ describe('emitter', () => {
       'schema.graphql': schema,
       'src/Explicit.gql': 'query Explicit { species(id: "1") { __typename id } }',
       'src/Implicit.gql': 'query Implicit { species(id: "1") { id } }',
+      'src/Card.gql': 'fragment Card on Species { __typename name }',
+      'src/ConditionalSpread.gql':
+        'query ConditionalSpread($show: Boolean!) { species(id: "1") { id ...Card @mask_disable @include(if: $show) } }',
     });
     try {
       expect(explicit.diagnostics).toEqual([]);
       expect(explicit.artifact('Explicit')).toContain('readonly __typename: "Species";');
-      const [explicitSel, implicitSel] = await Promise.all([
+      expect(explicit.artifact('ConditionalSpread')).toContain('readonly __typename?: "Species";');
+      const [explicitSel, implicitSel, conditionalSel] = await Promise.all([
         evaluateSelection(explicit, 'Explicit'),
         evaluateSelection(explicit, 'Implicit'),
+        evaluateSelection(explicit, 'ConditionalSpread'),
       ]);
       const cache = new Cache({ keys: { Species: ['id'] }, defaultKeys: ['id'] });
-      const payload = { species: { __typename: 'Species', id: '1' } };
+      const payload = { species: { __typename: 'Species', id: '1', name: 'Pikachu' } };
       expect(cache.detectPayloadOmissions(explicitSel, payload, {}, null)).toEqual([]);
       cache.write({ selection: explicitSel, data: payload, variables: {} });
+      cache.write({ selection: conditionalSel, data: payload, variables: { show: true } });
       expect(
         cache.read<Record<string, unknown>>({
           selection: explicitSel,
@@ -487,6 +493,20 @@ describe('emitter', () => {
           selection: implicitSel,
           parent: '_ROOT_',
           variables: {},
+        }).data,
+      ).toEqual({ species: { id: '1' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: conditionalSel,
+          parent: '_ROOT_',
+          variables: { show: true },
+        }).data,
+      ).toEqual({ species: { __typename: 'Species', id: '1', name: 'Pikachu' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: conditionalSel,
+          parent: '_ROOT_',
+          variables: { show: false },
         }).data,
       ).toEqual({ species: { id: '1' } });
     } finally {
