@@ -83,7 +83,7 @@ When a route spans two clients (for example, a `cms` `+layout.gql` wrapping a `s
 
 ## Using composables outside `setup()`
 
-Flamme never stores a module-level mutable active client: every server render creates its own `Client` so concurrent SSR requests cannot leak cached data across users. Inside a component's `setup()`, composables read the app's injected client automatically. Outside `setup()` — in Pinia store actions, router navigation guards, async event handlers, or standalone web components — choose one of two explicit patterns:
+Flamme never stores a module-level mutable active client: every server render creates its own `Client` so concurrent SSR requests cannot leak cached data across users. Inside a component's `setup()`, composables read the app's injected client automatically. Outside `setup()` (in Pinia store actions, router navigation guards, async event handlers, or standalone web components), choose one of two explicit patterns:
 
 ### 1. Pass `{ client }` directly
 
