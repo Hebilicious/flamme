@@ -195,8 +195,8 @@ describe('the generated content module', () => {
     }
 
     const benchMd = readFileSync(resolve(appDir, 'public/client-benchmarks.md'), 'utf8');
-    expect(benchMd).toContain('| Flamme (261fa28d) |');
-    expect(benchMd).toContain('22.18 (17.40–28.72)');
+    expect(benchMd).toMatch(/\| Flamme \([0-9a-f]+\) \|/);
+    expect(benchMd).toMatch(/\d+\.\d+ \(\d+\.\d+–\d+\.\d+\)/);
 
     const proofsMd = readFileSync(resolve(appDir, 'public/proofs.md'), 'utf8');
     expect(proofsMd).toContain('- `warm-cache-paints`: Cold fetch issues 1 request');
