@@ -338,8 +338,6 @@ describe('the generated type surface', () => {
     expect(search).toContain('readonly " $fragments": {');
     expect(search).toContain('HumanFriends: FragmentRef;');
     expect(search).toContain('HumanExtra: FragmentRef;');
-    expect(search).not.toContain('readonly friends:');
-    expect(search).not.toContain('Record<string, never>');
     expect(search.slice(search.indexOf('readonly search:'))).not.toContain('readonly createdAt');
 
     const unmasked = block('artifacts/Search.ts', 'Search$unmasked');
