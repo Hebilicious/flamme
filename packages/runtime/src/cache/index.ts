@@ -45,6 +45,7 @@ import {
   type SerializedRecordLinks,
   type SnapshotLimits,
 } from '../serialize.js';
+import type { SerializedStreamListPatch } from '../ssr-stream.js';
 import { GarbageCollector } from './gc.js';
 import type { ReadContext, WriteContext } from './internal.js';
 import {
@@ -108,6 +109,27 @@ function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map
   return created;
 }
 
+/** Distinguishes absent fields, `null`, empty lists, and populated lists for SSR stream ownership. */
+function serializeSsrListField(resolved: {
+  readonly found: boolean;
+  readonly value: unknown;
+}): string {
+  return resolved.found ? `present:${JSON.stringify(resolved.value)}` : 'absent';
+}
+
+/**
+ * Explicit ownership state for one `(recordId, fieldKey)` list while receiving incremental SSR
+ * `@stream` chunks on the browser:
+ *
+ * - `ssr-owned`: the base-layer list matches `serialized` (the initial SSR snapshot or the last
+ *   accepted SSR chunk), so subsequent chunks may splice into it.
+ * - `browser-owned`: a committed browser write diverged from the SSR-owned list; every remaining
+ *   chunk for this occurrence is ignored until the occurrence settles or the SSR stream ends.
+ */
+type SsrStreamListOwnership =
+  | { readonly state: 'ssr-owned'; readonly serialized: string }
+  | { readonly state: 'browser-owned' };
+
 /** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
 export class Cache {
   readonly config: CacheConfig;
@@ -147,6 +169,12 @@ export class Cache {
   #fragmentsVersion = 0;
   /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
   readonly #pages = new Map<PageKey, PageEntry>();
+  /**
+   * Explicit SSR list ownership keyed by `${recordId}\0${fieldKey}` while a `@stream` list is
+   * receiving incremental SSR chunks on the browser, so committed browser writes permanently revoke
+   * SSR write authority until that occurrence settles.
+   */
+  readonly #ssrStreamLists = new Map<string, SsrStreamListOwnership>();
   /**
    * List names whose **registration** changed since the previous {@link Cache.serializeChanges}.
    *
@@ -261,6 +289,9 @@ export class Cache {
   /** Writes a payload into a layer, then marks the exact keys whose fields changed dirty. */
   write(options: WriteOptions): WriteResult {
     const outcome = writeSelection(this.#writeContext(), options);
+    if (options.layer === undefined || options.layer === this.storage.baseLayer()) {
+      this.#syncSsrStreamOwnership();
+    }
     const dirty = this.#markDirty(this.subscriptions.keysForChanges(outcome.changes));
     if (this.storage.knownRecords().size > this.gc.maxRecords) {
       this.gc.collect();
@@ -309,6 +340,9 @@ export class Cache {
     const layer = options.layer ?? this.storage.baseLayer();
     this.storage.deleteRecord(recordId, layer);
     this.lists.remove(recordId, layer);
+    if (layer === this.storage.baseLayer()) {
+      this.#syncSsrStreamOwnership();
+    }
     this.stale.markRecordStale(recordId);
     this.#markRecordsDirty([recordId]);
   }
@@ -329,6 +363,7 @@ export class Cache {
     }
     if (options.resolve === true) {
       this.storage.resolveLayer(layer);
+      this.#syncSsrStreamOwnership();
       this.#markRecordsDirty(recordsOf(layer));
       return;
     }
@@ -723,9 +758,68 @@ export class Cache {
   }
 
   /**
-   * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`) into the base
-   * layer with preserve-existing-field semantics (never overwriting committed browser writes or
-   * touching optimistic layers), then marks touched records dirty for the caller to flush.
+   * Transitions any SSR-owned `@stream` list whose base-layer value diverged to `'browser-owned'`
+   * as soon as a committed write, deletion, or resolved layer mutates it.
+   */
+  #syncSsrStreamOwnership(): void {
+    if (this.#ssrStreamLists.size === 0) {
+      return;
+    }
+    const base = this.storage.baseLayer();
+    for (const [key, ownership] of this.#ssrStreamLists) {
+      if (ownership.state !== 'ssr-owned') {
+        continue;
+      }
+      const sep = key.indexOf('\0');
+      const recordId = key.slice(0, sep);
+      const fieldKey = key.slice(sep + 1);
+      const resolved = this.storage.resolve(recordId, fieldKey, base);
+      if (serializeSsrListField(resolved) !== ownership.serialized) {
+        this.#ssrStreamLists.set(key, { state: 'browser-owned' });
+      }
+    }
+  }
+
+  /**
+   * Records the initial SSR base-layer list state for `(recordId, fieldKey)` so incoming `@stream`
+   * list chunks can detect committed browser mutations and avoid clobbering them. Pass
+   * `{ browserOwned: true }` when a browser write already occupied the field before SSR delivered it.
+   */
+  trackSsrStreamList(
+    recordId: RecordId,
+    fieldKey: string,
+    options?: { readonly browserOwned?: boolean },
+  ): void {
+    const key = `${recordId}\0${fieldKey}`;
+    if (this.#ssrStreamLists.has(key)) {
+      return;
+    }
+    if (options?.browserOwned === true) {
+      this.#ssrStreamLists.set(key, { state: 'browser-owned' });
+      return;
+    }
+    const base = this.storage.baseLayer();
+    const resolved = this.storage.resolve(recordId, fieldKey, base);
+    this.#ssrStreamLists.set(key, {
+      state: 'ssr-owned',
+      serialized: serializeSsrListField(resolved),
+    });
+  }
+
+  /** Releases SSR stream ownership for one settled `(recordId, fieldKey)` list. */
+  releaseSsrStreamList(recordId: RecordId, fieldKey: string): void {
+    this.#ssrStreamLists.delete(`${recordId}\0${fieldKey}`);
+  }
+
+  /** Releases SSR stream ownership for every tracked list once the SSR stream ends. */
+  clearSsrStreamLists(): void {
+    this.#ssrStreamLists.clear();
+  }
+
+  /**
+   * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`, `streamItems`)
+   * into the base layer with preserve-existing-field semantics (never overwriting committed browser
+   * writes or touching optimistic layers), then marks touched records dirty for the caller to flush.
    */
   applyStreamDelta(
     delta: {
@@ -733,6 +827,7 @@ export class Cache {
       readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
       readonly lists?: Readonly<Record<string, SerializedList>>;
       readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly streamItems?: readonly SerializedStreamListPatch[];
       readonly fetchedAt?: number;
     },
     options: Omit<HydrateOptions, 'merge'> = {},
@@ -752,8 +847,64 @@ export class Cache {
       pages: delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget),
       fetchedAt: fetchedAt ?? 0,
     };
+    const validatedStreamItems =
+      delta.streamItems === undefined
+        ? []
+        : validateStreamListPatches(delta.streamItems, limits, budget);
     const touched = new Set<RecordId>();
     this.#restorePreserve(validated, 'field', touched, false);
+    const base = this.storage.baseLayer();
+    for (const listPatch of validatedStreamItems) {
+      const ownershipKey = `${listPatch.recordId}\0${listPatch.fieldKey}`;
+      const ownership = this.#ssrStreamLists.get(ownershipKey);
+      if (ownership?.state === 'browser-owned') {
+        if (listPatch.done) {
+          this.#ssrStreamLists.delete(ownershipKey);
+        }
+        continue;
+      }
+      const resolved = this.storage.resolve(listPatch.recordId, listPatch.fieldKey, base);
+      if (ownership !== undefined && serializeSsrListField(resolved) !== ownership.serialized) {
+        if (listPatch.done) {
+          this.#ssrStreamLists.delete(ownershipKey);
+        } else {
+          this.#ssrStreamLists.set(ownershipKey, { state: 'browser-owned' });
+        }
+        continue;
+      }
+      if (
+        ownership === undefined &&
+        resolved.found &&
+        (!Array.isArray(resolved.value) || resolved.value.length > listPatch.index)
+      ) {
+        if (!listPatch.done) {
+          this.#ssrStreamLists.set(ownershipKey, { state: 'browser-owned' });
+        }
+        continue;
+      }
+      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
+      const next = spliceStreamItems(current ?? [], listPatch.items, listPatch.index);
+      let written: readonly unknown[];
+      if (listPatch.storage === 'links') {
+        const nextLinks = next.filter(
+          (entry): entry is string | null => entry === null || typeof entry === 'string',
+        );
+        this.storage.setLink(listPatch.recordId, listPatch.fieldKey, nextLinks, base);
+        written = nextLinks;
+      } else {
+        this.storage.set(listPatch.recordId, listPatch.fieldKey, next, base);
+        written = next;
+      }
+      if (listPatch.done) {
+        this.#ssrStreamLists.delete(ownershipKey);
+      } else {
+        this.#ssrStreamLists.set(ownershipKey, {
+          state: 'ssr-owned',
+          serialized: serializeSsrListField({ found: true, value: written }),
+        });
+      }
+      touched.add(listPatch.recordId);
+    }
     if (fetchedAt !== undefined) {
       this.stale.setSnapshotTime(fetchedAt);
     }
@@ -1029,6 +1180,7 @@ export class Cache {
     this.stale.clear();
     this.gc.clear();
     this.#pages.clear();
+    this.#ssrStreamLists.clear();
     this.#fragments.clear();
     this.#dirtyLists.clear();
     this.#clearPageTracking();
@@ -1052,6 +1204,7 @@ export class Cache {
     this.stale.clear();
     this.gc.clear();
     this.#pages.clear();
+    this.#ssrStreamLists.clear();
     this.#dirtyLists.clear();
     this.#clearPageTracking();
     this.subscriptions.markAllDirty();
@@ -1823,6 +1976,105 @@ function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<Sn
     maxStringLength: limits.maxStringLength ?? DEFAULT_SNAPSHOT_LIMITS.maxStringLength,
     maxDepth: limits.maxDepth ?? DEFAULT_SNAPSHOT_LIMITS.maxDepth,
   };
+}
+
+function spliceStreamItems(
+  current: readonly unknown[],
+  items: readonly unknown[],
+  startIndex: number,
+): readonly unknown[] {
+  const list = [...current];
+  if (startIndex >= list.length) {
+    return [...list, ...items];
+  }
+  list.splice(Math.max(0, startIndex), items.length, ...items);
+  return list;
+}
+
+function validateStreamListPatches(
+  value: unknown,
+  limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
+): readonly SerializedStreamListPatch[] {
+  if (!Array.isArray(value)) {
+    fail(SNAPSHOT_VERSION, 'the streamItems table is not an array');
+  }
+  checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
+  chargeBytes(budget, 2);
+  const out: SerializedStreamListPatch[] = [];
+  for (const entry of value) {
+    const patch = asObject(entry);
+    if (patch === null) {
+      fail(SNAPSHOT_VERSION, 'a streamItems entry is not an object');
+    }
+    const recordId = patch['recordId'];
+    const fieldKey = patch['fieldKey'];
+    const label = patch['label'];
+    const index = patch['index'];
+    const storage = patch['storage'];
+    const items = patch['items'];
+    const done = patch['done'];
+    const path = patch['path'];
+    if (
+      typeof recordId !== 'string' ||
+      typeof fieldKey !== 'string' ||
+      typeof label !== 'string' ||
+      typeof index !== 'number' ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      (storage !== 'links' && storage !== 'values') ||
+      !Array.isArray(items) ||
+      typeof done !== 'boolean' ||
+      !Array.isArray(path)
+    ) {
+      fail(SNAPSHOT_VERSION, 'a streamItems entry has an invalid shape');
+    }
+    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
+    checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
+    checkLimit('maxStringLength', label.length, limits.maxStringLength);
+    checkLimit('maxCollectionLength', items.length, limits.maxCollectionLength);
+    chargeString(budget, recordId);
+    chargeString(budget, fieldKey);
+    chargeString(budget, label);
+    chargeBytes(budget, 2);
+    if (storage === 'links') {
+      for (const item of items) {
+        if (item === null) {
+          chargeBytes(budget, 4);
+          continue;
+        }
+        if (typeof item !== 'string') {
+          fail(
+            SNAPSHOT_VERSION,
+            `streamItems "${recordId}.${fieldKey}" links must be strings or null`,
+          );
+        }
+        checkLimit('maxStringLength', item.length, limits.maxStringLength);
+        chargeString(budget, item);
+      }
+    } else {
+      for (const item of items) {
+        validateInlineValue(item, limits, 0, budget);
+      }
+    }
+    out.push({
+      recordId,
+      fieldKey,
+      path: path.filter(
+        (step): step is string | number => typeof step === 'string' || typeof step === 'number',
+      ),
+      label,
+      ...(typeof patch['wireLabel'] === 'string' ? { wireLabel: patch['wireLabel'] } : {}),
+      ...(typeof patch['ownerFragment'] === 'string'
+        ? { ownerFragment: patch['ownerFragment'] }
+        : {}),
+      index,
+      storage,
+      items: [...items],
+      done,
+    });
+  }
+  return out;
 }
 
 function validateInlineValue(
