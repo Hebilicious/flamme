@@ -26,6 +26,7 @@ import {
   runConfigureServer,
   runHotUpdate,
   runLoad,
+  runResolveId,
   runTransform,
   createPluginState,
 } from './actions.js';
@@ -69,6 +70,10 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
       await runConfigureServer(state, server, this);
     },
     async resolveId(id, importer) {
+      const direct = runResolveId(state, id, importer);
+      if (direct !== null) {
+        return direct;
+      }
       if (
         importer !== undefined &&
         !importer.startsWith('\0') &&

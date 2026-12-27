@@ -593,7 +593,7 @@ export async function resolveFlammeId(
   if (needsPreparedModules(state, id)) {
     await ensureLazyPrepared(state);
   }
-  const direct = runResolveId(state, id, importer);
+  const direct = resolveVirtualOrMemoryId(state, id, importer);
   if (direct !== null) {
     return direct;
   }
@@ -1049,8 +1049,12 @@ export function isDocumentImportId(state: PluginState, id: string): boolean {
   return hasDocumentExtension(cleanId, documentExtensionsOf(state.config.routing));
 }
 
-/** The `resolveId` hook: virtual modules, in-memory artifacts, and routes. */
-export function runResolveId(state: PluginState, id: string, importer?: string): string | null {
+/** Resolves virtual Flamme ids and in-memory generated modules without touching disk `.gql` imports. */
+function resolveVirtualOrMemoryId(
+  state: PluginState,
+  id: string,
+  importer?: string,
+): string | null {
   if (id === MANIFEST_VIRTUAL_ID) {
     return MANIFEST_RESOLVED_ID;
   }
@@ -1070,21 +1074,6 @@ export function runResolveId(state: PluginState, id: string, importer?: string):
     return id;
   }
   if (
-    importer !== undefined &&
-    !importer.startsWith('\0') &&
-    state.config !== undefined &&
-    (id.startsWith('.') || id.startsWith('/'))
-  ) {
-    const cleanId = id.split('?', 1)[0] ?? id;
-    if (hasDocumentExtension(cleanId, documentExtensionsOf(state.config.routing))) {
-      const cleanImporter = importer.split('?', 1)[0] ?? importer;
-      const targetFile = id.startsWith('/')
-        ? resolve(cleanId)
-        : resolve(dirname(cleanImporter), cleanId);
-      assertFragmentOwnershipImport(state, targetFile, cleanImporter);
-    }
-  }
-  if (
     isVirtualMode(state) ||
     importer === RUNTIME_RESOLVED_ID ||
     importer === PUBLIC_ROUTES_RESOLVED_ID ||
@@ -1100,6 +1089,26 @@ export function runResolveId(state: PluginState, id: string, importer?: string):
     );
   }
   return null;
+}
+
+/** The `resolveId` hook: virtual modules, in-memory artifacts, routes, and fragment ownership checks. */
+export function runResolveId(state: PluginState, id: string, importer?: string): string | null {
+  if (
+    importer !== undefined &&
+    !importer.startsWith('\0') &&
+    state.config !== undefined &&
+    (id.startsWith('.') || id.startsWith('/'))
+  ) {
+    const cleanId = id.split('?', 1)[0] ?? id;
+    if (hasDocumentExtension(cleanId, documentExtensionsOf(state.config.routing))) {
+      const cleanImporter = importer.split('?', 1)[0] ?? importer;
+      const targetFile = id.startsWith('/')
+        ? resolve(cleanId)
+        : resolve(dirname(cleanImporter), cleanId);
+      assertFragmentOwnershipImport(state, targetFile, cleanImporter);
+    }
+  }
+  return resolveVirtualOrMemoryId(state, id, importer);
 }
 
 /** The generated `auto-routes.ts` path, or `undefined` before the config is resolved. */
