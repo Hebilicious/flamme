@@ -96,8 +96,16 @@ describe('refetch companions and client-mode @defer (FLM-11)', () => {
     );
     const entryChunk = outputs.find((chunk) => chunk.type === 'chunk' && chunk.isEntry);
     const entryCode = entryChunk?.type === 'chunk' ? entryChunk.code : undefined;
+    const dynamicImports = entryChunk?.type === 'chunk' ? entryChunk.dynamicImports : [];
+    const lazyChunk = outputs.find(
+      (chunk) =>
+        chunk.type === 'chunk' && !chunk.isEntry && dynamicImports.includes(chunk.fileName),
+    );
     expect(entryCode).toBeDefined();
     expect(entryCode).not.toContain('query UserCard_Refetch_Query');
+    expect(lazyChunk?.type === 'chunk' ? lazyChunk.code : undefined).toContain(
+      'query UserCard_Refetch_Query',
+    );
 
     const companion = await compiled.artifact('UserCard_Refetch_Query');
     expect(companion).toContain('"name": "UserCard_Refetch_Query"');
