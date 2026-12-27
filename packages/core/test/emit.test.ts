@@ -649,4 +649,49 @@ describe('emitter', () => {
     expect(schemaFile).not.toContain('repeatable');
     await compiled.dispose();
   });
+
+  it('emits cacheKeys for keys: ["__typename"] singletons and normalizes across root fields', async () => {
+    const schema = `
+      type Wizard { step: Int! }
+      type Query { wizardA: Wizard! wizardB: Wizard! }
+    `;
+    const compiled = await compile(
+      {
+        'schema.graphql': schema,
+        'src/WizardA.gql': 'query WizardA { wizardA { step ...WizardCard } }',
+        'src/WizardB.gql': 'query WizardB { wizardB { step } }',
+        'src/WizardCard.gql': 'fragment WizardCard on Wizard { step }',
+      },
+      { types: { Wizard: { keys: ['__typename'] } } },
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const runtimeFile = compiled.file('runtime/index.ts');
+      expect(runtimeFile).toContain('"Wizard": ["__typename"]');
+      const [selA, selB] = await Promise.all([
+        evaluateSelection(compiled, 'WizardA'),
+        evaluateSelection(compiled, 'WizardB'),
+      ]);
+      const cache = new Cache({ keys: compiled.schema?.keyFields ?? {}, defaultKeys: ['id'] });
+      cache.write({
+        selection: selA,
+        data: { wizardA: { __typename: 'Wizard', step: 1 } },
+        variables: {},
+      });
+      cache.write({
+        selection: selB,
+        data: { wizardB: { __typename: 'Wizard', step: 2 } },
+        variables: {},
+      });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: selA,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toMatchObject({ wizardA: { step: 2 } });
+    } finally {
+      await compiled.dispose();
+    }
+  });
 });

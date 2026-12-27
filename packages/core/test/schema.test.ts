@@ -104,7 +104,7 @@ describe('schema index', () => {
       expect(index.enums['Type']).toContain('Dark');
       expect(index.inputTypes).toEqual({});
       expect(index.hash).toHaveLength(64);
-      expect(compiled.diagnostics).toEqual([]);
+      expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1079']);
       hash = index.hash;
     } finally {
       await compiled.dispose();

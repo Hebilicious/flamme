@@ -311,7 +311,7 @@ describe('generate', () => {
     const poc = await createPocProject();
     projects.push(poc);
     const result = await generate(poc.config);
-    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1023']);
+    expect(result.diagnostics.map((entry) => entry.code)).toEqual(['FLM1079', 'FLM1023']);
     const names = result.artifacts.map((artifact) => artifact.name);
     expect(names).toHaveLength(new Set(names).size);
     for (const expected of [
