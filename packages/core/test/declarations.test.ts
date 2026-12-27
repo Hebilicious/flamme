@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -62,6 +63,35 @@ describe('declaration sidecars', () => {
         'export type ClientName = "a" | "b";',
       );
       expect((await emitDeclarations(config)).written).toEqual([]);
+    } finally {
+      await project.dispose();
+    }
+  });
+
+  it('skips schema and document sidecars outside projectDir and inlines schema types', async () => {
+    const project = await createFixtureProject({
+      'app-api/schema.graphql': 'type Query { ping: String! }\n',
+      'app-api/External.gql': 'query External { ping }\n',
+      'app/src/Ping.gql': 'query Ping { ping }\n',
+    });
+    try {
+      const appDir = join(project.root, 'app');
+      const config = resolveConfig(
+        {
+          schemaPath: '../app-api/schema.graphql',
+          include: ['src/**/*.gql', '../app-api/**/*.gql'],
+        },
+        appDir,
+      );
+      const result = await emitDeclarations(config);
+      const operationSidecar = join(appDir, 'src/Ping.d.gql.ts');
+
+      expect(result.written).toEqual([operationSidecar]);
+      expect(existsSync(join(project.root, 'app-api/schema.d.graphql.ts'))).toBe(false);
+      expect(existsSync(join(project.root, 'app-api/External.d.gql.ts'))).toBe(false);
+      const operationDts = await readFile(operationSidecar, 'utf8');
+      expect(operationDts).toContain('readonly ping: string;');
+      expect(operationDts).not.toContain('app-api/schema.graphql');
     } finally {
       await project.dispose();
     }
