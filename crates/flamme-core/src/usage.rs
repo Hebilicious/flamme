@@ -1687,4 +1687,42 @@ input SearchFilter {
             index.overlaps
         );
     }
+
+    #[test]
+    fn document_usage_extractor_isolates_local_fragments_and_captures_union_enum_and_input_usage() {
+        let cfg = base_config();
+        let schema = build_schema_index(
+            TEST_SCHEMA,
+            &SchemaIndexOptions::from_config(&cfg),
+            "schema.graphql",
+        )
+        .expect("schema");
+        let prepared = prepare_project(&cfg, &schema, &[]);
+        let baseline = UsageIndex::build(&schema, &[], &prepared.index, false);
+        let extractor = DocumentUsageExtractor::new(&schema, &baseline);
+
+        let op_species = crate::graphql::parse_document(
+            "query OpSpecies { search(filter: { region: JOHTO, query: \"a\" }) { ...Shared } } fragment Shared on Species { id name }",
+        )
+        .expect("op_species parses");
+        let op_trainer = crate::graphql::parse_document(
+            "query OpTrainer { search(filter: { region: KANTO }) { ...Shared } } fragment Shared on Trainer { id badgeCount }",
+        )
+        .expect("op_trainer parses");
+
+        let (species_coords, species_types) = extractor.extract(&op_species);
+        let (trainer_coords, trainer_types) = extractor.extract(&op_trainer);
+
+        assert!(species_coords.contains(&("SearchResult".into(), "Species".into())));
+        assert!(!species_coords.contains(&("SearchResult".into(), "Trainer".into())));
+        assert!(species_coords.contains(&("SearchFilter".into(), "query".into())));
+        assert!(species_coords.contains(&("Region".into(), "JOHTO".into())));
+        assert!(species_types.contains("Species"));
+
+        assert!(trainer_coords.contains(&("SearchResult".into(), "Trainer".into())));
+        assert!(!trainer_coords.contains(&("SearchResult".into(), "Species".into())));
+        assert!(!trainer_coords.contains(&("SearchFilter".into(), "query".into())));
+        assert!(!trainer_coords.contains(&("Region".into(), "JOHTO".into())));
+        assert!(trainer_types.contains("Trainer"));
+    }
 }
