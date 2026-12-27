@@ -54,12 +54,12 @@ expected: One POST carries the document with `accept: text/event-stream`; stream
 | --------------------------------------------------------------------- | ------ | ---------- | ----------------- | ------ | ------------------------ | ----- | ------- |
 | Vue Vapor native                                                      | ✓      | ✓          | ✓                 | ✓      | ✓                        | –     | –       |
 | Filesystem route loader composition (one request/route)               | ✓      | –          | –                 | –      | –                        | ◐     | ◐       |
-| First-party Nuxt 5 module                                             | ✓      | ◐          | ◐                 | –      | ◐                        | –     | ✓       |
-| SSR cache transfer & zero-request hydration                           | ◐      | ◐          | ◐                 | ◐      | ◐                        | ◐     | ◐       |
+| First-party Nuxt 5 module                                             | ✓      | ◐          | ◐                 | –      | ◐                        | –     | –       |
+| SSR cache transfer & zero-request hydration                           | ✓      | ◐          | ◐                 | ◐      | ◐                        | ◐     | ◐       |
 | Vue / Nuxt DevTools inspector (0 B in prod)                           | ✓      | ✓          | ✓                 | –      | ✓                        | ✓     | –       |
 | Dedicated GraphQL LSP + agent CLI (`check --json`, `explain`, `refs`) | ✓      | ◐          | ◐                 | –      | ◐                        | ◐     | ◐       |
 
-Layouts and pages compose into a single pre-mount GraphQL query via `vue-router` data loaders (`usePageQuery(Doc)`). SSR hydrates with zero client requests (`serializeJSON()` / `hydrateJSON()`); incremental `@defer`/`@stream` SSR HTML streaming is not yet streamed chunk-by-chunk. See [Client bundle size](/client-benchmarks#client-bundle-size) for production gzip sizes.
+Layouts and pages compose into a single pre-mount GraphQL query via `vue-router` data loaders (`usePageQuery(Doc)`). SSR hydrates with zero client requests (`serializeJSON()` / `hydrateJSON()`) and streams `@defer` patches chunk-by-chunk via `streamDeferredHtml()` / `streamDeferredChunks()` (with automatic H3/Nitro middleware in `@flamme-graphql/nuxt`); `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)). See [Client bundle size](/client-benchmarks#client-bundle-size) for production gzip sizes.
 
 ## Why Flamme has its own compiler
 
@@ -67,4 +67,4 @@ Flamme keeps per-document type locality (like Relay and codegen) and branded fra
 
 ## Versions checked
 
-Aligned with [Client benchmark results](/client-benchmarks): Flamme (`e0093e80`), Vue `3.6.0-rc.20`, TypeScript `7.1.2`, `@apollo/client` `4.3.9` (`@vue/apollo-composable` `5.0.0-beta.1`), `@urql/core` `6.0.4` + `@urql/exchange-graphcache` `9.0.3` (`@urql/vue` `2.1.1`), `villus` `3.5.2`, `@tanstack/vue-query` `5.108.9`, `@graphql-codegen/cli` `8.0.0` + `client-preset` `7.0.1`, `gql.tada` `1.11.6`, `relay-compiler`/`relay-runtime` `21.0.1`, `houdini` `2.0.13`.
+Aligned with [Client benchmark results](/client-benchmarks): Flamme (`261fa28d`), Vue `3.6.0-rc.20`, TypeScript `7.1.2`, `@apollo/client` `4.3.9` (`@vue/apollo-composable` `5.0.0-beta.1`), `@urql/core` `6.0.4` + `@urql/exchange-graphcache` `9.0.3` (`@urql/vue` `2.1.1`), `villus` `3.5.2`, `@tanstack/vue-query` `5.108.9`, `@graphql-codegen/cli` `8.0.0` + `client-preset` `7.0.1`, `gql.tada` `1.11.6`, `relay-compiler`/`relay-runtime` `21.0.1`, `houdini` `2.0.13`.
