@@ -81,7 +81,7 @@ import { collectFieldRefs, readForSubscription, readSelection } from './read.js'
 import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
 import type { GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
-import { InMemoryStorage } from './storage.js';
+import { InMemoryStorage, isLinkTarget } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
 import { writeSelection } from './write.js';
 
@@ -109,14 +109,6 @@ function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map
   const created = new Map<string, V>();
   table.set(recordId, created);
   return created;
-}
-
-function isLinkTargetValue(value: unknown): value is string | readonly (string | null)[] | null {
-  return (
-    value === null ||
-    typeof value === 'string' ||
-    (Array.isArray(value) && value.every((entry) => entry === null || typeof entry === 'string'))
-  );
 }
 
 /** Distinguishes absent fields, `null`, empty lists, and populated lists for SSR stream ownership. */
@@ -382,7 +374,7 @@ export class Cache {
     }
     const changes: [RecordId, string][] = [];
     for (const { field, link, next } of pending) {
-      if (link && isLinkTargetValue(next)) {
+      if (link && isLinkTarget(next)) {
         this.storage.setLink(recordId, field, next, layer);
       } else {
         this.storage.set(recordId, field, next, layer);

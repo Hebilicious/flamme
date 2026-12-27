@@ -808,7 +808,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** `true` when a resolved value is a link target rather than a scalar or an inlined object. */
-function isLinkTarget(value: unknown): value is string | readonly (string | null)[] | null {
+export function isLinkTarget(value: unknown): value is string | readonly (string | null)[] | null {
   return (
     typeof value === 'string' ||
     value === null ||

@@ -83,6 +83,26 @@ function subject(): { client: Client; mock: ReturnType<typeof createMockTranspor
   return { client, mock };
 }
 
+function waitForSpeciesName(
+  store: { subscribe(run: (result: QueryResult<InfoData>) => void): () => void },
+  expected: string,
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let stop: (() => void) | undefined;
+    let settled = false;
+    stop = store.subscribe((result) => {
+      if (!result.fetching && result.data?.species?.name === expected) {
+        settled = true;
+        stop?.();
+        resolve();
+      }
+    });
+    if (settled) {
+      stop();
+    }
+  });
+}
+
 const reference = { parent: SPECIES_1, variables: {} };
 
 describe('the fragment store path (§5.2 fragmentPlugin)', () => {
@@ -470,15 +490,7 @@ describe('the client surface', () => {
     client.flushNow();
     expect(mock.requests).toHaveLength(2);
 
-    let onRefetch2!: () => void;
-    const refetched2 = new Promise<void>((resolve) => {
-      onRefetch2 = resolve;
-    });
-    const offWatch2 = store2.subscribe((result) => {
-      if (!result.fetching && result.data?.species?.name === 'Charmeleon') {
-        onRefetch2();
-      }
-    });
+    const refetched2 = waitForSpeciesName(store2, 'Charmeleon');
     mock.respond('Info', { data: infoPayload({ id: 2, name: 'Charmeleon' }) });
     client.cache.refresh('Species:2', { refetch: true });
     client.flushNow();
@@ -488,24 +500,8 @@ describe('the client surface', () => {
     expect(store2.state.data?.species?.name).toBe('Charmeleon');
     expect(store1.state.data?.species?.name).toBe('Bulbasaur');
 
-    let onType1!: () => void;
-    let onType2!: () => void;
-    const typeRefetched1 = new Promise<void>((resolve) => {
-      onType1 = resolve;
-    });
-    const typeRefetched2 = new Promise<void>((resolve) => {
-      onType2 = resolve;
-    });
-    const offType1 = store1.subscribe((result) => {
-      if (!result.fetching && result.data?.species?.name === 'Venusaur') {
-        onType1();
-      }
-    });
-    const offType2 = store2.subscribe((result) => {
-      if (!result.fetching && result.data?.species?.name === 'Charizard') {
-        onType2();
-      }
-    });
+    const typeRefetched1 = waitForSpeciesName(store1, 'Venusaur');
+    const typeRefetched2 = waitForSpeciesName(store2, 'Charizard');
     mock.respond('Info', (request) => ({
       data:
         request.variables['id'] === 1
@@ -519,9 +515,6 @@ describe('the client surface', () => {
     expect(store1.state.data?.species?.name).toBe('Venusaur');
     expect(store2.state.data?.species?.name).toBe('Charizard');
 
-    offType2();
-    offType1();
-    offWatch2();
     off2();
     off1();
   });

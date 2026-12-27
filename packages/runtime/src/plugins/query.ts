@@ -13,6 +13,7 @@ import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from '../reader.js';
 import { requiredNullError } from '../required.js';
 import { clientDeferredTracker } from '../client.js';
+import { fragmentSubscriptionKey } from '../mask.js';
 import { stableStringify } from '../requests.js';
 import type { CacheMessage } from '../cache.js';
 
@@ -99,12 +100,11 @@ export function queryPlugin(): ClientPlugin {
         });
       };
 
-      const variableSuffix =
-        Object.keys(state.storeVariables).length === 0
-          ? ''
-          : `::${stableStringify(state.storeVariables)}`;
       const disposeCache = cache.subscribe({
-        key: `${ROOT_RECORD}::${artifact.hash}${variableSuffix}`,
+        key: fragmentSubscriptionKey(
+          { parent: ROOT_RECORD, variables: state.storeVariables },
+          artifact.hash,
+        ),
         rootType: artifact.rootType,
         selection: artifact.selection,
         parentID: ROOT_RECORD,
