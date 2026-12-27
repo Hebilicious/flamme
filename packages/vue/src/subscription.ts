@@ -548,10 +548,11 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
     subscriptionObservers.has(client)
   ) {
+    const activeVars = (): Variables => asVariables(toValue(variables));
     unregisterLive = registerLiveSubscription(client, {
       id: nextLiveSubscriptionId++,
       name: document.name,
-      variables: () => asVariables(toValue(variables)),
+      variables: activeVars,
       connected: () => connected.value,
       hasData: () => data.value !== null,
       errorCount: () => errors.value?.length ?? 0,
