@@ -81,6 +81,42 @@ const { router, dataLoader } = await createFlammeRouter({
 
 When a route spans two clients (for example, a `cms` `+layout.gql` wrapping a `shop` `+page.gql`), navigation sends **one composed request per client in parallel**. Routes touching one client still send a single request.
 
+## Using composables outside `setup()`
+
+Flamme never stores a module-level mutable active client: every server render creates its own `Client` so concurrent SSR requests cannot leak cached data across users. Inside a component's `setup()`, composables read the app's injected client automatically. Outside `setup()` — in Pinia store actions, router navigation guards, async event handlers, or standalone web components — choose one of two explicit patterns:
+
+### 1. Pass `{ client }` directly
+
+`useQuery`, `useMutation`, `useFragment`, `useFragments`, `useRefetchableFragment`, `usePaginatedFragment`, and `useSubscription` all accept an optional `client` option:
+
+```ts
+import { defineStore } from "pinia";
+import { useQuery, useMutation } from "@flamme-graphql/vue";
+import { ViewerQuery, UpdateProfileMutation } from "$flamme";
+import type { Client } from "@flamme-graphql/runtime";
+
+export function createProfileStore(client: Client) {
+  return defineStore("profile", () => {
+    const viewer = useQuery(ViewerQuery, undefined, { client });
+    const updateProfile = useMutation(UpdateProfileMutation, { client });
+    return { viewer, updateProfile };
+  });
+}
+```
+
+When called inside an `effectScope()` (including Pinia setup stores), subscriptions clean up when the scope stops. When called outside any scope, pass `client` and dispose `client` at the end of its lifecycle (or call `client.query()` / `client.mutate()` directly for one-shot reads and writes in route guards).
+
+### 2. Run inside `app.runWithContext()`
+
+When you hold the Vue `app` instance (for example in a router guard or standalone custom-element mount), `app.runWithContext()` supplies the normal injection context so composables resolve the installed client (and any local-first store) without passing `{ client }`:
+
+```ts
+router.beforeEach(async (to) => {
+  const { settled } = app.runWithContext(() => useQuery(SessionQuery, { path: to.fullPath }));
+  await settled?.();
+});
+```
+
 ## Persisted queries, CLI, and limitations
 
 `flamme generate --persisted` writes a separate `.flamme/<client>/persisted.json` per endpoint, `flamme check --persisted` verifies each manifest independently, and CLI diagnostics tag every entry with its client name.

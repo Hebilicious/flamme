@@ -14,11 +14,19 @@
  * `retry()`/`discard()`) resolves instead of rejecting unless the caller asks for the rejection with
  * `throwOnError: true`.
  */
-import { computed, inject, shallowRef, type ComputedRef, type ShallowRef } from 'vue';
+import {
+  computed,
+  hasInjectionContext,
+  inject,
+  shallowRef,
+  type ComputedRef,
+  type ShallowRef,
+} from 'vue';
 import type {
   Artifact,
   ArtifactData,
   ArtifactInput,
+  Client,
   GraphQLResponseError,
 } from '@flamme-graphql/runtime';
 import { useClientFor } from './client.js';
@@ -34,6 +42,8 @@ export type DeepPartial<T> = T extends readonly (infer U)[]
 
 /** Composable-level options accepted by {@link useMutation}. */
 export interface UseMutationOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /**
    * Route mutations through the installed local-first queue when available. Default `true`.
    * Set `false` for device-local or non-queued mutations that should execute directly via
@@ -149,9 +159,11 @@ export function useMutation<A extends Artifact<'mutation'>>(
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, mutationOptions?.client);
   const local =
-    mutationOptions?.local === false
+    mutationOptions?.local === false ||
+    mutationOptions?.client !== undefined ||
+    !hasInjectionContext()
       ? null
       : inject(artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client), null);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)

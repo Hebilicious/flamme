@@ -49,7 +49,12 @@ function createFlamme<N extends string = string>(options: FlammeOptions<N>): Fla
 `function` · `src/client.ts`
 
 ```ts
-function useClientFor(artifact?: { readonly client?: string }): Client;
+function useClientFor(
+  artifact?: {
+    readonly client?: string;
+  },
+  explicitClient?: Client,
+): Client;
 ```
 
 ### `useFlamme`
@@ -271,6 +276,7 @@ interface QueryHandle<TData> {
 
 ```ts
 interface UseQueryOptions {
+  readonly client?: Client;
   readonly policy?: CachePolicy;
   readonly enabled?: MaybeRefOrGetter<boolean>;
   readonly fetchOnMount?: boolean;
@@ -440,6 +446,7 @@ interface PaginatedFragmentHandle<TData> extends FragmentHandle<TData> {
 
 ```ts
 interface PaginatedFragmentOptions {
+  readonly client?: Client;
   readonly enabled?: MaybeRefOrGetter<boolean>;
 }
 ```
@@ -490,6 +497,7 @@ type ThenableFragmentHandle<TData> = FragmentHandle<TData> & PromiseLike<Fragmen
 
 ```ts
 interface UseFragmentOptions {
+  readonly client?: Client;
   readonly fetchMissing?: boolean;
 }
 ```
@@ -645,6 +653,7 @@ type MutationOutcome<TData> =
 
 ```ts
 interface UseMutationOptions {
+  readonly client?: Client;
   readonly local?: boolean;
 }
 ```
@@ -682,6 +691,7 @@ interface SubscriptionHandle<TData> {
 
 ```ts
 interface UseSubscriptionOptions<TData = unknown> {
+  readonly client?: Client;
   readonly enabled?: MaybeRefOrGetter<boolean>;
   readonly onData?: (data: TData) => void;
 }

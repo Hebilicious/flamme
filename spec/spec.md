@@ -3824,8 +3824,12 @@ export interface FlammeApp {
   dispose(): void
 }
 
-/** The client a document belongs to: its own `Artifact.client`, or the app's default client. */
-export function useClientFor(artifact?: { readonly client?: string }): Client
+/**
+ * The client a document belongs to: `explicitClient` when passed directly (for calls outside
+ * `setup()`, preserving D6 SSR isolation with no global mutable client), else the injected client
+ * matching `Artifact.client` (or the app's default client).
+ */
+export function useClientFor(artifact?: { readonly client?: string }, explicitClient?: Client): Client
 
 export function createFlamme(options: FlammeOptions): FlammeApp
 
