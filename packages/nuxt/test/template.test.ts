@@ -8,13 +8,23 @@ import { describe, expect, it } from 'vitest';
 
 import { PAYLOAD_KEY, clientTemplate } from '../src/template.js';
 
-/** Evaluates the generated `export const local = ...` factory with a stub `createLocalFirst`. */
+/** Evaluates the generated `#build/flamme.mjs` module with stubbed imports and returns its `local` factory. */
 function evalLocalFactory(source: string): (name?: string) => unknown {
-  const match = /^export const local = (.+)$/mu.exec(source);
-  expect(match).not.toBeNull();
-  const evaluated: unknown = runInNewContext(`(${match?.[1] ?? 'undefined'})`, {
+  const body = source
+    .replace(/^\s*import\b[^\n]*$/gmu, '')
+    .replace(/\bexport\s+const\s+/gu, 'const ');
+  const evaluated: unknown = runInNewContext(`(() => {\n${body}\nreturn local;\n})()`, {
     createLocalFirst: (options: Record<string, unknown>) => options,
     DEFAULT_KEY: 'flamme.local.v1',
+    cacheKeys: {},
+    defaultKeys: [],
+    schemaHash: '',
+    keys0: {},
+    defaults0: [],
+    schemaHash0: '',
+    keys1: {},
+    defaults1: [],
+    schemaHash1: '',
   });
   if (typeof evaluated !== 'function') {
     throw new Error('expected generated local export to be a factory function');
