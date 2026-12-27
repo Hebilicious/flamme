@@ -157,12 +157,13 @@ See [Routing and route loaders](/routing) for file conventions and [Router integ
 
 Pick the primitive that matches who owns the data:
 
-| UI role              | Primitive                                     | Pattern                                                         |
-| -------------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| Child UI component   | `useFragment` + `fragmentProp`                | `<fragment lang="graphql">` or sibling `.gql`, spread in parent |
-| Persistent app shell | `+layout.vue` + `+layout.gql` with `useQuery` | Composes with nested pages; pass fragments to shell children    |
-| Independent widget   | Standalone `.gql` with `useQuery(Doc, vars)`  | Modals, search boxes, hover cards, on-mount side panels         |
-| Manual router setup  | `queryLoader` + `useRouteQuery`               | Explicit `vue-router` tables without filesystem routing         |
+| UI role                        | Primitive                                     | Pattern                                                         |
+| ------------------------------ | --------------------------------------------- | --------------------------------------------------------------- |
+| Child UI component             | `useFragment` + `fragmentProp`                | `<fragment lang="graphql">` or sibling `.gql`, spread in parent |
+| Parent reading a fragment list | `useFragments`                                | Reactive 1:1 masked array without per-item wrapper components   |
+| Persistent app shell           | `+layout.vue` + `+layout.gql` with `useQuery` | Composes with nested pages; pass fragments to shell children    |
+| Independent widget             | Standalone `.gql` with `useQuery(Doc, vars)`  | Modals, search boxes, hover cards, on-mount side panels         |
+| Manual router setup            | `queryLoader` + `useRouteQuery`               | Explicit `vue-router` tables without filesystem routing         |
 
 ```ts:src/components/LinkedFrom.vue (excerpt)
 import { useQuery } from '@flamme-graphql/vue';
