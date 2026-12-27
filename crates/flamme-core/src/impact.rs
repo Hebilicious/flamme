@@ -1969,11 +1969,11 @@ enum Region {
   KANTO
 }
 
-union SearchResult = Species | Trainer
+union SearchResult = Trainer
 
 type Species {
   id: ID!
-  name: String
+  name: String!
 }
 
 type Trainer {
@@ -2001,19 +2001,20 @@ type Trainer {
         let response = run_in_memory(base_sdl, next_sdl, vec![], vec![manifest], FailOnLevel::Breaking);
         assert!(!response.ok);
 
-        let widened_name = response
+        let removed_union_member = response
             .changes
             .iter()
-            .find(|c| c.coordinate == "Species.name" && c.kind == "output-nullability-widened")
-            .expect("Species.name widened");
+            .find(|c| c.coordinate == "SearchResult.Species")
+            .expect("SearchResult.Species removed");
+        assert_eq!(removed_union_member.severity, ImpactSeverity::Breaking);
         assert_eq!(
-            widened_name
+            removed_union_member
                 .affected_deployed
                 .iter()
                 .map(|op| op.operation.as_str())
                 .collect::<Vec<_>>(),
             vec!["OpSpecies"],
-            "same-named Shared fragments in different manifest operations must not bleed into each other"
+            "fragment_type_condition lookup for same-named Shared fragments must attribute SearchResult.Species only to OpSpecies"
         );
 
         let removed_tag = response
