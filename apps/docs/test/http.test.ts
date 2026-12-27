@@ -37,6 +37,11 @@ function createMockAssets(
   };
 }
 
+function patternToRegExp(pattern: string): RegExp {
+  const escaped = pattern.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
+  return new RegExp(`^${escaped}$`);
+}
+
 function parseCloudflareHeaders(source: string): Array<{ pattern: RegExp; headers: string[] }> {
   const rules: Array<{ pattern: RegExp; headers: string[] }> = [];
   let current: { pattern: RegExp; headers: string[] } | null = null;
@@ -46,14 +51,27 @@ function parseCloudflareHeaders(source: string): Array<{ pattern: RegExp; header
       continue;
     }
     if (!rawLine.startsWith(' ') && !rawLine.startsWith('\t')) {
-      const escaped = trimmed.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');
-      current = { pattern: new RegExp(`^${escaped}$`), headers: [] };
+      current = { pattern: patternToRegExp(trimmed), headers: [] };
       rules.push(current);
     } else if (current !== null) {
       current.headers.push(trimmed);
     }
   }
   return rules;
+}
+
+function runsWorkerFirst(pathname: string, patterns: readonly string[]): boolean {
+  let matchedPositive = false;
+  for (const raw of patterns) {
+    if (raw.startsWith('!')) {
+      if (patternToRegExp(raw.slice(1)).test(pathname)) {
+        return false;
+      }
+    } else if (patternToRegExp(raw).test(pathname)) {
+      matchedPositive = true;
+    }
+  }
+  return matchedPositive;
 }
 
 describe('markdown content negotiation', () => {
@@ -95,10 +113,13 @@ describe('Cloudflare Worker fetch handler', () => {
       contentType: 'text/markdown; charset=utf-8',
     },
     '/errors/FLM1062': { body: '<html>FLM1062</html>', contentType: 'text/html; charset=utf-8' },
-    '/errors/FLM1062.md': { body: '# FLM1062\n', contentType: 'text/markdown; charset=utf-8' },
+    '/errors/FLM1062.md': {
+      body: '# FLM1062\n',
+      contentType: 'text/markdown; charset=utf-8, text/markdown; charset=utf-8',
+    },
     '/api-reference/runtime.md': {
       body: '# @flamme-graphql/runtime\n',
-      contentType: 'text/markdown; charset=utf-8',
+      contentType: 'text/markdown',
     },
   });
 
@@ -113,8 +134,11 @@ describe('Cloudflare Worker fetch handler', () => {
       expect(contentTypes, `Content-Type rules for ${path}`).toEqual([
         'Content-Type: text/markdown; charset=utf-8',
       ]);
+      expect(runsWorkerFirst(path, WORKER_RUN_FIRST), `runWorkerFirst for ${path}`).toBe(true);
     }
-    expect(WORKER_RUN_FIRST.some((pattern) => pattern.endsWith('.md'))).toBe(false);
+    expect(runsWorkerFirst('/does-not-exist.md', WORKER_RUN_FIRST)).toBe(true);
+    expect(runsWorkerFirst('/errors/FLM9999.md', WORKER_RUN_FIRST)).toBe(true);
+    expect(runsWorkerFirst('/assets/app.js', WORKER_RUN_FIRST)).toBe(false);
   });
 
   it('serves direct .md endpoints with a single UTF-8 markdown Content-Type', async () => {
@@ -201,7 +225,6 @@ describe('Cloudflare Worker fetch handler', () => {
         );
         const htmlBody = await htmlRes.text();
         expect(htmlBody, `non-empty 404 body for ${path}`).toBe('Not found\n');
-        expect(htmlBody).not.toContain('<html>');
 
         const mdRes = await worker.fetch(
           new Request(`https://flamme.hebilicious.workers.dev${path}`, {
