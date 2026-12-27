@@ -922,5 +922,115 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         }
       `,
     });
+
+    await assertBothModesPass('flamme-cm-root-abstract-merge-', {
+      'schema.graphql': `
+        schema {
+          query: Queries
+          mutation: Mutations
+          subscription: Subscriptions
+        }
+        type Queries {
+          projectLike: ProjectLike
+          search: SearchResult
+          project: Project
+        }
+        type Mutations {
+          renameProject(id: ID!, name: String!): Project!
+        }
+        type Subscriptions {
+          projectChanged(id: ID!): Project!
+        }
+        interface ProjectLike {
+          id: ID!
+          author: Author!
+        }
+        union SearchResult = Project | Group
+        type Project implements ProjectLike {
+          id: ID!
+          name: String!
+          author: Author!
+        }
+        type Group implements ProjectLike {
+          id: ID!
+          path: String!
+          author: Author!
+        }
+        type Author {
+          id: ID!
+          name: String!
+          email: String!
+        }
+      `,
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'src/Ops.gql': `
+        query BareAndMerged {
+          projectLike {
+            __typename
+            id
+          }
+          search {
+            __typename
+            ... on Project {
+              __typename
+              name
+              author { id }
+            }
+            ... on ProjectLike {
+              author { email }
+            }
+          }
+          project {
+            id
+            author { id name }
+            author { email }
+          }
+        }
+        mutation RenameProject($id: ID!, $name: String!) {
+          renameProject(id: $id, name: $name) { id name }
+        }
+        subscription WatchProject($id: ID!) {
+          projectChanged(id: $id) { id name }
+        }
+      `,
+      'src/check.ts': `
+        import type {
+          BareAndMerged$result,
+          RenameProject$result,
+          WatchProject$result,
+        } from './Ops.gql';
+
+        declare const q: BareAndMerged$result;
+        declare const m: RenameProject$result;
+        declare const s: WatchProject$result;
+
+        const renamed: string = m.renameProject.name;
+        const watched: string = s.projectChanged.name;
+        if (q.projectLike !== null) {
+          const tn: 'Project' | 'Group' = q.projectLike.__typename;
+          // @ts-expect-error interface name must never be emitted as __typename
+          const wrong: 'ProjectLike' = q.projectLike.__typename;
+          void [tn, wrong];
+        }
+        if (q.search !== null && q.search.__typename === 'Project') {
+          const pName: string = q.search.name;
+          const aId: string = q.search.author.id;
+          const aEmail: string = q.search.author.email;
+          void [pName, aId, aEmail];
+        }
+        if (q.project !== null) {
+          const merged: [string, string, string] = [
+            q.project.author.id,
+            q.project.author.name,
+            q.project.author.email,
+          ];
+          void merged;
+        }
+        void [renamed, watched];
+      `,
+    });
   }, 30_000);
 });
