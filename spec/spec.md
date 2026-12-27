@@ -1378,7 +1378,7 @@ import type { CachePolicy } from '@flamme-graphql/runtime'
 
 export interface FlammeConfig {
   /** Path to an SDL file. Relative to `projectDir`. Mutually exclusive with `url`/`schema`. */
-  readonly schemaPath?: string
+  readonly schemaPath?: string | readonly string[]
   /** Introspection JSON file path, or an in-memory SDL string. */
   readonly schema?: string
   /** Endpoint to introspect when no schema file exists. `/graphql` for the PoC fixture. */
@@ -1728,7 +1728,7 @@ module beside the page:
 * The template content is taken from `quasi.quasis[0].value.raw` (escaping preserved) and `\`` unescaped
   exactly as Houdini does `[extraction-and-vite.md B.1 step, B.2]`.
 * Each string is parsed with `graphql.parse` (FLM1011 on syntax error) and must contain **exactly one**
-  definition (FLM1064), which must be an operation or a fragment (FLM1065 for type-system definitions).
+  definition (or multiple fragments / one operation plus helper fragments in a standalone `.gql`/`.graphql` file; `FLM1064` otherwise), and every definition must be an operation or a fragment (`FLM1065` for type-system definitions, checked before `FLM1064`).
 
 **Step 4 — parse, validate, name, emit.** §4.4–§4.7.
 
@@ -2119,7 +2119,7 @@ the app hands the runtime (the registry).
 
 ```ts
 export interface ClientConfig {
-  readonly schemaPath?: string
+  readonly schemaPath?: string | readonly string[]
   readonly schema?: string | Readonly<Record<string, unknown>>
   readonly url?: string
   readonly headers?: Readonly<Record<string, string>>

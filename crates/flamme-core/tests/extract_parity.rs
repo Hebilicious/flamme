@@ -670,3 +670,90 @@ fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
     assert_eq!(codes, vec!["FLM1017"], "{:?}", excluded.diagnostics);
     assert!(excluded.diagnostics[0].message.contains("src/other/Excluded.gql"));
 }
+
+#[test]
+fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm1065() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Issue { id: ID! title: String! author: User! }\ntype User { id: ID! name: String! }\ntype Query { issue: Issue }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let to_sources = |pairs: &[(&str, &str)]| {
+        pairs
+            .iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: (*rel).into(),
+                absolute: format!("/project/{rel}"),
+                text: (*text).into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let compiled = support::compile_with(
+        &to_sources(&[
+            (
+                "src/history.graphql",
+                "fragment HistoryEntry on Issue { id }\nfragment HistoryAuthor on User { id name }\n",
+            ),
+            (
+                "src/issue.graphql",
+                "query GetIssue { issue { id ...IssueFields ...HistoryEntry author { ...HistoryAuthor } } }\nfragment IssueFields on Issue { title }\n",
+            ),
+        ]),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    assert!(compiled.diagnostics.is_empty(), "{:?}", compiled.diagnostics);
+    for expected in [
+        "artifacts/GetIssue.ts",
+        "artifacts/IssueFields.ts",
+        "artifacts/HistoryEntry.ts",
+        "artifacts/HistoryAuthor.ts",
+    ] {
+        assert!(compiled.files.iter().any(|file| file.path == expected), "missing {expected}");
+    }
+    let ambient = &compiled
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    assert!(
+        ambient.contains("declare module '*/history.graphql' {\n\tconst HistoryAuthor: typeof import('./artifacts/HistoryAuthor')['default']\n\tconst HistoryEntry: typeof import('./artifacts/HistoryEntry')['default']\n\texport { HistoryAuthor, HistoryEntry }\n}"),
+        "unexpected history.graphql ambient:\n{ambient}"
+    );
+    assert!(
+        ambient.contains("declare module '*/issue.graphql' {\n\tconst GetIssue: typeof import('./artifacts/GetIssue')['default']\n\tconst IssueFields: typeof import('./artifacts/IssueFields')['default']\n\texport { GetIssue, IssueFields }\n\texport default GetIssue\n}"),
+        "unexpected issue.graphql ambient:\n{ambient}"
+    );
+
+    let sdl_files = support::compile_with(
+        &to_sources(&[
+            ("src/typedefs.graphql", "type Extra { id: ID! }\ntype Another { name: String! }\n"),
+            ("src/mixed.graphql", "type Extra { id: ID! }\nquery Q { issue { id } }\n"),
+            ("src/two_ops.graphql", "query A { issue { id } }\nquery B { issue { title } }\n"),
+        ]),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    let mut diag_codes: Vec<(&str, &str)> = sdl_files
+        .diagnostics
+        .iter()
+        .map(|d| (d.location.file.as_str(), d.code.as_str()))
+        .collect();
+    diag_codes.sort();
+    assert_eq!(
+        diag_codes,
+        vec![
+            ("src/mixed.graphql", "FLM1065"),
+            ("src/two_ops.graphql", "FLM1064"),
+            ("src/typedefs.graphql", "FLM1065"),
+        ],
+        "{:?}",
+        sdl_files.diagnostics
+    );
+}

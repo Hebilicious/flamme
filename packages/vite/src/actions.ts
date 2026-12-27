@@ -127,14 +127,21 @@ async function writeTsconfig(runtimeDir: string): Promise<boolean> {
 /** Collects local schema file paths configured on `config` or its clients. */
 function collectSchemaFiles(config: ResolvedConfig): Set<string> {
   const files = new Set<string>();
-  const addPath = (raw: string | undefined): void => {
+  const addPath = (raw: string | readonly string[] | undefined): void => {
     if (raw === undefined) {
       return;
     }
-    if (/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)) {
-      return;
+    const entries = typeof raw === 'string' ? [raw] : raw;
+    for (const entry of entries) {
+      if (
+        /^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(entry) ||
+        /[*?{]/u.test(entry) ||
+        entry.startsWith('!')
+      ) {
+        continue;
+      }
+      files.add(resolve(config.projectDir, entry));
     }
-    files.add(resolve(config.projectDir, raw));
   };
   addPath(config.schemaPath);
   if (typeof config.schema === 'string') {

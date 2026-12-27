@@ -9,20 +9,21 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 
 import type { IntrospectionQuery } from 'graphql';
 
 import type { ScalarConfig, TypeConfig } from './config.js';
 import { SchemaError, errorMessage } from './diagnostics.js';
+import { matchesGlob, walkFiles } from './glob.js';
 import { toPosix } from './offsets.js';
 
 /** Where a project's schema comes from. */
 export interface SchemaSource {
   /** Project root the relative paths resolve against. */
   readonly projectDir: string;
-  /** Path to an SDL file or an introspection JSON file. */
-  readonly schemaPath?: string;
+  /** Path, glob pattern, or list of paths/globs to SDL files or an introspection JSON file. */
+  readonly schemaPath?: string | readonly string[];
   /** Inline SDL text, or an introspection result. */
   readonly schema?: unknown;
   /** GraphQL endpoint to introspect. */
@@ -102,23 +103,117 @@ fragment TypeRef on __Type {
  */
 export async function readSchemaSourceForCompiler(
   source: SchemaSource,
-): Promise<{ readonly sdl: string; readonly file: string }> {
+): Promise<{ readonly sdl: string; readonly file: string; readonly files?: readonly string[] }> {
   return readSchemaSource(source);
+}
+
+/** True when a `schemaPath` entry contains glob syntax (`*`, `?`, or `{`). */
+function isGlobPattern(pattern: string): boolean {
+  return /[*?{]/u.test(pattern);
+}
+
+/** Splits a glob pattern into its static directory prefix and remaining relative glob. */
+function splitGlobPrefix(pattern: string): { readonly prefix: string; readonly glob: string } {
+  const segments = toPosix(pattern).split('/');
+  const firstGlob = segments.findIndex(isGlobPattern);
+  if (firstGlob <= 0) {
+    return { prefix: '.', glob: toPosix(pattern) };
+  }
+  const prefix = segments.slice(0, firstGlob).join('/') || '/';
+  const glob = segments.slice(firstGlob).join('/');
+  return { prefix, glob };
+}
+
+/** Resolves a single path, glob pattern, or array of paths/globs (with optional `!` exclusions) into ordered absolute file paths. */
+export async function resolveSchemaFiles(
+  projectDir: string,
+  schemaPath: string | readonly string[],
+): Promise<readonly string[]> {
+  const entries = typeof schemaPath === 'string' ? [schemaPath] : schemaPath;
+  const expanded = await Promise.all(
+    entries.map(async (rawEntry) => {
+      if (rawEntry.startsWith('!') || !isGlobPattern(rawEntry)) {
+        return { rawEntry, matched: undefined };
+      }
+      const { prefix, glob } = splitGlobPrefix(rawEntry);
+      const walkRoot = isAbsolute(prefix) ? prefix : resolve(projectDir, prefix);
+      const matched = await walkFiles(walkRoot, [glob], []);
+      return { rawEntry, matched };
+    }),
+  );
+  const resolved: string[] = [];
+  const seen = new Set<string>();
+  const add = (abs: string): void => {
+    const key = toPosix(abs);
+    if (!seen.has(key)) {
+      seen.add(key);
+      resolved.push(abs);
+    }
+  };
+  for (const { rawEntry, matched } of expanded) {
+    if (rawEntry.startsWith('!')) {
+      const negated = rawEntry.slice(1);
+      const negatedAbs = isGlobPattern(negated) ? undefined : toPosix(resolve(projectDir, negated));
+      const { prefix, glob } = isGlobPattern(negated)
+        ? splitGlobPrefix(negated)
+        : { prefix: '.', glob: '' };
+      const negatedRoot = isGlobPattern(negated) ? resolve(projectDir, prefix) : '';
+      const kept = resolved.filter((candidate) => {
+        if (negatedAbs !== undefined) {
+          return toPosix(candidate) !== negatedAbs;
+        }
+        const rel = toPosix(relative(negatedRoot, candidate));
+        return rel.startsWith('..') || !matchesGlob(glob, rel);
+      });
+      resolved.length = 0;
+      seen.clear();
+      for (const item of kept) {
+        add(item);
+      }
+      continue;
+    }
+    if (matched === undefined) {
+      add(isAbsolute(rawEntry) ? rawEntry : resolve(projectDir, rawEntry));
+      continue;
+    }
+    if (matched.length === 0) {
+      throw new SchemaError(`Schema glob "${rawEntry}" matched no files.`);
+    }
+    for (const file of matched) {
+      add(file.absolute);
+    }
+  }
+  if (resolved.length === 0) {
+    throw new SchemaError('Schema path matched no files.');
+  }
+  return resolved;
 }
 
 async function readSchemaSource(
   source: SchemaSource,
-): Promise<{ readonly sdl: string; readonly file: string }> {
+): Promise<{ readonly sdl: string; readonly file: string; readonly files?: readonly string[] }> {
   const root = source.projectDir;
   const absolute = (path: string): string => (isAbsolute(path) ? path : resolve(root, path));
 
   if (source.schemaPath !== undefined) {
-    const path = absolute(source.schemaPath);
-    try {
-      return { sdl: await readFile(path, 'utf8'), file: toPosix(path) };
-    } catch (error) {
-      throw new SchemaError(`Cannot read schema file "${toPosix(path)}": ${errorMessage(error)}`);
-    }
+    const paths = await resolveSchemaFiles(root, source.schemaPath);
+    const texts = await Promise.all(
+      paths.map(async (path) => {
+        try {
+          return await readFile(path, 'utf8');
+        } catch (error) {
+          throw new SchemaError(
+            `Cannot read schema file "${toPosix(path)}": ${errorMessage(error)}`,
+          );
+        }
+      }),
+    );
+    const posixFiles = paths.map(toPosix);
+    return {
+      sdl: texts.join('\n\n'),
+      file: posixFiles[0]!,
+      files: posixFiles,
+    };
   }
   if (typeof source.schema === 'string') {
     const looksLikeSdl =

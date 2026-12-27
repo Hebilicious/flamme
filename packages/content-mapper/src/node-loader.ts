@@ -85,12 +85,19 @@ function readinessHelpers(moduleText: string | undefined): readonly string[] {
 
 function schemaFilesOf(config: ResolvedConfig): Set<string> {
   const out = new Set<string>();
-  const add = (raw: string | undefined): void => {
-    if (
-      raw !== undefined &&
-      !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)
-    ) {
-      out.add(normalize(resolve(config.projectDir, raw)));
+  const add = (raw: string | readonly string[] | undefined): void => {
+    if (raw === undefined) {
+      return;
+    }
+    const entries = typeof raw === 'string' ? [raw] : raw;
+    for (const entry of entries) {
+      if (
+        !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(entry) &&
+        !/[*?{]/u.test(entry) &&
+        !entry.startsWith('!')
+      ) {
+        out.add(normalize(resolve(config.projectDir, entry)));
+      }
     }
   };
   add(config.schemaPath);

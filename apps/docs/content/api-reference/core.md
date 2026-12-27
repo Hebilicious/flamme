@@ -139,7 +139,7 @@ function runtimeDirRelative(config: ResolvedConfig): string;
 
 ```ts
 interface ClientConfig {
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: string | Readonly<Record<string, unknown>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -157,7 +157,7 @@ interface ClientConfig {
 
 ```ts
 interface FlammeConfig {
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: string | Readonly<Record<string, unknown>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -723,6 +723,7 @@ const INTROSPECTION_QUERY: unknown;
 async function readSchemaSourceForCompiler(source: SchemaSource): Promise<{
   readonly sdl: string;
   readonly file: string;
+  readonly files?: readonly string[];
 }>;
 ```
 
@@ -762,7 +763,7 @@ interface SchemaIndexOptions {
 ```ts
 interface SchemaSource {
   readonly projectDir: string;
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: unknown;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;

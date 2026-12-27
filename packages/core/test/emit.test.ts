@@ -236,8 +236,12 @@ describe('emitter', () => {
   it('typechecks renamed operation, fragment, and disambiguated shared-basename imports via ambient.d.ts', async () => {
     const compiled = await compile({
       'src/queries/pendingInvites.graphql':
-        'query GetPendingInvites { species(id: 1) { id ...UserCard ...TeamDetails ...UserDetails } }',
+        'query GetPendingInvites { species(id: 1) { id ...UserCard ...TeamDetails ...UserDetails ...HistoryEntry ...HistoryName } }',
       "src/fragments/user'sCard.gql": 'fragment UserCard on Species { name }',
+      'src/fragments/history.graphql':
+        'fragment HistoryEntry on Species { id }\nfragment HistoryName on Species { name }',
+      'src/queries/withHelper.graphql':
+        'query GetHelper { species(id: 2) { id ...HelperCard } }\nfragment HelperCard on Species { name }',
       'src/teams/Details.gql': 'fragment TeamDetails on Species { id }',
       'src/users/Details.gql': 'fragment UserDetails on Species { name }',
     });
@@ -264,6 +268,26 @@ describe('emitter', () => {
           'utf8',
         ),
         writeFile(
+          join(checkDir, 'artifacts/HistoryEntry.ts'),
+          compiled.file('artifacts/HistoryEntry.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/HistoryName.ts'),
+          compiled.file('artifacts/HistoryName.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/GetHelper.ts'),
+          compiled.file('artifacts/GetHelper.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/HelperCard.ts'),
+          compiled.file('artifacts/HelperCard.ts'),
+          'utf8',
+        ),
+        writeFile(
           join(checkDir, 'artifacts/TeamDetails.ts'),
           compiled.file('artifacts/TeamDetails.ts'),
           'utf8',
@@ -278,10 +302,17 @@ describe('emitter', () => {
           [
             "import type { GetPendingInvites } from './artifacts/GetPendingInvites'",
             "import type { UserCard } from './artifacts/UserCard'",
+            "import type { HistoryEntry } from './artifacts/HistoryEntry'",
+            "import type { HistoryName } from './artifacts/HistoryName'",
+            "import type { GetHelper } from './artifacts/GetHelper'",
+            "import type { HelperCard } from './artifacts/HelperCard'",
             "import type { TeamDetails } from './artifacts/TeamDetails'",
             "import type { UserDetails } from './artifacts/UserDetails'",
             "import DefaultPending, { GetPendingInvites as NamedPending } from '../src/queries/pendingInvites.graphql'",
             'import DefaultCard, { UserCard as NamedCard } from "../src/fragments/user\'sCard.gql"',
+            "import * as HistoryModule from '../src/fragments/history.graphql'",
+            "import { HistoryEntry as NamedEntry, HistoryName as NamedName } from '../src/fragments/history.graphql'",
+            "import DefaultHelper, { GetHelper as NamedHelper, HelperCard as NamedHelperCard } from '../src/queries/withHelper.graphql'",
             "import TeamDoc, { TeamDetails as NamedTeam } from '../src/teams/Details.gql'",
             "import UserDoc, { UserDetails as NamedUser } from '../src/users/Details.gql'",
             'export const a: GetPendingInvites = DefaultPending',
@@ -292,10 +323,17 @@ describe('emitter', () => {
             'export const f: TeamDetails = NamedTeam',
             'export const g: UserDetails = UserDoc',
             'export const h: UserDetails = NamedUser',
+            'export const i: HistoryEntry = NamedEntry',
+            'export const j: HistoryName = NamedName',
+            'export const k: GetHelper = DefaultHelper',
+            'export const l: GetHelper = NamedHelper',
+            'export const m: HelperCard = NamedHelperCard',
             '// @ts-expect-error ambient fragment import is typed, not any',
             'export const wrong: GetPendingInvites = DefaultCard',
             '// @ts-expect-error disambiguated shared-basename modules stay distinct',
             'export const swapped: TeamDetails = UserDoc',
+            '// @ts-expect-error multi-fragment modules expose named exports only',
+            'export const noDefault = HistoryModule.default',
             '',
           ].join('\n'),
           'utf8',

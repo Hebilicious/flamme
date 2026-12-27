@@ -3120,7 +3120,7 @@ fn shortest_unique_suffixes(paths: &[&str]) -> Vec<Option<String>> {
 pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
     let routing = crate::validate::RoutingPathMatcher::new(config);
-    let mut raw_entries: Vec<(&str, &str)> = Vec::new();
+    let mut by_file: Vec<(&str, Vec<(&str, ArtifactKind)>)> = Vec::new();
     for document in documents {
         if document.document.surface != crate::extract::DocumentSurface::File {
             continue;
@@ -3130,24 +3130,48 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
         if !config.routing.has_document_extension(basename) || routing.matches(relative) {
             continue;
         }
-        if !raw_entries.iter().any(|(path, _)| *path == relative) {
-            raw_entries.push((relative, document.name.as_str()));
+        if let Some((_, entries)) = by_file.iter_mut().find(|(path, _)| *path == relative) {
+            if !entries.iter().any(|(name, _)| *name == document.name.as_str()) {
+                entries.push((document.name.as_str(), document.kind));
+            }
+        } else {
+            by_file.push((relative, vec![(document.name.as_str(), document.kind)]));
         }
     }
-    let paths: Vec<&str> = raw_entries.iter().map(|(path, _)| *path).collect();
+    let paths: Vec<&str> = by_file.iter().map(|(path, _)| *path).collect();
     let suffixes = shortest_unique_suffixes(&paths);
-    let mut entries: Vec<(String, &str)> = suffixes
+    let mut modules: Vec<(String, Vec<(&str, ArtifactKind)>)> = suffixes
         .into_iter()
-        .zip(raw_entries.into_iter().map(|(_, name)| name))
-        .filter_map(|(suffix, name)| suffix.map(|value| (value, name)))
+        .zip(by_file.into_iter().map(|(_, entries)| entries))
+        .filter_map(|(suffix, mut entries)| {
+            entries.sort_by(|a, b| compare_names(a.0, b.0));
+            suffix.map(|value| (value, entries))
+        })
         .collect();
-    entries.sort_by(|a, b| compare_names(&a.0, &b.0).then_with(|| compare_names(a.1, b.1)));
-    for (suffix, name) in entries {
+    modules.sort_by(|a, b| compare_names(&a.0, &b.0));
+    for (suffix, entries) in modules {
         let specifier = escape_ts_single_quoted(&format!("*/{suffix}"));
         lines.push(format!("declare module '{specifier}' {{"));
-        lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));
-        lines.push(format!("\texport {{ document as {name} }}"));
-        lines.push("\texport default document".into());
+        if entries.len() == 1 {
+            let name = entries[0].0;
+            lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));
+            lines.push(format!("\texport {{ document as {name} }}"));
+            lines.push("\texport default document".into());
+        } else {
+            for (name, _) in &entries {
+                lines.push(format!("\tconst {name}: typeof import('./artifacts/{name}')['default']"));
+            }
+            let exported: Vec<&str> = entries.iter().map(|(name, _)| *name).collect();
+            lines.push(format!("\texport {{ {} }}", exported.join(", ")));
+            let operations: Vec<&str> = entries
+                .iter()
+                .filter(|(_, kind)| *kind != ArtifactKind::Fragment)
+                .map(|(name, _)| *name)
+                .collect();
+            if operations.len() == 1 {
+                lines.push(format!("\texport default {}", operations[0]));
+            }
+        }
         lines.push("}".into());
         lines.push(String::new());
     }

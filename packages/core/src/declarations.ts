@@ -93,7 +93,9 @@ export async function renderDeclarations(
       const loaded = await readSchemaSourceForCompiler(sub);
       const isFile = loaded.file !== '<inline>' && loaded.file !== '<introspection>';
       if (isFile) {
-        schemaPaths.push(resolve(loaded.file));
+        for (const file of loaded.files ?? [loaded.file]) {
+          schemaPaths.push(resolve(file));
+        }
       }
       return {
         name,

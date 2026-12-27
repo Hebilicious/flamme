@@ -18,6 +18,7 @@
 import { createDiagnostic, type Diagnostic } from './diagnostics.js';
 import { clientsOf, type ResolvedConfig } from './config.js';
 import { GENERATED_BANNER, COMPILER_VERSION, RUNTIME_VERSION } from './generated.js';
+import { compareNames } from './naming.js';
 
 /** Escapes a module specifier for a single-quoted TypeScript string literal. */
 function escapeSingleQuoted(value: string): string {
@@ -130,6 +131,8 @@ export interface ClientAmbientDeclaration {
   readonly filename: string;
   /** The client-relative artifact module (`/artifacts/Info`). */
   readonly modulePath: string;
+  /** The document's artifact kind (defaults to operation when omitted). */
+  readonly kind?: 'query' | 'mutation' | 'subscription' | 'fragment';
   /** The `.gql` import that resolves to this document, when one exists. */
   readonly imported: boolean;
 }
@@ -208,18 +211,40 @@ export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]):
       emitted.push(...entries);
     }
   }
-  const suffixes = shortestUniqueSuffixes(emitted.map((entry) => entry.filename));
+  const byFile = new Map<string, ClientAmbientDeclaration[]>();
+  for (const entry of emitted) {
+    const key = `${entry.client}\0${entry.filename}`;
+    const group = byFile.get(key) ?? [];
+    if (!group.some((existing) => existing.name === entry.name)) {
+      group.push(entry);
+    }
+    byFile.set(key, group);
+  }
+  const fileGroups = [...byFile.values()];
+  const suffixes = shortestUniqueSuffixes(fileGroups.map((group) => group[0]!.filename));
   const lines: string[] = [GENERATED_BANNER, ''];
-  for (let index = 0; index < emitted.length; index += 1) {
+  for (let index = 0; index < fileGroups.length; index += 1) {
     const suffix = suffixes[index];
     if (suffix === undefined) {
       continue;
     }
-    const chosen = emitted[index]!;
+    const group = fileGroups[index]!.toSorted((a, b) => compareNames(a.name, b.name));
     lines.push(`declare module '${escapeSingleQuoted(`*/${suffix}`)}' {`);
-    lines.push(`\tconst document: typeof import('${chosen.modulePath}')['default']`);
-    lines.push(`\texport { document as ${chosen.name} }`);
-    lines.push('\texport default document');
+    if (group.length === 1) {
+      const chosen = group[0]!;
+      lines.push(`\tconst document: typeof import('${chosen.modulePath}')['default']`);
+      lines.push(`\texport { document as ${chosen.name} }`);
+      lines.push('\texport default document');
+    } else {
+      for (const item of group) {
+        lines.push(`\tconst ${item.name}: typeof import('${item.modulePath}')['default']`);
+      }
+      lines.push(`\texport { ${group.map((item) => item.name).join(', ')} }`);
+      const operations = group.filter((item) => item.kind !== 'fragment');
+      if (operations.length === 1) {
+        lines.push(`\texport default ${operations[0]!.name}`);
+      }
+    }
     lines.push('}');
     lines.push('');
   }

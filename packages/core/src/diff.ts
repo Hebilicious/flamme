@@ -27,7 +27,7 @@ import { matchesAny } from './glob.js';
 import { loadNativeModule, missingCompilerMessage, type NativeModule } from './native.js';
 import { toPosix } from './offsets.js';
 import { nativeConfig } from './rust-backend.js';
-import { readSchemaSourceForCompiler } from './schema.js';
+import { readSchemaSourceForCompiler, resolveSchemaFiles } from './schema.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -232,26 +232,35 @@ async function readBaseSchemaSdl(
   if (candidatePath === undefined) {
     return fallbackSdl;
   }
-  const repoRel = toRepoRelative(repoRoot, config.projectDir, candidatePath);
-  if (repoRel === undefined) {
+  let paths: readonly string[];
+  try {
+    paths = await resolveSchemaFiles(config.projectDir, candidatePath);
+  } catch {
     return fallbackSdl;
   }
-  const baseText = await tryGit(repoRoot, ['show', `${mergeBase}:${repoRel}`]);
-  if (baseText === undefined) {
+  const repoRels = paths.map((filePath) => toRepoRelative(repoRoot, config.projectDir, filePath));
+  if (repoRels.some((rel) => rel === undefined)) {
     return fallbackSdl;
   }
-  if (baseText.trimStart().startsWith('{')) {
+  const fetched = await Promise.all(
+    repoRels.map((repoRel) => tryGit(repoRoot, ['show', `${mergeBase}:${repoRel!}`])),
+  );
+  const baseTexts = fetched.filter((text): text is string => text !== undefined);
+  if (baseTexts.length !== paths.length) {
+    return fallbackSdl;
+  }
+  if (baseTexts.length === 1 && baseTexts[0]!.trimStart().startsWith('{')) {
     try {
       const converted = await readSchemaSourceForCompiler({
         projectDir: config.projectDir,
-        schema: JSON.parse(baseText),
+        schema: JSON.parse(baseTexts[0]!),
       });
       return converted.sdl;
     } catch {
       return fallbackSdl;
     }
   }
-  return baseText;
+  return baseTexts.join('\n\n');
 }
 
 /** Compiles base-revision source files in memory using the Rust compiler without touching disk. */
