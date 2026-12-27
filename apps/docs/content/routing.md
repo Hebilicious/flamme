@@ -284,8 +284,13 @@ Warm upcoming routes or fragments with `prefetchRoute`, `prefetch`, or `prefetch
 
 ```ts
 import { prefetchFragment } from "@flamme-graphql/router";
+import Info from "./pages/[id]/+page.gql";
+import SpeciesCard from "./components/SpeciesCard.gql";
 
-await prefetchFragment(client, SpeciesCard, { parent: species, variables: {} });
+await prefetchFragment(client, SpeciesCard, species[" $fragments"].SpeciesCard, {
+  parent: Info,
+  variables: { id },
+});
 ```
 
 ## Complete minimal setup
