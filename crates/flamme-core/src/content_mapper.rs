@@ -1544,181 +1544,147 @@ fn resolve_inline_targets(parent_type: &str, cond_name: &str, schema: &SchemaInd
 }
 
 fn mark_selection_conditional(selection: &MappedSelection) -> MappedSelection {
-    let mut fields = JsObject::new();
-    for (key, field) in selection.fields.iter() {
-        let mut copy = field.clone();
-        copy.conditional = true;
-        fields.insert(key, copy);
+    let mut out = selection.clone();
+    for field in out.fields.values_mut() {
+        field.conditional = true;
     }
-    let mut masked_spreads = JsObject::new();
-    for (key, spread) in selection.masked_spreads.iter() {
-        let mut copy = spread.clone();
-        copy.conditional = true;
-        masked_spreads.insert(key, copy);
+    for spread in out.masked_spreads.values_mut() {
+        spread.conditional = true;
     }
-    let mut unmasked_spreads = JsObject::new();
-    for (key, spread) in selection.unmasked_spreads.iter() {
-        let mut copy = spread.clone();
-        copy.conditional = true;
-        unmasked_spreads.insert(key, copy);
+    for spread in out.unmasked_spreads.values_mut() {
+        spread.conditional = true;
     }
-    let mut aliased_spreads = JsObject::new();
-    for (key, alias) in selection.aliased_spreads.iter() {
-        let mut copy = alias.clone();
-        copy.conditional = true;
-        aliased_spreads.insert(key, copy);
+    for alias in out.aliased_spreads.values_mut() {
+        alias.conditional = true;
     }
-    let mut branches = JsObject::new();
-    for (key, branch) in selection.branches.iter() {
-        branches.insert(key, mark_selection_conditional(branch));
+    for branch in out.branches.values_mut() {
+        *branch = mark_selection_conditional(branch);
     }
-    MappedSelection {
-        fields,
-        masked_spreads,
-        unmasked_spreads,
-        aliased_spreads,
-        branches,
-    }
+    out
 }
 
-fn merge_field_conditional(left: &MappedField, right: &MappedField) -> MappedField {
-    let selection = match (&left.selection, &right.selection) {
-        (None, None) => None,
-        (Some(l), None) => Some(mark_selection_conditional(l)),
-        (None, Some(r)) => Some(mark_selection_conditional(r)),
-        (Some(l), Some(r)) => Some(merge_conditional_selections(l, r)),
-    };
-    MappedField {
-        field_name: left.field_name.clone(),
-        key_loc: left.key_loc.or(right.key_loc),
-        conditional: left.conditional || right.conditional,
-        is_stream: left.is_stream || right.is_stream,
-        is_required: left.is_required || right.is_required,
-        has_list_id: left.has_list_id || right.has_list_id,
-        has_loading: left.has_loading || right.has_loading,
-        forced_record: left.forced_record || right.forced_record,
-        selection,
+fn merge_conditional_map<V: Clone>(
+    left: &JsObject<V>,
+    right: &JsObject<V>,
+    merge_both: impl Fn(&V, &V) -> V,
+    mark_only: impl Fn(&V) -> V,
+) -> JsObject<V> {
+    let mut out = JsObject::new();
+    for (key, l_val) in left.iter() {
+        let merged = match right.get(key) {
+            Some(r_val) => merge_both(l_val, r_val),
+            None => mark_only(l_val),
+        };
+        out.insert(key, merged);
     }
+    for (key, r_val) in right.iter() {
+        if !left.contains_key(key) {
+            out.insert(key, mark_only(r_val));
+        }
+    }
+    out
+}
+
+fn merge_conditional_spreads(
+    left: &JsObject<MappedSpread>,
+    right: &JsObject<MappedSpread>,
+) -> JsObject<MappedSpread> {
+    merge_conditional_map(
+        left,
+        right,
+        |l, r| MappedSpread {
+            name: l.name.clone(),
+            loc: l.loc.or(r.loc),
+            conditional: l.conditional || r.conditional,
+            has_loading: l.has_loading || r.has_loading,
+        },
+        |s| MappedSpread {
+            conditional: true,
+            ..s.clone()
+        },
+    )
 }
 
 fn merge_conditional_selections(
     left: &MappedSelection,
     right: &MappedSelection,
 ) -> MappedSelection {
-    let mut fields = JsObject::new();
-    for (key, l_field) in left.fields.iter() {
-        if let Some(r_field) = right.fields.get(key) {
-            fields.insert(key, merge_field_conditional(l_field, r_field));
-        } else {
-            let mut copy = l_field.clone();
-            copy.conditional = true;
-            fields.insert(key, copy);
-        }
-    }
-    for (key, r_field) in right.fields.iter() {
-        if !left.fields.contains_key(key) {
-            let mut copy = r_field.clone();
-            copy.conditional = true;
-            fields.insert(key, copy);
-        }
-    }
-
-    let mut masked_spreads = JsObject::new();
-    for (key, l_spread) in left.masked_spreads.iter() {
-        let mut copy = l_spread.clone();
-        if let Some(r_spread) = right.masked_spreads.get(key) {
-            copy.conditional = copy.conditional || r_spread.conditional;
-            copy.has_loading = copy.has_loading || r_spread.has_loading;
-        } else {
-            copy.conditional = true;
-        }
-        masked_spreads.insert(key, copy);
-    }
-    for (key, r_spread) in right.masked_spreads.iter() {
-        if !left.masked_spreads.contains_key(key) {
-            let mut copy = r_spread.clone();
-            copy.conditional = true;
-            masked_spreads.insert(key, copy);
-        }
-    }
-
-    let mut unmasked_spreads = JsObject::new();
-    for (key, l_spread) in left.unmasked_spreads.iter() {
-        let mut copy = l_spread.clone();
-        if let Some(r_spread) = right.unmasked_spreads.get(key) {
-            copy.conditional = copy.conditional || r_spread.conditional;
-            copy.has_loading = copy.has_loading || r_spread.has_loading;
-        } else {
-            copy.conditional = true;
-        }
-        unmasked_spreads.insert(key, copy);
-    }
-    for (key, r_spread) in right.unmasked_spreads.iter() {
-        if !left.unmasked_spreads.contains_key(key) {
-            let mut copy = r_spread.clone();
-            copy.conditional = true;
-            unmasked_spreads.insert(key, copy);
-        }
-    }
-
-    let mut aliased_spreads = JsObject::new();
-    for (key, l_alias) in left.aliased_spreads.iter() {
-        let mut copy = l_alias.clone();
-        if let Some(r_alias) = right.aliased_spreads.get(key) {
-            copy.conditional = copy.conditional || r_alias.conditional;
-        } else {
-            copy.conditional = true;
-        }
-        aliased_spreads.insert(key, copy);
-    }
-    for (key, r_alias) in right.aliased_spreads.iter() {
-        if !left.aliased_spreads.contains_key(key) {
-            let mut copy = r_alias.clone();
-            copy.conditional = true;
-            aliased_spreads.insert(key, copy);
-        }
-    }
-
-    let mut branches = JsObject::new();
-    for (key, l_branch) in left.branches.iter() {
-        if let Some(r_branch) = right.branches.get(key) {
-            branches.insert(key, merge_conditional_selections(l_branch, r_branch));
-        } else {
-            branches.insert(key, mark_selection_conditional(l_branch));
-        }
-    }
-    for (key, r_branch) in right.branches.iter() {
-        if !left.branches.contains_key(key) {
-            branches.insert(key, mark_selection_conditional(r_branch));
-        }
-    }
-
     MappedSelection {
-        fields,
-        masked_spreads,
-        unmasked_spreads,
-        aliased_spreads,
-        branches,
+        fields: merge_conditional_map(
+            &left.fields,
+            &right.fields,
+            |l, r| merge_field_inner(l, r, true),
+            |f| MappedField {
+                conditional: true,
+                ..f.clone()
+            },
+        ),
+        masked_spreads: merge_conditional_spreads(&left.masked_spreads, &right.masked_spreads),
+        unmasked_spreads: merge_conditional_spreads(
+            &left.unmasked_spreads,
+            &right.unmasked_spreads,
+        ),
+        aliased_spreads: merge_conditional_map(
+            &left.aliased_spreads,
+            &right.aliased_spreads,
+            |l, r| MappedAliasSpread {
+                alias: l.alias.clone(),
+                fragment: l.fragment.clone(),
+                loc: l.loc.or(r.loc),
+                conditional: l.conditional || r.conditional,
+            },
+            |a| MappedAliasSpread {
+                conditional: true,
+                ..a.clone()
+            },
+        ),
+        branches: merge_conditional_map(
+            &left.branches,
+            &right.branches,
+            merge_conditional_selections,
+            mark_selection_conditional,
+        ),
     }
 }
 
 /// Deep-merges two specs for the same response key (mirrors `ir.rs::merge_field_spec`).
 fn merge_field(existing: &MappedField, incoming: &MappedField) -> MappedField {
-    let selection = match (&existing.selection, &incoming.selection) {
-        (None, None) => None,
-        (Some(left), None) => Some(left.clone()),
-        (None, Some(right)) => Some(right.clone()),
-        (Some(left), Some(right)) => match (existing.conditional, incoming.conditional) {
-            (false, false) => Some(merge_selection(left, right)),
-            (true, false) => Some(merge_selection(&mark_selection_conditional(left), right)),
-            (false, true) => Some(merge_selection(left, &mark_selection_conditional(right))),
-            (true, true) => Some(merge_conditional_selections(left, right)),
-        },
+    merge_field_inner(existing, incoming, false)
+}
+
+fn merge_field_inner(
+    existing: &MappedField,
+    incoming: &MappedField,
+    under_disjunction: bool,
+) -> MappedField {
+    let selection = if under_disjunction {
+        match (&existing.selection, &incoming.selection) {
+            (None, None) => None,
+            (Some(l), None) => Some(mark_selection_conditional(l)),
+            (None, Some(r)) => Some(mark_selection_conditional(r)),
+            (Some(l), Some(r)) => Some(merge_conditional_selections(l, r)),
+        }
+    } else {
+        match (&existing.selection, &incoming.selection) {
+            (None, None) => None,
+            (Some(left), None) => Some(left.clone()),
+            (None, Some(right)) => Some(right.clone()),
+            (Some(left), Some(right)) => match (existing.conditional, incoming.conditional) {
+                (false, false) => Some(merge_selection(left, right)),
+                (true, false) => Some(merge_selection(&mark_selection_conditional(left), right)),
+                (false, true) => Some(merge_selection(left, &mark_selection_conditional(right))),
+                (true, true) => Some(merge_conditional_selections(left, right)),
+            },
+        }
     };
     MappedField {
         field_name: existing.field_name.clone(),
         key_loc: existing.key_loc.or(incoming.key_loc),
-        conditional: existing.conditional && incoming.conditional,
+        conditional: if under_disjunction {
+            existing.conditional || incoming.conditional
+        } else {
+            existing.conditional && incoming.conditional
+        },
         is_stream: existing.is_stream || incoming.is_stream,
         is_required: existing.is_required || incoming.is_required,
         has_list_id: existing.has_list_id || incoming.has_list_id,
@@ -3474,8 +3440,20 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!, $c: Boolean!) {
         assert!(merged_res.contains("readonly kind: \"Group\";"));
         assert!(merged_res.contains("readonly kind: \"%other\";"));
 
-        assert!(emit_merged.contains("readonly email: string;"));
-        assert!(emit_merged.contains("readonly avatar: string | null;"));
+        let emit_project_branch =
+            object_block_containing(emit_merged, "readonly __typename: \"Project\";");
+        assert!(
+            emit_project_branch.contains("readonly id: string;")
+                && emit_project_branch.contains("readonly name: string;")
+        );
+        let emit_project_block = object_block_after(emit_merged, "readonly project:");
+        let emit_plain_author = object_block_after(emit_project_block, "readonly author:");
+        assert!(
+            emit_plain_author.contains("readonly id: string;")
+                && emit_plain_author.contains("readonly name: string;")
+                && emit_plain_author.contains("readonly email: string;")
+                && emit_plain_author.contains("readonly avatar: string | null;")
+        );
 
         let project_branch =
             object_block_containing(merged_res, "readonly __typename: \"Project\";");
