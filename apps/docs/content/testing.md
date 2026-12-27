@@ -80,7 +80,7 @@ When a component unsubscribes or `mock.reset()` runs, the mock aborts the subscr
 
 ## Seeding fragments with `mockFragment`
 
-`mockFragment(client, FragmentArtifact, data, options?)` validates `data` strictly against `artifact.selection`, writes the normalized records into the real cache, and returns the branded `$key` prop for `useFragment` or `client.readFragment`:
+`mockFragment(client, FragmentArtifact, data, options?)` validates `data` strictly against `artifact.selection`, writes the normalized records into the real cache, and returns the branded `$key` prop for `useFragment`, `useFragments`, or `client.readFragment`:
 
 ```ts:test/species-card.test.ts
 import { createMockClient, mockFragment } from "@flamme-graphql/runtime/testing";

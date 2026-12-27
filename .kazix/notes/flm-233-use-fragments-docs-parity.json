@@ -1,0 +1,7 @@
+{
+  "summary": "Document useFragments across secondary documentation guides, FLM4002 error page, and root README.",
+  "kind": "improvement",
+  "changes": {
+    "tooling": "patch"
+  }
+}
