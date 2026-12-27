@@ -4,7 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createClient, NetworkError, type Client, type DocumentStore } from '../../src/index.js';
+import {
+  createClient,
+  NetworkError,
+  type Artifact,
+  type Client,
+  type DocumentStore,
+} from '../../src/index.js';
 import {
   createMockTransport,
   flush,
@@ -198,6 +204,38 @@ describe('behaviour 8 — mutations', () => {
 
     expect(result.data?.toggleFavorite?.species?.id).toBe(9);
     expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
+  });
+
+  it('mutate runs zero-variable mutations without options or variables', async () => {
+    const { client, mock } = subject();
+    const zeroVarMutation: Artifact<
+      'mutation',
+      { readonly ping: boolean },
+      Record<string, never>
+    > = {
+      name: 'Ping',
+      kind: 'mutation',
+      hash: 'ping-mutation-hash',
+      raw: 'mutation Ping { ping }',
+      rootType: 'Mutation',
+      selection: {
+        fields: {
+          ping: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'ping', visible: true },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    mock.respond('Ping', { data: { ping: true } });
+    const first = await client.mutate(zeroVarMutation);
+    expect(first.data).toEqual({ ping: true });
+    expect(requestsFor(mock, 'Ping')[0]?.variables).toEqual({});
+
+    mock.respond('Ping', { data: { ping: false } });
+    const second = await client.mutate(zeroVarMutation, { signal: new AbortController().signal });
+    expect(second.data).toEqual({ ping: false });
+    expect(requestsFor(mock, 'Ping')[1]?.variables).toEqual({});
   });
 
   it('settles joined one-shot mutations from a single response and releases the layer', async () => {
