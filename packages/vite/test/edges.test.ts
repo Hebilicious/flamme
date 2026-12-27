@@ -249,6 +249,14 @@ describe('config resolution edges', () => {
       });
       await runConfig(explicitState, { root: viteRoot });
       expect(explicitState.config?.projectDir).toBe(join(project.dir, 'packages', 'app'));
+
+      const overriddenDirState = createPluginState({
+        config: { projectDir: project.dir },
+        virtual: true,
+      });
+      await runConfig(overriddenDirState, { root: viteRoot });
+      expect(overriddenDirState.configError).toBeUndefined();
+      expect(overriddenDirState.config?.projectDir).toBe(project.dir);
     } finally {
       await project.cleanup();
     }

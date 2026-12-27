@@ -69,8 +69,13 @@ export async function loadProjectConfig(
   root: string,
   options: FlammePluginOptions,
 ): Promise<ResolvedConfig> {
-  const searchDir = resolve(root);
-  const fallback = options.config;
+  const searchDir = projectDirOf(root, options);
+  const fallback =
+    options.config === undefined
+      ? undefined
+      : options.config.projectDir === undefined
+        ? options.config
+        : { ...options.config, projectDir: searchDir };
   const extraPlugins = compilerPluginsOf(options.plugins);
   const diagnostics: Diagnostic[] = [];
   const resolved = await loadConfig(searchDir, {
