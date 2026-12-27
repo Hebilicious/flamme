@@ -40,16 +40,19 @@
   ],
   "dependencies": {
     "@flamme-graphql/core": "workspace:*",
-    "@flamme-graphql/router": "workspace:*",
     "@flamme-graphql/runtime": "workspace:*",
     "magic-string": "^1.3.1"
   },
   "peerDependencies": {
-    "@vue/compiler-sfc": "^3.6.0-rc.20",
+    "@flamme-graphql/router": "workspace:*",
+    "@vue/compiler-sfc": "^3.5.0 || ^3.6.0-rc.0",
     "@vizejs/native": "^0.419.0",
     "vite": "^8.0.0"
   },
   "peerDependenciesMeta": {
+    "@flamme-graphql/router": {
+      "optional": true
+    },
     "@vue/compiler-sfc": {
       "optional": true
     },
@@ -58,6 +61,7 @@
     }
   },
   "devDependencies": {
+    "@flamme-graphql/router": "workspace:*",
     "@jridgewell/trace-mapping": "0.3.31",
     "@types/node": "22.20.2",
     "@vitejs/plugin-vue": "6.1.2",
