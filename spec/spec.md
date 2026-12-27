@@ -2402,8 +2402,22 @@ export interface ObserveOptions<TData> {
   readonly policy?: CachePolicy
 }
 
-export interface QueryOptions {
-  readonly variables?: Variables
+export type ResolvedArtifactInput<TInput> = unknown extends TInput
+  ? Variables
+  : [TInput] extends [never]
+    ? Variables
+    : TInput
+
+export type OptionalArtifactInput<TInput> = unknown extends TInput
+  ? true
+  : [TInput] extends [never]
+    ? true
+    : Record<never, never> extends TInput
+      ? true
+      : false
+
+export interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput
   readonly policy?: CachePolicy
   /** Skip the forward pass: install state and subscriptions without a request. */
   readonly setup?: boolean
@@ -2412,13 +2426,27 @@ export interface QueryOptions {
   readonly fetch?: TransportFn
 }
 
-export interface MutationOptions {
-  readonly variables: Variables
+export type TypedQueryOptions<TInput> =
+  OptionalArtifactInput<TInput> extends true
+    ? QueryOptions<ResolvedArtifactInput<TInput>>
+    : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+        readonly variables: ResolvedArtifactInput<TInput>
+      }
+
+export interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean
 }
+
+export type TypedMutationOptions<TInput> =
+  OptionalArtifactInput<TInput> extends true
+    ? Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+        readonly variables?: ResolvedArtifactInput<TInput>
+      }
+    : MutationOptions<ResolvedArtifactInput<TInput>>
 ```
 
 `Variables`, `RecordId` and `FragmentKey` are the §3.2 declarations, imported by this package; they are
