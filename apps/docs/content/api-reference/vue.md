@@ -198,7 +198,7 @@ interface BoundFlammeComposables {
 `function` · `src/sync.ts`
 
 ```ts
-function useSyncStatus(name?: string): SyncStatusHandle;
+function useSyncStatus(): SyncStatusHandle;
 ```
 
 ### `SyncStatusHandle`

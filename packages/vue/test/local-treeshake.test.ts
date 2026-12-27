@@ -22,8 +22,6 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TMP_ROOT = join(REPO_ROOT, '.tmp');
 const VUE_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/vue/src/index.ts');
 const RUNTIME_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/runtime/src/index.ts');
-const LOCAL_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/local/src/index.ts');
-const LOCAL_VUE_ENTRY = join(REPO_ROOT, 'packages/local/src/vue.ts');
 
 const LOCAL_IDENTIFIERS = [
   'function createLocalFirst',
@@ -37,7 +35,7 @@ const LOCAL_IDENTIFIERS = [
   'flamme.local.v1',
 ];
 
-async function bundleNonLocalApp(forbidLocalResolution: boolean): Promise<{
+async function bundleNonLocalApp(): Promise<{
   readonly code: string;
   readonly localBytes: number;
 }> {
@@ -74,33 +72,22 @@ async function bundleNonLocalApp(forbidLocalResolution: boolean): Promise<{
       configFile: false,
       logLevel: 'silent',
       mode: 'production',
-      plugins: forbidLocalResolution
-        ? [
-            {
-              name: 'forbid-local',
-              enforce: 'pre',
-              resolveId(source) {
-                if (
-                  source === '@flamme-graphql/local' ||
-                  source.startsWith('@flamme-graphql/local/')
-                ) {
-                  throw new Error(`Unexpected runtime import of ${source}`);
-                }
-                return null;
-              },
-            },
-          ]
-        : [],
+      plugins: [
+        {
+          name: 'forbid-local',
+          enforce: 'pre',
+          resolveId(source) {
+            if (source === '@flamme-graphql/local' || source.startsWith('@flamme-graphql/local/')) {
+              throw new Error(`Unexpected runtime import of ${source}`);
+            }
+            return null;
+          },
+        },
+      ],
       resolve: {
         alias: [
           { find: /^@flamme-graphql\/vue$/, replacement: VUE_PACKAGE_ENTRY },
           { find: /^@flamme-graphql\/runtime$/, replacement: RUNTIME_PACKAGE_ENTRY },
-          ...(!forbidLocalResolution
-            ? [
-                { find: /^@flamme-graphql\/local$/, replacement: LOCAL_PACKAGE_ENTRY },
-                { find: /^@flamme-graphql\/local\/vue$/, replacement: LOCAL_VUE_ENTRY },
-              ]
-            : []),
         ],
       },
       build: {
@@ -146,14 +133,11 @@ describe('FLM-246: @flamme-graphql/local decoupling', () => {
   });
 
   it('bundles 0 bytes of @flamme-graphql/local and IndexedDB in non-local Vite production builds', async () => {
-    const report = await bundleNonLocalApp(false);
+    const report = await bundleNonLocalApp();
     expect(report.code.length).toBeGreaterThan(5_000);
     expect(report.localBytes).toBe(0);
     for (const identifier of LOCAL_IDENTIFIERS) {
       expect(report.code).not.toContain(identifier);
     }
-
-    const withoutLocalInstalled = await bundleNonLocalApp(true);
-    expect(withoutLocalInstalled.localBytes).toBe(0);
   });
 });

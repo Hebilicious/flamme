@@ -303,35 +303,12 @@ function clientConfigOf(
   };
 }
 
-/** `true` when `value` satisfies the `LocalFirst` runtime contract. */
-function isLocalFirst(value: unknown): value is LocalFirst {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof Reflect.get(value, 'connect') === 'function' &&
-    typeof Reflect.get(value, 'restore') === 'function' &&
-    typeof Reflect.get(value, 'dispose') === 'function' &&
-    'plugin' in value
-  );
-}
-
-/**
- * Resolves the `LocalFirst` store for one client from `createFlamme`'s `local` option, or `null`.
- */
+/** Resolves the `LocalFirst` store for one client from `createFlamme`'s `local` option, or `null`. */
 function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst | null {
   if (local === undefined || local === false) {
     return null;
   }
-  if (typeof local === 'function') {
-    return local(name);
-  }
-  if (isLocalFirst(local)) {
-    return local;
-  }
-  throw new Error(
-    'createFlamme({ local }) expects a LocalFirst store from createLocalFirst() ' +
-      '("@flamme-graphql/local") or a factory (clientName?) => LocalFirst.',
-  );
+  return typeof local === 'function' ? local(name) : local;
 }
 
 /** Reports a client that a second app installed on the server, once per client. */
@@ -373,21 +350,6 @@ function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly 
   }
   const entries: ClientEntry[] = [];
   const declared: Readonly<Record<string, FlammeClientOptions>> = { ...options.clients };
-  const inheritedLocalCount = Object.values(declared).filter(
-    (client) => client.local === undefined,
-  ).length;
-  if (
-    inheritedLocalCount > 1 &&
-    options.local !== undefined &&
-    options.local !== false &&
-    typeof options.local !== 'function'
-  ) {
-    throw new Error(
-      'createFlamme({ clients, local }) cannot share one LocalFirst store instance across ' +
-        'multiple clients; pass a factory (clientName?) => createLocalFirst(...) or configure ' +
-        'each client’s local store individually.',
-    );
-  }
   for (const [name, client] of Object.entries(declared)) {
     const entry: {
       -readonly [K in keyof ClientEntry]: ClientEntry[K];

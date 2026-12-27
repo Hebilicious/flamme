@@ -20,7 +20,7 @@ import {
   type ComputedRef,
   type ShallowRef,
 } from 'vue';
-import { LOCAL_KEY, localFirstKey } from './keys.js';
+import { LOCAL_KEY } from './keys.js';
 import type { LocalError, LocalFirst, LocalStatus, StoredMutation } from './local-types.js';
 
 /** The reactive sync state of the app's local-first store, plus the queue's controls. */
@@ -65,17 +65,12 @@ export interface SyncStatusHandle {
  * Throws when the app has no store, which is the one thing that cannot be silent: enable the mode
  * with `createFlamme({ local: createLocalFirst() })`.
  */
-export function useSyncStatus(name?: string): SyncStatusHandle {
-  const local: LocalFirst | undefined = inject(
-    name === undefined ? LOCAL_KEY : localFirstKey(name),
-  );
+export function useSyncStatus(): SyncStatusHandle {
+  const local: LocalFirst | undefined = inject(LOCAL_KEY);
   if (local === undefined) {
     throw new Error(
-      name === undefined
-        ? 'no local-first store found; enable it with createFlamme({ local: createLocalFirst() }), ' +
-            'or install a store yourself with app.use(localFirstPlugin(local))'
-        : `no local-first store found for the "${name}" client; enable it with ` +
-            `createFlamme({ clients: { ${name}: { local: createLocalFirst() } } })`,
+      'no local-first store found; enable it with createFlamme({ local: createLocalFirst() }), ' +
+        'or install a store yourself with app.use(localFirstPlugin(local))',
     );
   }
   const status = shallowRef<LocalStatus>(local.status);

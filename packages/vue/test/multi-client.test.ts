@@ -159,15 +159,6 @@ describe('the multi-client container', () => {
           cms: { fetch: transportFor('cmsTitle', 'About', []) },
         },
       }),
-    ).toThrowError(/cannot share one LocalFirst store instance/);
-    expect(() =>
-      createFlamme({
-        local: () => shared,
-        clients: {
-          shop: { fetch: transportFor('shopName', 'Lamp', []) },
-          cms: { fetch: transportFor('cmsTitle', 'About', []) },
-        },
-      }),
     ).toThrowError(/one store mirrors one client/);
     shared.dispose();
   });
