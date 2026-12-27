@@ -280,9 +280,6 @@ export type Viewer$result = {
 	readonly viewer: {
 		readonly id: string;
 		readonly name: string;
-		readonly friends: {
-			readonly edges: ReadonlyArray<Record<string, never>>;
-		};
 		readonly " $fragments": {
 			UserFriends: FragmentRef;
 		};
