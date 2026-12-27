@@ -199,10 +199,15 @@ describe('useMutation', () => {
   });
 
   it('populates errors.value on network and HTTP rejections for both throwOnError: false and true, and clears stale errors on a new call', async () => {
-    let mode: 'network' | 'http' | 'hold' = 'network';
+    let mode: 'ok' | 'network' | 'http' | 'hold' = 'ok';
     let releaseHeld: ((response: TransportResponse) => void) | undefined;
     const client = createClient({
       fetch: () => {
+        if (mode === 'ok') {
+          return Promise.resolve({
+            data: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+          });
+        }
         if (mode === 'network') {
           return Promise.reject(new NetworkError('connection refused'));
         }
@@ -221,8 +226,15 @@ describe('useMutation', () => {
     const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
     const handle = wrapper.vm.handle;
 
+    expect(await handle.mutate({ variables: { id: 1 } })).toEqual({
+      toggleFavorite: { id: 1, favorite: true },
+    });
+    expect(handle.data.value).toEqual({ toggleFavorite: { id: 1, favorite: true } });
+
+    mode = 'network';
     const suppressed = await handle.mutate({ variables: { id: 1 }, throwOnError: false });
     expect(suppressed).toBeNull();
+    expect(handle.data.value).toBeNull();
     expect(handle.errors.value).toEqual([
       { message: expect.stringContaining('connection refused') },
     ]);
