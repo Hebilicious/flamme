@@ -158,6 +158,197 @@ pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }
 
+/// True for relative module specifiers (`./...`, `../...`, `.`, `..`).
+fn is_relative_specifier(specifier: &str) -> bool {
+    specifier == "."
+        || specifier == ".."
+        || specifier.starts_with("./")
+        || specifier.starts_with("../")
+}
+
+/// Resolved `compilerOptions.paths` entries loaded from `tsconfig.json` (following relative
+/// `extends` links) for mapping non-relative module aliases such as `~/...` and `@/...`.
+struct TsconfigPaths {
+    entries: Vec<(String, String, Vec<String>)>,
+}
+
+impl TsconfigPaths {
+    fn load(project_dir: &str) -> Self {
+        let mut entries: Vec<(String, String, Vec<String>)> = Vec::new();
+        if project_dir.is_empty() {
+            return Self { entries };
+        }
+        let mut visited: Vec<String> = Vec::new();
+        Self::load_file(&resolve_path(project_dir, "tsconfig.json"), &mut visited, &mut entries);
+        entries.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        Self { entries }
+    }
+
+    fn load_file(
+        path: &str,
+        visited: &mut Vec<String>,
+        entries: &mut Vec<(String, String, Vec<String>)>,
+    ) {
+        if visited.len() >= 8 || visited.iter().any(|seen| seen == path) {
+            return;
+        }
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return;
+        };
+        visited.push(path.to_string());
+        let cleaned = strip_jsonc(&raw);
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&cleaned) else {
+            return;
+        };
+        let dir = dirname(path);
+        let compiler_options = json.get("compilerOptions").and_then(|v| v.as_object());
+        let base_dir = compiler_options
+            .and_then(|opts| opts.get("baseUrl"))
+            .and_then(|v| v.as_str())
+            .map(|base| resolve_path(&dir, base))
+            .unwrap_or_else(|| dir.clone());
+        if let Some(paths) = compiler_options
+            .and_then(|opts| opts.get("paths"))
+            .and_then(|v| v.as_object())
+        {
+            for (pattern, targets) in paths {
+                if pattern == "*" || entries.iter().any(|(p, _, _)| p == pattern) {
+                    continue;
+                }
+                let Some(arr) = targets.as_array() else {
+                    continue;
+                };
+                let target_strings: Vec<String> =
+                    arr.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+                if !target_strings.is_empty() {
+                    entries.push((pattern.clone(), base_dir.clone(), target_strings));
+                }
+            }
+        }
+        let extends_list: Vec<&str> = match json.get("extends") {
+            Some(serde_json::Value::String(s)) => vec![s.as_str()],
+            Some(serde_json::Value::Array(arr)) => {
+                arr.iter().filter_map(|v| v.as_str()).collect()
+            }
+            _ => Vec::new(),
+        };
+        for ext in extends_list {
+            if !is_relative_specifier(ext) {
+                continue;
+            }
+            let next = if ext.ends_with(".json") {
+                resolve_path(&dir, ext)
+            } else {
+                resolve_path(&dir, &format!("{ext}.json"))
+            };
+            Self::load_file(&next, visited, entries);
+        }
+    }
+
+    fn resolve(&self, specifier: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for (pattern, base_dir, targets) in &self.entries {
+            if let Some((prefix, suffix)) = pattern.split_once('*') {
+                if !specifier.starts_with(prefix)
+                    || !specifier.ends_with(suffix)
+                    || specifier.len() < prefix.len() + suffix.len()
+                {
+                    continue;
+                }
+                let matched = &specifier[prefix.len()..specifier.len() - suffix.len()];
+                for target in targets {
+                    out.push(resolve_path(base_dir, &target.replace('*', matched)));
+                }
+                return out;
+            } else if pattern == specifier {
+                for target in targets {
+                    out.push(resolve_path(base_dir, target));
+                }
+                return out;
+            }
+        }
+        out
+    }
+}
+
+/// Strips JSONC `//` and `/* ... */` comments plus trailing commas before `}` or `]`.
+fn strip_jsonc(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut no_comments = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    let mut in_string = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            no_comments.push(b);
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 1;
+                no_comments.push(bytes[i]);
+            } else if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            no_comments.push(b);
+            i += 1;
+        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+        } else {
+            no_comments.push(b);
+            i += 1;
+        }
+    }
+    let mut out = Vec::with_capacity(no_comments.len());
+    let mut j = 0;
+    in_string = false;
+    while j < no_comments.len() {
+        let b = no_comments[j];
+        if in_string {
+            out.push(b);
+            if b == b'\\' && j + 1 < no_comments.len() {
+                j += 1;
+                out.push(no_comments[j]);
+            } else if b == b'"' {
+                in_string = false;
+            }
+            j += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            out.push(b);
+            j += 1;
+        } else if b == b',' {
+            let mut k = j + 1;
+            while k < no_comments.len() && no_comments[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k < no_comments.len() && (no_comments[k] == b'}' || no_comments[k] == b']') {
+                j += 1;
+            } else {
+                out.push(b);
+                j += 1;
+            }
+        } else {
+            out.push(b);
+            j += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
 /// `path.basename`.
 fn basename(path: &str) -> &str {
     match path.rfind('/') {
@@ -1000,7 +1191,13 @@ impl<'a> CodeScanner<'a> {
         let Some(specifiers) = &node.specifiers else {
             return;
         };
+        let declaration_type_only = node.import_kind.is_type();
         for entry in specifiers {
+            let specifier_type_only = declaration_type_only
+                || matches!(
+                    entry,
+                    ImportDeclarationSpecifier::ImportSpecifier(spec) if spec.import_kind.is_type()
+                );
             let (imported_name, local_name) = match entry {
                 ImportDeclarationSpecifier::ImportSpecifier(specifier) => (
                     match &specifier.imported {
@@ -1033,24 +1230,27 @@ impl<'a> CodeScanner<'a> {
                 continue;
             }
             let resolved = if is_absolute(&specifier) {
-                specifier.clone()
+                Some(specifier.clone())
+            } else if is_relative_specifier(&specifier) {
+                Some(resolve_path(&dirname(self.file), &specifier))
             } else {
-                resolve_path(&dirname(self.file), &specifier)
+                None
             };
             self.result.set_binding(
                 &local_name,
                 ScanBinding::Import {
                     specifier: specifier.clone(),
                     imported: imported_name,
-                    resolved: Some(resolved.clone()),
+                    resolved: resolved.clone(),
                 },
             );
-            if specifier_is_document(&self.document_extensions, &specifier) {
+            if !specifier_type_only && specifier_is_document(&self.document_extensions, &specifier)
+            {
                 self.result.imports.push(GqlImport {
                     file: self.file.to_string(),
                     relative_path: self.relative_path.to_string(),
                     specifier: specifier.clone(),
-                    resolved: Some(resolved),
+                    resolved,
                     offset: self.start_of(node),
                     source: self.source.clone(),
                 });
@@ -2878,20 +3078,48 @@ pub fn extract_project_cached(
         }
     }
 
-    for entry in &imports {
-        let relative_target = match &entry.resolved {
-            Some(resolved) => to_posix(&relative_path(&config.project_dir, resolved)),
-            None => entry.specifier.clone(),
+    let tsconfig_paths = imports
+        .iter()
+        .any(|entry| entry.resolved.is_none())
+        .then(|| TsconfigPaths::load(&config.project_dir));
+
+    for entry in &mut imports {
+        let is_included_doc = |abs: &str| {
+            let rel = to_posix(&relative_path(&config.project_dir, abs));
+            let lexical = rel.starts_with("..") || is_absolute(&rel);
+            let included = !lexical
+                && crate::glob::matches_any(&config.include, &rel)
+                && !crate::glob::matches_any(&config.exclude, &rel);
+            let has_document = documents.iter().any(|document| document.relative_path == rel);
+            (rel, included && has_document)
         };
-        let lexical = relative_target.starts_with("..") || is_absolute(&relative_target);
-        let included = !lexical
-            && crate::glob::matches_any(&config.include, &relative_target)
-            && !crate::glob::matches_any(&config.exclude, &relative_target);
-        let has_document =
-            documents.iter().any(|document| document.relative_path == relative_target);
-        if included && has_document {
-            continue;
-        }
+        let relative_target = match &entry.resolved {
+            Some(resolved) => {
+                let (rel, ok) = is_included_doc(resolved);
+                if ok {
+                    continue;
+                }
+                rel
+            }
+            None => {
+                let candidates = tsconfig_paths
+                    .as_ref()
+                    .map(|paths| paths.resolve(&entry.specifier))
+                    .unwrap_or_default();
+                if candidates.is_empty() {
+                    continue;
+                }
+                if let Some(matched) = candidates.iter().find(|candidate| is_included_doc(candidate).1)
+                {
+                    entry.resolved = Some(matched.clone());
+                    continue;
+                }
+                let first = candidates[0].clone();
+                let (rel, _) = is_included_doc(&first);
+                entry.resolved = Some(first);
+                rel
+            }
+        };
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
             "FLM1017",
             format!(
