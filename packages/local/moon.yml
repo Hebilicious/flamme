@@ -7,9 +7,6 @@ tags: ['typescript', 'library']
 tasks:
   test:
     inputs:
-      - '@group(sources)'
-      - '@group(tests)'
-      - '@group(configs)'
       - '/packages/runtime/src/**/*'
       - '/packages/runtime/package.json'
       - '/packages/vue/src/**/*'
