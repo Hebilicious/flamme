@@ -338,7 +338,7 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
 
   it('releases keepPreviousData once new variables settle and clears immediately on clearData()', async () => {
     let call = 0;
-    let releaseSecond!: () => void;
+    let releaseSecond: (() => void) | undefined;
     const flamme = createFlamme({
       fetch: async (request) => {
         call += 1;
@@ -369,11 +369,11 @@ describe('useFragment pending, errors, and recovery coordination (FLM-162)', () 
     expect(wrapper.vm.query.data.value?.user?.name).toBe('Ash');
 
     id.value = '2';
-    await waitFor(() => wrapper.vm.query.fetching.value);
+    await waitFor(() => wrapper.vm.query.fetching.value && releaseSecond !== undefined);
     expect(wrapper.vm.query.fetching.value).toBe(true);
     expect(wrapper.vm.query.data.value?.user?.name).toBe('Ash');
 
-    releaseSecond();
+    releaseSecond?.();
     await waitFor(() => !wrapper.vm.query.fetching.value);
     expect(wrapper.vm.query.fetching.value).toBe(false);
     expect(wrapper.vm.query.data.value).toBeNull();
