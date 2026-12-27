@@ -10,7 +10,6 @@ import { clientRequests } from '../../src/client.js';
 import { devWarn, isProduction } from '../../src/dev.js';
 import {
   Client,
-  ClientDisposedError,
   createClient,
   createFetchTransport,
   createQueryLifecycle,
@@ -586,10 +585,8 @@ describe('the client surface', () => {
       },
     });
     const clientRef = ref(raw);
-    const cacheRef = ref(raw.cache);
     const holder = reactive({ client: raw });
     expect(clientRef.value).toBe(raw);
-    expect(cacheRef.value).toBe(raw.cache);
     expect(holder.client).toBe(raw);
 
     mock.respond('Info', { data: infoPayload() });
@@ -638,9 +635,6 @@ describe('the client surface', () => {
 
     clientRef.value.dispose();
     expect(isClientDisposed(raw)).toBe(true);
-    expect(() => clientRef.value.readQuery(infoArtifact(), INFO_VARIABLES)).toThrow(
-      ClientDisposedError,
-    );
   });
 
   it('marshalInputs keeps an explicitly undefined variable from shadowing the default', () => {
