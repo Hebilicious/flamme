@@ -469,10 +469,13 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
     expect(eventsAbort).toEqual(['cancel', 'finally']);
 
     const eventsPreStartCancel: string[] = [];
+    let preStartShellCancelled = false;
     const preStartStream = streamDeferredHtml({
-      shell: (async function* () {
-        yield '<div>never</div>';
-      })(),
+      shell: new ReadableStream<Uint8Array>({
+        cancel() {
+          preStartShellCancelled = true;
+        },
+      }),
       onCancel: () => {
         eventsPreStartCancel.push('cancel');
       },
@@ -481,6 +484,7 @@ describe('@flamme-graphql/vue/ssr streaming @defer', () => {
       },
     });
     await preStartStream.cancel();
+    expect(preStartShellCancelled).toBe(true);
     expect(eventsPreStartCancel).toEqual(['cancel', 'finally']);
 
     const eventsError: string[] = [];

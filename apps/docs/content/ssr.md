@@ -147,7 +147,8 @@ export async function handleRequest(request: Request, nonce: string): Promise<Re
     app.use(DataLoaderPlugin, dataLoader());
     app.use(router);
 
-    await router.push(new URL(request.url).pathname);
+    const url = new URL(request.url);
+    await router.push(`${url.pathname}${url.search}`);
     await router.isReady();
     ssrStream.captureInitial();
 
