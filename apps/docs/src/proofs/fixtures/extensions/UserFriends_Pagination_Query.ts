@@ -57,6 +57,7 @@ fragment UserFriends_paginated on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
                         },
                         "scalarKeys": ["__typename"],
@@ -68,6 +69,7 @@ fragment UserFriends_paginated on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
 
                             "friends": {
@@ -82,6 +84,7 @@ fragment UserFriends_paginated on User {
                                             "type": "String",
                                             "modifiers": "String!",
                                             "keyRaw": "__typename",
+                                            "visible": true,
                                         },
 
                                         "edges": {
@@ -95,6 +98,7 @@ fragment UserFriends_paginated on User {
                                                         "type": "String",
                                                         "modifiers": "String!",
                                                         "keyRaw": "__typename",
+                                                        "visible": true,
                                                     },
 
                                                     "cursor": {
@@ -116,6 +120,7 @@ fragment UserFriends_paginated on User {
                                                                     "type": "String",
                                                                     "modifiers": "String!",
                                                                     "keyRaw": "__typename",
+                                                                    "visible": true,
                                                                 },
 
                                                                 "id": {
@@ -153,6 +158,7 @@ fragment UserFriends_paginated on User {
                                                         "type": "String",
                                                         "modifiers": "String!",
                                                         "keyRaw": "__typename",
+                                                        "visible": true,
                                                     },
 
                                                     "endCursor": {
@@ -254,6 +260,7 @@ fragment UserFriends_paginated on User {
                             "type": "String",
                             "modifiers": "String!",
                             "keyRaw": "__typename",
+                            "visible": true,
                         },
 
                         "id": {
@@ -322,13 +329,17 @@ export type UserFriends_Pagination_Query$result = {
 	readonly node: {
 		readonly __typename: "User";
 		readonly friends: {
+			readonly __typename: "UserConnection";
 			readonly edges: ReadonlyArray<{
+				readonly __typename: "UserEdge";
 				readonly node: {
+					readonly __typename: "User";
 					readonly id: string;
 					readonly name: string;
 				};
 			}>;
 			readonly pageInfo: {
+				readonly __typename: "PageInfo";
 				readonly endCursor: string | null;
 				readonly hasNextPage: boolean;
 				readonly hasPreviousPage: boolean;

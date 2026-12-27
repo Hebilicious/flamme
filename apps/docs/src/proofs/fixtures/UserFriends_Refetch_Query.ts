@@ -50,6 +50,7 @@ fragment UserFriends_refetch on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
                         },
                         "scalarKeys": ["__typename"],
@@ -61,6 +62,7 @@ fragment UserFriends_refetch on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
 
                             "friends": {
@@ -74,6 +76,7 @@ fragment UserFriends_refetch on User {
                                             "type": "String",
                                             "modifiers": "String!",
                                             "keyRaw": "__typename",
+                                            "visible": true,
                                         },
 
                                         "edges": {
@@ -87,6 +90,7 @@ fragment UserFriends_refetch on User {
                                                         "type": "String",
                                                         "modifiers": "String!",
                                                         "keyRaw": "__typename",
+                                                        "visible": true,
                                                     },
 
                                                     "node": {
@@ -100,6 +104,7 @@ fragment UserFriends_refetch on User {
                                                                     "type": "String",
                                                                     "modifiers": "String!",
                                                                     "keyRaw": "__typename",
+                                                                    "visible": true,
                                                                 },
 
                                                                 "id": {
@@ -138,6 +143,7 @@ fragment UserFriends_refetch on User {
                             "type": "String",
                             "modifiers": "String!",
                             "keyRaw": "__typename",
+                            "visible": true,
                         },
 
                         "id": {
@@ -189,8 +195,11 @@ export type UserFriends_Refetch_Query$result = {
 	readonly node: {
 		readonly __typename: "User";
 		readonly friends: {
+			readonly __typename: "UserConnection";
 			readonly edges: ReadonlyArray<{
+				readonly __typename: "UserEdge";
 				readonly node: {
+					readonly __typename: "User";
 					readonly id: string;
 					readonly name: string;
 				};
