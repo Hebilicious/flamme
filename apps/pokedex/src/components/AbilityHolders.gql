@@ -1,6 +1,5 @@
 fragment AbilityHolders on Ability {
   slug
-  speciesCount
   species {
     id
     name
