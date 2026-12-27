@@ -7,7 +7,6 @@
 //! `FlammeListRegistry`), so moving, creating, renaming, or editing unsaved `.gql` buffers
 //! propagates natively through TypeScript's type checker.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -1582,25 +1581,119 @@ fn mark_selection_conditional(selection: &MappedSelection) -> MappedSelection {
     }
 }
 
+fn merge_conditional_selections(
+    left: &MappedSelection,
+    right: &MappedSelection,
+) -> MappedSelection {
+    let mut fields = JsObject::new();
+    for (key, l_field) in left.fields.iter() {
+        if let Some(r_field) = right.fields.get(key) {
+            fields.insert(key, merge_field(l_field, r_field));
+        } else {
+            let mut copy = l_field.clone();
+            copy.conditional = true;
+            fields.insert(key, copy);
+        }
+    }
+    for (key, r_field) in right.fields.iter() {
+        if !left.fields.contains_key(key) {
+            let mut copy = r_field.clone();
+            copy.conditional = true;
+            fields.insert(key, copy);
+        }
+    }
+
+    let mut masked_spreads = JsObject::new();
+    for (key, l_spread) in left.masked_spreads.iter() {
+        let mut copy = l_spread.clone();
+        if let Some(r_spread) = right.masked_spreads.get(key) {
+            copy.conditional = copy.conditional && r_spread.conditional;
+            copy.has_loading = copy.has_loading || r_spread.has_loading;
+        } else {
+            copy.conditional = true;
+        }
+        masked_spreads.insert(key, copy);
+    }
+    for (key, r_spread) in right.masked_spreads.iter() {
+        if !left.masked_spreads.contains_key(key) {
+            let mut copy = r_spread.clone();
+            copy.conditional = true;
+            masked_spreads.insert(key, copy);
+        }
+    }
+
+    let mut unmasked_spreads = JsObject::new();
+    for (key, l_spread) in left.unmasked_spreads.iter() {
+        let mut copy = l_spread.clone();
+        if let Some(r_spread) = right.unmasked_spreads.get(key) {
+            copy.conditional = copy.conditional && r_spread.conditional;
+            copy.has_loading = copy.has_loading || r_spread.has_loading;
+        } else {
+            copy.conditional = true;
+        }
+        unmasked_spreads.insert(key, copy);
+    }
+    for (key, r_spread) in right.unmasked_spreads.iter() {
+        if !left.unmasked_spreads.contains_key(key) {
+            let mut copy = r_spread.clone();
+            copy.conditional = true;
+            unmasked_spreads.insert(key, copy);
+        }
+    }
+
+    let mut aliased_spreads = JsObject::new();
+    for (key, l_alias) in left.aliased_spreads.iter() {
+        let mut copy = l_alias.clone();
+        if let Some(r_alias) = right.aliased_spreads.get(key) {
+            copy.conditional = copy.conditional && r_alias.conditional;
+        } else {
+            copy.conditional = true;
+        }
+        aliased_spreads.insert(key, copy);
+    }
+    for (key, r_alias) in right.aliased_spreads.iter() {
+        if !left.aliased_spreads.contains_key(key) {
+            let mut copy = r_alias.clone();
+            copy.conditional = true;
+            aliased_spreads.insert(key, copy);
+        }
+    }
+
+    let mut branches = JsObject::new();
+    for (key, l_branch) in left.branches.iter() {
+        if let Some(r_branch) = right.branches.get(key) {
+            branches.insert(key, merge_conditional_selections(l_branch, r_branch));
+        } else {
+            branches.insert(key, mark_selection_conditional(l_branch));
+        }
+    }
+    for (key, r_branch) in right.branches.iter() {
+        if !left.branches.contains_key(key) {
+            branches.insert(key, mark_selection_conditional(r_branch));
+        }
+    }
+
+    MappedSelection {
+        fields,
+        masked_spreads,
+        unmasked_spreads,
+        aliased_spreads,
+        branches,
+    }
+}
+
 /// Deep-merges two specs for the same response key (mirrors `ir.rs::merge_field_spec`).
 fn merge_field(existing: &MappedField, incoming: &MappedField) -> MappedField {
     let selection = match (&existing.selection, &incoming.selection) {
         (None, None) => None,
         (Some(left), None) => Some(left.clone()),
         (None, Some(right)) => Some(right.clone()),
-        (Some(left), Some(right)) => {
-            let left = if existing.conditional {
-                Cow::Owned(mark_selection_conditional(left))
-            } else {
-                Cow::Borrowed(left)
-            };
-            let right = if incoming.conditional {
-                Cow::Owned(mark_selection_conditional(right))
-            } else {
-                Cow::Borrowed(right)
-            };
-            Some(merge_selection(&left, &right))
-        }
+        (Some(left), Some(right)) => match (existing.conditional, incoming.conditional) {
+            (false, false) => Some(merge_selection(left, right)),
+            (true, false) => Some(merge_selection(&mark_selection_conditional(left), right)),
+            (false, true) => Some(merge_selection(left, &mark_selection_conditional(right))),
+            (true, true) => Some(merge_conditional_selections(left, right)),
+        },
     };
     MappedField {
         field_name: existing.field_name.clone(),
@@ -3263,8 +3356,10 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
     }
     condAuthor: author @include(if: $a) {
       id
+      name
     }
     condAuthor: author @include(if: $b) {
+      id
       email
     }
   }
@@ -3342,19 +3437,10 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
         assert!(emit_merged.contains("readonly email: string;"));
         assert!(emit_merged.contains("readonly avatar: string | null;"));
 
-        let project_like_end = merged_res
-            .find("\treadonly project:")
-            .expect("project field follows projectLike");
-        let project_like_slice = &merged_res[..project_like_end];
-        let group_start = project_like_slice
-            .find("readonly __typename: \"Group\";")
-            .expect("Group branch");
-        let other_start = project_like_slice
-            .find("readonly __typename: \"%other\";")
-            .expect("%other branch");
-        let project_branch = &project_like_slice[..group_start];
-        let group_branch = &project_like_slice[group_start..other_start];
-        let other_branch = &project_like_slice[other_start..];
+        let project_branch =
+            object_block_containing(merged_res, "readonly __typename: \"Project\";");
+        let group_branch = object_block_containing(merged_res, "readonly __typename: \"Group\";");
+        let other_branch = object_block_containing(merged_res, "readonly __typename: \"%other\";");
 
         assert!(
             project_branch.contains("readonly id: string;")
@@ -3374,12 +3460,9 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
             "%other branch must keep only common author fields:\n{other_branch}"
         );
 
-        let project_slice = &merged_res[project_like_end..];
-        let cond_start = project_slice
-            .find("readonly condAuthor?:")
-            .expect("conditional merged composite field");
-        let plain_author = &project_slice[..cond_start];
-        let cond_author = &project_slice[cond_start..];
+        let project_block = object_block_after(merged_res, "readonly project:");
+        let plain_author = object_block_after(project_block, "readonly author:");
+        let cond_author = object_block_after(project_block, "readonly condAuthor?:");
         assert!(
             plain_author.contains("readonly id: string;")
                 && plain_author.contains("readonly name: string;")
@@ -3388,10 +3471,48 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
             "same-selection-set repeated composite fields must deep-merge:\n{plain_author}"
         );
         assert!(
-            cond_author.contains("readonly id?: string;")
+            cond_author.contains("readonly id: string;")
+                && cond_author.contains("readonly name?: string;")
                 && cond_author.contains("readonly email?: string;"),
-            "two conditional repeated composite selections must keep children optional:\n{cond_author}"
+            "two conditional repeated composite selections must keep shared children required and disjoint children optional:\n{cond_author}"
         );
+    }
+
+    fn object_block_containing<'a>(source: &'a str, needle: &str) -> &'a str {
+        let pos = source
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing `{needle}` in:\n{source}"));
+        let open = source[..pos]
+            .rfind('{')
+            .unwrap_or_else(|| panic!("missing opening brace before `{needle}`"));
+        slice_balanced_braces(source, open)
+    }
+
+    fn object_block_after<'a>(source: &'a str, marker: &str) -> &'a str {
+        let pos = source
+            .find(marker)
+            .unwrap_or_else(|| panic!("missing `{marker}` in:\n{source}"));
+        let rel_open = source[pos..]
+            .find('{')
+            .unwrap_or_else(|| panic!("missing opening brace after `{marker}`"));
+        slice_balanced_braces(source, pos + rel_open)
+    }
+
+    fn slice_balanced_braces(source: &str, open: usize) -> &str {
+        let mut depth = 0usize;
+        for (offset, ch) in source[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return &source[open..=open + offset];
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("unbalanced braces starting at {open}")
     }
 
     fn assert_valid_mappings(virtual_text: &str, original_text: &str, mappings: &[SpanMapSegment]) {

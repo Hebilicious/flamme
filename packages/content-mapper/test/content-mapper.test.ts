@@ -988,12 +988,23 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
               author { email }
             }
           }
+          search {
+            __typename
+            ... on Project {
+              __typename
+              name
+              author { id }
+            }
+            ... on ProjectLike {
+              author { email }
+            }
+          }
           project {
             id
             author { id name }
             author { email }
-            condAuthor: author @include(if: $a) { id }
-            condAuthor: author @include(if: $b) { email }
+            condAuthor: author @include(if: $a) { id name }
+            condAuthor: author @include(if: $b) { id email }
           }
         }
         mutation RenameProject($id: ID!, $name: String!) {
@@ -1029,6 +1040,12 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
           const aEmail: string = q.narrowedLike.author.email;
           void [pName, aId, aName, aEmail];
         }
+        if (q.search !== null && q.search.__typename === 'Project') {
+          const sName: string = q.search.name;
+          const sId: string = q.search.author.id;
+          const sEmail: string = q.search.author.email;
+          void [sName, sId, sEmail];
+        }
         if (q.project !== null) {
           const merged: [string, string, string] = [
             q.project.author.id,
@@ -1036,11 +1053,12 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
             q.project.author.email,
           ];
           if (q.project.condAuthor !== undefined) {
-            const optId: string | undefined = q.project.condAuthor.id;
+            const sharedId: string = q.project.condAuthor.id;
+            const optName: string | undefined = q.project.condAuthor.name;
             const optEmail: string | undefined = q.project.condAuthor.email;
-            // @ts-expect-error conditional repeated composite children must stay optional
+            // @ts-expect-error disjoint conditional repeated composite child must stay optional
             const reqEmail: string = q.project.condAuthor.email;
-            void [optId, optEmail, reqEmail];
+            void [sharedId, optName, optEmail, reqEmail];
           }
           void merged;
         }
