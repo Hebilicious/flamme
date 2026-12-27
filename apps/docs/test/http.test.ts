@@ -92,16 +92,22 @@ describe('Cloudflare Worker fetch handler', () => {
   });
 
   it('configures public/_headers with a single Content-Type rule per .md route and routes .md through the Worker', () => {
-    const blocks = readFileSync(resolve(import.meta.dirname, '../public/_headers'), 'utf8')
-      .trim()
-      .split(/\n\s*\n/)
-      .map((block) => block.split('\n').map((line) => line.trim()));
+    const blocks: Array<[string, ...string[]]> = [];
+    for (const raw of readFileSync(
+      resolve(import.meta.dirname, '../public/_headers'),
+      'utf8',
+    ).split('\n')) {
+      const line = raw.trim();
+      if (line === '' || line.startsWith('#')) continue;
+      if (!/^\s/.test(raw)) blocks.push([line]);
+      else blocks.at(-1)?.push(line);
+    }
     const runsWorker = (path: string) =>
       WORKER_RUN_FIRST.some((p) => !p.startsWith('!') && matchesGlob(p, path)) &&
       !WORKER_RUN_FIRST.some((p) => p.startsWith('!') && matchesGlob(p.slice(1), path));
     for (const path of ['/getting-started.md', '/errors/FLM1001.md', '/api-reference/runtime.md']) {
       const contentTypes = blocks
-        .filter(([pattern]) => pattern !== undefined && matchesGlob(pattern, path))
+        .filter(([pattern]) => matchesGlob(pattern, path))
         .flatMap(([, ...headers]) => headers)
         .filter((header) => /^content-type:/i.test(header));
       expect(contentTypes, `Content-Type rules for ${path}`).toEqual([
