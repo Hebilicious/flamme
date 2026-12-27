@@ -7,6 +7,7 @@
 //! `FlammeListRegistry`), so moving, creating, renaming, or editing unsaved `.gql` buffers
 //! propagates natively through TypeScript's type checker.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -1588,13 +1589,17 @@ fn merge_field(existing: &MappedField, incoming: &MappedField) -> MappedField {
         (Some(left), None) => Some(left.clone()),
         (None, Some(right)) => Some(right.clone()),
         (Some(left), Some(right)) => {
-            if existing.conditional && !incoming.conditional {
-                Some(merge_selection(&mark_selection_conditional(left), right))
-            } else if !existing.conditional && incoming.conditional {
-                Some(merge_selection(left, &mark_selection_conditional(right)))
+            let left = if existing.conditional {
+                Cow::Owned(mark_selection_conditional(left))
             } else {
-                Some(merge_selection(left, right))
-            }
+                Cow::Borrowed(left)
+            };
+            let right = if incoming.conditional {
+                Cow::Owned(mark_selection_conditional(right))
+            } else {
+                Cow::Borrowed(right)
+            };
+            Some(merge_selection(&left, &right))
         }
     };
     MappedField {
@@ -3226,7 +3231,7 @@ query BareAbstract {
 }
 ";
         let explicit_typename_and_merge = "\
-query ExplicitAndMerged {
+query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
   projectLike {
     __typename
     kind: __typename
@@ -3255,6 +3260,12 @@ query ExplicitAndMerged {
     author {
       email
       avatar
+    }
+    condAuthor: author @include(if: $a) {
+      id
+    }
+    condAuthor: author @include(if: $b) {
+      email
     }
   }
 }
@@ -3330,11 +3341,56 @@ query ExplicitAndMerged {
 
         assert!(emit_merged.contains("readonly email: string;"));
         assert!(emit_merged.contains("readonly avatar: string | null;"));
+
+        let project_like_end = merged_res
+            .find("\treadonly project:")
+            .expect("project field follows projectLike");
+        let project_like_slice = &merged_res[..project_like_end];
+        let group_start = project_like_slice
+            .find("readonly __typename: \"Group\";")
+            .expect("Group branch");
+        let other_start = project_like_slice
+            .find("readonly __typename: \"%other\";")
+            .expect("%other branch");
+        let project_branch = &project_like_slice[..group_start];
+        let group_branch = &project_like_slice[group_start..other_start];
+        let other_branch = &project_like_slice[other_start..];
+
         assert!(
-            merged_res.contains("readonly name: string;")
-                && merged_res.contains("readonly email: string;")
-                && merged_res.contains("readonly avatar: string | null;"),
-            "repeated composite fields must be deep-merged in same set and across inline fragments:\n{merged_res}"
+            project_branch.contains("readonly id: string;")
+                && project_branch.contains("readonly name: string;")
+                && project_branch.contains("readonly email: string;"),
+            "Project branch must deep-merge common + Project + ProjectLike author fields:\n{project_branch}"
+        );
+        assert!(
+            group_branch.contains("readonly id: string;")
+                && group_branch.contains("readonly email: string;")
+                && !group_branch.contains("readonly name: string;"),
+            "Group branch must deep-merge common + ProjectLike author fields only:\n{group_branch}"
+        );
+        assert!(
+            other_branch.contains("readonly id: string;")
+                && !other_branch.contains("readonly email: string;"),
+            "%other branch must keep only common author fields:\n{other_branch}"
+        );
+
+        let project_slice = &merged_res[project_like_end..];
+        let cond_start = project_slice
+            .find("readonly condAuthor?:")
+            .expect("conditional merged composite field");
+        let plain_author = &project_slice[..cond_start];
+        let cond_author = &project_slice[cond_start..];
+        assert!(
+            plain_author.contains("readonly id: string;")
+                && plain_author.contains("readonly name: string;")
+                && plain_author.contains("readonly email: string;")
+                && plain_author.contains("readonly avatar: string | null;"),
+            "same-selection-set repeated composite fields must deep-merge:\n{plain_author}"
+        );
+        assert!(
+            cond_author.contains("readonly id?: string;")
+                && cond_author.contains("readonly email?: string;"),
+            "two conditional repeated composite selections must keep children optional:\n{cond_author}"
         );
     }
 

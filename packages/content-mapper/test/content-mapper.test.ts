@@ -753,7 +753,11 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         ),
         'tsconfig.decls.json': JSON.stringify(
           {
-            compilerOptions: { ...baseCompilerOptions, allowArbitraryExtensions: true },
+            compilerOptions: {
+              ...baseCompilerOptions,
+              allowArbitraryExtensions: true,
+              skipLibCheck: false,
+            },
             include: ['schema.d.graphql.ts', 'src/**/*.ts'],
           },
           null,
@@ -967,13 +971,14 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         include: ['src/**/*.gql'],
       };\n`,
       'src/Ops.gql': `
-        query BareAndMerged {
+        query BareAndMerged($a: Boolean!, $b: Boolean!) {
           projectLike {
             __typename
             id
           }
-          search {
+          narrowedLike: projectLike {
             __typename
+            author { name }
             ... on Project {
               __typename
               name
@@ -987,6 +992,8 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
             id
             author { id name }
             author { email }
+            condAuthor: author @include(if: $a) { id }
+            condAuthor: author @include(if: $b) { email }
           }
         }
         mutation RenameProject($id: ID!, $name: String!) {
@@ -1015,11 +1022,12 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
           const wrong: 'ProjectLike' = q.projectLike.__typename;
           void [tn, wrong];
         }
-        if (q.search !== null && q.search.__typename === 'Project') {
-          const pName: string = q.search.name;
-          const aId: string = q.search.author.id;
-          const aEmail: string = q.search.author.email;
-          void [pName, aId, aEmail];
+        if (q.narrowedLike !== null && q.narrowedLike.__typename === 'Project') {
+          const pName: string = q.narrowedLike.name;
+          const aId: string = q.narrowedLike.author.id;
+          const aName: string = q.narrowedLike.author.name;
+          const aEmail: string = q.narrowedLike.author.email;
+          void [pName, aId, aName, aEmail];
         }
         if (q.project !== null) {
           const merged: [string, string, string] = [
@@ -1027,6 +1035,13 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
             q.project.author.name,
             q.project.author.email,
           ];
+          if (q.project.condAuthor !== undefined) {
+            const optId: string | undefined = q.project.condAuthor.id;
+            const optEmail: string | undefined = q.project.condAuthor.email;
+            // @ts-expect-error conditional repeated composite children must stay optional
+            const reqEmail: string = q.project.condAuthor.email;
+            void [optId, optEmail, reqEmail];
+          }
           void merged;
         }
         void [renamed, watched];
