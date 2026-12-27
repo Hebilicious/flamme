@@ -10,6 +10,8 @@ tasks:
       - '@group(sources)'
       - '@group(tests)'
       - '@group(configs)'
+      - '/packages/runtime/src/**/*'
+      - '/packages/runtime/package.json'
       - '/packages/vue/src/**/*'
       - '/packages/vue/package.json'
       - '/packages/router/src/**/*'
