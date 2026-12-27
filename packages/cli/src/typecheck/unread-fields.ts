@@ -103,6 +103,15 @@ interface IgnoreDirective {
   readonly usedCodes: Set<string>;
 }
 
+interface TypeWalkContext {
+  readonly checker: Checker;
+  readonly project: Project;
+  readonly modules: Ts7Modules;
+  readonly trackedDeclKeys: ReadonlySet<string>;
+  readonly readDeclKeys: Set<string>;
+  readonly alignVisited: Set<string>;
+}
+
 const FLAMME_BRAND_PROPERTIES = new Set([' $fragments', ' $loadingFrame']);
 
 const VUE_REACTIVE_WRAPPER_NAMES = new Set([
@@ -387,14 +396,13 @@ function collectBranches(expr: Expression, out: Expression[], modules: Ts7Module
 
 async function resolveDeclKeysOfSymbol(
   symbol: TsSymbol,
-  project: Project,
-  modules: Ts7Modules,
+  ctx: TypeWalkContext,
 ): Promise<readonly string[]> {
-  const { astIs } = modules;
+  const { astIs } = ctx.modules;
   const resolved = await Promise.all(
     symbol.declarations.map(async (handle) => ({
       path: handle.path,
-      node: await handle.resolve(project),
+      node: await handle.resolve(ctx.project),
     })),
   );
   const keys: string[] = [];
@@ -406,12 +414,32 @@ async function resolveDeclKeysOfSymbol(
   return keys;
 }
 
+async function markPropertyReadsOnType(
+  ctx: TypeWalkContext,
+  recvType: TsType,
+  propName: string,
+): Promise<void> {
+  const nonNull = await ctx.checker.getNonNullableType(recvType);
+  const members = nonNull.isUnionType() ? await nonNull.getTypes() : [nonNull];
+  await Promise.all(
+    members.map(async (member) => {
+      const propSym = await ctx.checker.getPropertyOfType(member, propName);
+      if (propSym === undefined) {
+        return;
+      }
+      const declKeys = await resolveDeclKeysOfSymbol(propSym, ctx);
+      for (const key of declKeys) {
+        if (ctx.trackedDeclKeys.has(key)) {
+          ctx.readDeclKeys.add(key);
+        }
+      }
+    }),
+  );
+}
+
 async function isExternalLibType(type: TsType): Promise<boolean> {
   const sym = await type.getSymbol();
-  if (sym === undefined) {
-    return false;
-  }
-  const firstDecl = sym.declarations[0];
+  const firstDecl = sym?.declarations[0];
   return firstDecl !== undefined && toPosixPath(firstDecl.path).includes('/node_modules/');
 }
 
@@ -423,33 +451,16 @@ async function unwrapVueReactiveValueType(
     return undefined;
   }
   const sym = await type.getSymbol();
-  if (sym === undefined) {
-    return undefined;
-  }
-  const firstDecl = sym.declarations[0];
-  const declPath = firstDecl === undefined ? '' : toPosixPath(firstDecl.path);
-  const isVueReactivityDecl =
-    declPath.includes('@vue/reactivity') ||
-    declPath.includes('/vue/') ||
-    VUE_REACTIVE_WRAPPER_NAMES.has(sym.name);
-  if (!isVueReactivityDecl || !VUE_REACTIVE_WRAPPER_NAMES.has(sym.name)) {
+  if (sym === undefined || !VUE_REACTIVE_WRAPPER_NAMES.has(sym.name)) {
     return undefined;
   }
   const valueProp = await checker.getPropertyOfType(type, 'value');
-  if (valueProp === undefined) {
-    return undefined;
-  }
-  return await checker.getTypeOfSymbol(valueProp);
+  return valueProp === undefined ? undefined : await checker.getTypeOfSymbol(valueProp);
 }
 
 async function recordOpaqueReachableKeys(
   type: TsType,
-  checker: Checker,
-  project: Project,
-  modules: Ts7Modules,
-  trackedDeclKeys: ReadonlySet<string>,
-  opaqueMatches: Map<string, string>,
-  label: string,
+  ctx: TypeWalkContext,
   visited: Set<number> = new Set(),
   depth = 0,
 ): Promise<void> {
@@ -461,53 +472,21 @@ async function recordOpaqueReachableKeys(
   if (type.isUnionType() || type.isIntersectionType()) {
     const members = await type.getTypes();
     await Promise.all(
-      members.map((member) =>
-        recordOpaqueReachableKeys(
-          member,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          opaqueMatches,
-          label,
-          visited,
-          depth,
-        ),
-      ),
+      members.map((member) => recordOpaqueReachableKeys(member, ctx, visited, depth)),
     );
     return;
   }
 
-  const reactiveInner = await unwrapVueReactiveValueType(type, checker);
+  const reactiveInner = await unwrapVueReactiveValueType(type, ctx.checker);
   if (reactiveInner !== undefined) {
-    await recordOpaqueReachableKeys(
-      reactiveInner,
-      checker,
-      project,
-      modules,
-      trackedDeclKeys,
-      opaqueMatches,
-      label,
-      visited,
-      depth,
-    );
+    await recordOpaqueReachableKeys(reactiveInner, ctx, visited, depth);
     return;
   }
 
-  if (await checker.isArrayLikeType(type)) {
+  if (await ctx.checker.isArrayLikeType(type)) {
     const elemType = await type.getNumberIndexType();
     if (elemType !== undefined) {
-      await recordOpaqueReachableKeys(
-        elemType,
-        checker,
-        project,
-        modules,
-        trackedDeclKeys,
-        opaqueMatches,
-        label,
-        visited,
-        depth + 1,
-      );
+      await recordOpaqueReachableKeys(elemType, ctx, visited, depth + 1);
     }
     return;
   }
@@ -517,17 +496,7 @@ async function recordOpaqueReachableKeys(
     await Promise.all(
       callSigs.map(async (sig) => {
         const retType = await sig.getReturnType();
-        await recordOpaqueReachableKeys(
-          retType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          opaqueMatches,
-          label,
-          visited,
-          depth + 1,
-        );
+        await recordOpaqueReachableKeys(retType, ctx, visited, depth + 1);
       }),
     );
     return;
@@ -545,25 +514,15 @@ async function recordOpaqueReachableKeys(
   await Promise.all(
     activeProps.map(async (prop) => {
       const [declKeys, propType] = await Promise.all([
-        resolveDeclKeysOfSymbol(prop, project, modules),
-        checker.getTypeOfSymbol(prop),
+        resolveDeclKeysOfSymbol(prop, ctx),
+        ctx.checker.getTypeOfSymbol(prop),
       ]);
       for (const key of declKeys) {
-        if (trackedDeclKeys.has(key) && !opaqueMatches.has(key)) {
-          opaqueMatches.set(key, label);
+        if (ctx.trackedDeclKeys.has(key)) {
+          ctx.readDeclKeys.add(key);
         }
       }
-      await recordOpaqueReachableKeys(
-        propType,
-        checker,
-        project,
-        modules,
-        trackedDeclKeys,
-        opaqueMatches,
-        label,
-        visited,
-        depth + 1,
-      );
+      await recordOpaqueReachableKeys(propType, ctx, visited, depth + 1);
     }),
   );
 }
@@ -608,25 +567,18 @@ async function isPureMaskedKeyType(type: TsType, modules: Ts7Modules): Promise<b
 async function alignValueToTargetType(
   valType: TsType,
   targetType: TsType,
-  checker: Checker,
-  project: Project,
-  modules: Ts7Modules,
-  trackedDeclKeys: ReadonlySet<string>,
-  structuralMatches: Map<string, string>,
-  opaqueMatches: Map<string, string>,
-  label: string,
-  visited: Set<string>,
+  ctx: TypeWalkContext,
   depth = 0,
 ): Promise<void> {
-  const { TypeFlags } = modules.asyncApi;
+  const { TypeFlags } = ctx.modules.asyncApi;
   if (depth > MAX_TYPE_WALK_DEPTH) {
     return;
   }
   const visitKey = `${String(valType.id)}->${String(targetType.id)}`;
-  if (visited.has(visitKey)) {
+  if (ctx.alignVisited.has(visitKey)) {
     return;
   }
-  visited.add(visitKey);
+  ctx.alignVisited.add(visitKey);
 
   if (
     (valType.flags &
@@ -644,24 +596,17 @@ async function alignValueToTargetType(
   if ((targetType.flags & (TypeFlags.Null | TypeFlags.Undefined)) !== 0) {
     return;
   }
-  if (await isPureMaskedKeyType(targetType, modules)) {
+  if (await isPureMaskedKeyType(targetType, ctx.modules)) {
     return;
   }
 
-  const unwrappedVal = await unwrapVueReactiveValueType(valType, checker);
-  const unwrappedTarget = await unwrapVueReactiveValueType(targetType, checker);
+  const unwrappedVal = await unwrapVueReactiveValueType(valType, ctx.checker);
+  const unwrappedTarget = await unwrapVueReactiveValueType(targetType, ctx.checker);
   if (unwrappedVal !== undefined || unwrappedTarget !== undefined) {
     await alignValueToTargetType(
       unwrappedVal ?? valType,
       unwrappedTarget ?? targetType,
-      checker,
-      project,
-      modules,
-      trackedDeclKeys,
-      structuralMatches,
-      opaqueMatches,
-      label,
-      visited,
+      ctx,
       depth,
     );
     return;
@@ -670,43 +615,15 @@ async function alignValueToTargetType(
   if (targetType.isTypeParameter()) {
     const constraint = await targetType.getConstraint();
     if (constraint !== undefined) {
-      await alignValueToTargetType(
-        valType,
-        constraint,
-        checker,
-        project,
-        modules,
-        trackedDeclKeys,
-        structuralMatches,
-        opaqueMatches,
-        label,
-        visited,
-        depth,
-      );
+      await alignValueToTargetType(valType, constraint, ctx, depth);
       return;
     }
-    await recordOpaqueReachableKeys(
-      valType,
-      checker,
-      project,
-      modules,
-      trackedDeclKeys,
-      opaqueMatches,
-      `${label}:generic`,
-    );
+    await recordOpaqueReachableKeys(valType, ctx);
     return;
   }
 
-  if (await isOpaqueTargetType(targetType, modules)) {
-    await recordOpaqueReachableKeys(
-      valType,
-      checker,
-      project,
-      modules,
-      trackedDeclKeys,
-      opaqueMatches,
-      label,
-    );
+  if (await isOpaqueTargetType(targetType, ctx.modules)) {
+    await recordOpaqueReachableKeys(valType, ctx);
     return;
   }
 
@@ -717,44 +634,14 @@ async function alignValueToTargetType(
   if (valType.isUnionType() || valType.isIntersectionType()) {
     const members = await valType.getTypes();
     await Promise.all(
-      members.map((member) =>
-        alignValueToTargetType(
-          member,
-          targetType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          structuralMatches,
-          opaqueMatches,
-          label,
-          visited,
-          depth,
-        ),
-      ),
+      members.map((member) => alignValueToTargetType(member, targetType, ctx, depth)),
     );
     return;
   }
 
   if (targetType.isUnionType() || targetType.isIntersectionType()) {
     const members = await targetType.getTypes();
-    await Promise.all(
-      members.map((member) =>
-        alignValueToTargetType(
-          valType,
-          member,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          structuralMatches,
-          opaqueMatches,
-          label,
-          visited,
-          depth,
-        ),
-      ),
-    );
+    await Promise.all(members.map((member) => alignValueToTargetType(valType, member, ctx, depth)));
     return;
   }
 
@@ -768,55 +655,26 @@ async function alignValueToTargetType(
         valCalls.flatMap((vSig) =>
           targetCalls.map(async (tSig) => {
             const [vRet, tRet] = await Promise.all([vSig.getReturnType(), tSig.getReturnType()]);
-            await alignValueToTargetType(
-              vRet,
-              tRet,
-              checker,
-              project,
-              modules,
-              trackedDeclKeys,
-              structuralMatches,
-              opaqueMatches,
-              `${label}()`,
-              visited,
-              depth + 1,
-            );
+            await alignValueToTargetType(vRet, tRet, ctx, depth + 1);
           }),
         ),
       );
       return;
     }
-    await recordOpaqueReachableKeys(
-      valType,
-      checker,
-      project,
-      modules,
-      trackedDeclKeys,
-      opaqueMatches,
-      `${label}:closure`,
-    );
+    await recordOpaqueReachableKeys(valType, ctx);
     return;
   }
 
-  if ((await checker.isArrayLikeType(valType)) && (await checker.isArrayLikeType(targetType))) {
+  if (
+    (await ctx.checker.isArrayLikeType(valType)) &&
+    (await ctx.checker.isArrayLikeType(targetType))
+  ) {
     const [valElem, targetElem] = await Promise.all([
       valType.getNumberIndexType(),
       targetType.getNumberIndexType(),
     ]);
     if (valElem !== undefined && targetElem !== undefined) {
-      await alignValueToTargetType(
-        valElem,
-        targetElem,
-        checker,
-        project,
-        modules,
-        trackedDeclKeys,
-        structuralMatches,
-        opaqueMatches,
-        label,
-        visited,
-        depth + 1,
-      );
+      await alignValueToTargetType(valElem, targetElem, ctx, depth + 1);
     }
     return;
   }
@@ -842,37 +700,25 @@ async function alignValueToTargetType(
   );
   await Promise.all(
     activeProps.map(async (targetProp) => {
-      const valProp = await checker.getPropertyOfType(valType, targetProp.name);
+      const valProp = await ctx.checker.getPropertyOfType(valType, targetProp.name);
       if (valProp === undefined) {
         return;
       }
       const [valDeclKeys, targetDeclKeys, valPropType, targetPropType] = await Promise.all([
-        resolveDeclKeysOfSymbol(valProp, project, modules),
-        resolveDeclKeysOfSymbol(targetProp, project, modules),
-        checker.getTypeOfSymbol(valProp),
-        checker.getTypeOfSymbol(targetProp),
+        resolveDeclKeysOfSymbol(valProp, ctx),
+        resolveDeclKeysOfSymbol(targetProp, ctx),
+        ctx.checker.getTypeOfSymbol(valProp),
+        ctx.checker.getTypeOfSymbol(targetProp),
       ]);
-      const isSameFragmentProp = targetDeclKeys.some((key) => trackedDeclKeys.has(key));
+      const isSameFragmentProp = targetDeclKeys.some((key) => ctx.trackedDeclKeys.has(key));
       if (!isSameFragmentProp) {
         for (const key of valDeclKeys) {
-          if (trackedDeclKeys.has(key) && !structuralMatches.has(key)) {
-            structuralMatches.set(key, `${label}.${targetProp.name}`);
+          if (ctx.trackedDeclKeys.has(key)) {
+            ctx.readDeclKeys.add(key);
           }
         }
       }
-      await alignValueToTargetType(
-        valPropType,
-        targetPropType,
-        checker,
-        project,
-        modules,
-        trackedDeclKeys,
-        structuralMatches,
-        opaqueMatches,
-        `${label}.${targetProp.name}`,
-        visited,
-        depth + 1,
-      );
+      await alignValueToTargetType(valPropType, targetPropType, ctx, depth + 1);
     }),
   );
 }
@@ -880,20 +726,15 @@ async function alignValueToTargetType(
 function classifyCall(
   call: CallExpression,
   modules: Ts7Modules,
-): {
-  readonly name: string;
-  readonly skip: boolean;
-  readonly opaque: boolean;
-} {
+): { readonly skip: boolean; readonly opaque: boolean } {
   const { astIs } = modules;
   const expr = call.expression;
   if (astIs.isIdentifier(expr)) {
     const name = expr.text;
     if (name === '__VLS_asFunctionalDirective' || name === '__VLS_emit') {
-      return { name, skip: false, opaque: true };
+      return { skip: false, opaque: true };
     }
     return {
-      name,
       skip: VLS_BOILERPLATE_CALLS.has(name) || NON_ESCAPING_LOCAL_CALLS.has(name),
       opaque: name === 'provide' || name === 'defineExpose' || name === 'structuredClone',
     };
@@ -901,21 +742,19 @@ function classifyCall(
   if (astIs.isPropertyAccessExpression(expr)) {
     const propName = expr.name.text;
     const objName = astIs.isIdentifier(expr.expression) ? expr.expression.text : '';
-    const name = objName.length > 0 ? `${objName}.${propName}` : propName;
     if (objName === '__VLS_helpers') {
       if (propName.includes('Directive') || propName.includes('Slot')) {
-        return { name, skip: false, opaque: true };
+        return { skip: false, opaque: true };
       }
-      return { name, skip: true, opaque: false };
+      return { skip: true, opaque: false };
     }
     if (objName === '__VLS_ctx') {
-      return { name, skip: true, opaque: false };
+      return { skip: true, opaque: false };
     }
     if (objName === '__VLS_slots' || propName === '__VLS_slots') {
-      return { name, skip: false, opaque: true };
+      return { skip: false, opaque: true };
     }
     return {
-      name,
       skip:
         VLS_BOILERPLATE_CALLS.has(objName) ||
         VLS_BOILERPLATE_CALLS.has(propName) ||
@@ -932,7 +771,7 @@ function classifyCall(
           (propName === 'log' || propName === 'info' || propName === 'warn' || propName === 'dir')),
     };
   }
-  return { name: '<call>', skip: false, opaque: false };
+  return { skip: false, opaque: false };
 }
 
 async function isExternalDeclaredCallee(call: CallExpression, checker: Checker): Promise<boolean> {
@@ -1294,7 +1133,7 @@ async function analyzeSingleFragment(options: {
     }
   }
 
-  const directReadCounts = new Map<string, number>();
+  const readDeclKeys = new Set<string>();
   const unreadProps: DataPropRecord[] = [];
 
   const refResults = await Promise.all(
@@ -1315,8 +1154,7 @@ async function analyzeSingleFragment(options: {
   );
 
   for (const { prop, resolvedNodes } of refResults) {
-    let readHits = 0;
-
+    let foundRead = false;
     for (const { handle, resolved } of resolvedNodes) {
       const isOwnerFile = handle.path === frag.ownerAbs;
       const isAllowedHelperFile =
@@ -1329,28 +1167,28 @@ async function analyzeSingleFragment(options: {
         resolved !== undefined &&
         resolved.pos === prop.node.name.pos &&
         resolved.end === prop.node.name.end;
-      if (isSelf) {
+      if (isSelf || (resolved !== undefined && isInsideTypeContext(resolved, modules))) {
         continue;
       }
-      if (resolved !== undefined && isInsideTypeContext(resolved, modules)) {
-        continue;
-      }
-      readHits += 1;
+      foundRead = true;
+      break;
     }
-
-    directReadCounts.set(prop.path, readHits);
-    if (readHits === 0) {
+    if (foundRead) {
+      readDeclKeys.add(prop.declKey);
+    } else {
       unreadProps.push(prop);
     }
   }
 
-  const unionBranchHits = new Map<string, string>();
-  const indexedHits = new Map<string, string>();
-  const structuralHits = new Map<string, string>();
-  const opaqueHits = new Map<string, string>();
-
   if (unreadProps.length > 0) {
-    const trackedDeclKeys = new Set(props.map((prop) => prop.declKey));
+    const ctx: TypeWalkContext = {
+      checker,
+      project,
+      modules,
+      trackedDeclKeys: new Set(props.map((prop) => prop.declKey)),
+      readDeclKeys,
+      alignVisited: new Set<string>(),
+    };
     const unreadNameSet = new Set(unreadProps.map((prop) => prop.responseKey));
     const ownerAst = collectOwnerAstNodes(ownerSf, modules);
 
@@ -1359,28 +1197,12 @@ async function analyzeSingleFragment(options: {
     );
     await Promise.all(
       matchingAccesses.map(async (access) => {
-        const propName = access.name.text;
         const branches: Expression[] = [];
         collectBranches(access.expression, branches, modules);
         await Promise.all(
           branches.map(async (branch) => {
             const branchType = await checker.getTypeAtLocation(branch);
-            const nonNull = await checker.getNonNullableType(branchType);
-            const memberTypes = nonNull.isUnionType() ? await nonNull.getTypes() : [nonNull];
-            await Promise.all(
-              memberTypes.map(async (member) => {
-                const propSym = await checker.getPropertyOfType(member, propName);
-                if (propSym === undefined) {
-                  return;
-                }
-                const declKeys = await resolveDeclKeysOfSymbol(propSym, project, modules);
-                for (const key of declKeys) {
-                  if (trackedDeclKeys.has(key) && !unionBranchHits.has(key)) {
-                    unionBranchHits.set(key, `branch access .${propName}`);
-                  }
-                }
-              }),
-            );
+            await markPropertyReadsOnType(ctx, branchType, access.name.text);
           }),
         );
       }),
@@ -1406,68 +1228,27 @@ async function analyzeSingleFragment(options: {
             0,
         );
         if (hasWideKey) {
-          await recordOpaqueReachableKeys(
-            recvType,
-            checker,
-            project,
-            modules,
-            trackedDeclKeys,
-            opaqueHits,
-            'indexed:dynamic',
-          );
+          await recordOpaqueReachableKeys(recvType, ctx);
           return;
         }
         const relevantKeys = argMembers
           .filter((member) => member.isStringLiteralType() && unreadNameSet.has(member.value))
           .map((member) => (member.isStringLiteralType() ? member.value : ''));
-        if (relevantKeys.length === 0) {
-          return;
-        }
-        const nonNullRecv = await checker.getNonNullableType(recvType);
-        const recvMembers = nonNullRecv.isUnionType()
-          ? await nonNullRecv.getTypes()
-          : [nonNullRecv];
         await Promise.all(
-          relevantKeys.flatMap((keyName) =>
-            recvMembers.map(async (recvMember) => {
-              const propSym = await checker.getPropertyOfType(recvMember, keyName);
-              if (propSym === undefined) {
-                return;
-              }
-              const declKeys = await resolveDeclKeysOfSymbol(propSym, project, modules);
-              for (const key of declKeys) {
-                if (trackedDeclKeys.has(key) && !indexedHits.has(key)) {
-                  indexedHits.set(key, `indexed access [${JSON.stringify(keyName)}]`);
-                }
-              }
-            }),
-          ),
+          relevantKeys.map((keyName) => markPropertyReadsOnType(ctx, recvType, keyName)),
         );
       }),
     );
 
-    const alignVisited = new Set<string>();
-
     await Promise.all(
       ownerAst.propertyAssignments.map(async (assignment) => {
-        const ctxType = await checker.getContextualType(assignment.initializer);
-        const valType = await checker.getTypeAtLocation(assignment.initializer);
-        const propLabel = astIs.isIdentifier(assignment.name) ? assignment.name.text : '<prop>';
-        if (ctxType === undefined) {
-          return;
+        const [ctxType, valType] = await Promise.all([
+          checker.getContextualType(assignment.initializer),
+          checker.getTypeAtLocation(assignment.initializer),
+        ]);
+        if (ctxType !== undefined) {
+          await alignValueToTargetType(valType, ctxType, ctx);
         }
-        await alignValueToTargetType(
-          valType,
-          ctxType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          structuralHits,
-          opaqueHits,
-          `prop:${propLabel}`,
-          alignVisited,
-        );
       }),
     );
 
@@ -1480,21 +1261,9 @@ async function analyzeSingleFragment(options: {
           checker.getContextualType(shorthand.name),
           checker.getTypeAtLocation(shorthand.name),
         ]);
-        if (ctxType === undefined) {
-          return;
+        if (ctxType !== undefined) {
+          await alignValueToTargetType(valType, ctxType, ctx);
         }
-        await alignValueToTargetType(
-          valType,
-          ctxType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          structuralHits,
-          opaqueHits,
-          `prop:${shorthand.name.text}`,
-          alignVisited,
-        );
       }),
     );
 
@@ -1516,15 +1285,7 @@ async function analyzeSingleFragment(options: {
           call.arguments.map(async (arg, argIndex) => {
             const valType = await checker.getTypeAtLocation(arg);
             if (callee.opaque) {
-              await recordOpaqueReachableKeys(
-                valType,
-                checker,
-                project,
-                modules,
-                trackedDeclKeys,
-                opaqueHits,
-                `call:${callee.name}`,
-              );
+              await recordOpaqueReachableKeys(valType, ctx);
               return;
             }
             const [ctxType, declaredParamType] = await Promise.all([
@@ -1534,42 +1295,11 @@ async function analyzeSingleFragment(options: {
                 : checker.getParameterType(targetSig, argIndex),
             ]);
             const targetType = declaredParamType ?? ctxType;
-            if (targetType === undefined) {
-              await recordOpaqueReachableKeys(
-                valType,
-                checker,
-                project,
-                modules,
-                trackedDeclKeys,
-                opaqueHits,
-                `call:${callee.name}:untyped`,
-              );
+            if (targetType === undefined || (externalCallee && valType.id === targetType.id)) {
+              await recordOpaqueReachableKeys(valType, ctx);
               return;
             }
-            if (externalCallee && valType.id === targetType.id) {
-              await recordOpaqueReachableKeys(
-                valType,
-                checker,
-                project,
-                modules,
-                trackedDeclKeys,
-                opaqueHits,
-                `call:${callee.name}:external`,
-              );
-              return;
-            }
-            await alignValueToTargetType(
-              valType,
-              targetType,
-              checker,
-              project,
-              modules,
-              trackedDeclKeys,
-              structuralHits,
-              opaqueHits,
-              `call:${callee.name}`,
-              alignVisited,
-            );
+            await alignValueToTargetType(valType, targetType, ctx);
           }),
         );
       }),
@@ -1578,35 +1308,18 @@ async function analyzeSingleFragment(options: {
     await Promise.all(
       ownerAst.spreads.map(async (spread) => {
         const valType = await checker.getTypeAtLocation(spread.expression);
-        await recordOpaqueReachableKeys(
-          valType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          opaqueHits,
-          'spread:{...x}',
-        );
+        await recordOpaqueReachableKeys(valType, ctx);
       }),
     );
 
     await Promise.all(
       ownerAst.spreadElements.map(async (spreadElem) => {
-        const valType = await checker.getTypeAtLocation(spreadElem.expression);
-        const ctxType = await checker.getContextualType(spreadElem.expression);
+        const [valType, ctxType] = await Promise.all([
+          checker.getTypeAtLocation(spreadElem.expression),
+          checker.getContextualType(spreadElem.expression),
+        ]);
         if (ctxType !== undefined) {
-          await alignValueToTargetType(
-            valType,
-            ctxType,
-            checker,
-            project,
-            modules,
-            trackedDeclKeys,
-            structuralHits,
-            opaqueHits,
-            'spread:[...x]',
-            alignVisited,
-          );
+          await alignValueToTargetType(valType, ctxType, ctx);
         }
       }),
     );
@@ -1620,18 +1333,7 @@ async function analyzeSingleFragment(options: {
           checker.getTypeAtLocation(decl),
           checker.getTypeAtLocation(decl.initializer),
         ]);
-        await alignValueToTargetType(
-          valType,
-          targetType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          structuralHits,
-          opaqueHits,
-          'var',
-          alignVisited,
-        );
+        await alignValueToTargetType(valType, targetType, ctx);
       }),
     );
 
@@ -1657,21 +1359,9 @@ async function analyzeSingleFragment(options: {
           checker.getContextualType(ret.expression),
           checker.getTypeAtLocation(ret.expression),
         ]);
-        if (ctxType === undefined || ctxType.isTypeParameter()) {
-          return;
+        if (ctxType !== undefined && !ctxType.isTypeParameter()) {
+          await alignValueToTargetType(valType, ctxType, ctx);
         }
-        await alignValueToTargetType(
-          valType,
-          ctxType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          structuralHits,
-          opaqueHits,
-          'return',
-          alignVisited,
-        );
       }),
     );
 
@@ -1685,21 +1375,9 @@ async function analyzeSingleFragment(options: {
           checker.getTypeAtLocation(arrow.body),
         ]);
         const targetType = await arrowSig.getReturnType();
-        if (targetType.isTypeParameter()) {
-          return;
+        if (!targetType.isTypeParameter()) {
+          await alignValueToTargetType(valType, targetType, ctx);
         }
-        await alignValueToTargetType(
-          valType,
-          targetType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          structuralHits,
-          opaqueHits,
-          'arrow-return',
-          alignVisited,
-        );
       }),
     );
 
@@ -1710,31 +1388,11 @@ async function analyzeSingleFragment(options: {
             checker.getTypeAtLocation(binary.left),
             checker.getTypeAtLocation(binary.right),
           ]);
-          const leftIsProp = astIs.isPropertyAccessExpression(binary.left);
-          if (leftIsProp && targetType.id === valType.id) {
-            await recordOpaqueReachableKeys(
-              valType,
-              checker,
-              project,
-              modules,
-              trackedDeclKeys,
-              opaqueHits,
-              'assign:prop',
-            );
+          if (astIs.isPropertyAccessExpression(binary.left) && targetType.id === valType.id) {
+            await recordOpaqueReachableKeys(valType, ctx);
             return;
           }
-          await alignValueToTargetType(
-            valType,
-            targetType,
-            checker,
-            project,
-            modules,
-            trackedDeclKeys,
-            structuralHits,
-            opaqueHits,
-            'assign',
-            alignVisited,
-          );
+          await alignValueToTargetType(valType, targetType, ctx);
           return;
         }
         if (binary.operatorToken.kind === ast.SyntaxKind.InKeyword) {
@@ -1743,35 +1401,10 @@ async function analyzeSingleFragment(options: {
             checker.getTypeAtLocation(binary.right),
           ]);
           if (leftType.isStringLiteralType() && unreadNameSet.has(leftType.value)) {
-            const nonNullRight = await checker.getNonNullableType(rightType);
-            const rightMembers = nonNullRight.isUnionType()
-              ? await nonNullRight.getTypes()
-              : [nonNullRight];
-            await Promise.all(
-              rightMembers.map(async (member) => {
-                const propSym = await checker.getPropertyOfType(member, leftType.value);
-                if (propSym === undefined) {
-                  return;
-                }
-                const declKeys = await resolveDeclKeysOfSymbol(propSym, project, modules);
-                for (const key of declKeys) {
-                  if (trackedDeclKeys.has(key) && !indexedHits.has(key)) {
-                    indexedHits.set(key, `in-check ${JSON.stringify(leftType.value)}`);
-                  }
-                }
-              }),
-            );
+            await markPropertyReadsOnType(ctx, rightType, leftType.value);
             return;
           }
-          await recordOpaqueReachableKeys(
-            rightType,
-            checker,
-            project,
-            modules,
-            trackedDeclKeys,
-            opaqueHits,
-            'in:dynamic',
-          );
+          await recordOpaqueReachableKeys(rightType, ctx);
         }
       }),
     );
@@ -1789,18 +1422,7 @@ async function analyzeSingleFragment(options: {
         await Promise.all(
           arr.elements.map(async (elem) => {
             const valType = await checker.getTypeAtLocation(elem);
-            await alignValueToTargetType(
-              valType,
-              elemTarget,
-              checker,
-              project,
-              modules,
-              trackedDeclKeys,
-              structuralHits,
-              opaqueHits,
-              'array-elem',
-              alignVisited,
-            );
+            await alignValueToTargetType(valType, elemTarget, ctx);
           }),
         );
       }),
@@ -1809,15 +1431,7 @@ async function analyzeSingleFragment(options: {
     await Promise.all(
       ownerAst.forInStmts.map(async (forIn) => {
         const valType = await checker.getTypeAtLocation(forIn.expression);
-        await recordOpaqueReachableKeys(
-          valType,
-          checker,
-          project,
-          modules,
-          trackedDeclKeys,
-          opaqueHits,
-          'for-in',
-        );
+        await recordOpaqueReachableKeys(valType, ctx);
       }),
     );
 
@@ -1835,19 +1449,10 @@ async function analyzeSingleFragment(options: {
               sigs.map(async (sig) => {
                 const params = await sig.getParameters();
                 const firstParam = params[0];
-                if (firstParam === undefined) {
-                  return;
+                if (firstParam !== undefined) {
+                  const payloadType = await checker.getTypeOfSymbol(firstParam);
+                  await recordOpaqueReachableKeys(payloadType, ctx);
                 }
-                const payloadType = await checker.getTypeOfSymbol(firstParam);
-                await recordOpaqueReachableKeys(
-                  payloadType,
-                  checker,
-                  project,
-                  modules,
-                  trackedDeclKeys,
-                  opaqueHits,
-                  `slot:${slotProp.name}`,
-                );
               }),
             );
           }),
@@ -1857,26 +1462,14 @@ async function analyzeSingleFragment(options: {
   }
 
   const activeParents = new Set<string>();
-  const preliminary: {
-    readonly prop: DataPropRecord;
-    readonly rustSite: RustFieldSite | undefined;
-    readonly isRead: boolean;
-  }[] = [];
-
-  for (const prop of props) {
+  const preliminary = props.map((prop) => {
     const rustSite = rustSiteByPath.get(prop.path);
-    const readHits = directReadCounts.get(prop.path) ?? 0;
-    const isRead =
-      readHits > 0 ||
-      unionBranchHits.has(prop.declKey) ||
-      indexedHits.has(prop.declKey) ||
-      structuralHits.has(prop.declKey) ||
-      opaqueHits.has(prop.declKey);
+    const isRead = readDeclKeys.has(prop.declKey);
     if (isRead) {
       activeParents.add(prop.path);
     }
-    preliminary.push({ prop, rustSite, isRead });
-  }
+    return { prop, rustSite, isRead };
+  });
 
   const ignoreDirectives = parseIgnoreDirectives(frag.absFile);
   const fragLines = sortedRustSites.map((site) => site.line);

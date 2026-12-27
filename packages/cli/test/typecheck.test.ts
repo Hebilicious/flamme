@@ -50,23 +50,17 @@ async function createVueTs7Project(files: Readonly<Record<string, string>>): Pro
   return project;
 }
 
-async function runCliJson(
+async function runCliRaw(
   cwd: string,
   argv: readonly string[],
-): Promise<{ readonly exitCode: number; readonly json: unknown; readonly stderr: string }> {
+): Promise<{ readonly exitCode: number; readonly parsed: unknown }> {
   const stdout: string[] = [];
-  const stderr: string[] = [];
   const exitCode = await run(argv, {
     cwd,
     stdout: (line) => stdout.push(line),
-    stderr: (line) => stderr.push(line),
+    stderr: () => {},
   });
-  const parsed: unknown = JSON.parse(stdout.join('\n'));
-  return {
-    exitCode,
-    json: parsed,
-    stderr: stderr.join('\n'),
-  };
+  return { exitCode, parsed: JSON.parse(stdout.join('\n')) };
 }
 
 function isTypecheckOutput(value: unknown): value is ProjectTypecheckOutput {
@@ -80,23 +74,106 @@ function isTypecheckOutput(value: unknown): value is ProjectTypecheckOutput {
   );
 }
 
-function asTypecheckOutput(value: unknown): ProjectTypecheckOutput {
-  if (!isTypecheckOutput(value)) {
-    throw new Error(`Expected ProjectTypecheckOutput, received: ${JSON.stringify(value)}`);
+async function runTypecheck(
+  cwd: string,
+  argv: readonly string[],
+): Promise<{ readonly exitCode: number; readonly json: ProjectTypecheckOutput }> {
+  const { exitCode, parsed } = await runCliRaw(cwd, argv);
+  if (!isTypecheckOutput(parsed)) {
+    throw new Error(`Expected ProjectTypecheckOutput, received: ${JSON.stringify(parsed)}`);
   }
-  return value;
+  return { exitCode, json: parsed };
 }
 
-function asTaggedFailure(value: unknown): { readonly _tag: string; readonly code: string } {
-  if (typeof value !== 'object' || value === null) {
-    throw new Error(`Expected failure object, received: ${JSON.stringify(value)}`);
+async function runTypecheckFailure(
+  cwd: string,
+  argv: readonly string[],
+): Promise<{
+  readonly exitCode: number;
+  readonly json: { readonly _tag: string; readonly code: string };
+}> {
+  const { exitCode, parsed } = await runCliRaw(cwd, argv);
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error(`Expected failure object, received: ${JSON.stringify(parsed)}`);
   }
-  const tag: unknown = Reflect.get(value, '_tag');
-  const code: unknown = Reflect.get(value, 'code');
+  const tag: unknown = Reflect.get(parsed, '_tag');
+  const code: unknown = Reflect.get(parsed, 'code');
   if (typeof tag !== 'string' || typeof code !== 'string') {
-    throw new Error(`Expected failure with _tag and code, received: ${JSON.stringify(value)}`);
+    throw new Error(`Expected failure with _tag and code, received: ${JSON.stringify(parsed)}`);
   }
-  return { _tag: tag, code };
+  return { exitCode, json: { _tag: tag, code } };
+}
+
+function fragmentSfc(
+  name: string,
+  fields: string,
+  scriptLines: readonly string[],
+  template: string,
+  options: { readonly directive?: string; readonly vueImports?: readonly string[] } = {},
+): string {
+  const directive = options.directive === undefined ? '' : ` ${options.directive}`;
+  const vueImports = ['fragmentProp', 'useFragment', ...(options.vueImports ?? [])].join(', ');
+  return `<fragment lang="graphql">
+fragment ${name} on Species${directive} {
+${fields}
+}
+</fragment>
+<script setup lang="ts">
+import { ${vueImports} } from '@flamme-graphql/vue';
+${scriptLines.join('\n')}
+const props = defineProps({ item: fragmentProp(${name}) });
+const { data } = useFragment(() => props.item, ${name});
+</script>
+<template>${template}</template>
+`;
+}
+
+function fragmentSfcBody(
+  name: string,
+  fields: string,
+  options: {
+    readonly directive?: string;
+    readonly vueImports?: readonly string[];
+    readonly imports?: readonly string[];
+    readonly body?: readonly string[];
+    readonly template: string;
+  },
+): string {
+  const directive = options.directive === undefined ? '' : ` ${options.directive}`;
+  const vueImports = ['fragmentProp', 'useFragment', ...(options.vueImports ?? [])].join(', ');
+  return `<fragment lang="graphql">
+fragment ${name} on Species${directive} {
+${fields}
+}
+</fragment>
+<script setup lang="ts">
+import { ${vueImports} } from '@flamme-graphql/vue';
+${(options.imports ?? []).join('\n')}
+const props = defineProps({ item: fragmentProp(${name}) });
+const { data } = useFragment(() => props.item, ${name});
+${(options.body ?? []).join('\n')}
+</script>
+<template>${options.template}</template>
+`;
+}
+
+function plainTsConfig(include: readonly string[]): string {
+  return JSON.stringify(
+    {
+      compilerOptions: {
+        target: 'ES2023',
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: [],
+      },
+      include,
+    },
+    null,
+    2,
+  );
 }
 
 const SCHEMA = `type Query {
@@ -186,264 +263,104 @@ defineProps<{ readonly row: T }>();
 </script>
 <template><div>{{ row }}</div></template>
 `,
-      'src/ChildCard.vue': `<fragment lang="graphql">
-fragment ChildCard on Species {
-  name
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(ChildCard) });
-const { data } = useFragment(() => props.item, ChildCard);
-</script>
-<template><span>{{ data?.name }}</span></template>
-`,
-      'src/DirectUnread.vue': `<fragment lang="graphql">
-fragment DirectUnread on Species {
-  id
-  name
-  secretField
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(DirectUnread) });
-const { data } = useFragment(() => props.item, DirectUnread);
-</script>
-<template><p>{{ data?.name }}</p></template>
-`,
-      'src/ProvideEscape.vue': `<fragment lang="graphql">
-fragment ProvideEscape on Species {
-  name
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { provide } from 'vue';
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(ProvideEscape) });
-const { data } = useFragment(() => props.item, ProvideEscape);
-provide('species-data', data);
-</script>
-<template><div>ok</div></template>
-`,
-      'src/DefineExposeEscape.vue': `<fragment lang="graphql">
-fragment DefineExposeEscape on Species {
-  name
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(DefineExposeEscape) });
-const { data } = useFragment(() => props.item, DefineExposeEscape);
-defineExpose({ data });
-</script>
-<template><div>ok</div></template>
-`,
-      'src/RefComposableEscape.vue': `<fragment lang="graphql">
-fragment RefComposableEscape on Species {
-  name
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import { useStats } from './helper.js';
-const props = defineProps({ item: fragmentProp(RefComposableEscape) });
-const { data } = useFragment(() => props.item, RefComposableEscape);
-useStats(data);
-</script>
-<template><div>ok</div></template>
-`,
-      'src/PiniaAndAssign.vue': `<fragment lang="graphql">
-fragment PiniaAndAssign on Species {
-  name
-  title
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import { store } from './helper.js';
-const props = defineProps({ item: fragmentProp(PiniaAndAssign) });
-const { data } = useFragment(() => props.item, PiniaAndAssign);
-store.selected = data.value;
-</script>
-<template><div>ok</div></template>
-`,
-      'src/ExplicitArrowReturn.vue': `<fragment lang="graphql">
-fragment ExplicitArrowReturn on Species {
-  title
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(ExplicitArrowReturn) });
-const { data } = useFragment(() => props.item, ExplicitArrowReturn);
-const getSummary = (): { readonly title: string } | null => data.value;
-void getSummary;
-</script>
-<template><div>ok</div></template>
-`,
-      'src/GenericSink.vue': `<fragment lang="graphql">
-fragment GenericSink on Species {
-  name
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import GenericTable from './GenericTable.vue';
-const props = defineProps({ item: fragmentProp(GenericSink) });
-const { data } = useFragment(() => props.item, GenericSink);
-</script>
-<template><GenericTable :row="data" /></template>
-`,
-      'src/GetterClosure.vue': `<fragment lang="graphql">
-fragment GetterClosure on Species {
-  name
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import { useStats } from './helper.js';
-const props = defineProps({ item: fragmentProp(GetterClosure) });
-const { data } = useFragment(() => props.item, GetterClosure);
-useStats(() => data.value);
-</script>
-<template><div>ok</div></template>
-`,
-      'src/CrossFileHelper.vue': `<fragment lang="graphql">
-fragment CrossFileHelper on Species {
-  name
-  title
-  unusedNote
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import { formatSpecies } from './helper.js';
-const props = defineProps({ item: fragmentProp(CrossFileHelper) });
-const { data } = useFragment(() => props.item, CrossFileHelper);
-const label = formatSpecies(data.value);
-</script>
-<template><p>{{ label }}</p></template>
-`,
-      'src/DirectiveEscape.vue': `<fragment lang="graphql">
-fragment DirectiveEscape on Species {
-  name
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(DirectiveEscape) });
-const { data } = useFragment(() => props.item, DirectiveEscape);
-const vHighlight = { mounted: (_el: HTMLElement, _binding: { readonly value: unknown }) => {} };
-</script>
-<template><div v-highlight="data">ok</div></template>
-`,
-      'src/ScopedSlotEscape.vue': `<fragment lang="graphql">
-fragment ScopedSlotEscape on Species {
-  name
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(ScopedSlotEscape) });
-const { data } = useFragment(() => props.item, ScopedSlotEscape);
-</script>
-<template><slot :item="data" /></template>
-`,
-      'src/SpreadEscape.vue': `<fragment lang="graphql">
-fragment SpreadEscape on Species {
-  name
-  title
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(SpreadEscape) });
-const { data } = useFragment(() => props.item, SpreadEscape);
-const copy = data.value ? { ...data.value } : {};
-void copy;
-</script>
-<template><div>ok</div></template>
-`,
-      'src/VBindEscape.vue': `<fragment lang="graphql">
-fragment VBindEscape on Species {
-  name
-  title
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(VBindEscape) });
-const { data } = useFragment(() => props.item, VBindEscape);
-</script>
-<template><div v-bind="data ?? {}" /></template>
-`,
-      'src/PartialForwarding.vue': `<fragment lang="graphql">
-fragment PartialForwarding on Species {
-  title
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import { renderSummary } from './helper.js';
-const props = defineProps({ item: fragmentProp(PartialForwarding) });
-const { data } = useFragment(() => props.item, PartialForwarding);
-const text = renderSummary(data.value);
-</script>
-<template><p>{{ text }}</p></template>
-`,
-      'src/MaskedKeyForwarding.vue': `<fragment lang="graphql">
-fragment MaskedKeyForwarding on Species {
-  parentOnlyUnused
-  ...ChildCard
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-import ChildCard from './ChildCard.vue';
-const props = defineProps({ item: fragmentProp(MaskedKeyForwarding) });
-const { data } = useFragment(() => props.item, MaskedKeyForwarding);
-</script>
-<template><ChildCard v-if="data" :item="data" /></template>
-`,
-      'src/DeferLoading.vue': `<fragment lang="graphql">
-fragment DeferLoading on Species @loading {
-  name
-  deferredSummary
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, isPending, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(DeferLoading) });
-const { data } = useFragment(() => props.item, DeferLoading);
-const loading = isPending(data.value);
-</script>
-<template><p v-if="!loading && data">{{ data.name }}</p></template>
-`,
-      'src/Suppressed.vue': `<fragment lang="graphql">
-fragment Suppressed on Species {
-  # flamme-ignore-next-line FLM1079 -- unused suppression on read field
-  name
-  # flamme-ignore-next-line FLM1079 -- intentional dynamic consumer
-  flavor
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(Suppressed) });
-const { data } = useFragment(() => props.item, Suppressed);
-</script>
-<template><p>{{ data?.name }}</p></template>
-`,
+      'src/ChildCard.vue': fragmentSfc('ChildCard', '  name', [], '<span>{{ data?.name }}</span>'),
+      'src/DirectUnread.vue': fragmentSfc(
+        'DirectUnread',
+        '  id\n  name\n  secretField',
+        [],
+        '<p>{{ data?.name }}</p>',
+      ),
+      'src/ProvideEscape.vue': fragmentSfcBody('ProvideEscape', '  name\n  flavor', {
+        imports: ["import { provide } from 'vue';"],
+        body: ["provide('species-data', data);"],
+        template: '<div>ok</div>',
+      }),
+      'src/DefineExposeEscape.vue': fragmentSfcBody('DefineExposeEscape', '  name\n  flavor', {
+        body: ['defineExpose({ data });'],
+        template: '<div>ok</div>',
+      }),
+      'src/RefComposableEscape.vue': fragmentSfcBody('RefComposableEscape', '  name\n  flavor', {
+        imports: ["import { useStats } from './helper.js';"],
+        body: ['useStats(data);'],
+        template: '<div>ok</div>',
+      }),
+      'src/PiniaAndAssign.vue': fragmentSfcBody('PiniaAndAssign', '  name\n  title', {
+        imports: ["import { store } from './helper.js';"],
+        body: ['store.selected = data.value;'],
+        template: '<div>ok</div>',
+      }),
+      'src/ExplicitArrowReturn.vue': fragmentSfcBody('ExplicitArrowReturn', '  title\n  flavor', {
+        body: [
+          'const getSummary = (): { readonly title: string } | null => data.value;',
+          'void getSummary;',
+        ],
+        template: '<div>ok</div>',
+      }),
+      'src/GenericSink.vue': fragmentSfc(
+        'GenericSink',
+        '  name\n  flavor',
+        ["import GenericTable from './GenericTable.vue';"],
+        '<GenericTable :row="data" />',
+      ),
+      'src/GetterClosure.vue': fragmentSfcBody('GetterClosure', '  name\n  flavor', {
+        imports: ["import { useStats } from './helper.js';"],
+        body: ['useStats(() => data.value);'],
+        template: '<div>ok</div>',
+      }),
+      'src/CrossFileHelper.vue': fragmentSfcBody(
+        'CrossFileHelper',
+        '  name\n  title\n  unusedNote',
+        {
+          imports: ["import { formatSpecies } from './helper.js';"],
+          body: ['const label = formatSpecies(data.value);'],
+          template: '<p>{{ label }}</p>',
+        },
+      ),
+      'src/DirectiveEscape.vue': fragmentSfcBody('DirectiveEscape', '  name\n  flavor', {
+        body: [
+          'const vHighlight = { mounted: (_el: HTMLElement, _binding: { readonly value: unknown }) => {} };',
+        ],
+        template: '<div v-highlight="data">ok</div>',
+      }),
+      'src/ScopedSlotEscape.vue': fragmentSfc(
+        'ScopedSlotEscape',
+        '  name\n  flavor',
+        [],
+        '<slot :item="data" />',
+      ),
+      'src/SpreadEscape.vue': fragmentSfcBody('SpreadEscape', '  name\n  title', {
+        body: ['const copy = data.value ? { ...data.value } : {};', 'void copy;'],
+        template: '<div>ok</div>',
+      }),
+      'src/VBindEscape.vue': fragmentSfc(
+        'VBindEscape',
+        '  name\n  title',
+        [],
+        '<div v-bind="data ?? {}" />',
+      ),
+      'src/PartialForwarding.vue': fragmentSfcBody('PartialForwarding', '  title\n  flavor', {
+        imports: ["import { renderSummary } from './helper.js';"],
+        body: ['const text = renderSummary(data.value);'],
+        template: '<p>{{ text }}</p>',
+      }),
+      'src/MaskedKeyForwarding.vue': fragmentSfc(
+        'MaskedKeyForwarding',
+        '  parentOnlyUnused\n  ...ChildCard',
+        ["import ChildCard from './ChildCard.vue';"],
+        '<ChildCard v-if="data" :item="data" />',
+      ),
+      'src/DeferLoading.vue': fragmentSfcBody('DeferLoading', '  name\n  deferredSummary', {
+        directive: '@loading',
+        vueImports: ['isPending'],
+        body: ['const loading = isPending(data.value);'],
+        template: '<p v-if="!loading && data">{{ data.name }}</p>',
+      }),
+      'src/Suppressed.vue': fragmentSfc(
+        'Suppressed',
+        '  # flamme-ignore-next-line FLM1079 -- unused suppression on read field\n  name\n  # flamme-ignore-next-line FLM1079 -- intentional dynamic consumer\n  flavor',
+        [],
+        '<p>{{ data?.name }}</p>',
+      ),
       'src/Root.gql': `query Root {
   species(id: 1) {
     ...DirectUnread
@@ -468,8 +385,7 @@ const { data } = useFragment(() => props.item, Suppressed);
 `,
     });
 
-    const defaultRaw = await runCliJson(project.root, ['typecheck']);
-    const defaultRun = { ...defaultRaw, json: asTypecheckOutput(defaultRaw.json) };
+    const defaultRun = await runTypecheck(project.root, ['typecheck']);
     expect(defaultRun.json.tsDiagnostics).toEqual([]);
     expect(defaultRun.exitCode).toBe(0);
     expect(defaultRun.json.ok).toBe(true);
@@ -529,13 +445,11 @@ const { data } = useFragment(() => props.item, Suppressed);
       }),
     ]);
 
-    const strictRaw = await runCliJson(project.root, ['typecheck', '--fail-on', 'warning']);
-    const strictRun = { ...strictRaw, json: asTypecheckOutput(strictRaw.json) };
+    const strictRun = await runTypecheck(project.root, ['typecheck', '--fail-on', 'warning']);
     expect(strictRun.exitCode).toBe(1);
     expect(strictRun.json.ok).toBe(false);
 
-    const includeKeysRaw = await runCliJson(project.root, ['typecheck', '--include-keys']);
-    const includeKeysRun = { ...includeKeysRaw, json: asTypecheckOutput(includeKeysRaw.json) };
+    const includeKeysRun = await runTypecheck(project.root, ['typecheck', '--include-keys']);
     expect(includeKeysRun.exitCode).toBe(0);
     expect(includeKeysRun.json.diagnostics).toContainEqual(
       expect.objectContaining({
@@ -546,14 +460,12 @@ const { data } = useFragment(() => props.item, Suppressed);
       }),
     );
 
-    const noUnreadRaw = await runCliJson(project.root, ['typecheck', '--no-unread-fields']);
-    const noUnreadRun = { ...noUnreadRaw, json: asTypecheckOutput(noUnreadRaw.json) };
+    const noUnreadRun = await runTypecheck(project.root, ['typecheck', '--no-unread-fields']);
     expect(noUnreadRun.exitCode).toBe(0);
     expect(noUnreadRun.json.diagnostics).toEqual([]);
     expect(noUnreadRun.json.unreadFields.skipped).toBe(true);
 
-    const unreadOnlyRaw = await runCliJson(project.root, ['typecheck', '--unread-fields-only']);
-    const unreadOnlyRun = { ...unreadOnlyRaw, json: asTypecheckOutput(unreadOnlyRaw.json) };
+    const unreadOnlyRun = await runTypecheck(project.root, ['typecheck', '--unread-fields-only']);
     expect(unreadOnlyRun.exitCode).toBe(0);
     expect(unreadOnlyRun.json.tsDiagnostics).toEqual([]);
     expect(unreadOnlyRun.json.diagnostics).toHaveLength(7);
@@ -573,8 +485,7 @@ const { data } = useFragment(() => props.item, Suppressed);
       }
       expect(nativeStdout).toContain('src/broken.ts(1,14): error TS2322:');
 
-      const parityRaw = await runCliJson(project.root, ['typecheck', '--no-unread-fields']);
-      const parityRun = { ...parityRaw, json: asTypecheckOutput(parityRaw.json) };
+      const parityRun = await runTypecheck(project.root, ['typecheck', '--no-unread-fields']);
       expect(parityRun.exitCode).toBe(1);
       expect(parityRun.json.ok).toBe(false);
       expect(parityRun.json.tsDiagnostics).toEqual([
@@ -610,75 +521,15 @@ const { data } = useFragment(() => props.item, Suppressed);
         null,
         2,
       ),
-      'tsconfig.app.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            noEmit: true,
-            skipLibCheck: true,
-            types: [],
-          },
-          include: ['src/**/*.ts'],
-        },
-        null,
-        2,
-      ),
-      'tsconfig.node.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            noEmit: true,
-            skipLibCheck: true,
-            types: [],
-          },
-          include: ['scripts/**/*.ts'],
-        },
-        null,
-        2,
-      ),
-      'tsconfig.shared.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            noEmit: true,
-            skipLibCheck: true,
-            types: [],
-          },
-          include: ['scripts/**/*.ts'],
-        },
-        null,
-        2,
-      ),
+      'tsconfig.app.json': plainTsConfig(['src/**/*.ts']),
+      'tsconfig.node.json': plainTsConfig(['scripts/**/*.ts']),
+      'tsconfig.shared.json': plainTsConfig(['scripts/**/*.ts']),
       'src/app.ts': 'export const ok = 1;\n',
       'scripts/build.ts': 'export const bad: number = "oops";\n',
       'nested/schema.graphql': SCHEMA,
       'nested/flamme.config.ts': BASE_FLAMME_CONFIG,
       'nested/tsconfig.json': BASE_TSCONFIG,
-      'nested/tsconfig.nomapper.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            noEmit: true,
-            skipLibCheck: true,
-            types: [],
-          },
-          include: ['src/**/*.ts'],
-        },
-        null,
-        2,
-      ),
+      'nested/tsconfig.nomapper.json': plainTsConfig(['src/**/*.ts']),
       'nested/tsconfig.noplugin.json': JSON.stringify(
         {
           extends: join(REPO_ROOT, 'tsconfig.base.json'),
@@ -688,35 +539,22 @@ const { data } = useFragment(() => props.item, Suppressed);
             skipLibCheck: true,
             types: [],
           },
-          contentMappers: [
-            {
-              package: '@vue/content-mapper',
-              extensions: ['.vue'],
-            },
-          ],
+          contentMappers: [{ package: '@vue/content-mapper', extensions: ['.vue'] }],
           include: ['src/**/*.vue'],
         },
         null,
         2,
       ),
-      'nested/src/Card.vue': `<fragment lang="graphql">
-fragment Card on Species {
-  name
-  secretField
-}
-</fragment>
-<script setup lang="ts">
-import { fragmentProp, useFragment } from '@flamme-graphql/vue';
-const props = defineProps({ item: fragmentProp(Card) });
-const { data } = useFragment(() => props.item, Card);
-</script>
-<template><p>{{ data?.name }}</p></template>
-`,
+      'nested/src/Card.vue': fragmentSfc(
+        'Card',
+        '  name\n  secretField',
+        [],
+        '<p>{{ data?.name }}</p>',
+      ),
       'nested/src/Root.gql': 'query NestedRoot { species(id: 1) { ...Card } }\n',
     });
 
-    const expandedRaw = await runCliJson(project.root, ['typecheck']);
-    const expanded = { ...expandedRaw, json: asTypecheckOutput(expandedRaw.json) };
+    const expanded = await runTypecheck(project.root, ['typecheck']);
     expect(expanded.exitCode).toBe(1);
     expect(expanded.json.projects).toEqual(['tsconfig.app.json', 'tsconfig.node.json']);
     expect(expanded.json.unreadFields.skipped).toBe(true);
@@ -730,29 +568,21 @@ const { data } = useFragment(() => props.item, Card);
       }),
     );
 
-    const ownershipOffOnlyRaw = await runCliJson(project.root, [
+    const ownershipOffOnly = await runTypecheck(project.root, [
       'typecheck',
       '--unread-fields-only',
     ]);
-    const ownershipOffOnly = {
-      ...ownershipOffOnlyRaw,
-      json: asTypecheckOutput(ownershipOffOnlyRaw.json),
-    };
     expect(ownershipOffOnly.exitCode).toBe(0);
     expect(ownershipOffOnly.json.unreadFields.skipped).toBe(true);
     expect(ownershipOffOnly.json.unreadFields.skipReason).toContain('fragmentOwnership');
 
-    const repeatedProjectsRaw = await runCliJson(project.root, [
+    const repeatedProjects = await runTypecheck(project.root, [
       'typecheck',
       '-p',
       'tsconfig.node.json',
       '-p',
       'tsconfig.shared.json',
     ]);
-    const repeatedProjects = {
-      ...repeatedProjectsRaw,
-      json: asTypecheckOutput(repeatedProjectsRaw.json),
-    };
     expect(repeatedProjects.exitCode).toBe(1);
     expect(repeatedProjects.json.projects).toEqual(['tsconfig.node.json', 'tsconfig.shared.json']);
     expect(repeatedProjects.json.tsDiagnostics).toEqual([
@@ -768,20 +598,18 @@ const { data } = useFragment(() => props.item, Card);
       }),
     ]);
 
-    const scopedRaw = await runCliJson(project.root, ['typecheck', '-p', 'tsconfig.app.json']);
-    const scoped = { ...scopedRaw, json: asTypecheckOutput(scopedRaw.json) };
+    const scoped = await runTypecheck(project.root, ['typecheck', '-p', 'tsconfig.app.json']);
     expect(scoped.exitCode).toBe(0);
     expect(scoped.json.projects).toEqual(['tsconfig.app.json']);
     expect(scoped.json.tsDiagnostics).toEqual([]);
 
-    const parentConfigRaw = await runCliJson(project.root, [
+    const parentConfig = await runTypecheck(project.root, [
       'typecheck',
       '--config',
       'nested/flamme.config.ts',
       '-p',
       'nested/tsconfig.json',
     ]);
-    const parentConfig = { ...parentConfigRaw, json: asTypecheckOutput(parentConfigRaw.json) };
     expect(parentConfig.exitCode).toBe(0);
     expect(parentConfig.json.unreadFields.fragmentsAnalyzed).toBe(1);
     expect(parentConfig.json.diagnostics).toEqual([
@@ -792,7 +620,7 @@ const { data } = useFragment(() => props.item, Card);
       }),
     ]);
 
-    const noMapperOnlyRaw = await runCliJson(project.root, [
+    const noMapperOnly = await runTypecheckFailure(project.root, [
       'typecheck',
       '--config',
       'nested/flamme.config.ts',
@@ -800,12 +628,10 @@ const { data } = useFragment(() => props.item, Card);
       'nested/tsconfig.nomapper.json',
       '--unread-fields-only',
     ]);
-    const noMapperOnly = { ...noMapperOnlyRaw, json: asTaggedFailure(noMapperOnlyRaw.json) };
     expect(noMapperOnly.exitCode).toBe(1);
-    expect(noMapperOnly.json._tag).toBe('TypeScriptUnavailable');
-    expect(noMapperOnly.json.code).toBe('FLM2016');
+    expect(noMapperOnly.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
 
-    const noPluginRaw = await runCliJson(project.root, [
+    const noPlugin = await runTypecheck(project.root, [
       'typecheck',
       '--config',
       'nested/flamme.config.ts',
@@ -813,7 +639,6 @@ const { data } = useFragment(() => props.item, Card);
       'nested/tsconfig.noplugin.json',
       '--unread-fields-only',
     ]);
-    const noPlugin = { ...noPluginRaw, json: asTypecheckOutput(noPluginRaw.json) };
     expect(noPlugin.exitCode).toBe(0);
     expect(noPlugin.json.unreadFields.fragmentsAnalyzed).toBe(0);
     expect(noPlugin.json.unreadFields.fragmentsSkipped).toBe(1);
@@ -824,24 +649,20 @@ const { data } = useFragment(() => props.item, Card);
       }),
     ]);
 
-    const conflictRaw = await runCliJson(project.root, [
+    const conflict = await runTypecheckFailure(project.root, [
       'typecheck',
       '--no-unread-fields',
       '--unread-fields-only',
     ]);
-    const conflict = { ...conflictRaw, json: asTaggedFailure(conflictRaw.json) };
     expect(conflict.exitCode).toBe(1);
-    expect(conflict.json._tag).toBe('ConfigError');
-    expect(conflict.json.code).toBe('FLM2001');
+    expect(conflict.json).toEqual({ _tag: 'ConfigError', code: 'FLM2001' });
 
-    const missingConfigRaw = await runCliJson(project.root, [
+    const missingConfig = await runTypecheckFailure(project.root, [
       'typecheck',
       '-p',
       'tsconfig.missing.json',
     ]);
-    const missingConfig = { ...missingConfigRaw, json: asTaggedFailure(missingConfigRaw.json) };
     expect(missingConfig.exitCode).toBe(1);
-    expect(missingConfig.json._tag).toBe('TypeScriptUnavailable');
-    expect(missingConfig.json.code).toBe('FLM2016');
+    expect(missingConfig.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
   }, 60_000);
 });

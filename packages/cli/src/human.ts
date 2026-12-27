@@ -52,6 +52,7 @@ function formatDiagnosticRecord(diagnostic: Diagnostic): string {
   return `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}  ${diagnostic.code}  ${owner}${diagnostic.message}`;
 }
 
+/** Renders a list of diagnostics as lines. */
 function formatDiagnosticLines(diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.map(formatDiagnosticRecord);
 }

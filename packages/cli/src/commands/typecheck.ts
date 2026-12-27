@@ -136,13 +136,6 @@ export async function executeTypecheck(
 
     return failed ? ok(report, { verdict: 'negative' }) : ok(report);
   } catch (error) {
-    if (error instanceof TypeScriptUnavailableError) {
-      return fail({
-        _tag: 'TypeScriptUnavailable',
-        code: error.code,
-        message: error.message,
-      });
-    }
     return fail(mapConfigOrSchemaError(error));
   } finally {
     await session.close();

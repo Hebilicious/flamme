@@ -206,7 +206,7 @@ function configUsesVueContentMapper(
  * Resolves the requested tsconfig files (defaulting to `tsconfig.json` in `cwd`)
  * and recursively expands solution-style configs (`files: []` with `references`).
  */
-export function resolveTsConfigProjects(
+function resolveTsConfigProjects(
   cwd: string,
   requestedProjects?: readonly string[],
 ): readonly string[] {
@@ -291,7 +291,7 @@ async function importFromWorkspace(cwd: string, specifier: string): Promise<unkn
 }
 
 /** Dynamically loads `typescript/async`, `typescript/ast`, and `typescript/ast/is` from `cwd`. */
-export async function loadTs7Modules(cwd: string): Promise<Ts7Modules> {
+async function loadTs7Modules(cwd: string): Promise<Ts7Modules> {
   try {
     const [asyncApi, ast, astIs] = await Promise.all([
       importFromWorkspace(cwd, 'typescript/async'),
