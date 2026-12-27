@@ -8,17 +8,27 @@ declare module 'virtual:flamme/runtime' {
   export const cacheMerge: readonly string[];
   export const defaultKeys: readonly string[];
   export const snapshotScope: string;
-  export const scalars: ScalarCodecs;
+  export const scalars: ScalarCodecs | undefined;
 }
 
 declare module 'virtual:flamme/routes' {
+  export interface VirtualFlammeRouteRecord {
+    readonly name: string;
+    readonly path: string;
+    readonly segment?: string | undefined;
+    readonly parent?: string | undefined;
+    readonly params?: readonly string[] | undefined;
+    readonly meta: {
+      readonly flamme: 'page' | 'layout';
+    };
+  }
   export interface VirtualFlammePageMeta {
     readonly file: string;
     readonly path: string;
     readonly params: readonly string[];
     readonly documents: readonly string[];
   }
-  export const records: readonly Record<string, unknown>[];
+  export const records: readonly VirtualFlammeRouteRecord[];
   export const pages: Readonly<Record<string, VirtualFlammePageMeta>>;
   export const pageQueries: Readonly<Record<string, unknown>>;
   export const routes: readonly Record<string, unknown>[];
