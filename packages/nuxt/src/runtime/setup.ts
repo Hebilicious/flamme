@@ -160,24 +160,16 @@ export function endpointsOf(config: unknown): EndpointConfig {
   };
 }
 
-function ssrEndpointsOf(config: unknown, serverConfig: unknown): SsrEndpointConfig {
-  const record = typeof config === 'object' && config !== null ? config : {};
+function ssrEndpointsOf(serverConfig: unknown): SsrEndpointConfig {
   const serverRecord =
     typeof serverConfig === 'object' && serverConfig !== null ? serverConfig : {};
   const serverSsrEndpoint: unknown = Reflect.get(serverRecord, 'ssrEndpoint');
-  const fallbackSsrEndpoint: unknown = Reflect.get(record, 'ssrEndpoint');
-  const ssrEndpoint =
-    typeof serverSsrEndpoint === 'string' && serverSsrEndpoint.length > 0
-      ? serverSsrEndpoint
-      : typeof fallbackSsrEndpoint === 'string' && fallbackSsrEndpoint.length > 0
-        ? fallbackSsrEndpoint
-        : undefined;
   return {
-    ssrEndpoint,
-    ssrEndpoints: {
-      ...stringMapOf(Reflect.get(record, 'ssrEndpoints')),
-      ...stringMapOf(Reflect.get(serverRecord, 'ssrEndpoints')),
-    },
+    ssrEndpoint:
+      typeof serverSsrEndpoint === 'string' && serverSsrEndpoint.length > 0
+        ? serverSsrEndpoint
+        : undefined,
+    ssrEndpoints: stringMapOf(Reflect.get(serverRecord, 'ssrEndpoints')),
   };
 }
 
@@ -192,10 +184,9 @@ function resolveEndpoint(
   if (!server) {
     return clientEndpoint;
   }
-  if (name === undefined) {
-    return ssr.ssrEndpoint ?? clientEndpoint;
-  }
-  return ssr.ssrEndpoints[name] ?? ssr.ssrEndpoint ?? clientEndpoint;
+  return (
+    (name === undefined ? undefined : ssr.ssrEndpoints[name]) ?? ssr.ssrEndpoint ?? clientEndpoint
+  );
 }
 
 /**
@@ -207,7 +198,7 @@ export async function prepareFlammeClientConfigs(
   input: Pick<FlammeSetupInput, 'clients' | 'config' | 'server' | 'serverConfig'>,
 ): Promise<FlammeClientConfigurator> {
   const config = endpointsOf(input.config);
-  const ssr = ssrEndpointsOf(input.config, input.server ? input.serverConfig : undefined);
+  const ssr = ssrEndpointsOf(input.server ? input.serverConfig : undefined);
   const resolved = new Map<string, FlammeClientConfigContext>();
   await Promise.all(
     input.clients.map(async (entry) => {
@@ -362,7 +353,7 @@ export function onResponseEnd(event: unknown, end: () => void): void {
  */
 export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): FlammeApp {
   const config = endpointsOf(input.config);
-  const ssr = ssrEndpointsOf(input.config, input.server ? input.serverConfig : undefined);
+  const ssr = ssrEndpointsOf(input.server ? input.serverConfig : undefined);
   const headers = input.server ? definedHeaders(input.headers) : {};
   const payload: unknown = input.server ? undefined : nuxtApp.payload[input.payloadKey];
 

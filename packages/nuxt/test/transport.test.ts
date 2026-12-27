@@ -158,35 +158,35 @@ describe('the Nuxt transport', () => {
     expect(call.body.get('1')).toBeInstanceOf(Blob);
   });
 
-  it('resolves dynamic async per-request headers merged over static base headers', async () => {
+  it('resolves dynamic async per-request headers merged case-insensitively over static base headers on JSON and multipart requests', async () => {
     const { fetch, calls } = rawFetch('{"data":{"a":1}}');
     let token = 't-1';
     const transport = createNuxtTransport(
       '/graphql',
-      { cookie: 'session=1', 'x-base': 'yes' },
+      { cookie: 'session=1', authorization: 'Bearer forwarded', 'x-base': 'yes' },
       fetch,
       async (req) => ({
-        authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         'x-op': req.operationName,
       }),
     );
 
     await transport(request(), new AbortController().signal);
     token = 't-2';
-    await transport(request(), new AbortController().signal);
+    const file = new File(['abc'], 'a.txt', { type: 'text/plain' });
+    await transport({ ...request(), variables: { file } }, new AbortController().signal);
 
     expect(calls[0]?.headers).toEqual({
       cookie: 'session=1',
       'x-base': 'yes',
       'content-type': 'application/json',
-      authorization: 'Bearer t-1',
+      Authorization: 'Bearer t-1',
       'x-op': 'Q',
     });
     expect(calls[1]?.headers).toEqual({
       cookie: 'session=1',
       'x-base': 'yes',
-      'content-type': 'application/json',
-      authorization: 'Bearer t-2',
+      Authorization: 'Bearer t-2',
       'x-op': 'Q',
     });
   });

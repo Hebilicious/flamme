@@ -142,6 +142,28 @@ function buildMultipartBody(
   return form;
 }
 
+function mergeHeaders(
+  ...layers: readonly (Readonly<Record<string, string>> | undefined)[]
+): Record<string, string> {
+  const keys = new Map<string, string>();
+  const out: Record<string, string> = {};
+  for (const layer of layers) {
+    if (layer === undefined) {
+      continue;
+    }
+    for (const [key, value] of Object.entries(layer)) {
+      const lower = key.toLowerCase();
+      const previous = keys.get(lower);
+      if (previous !== undefined && previous !== key) {
+        delete out[previous];
+      }
+      keys.set(lower, key);
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 function stripContentType(headers: Readonly<Record<string, string>>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
@@ -172,22 +194,22 @@ export function createNuxtTransport(
     const extracted = extractFiles(request.variables);
     const payload = {
       query: request.query,
-      variables: extracted.files.size > 0 ? extracted.variables : request.variables,
+      variables: extracted.variables,
       operationName: request.operationName,
       ...(request.extensions === undefined ? {} : { extensions: request.extensions }),
     };
     const resolvedExtra =
       typeof extraHeaders === 'function' ? await extraHeaders(request, signal) : extraHeaders;
-    const acceptHeader = incremental ? { accept: INCREMENTAL_ACCEPT } : {};
+    const acceptHeader = incremental ? { accept: INCREMENTAL_ACCEPT } : undefined;
     const requestHeaders =
       extracted.files.size > 0
-        ? stripContentType({ ...headers, ...acceptHeader, ...resolvedExtra })
-        : {
-            ...headers,
-            'content-type': 'application/json',
-            ...acceptHeader,
-            ...resolvedExtra,
-          };
+        ? stripContentType(mergeHeaders(headers, acceptHeader, resolvedExtra))
+        : mergeHeaders(
+            headers,
+            { 'content-type': 'application/json' },
+            acceptHeader,
+            resolvedExtra,
+          );
     const body =
       extracted.files.size > 0
         ? buildMultipartBody(payload, extracted.files)

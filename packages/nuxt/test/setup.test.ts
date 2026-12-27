@@ -119,16 +119,36 @@ function idFromBody(body: string | FormData): number {
   return typeof raw === 'number' ? raw : 1;
 }
 
-const mediaFetch: RawFetch = (_url, options) => {
-  const body = typeof options.body === 'string' ? options.body : '';
-  const data = body.includes('MediaA')
-    ? { media: { __typename: 'SpeciesMedia', thumb: 't.png' } }
-    : { media: { __typename: 'SpeciesMedia', full: 'f.png' } };
-  const response = new Response(JSON.stringify({ data }), {
-    headers: { 'content-type': 'application/json' },
-  });
-  return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
-};
+function mediaArtifact<Field extends string>(
+  name: string,
+  field: Field,
+): Artifact<'query', { readonly media: Record<Field, string> }> {
+  return {
+    name,
+    kind: 'query',
+    hash: name.toLowerCase(),
+    raw: `query ${name} { media { __typename ${field} } }`,
+    rootType: 'Query',
+    selection: {
+      fields: {
+        media: {
+          type: 'SpeciesMedia',
+          modifiers: 'SpeciesMedia!',
+          keyRaw: 'media',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              [field]: { type: 'String', modifiers: 'String!', keyRaw: field, visible: true },
+            },
+          },
+        },
+      },
+    },
+    stripVariables: [],
+    pluginData: {},
+  };
+}
 
 const SINGLE = [{ name: undefined, keys: {}, defaultKeys: ['id'] }] as const;
 
@@ -698,72 +718,32 @@ describe('the runtime config the module wrote', () => {
   it('wires mergeTypes from build clients into createFlamme so opted-in embedded types merge without warning', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      const MEDIA_A: Artifact<'query', { readonly media: { readonly thumb: string } }> = {
-        name: 'MediaA',
-        kind: 'query',
-        hash: 'media-a',
-        raw: 'query MediaA { media { __typename thumb } }',
-        rootType: 'Query',
-        selection: {
-          fields: {
-            media: {
-              type: 'SpeciesMedia',
-              modifiers: 'SpeciesMedia!',
-              keyRaw: 'media',
-              visible: true,
-              selection: {
-                fields: {
-                  __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-                  thumb: { type: 'String', modifiers: 'String!', keyRaw: 'thumb', visible: true },
-                },
-              },
-            },
-          },
-        },
-        stripVariables: [],
-        pluginData: {},
-      };
-      const MEDIA_B: Artifact<'query', { readonly media: { readonly full: string } }> = {
-        name: 'MediaB',
-        kind: 'query',
-        hash: 'media-b',
-        raw: 'query MediaB { media { __typename full } }',
-        rootType: 'Query',
-        selection: {
-          fields: {
-            media: {
-              type: 'SpeciesMedia',
-              modifiers: 'SpeciesMedia!',
-              keyRaw: 'media',
-              visible: true,
-              selection: {
-                fields: {
-                  __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
-                  full: { type: 'String', modifiers: 'String!', keyRaw: 'full', visible: true },
-                },
-              },
-            },
-          },
-        },
-        stripVariables: [],
-        pluginData: {},
-      };
-
+      const mediaA = mediaArtifact('MediaA', 'thumb');
+      const mediaB = mediaArtifact('MediaB', 'full');
       const flamme = installFlamme(nuxtApp(), {
         server: false,
         clients: [{ name: undefined, keys: {}, mergeTypes: ['SpeciesMedia'], defaultKeys: ['id'] }],
         payloadKey: 'flamme',
         config: { endpoint: '/graphql' },
         headers: {},
-        fetch: mediaFetch,
+        fetch: (_url, options) => {
+          const body = typeof options.body === 'string' ? options.body : '';
+          const data = body.includes('MediaA')
+            ? { media: { __typename: 'SpeciesMedia', thumb: 't.png' } }
+            : { media: { __typename: 'SpeciesMedia', full: 'f.png' } };
+          const response = new Response(JSON.stringify({ data }), {
+            headers: { 'content-type': 'application/json' },
+          });
+          return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+        },
         router: createRouter({ history: createMemoryHistory(), routes: [] }),
       });
 
-      await flamme.client.query(MEDIA_A, {});
-      await flamme.client.query(MEDIA_B, {});
+      await flamme.client.query(mediaA, {});
+      await flamme.client.query(mediaB, {});
 
-      expect(flamme.client.readQuery(MEDIA_A, {}).data).toEqual({ media: { thumb: 't.png' } });
-      expect(flamme.client.readQuery(MEDIA_B, {}).data).toEqual({ media: { full: 'f.png' } });
+      expect(flamme.client.readQuery(mediaA, {}).data).toEqual({ media: { thumb: 't.png' } });
+      expect(flamme.client.readQuery(mediaB, {}).data).toEqual({ media: { full: 'f.png' } });
       expect(warn).not.toHaveBeenCalled();
       flamme.dispose();
     } finally {
@@ -816,6 +796,8 @@ describe('the runtime config the module wrote', () => {
       config: {
         endpoint: 'https://public.example/graphql',
         endpoints: { shop: 'https://public.example/shop', cms: 'https://public.example/cms' },
+      },
+      serverConfig: {
         ssrEndpoint: 'http://internal:4000/graphql',
       },
       headers: {},

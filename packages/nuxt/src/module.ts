@@ -216,7 +216,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     };
     const configuredServer: unknown = nuxt.options.runtimeConfig['flamme'];
     nuxt.options.runtimeConfig['flamme'] = {
-      ...(options.ssrEndpoint === undefined ? {} : { ssrEndpoint: options.ssrEndpoint }),
+      ssrEndpoint: options.ssrEndpoint ?? '',
       ssrEndpoints: { ...options.ssrEndpoints },
       ...(typeof configuredServer === 'object' && configuredServer !== null
         ? configuredServer
