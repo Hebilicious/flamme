@@ -464,11 +464,13 @@ describe('createFetchTransport — dynamic headers', () => {
     expect(getHeaders['content-type']).toBeUndefined();
   });
 
-  it('invokes onResponse on 2xx, non-2xx, and APQ retry responses before classification', async () => {
+  it('awaits onResponse before reading body and before APQ retry, including on non-2xx responses', async () => {
+    let csrfToken = 'csrf-0';
     const seen: {
       readonly status: number;
       readonly csrf: string | null;
       readonly sendDocument: boolean | undefined;
+      readonly bodyUsed: boolean;
     }[] = [];
     const fake = createFakeFetch((_call, index) => {
       if (index === 0) {
@@ -492,12 +494,20 @@ describe('createFetchTransport — dynamic headers', () => {
     const transport = createFetchTransport({
       url: '/graphql',
       fetch: fake.fetch,
+      headers: () => ({ 'x-csrf-token': csrfToken }),
       onResponse: async (response, request) => {
+        const bodyUsed = response.bodyUsed;
+        const nextToken = response.headers.get('x-csrf-token');
         await Promise.resolve();
+        await Promise.resolve();
+        if (nextToken !== null) {
+          csrfToken = nextToken;
+        }
         seen.push({
           status: response.status,
-          csrf: response.headers.get('x-csrf-token'),
+          csrf: nextToken,
           sendDocument: request.persistedQuery?.sendDocument,
+          bodyUsed,
         });
       },
     });
@@ -515,15 +525,19 @@ describe('createFetchTransport — dynamic headers', () => {
       new AbortController().signal,
     );
     expect(result.data).toEqual({ ok: true });
+    expect(headerRecord(fake.calls[0]!.init.headers)['x-csrf-token']).toBe('csrf-0');
+    expect(headerRecord(fake.calls[1]!.init.headers)['x-csrf-token']).toBe('csrf-1');
 
     await expect(
       transport(requestFor(mutationArtifact('Denied')), new AbortController().signal),
     ).rejects.toThrow(/401/);
+    expect(headerRecord(fake.calls[2]!.init.headers)['x-csrf-token']).toBe('csrf-2');
+    expect(csrfToken).toBe('csrf-3');
 
     expect(seen).toEqual([
-      { status: 200, csrf: 'csrf-1', sendDocument: false },
-      { status: 200, csrf: 'csrf-2', sendDocument: true },
-      { status: 401, csrf: 'csrf-3', sendDocument: undefined },
+      { status: 200, csrf: 'csrf-1', sendDocument: false, bodyUsed: false },
+      { status: 200, csrf: 'csrf-2', sendDocument: true, bodyUsed: false },
+      { status: 401, csrf: 'csrf-3', sendDocument: undefined, bodyUsed: false },
     ]);
   });
 });

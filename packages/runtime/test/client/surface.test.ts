@@ -632,6 +632,78 @@ describe('the client surface', () => {
     expect(plain.mock.requests[0]?.headers).toEqual({ 'x-csrf': 'tok' });
   });
 
+  it('isolates in-flight dedupe by context/headers and preserves them on automatic cache refetch', async () => {
+    const { client, mock } = subject();
+    const p1 = client.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { tenant: 'alpha' },
+      headers: { Authorization: 'Bearer a' },
+    });
+    const p2 = client.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { tenant: 'beta' },
+      headers: { authorization: 'Bearer b' },
+    });
+    const p3 = client.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { tenant: 'alpha' },
+      headers: { authorization: 'Bearer a' },
+    });
+    const p4 = client.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { fn: () => 'opaque' },
+    });
+    const p5 = client.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { fn: () => 'opaque' },
+    });
+
+    mock.respond('Info', (request) => ({
+      data: infoPayload({
+        name:
+          request.headers?.['Authorization'] === 'Bearer a'
+            ? 'Alpha'
+            : request.headers?.['authorization'] === 'Bearer b'
+              ? 'Beta'
+              : 'Opaque',
+      }),
+    }));
+    const [r1, r2, r3, r4, r5] = await Promise.all([p1, p2, p3, p4, p5]);
+    expect(mock.requests).toHaveLength(4);
+    expect(r1.data?.species?.name).toBe('Alpha');
+    expect(r3.data?.species?.name).toBe('Alpha');
+    expect(r2.data?.species?.name).toBe('Beta');
+    expect(r4.data?.species?.name).toBe('Opaque');
+    expect(r5.data?.species?.name).toBe('Opaque');
+
+    const store = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
+    const off = store.subscribe(() => {});
+    mock.respond('Info', { data: infoPayload({ name: 'TenantInit' }) });
+    await store.send({
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { tenant: 'sticky' },
+      headers: { 'x-tenant': 'sticky' },
+    });
+    const refetched = waitForSpeciesName(store, 'TenantRefetched');
+    mock.respond('Info', { data: infoPayload({ name: 'TenantRefetched' }) });
+    client.cache.refresh(SPECIES_1, { refetch: true });
+    client.flushNow();
+    await refetched;
+
+    expect(mock.requests.at(-1)?.context).toEqual({ tenant: 'sticky' });
+    expect(mock.requests.at(-1)?.headers).toEqual({ 'x-tenant': 'sticky' });
+    off();
+  });
+
   it('subscribeFragment preserves nested === identity, suppresses unchanged first dirty flush, and resets on clearData', async () => {
     const { client, mock } = subject();
     mock.respond('Info', { data: infoPayload() });
