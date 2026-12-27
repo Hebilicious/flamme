@@ -324,7 +324,7 @@ function walkComposite(
     if (typeof typename === 'string') {
       const branch = branches[typename] ?? branches['%other'];
       if (branch !== undefined) {
-        if (spec.selection !== undefined && branches['%other'] === undefined) {
+        if (spec.selection !== undefined) {
           walkObject(
             spec.selection,
             record,
