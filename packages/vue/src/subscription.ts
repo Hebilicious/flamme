@@ -270,7 +270,9 @@ function acquireSharedSubscription<TData>(
   if (existing !== undefined && isLivePhase(existing.phase)) {
     existing.listeners.add(listener);
     listener.onPayload(existing.lastData, existing.lastErrors, false);
-    listener.onConnected(existing.phase === 'connected');
+    if (existing.listeners.has(listener)) {
+      listener.onConnected(existing.phase === 'connected');
+    }
     return existing;
   }
 
@@ -427,7 +429,9 @@ export function useSubscription<A extends Artifact<'subscription'>>(
 
   const listener: SharedSubscriptionListener = {
     onConnected: (value) => {
-      connected.value = value;
+      if (!isDisposed()) {
+        connected.value = value;
+      }
     },
     onPayload: (nextData, nextErrors, live) => {
       const epoch = clearEpoch;
@@ -483,6 +487,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     const nextShared = acquireSharedSubscription(client, document, vars, listener);
     if (isDisposed()) {
       detachSharedSubscription(nextShared, listener);
+      connected.value = false;
       return;
     }
     active = nextShared;

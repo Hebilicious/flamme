@@ -880,5 +880,47 @@ describe('useSubscription SSR guard and lifecycle options (FLM-265)', () => {
 
     wrapperD.unmount();
     flammeD.dispose();
+
+    const transportJoin = fakeSubscribe();
+    const clientJoin = createClient({
+      keys: { Species: ['id'] },
+      fetch: () => Promise.resolve({ data: {} }),
+      subscribe: transportJoin.subscribe,
+    });
+    const flammeJoin = createFlamme({ client: clientJoin });
+    let seedHandle!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    let joinHandle!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    const joinScope = effectScope();
+    const JoinHost = defineComponent({
+      setup() {
+        seedHandle = useSubscription(SpeciesFavoriteToggled, { id: 3 });
+        joinScope.run(() => {
+          joinHandle = useSubscription(SpeciesFavoriteToggled, { id: 3 }, { enabled: false });
+          watch(
+            joinHandle.data,
+            (value) => {
+              if (value !== null) {
+                joinScope.stop();
+              }
+            },
+            { flush: 'sync' },
+          );
+        });
+        return () => h('div');
+      },
+    });
+    const wrapperJoin = mount(JoinHost, { global: { plugins: [flammeJoin.plugin] } });
+    await flushPromises();
+    transportJoin.handlers[0]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 3, favorite: true } },
+    });
+    await flushPromises();
+    expect(seedHandle.connected.value).toBe(true);
+
+    joinHandle.start();
+    expect(joinHandle.connected.value).toBe(false);
+
+    wrapperJoin.unmount();
+    flammeJoin.dispose();
   });
 });
