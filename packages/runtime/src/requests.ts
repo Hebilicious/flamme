@@ -265,6 +265,12 @@ function serializeMetadataValue(value: unknown, seen: WeakSet<object>): string |
       return null;
     }
     const keys = Object.keys(record).toSorted();
+    if (
+      Object.getOwnPropertySymbols(value).length > 0 ||
+      Object.getOwnPropertyNames(value).length !== keys.length
+    ) {
+      return null;
+    }
     const entries: string[] = [];
     for (const key of keys) {
       const encoded = serializeMetadataValue(record[key], seen);

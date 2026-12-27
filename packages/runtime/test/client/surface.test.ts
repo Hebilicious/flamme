@@ -634,52 +634,78 @@ describe('the client surface', () => {
 
   it('isolates in-flight dedupe by context/headers and preserves them on automatic cache refetch', async () => {
     const { client, mock } = subject();
-    const p1 = client.query<InfoData>(infoArtifact(), {
-      variables: INFO_VARIABLES,
-      policy: 'NetworkOnly',
-      context: { tenant: 'alpha' },
-      headers: { Authorization: 'Bearer a' },
-    });
-    const p2 = client.query<InfoData>(infoArtifact(), {
-      variables: INFO_VARIABLES,
-      policy: 'NetworkOnly',
-      context: { tenant: 'beta' },
-      headers: { authorization: 'Bearer b' },
-    });
-    const p3 = client.query<InfoData>(infoArtifact(), {
-      variables: INFO_VARIABLES,
-      policy: 'NetworkOnly',
-      context: { tenant: 'alpha' },
-      headers: { authorization: 'Bearer a' },
-    });
-    const p4 = client.query<InfoData>(infoArtifact(), {
-      variables: INFO_VARIABLES,
-      policy: 'NetworkOnly',
-      context: { fn: () => 'opaque' },
-    });
-    const p5 = client.query<InfoData>(infoArtifact(), {
-      variables: INFO_VARIABLES,
-      policy: 'NetworkOnly',
-      context: { fn: () => 'opaque' },
-    });
+    const symA = Symbol('tenant');
+    const symB = Symbol('tenant');
+    const hiddenA: Record<string, unknown> = {};
+    Object.defineProperty(hiddenA, 'tenant', { value: 'hidden-a', enumerable: false });
+    const hiddenB: Record<string, unknown> = {};
+    Object.defineProperty(hiddenB, 'tenant', { value: 'hidden-b', enumerable: false });
+
+    const pending = [
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        context: { tenant: 'alpha' },
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        context: { tenant: 'beta' },
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        headers: { Authorization: 'Bearer a' },
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        headers: { authorization: 'Bearer b' },
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        headers: { authorization: 'Bearer a' },
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        context: hiddenA,
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        context: hiddenB,
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        context: { [symA]: 'a' },
+      }),
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        context: { [symB]: 'b' },
+      }),
+    ];
 
     mock.respond('Info', (request) => ({
       data: infoPayload({
         name:
-          request.headers?.['Authorization'] === 'Bearer a'
-            ? 'Alpha'
-            : request.headers?.['authorization'] === 'Bearer b'
-              ? 'Beta'
-              : 'Opaque',
+          typeof request.context?.['tenant'] === 'string'
+            ? request.context['tenant']
+            : (request.headers?.['Authorization'] ?? request.headers?.['authorization'] ?? 'other'),
       }),
     }));
-    const [r1, r2, r3, r4, r5] = await Promise.all([p1, p2, p3, p4, p5]);
-    expect(mock.requests).toHaveLength(4);
-    expect(r1.data?.species?.name).toBe('Alpha');
-    expect(r3.data?.species?.name).toBe('Alpha');
-    expect(r2.data?.species?.name).toBe('Beta');
-    expect(r4.data?.species?.name).toBe('Opaque');
-    expect(r5.data?.species?.name).toBe('Opaque');
+    const results = await Promise.all(pending);
+    expect(mock.requests).toHaveLength(8);
+    expect(results[0]?.data?.species?.name).toBe('alpha');
+    expect(results[1]?.data?.species?.name).toBe('beta');
+    expect(results[2]?.data?.species?.name).toBe('Bearer a');
+    expect(results[3]?.data?.species?.name).toBe('Bearer b');
+    expect(results[4]?.data?.species?.name).toBe('Bearer a');
+    expect(results[5]?.data?.species?.name).toBe('hidden-a');
+    expect(results[6]?.data?.species?.name).toBe('hidden-b');
 
     const store = client.observe<InfoData>({
       artifact: infoArtifact(),

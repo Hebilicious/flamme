@@ -496,10 +496,10 @@ describe('createFetchTransport — dynamic headers', () => {
       fetch: fake.fetch,
       headers: () => ({ 'x-csrf-token': csrfToken }),
       onResponse: async (response, request) => {
-        const bodyUsed = response.bodyUsed;
         const nextToken = response.headers.get('x-csrf-token');
         await Promise.resolve();
         await Promise.resolve();
+        const bodyUsed = response.bodyUsed;
         if (nextToken !== null) {
           csrfToken = nextToken;
         }
