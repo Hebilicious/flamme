@@ -563,9 +563,10 @@ function createEmitBag(): EmitBag {
 /**
  * Creates the host of one run over `config.plugins`.
  *
- * The run options are the native request's (`check`, `persisted`, `files`); the
- * compiler's own tree is already in the emit bag when `beforeEmit` runs, and a
- * plugin contributes to it.
+ * The run options are the native request's (`check`, `persisted`, `files`); in
+ * normal and memory modes the compiler's own tree is already in the emit bag
+ * when `beforeEmit` runs, while check mode skips tree emission so `context.emit`
+ * starts empty and `beforeEmit` inspects `context.documents` or reports diagnostics.
  */
 export function createCompilerHost(
   config: ResolvedConfig,

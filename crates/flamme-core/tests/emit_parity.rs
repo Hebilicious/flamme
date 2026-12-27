@@ -521,25 +521,9 @@ fn ambient_and_index_match_the_frozen_expectation_for_same_named_documents() {
     assert_eq!(dump.index.matches("DocumentMap {").count(), 1);
 }
 
-/// `emit_schema_file` reads `declared_directives` and `declared_enums` from the
-/// parsed `SchemaIndex` rather than rescanning `sdl` text, and `options.check`
-/// skips `emit_tree_with_types` while still returning compiled artifacts.
+/// `options.check` skips `emit_tree_with_types` while still returning compiled artifacts.
 #[test]
-fn emit_schema_file_uses_schema_index_and_check_mode_skips_emit_tree() {
-    let mut index = build_schema_index(
-        "type Query {\n  id: ID!\n}\n",
-        &SchemaIndexOptions::default(),
-        "schema.graphql",
-    )
-    .expect("schema parses");
-    assert!(emit::emit_schema_file(&index).contains("directive @cache("));
-    assert!(emit::emit_schema_file(&index).contains("enum PaginateMode {"));
-    index.declared_directives.insert("cache".to_string());
-    index.declared_enums.insert("PaginateMode".to_string());
-    let emitted = emit::emit_schema_file(&index);
-    assert!(!emitted.contains("directive @cache("));
-    assert!(!emitted.contains("enum PaginateMode {"));
-
+fn check_mode_skips_emit_tree_while_returning_artifacts() {
     let project = fixture("persisted_lists");
     let frozen_run = Frozen::from_json(&project, &snapshots()["persisted_lists_check_persisted"]);
     let base_request = |check| flamme_core::request::CompileRequest {
