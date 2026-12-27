@@ -2349,11 +2349,11 @@ export class Client {
   /** Masked read plus a subscription at fragment granularity. */
   readFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference | null | undefined,
+    reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData>
   subscribeFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference,
+    reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void
 
