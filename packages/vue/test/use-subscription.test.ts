@@ -6,7 +6,7 @@
  * surfaces the payload's errors, reconnects when the variables change, and closes on teardown. A
  * client without a subscription transport gets `connected: false` and one dev warning (FLM3004).
  */
-import { defineComponent, h, nextTick, ref } from 'vue';
+import { defineComponent, h, nextTick, ref, watch } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -479,9 +479,11 @@ describe('useSubscription plugin routing and deduplication (FLM-202)', () => {
 
     transport.handlers[0]?.next({
       data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true } },
+      errors: [{ message: 'account-1 warning' }],
     });
     await flushPromises();
     expect(primary.data.value?.speciesFavoriteToggled.favorite).toBe(true);
+    expect(primary.errors.value?.[0]?.message).toBe('account-1 warning');
 
     client.cache.clearData();
     expect(primary.data.value).toBeNull();
@@ -492,11 +494,36 @@ describe('useSubscription plugin routing and deduplication (FLM-202)', () => {
     expect(lateJoiner?.data.value).toBeNull();
     expect(lateJoiner?.errors.value).toBeNull();
 
+    let clearedDuringBroadcast = false;
+    watch(
+      primary.data,
+      (value) => {
+        if (value !== null && !clearedDuringBroadcast) {
+          clearedDuringBroadcast = true;
+          client.cache.clearData();
+        }
+      },
+      { flush: 'sync' },
+    );
+
     transport.handlers[1]?.next({
       data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: false } },
+      errors: [{ message: 'stale-during-clear' }],
+    });
+    await flushPromises();
+    expect(clearedDuringBroadcast).toBe(true);
+    expect(primary.data.value).toBeNull();
+    expect(primary.errors.value).toBeNull();
+    expect(lateJoiner?.data.value).toBeNull();
+    expect(lateJoiner?.errors.value).toBeNull();
+
+    transport.handlers[2]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: false } },
+      errors: [{ message: 'account-2 warning' }],
     });
     await flushPromises();
     expect(primary.data.value?.speciesFavoriteToggled.favorite).toBe(false);
+    expect(primary.errors.value?.[0]?.message).toBe('account-2 warning');
 
     activeId.value = 2;
     await nextTick();

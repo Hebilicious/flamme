@@ -132,6 +132,7 @@ interface SharedSubscription {
   readonly variables: Variables;
   readonly listeners: Set<SharedSubscriptionListener>;
   phase: SharedPhase;
+  clearEpoch: number;
   lastData: unknown;
   lastErrors: readonly GraphQLResponseError[] | null;
   closeUpstream: (() => void) | null;
@@ -167,8 +168,12 @@ function isLivePhase(phase: SharedPhase): boolean {
 function broadcast(
   shared: SharedSubscription,
   notify: (listener: SharedSubscriptionListener) => void,
+  expectedEpoch?: number,
 ): void {
   for (const target of Array.from(shared.listeners)) {
+    if (expectedEpoch !== undefined && shared.clearEpoch !== expectedEpoch) {
+      break;
+    }
     notify(target);
   }
 }
@@ -234,6 +239,7 @@ function acquireSharedSubscription<TData>(
     variables,
     listeners: new Set([listener]),
     phase: 'opening',
+    clearEpoch: 0,
     lastData: initialRead.data,
     lastErrors: null,
     closeUpstream: null,
@@ -243,6 +249,7 @@ function acquireSharedSubscription<TData>(
   listener.onPayload(initialRead.data, null);
 
   shared.stopClearData = client.cache.onDataCleared(() => {
+    shared.clearEpoch += 1;
     if (!isLivePhase(shared.phase)) {
       return;
     }
@@ -264,10 +271,11 @@ function acquireSharedSubscription<TData>(
     if (!isLivePhase(shared.phase)) {
       return;
     }
+    const epoch = shared.clearEpoch;
     retireShared(shared, 'errored');
     const list = normalizeErrors(rawErrors);
     shared.lastErrors = list;
-    broadcast(shared, (target) => target.onError(list));
+    broadcast(shared, (target) => target.onError(list), epoch);
     emitDevEvent(shared, 'error', list);
   };
 
@@ -275,13 +283,17 @@ function acquireSharedSubscription<TData>(
     if (!isLivePhase(shared.phase)) {
       return;
     }
+    const epoch = shared.clearEpoch;
     if (shared.phase === 'opening') {
       handleOpen();
+    }
+    if (!isLivePhase(shared.phase) || shared.clearEpoch !== epoch) {
+      return;
     }
     const list = result.errors === null ? null : normalizeErrors(result.errors);
     shared.lastData = result.data;
     shared.lastErrors = list;
-    broadcast(shared, (target) => target.onPayload(result.data, list));
+    broadcast(shared, (target) => target.onPayload(result.data, list), epoch);
     emitDevEvent(shared, 'next', list);
   };
 
@@ -351,15 +363,19 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const connected = shallowRef(false);
   let active: SharedSubscription | null = null;
+  let clearEpoch = 0;
 
   const listener: SharedSubscriptionListener = {
     onConnected: (value) => {
       connected.value = value;
     },
     onPayload: (nextData, nextErrors) => {
+      const epoch = clearEpoch;
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shared registry erases TData; this listener belongs to document's TData
       data.value = (nextData as TData | null) ?? null;
-      errors.value = nextErrors;
+      if (clearEpoch === epoch) {
+        errors.value = nextErrors;
+      }
     },
     onError: (nextErrors) => {
       connected.value = false;
@@ -398,6 +414,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   open();
 
   const stopClear = client.cache.onDataCleared(() => {
+    clearEpoch += 1;
     if (active === null || !isLivePhase(active.phase)) {
       data.value = null;
       errors.value = null;
