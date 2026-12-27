@@ -1581,6 +1581,42 @@ fn mark_selection_conditional(selection: &MappedSelection) -> MappedSelection {
     }
 }
 
+fn merge_field_conditional(left: &MappedField, right: &MappedField) -> MappedField {
+    let selection = match (&left.selection, &right.selection) {
+        (None, None) => None,
+        (Some(l), None) => Some(mark_selection_conditional(l)),
+        (None, Some(r)) => Some(mark_selection_conditional(r)),
+        (Some(l), Some(r)) => {
+            let l_owned;
+            let l_ref = if left.conditional {
+                l_owned = mark_selection_conditional(l);
+                &l_owned
+            } else {
+                l
+            };
+            let r_owned;
+            let r_ref = if right.conditional {
+                r_owned = mark_selection_conditional(r);
+                &r_owned
+            } else {
+                r
+            };
+            Some(merge_conditional_selections(l_ref, r_ref))
+        }
+    };
+    MappedField {
+        field_name: left.field_name.clone(),
+        key_loc: left.key_loc.or(right.key_loc),
+        conditional: left.conditional || right.conditional,
+        is_stream: left.is_stream || right.is_stream,
+        is_required: left.is_required || right.is_required,
+        has_list_id: left.has_list_id || right.has_list_id,
+        has_loading: left.has_loading || right.has_loading,
+        forced_record: left.forced_record || right.forced_record,
+        selection,
+    }
+}
+
 fn merge_conditional_selections(
     left: &MappedSelection,
     right: &MappedSelection,
@@ -1588,7 +1624,7 @@ fn merge_conditional_selections(
     let mut fields = JsObject::new();
     for (key, l_field) in left.fields.iter() {
         if let Some(r_field) = right.fields.get(key) {
-            fields.insert(key, merge_field(l_field, r_field));
+            fields.insert(key, merge_field_conditional(l_field, r_field));
         } else {
             let mut copy = l_field.clone();
             copy.conditional = true;
@@ -1607,7 +1643,7 @@ fn merge_conditional_selections(
     for (key, l_spread) in left.masked_spreads.iter() {
         let mut copy = l_spread.clone();
         if let Some(r_spread) = right.masked_spreads.get(key) {
-            copy.conditional = copy.conditional && r_spread.conditional;
+            copy.conditional = copy.conditional || r_spread.conditional;
             copy.has_loading = copy.has_loading || r_spread.has_loading;
         } else {
             copy.conditional = true;
@@ -1626,7 +1662,7 @@ fn merge_conditional_selections(
     for (key, l_spread) in left.unmasked_spreads.iter() {
         let mut copy = l_spread.clone();
         if let Some(r_spread) = right.unmasked_spreads.get(key) {
-            copy.conditional = copy.conditional && r_spread.conditional;
+            copy.conditional = copy.conditional || r_spread.conditional;
             copy.has_loading = copy.has_loading || r_spread.has_loading;
         } else {
             copy.conditional = true;
@@ -1645,7 +1681,7 @@ fn merge_conditional_selections(
     for (key, l_alias) in left.aliased_spreads.iter() {
         let mut copy = l_alias.clone();
         if let Some(r_alias) = right.aliased_spreads.get(key) {
-            copy.conditional = copy.conditional && r_alias.conditional;
+            copy.conditional = copy.conditional || r_alias.conditional;
         } else {
             copy.conditional = true;
         }
@@ -3324,7 +3360,7 @@ query BareAbstract {
 }
 ";
         let explicit_typename_and_merge = "\
-query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
+query ExplicitAndMerged($a: Boolean!, $b: Boolean!, $c: Boolean!) {
   projectLike {
     __typename
     kind: __typename
@@ -3357,9 +3393,21 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
     condAuthor: author @include(if: $a) {
       id
       name
+      avatar
     }
     condAuthor: author @include(if: $b) {
       id
+      email
+      avatar @include(if: $c)
+    }
+  }
+  nestedCond: project @include(if: $a) {
+    author {
+      id
+    }
+  }
+  nestedCond: project @include(if: $b) {
+    author {
       email
     }
   }
@@ -3473,8 +3521,17 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!) {
         assert!(
             cond_author.contains("readonly id: string;")
                 && cond_author.contains("readonly name?: string;")
-                && cond_author.contains("readonly email?: string;"),
-            "two conditional repeated composite selections must keep shared children required and disjoint children optional:\n{cond_author}"
+                && cond_author.contains("readonly email?: string;")
+                && cond_author.contains("readonly avatar?: string | null;"),
+            "two conditional repeated composite selections must keep unconditional shared children required and conditional/disjoint children optional:\n{cond_author}"
+        );
+
+        let nested_cond = object_block_after(merged_res, "readonly nestedCond?:");
+        let nested_author = object_block_after(nested_cond, "readonly author:");
+        assert!(
+            nested_author.contains("readonly id?: string;")
+                && nested_author.contains("readonly email?: string;"),
+            "disjoint grandchildren under doubly-conditional parents must stay optional:\n{nested_author}"
         );
     }
 
