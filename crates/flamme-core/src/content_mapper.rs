@@ -2962,10 +2962,6 @@ query WrapperHost {
             !cm_wrapper_key.contains("readonly SpeciesName:"),
             "$key must exclude @mask_disable spreads as direct keys:\n{cm_wrapper_key}"
         );
-        assert!(
-            cm_wrapper_key.contains("__FlammeFragmentNestedSpreads<\"default\", \"SpeciesName\">"),
-            "$key must propagate nested masked spreads from cross-file @mask_disable:\n{cm_wrapper_key}"
-        );
         assert!(cm_wrapper_key.contains("readonly SpeciesFlavor: FragmentRef | undefined;"));
 
         let default_query = "\

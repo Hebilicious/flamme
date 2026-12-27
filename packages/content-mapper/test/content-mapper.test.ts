@@ -801,6 +801,14 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
           }
         }
       `,
+      'src/ConditionalMasked.gql': `
+        query ConditionalMasked($show: Boolean!) {
+          species {
+            id
+            ...SpeciesGroup @include(if: $show)
+          }
+        }
+      `,
       'src/StatsUnmasked.gql': `
         query StatsUnmasked {
           species {
@@ -813,6 +821,7 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         }
       `,
       'src/check.ts': `
+        import type { ConditionalMasked$result } from './ConditionalMasked.gql';
         import type { ConditionalOnly$result } from './ConditionalOnly.gql';
         import type { Info$result } from './Info.gql';
         import type { StatsUnmasked$result } from './StatsUnmasked.gql';
@@ -823,12 +832,17 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
 
         declare const info: Info$result;
         declare const conditionalOnly: ConditionalOnly$result;
+        declare const conditionalMasked: ConditionalMasked$result;
         declare const unmaskedStats: StatsUnmasked$result;
         declare const outerKey: SpeciesOuter$key;
         const transitiveFlavorKey: SpeciesFlavor$key = outerKey;
         if (conditionalOnly.species !== null) {
           const condFlavorKey: SpeciesFlavor$key = conditionalOnly.species;
           void condFlavorKey;
+        }
+        if (conditionalMasked.species !== null) {
+          const maskedFlavorKey: SpeciesFlavor$key = conditionalMasked.species;
+          void maskedFlavorKey;
         }
         if (info.species !== null) {
           const name: string = info.species.name;
