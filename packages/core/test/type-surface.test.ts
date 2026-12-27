@@ -188,6 +188,8 @@ export const leakedOnDroid: string = droidHit.callsign
 export const leakedOnHuman: string | null | undefined = hit.primaryFunction
 // @ts-expect-error a field contributed only by a masked spread is not on the parent's $result
 export const maskedRead: Date = hit.createdAt
+// @ts-expect-error a composite list field contributed only by a masked spread is pruned from $result
+export const maskedListRead: unknown = hit.friends
 // @ts-expect-error a deferred field is optional until its patch lands
 export const unreadyRead: string = hero.createdAt.toISOString()
 // @ts-expect-error String! is a string, never a number
@@ -336,7 +338,8 @@ describe('the generated type surface', () => {
     expect(search).toContain('readonly " $fragments": {');
     expect(search).toContain('HumanFriends: FragmentRef;');
     expect(search).toContain('HumanExtra: FragmentRef;');
-    expect(search).toContain('readonly friends: ReadonlyArray<Record<string, never>>;');
+    expect(search).not.toContain('readonly friends:');
+    expect(search).not.toContain('Record<string, never>');
     expect(search.slice(search.indexOf('readonly search:'))).not.toContain('readonly createdAt');
 
     const unmasked = block('artifacts/Search.ts', 'Search$unmasked');

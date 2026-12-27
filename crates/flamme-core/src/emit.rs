@@ -2066,6 +2066,68 @@ fn concrete_conditions(condition: &str, context: &TypeContext) -> Vec<String> {
     }
 }
 
+/// True when an abstract selection contains at least one visible field, fragment reference,
+/// fragment alias, or loading frame across its branches (excluding the synthetic `__typename`
+/// discriminant added by `render_abstract_union`).
+#[allow(clippy::too_many_arguments)]
+fn abstract_has_visible_content(
+    selection: &SubscriptionSelection,
+    type_name: &str,
+    mode: Mode,
+    context: &TypeContext,
+    depth: usize,
+    root: bool,
+    frame_object: bool,
+    addressable: bool,
+    include_list_id: bool,
+) -> bool {
+    let branches = &selection.abstract_fields;
+    for (condition, branch) in branches.iter() {
+        if condition == "%other" {
+            continue;
+        }
+        let merged = merge_render_selection(branch, selection);
+        for concrete in concrete_conditions(condition, context) {
+            if render_type(
+                &merged,
+                &concrete,
+                mode,
+                context,
+                depth,
+                root,
+                frame_object,
+                false,
+                None,
+                !context.schema.is_embedded(&concrete),
+                include_list_id,
+            ) != EMPTY_OBJECT
+            {
+                return true;
+            }
+        }
+    }
+    let other = match branches.get("%other") {
+        Some(other) => other.clone(),
+        None => SubscriptionSelection {
+            fields: selection.fields.clone(),
+            ..Default::default()
+        },
+    };
+    render_type(
+        &other,
+        type_name,
+        mode,
+        context,
+        depth,
+        root,
+        frame_object,
+        false,
+        None,
+        addressable,
+        include_list_id,
+    ) != EMPTY_OBJECT
+}
+
 /// The §9.2 total discriminated union for an abstract selection.
 ///
 /// `addressable` describes the fallback `%other` branch only: each concrete branch decides for
@@ -2285,10 +2347,7 @@ fn render_field(
         })
         .unwrap_or(false);
     let deferred = field.defer.as_ref().map(|defer| defer.kind == "fragment").unwrap_or(false);
-    let body = render_field_type(field, mode, context, depth, root_field, addressable);
-    if mode != Mode::Unmasked && !visible && body == EMPTY_OBJECT {
-        return None;
-    }
+    let body = render_field_type(field, mode, context, depth, root_field, addressable, visible)?;
     let comment = key_comment(name, field, context);
     let prefix = match comment {
         Some(comment) => format!("{}{}\n", tab(depth), comment),
@@ -2335,7 +2394,8 @@ fn is_list_type(node: &TypeNode) -> bool {
     }
 }
 
-/// Applies the artifact's type-modifier string to produce the field's TS type.
+/// Applies the artifact's type-modifier string to produce the field's TS type, or `None` when an
+/// invisible field's unwrapped type has no visible content.
 fn render_field_type(
     field: &FieldSpec,
     mode: Mode,
@@ -2343,7 +2403,8 @@ fn render_field_type(
     depth: usize,
     root_field: bool,
     addressable: bool,
-) -> String {
+    visible: bool,
+) -> Option<String> {
     let node = safe_parse_type(&field.modifiers);
     let include_list_id = field
         .list
@@ -2354,66 +2415,88 @@ fn render_field_type(
         && (field.visible == Some(true) || mode == Mode::Unmasked);
     let list_type = is_list_type(&node);
     let object_list_id = include_list_id && !list_type;
-    let base = |named: &str| -> String {
-        if field.selection.is_some() && context.schema.possible_types.get(named).is_some() {
-            let nested_mode =
-                if mode == Mode::Data && field.loading.is_some() { Mode::Data } else { mode };
-            let frame_object = mode == Mode::Frame
-                && field.visible == Some(true)
-                && field
-                    .loading
-                    .as_ref()
-                    .map(|loading| loading.kind == "continue")
-                    .unwrap_or(false);
-            let child_addressable = !context.schema.is_embedded(named) || forced_record(field);
-            let branches = field.abstract_fields.clone().unwrap_or_default();
-            if field.abstract_ == Some(true) && !branches.is_empty() {
-                let mut selection = field.selection.clone().expect("selection present");
-                selection.abstract_fields = branches;
-                return render_abstract_union(
+    let named = &node.named_type().name.value;
+    let inner = if field.selection.is_some() && context.schema.possible_types.get(named).is_some() {
+        let nested_mode =
+            if mode == Mode::Data && field.loading.is_some() { Mode::Data } else { mode };
+        let frame_object = mode == Mode::Frame
+            && field.visible == Some(true)
+            && field
+                .loading
+                .as_ref()
+                .map(|loading| loading.kind == "continue")
+                .unwrap_or(false);
+        let child_addressable = !context.schema.is_embedded(named) || forced_record(field);
+        let nested_root = root_field && visible;
+        let branches = field.abstract_fields.clone().unwrap_or_default();
+        if field.abstract_ == Some(true) && !branches.is_empty() {
+            let mut selection = field.selection.clone().expect("selection present");
+            selection.abstract_fields = branches;
+            if mode != Mode::Unmasked
+                && !visible
+                && !abstract_has_visible_content(
                     &selection,
                     named,
                     nested_mode,
                     context,
                     depth,
-                    root_field,
+                    nested_root,
                     frame_object,
-                    false,
                     addressable,
                     object_list_id,
-                );
+                )
+            {
+                return None;
             }
-            return render_type(
+            render_abstract_union(
+                &selection,
+                named,
+                nested_mode,
+                context,
+                depth,
+                nested_root,
+                frame_object,
+                false,
+                addressable,
+                object_list_id,
+            )
+        } else {
+            render_type(
                 field.selection.as_ref().expect("selection present"),
                 named,
                 nested_mode,
                 context,
                 depth,
-                root_field,
+                nested_root,
                 frame_object,
                 false,
                 None,
                 child_addressable,
                 object_list_id,
-            );
+            )
         }
+    } else {
         let leaf = leaf_ts_type(named, context.schema, context.config);
         if mode == Mode::Data && field.loading.is_some() && field.selection.is_none() {
-            return format!("LoadingType | {leaf}");
+            format!("LoadingType | {leaf}")
+        } else {
+            leaf
         }
-        leaf
     };
+    if mode != Mode::Unmasked && !visible && inner == EMPTY_OBJECT {
+        return None;
+    }
     let keep_nullable =
         !(mode == Mode::Frame && root_field && context.document.kind != ArtifactKind::Fragment);
     let partial_list_elements = mode == Mode::Partial && field.selection.is_some();
-    apply_wrappers(
+    Some(apply_wrappers(
         &node,
-        &base,
+        &|_| inner.clone(),
         if keep_nullable { Mode::Unmasked } else { Mode::Frame },
         outermost_nullability(field),
         include_list_id && list_type,
         partial_list_elements,
-    )
+    ))
 }
 
 /// The artifact's decision about the field's **outermost** nullability.
