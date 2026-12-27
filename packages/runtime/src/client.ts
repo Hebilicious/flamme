@@ -339,6 +339,11 @@ export class Client {
       deferredTracker,
       disposed: false,
     });
+    Object.defineProperty(this, CLIENT_TARGET, {
+      get: () => this,
+      enumerable: false,
+      configurable: true,
+    });
     Object.defineProperty(this, '__v_skip', {
       value: true,
       enumerable: false,
@@ -1606,11 +1611,17 @@ interface ClientInternals {
   disposed: boolean;
 }
 
+const CLIENT_TARGET: unique symbol = Symbol('flamme.clientTarget');
 const clientInternals = new WeakMap<Client, ClientInternals>();
 
 /** The `WeakMap`-keyed internals of a client (never part of the declared `Client` surface). */
 function internalsOf(client: Client, member: string): ClientInternals {
-  const internals = clientInternals.get(client);
+  const direct = clientInternals.get(client);
+  if (direct !== undefined) {
+    return direct;
+  }
+  const target: unknown = Reflect.get(client, CLIENT_TARGET);
+  const internals = target instanceof Client ? clientInternals.get(target) : undefined;
   if (internals === undefined) {
     throw new Error(
       `Client.${member} needs a client built by createClient (or new Client); this object is a double.`,
