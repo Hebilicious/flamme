@@ -1441,10 +1441,68 @@ function renderProofMarkdown(body: string): string {
       fields.set(match[1] ?? '', (match[2] ?? '').trim());
     }
   }
-  const id = fields.get('id') ?? '';
+  const check = fields.get('check') ?? fields.get('id') ?? '';
   const claim = fields.get('claim') ?? '';
   const expected = fields.get('expected') ?? '';
-  return `> **Verified check (\`${id}\`):** ${claim} Expected: ${expected}`;
+  return `> **Verified check (\`${check}\`):** ${claim} Expected: ${expected}`;
+}
+
+/** Decodes basic HTML entities used inside inline HTML fragments when exporting plain Markdown. */
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replaceAll('&amp;', '&');
+}
+
+/** Converts inline HTML tags inside a non-code Markdown segment into plain CommonMark/GFM. */
+function stripInlineHtmlForMarkdown(segment: string): string {
+  return segment
+    .replaceAll(
+      /<span class="bench-median"[^>]*>([^<]+)<span role="tooltip"[^>]*>([^<]+)<\/span><\/span>/g,
+      '$1 ($2)',
+    )
+    .replaceAll(
+      /<span data-stack="[^"]*">(?:<img\b[^>]*\/?>)?<span class="stack-text">([^<]+)<small\b[^>]*>([^<]+)<\/small><\/span><\/span>/g,
+      '$1 ($2)',
+    )
+    .replaceAll(/\s*<small\b[^>]*>([^<]+)<\/small>/g, ' ($1)')
+    .replaceAll(/<code\b[^>]*>([^<]*)<\/code>/g, (_match, inner: string) => {
+      return `\`${decodeHtmlEntities(inner)}\``;
+    })
+    .replaceAll(/<img\b[^>]*\/?>/g, '')
+    .replaceAll(/<\/?(?:div|span|ul|li|small)\b[^>]*>/g, '');
+}
+
+/**
+ * Strips site-only HTML wrappers and inline badges from a non-fenced Markdown line while leaving
+ * backtick code spans untouched. Returns `null` when the whole line is an HTML wrapper to drop.
+ */
+function cleanHtmlLineForMarkdown(line: string): string | null {
+  const trimmed = line.trim();
+  if (/^<\/?(?:div|ul)\b[^>]*>$/i.test(trimmed)) {
+    return null;
+  }
+  const proofRowMatch =
+    /^<li\b[^>]*><code\b[^>]*>([^<]+)<\/code><span\b[^>]*>([\s\S]*?)<\/span><\/li>$/i.exec(
+      trimmed,
+    );
+  if (proofRowMatch !== null) {
+    const id = decodeHtmlEntities(proofRowMatch[1] ?? '').trim();
+    const desc = decodeHtmlEntities(stripInlineHtmlForMarkdown(proofRowMatch[2] ?? ''))
+      .replaceAll(/\s+/g, ' ')
+      .trim();
+    return `- \`${id}\`: ${desc}`;
+  }
+  if (!/<(?:div|span|ul|li|img|small|code)\b/i.test(line)) {
+    return line;
+  }
+  const parts = line.split(/(`+[^`]*`+)/g);
+  return parts
+    .map((part, index) => (index % 2 === 1 ? part : stripInlineHtmlForMarkdown(part)))
+    .join('');
 }
 
 /** Formats a Markdown fenced code block with optional `lang:path` caption for plain Markdown export. */
@@ -1564,7 +1622,10 @@ function buildPageMarkdown(
       continue;
     }
 
-    out.push(line);
+    const cleaned = cleanHtmlLineForMarkdown(line);
+    if (cleaned !== null) {
+      out.push(cleaned);
+    }
   }
 
   const normalizedBody = out
@@ -1702,6 +1763,13 @@ export async function buildContent(): Promise<{
         ...(page.slug === 'errors' ? { errorCodes } : {}),
         ...(page.slug === 'api-reference' ? { apiPackages } : {}),
       });
+      for (const proof of result.proofs) {
+        if (proof.id !== proof.check) {
+          throw new Error(
+            `${page.file}: proof id ${JSON.stringify(proof.id)} must match check ${JSON.stringify(proof.check)}`,
+          );
+        }
+      }
       warnings.push(...result.warnings);
       const description = page.description || pageSummaryOf(result.html);
       return {
@@ -2057,8 +2125,14 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
       '',
       '## API reference',
       '',
-      `Each of the ${content.apiPackages.length} packages has a dedicated Markdown page at \`${base}/api-reference/<package>.md\` (for example \`${base}/api-reference/runtime.md\`) and HTML reference at \`${base}/api-reference/<package>\`.`,
+      `Each of the ${content.apiPackages.length} packages has a dedicated Markdown page at \`${base}/api-reference/<package>.md\` and HTML reference at \`${base}/api-reference/<package>\`:`,
+      '',
     );
+    for (const pkg of content.apiPackages) {
+      lines.push(
+        `- [${pkg.packageName}](${base}/api-reference/${pkg.slug}.md) (${pkg.exports} exports): ${pkg.summary}`,
+      );
+    }
   }
   if (content.errorCodes.length > 0) {
     lines.push(
