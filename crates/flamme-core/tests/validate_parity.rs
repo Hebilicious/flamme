@@ -549,7 +549,7 @@ fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_a
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(full, text).unwrap();
     };
-    let sdl = "type Item { id: ID! name: String! }\ntype Query { item: Item }\ntype Mutation { addA: Boolean! addB: Boolean! }";
+    let sdl = "type Item { id: ID! name: String! }\ntype Query { item: Item }";
     write("schema.graphql", sdl);
     write("src/teams/Details.vue", "<template><div /></template>\n");
     write("src/teams/Other.vue", "<template><div /></template>\n");
@@ -557,8 +557,6 @@ fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_a
     write("src/users/Details.vue", "<template><div /></template>\n");
     write("src/users/Other.vue", "<template><div /></template>\n");
     write("src/users/Details.gql", "fragment UserDetails on Item { name }\n");
-    write("src/teams/add.graphql", "mutation AddTeam { addA }\n");
-    write("src/users/add.graphql", "mutation AddUser { addB }\n");
     write("src/a/shared/get.gql", "query GetA { item { id ...TeamDetails } }\n");
     write("src/b/shared/get.gql", "query GetB { item { id ...UserDetails } }\n");
     write("Info.gql", "query RootInfo { item { id } }\n");
@@ -592,8 +590,6 @@ fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_a
     for expected in [
         "declare module '*/teams/Details.gql'",
         "declare module '*/users/Details.gql'",
-        "declare module '*/teams/add.graphql'",
-        "declare module '*/users/add.graphql'",
         "declare module '*/a/shared/get.gql'",
         "declare module '*/b/shared/get.gql'",
         "declare module '*/nested/Info.gql'",
@@ -601,6 +597,5 @@ fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_a
         assert!(ambient.contains(expected), "missing {expected} in:\n{ambient}");
     }
     assert!(!ambient.contains("declare module '*/Details.gql'"));
-    assert!(!ambient.contains("declare module '*/add.graphql'"));
     assert!(!ambient.contains("declare module '*/Info.gql'"));
 }

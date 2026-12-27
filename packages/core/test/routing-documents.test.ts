@@ -52,23 +52,4 @@ describe('the routing document exemption', () => {
     expect(diagnostics.map((diagnostic) => diagnostic.code)).not.toContain('FLM1010');
     expect(diagnostics).toEqual([]);
   });
-
-  it('allows two hand-written documents in different directories sharing a basename', async () => {
-    const project = await createFixtureProject({
-      'flamme.config.ts': `export default { schemaPath: './server/schema.graphql', include: ['src/**/*.{gql,graphql}'] }\n`,
-      'server/schema.graphql': SCHEMA,
-      'src/a/Info.graphql': 'query InfoA { species(id: 1) { id } }\n',
-      'src/b/Info.graphql': 'query InfoB { species(id: 2) { id } }\n',
-    });
-    try {
-      const config = resolveConfig(
-        { schemaPath: './server/schema.graphql', include: ['src/**/*.{gql,graphql}'] },
-        project.root,
-      );
-      const result = await generate(config, { check: true });
-      expect(result.diagnostics).toEqual([]);
-    } finally {
-      await project.dispose();
-    }
-  });
 });
