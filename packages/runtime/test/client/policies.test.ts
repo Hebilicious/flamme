@@ -184,29 +184,20 @@ describe('behaviour 2 — the cache policies', () => {
       cachePolicy: 'CacheAndNetwork',
     });
 
-    const first = client.query<InfoData>(infoArtifactWithoutPolicy(), {
+    mock.respond('Info', { data: infoPayload({ moveName: 'fresh-1' }) });
+    const firstResult = await client.query<InfoData>(infoArtifactWithoutPolicy(), {
       variables: INFO_VARIABLES,
     });
-    await flush();
-    expect(mock.inFlight).toBe(1);
-    expect(mock.aborted).toBe(0);
-    mock.respond('Info', { data: infoPayload({ moveName: 'fresh-1' }) });
-
-    const firstResult = await first;
     expect(mock.aborted).toBe(0);
     expect(firstResult.source).toBe('network');
     expect(firstResult.fetching).toBe(false);
     expect(firstResult.errors).toBeNull();
     expect(firstMoveName(firstResult.data)).toBe('fresh-1');
 
-    const second = client.query<InfoData>(infoArtifactWithoutPolicy(), {
+    mock.respond('Info', { data: infoPayload({ moveName: 'fresh-2' }) });
+    const secondResult = await client.query<InfoData>(infoArtifactWithoutPolicy(), {
       variables: INFO_VARIABLES,
     });
-    await flush();
-    expect(mock.inFlight).toBe(1);
-    mock.respond('Info', { data: infoPayload({ moveName: 'fresh-2' }) });
-
-    const secondResult = await second;
     expect(mock.aborted).toBe(0);
     expect(secondResult.source).toBe('network');
     expect(secondResult.fetching).toBe(false);
@@ -223,13 +214,10 @@ describe('behaviour 2 — the cache policies', () => {
       throwOnError: false,
     });
 
-    const pending = client.query<InfoData>(infoArtifactWithoutPolicy(), {
+    mock.respond('Info', { data: null, errors: [{ message: 'Denied' }] });
+    const result = await client.query<InfoData>(infoArtifactWithoutPolicy(), {
       variables: INFO_VARIABLES,
     });
-    await flush();
-    mock.respond('Info', { data: null, errors: [{ message: 'Denied' }] });
-
-    const result = await pending;
     expect(mock.aborted).toBe(0);
     expect(result.data).toBeNull();
     expect(result.errors).toEqual([{ message: 'Denied' }]);

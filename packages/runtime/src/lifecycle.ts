@@ -484,14 +484,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       }
     }
 
-    let backgroundOwned = false;
-    const releaseController = (): void => {
-      detach();
-      if (this.#controller === controller) {
-        this.#controller = null;
-      }
-    };
-
     try {
       if (entry !== null && joined) {
         const outcome = await this.#join(entry, requestId, generation, resolved, before);
@@ -518,10 +510,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       if (policy === 'CacheAndNetwork' && !pageRequest && !this.#awaitNetwork) {
         this.#seed(ctx, true);
         const background = runPipeline(this.#plugins, ctx, { setup: false });
-        backgroundOwned = true;
-        void this.#complete(background, entry, requestId, generation, before, traceMeta).finally(
-          releaseController,
-        );
+        void this.#complete(background, entry, requestId, generation, before, traceMeta);
         return { result: this.#result, failure: undefined, aborted: false, abortReason: undefined };
       }
       const failure = await this.#complete(
@@ -539,8 +528,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         abortReason: state.abortReason,
       };
     } finally {
-      if (!backgroundOwned) {
-        releaseController();
+      detach();
+      if (this.#controller === controller) {
+        this.#controller = null;
       }
     }
   }

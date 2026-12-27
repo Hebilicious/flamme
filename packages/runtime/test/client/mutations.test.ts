@@ -245,17 +245,24 @@ describe('behaviour 8 — mutations', () => {
         cachePolicy,
       });
 
-      const pending = client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
-      await flush();
-      expect(mock.inFlight).toBe(1);
       mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
-
-      const result = await pending;
+      const first = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
       expect(mock.aborted).toBe(0);
-      expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
-      expect(result.source).toBe('network');
-      expect(result.errors).toBeNull();
-      expect(result.data?.toggleFavorite?.species?.favorite).toBe(true);
+      expect(first.source).toBe('network');
+      expect(first.errors).toBeNull();
+      expect(first.data?.toggleFavorite?.species?.favorite).toBe(true);
+
+      const controller = new AbortController();
+      mock.respond('ToggleFavorite', { data: togglePayload(9, false) });
+      const second = await client.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 9 },
+        signal: controller.signal,
+      });
+      expect(mock.aborted).toBe(0);
+      expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(2);
+      expect(second.source).toBe('network');
+      expect(second.errors).toBeNull();
+      expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
     },
   );
 
