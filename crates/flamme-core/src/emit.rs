@@ -1910,16 +1910,30 @@ fn render_type(
         lines.push(format!("{}readonly __id: string;", tab(depth + 1)));
     }
     for (name, field) in selection.fields.iter() {
-        let injected = is_injected_typename(field);
-        if name == "__typename" && injected && (mode != Mode::Unmasked || branch_type.is_some()) {
-            continue;
-        }
-        if name == "__typename" && injected && branch_type.is_none() && mode == Mode::Unmasked {
-            lines.push(format!(
-                "{}readonly __typename: {};",
-                tab(depth + 1),
-                typename_type(type_name, context)
-            ));
+        let is_unaliased_typename =
+            name == "__typename" && field.key_raw == "__typename" && field.selection.is_none();
+        if is_unaliased_typename {
+            if branch_type.is_some() {
+                continue;
+            }
+            if mode == Mode::Unmasked || field.visible == Some(true) {
+                let optional = field
+                    .directives
+                    .as_ref()
+                    .map(|directives| {
+                        directives.iter().any(|directive| {
+                            directive.name == "include" || directive.name == "skip"
+                        })
+                    })
+                    .unwrap_or(false)
+                    || mode == Mode::Partial;
+                lines.push(format!(
+                    "{}readonly __typename{}: {};",
+                    tab(depth + 1),
+                    if optional { "?" } else { "" },
+                    typename_type(type_name, context)
+                ));
+            }
             continue;
         }
         let rendered = render_field(

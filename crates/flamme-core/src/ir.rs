@@ -747,6 +747,11 @@ fn typename_spec() -> FieldSpec {
     }
 }
 
+/// An explicitly authored or visible `__typename` spec (`visible: true`).
+fn visible_typename_spec() -> FieldSpec {
+    FieldSpec { visible: Some(true), ..typename_spec() }
+}
+
 /// The concat key of a selection path, `path.join('.')`.
 fn key(path: &[String]) -> String {
     path.join(".")
@@ -816,7 +821,12 @@ impl State<'_> {
         let mut injections: JsObject<FieldSpec> = JsObject::new();
         let mut branches: JsObject<SubscriptionSelection> = JsObject::new();
         if context.root || !context.path.is_empty() {
-            fields.insert(TYPENAME, typename_spec());
+            let auto_visible = self.config.default_fragment_masking == "disable"
+                && (!context.path.is_empty() || self.is_fragment);
+            fields.insert(
+                TYPENAME,
+                if auto_visible { visible_typename_spec() } else { typename_spec() },
+            );
         }
 
         for selection in &selection_set.selections {
@@ -1010,7 +1020,7 @@ impl State<'_> {
                         );
                     } else {
                         for (name, spec) in conditioned_nested.fields.iter() {
-                            if name == TYPENAME {
+                            if name == TYPENAME && spec.visible != Some(true) {
                                 continue;
                             }
                             let merged = merge_field_spec(fields.get(name), spec);
@@ -1080,7 +1090,12 @@ impl State<'_> {
         }
         if field_name == "pageInfo" && is_paginated(self, &parent_path) {
             let mut ordered: JsObject<FieldSpec> = JsObject::new();
-            ordered.insert(TYPENAME, typename_spec());
+            let typename = fields
+                .get(TYPENAME)
+                .filter(|spec| spec.visible == Some(true))
+                .cloned()
+                .unwrap_or_else(typename_spec);
+            ordered.insert(TYPENAME, typename);
             for name in ["endCursor", "hasNextPage", "hasPreviousPage", "startCursor"] {
                 let spec = page_info_field(
                     self,
@@ -1098,7 +1113,11 @@ impl State<'_> {
             return result;
         }
 
-        let fields = with_injections(fields, &injections);
+        let mut fields = with_injections(fields, &injections);
+        if !branches.is_empty() && (!context.path.is_empty() || self.is_fragment) {
+            let merged = merge_field_spec(fields.get(TYPENAME), &visible_typename_spec());
+            fields.insert(TYPENAME, merged);
+        }
         let abstract_fields = abstract_fields_of(&fields, &fragments, &aliases, &branches);
         let mut result = SubscriptionSelection { fields, ..Default::default() };
         if !fragments.is_empty() {
@@ -1115,16 +1134,9 @@ impl State<'_> {
     fn build_field(&mut self, node: &Field, context: &Context, response_key: &str) -> Option<FieldSpec> {
         let schema = self.schema;
         if node.name.value == TYPENAME {
-            return Some(if response_key == TYPENAME {
-                typename_spec()
-            } else {
-                FieldSpec {
-                    type_name: "String".to_string(),
-                    modifiers: "String!".to_string(),
-                    key_raw: TYPENAME.to_string(),
-                    visible: Some(true),
-                    ..Default::default()
-                }
+            return Some(FieldSpec {
+                directives: conditions_of(&node.directives, context.bindings.as_deref()),
+                ..visible_typename_spec()
             });
         }
         let field_type = schema.field_type(&context.parent_type, &node.name.value)?.clone();
@@ -1672,8 +1684,9 @@ fn inline_fragment(
             mark_spread(spec, &field_conditions, required, defer.as_ref())
         };
         if name == TYPENAME {
-            if !fields.contains_key(name) {
-                fields.insert(name.to_string(), contributed);
+            if !fields.contains_key(name) || contributed.visible == Some(true) {
+                let merged = merge_field_spec(fields.get(name), &contributed);
+                fields.insert(name.to_string(), merged);
             }
             continue;
         }
@@ -2086,7 +2099,11 @@ fn merge_field_spec(existing: Option<&FieldSpec>, spec: &FieldSpec) -> FieldSpec
         (Some(left), Some(right)) => Some(merge_selection(left, right)),
     };
     if existing.abstract_fields.is_some() || spec.abstract_fields.is_some() {
-        let base = merged.selection.clone().unwrap_or_default();
+        let mut base = merged.selection.clone().unwrap_or_default();
+        if base.fields.contains_key(TYPENAME) {
+            let promoted = merge_field_spec(base.fields.get(TYPENAME), &visible_typename_spec());
+            base.fields.insert(TYPENAME, promoted);
+        }
         let mut combined: JsObject<SubscriptionSelection> = JsObject::new();
         for side in [existing.abstract_fields.as_ref(), spec.abstract_fields.as_ref()]
             .into_iter()
@@ -2100,7 +2117,8 @@ fn merge_field_spec(existing: Option<&FieldSpec>, spec: &FieldSpec) -> FieldSpec
                 combined.insert(name.to_string(), merge_selection(&current, &without_typename(branch)));
             }
         }
-        combined.insert("%other", base);
+        combined.insert("%other", base.clone());
+        merged.selection = Some(base);
         merged.abstract_ = Some(true);
         merged.abstract_fields = Some(combined);
     }
@@ -2229,8 +2247,9 @@ fn merge_selection(
     let mut fragments = target.fragments.clone();
     for (name, spec) in source.fields.iter() {
         if name == TYPENAME {
-            if !fields.contains_key(name) {
-                fields.insert(name.to_string(), spec.clone());
+            if !fields.contains_key(name) || spec.visible == Some(true) {
+                let merged = merge_field_spec(fields.get(name), spec);
+                fields.insert(name.to_string(), merged);
             }
             continue;
         }
