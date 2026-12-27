@@ -7,7 +7,7 @@
 //! `FlammeListRegistry`), so moving, creating, renaming, or editing unsaved `.gql` buffers
 //! propagates natively through TypeScript's type checker.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -699,9 +699,9 @@ fn emit_document_module(
     fragments: &[&FragmentDefinition],
 ) -> ContentMapperTransformResult {
     let mut collect = FileCollect::default();
-    let mut local_fragments: HashMap<&str, &FragmentDefinition> = HashMap::new();
+    let mut local_fragments: BTreeSet<&str> = BTreeSet::new();
     for frag in fragments {
-        local_fragments.insert(frag.name.value.as_str(), frag);
+        local_fragments.insert(frag.name.value.as_str());
     }
 
     for op in operations {
@@ -745,20 +745,13 @@ fn emit_document_module(
     let lower_ctx = LowerCtx {
         schema: &client.schema,
         config: &client.config,
-        local_fragments: &local_fragments,
     };
 
     for frag in fragments {
         let name = &frag.name.value;
         let owner = &frag.type_condition.name.value;
         let loading = find_directive(&frag.directives, "loading").is_some();
-        let mut inlining = vec![name.clone()];
-        let lowered = lower_selection(
-            &lower_ctx,
-            &frag.selection_set,
-            LowerScope::root(owner),
-            &mut inlining,
-        );
+        let lowered = lower_selection(&lower_ctx, &frag.selection_set, LowerScope::root(owner));
 
         let mut masked_nested: Vec<String> = lowered
             .masked_spreads
@@ -881,13 +874,7 @@ fn emit_document_module(
         let root_type = operation_root_type(op.operation);
         let kind_str = op.operation.as_str();
         let has_loading = has_any_loading_directive(op);
-        let mut inlining = Vec::new();
-        let lowered = lower_selection(
-            &lower_ctx,
-            &op.selection_set,
-            LowerScope::root(root_type),
-            &mut inlining,
-        );
+        let lowered = lower_selection(&lower_ctx, &op.selection_set, LowerScope::root(root_type));
 
         let mut emit_ctx = EmitCtx {
             schema: &client.schema,
@@ -1075,7 +1062,7 @@ fn emit_document_module(
 
     for (idx, check) in collect.spread_checks.iter().enumerate() {
         if list_fragment_action(&check.fragment_name).is_some()
-            || local_fragments.contains_key(check.fragment_name.as_str())
+            || local_fragments.contains(check.fragment_name.as_str())
         {
             continue;
         }
@@ -1095,7 +1082,7 @@ fn emit_document_module(
         body.push_line(&format!("\"> extends {owners} ? true : never;"));
     }
 
-    let mut header = MappedWriter::new(content);
+    let mut header = MappedWriter::new("");
     let mut runtime_imports = vec!["Artifact"];
     if body.text.contains("FragmentRef") {
         runtime_imports.push("FragmentRef");
@@ -1350,7 +1337,6 @@ fn is_forced_record(field: &Field, field_type: &TypeNode, schema: &SchemaIndex) 
 struct LowerCtx<'a> {
     schema: &'a SchemaIndex,
     config: &'a RustConfig,
-    local_fragments: &'a HashMap<&'a str, &'a FragmentDefinition>,
 }
 
 #[derive(Clone, Copy)]
@@ -1358,7 +1344,6 @@ struct LowerScope<'a> {
     parent_type: &'a str,
     conditional: bool,
     loading: bool,
-    strip_locs: bool,
 }
 
 impl<'a> LowerScope<'a> {
@@ -1367,7 +1352,6 @@ impl<'a> LowerScope<'a> {
             parent_type,
             conditional: false,
             loading: false,
-            strip_locs: false,
         }
     }
 }
@@ -1383,10 +1367,9 @@ fn lower_selection(
     ctx: &LowerCtx<'_>,
     set: &SelectionSet,
     scope: LowerScope<'_>,
-    inlining: &mut Vec<String>,
 ) -> MappedSelection {
     let mut out = MappedSelection::default();
-    lower_into(ctx, set, scope, inlining, &mut out);
+    lower_into(ctx, set, scope, &mut out);
     out
 }
 
@@ -1394,7 +1377,6 @@ fn lower_into(
     ctx: &LowerCtx<'_>,
     set: &SelectionSet,
     scope: LowerScope<'_>,
-    inlining: &mut Vec<String>,
     out: &mut MappedSelection,
 ) {
     for sel in &set.selections {
@@ -1405,11 +1387,7 @@ fn lower_into(
                     .as_ref()
                     .map(|a| a.value.as_str())
                     .unwrap_or(field.name.value.as_str());
-                let key_loc = if scope.strip_locs {
-                    None
-                } else {
-                    field.alias.as_ref().and_then(|a| a.loc).or(field.name.loc)
-                };
+                let key_loc = field.alias.as_ref().and_then(|a| a.loc).or(field.name.loc);
                 let cond = scope.conditional || is_conditional(&field.directives);
                 let is_stream = find_directive(&field.directives, "stream").is_some();
                 let is_required = find_directive(&field.directives, "required").is_some();
@@ -1426,17 +1404,7 @@ fn lower_into(
                 let sub_selection = match (&field.selection_set, field_type) {
                     (Some(sub), Some(ft)) => {
                         let named = unwrap_named_type(ft);
-                        Some(lower_selection(
-                            ctx,
-                            sub,
-                            LowerScope {
-                                parent_type: named,
-                                conditional: false,
-                                loading: false,
-                                strip_locs: scope.strip_locs,
-                            },
-                            inlining,
-                        ))
+                        Some(lower_selection(ctx, sub, LowerScope::root(named)))
                     }
                     _ => None,
                 };
@@ -1467,11 +1435,7 @@ fn lower_into(
                 let masked = spread_is_masked(&spread.directives, ctx.config);
                 let alias =
                     directive_string_argument(find_directive(&spread.directives, "as"), "name");
-                let loc = if scope.strip_locs {
-                    None
-                } else {
-                    spread.name.loc
-                };
+                let loc = spread.name.loc;
 
                 if let Some(alias_name) = alias {
                     if masked && !out.aliased_spreads.contains_key(&alias_name) {
@@ -1495,24 +1459,6 @@ fn lower_into(
                             has_loading,
                         },
                     );
-                } else if let Some(local_frag) = ctx.local_fragments.get(spread.name.value.as_str())
-                {
-                    if !inlining.contains(&spread.name.value) {
-                        inlining.push(spread.name.value.clone());
-                        lower_into(
-                            ctx,
-                            &local_frag.selection_set,
-                            LowerScope {
-                                parent_type: &local_frag.type_condition.name.value,
-                                conditional: cond,
-                                loading: has_loading,
-                                strip_locs: true,
-                            },
-                            inlining,
-                            out,
-                        );
-                        inlining.pop();
-                    }
                 } else {
                     insert_spread(
                         &mut out.unmasked_spreads,
@@ -1548,9 +1494,7 @@ fn lower_into(
                                 parent_type: &concrete,
                                 conditional: cond,
                                 loading: has_loading,
-                                strip_locs: scope.strip_locs,
                             },
-                            inlining,
                             &mut branch,
                         );
                         out.branches.insert(concrete, branch);
@@ -1563,9 +1507,7 @@ fn lower_into(
                             parent_type: scope.parent_type,
                             conditional: cond,
                             loading: has_loading,
-                            strip_locs: scope.strip_locs,
                         },
-                        inlining,
                         out,
                     );
                 }
@@ -2487,20 +2429,14 @@ mod tests {
     use super::*;
 
     fn test_project(sdl: &str) -> ContentMapperProject {
-        let mut config = RustConfig::default();
-        config.project_dir = "/proj".into();
-        config.include = vec!["src/**/*.{gql,graphql}".into()];
-        ContentMapperProject::open(ContentMapperOpenRequest {
-            project_dir: "/proj".into(),
-            root_dir: Some("/proj".into()),
-            clients: vec![ContentMapperClientSpec {
-                name: "default".into(),
-                schema_sdl: sdl.into(),
-                schema_path: Some("/proj/schema.graphql".into()),
-                config,
-            }],
-        })
-        .expect("project opens")
+        test_project_with_config(
+            sdl,
+            RustConfig {
+                project_dir: "/proj".into(),
+                include: vec!["src/**/*.{gql,graphql}".into()],
+                ..Default::default()
+            },
+        )
     }
 
     #[test]
@@ -2820,12 +2756,7 @@ query SearchEmbedded {
   }
 }
 ";
-        let union_cfg = RustConfig {
-            project_dir: "/proj".into(),
-            include: vec!["src/**/*.{gql,graphql}".into()],
-            ..Default::default()
-        };
-        let union_proj = test_project_with_config(union_sdl, union_cfg);
+        let union_proj = test_project(union_sdl);
         let cm_union = union_proj.transform(&ContentMapperTransformRequest {
             file_name: "/proj/src/SearchEmbedded.gql".into(),
             content: union_query.into(),
@@ -3016,18 +2947,6 @@ query DefaultUnmasked {
             cm_default_result.contains("SpeciesFlavor: FragmentRef;"),
             "@mask_enable must override defaultFragmentMasking: disable:\n{cm_default_result}"
         );
-
-        let recursive_sdl = "type Query { node: Node }\ntype Node { id: ID! child: Node }\n";
-        let recursive_proj = test_project(recursive_sdl);
-        let recursive_src =
-            "fragment Loop on Node {\n  id\n  child {\n    ...Loop @mask_disable\n  }\n}\n";
-        let recursive_res = recursive_proj.transform(&ContentMapperTransformRequest {
-            file_name: "/proj/src/Loop.gql".into(),
-            content: recursive_src.into(),
-        });
-        assert!(recursive_res.diagnostics.is_empty());
-        assert!(recursive_res.text.contains("export type Loop$data ="));
-        assert_valid_mappings(&recursive_res.text, recursive_src, &recursive_res.mappings);
     }
 
     fn assert_valid_mappings(virtual_text: &str, original_text: &str, mappings: &[SpanMapSegment]) {

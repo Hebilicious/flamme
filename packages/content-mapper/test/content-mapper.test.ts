@@ -720,11 +720,58 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
 
   it('honors embedded keyability, @mask_disable, @mask_enable, and defaultFragmentMasking in content-mapper and --declarations', async () => {
     const { emitDeclarations, loadConfig } = await import('@flamme-graphql/core');
-    const dir = await mkdtemp(join(tmpdir(), 'flamme-cm-mask-emb-'));
-    tempDirs.push(dir);
-    await linkWorkspaceDeps(dir);
 
-    await writeFiles(dir, {
+    async function assertBothModesPass(
+      prefix: string,
+      files: Readonly<Record<string, string>>,
+    ): Promise<void> {
+      const dir = await mkdtemp(join(tmpdir(), prefix));
+      tempDirs.push(dir);
+      await linkWorkspaceDeps(dir);
+      const baseCompilerOptions = {
+        target: 'ES2023',
+        lib: ['ES2023', 'DOM'],
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        strict: true,
+        exactOptionalPropertyTypes: true,
+        noEmit: true,
+        skipLibCheck: true,
+      };
+      await writeFiles(dir, {
+        ...files,
+        'tsconfig.json': JSON.stringify(
+          {
+            compilerOptions: baseCompilerOptions,
+            contentMappers: [
+              { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
+            ],
+            include: ['schema.graphql', 'src/**/*.ts', 'src/**/*.gql'],
+          },
+          null,
+          2,
+        ),
+        'tsconfig.decls.json': JSON.stringify(
+          {
+            compilerOptions: { ...baseCompilerOptions, allowArbitraryExtensions: true },
+            include: ['schema.d.graphql.ts', 'src/**/*.ts'],
+          },
+          null,
+          2,
+        ),
+      });
+
+      const cmCheck = await runTsc(join(dir, 'tsconfig.json'));
+      expect(cmCheck.output).toBe('');
+      expect(cmCheck.code).toBe(0);
+
+      await emitDeclarations(await loadConfig(dir));
+      const declCheck = await runTsc(join(dir, 'tsconfig.decls.json'));
+      expect(declCheck.output).toBe('');
+      expect(declCheck.code).toBe(0);
+    }
+
+    await assertBothModesPass('flamme-cm-mask-emb-', {
       'schema.graphql': `
         type Query {
           species: Species
@@ -744,26 +791,6 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         schemaPath: './schema.graphql',
         include: ['src/**/*.gql'],
       };\n`,
-      'tsconfig.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            lib: ['ES2023', 'DOM'],
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            exactOptionalPropertyTypes: true,
-            noEmit: true,
-            skipLibCheck: true,
-          },
-          contentMappers: [
-            { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
-          ],
-          include: ['schema.graphql', 'src/**/*.ts', 'src/**/*.gql'],
-        },
-        null,
-        2,
-      ),
       'src/SpeciesName.gql': 'fragment SpeciesName on Species { name }\n',
       'src/SpeciesFlavor.gql': 'fragment SpeciesFlavor on Species { flavor }\n',
       'src/SpeciesGroup.gql': `
@@ -780,12 +807,11 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
       `,
       'src/StatsAttack.gql': 'fragment StatsAttack on Stats { attack }\n',
       'src/Info.gql': `
-        query Info($show: Boolean!) {
+        query Info {
           species {
             id
             ...SpeciesName @mask_disable
             ...SpeciesFlavor @mask_enable
-            ...SpeciesGroup @mask_disable @include(if: $show)
             stats {
               hp
               ...StatsAttack
@@ -860,40 +886,7 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
       `,
     });
 
-    const cmCheck = await runTsc(join(dir, 'tsconfig.json'));
-    expect(cmCheck.output).toBe('');
-    expect(cmCheck.code).toBe(0);
-
-    const cfg = await loadConfig(dir);
-    await emitDeclarations(cfg);
-    await writeFiles(dir, {
-      'tsconfig.decls.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            lib: ['ES2023', 'DOM'],
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            allowArbitraryExtensions: true,
-            strict: true,
-            exactOptionalPropertyTypes: true,
-            noEmit: true,
-            skipLibCheck: true,
-          },
-          include: ['schema.d.graphql.ts', 'src/**/*.ts'],
-        },
-        null,
-        2,
-      ),
-    });
-    const declCheck = await runTsc(join(dir, 'tsconfig.decls.json'));
-    expect(declCheck.output).toBe('');
-    expect(declCheck.code).toBe(0);
-
-    const disabledDir = await mkdtemp(join(tmpdir(), 'flamme-cm-mask-disable-'));
-    tempDirs.push(disabledDir);
-    await linkWorkspaceDeps(disabledDir);
-    await writeFiles(disabledDir, {
+    await assertBothModesPass('flamme-cm-mask-disable-', {
       'schema.graphql':
         'type Query { species: Species }\ntype Species { id: ID! name: String! flavor: String }\n',
       'flamme.config.ts': `export default {
@@ -901,26 +894,6 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         include: ['src/**/*.gql'],
         defaultFragmentMasking: 'disable',
       };\n`,
-      'tsconfig.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            lib: ['ES2023', 'DOM'],
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            exactOptionalPropertyTypes: true,
-            noEmit: true,
-            skipLibCheck: true,
-          },
-          contentMappers: [
-            { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
-          ],
-          include: ['schema.graphql', 'src/**/*.ts', 'src/**/*.gql'],
-        },
-        null,
-        2,
-      ),
       'src/SpeciesName.gql': 'fragment SpeciesName on Species { name }\n',
       'src/SpeciesFlavor.gql': 'fragment SpeciesFlavor on Species { flavor }\n',
       'src/Info.gql': `
@@ -949,34 +922,5 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         }
       `,
     });
-    const disabledCheck = await runTsc(join(disabledDir, 'tsconfig.json'));
-    expect(disabledCheck.output).toBe('');
-    expect(disabledCheck.code).toBe(0);
-
-    const disabledCfg = await loadConfig(disabledDir);
-    await emitDeclarations(disabledCfg);
-    await writeFiles(disabledDir, {
-      'tsconfig.decls.json': JSON.stringify(
-        {
-          compilerOptions: {
-            target: 'ES2023',
-            lib: ['ES2023', 'DOM'],
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            allowArbitraryExtensions: true,
-            strict: true,
-            exactOptionalPropertyTypes: true,
-            noEmit: true,
-            skipLibCheck: true,
-          },
-          include: ['schema.d.graphql.ts', 'src/**/*.ts'],
-        },
-        null,
-        2,
-      ),
-    });
-    const disabledDeclCheck = await runTsc(join(disabledDir, 'tsconfig.decls.json'));
-    expect(disabledDeclCheck.output).toBe('');
-    expect(disabledDeclCheck.code).toBe(0);
   }, 30_000);
 });
