@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import type { Alias, AliasOptions } from 'vite';
 
-import type { ResolvedConfigLike, UserConfigLike } from './context.js';
+import type { UserConfigLike } from './context.js';
 
 /** The bare specifier every generated module is reachable under. */
 export const FLAMME_ALIAS = '$flamme';
@@ -19,22 +19,6 @@ export function flammeAliases(runtimeDir: string): readonly Alias[] {
     { find: FLAMME_ALIAS, replacement: runtimeDir },
     { find: `${FLAMME_ALIAS}/*`, replacement: join(runtimeDir, '*') },
   ];
-}
-
-/** Updates injected `$flamme` alias replacements in `config.resolve.alias` after `configResolved`. */
-export function syncAliases(config: ResolvedConfigLike, runtimeDir: string): void {
-  const aliases = config.resolve?.alias;
-  if (!Array.isArray(aliases)) {
-    return;
-  }
-  const wildcard = `${FLAMME_ALIAS}/*`;
-  for (const entry of aliases) {
-    if (entry.find === FLAMME_ALIAS) {
-      entry.replacement = runtimeDir;
-    } else if (entry.find === wildcard) {
-      entry.replacement = join(runtimeDir, '*');
-    }
-  }
 }
 
 /** The object form of the injected aliases. */

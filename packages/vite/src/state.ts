@@ -26,6 +26,13 @@ export interface RecordModuleLike {
   readonly exports?: readonly string[];
 }
 
+/** Explicit lifecycle state for initial codegen / manifest preparation. */
+export type PreparationState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'preparing'; readonly promise: Promise<void> }
+  | { readonly status: 'ready' }
+  | { readonly status: 'failed' };
+
 /** Shared plugin state, created by {@link createPluginState}. */
 export interface PluginState {
   /** The user's plugin options. */
@@ -78,10 +85,10 @@ export interface PluginState {
   server: DevServerLike | undefined;
   /** The HMR runner, once `configureServer` ran. */
   runner: HmrRunner | undefined;
-  /** `true` once initial codegen or manifest loading has completed for this plugin instance. */
-  prepared: boolean;
-  /** Single-flight preparation promise shared across concurrent serve-mode hooks (such as Vitest). */
-  preparePromise: Promise<void> | undefined;
+  /** The `runtimeDir` captured into Vite's alias entries during `config`. */
+  injectedRuntimeDir: string | undefined;
+  /** Explicit preparation lifecycle state for initial codegen or manifest loading. */
+  preparation: PreparationState;
 }
 
 /** Creates the shared state for one `flamme()` call. */
@@ -108,8 +115,8 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     warn: undefined,
     server: undefined,
     runner: undefined,
-    prepared: false,
-    preparePromise: undefined,
+    injectedRuntimeDir: undefined,
+    preparation: { status: 'idle' },
   };
 }
 

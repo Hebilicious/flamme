@@ -64,6 +64,34 @@ function matchEmittedPath(
 }
 
 /**
+ * Extracts the subpath relative to `$flamme` or any known `runtimeDir` prefix (stripping query
+ * strings), returning `''` for the root barrel and `undefined` when `specifier` does not match.
+ */
+export function flammeRuntimeSubpath(
+  specifier: string,
+  runtimeDirs: readonly string[],
+): string | undefined {
+  const cleanSpec = splitId(specifier).file;
+  if (cleanSpec === '$flamme' || cleanSpec === '$flamme/') {
+    return '';
+  }
+  if (cleanSpec.startsWith('$flamme/')) {
+    return cleanSpec.slice('$flamme/'.length);
+  }
+  const normalizedSpec = cleanSpec.replaceAll('\\', '/').replace(/\/+$/u, '');
+  for (const dir of runtimeDirs) {
+    const normalizedRoot = resolve(dir).replaceAll('\\', '/').replace(/\/+$/u, '');
+    if (normalizedSpec === normalizedRoot) {
+      return '';
+    }
+    if (normalizedSpec.startsWith(`${normalizedRoot}/`)) {
+      return normalizedSpec.slice(normalizedRoot.length + 1);
+    }
+  }
+  return undefined;
+}
+
+/**
  * Resolves `$flamme/...` and relative imports originating from an in-memory virtual module.
  *
  * Relative imports that stay inside the virtual tree resolve to `\0flamme:mem:...`; relative
@@ -75,29 +103,14 @@ export function resolveMemorySpecifier(
   importer: string | undefined,
   runtimeDir: string | undefined,
   emittedFiles: ReadonlyMap<string, string>,
+  extraRuntimeDirs: readonly string[] = [],
 ): string | null {
-  const cleanSpec = splitId(specifier).file;
-  if (cleanSpec === '$flamme' || cleanSpec === '$flamme/') {
-    const found = matchEmittedPath('index.ts', emittedFiles);
+  const runtimeDirs =
+    runtimeDir === undefined ? extraRuntimeDirs : [runtimeDir, ...extraRuntimeDirs];
+  const subpath = flammeRuntimeSubpath(specifier, runtimeDirs);
+  if (subpath !== undefined) {
+    const found = matchEmittedPath(subpath.length === 0 ? 'index.ts' : subpath, emittedFiles);
     return found === undefined ? null : toMemoryId(found);
-  }
-  if (cleanSpec.startsWith('$flamme/')) {
-    const rest = cleanSpec.slice('$flamme/'.length);
-    const found = matchEmittedPath(rest, emittedFiles);
-    return found === undefined ? null : toMemoryId(found);
-  }
-  if (runtimeDir !== undefined) {
-    const normalizedRoot = resolve(runtimeDir).replaceAll('\\', '/').replace(/\/+$/u, '');
-    const normalizedSpec = cleanSpec.replaceAll('\\', '/').replace(/\/+$/u, '');
-    if (normalizedSpec === normalizedRoot) {
-      const found = matchEmittedPath('index.ts', emittedFiles);
-      return found === undefined ? null : toMemoryId(found);
-    }
-    if (normalizedSpec.startsWith(`${normalizedRoot}/`)) {
-      const rest = normalizedSpec.slice(normalizedRoot.length + 1);
-      const found = matchEmittedPath(rest, emittedFiles);
-      return found === undefined ? null : toMemoryId(found);
-    }
   }
   if (importer === undefined || !specifier.startsWith('.')) {
     return null;

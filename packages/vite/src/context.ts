@@ -48,10 +48,16 @@ export interface ResolvedConfigLike {
   readonly plugins: readonly { readonly name: string }[];
   /** Vite's logger. */
   readonly logger: { warn(message: string): void; info(message: string): void };
-  /** Resolved alias entries, updated when `config.root` or `projectDir` changes after `config`. */
-  readonly resolve?: {
-    readonly alias?: readonly { find: string | RegExp; replacement: string }[];
-  };
+}
+
+/** Minimal resolver context used when remapping stale `config`-hook alias paths. */
+export interface ResolveContextLike {
+  /** Delegates resolution to Vite's resolver pipeline. */
+  resolve(
+    source: string,
+    importer?: string,
+    options?: { readonly skipSelf?: boolean },
+  ): Promise<{ readonly id: string } | null>;
 }
 
 /** A dev-server stand-in: only the members the HMR path uses. */
