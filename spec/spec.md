@@ -1505,7 +1505,7 @@ export interface CompilerPlugin {
   afterEmit?(context: PluginContext): unknown
 }
 
-/** The context every run-level hook receives. `documents` grows while `transformDocument` runs. */
+/** The context every run-level hook receives. */
 export interface PluginContext extends EmitContext {
   readonly documents: readonly IrDocument[]
   readonly rawDocuments: readonly RawDocument[]
@@ -1611,10 +1611,9 @@ awaits a hook that returns a promise before it starts the next one. The built-in
 `transformDocument`, `validate`) fails fast with `FLM2005` naming the plugin and hook. A plugin that
 throws, or whose hook rejects, also fails the run with one `FLM2005` error diagnostic naming the
 plugin and hook: `Compiler plugin "<name>" failed in <hook>: <message>`, located at
-`flamme.config.ts:1:1`. The run continues so every remaining diagnostic is still reported, and
-the error severity stops the write: nothing is written and the previous tree stays intact. The host is
-also the only writer of the generated tree (`beforeEmit` fills `EmitBag`, one stage writes it), which is
-what makes that guarantee hold for every hook.
+`flamme.config.ts:1:1`. Pre-emit errors stop the write so nothing is written and the previous tree
+stays intact; `afterEmit` runs after the write and does not roll back already-written files. The host
+is also the only writer of the generated tree (`beforeEmit` fills `EmitBag`, one stage writes it).
 
 This seam is deliberately smaller than Houdini's Go plugin SDK, which proves the hooks are enough to
 build a framework layer `[houdini-architecture.md F]`; a Vue framework layer does not need a plugin
