@@ -1486,9 +1486,7 @@ function cleanHtmlLineForMarkdown(line: string): string | null {
     return null;
   }
   const proofRowMatch =
-    /^<li\b[^>]*><code\b[^>]*>([^<]+)<\/code><span\b[^>]*>([\s\S]*?)<\/span><\/li>$/i.exec(
-      trimmed,
-    );
+    /^<li\b[^>]*><code\b[^>]*>([^<]+)<\/code><span\b[^>]*>([\s\S]*?)<\/span><\/li>$/i.exec(trimmed);
   if (proofRowMatch !== null) {
     const id = decodeHtmlEntities(proofRowMatch[1] ?? '').trim();
     const desc = decodeHtmlEntities(stripInlineHtmlForMarkdown(proofRowMatch[2] ?? ''))
