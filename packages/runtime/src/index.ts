@@ -223,6 +223,7 @@ export type { FragmentDeferredSnapshot, SerializedDeferredOccurrence } from './d
 export type {
   SerializedDeferredSettlement,
   SerializedSsrBootstrap,
+  SerializedStreamListPatch,
   SerializedStreamPatch,
   SsrDeferredStream,
   SsrDeferredStreamState,
