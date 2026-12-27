@@ -519,6 +519,119 @@ describe('the client surface', () => {
     off1();
   });
 
+  it('forwards per-operation context and headers through query, mutate, store.send, subscribe, and plugins', async () => {
+    const mock = createMockTransport();
+    const pluginSeen: {
+      readonly op: string;
+      readonly context: Readonly<Record<string, unknown>> | undefined;
+      readonly headers: Readonly<Record<string, string>> | undefined;
+    }[] = [];
+    const subRequests: {
+      readonly op: string;
+      readonly context: Readonly<Record<string, unknown>> | undefined;
+      readonly headers: Readonly<Record<string, string>> | undefined;
+    }[] = [];
+
+    let onSubOpen!: () => void;
+    const subOpened = new Promise<void>((resolve) => {
+      onSubOpen = resolve;
+    });
+    const client = createClient({
+      fetch: mock.fetch,
+      subscribe: (request) => {
+        subRequests.push({
+          op: request.operationName,
+          context: request.context,
+          headers: request.headers,
+        });
+        onSubOpen();
+        return () => {};
+      },
+      plugins: [
+        {
+          name: 'context-recorder',
+          beforeNetwork: (ctx) => {
+            pluginSeen.push({
+              op: ctx.artifact.name,
+              context: ctx.context,
+              headers: ctx.headers,
+            });
+          },
+        },
+      ],
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+    });
+
+    mock.respond('Info', { data: infoPayload() });
+    await client.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      context: { skipAuth: true },
+      headers: { 'x-op': 'query' },
+    });
+
+    mock.respond('ToggleFavorite', { data: togglePayload(1, true) });
+    await client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      context: { csrf: 'm1' },
+      headers: { 'x-op': 'mutation' },
+    });
+
+    const store = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
+    mock.respond('Info', { data: infoPayload({ name: 'Ivysaur' }) });
+    await store.send({
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { source: 'store' },
+      headers: { 'x-op': 'send' },
+    });
+    store.cleanup();
+
+    const subArtifact = {
+      ...infoArtifact(),
+      name: 'SpeciesWatch',
+      kind: 'subscription' as const,
+      rootType: 'Subscription',
+    };
+    const closeSub = client.subscribe(subArtifact, {
+      variables: INFO_VARIABLES,
+      context: { channel: 'live' },
+      headers: { 'x-op': 'subscribe' },
+    });
+    await subOpened;
+    closeSub();
+
+    expect(pluginSeen).toEqual([
+      { op: 'Info', context: { skipAuth: true }, headers: { 'x-op': 'query' } },
+      { op: 'ToggleFavorite', context: { csrf: 'm1' }, headers: { 'x-op': 'mutation' } },
+      { op: 'Info', context: { source: 'store' }, headers: { 'x-op': 'send' } },
+      { op: 'SpeciesWatch', context: { channel: 'live' }, headers: { 'x-op': 'subscribe' } },
+    ]);
+    expect(
+      mock.requests.map((r) => ({ op: r.operationName, context: r.context, headers: r.headers })),
+    ).toEqual([
+      { op: 'Info', context: { skipAuth: true }, headers: { 'x-op': 'query' } },
+      { op: 'ToggleFavorite', context: { csrf: 'm1' }, headers: { 'x-op': 'mutation' } },
+      { op: 'Info', context: { source: 'store' }, headers: { 'x-op': 'send' } },
+    ]);
+    expect(subRequests).toEqual([
+      { op: 'SpeciesWatch', context: { channel: 'live' }, headers: { 'x-op': 'subscribe' } },
+    ]);
+
+    const plain = subject();
+    plain.mock.respond('ToggleFavorite', { data: togglePayload(1, true) });
+    await plain.client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      context: { fastPathBypass: true },
+      headers: { 'x-csrf': 'tok' },
+    });
+    expect(plain.mock.requests[0]?.context).toEqual({ fastPathBypass: true });
+    expect(plain.mock.requests[0]?.headers).toEqual({ 'x-csrf': 'tok' });
+  });
+
   it('subscribeFragment preserves nested === identity, suppresses unchanged first dirty flush, and resets on clearData', async () => {
     const { client, mock } = subject();
     mock.respond('Info', { data: infoPayload() });

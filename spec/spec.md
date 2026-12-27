@@ -2254,6 +2254,10 @@ export interface TransportRequest {
   readonly hash: string
   readonly variables: Readonly<Record<string, unknown>>
   readonly artifact: Artifact
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers merged over transport-level headers by `createFetchTransport`. */
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 export interface TransportResponse {
@@ -2428,6 +2432,8 @@ export interface QueryOptions<TInput = Variables> {
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal
   readonly fetch?: TransportFn
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 type TypedQueryOptions<TInput> =
@@ -2443,6 +2449,8 @@ export interface MutationOptions<TInput = Variables> {
   readonly optimistic?: Readonly<Record<string, unknown>>
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 
@@ -2464,6 +2472,10 @@ export interface RequestContext<TData = unknown> {
   readonly variables: Variables
   readonly policy: CachePolicy
   readonly signal: AbortSignal
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly headers?: Readonly<Record<string, string>>
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number
   /** The request was created with `setup: true`. */
@@ -2577,6 +2589,8 @@ export interface SendOptions<TData> {
     readonly applyUpdates?: readonly ('append' | 'prepend')[]
   }
   readonly optimistic?: Readonly<Record<string, unknown>>
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 

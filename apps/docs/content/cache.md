@@ -247,13 +247,20 @@ Precedence for queries: per-call option -> `@cache(policy:)` -> `defaultCachePol
 
 Pass `pollInterval` (ms) to `useQuery` for visibility-aware polling that pauses automatically in hidden tabs. Enable `refetchOnFocus` and `refetchOnReconnect` globally on `createFlamme` / `createClient` or per query.
 
-`createFetchTransport` also supports CDN-cacheable GET queries (`preferGetForQueries: true | 'apq'`) and automatic `graphql-multipart-request-spec` file uploads whenever `variables` contain `File` or `Blob` instances:
+`createFetchTransport` also supports dynamic per-request endpoint resolution (`url: (request) => string`), an `onResponse(response, request)` hook (invoked on every HTTP response including non-2xx and APQ retries before body classification, e.g. for rotating CSRF tokens), CDN-cacheable GET queries (`preferGetForQueries: true | 'apq'`), and automatic `graphql-multipart-request-spec` file uploads whenever `variables` contain `File` or `Blob` instances. Pass per-operation `context` and `headers` in `client.query`, `client.mutate`, `client.subscribe`, or `store.send` to forward metadata to `ClientPlugin` hooks and `TransportRequest` (per-operation `headers` override transport-level `headers` case-insensitively):
 
 ```ts:src/client.ts
 import { createFetchTransport } from '@flamme-graphql/runtime';
 
+let csrfToken = '';
+
 const fetch = createFetchTransport({
-  url: '/graphql',
+  url: (request) => (request.context?.['tenant'] ? `/graphql/${String(request.context['tenant'])}` : '/graphql'),
+  headers: () => (csrfToken ? { 'x-csrf-token': csrfToken } : {}),
+  onResponse: (response) => {
+    const next = response.headers.get('x-csrf-token');
+    if (next) csrfToken = next;
+  },
   preferGetForQueries: 'apq',
 });
 ```

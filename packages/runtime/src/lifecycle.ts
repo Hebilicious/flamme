@@ -656,6 +656,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       policy: init.policy,
       subscriptionPolicy: init.subscriptionPolicy ?? init.policy,
       signal: init.controller.signal,
+      ...(init.options.context === undefined ? {} : { context: init.options.context }),
+      ...(init.options.headers === undefined ? {} : { headers: init.options.headers }),
       requestId: init.requestId,
       ...(DEV && init.correlationId !== undefined ? { correlationId: init.correlationId } : {}),
       ...(DEV && init.cause !== undefined ? { cause: init.cause } : {}),
@@ -683,7 +685,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       commitBackground: (patch) => this.#write(patch, false),
       fetchNetwork: async (): Promise<TransportResponse> =>
         this.#client.config.fetch(
-          buildRequest(this.#artifact, init.resolved),
+          buildRequest(this.#artifact, init.resolved, {
+            ...(init.options.context === undefined ? {} : { context: init.options.context }),
+            ...(init.options.headers === undefined ? {} : { headers: init.options.headers }),
+          }),
           init.controller.signal,
         ),
       installSubscription: (dispose) => this.#installSubscription(dispose),
