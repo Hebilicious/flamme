@@ -70,9 +70,9 @@ describe('declaration sidecars', () => {
 
   it('skips schema and document sidecars outside projectDir and inlines schema types', async () => {
     const project = await createFixtureProject({
-      'app-api/schema.graphql': 'type Query { ping: String! }\n',
-      'app-api/External.gql': 'query External { ping }\n',
-      'app/src/Ping.gql': 'query Ping { ping }\n',
+      'app-api/schema.graphql': 'enum Status { OK FAIL }\ntype Query { status: Status! }\n',
+      'app-api/External.gql': 'query External { status }\n',
+      'app/src/Ping.gql': 'query Ping { status }\n',
     });
     try {
       const appDir = join(project.root, 'app');
@@ -90,7 +90,8 @@ describe('declaration sidecars', () => {
       expect(existsSync(join(project.root, 'app-api/schema.d.graphql.ts'))).toBe(false);
       expect(existsSync(join(project.root, 'app-api/External.d.gql.ts'))).toBe(false);
       const operationDts = await readFile(operationSidecar, 'utf8');
-      expect(operationDts).toContain('readonly ping: string;');
+      expect(operationDts).toContain('type Status$options = "OK" | "FAIL";');
+      expect(operationDts).toContain('readonly status: Status$options;');
       expect(operationDts).not.toContain('app-api/schema.graphql');
     } finally {
       await project.dispose();
