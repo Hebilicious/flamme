@@ -1900,9 +1900,11 @@ and each embedded element are then inlined inside that record. The rule is:
 | an explicit `@list(name:)` field | the list membership is a synthetic `List:<name>` record; the elements are records when keyed, inlined when embedded |
 
 This is also why a fragment may target an embedded type: `fragment MoveDisplay on SpeciesMove` reads its
-fields from the inlined object. A spread on the **embedded type itself** has no record id to name, so no
-` $fragments` reference is generated for it (`FLM1023`, §9.2) and its fields stay readable only through
-the unmasked read, which inlines them into the parent's selection.
+fields from the inlined object. A masked spread on a non-root **embedded type itself** has no record id
+to name, so no ` $fragments` reference is generated for it (`FLM1023`, §9.2) and its fields stay
+readable only through the unmasked read, which inlines them into the parent's selection. Root operation
+types (`Query`, `Mutation`, `Subscription`, addressed at `_ROOT_`) and unmasked spreads (`@mask_disable`
+or `defaultFragmentMasking: 'disable'`) do not emit `FLM1023`.
 
 **Inlining stops at the field value.** A **keyed** composite reached *through* an embedded ancestor is
 still a record: `node` on an embedded `SpeciesMoveEdge` is written like any other keyed composite, and

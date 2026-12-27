@@ -1368,8 +1368,40 @@ fn root_type_of(definition: &Definition, view: &SchemaView) -> Option<String> {
 
 /// True when nothing a spread can land on is addressable (§4.5.1, K1).
 fn unaddressable_type(view: &SchemaView, type_name: &str) -> bool {
+    if view.is_root_type(type_name) {
+        return false;
+    }
     let concrete = view.possible_types(type_name);
-    !concrete.is_empty() && concrete.iter().all(|name| view.is_embedded(name))
+    !concrete.is_empty()
+        && concrete.iter().all(|name| !view.is_root_type(name) && view.is_embedded(name))
+}
+
+/// True when `field` is a declared non-list scalar or enum field on every possible concrete type
+/// of `parent`.
+fn has_leaf_field(view: &SchemaView, parent: &str, field: &str) -> bool {
+    let concrete = view.possible_types(parent);
+    !concrete.is_empty()
+        && concrete.iter().all(|type_name| {
+            view.field_def(type_name, field).is_some_and(|entry| {
+                let unwrapped = match &entry.type_node {
+                    TypeNode::NonNull(inner) => inner.type_node.as_ref(),
+                    other => other,
+                };
+                matches!(unwrapped, TypeNode::Named(named) if view.is_leaf(&named.name.value))
+            })
+        })
+}
+
+/// Builds the `FLM1023` hint without recommending a non-existent `id` key field.
+fn unaddressable_hint(view: &SchemaView, parent: &str) -> String {
+    if has_leaf_field(view, parent, "id") {
+        return format!(
+            "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [\"id\"] }} }}) to make the fragment addressable, or use @mask_disable"
+        );
+    }
+    format!(
+        "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [...] }} }}) to make the fragment addressable, or use @mask_disable"
+    )
 }
 
 /// FLM1005: a type that declares key fields the selection cannot provide.
@@ -2330,6 +2362,13 @@ impl<'a> SchemaView<'a> {
             OperationType::Mutation => self.mutation_type.clone(),
             OperationType::Subscription => self.subscription_type.clone(),
         }
+    }
+
+    /// True when `name` is one of the schema's root operation types.
+    fn is_root_type(&self, name: &str) -> bool {
+        self.query_type.as_deref() == Some(name)
+            || self.mutation_type.as_deref() == Some(name)
+            || self.subscription_type.as_deref() == Some(name)
     }
 }
 
@@ -3642,22 +3681,21 @@ fn walk_spread(
     check_bindings(ctx, spread, &name, diagnostics);
     check_alias(ctx, spread, &name, parent_type, diagnostics);
     check_spread_condition_scope(ctx, spread, &name, diagnostics);
-    if let Some(parent) = parent_type {
-        if unaddressable_type(view, parent) {
-            diagnostics.push(
-                DiagnosticInput::warning(
-                    "FLM1023",
-                    format!(
-                        "Fragment \"{name}\" is spread on \"{parent}\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it."
-                    ),
-                    ctx.at(spread.loc),
-                )
-                .with_hint(format!(
-                    "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [\"id\"] }} }}) to make the fragment addressable, or keep selecting its fields in the parent"
-                ))
-                .build(),
-            );
-        }
+    if spread_hands_out_reference(ctx, spread)
+        && let Some(parent) = parent_type
+        && unaddressable_type(view, parent)
+    {
+        diagnostics.push(
+            DiagnosticInput::warning(
+                "FLM1023",
+                format!(
+                    "Fragment \"{name}\" is spread on \"{parent}\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it."
+                ),
+                ctx.at(spread.loc),
+            )
+            .with_hint(unaddressable_hint(view, parent))
+            .build(),
+        );
     }
 }
 

@@ -287,20 +287,7 @@
     "contents": "{\n  \"compilerOptions\": {\n    \"paths\": {\n      \"$flamme\": [\n        \"./index.ts\"\n      ],\n      \"$flamme/*\": [\n        \"./*\"\n      ]\n    },\n    \"rootDirs\": [\n      \"..\",\n      \".\"\n    ],\n    \"target\": \"ES2023\",\n    \"lib\": [\n      \"ES2023\"\n    ],\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"bundler\",\n    \"moduleDetection\": \"force\",\n    \"resolveJsonModule\": true,\n    \"types\": [],\n    \"strict\": true,\n    \"noUncheckedIndexedAccess\": true,\n    \"exactOptionalPropertyTypes\": true,\n    \"noImplicitOverride\": true,\n    \"noImplicitReturns\": true,\n    \"noFallthroughCasesInSwitch\": true,\n    \"noUnusedLocals\": true,\n    \"noUnusedParameters\": true,\n    \"useUnknownInCatchVariables\": true,\n    \"verbatimModuleSyntax\": true,\n    \"isolatedModules\": true,\n    \"noEmit\": true,\n    \"skipLibCheck\": true,\n    \"forceConsistentCasingInFileNames\": true\n  },\n  \"include\": [\n    \"ambient.d.ts\",\n    \"index.ts\",\n    \"props.ts\",\n    \"runtime/index.ts\",\n    \"artifacts/**/*.ts\",\n    \"graphql/**/*.ts\",\n    \"../src/**/*.ts\",\n    \"../src/**/*.vue\",\n    \"../test/**/*.ts\",\n    \"../vite.config.ts\"\n  ]\n}\n"
    }
   ],
-  "diagnostics": [
-   {
-    "code": "FLM1023",
-    "severity": "warning",
-    "message": "Fragment \"QueryFrag\" is spread on \"Query\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it.",
-    "location": {
-     "file": "src/Board.gql",
-     "line": 2,
-     "column": 3,
-     "length": 1
-    },
-    "hint": "give \"Query\" a key field (schema @key or types: { Query: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
-   }
-  ],
+  "diagnostics": [],
   "artifacts": [
    {
     "name": "Board",
@@ -1170,7 +1157,7 @@
      "column": 6,
      "length": 1
     },
-    "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
+    "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [...] } }) to make the fragment addressable, or use @mask_disable"
    }
   ],
   "artifacts": [

@@ -359,7 +359,7 @@
    "column": 7,
    "length": 1
   },
-  "hint": "give \"PageInfo\" a key field (schema @key or types: { PageInfo: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
+  "hint": "give \"PageInfo\" a key field (schema @key or types: { PageInfo: { keys: [...] } }) to make the fragment addressable, or use @mask_disable"
  },
  {
   "code": "FLM1007",
