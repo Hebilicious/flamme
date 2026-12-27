@@ -48,32 +48,6 @@ interface AuthSession {
   refreshAccessToken(): Promise<string | null>;
 }
 
-function abortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
-}
-
-function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    return Promise.reject(abortReason(signal));
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      reject(abortReason(signal));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(error);
-      },
-    );
-  });
-}
-
 function hasUnauthenticatedError(response: TransportResponse): boolean {
   return (
     response.errors?.some(
@@ -98,17 +72,30 @@ export function createAuthTransport(
 
   function refreshOnce(signal: AbortSignal): Promise<string | null> {
     if (signal.aborted) {
-      return Promise.reject(abortReason(signal));
+      return Promise.reject(
+        signal.reason ?? new DOMException('Aborted', 'AbortError'),
+      );
     }
-    if (refreshInFlight === null) {
-      const pending = session.refreshAccessToken().finally(() => {
-        if (refreshInFlight === pending) {
-          refreshInFlight = null;
-        }
-      });
-      refreshInFlight = pending;
-    }
-    return awaitWithSignal(refreshInFlight, signal);
+    const pending = (refreshInFlight ??= session
+      .refreshAccessToken()
+      .finally(() => {
+        refreshInFlight = null;
+      }));
+    return new Promise<string | null>((resolve, reject) => {
+      const onAbort = () =>
+        reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      signal.addEventListener('abort', onAbort, { once: true });
+      pending.then(
+        (token) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(token);
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+      );
+    });
   }
 
   return async (request, signal) => {
