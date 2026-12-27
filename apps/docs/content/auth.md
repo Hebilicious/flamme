@@ -45,7 +45,33 @@ import {
 
 interface AuthSession {
   getAccessToken(): string | null;
-  refreshAccessToken(signal: AbortSignal): Promise<string | null>;
+  refreshAccessToken(): Promise<string | null>;
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+}
+
+function awaitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(abortReason(signal));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(abortReason(signal));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function hasUnauthenticatedError(response: TransportResponse): boolean {
@@ -71,12 +97,18 @@ export function createAuthTransport(
   let refreshInFlight: Promise<string | null> | null = null;
 
   function refreshOnce(signal: AbortSignal): Promise<string | null> {
-    if (refreshInFlight === null) {
-      refreshInFlight = session.refreshAccessToken(signal).finally(() => {
-        refreshInFlight = null;
-      });
+    if (signal.aborted) {
+      return Promise.reject(abortReason(signal));
     }
-    return refreshInFlight;
+    if (refreshInFlight === null) {
+      const pending = session.refreshAccessToken().finally(() => {
+        if (refreshInFlight === pending) {
+          refreshInFlight = null;
+        }
+      });
+      refreshInFlight = pending;
+    }
+    return awaitWithSignal(refreshInFlight, signal);
   }
 
   return async (request, signal) => {
@@ -105,7 +137,7 @@ export function createAuthTransport(
 }
 ```
 
-Concurrent `401` responses share one `refreshAccessToken` call, failed retries surface without looping, and APQ, GET queries, `@defer`/`@stream`, multipart uploads, and `AbortSignal` cancellation continue working transparently.
+Concurrent `401` responses share one detached `refreshAccessToken()` call so aborting one caller never cancels the refresh for sibling requests, each caller still honors its own `AbortSignal` while waiting and retrying, failed retries surface without looping, and APQ, GET queries, `@defer`/`@stream`, and multipart uploads continue working transparently.
 
 ## WebSocket authentication (`connectionInit`)
 
@@ -148,12 +180,15 @@ For cookie sessions, pass `credentials: 'include'` to `createFetchTransport`. Du
 ```ts:src/entry-server.ts
 import { createFetchTransport } from '@flamme-graphql/runtime';
 import { createFlamme } from '@flamme-graphql/vue';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 
 export function createRequestFlamme(incomingHeaders: Headers) {
   const cookie = incomingHeaders.get('cookie');
   const authorization = incomingHeaders.get('authorization');
 
   return createFlamme({
+    keys: cacheKeys,
+    defaultKeys,
     fetch: createFetchTransport({
       url: 'https://api.example.com/graphql',
       headers: {
