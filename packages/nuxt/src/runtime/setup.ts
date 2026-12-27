@@ -22,6 +22,7 @@ import {
   createFlamme,
   type FlammeApp,
   type FlammeClientOptions,
+  type FlammeLocalOptions,
   type FlammeOptions,
 } from '@flamme-graphql/vue';
 import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
@@ -86,6 +87,11 @@ export interface FlammeSetupInput {
   readonly prefetchLinks?: boolean;
   /** Whether the Flamme Vue DevTools inspector is enabled in dev builds. Default `true`. */
   readonly devtools?: boolean;
+  /**
+   * Opt-in local-first persistence forwarded to `createFlamme({ local })` only in the browser
+   * (`!server`). Ignored on SSR requests so server clients remain strictly request-scoped.
+   */
+  readonly local?: boolean | FlammeLocalOptions;
 }
 
 /** The endpoints `runtimeConfig.public.flamme` carries. */
@@ -255,11 +261,14 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
   const only = input.clients.length === 1 ? input.clients[0] : undefined;
   const single = only !== undefined && only.name === undefined;
   const devtools = !input.server && input.devtools !== false;
+  const local =
+    !input.server && input.local !== undefined && input.local !== false ? input.local : undefined;
   const options: FlammeOptions =
     single && only !== undefined
-      ? { ...optionsOf(only), devtools }
+      ? { ...optionsOf(only), devtools, ...(local === undefined ? {} : { local }) }
       : {
           devtools,
+          ...(local === undefined ? {} : { local }),
           clients: Object.fromEntries(
             input.clients.map((entry) => [entry.name ?? '', optionsOf(entry)]),
           ),
