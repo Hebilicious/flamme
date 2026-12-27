@@ -1229,6 +1229,60 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     });
     client.dispose();
   });
+
+  it('loads lazy loadRefetchArtifact companions on demand, coalesces sibling calls, and retries after loader failure', async () => {
+    const requests: TransportRequest[] = [];
+    const client = createClient({
+      keys: { User: ['id'] },
+      fetch: async (request) => {
+        requests.push(request);
+        return {
+          data: {
+            nodes: [
+              { __typename: 'User', id: '1', name: 'One', bio: 'Bio 1' },
+              { __typename: 'User', id: '2', name: 'Two', bio: 'Bio 2' },
+            ],
+          },
+        };
+      },
+    });
+    const base = makeUserFragment();
+    const companion = base.refetchArtifact!;
+    let loads = 0;
+    let failFirst = true;
+    const { refetchArtifact: _, ...withoutStatic } = base;
+    const lazyFragment: Artifact<'fragment'> = {
+      ...withoutStatic,
+      loadRefetchArtifact: async () => {
+        loads += 1;
+        if (failFirst) {
+          failFirst = false;
+          throw new Error('chunk load failed');
+        }
+        return companion;
+      },
+    };
+    const ref1 = { parent: 'User:1', variables: { locale: 'en', includeExtra: false } };
+    const ref2 = { parent: 'User:2', variables: { locale: 'en', includeExtra: false } };
+    writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'One' });
+    writeFields(client, 'User:2', { __typename: 'User', id: '2', name: 'Two' });
+
+    await expect(client.fetchMissingFields(lazyFragment, ref1)).rejects.toThrow(
+      'chunk load failed',
+    );
+    expect(loads).toBe(1);
+    expect(requests).toHaveLength(0);
+
+    await Promise.all([
+      client.fetchMissingFields(lazyFragment, ref1),
+      client.fetchMissingFields(lazyFragment, ref2),
+    ]);
+    expect(loads).toBe(2);
+    expect(requests).toHaveLength(1);
+    expect(client.readFragment(lazyFragment, ref1).data).toMatchObject({ bio: 'Bio 1' });
+    expect(client.readFragment(lazyFragment, ref2).data).toMatchObject({ bio: 'Bio 2' });
+    client.dispose();
+  });
 });
 
 async function webCryptoSha256(text: string): Promise<string> {

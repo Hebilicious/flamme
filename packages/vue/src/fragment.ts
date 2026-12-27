@@ -34,6 +34,7 @@ import {
   isFragmentRef,
   isLoaded,
   isPending,
+  resolveRefetchArtifact,
   type Artifact,
   type ArtifactData,
   type ArtifactInput,
@@ -260,7 +261,11 @@ function shouldFetchMissingFor(
   target: FragmentReference,
   options: UseFragmentOptions | undefined,
 ): boolean {
-  if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+  if (
+    document.refetchArtifact === undefined &&
+    document.loadRefetchArtifact === undefined &&
+    document.refetchTarget === undefined
+  ) {
     return false;
   }
   if (options?.fetchMissing !== undefined) {
@@ -645,7 +650,10 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       return;
     }
     const target = slot.target;
-    const companion = document.refetchArtifact;
+    const companion = document.refetchArtifact ?? (await resolveRefetchArtifact(document));
+    if (refetchState.kind === 'disposed' || activeSlot !== slot) {
+      return;
+    }
     if (companion === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
@@ -1030,7 +1038,11 @@ export function useFragments<A extends Artifact<'fragment'>>(
     if (refetchState.kind === 'disposed') {
       return;
     }
-    if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+    if (
+      document.refetchArtifact === undefined &&
+      document.loadRefetchArtifact === undefined &&
+      document.refetchTarget === undefined
+    ) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `useFragments(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -1254,14 +1266,19 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     overrideVariables = null;
   });
 
+  const isDisposed = (): boolean => state.kind === 'disposed';
+
   async function refetch(
     variables?: RefetchFragmentVariables<A>,
     refetchOptions?: RefetchFragmentOptions,
   ): Promise<void> {
-    if (state.kind === 'disposed') {
+    if (isDisposed()) {
       return;
     }
-    const companion = artifact.refetchArtifact;
+    const companion = artifact.refetchArtifact ?? (await resolveRefetchArtifact(artifact));
+    if (isDisposed()) {
+      return;
+    }
     if (companion === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,

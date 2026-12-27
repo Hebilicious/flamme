@@ -15,15 +15,16 @@
  * - Loop prevention: any field (including nested paths) still missing after a completed fetch is
  *   recorded in `#attempted` with a dev warning and never fetched again until `clearData()`.
  */
-import type {
-  Artifact,
-  DeferredSpec,
-  FieldSpec,
-  FragmentReference,
-  RecordId,
-  RefetchTargetSpec,
-  SubscriptionSelection,
-  Variables,
+import {
+  resolveRefetchArtifact,
+  type Artifact,
+  type DeferredSpec,
+  type FieldSpec,
+  type FragmentReference,
+  type RecordId,
+  type RefetchTargetSpec,
+  type SubscriptionSelection,
+  type Variables,
 } from './artifact.js';
 import type { Cache, CacheConfig } from './cache.js';
 import {
@@ -848,12 +849,44 @@ export class MissingFieldBatcher {
     ) {
       return Promise.resolve([]);
     }
-    const companion: Artifact<'query'> | undefined =
+    const syncCompanion: Artifact<'query'> | undefined =
       artifact.kind === 'query'
         ? { ...artifact, kind: 'query' }
         : (artifact.refetchArtifact ?? undefined);
-    const target = artifact.refetchTarget ?? companion?.refetchTarget;
-    if (companion === undefined || target === undefined) {
+    if (syncCompanion === undefined) {
+      if (artifact.loadRefetchArtifact === undefined) {
+        return Promise.resolve([]);
+      }
+      return resolveRefetchArtifact(artifact).then((loaded) => {
+        if (loaded === undefined) {
+          return [];
+        }
+        return this.#enqueueWithCompanion(artifact, loaded, reference, options);
+      });
+    }
+    return this.#enqueueWithCompanion(artifact, syncCompanion, reference, options);
+  }
+
+  #enqueueWithCompanion(
+    artifact: Artifact,
+    companion: Artifact<'query'>,
+    reference: FragmentReference,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly force?: boolean;
+      readonly cause?: RequestCause;
+    },
+  ): Promise<readonly GraphQLResponseError[]> {
+    if (
+      this.#state === 'disposed' ||
+      isPending(reference) ||
+      !this.#client.config.enabled ||
+      options?.signal?.aborted === true
+    ) {
+      return Promise.resolve([]);
+    }
+    const target = artifact.refetchTarget ?? companion.refetchTarget;
+    if (target === undefined) {
       return Promise.resolve([]);
     }
 

@@ -859,6 +859,18 @@ fn refetch_target_lit(target: &crate::contract::RefetchTargetSpec) -> Lit {
     obj(entries)
 }
 
+/// True when a fragment explicitly opted in with `@refetchable(queryName: "...")`.
+fn has_explicit_refetchable(document: &IrDocument) -> bool {
+    matches!(
+        document.document.ast.definitions.first(),
+        Some(crate::graphql::ast::Definition::Fragment(fragment))
+            if fragment
+                .directives
+                .iter()
+                .any(|directive| directive.name.value == "refetchable")
+    )
+}
+
 /// The artifact literal itself.
 fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
     let is_query = document.kind == ArtifactKind::Query;
@@ -912,8 +924,16 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
         let _ = companion;
     }
     if let Some(companion) = &document.refetch_companion {
-        entries.push(sep_entry("refetchArtifact", raw("refetchArtifact")));
-        let _ = companion;
+        if has_explicit_refetchable(document) {
+            entries.push(sep_entry("refetchArtifact", raw("refetchArtifact")));
+        } else {
+            entries.push(sep_entry(
+                "loadRefetchArtifact",
+                raw(format!(
+                    "() => import('./{companion}.js').then((module) => module.default)"
+                )),
+            ));
+        }
     }
     if let Some(target) = &document.refetch_target {
         entries.push(sep_entry("refetchTarget", refetch_target_lit(target)));
@@ -1232,7 +1252,9 @@ fn render_artifact(
             "import paginationArtifact from './{companion}.js'"
         ));
     }
-    if let Some(companion) = &document.refetch_companion {
+    if let Some(companion) = &document.refetch_companion
+        && has_explicit_refetchable(document)
+    {
         lines.push(format!(
             "import refetchArtifact from './{companion}.js'"
         ));

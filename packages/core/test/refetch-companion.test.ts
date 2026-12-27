@@ -70,8 +70,11 @@ describe('refetch companions and client-mode @defer (FLM-11)', () => {
     expect(compiled.diagnostics).toEqual([]);
 
     const userCard = await compiled.artifact('UserCard');
-    expect(userCard).toContain("import refetchArtifact from './UserCard_Refetch_Query.js'");
-    expect(userCard).toContain('"refetchArtifact": refetchArtifact');
+    expect(userCard).not.toContain("import refetchArtifact from './UserCard_Refetch_Query.js'");
+    expect(userCard).not.toContain('"refetchArtifact": refetchArtifact');
+    expect(userCard).toContain(
+      '"loadRefetchArtifact": () => import(\'./UserCard_Refetch_Query.js\').then((module) => module.default)',
+    );
     expect(userCard).toContain('"batchField": "nodes"');
     expect(userCard).toContain('"batchArg": "ids"');
 
