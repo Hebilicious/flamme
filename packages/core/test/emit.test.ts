@@ -7,11 +7,12 @@
 
 import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { Cache } from '@flamme-graphql/runtime';
+import { Cache, type SubscriptionSelection } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 
 import type { FlammeConfig } from '../src/config.js';
@@ -272,7 +273,7 @@ describe('emitter', () => {
     }
   });
 
-  it('isolates union and interface inline-fragment branches across emit, omissions, and cache', async () => {
+  it('isolates union and interface inline-fragment branches across emitted artifacts, omissions, and cache', async () => {
     const compiled = await compile({
       'schema.graphql': `
         interface Node { id: ID! }
@@ -308,47 +309,61 @@ describe('emitter', () => {
       `,
       'src/NodeLookup.gql': `
         query NodeLookup($id: ID!) {
+          node(id: $id) { id }
           node(id: $id) {
-            id
             ... on Species { region }
             ... on Trainer { badgeCount }
           }
         }
       `,
+      'src/NestedAbstract.gql': `
+        query NestedAbstract {
+          search {
+            ... on Node {
+              id
+              ... on Species { region }
+            }
+          }
+        }
+      `,
     });
+    async function evaluateSelection(name: string): Promise<SubscriptionSelection> {
+      const js = stripTypeScriptTypes(compiled.artifact(name));
+      const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
+      const mod: unknown = await import(/* @vite-ignore */ url);
+      if (
+        typeof mod === 'object' &&
+        mod !== null &&
+        'default' in mod &&
+        typeof mod.default === 'object' &&
+        mod.default !== null &&
+        'selection' in mod.default &&
+        typeof mod.default.selection === 'object' &&
+        mod.default.selection !== null
+      ) {
+        return mod.default.selection;
+      }
+      throw new Error(`emitted artifact ${name} did not export a default selection`);
+    }
     try {
       expect(compiled.diagnostics).toEqual([]);
-      const unionArtifact = compiled.document('SearchUnion');
-      const cardArtifact = compiled.document('SearchCard');
-      const cardsArtifact = compiled.document('SearchCards');
-      const nodeArtifact = compiled.document('NodeLookup');
-
-      const searchField = unionArtifact.selection.fields?.['search'];
-      expect(Object.keys(searchField?.selection?.fields ?? {})).toEqual(['__typename']);
-      expect(Object.keys(searchField?.abstractFields?.['Species']?.fields ?? {})).toEqual([
-        '__typename',
-        'id',
-        'name',
-        'region',
-      ]);
-      expect(Object.keys(searchField?.abstractFields?.['Trainer']?.fields ?? {})).toEqual([
-        '__typename',
-        'id',
-        'name',
-        'badgeCount',
+      const [unionSel, cardSel, cardsSel, nodeSel, nestedSel] = await Promise.all([
+        evaluateSelection('SearchUnion'),
+        evaluateSelection('SearchCard'),
+        evaluateSelection('SearchCards'),
+        evaluateSelection('NodeLookup'),
+        evaluateSelection('NestedAbstract'),
       ]);
 
-      const cardSource = compiled.artifact('SearchCard');
-      expect(cardSource).toContain('"abstractFields": {');
-      expect(cardArtifact.selection.abstractFields?.['Species']).toBeDefined();
-      expect(cardArtifact.selection.abstractFields?.['Trainer']).toBeDefined();
-      expect(cardArtifact.selection.scalarKeys).toBeUndefined();
+      expect(cardSel.abstractFields?.['Species']).toBeDefined();
+      expect(cardSel.abstractFields?.['Trainer']).toBeDefined();
+      expect(cardSel.scalarKeys).toBeUndefined();
 
       const cache = new Cache({
         keys: { Species: ['id'], Trainer: ['id'], Gym: ['id'], Node: ['id'] },
         defaultKeys: ['id'],
       });
-      cache.registerFragment('SearchCard', cardArtifact.selection);
+      cache.registerFragment('SearchCard', cardSel);
 
       const payload = {
         search: [
@@ -358,12 +373,12 @@ describe('emitter', () => {
         ],
       };
 
-      expect(cache.detectPayloadOmissions(unionArtifact.selection, payload, {}, null)).toEqual([]);
-      expect(cache.detectPayloadOmissions(cardsArtifact.selection, payload, {}, null)).toEqual([]);
+      expect(cache.detectPayloadOmissions(unionSel, payload, {}, null)).toEqual([]);
+      expect(cache.detectPayloadOmissions(cardsSel, payload, {}, null)).toEqual([]);
       expect(
         cache
           .detectPayloadOmissions(
-            unionArtifact.selection,
+            unionSel,
             { search: [{ __typename: 'Trainer', id: 't1', name: 'Ash' }] },
             {},
             null,
@@ -371,29 +386,64 @@ describe('emitter', () => {
           .map((entry) => entry.path),
       ).toEqual([['search', 0, 'badgeCount']]);
 
-      cache.write({ selection: cardsArtifact.selection, data: payload, variables: {} });
-      const cardRead = cache.read<Record<string, unknown>>({
-        selection: cardArtifact.selection,
-        parent: 'Trainer:t1',
-        variables: {},
-      });
-      expect(cardRead.data).toEqual({ id: 't1', name: 'Ash', badgeCount: 8 });
+      cache.write({ selection: cardsSel, data: payload, variables: {} });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: cardSel,
+          parent: 'Trainer:t1',
+          variables: {},
+        }).data,
+      ).toEqual({ id: 't1', name: 'Ash', badgeCount: 8 });
 
       const nodePayload = { node: { __typename: 'Trainer', id: 't1', badgeCount: 8 } };
+      expect(cache.detectPayloadOmissions(nodeSel, nodePayload, { id: 't1' }, null)).toEqual([]);
       expect(
-        cache.detectPayloadOmissions(nodeArtifact.selection, nodePayload, { id: 't1' }, null),
+        cache
+          .detectPayloadOmissions(
+            nodeSel,
+            { node: { __typename: 'Trainer', badgeCount: 8 } },
+            { id: 't1' },
+            null,
+          )
+          .map((entry) => entry.path),
+      ).toEqual([['node', 'id']]);
+      cache.write({ selection: nodeSel, data: nodePayload, variables: { id: 't1' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: nodeSel,
+          parent: '_ROOT_',
+          variables: { id: 't1' },
+        }).data,
+      ).toEqual({ node: { id: 't1', badgeCount: 8 } });
+
+      expect(
+        cache.detectPayloadOmissions(
+          nestedSel,
+          {
+            search: [
+              { __typename: 'Species', id: 's1', region: 'Kanto' },
+              { __typename: 'Trainer', id: 't1' },
+            ],
+          },
+          {},
+          null,
+        ),
       ).toEqual([]);
-      cache.write({
-        selection: nodeArtifact.selection,
-        data: nodePayload,
-        variables: { id: 't1' },
-      });
-      const nodeRead = cache.read<Record<string, unknown>>({
-        selection: nodeArtifact.selection,
-        parent: '_ROOT_',
-        variables: { id: 't1' },
-      });
-      expect(nodeRead.data).toEqual({ node: { id: 't1', badgeCount: 8 } });
+      expect(
+        cache
+          .detectPayloadOmissions(nestedSel, { search: [{ __typename: 'Trainer' }] }, {}, null)
+          .map((entry) => entry.path),
+      ).toEqual([['search', 0, 'id']]);
+      expect(
+        cache
+          .detectPayloadOmissions(
+            nestedSel,
+            { search: [{ __typename: 'Species', id: 's1' }] },
+            {},
+            null,
+          )
+          .map((entry) => entry.path),
+      ).toEqual([['search', 0, 'region']]);
     } finally {
       await compiled.dispose();
     }
