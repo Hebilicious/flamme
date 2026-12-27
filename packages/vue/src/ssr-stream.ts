@@ -403,6 +403,9 @@ export async function* streamDeferredChunks(
       return;
     }
     state = 'cancelled';
+    if (isReadableStream(options.shell) && !options.shell.locked) {
+      void options.shell.cancel().catch(() => undefined);
+    }
     closeStreams();
     try {
       options.onCancel?.();
@@ -424,9 +427,6 @@ export async function* streamDeferredChunks(
   };
   const isAborted = (): boolean => options.signal?.aborted === true;
   if (isAborted()) {
-    if (isReadableStream(options.shell) && !options.shell.locked) {
-      await options.shell.cancel().catch(() => undefined);
-    }
     finishCancelled();
     return;
   }
