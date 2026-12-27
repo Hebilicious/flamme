@@ -2146,8 +2146,27 @@ fn merge_field_directives(existing: &FieldSpec, spec: &FieldSpec) -> Option<Vec<
     } else {
         &right
     };
-    let passthrough: Vec<DirectiveSpec> =
-        base.iter().filter(|directive| !is_when_directive(directive)).cloned().collect();
+    let is_condition = |directive: &DirectiveSpec| matches!(directive.name.as_str(), "include" | "skip");
+    let same_visibility = (existing.visible == Some(true)) == (spec.visible == Some(true));
+    let both_undeferred = existing.defer.is_none() && spec.defer.is_none();
+    let passthrough: Vec<DirectiveSpec> = if same_visibility && both_undeferred {
+        let left_conds: Vec<DirectiveSpec> =
+            left.iter().filter(|directive| is_condition(directive)).cloned().collect();
+        let right_conds: Vec<DirectiveSpec> =
+            right.iter().filter(|directive| is_condition(directive)).cloned().collect();
+        let kept_conds = if !left_conds.is_empty() && left_conds == right_conds {
+            left_conds
+        } else {
+            Vec::new()
+        };
+        let non_cond = base
+            .iter()
+            .filter(|directive| !is_when_directive(directive) && !is_condition(directive))
+            .cloned();
+        kept_conds.into_iter().chain(non_cond).collect()
+    } else {
+        base.iter().filter(|directive| !is_when_directive(directive)).cloned().collect()
+    };
     let left_when: Vec<&DirectiveSpec> =
         left.iter().filter(|directive| is_when_directive(directive)).collect();
     let right_when: Vec<&DirectiveSpec> =

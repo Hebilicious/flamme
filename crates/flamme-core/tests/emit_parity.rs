@@ -639,3 +639,76 @@ fn emit_inputs_imports_used_enums_and_resolves_configured_scalars() {
     .join("\n");
     assert_same_text("emit_inputs", &expected, &output);
 }
+
+#[test]
+fn overlapping_conditional_and_unconditional_inline_branches_stay_order_independent() {
+    let sdl = r#"
+        interface Node { id: ID! }
+        type Species implements Node { id: ID! region: String! }
+        type Trainer implements Node { id: ID! badgeCount: Int! }
+        union SearchResult = Species | Trainer
+        type Query { search: [SearchResult!]! }
+    "#;
+    let first_order = r#"
+        query Q($show: Boolean!) {
+            search {
+                ... on Node @include(if: $show) { identifier: id }
+                ... on Species { identifier: id }
+            }
+        }
+    "#;
+    let second_order = r#"
+        query Q($show: Boolean!) {
+            search {
+                ... on Species { identifier: id }
+                ... on Node @include(if: $show) { identifier: id }
+            }
+        }
+    "#;
+    let compile_one = |doc: &str| {
+        let mut config = RustConfig::default();
+        config.project_dir = "/project".into();
+        let files = vec![flamme_core::extract::SourceFile {
+            relative: "src/Q.gql".into(),
+            absolute: "/project/src/Q.gql".into(),
+            text: doc.into(),
+            size: doc.len() as u64,
+            mtime_ms: 0.0,
+        }];
+        let schema = flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+        let response = support::compile_with(
+            &files,
+            &config,
+            &schema,
+            CompileOptions { include_ir: true, ..Default::default() },
+        );
+        assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+        response.ir_documents.expect("ir").into_iter().next().expect("Q")
+    };
+    let a = compile_one(first_order);
+    let b = compile_one(second_order);
+    for doc in [&a, &b] {
+        let branches = doc
+            .selection
+            .fields
+            .get("search")
+            .and_then(|field| field.abstract_fields.as_ref())
+            .expect("abstract fields");
+        assert!(
+            branches
+                .get("Species")
+                .and_then(|branch| branch.fields.get("identifier"))
+                .and_then(|field| field.directives.as_ref())
+                .is_none(),
+            "unconditional concrete branch must win over conditional interface branch"
+        );
+        assert!(
+            branches
+                .get("Trainer")
+                .and_then(|branch| branch.fields.get("identifier"))
+                .and_then(|field| field.directives.as_ref())
+                .is_some(),
+            "conditional interface branch stays conditional on Trainer"
+        );
+    }
+}
