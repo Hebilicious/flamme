@@ -859,7 +859,12 @@ export class MissingFieldBatcher {
       }
       const resetGeneration = this.#resetGeneration;
       return resolveRefetchArtifact(artifact).then((loaded) => {
-        if (loaded === undefined || this.#resetGeneration !== resetGeneration) {
+        if (
+          loaded === undefined ||
+          this.#resetGeneration !== resetGeneration ||
+          this.#state === 'disposed' ||
+          options?.signal?.aborted === true
+        ) {
           return [];
         }
         return this.#enqueueWithCompanion(artifact, loaded, reference, options);
@@ -878,14 +883,6 @@ export class MissingFieldBatcher {
       readonly cause?: RequestCause;
     },
   ): Promise<readonly GraphQLResponseError[]> {
-    if (
-      this.#state === 'disposed' ||
-      isPending(reference) ||
-      !this.#client.config.enabled ||
-      options?.signal?.aborted === true
-    ) {
-      return Promise.resolve([]);
-    }
     const target = artifact.refetchTarget ?? companion.refetchTarget;
     if (target === undefined) {
       return Promise.resolve([]);

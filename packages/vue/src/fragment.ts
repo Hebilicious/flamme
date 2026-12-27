@@ -670,33 +670,25 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       if (!isCurrentRefetch(generation, controller) || activeSlot !== slot) {
         return;
       }
-      if (companion === undefined) {
-        warnOnce(
-          `fragment-refetch:${artifact.name}`,
-          `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
-            'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
+      if (companion !== undefined) {
+        const outcome = await client.refetchFragment(
+          companion,
+          target,
+          {},
+          {
+            policy: 'NetworkOnly',
+            signal: controller.signal,
+          },
         );
-        refetchState = { kind: 'idle' };
-        manualRefetching.value = false;
-        return;
-      }
-      const outcome = await client.refetchFragment(
-        companion,
-        target,
-        {},
-        {
-          policy: 'NetworkOnly',
-          signal: controller.signal,
-        },
-      );
-      if (!isCurrentRefetch(generation, controller)) {
-        return;
-      }
-      if (outcome.errors !== null && outcome.errors.length > 0) {
-        manualRefetchErrors.value = outcome.errors;
-      }
-      if (activeSlot !== null) {
-        refreshTarget(activeSlot.target);
+        if (!isCurrentRefetch(generation, controller)) {
+          return;
+        }
+        if (outcome.errors !== null && outcome.errors.length > 0) {
+          manualRefetchErrors.value = outcome.errors;
+        }
+        if (activeSlot !== null) {
+          refreshTarget(activeSlot.target);
+        }
       }
       refetchState = { kind: 'idle' };
       manualRefetching.value = false;
@@ -1315,12 +1307,6 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
         return;
       }
       if (companion === undefined) {
-        warnOnce(
-          `fragment-refetch:${artifact.name}`,
-          `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
-            'fragment target implement Node or configure types.<Type>.resolveQuery, add ' +
-            '`@refetchable(queryName: "...")`, and regenerate.',
-        );
         state = { kind: 'idle' };
         refetching.value = false;
         return;
