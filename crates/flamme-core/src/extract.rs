@@ -180,7 +180,13 @@ impl TsconfigPaths {
         }
         let mut visited: Vec<String> = Vec::new();
         Self::load_file(&resolve_path(project_dir, "tsconfig.json"), &mut visited, &mut entries);
-        entries.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        entries.sort_by(|a, b| {
+            let key = |pattern: &str| match pattern.split_once('*') {
+                None => (1u8, pattern.len()),
+                Some((prefix, _)) => (0u8, prefix.len()),
+            };
+            key(&b.0).cmp(&key(&a.0))
+        });
         Self { entries }
     }
 
@@ -212,7 +218,7 @@ impl TsconfigPaths {
             .and_then(|v| v.as_object())
         {
             for (pattern, targets) in paths {
-                if pattern == "*" || entries.iter().any(|(p, _, _)| p == pattern) {
+                if pattern == "*" {
                     continue;
                 }
                 let Some(arr) = targets.as_array() else {
@@ -224,6 +230,7 @@ impl TsconfigPaths {
                     entries.push((pattern.clone(), base_dir.clone(), target_strings));
                 }
             }
+            return;
         }
         let extends_list: Vec<&str> = match json.get("extends") {
             Some(serde_json::Value::String(s)) => vec![s.as_str()],
@@ -232,7 +239,7 @@ impl TsconfigPaths {
             }
             _ => Vec::new(),
         };
-        for ext in extends_list {
+        for ext in extends_list.into_iter().rev() {
             if !is_relative_specifier(ext) {
                 continue;
             }
@@ -242,6 +249,9 @@ impl TsconfigPaths {
                 resolve_path(&dir, &format!("{ext}.json"))
             };
             Self::load_file(&next, visited, entries);
+            if !entries.is_empty() {
+                return;
+            }
         }
     }
 
@@ -3109,14 +3119,16 @@ pub fn extract_project_cached(
                 if candidates.is_empty() {
                     continue;
                 }
-                if let Some(matched) = candidates.iter().find(|candidate| is_included_doc(candidate).1)
-                {
-                    entry.resolved = Some(matched.clone());
+                let chosen = candidates
+                    .iter()
+                    .find(|candidate| std::path::Path::new(candidate).exists())
+                    .unwrap_or(&candidates[0])
+                    .clone();
+                let (rel, ok) = is_included_doc(&chosen);
+                entry.resolved = Some(chosen);
+                if ok {
                     continue;
                 }
-                let first = candidates[0].clone();
-                let (rel, _) = is_included_doc(&first);
-                entry.resolved = Some(first);
                 rel
             }
         };

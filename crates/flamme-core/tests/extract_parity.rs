@@ -620,21 +620,37 @@ fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
         std::fs::write(full, text).unwrap();
     };
     write(
-        "tsconfig.json",
+        "tsconfig.base.json",
         r#"{
+          "compilerOptions": {
+            "paths": {
+              "@/*": ["./src/other/*"]
+            }
+          }
+        }"#,
+    );
+    write(
+        "tsconfig.json",
+        r##"{
+          "extends": "./tsconfig.base.json",
           // JSONC comment and trailing comma
           "compilerOptions": {
             "baseUrl": ".",
             "paths": {
+              "~/*.gql": ["./src/other/*.gql"],
+              "~/q*": ["./src/q*"],
+              "#fallback/*": ["./src/other/*", "./src/*"],
               "~/*": ["./src/*"],
             },
           },
-        }"#,
+        }"##,
     );
     let sdl = "enum Status { ACTIVE }\ntype Query { status: Status! }\n";
     write("schema.graphql", sdl);
     write("src/queries/Foo.gql", "query Foo { status }\n");
-    write("src/other/Excluded.gql", "query Excluded { status }\n");
+    write("src/other/Excluded.graphql", "query Excluded { status }\n");
+    write("src/other/Shadow.gql", "query ShadowExcluded { status }\n");
+    write("src/Shadow.gql", "query ShadowIncluded { status }\n");
     write(
         "src/components/Use.ts",
         [
@@ -681,10 +697,15 @@ fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
     let clean = run(None);
     assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
 
-    let excluded_alias = run(Some("import Ex from '~/other/Excluded.gql'\nexport { Ex }\n"));
+    let excluded_alias = run(Some("import Ex from '~/other/Excluded.graphql'\nexport { Ex }\n"));
     let codes: Vec<&str> = excluded_alias.diagnostics.iter().map(|d| d.code.as_str()).collect();
     assert_eq!(codes, vec!["FLM1017"], "{:?}", excluded_alias.diagnostics);
-    assert!(excluded_alias.diagnostics[0].message.contains("src/other/Excluded.gql"));
+    assert!(excluded_alias.diagnostics[0].message.contains("src/other/Excluded.graphql"));
+
+    let fallback_excluded = run(Some("import Sh from '#fallback/Shadow.gql'\nexport { Sh }\n"));
+    let codes: Vec<&str> = fallback_excluded.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, vec!["FLM1017"], "{:?}", fallback_excluded.diagnostics);
+    assert!(fallback_excluded.diagnostics[0].message.contains("src/other/Shadow.gql"));
 
     let _ = std::fs::remove_dir_all(&root);
 }
