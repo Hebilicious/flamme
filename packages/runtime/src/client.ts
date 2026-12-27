@@ -444,7 +444,11 @@ export class Client {
   mutate<TData, TInput = unknown>(
     artifact: Artifact<'mutation', TData, TInput>,
     ...args: OptionalArtifactInput<TInput> extends true
-      ? [options?: TypedMutationOptions<TInput>]
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+            readonly variables?: ResolvedArtifactInput<TInput>;
+          },
+        ]
       : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>;
   async mutate<TData>(
@@ -1564,13 +1568,8 @@ export type ResolvedArtifactInput<TInput> = unknown extends TInput
     : TInput;
 
 /** `true` when `TInput` has no required keys (`Record<string, never>`, all-optional, or untyped). */
-export type OptionalArtifactInput<TInput> = unknown extends TInput
-  ? true
-  : [TInput] extends [never]
-    ? true
-    : Record<never, never> extends TInput
-      ? true
-      : false;
+export type OptionalArtifactInput<TInput> =
+  Record<never, never> extends ResolvedArtifactInput<TInput> ? true : false;
 
 export interface QueryOptions<TInput = Variables> {
   readonly variables?: TInput;
@@ -1627,14 +1626,6 @@ export interface MutationOptions<TInput = Variables> {
   /** DEV-only causal trigger tag describing why this mutation was sent. */
   readonly cause?: RequestCause;
 }
-
-/** Options for a {@link Client.mutate} call with inferred artifact variables (`variables` optional when all keys are optional or absent). */
-export type TypedMutationOptions<TInput> =
-  OptionalArtifactInput<TInput> extends true
-    ? Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
-        readonly variables?: ResolvedArtifactInput<TInput>;
-      }
-    : MutationOptions<ResolvedArtifactInput<TInput>>;
 
 interface StoreRefetchPolicy {
   readonly refetchOnFocus?: boolean;

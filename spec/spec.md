@@ -2351,7 +2351,11 @@ export class Client {
   mutate<TData, TInput = unknown>(
     artifact: Artifact<'mutation', TData, TInput>,
     ...args: OptionalArtifactInput<TInput> extends true
-      ? [options?: TypedMutationOptions<TInput>]
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+            readonly variables?: ResolvedArtifactInput<TInput>
+          },
+        ]
       : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>
   subscribe<TData, TInput = unknown>(
@@ -2402,19 +2406,14 @@ export interface ObserveOptions<TData> {
   readonly policy?: CachePolicy
 }
 
-export type ResolvedArtifactInput<TInput> = unknown extends TInput
+type ResolvedArtifactInput<TInput> = unknown extends TInput
   ? Variables
   : [TInput] extends [never]
     ? Variables
     : TInput
 
-export type OptionalArtifactInput<TInput> = unknown extends TInput
-  ? true
-  : [TInput] extends [never]
-    ? true
-    : Record<never, never> extends TInput
-      ? true
-      : false
+type OptionalArtifactInput<TInput> =
+  Record<never, never> extends ResolvedArtifactInput<TInput> ? true : false
 
 export interface QueryOptions<TInput = Variables> {
   readonly variables?: TInput
@@ -2426,7 +2425,7 @@ export interface QueryOptions<TInput = Variables> {
   readonly fetch?: TransportFn
 }
 
-export type TypedQueryOptions<TInput> =
+type TypedQueryOptions<TInput> =
   OptionalArtifactInput<TInput> extends true
     ? QueryOptions<ResolvedArtifactInput<TInput>>
     : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
@@ -2440,13 +2439,6 @@ export interface MutationOptions<TInput = Variables> {
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean
 }
-
-export type TypedMutationOptions<TInput> =
-  OptionalArtifactInput<TInput> extends true
-    ? Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
-        readonly variables?: ResolvedArtifactInput<TInput>
-      }
-    : MutationOptions<ResolvedArtifactInput<TInput>>
 ```
 
 `Variables`, `RecordId` and `FragmentKey` are the §3.2 declarations, imported by this package; they are

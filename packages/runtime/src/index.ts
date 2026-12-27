@@ -91,12 +91,10 @@ export type {
   GraphQLResponseError,
   MutationOptions,
   ObserveOptions,
-  OptionalArtifactInput,
   PersistedQueryConfig,
   PersistedQueryOptions,
   PersistedQuerySpec,
   QueryOptions,
-  ResolvedArtifactInput,
   ResolvedClientConfig,
   ResolvedPersistedQueryConfig,
   SubscribeFn,
@@ -104,8 +102,6 @@ export type {
   TransportFn,
   TransportRequest,
   TransportResponse,
-  TypedMutationOptions,
-  TypedQueryOptions,
 } from './client.js';
 
 export { requestStateOf } from './pipeline.js';

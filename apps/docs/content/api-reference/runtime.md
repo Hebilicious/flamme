@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 231
+exports: 227
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -883,7 +883,11 @@ class Client {
   mutate<TData, TInput = unknown>(
     artifact: Artifact<"mutation", TData, TInput>,
     ...args: OptionalArtifactInput<TInput> extends true
-      ? [options?: TypedMutationOptions<TInput>]
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, "variables"> & {
+            readonly variables?: ResolvedArtifactInput<TInput>;
+          },
+        ]
       : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>;
   subscribe<TData, TInput = unknown>(
@@ -1138,20 +1142,6 @@ interface ObserveOptions<TData> {
 }
 ```
 
-### `OptionalArtifactInput`
-
-`type` · `src/client.ts`
-
-```ts
-type OptionalArtifactInput<TInput> = unknown extends TInput
-  ? true
-  : [TInput] extends [never]
-    ? true
-    : Record<never, never> extends TInput
-      ? true
-      : false;
-```
-
 ### `PersistedQueryConfig`
 
 `type` · `src/client.ts`
@@ -1206,18 +1196,6 @@ interface QueryOptions<TInput = Variables> {
     readonly persistMaxAge?: number;
   };
 }
-```
-
-### `ResolvedArtifactInput`
-
-`type` · `src/client.ts`
-
-```ts
-type ResolvedArtifactInput<TInput> = unknown extends TInput
-  ? Variables
-  : [TInput] extends [never]
-    ? Variables
-    : TInput;
 ```
 
 ### `ResolvedClientConfig (@flamme-graphql/runtime)`
@@ -1314,32 +1292,6 @@ interface TransportResponse {
   readonly hasNext?: boolean;
   readonly patches?: AsyncIterable<IncrementalPatch>;
 }
-```
-
-### `TypedMutationOptions`
-
-`type` · `src/client.ts`
-
-```ts
-type TypedMutationOptions<TInput> =
-  OptionalArtifactInput<TInput> extends true
-    ? Omit<MutationOptions<ResolvedArtifactInput<TInput>>, "variables"> & {
-        readonly variables?: ResolvedArtifactInput<TInput>;
-      }
-    : MutationOptions<ResolvedArtifactInput<TInput>>;
-```
-
-### `TypedQueryOptions`
-
-`type` · `src/client.ts`
-
-```ts
-type TypedQueryOptions<TInput> =
-  OptionalArtifactInput<TInput> extends true
-    ? QueryOptions<ResolvedArtifactInput<TInput>>
-    : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, "variables"> & {
-        readonly variables: ResolvedArtifactInput<TInput>;
-      };
 ```
 
 ### `requestStateOf`
