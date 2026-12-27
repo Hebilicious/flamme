@@ -201,7 +201,6 @@ export async function runConfig(
     state.configError = error;
     state.config = fallbackConfig(state.root, state.options);
   }
-  state.schemaFiles.clear();
   const runtimeDir = state.config.runtimeDir;
   if (!isVirtualMode(state)) {
     await writeTsconfig(runtimeDir);
@@ -272,7 +271,6 @@ async function ensureRoutes(state: PluginState): Promise<void> {
   if (config === undefined || state.options.skipCodegen || skipGenerateEnv()) {
     return;
   }
-  state.schemaFiles.clear();
   try {
     const run = await planRoutesFor(config);
     if (isVirtualMode(state)) {
@@ -313,7 +311,6 @@ async function writeRouteFiles(
 /** Applies one codegen run to the shared state. */
 function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): void {
   state.index = run.index;
-  state.schemaFiles.clear();
   if (run.result.files !== undefined) {
     for (const [file, content] of run.result.files) {
       state.emittedFiles.set(file, content);

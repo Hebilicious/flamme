@@ -124,6 +124,18 @@ function splitGlobPrefix(pattern: string): { readonly prefix: string; readonly g
   return { prefix, glob };
 }
 
+/** True when `targetPosix` matches one positive `schemaPath` entry (literal or glob). */
+function matchesSchemaEntry(projectDir: string, entry: string, targetPosix: string): boolean {
+  if (!isGlobPattern(entry)) {
+    const abs = toPosix(isAbsolute(entry) ? entry : resolve(projectDir, entry));
+    return targetPosix === abs;
+  }
+  const { prefix, glob } = splitGlobPrefix(entry);
+  const walkRoot = isAbsolute(prefix) ? prefix : resolve(projectDir, prefix);
+  const rel = toPosix(relative(walkRoot, targetPosix));
+  return !rel.startsWith('..') && rel !== '' && matchesGlob(glob, rel);
+}
+
 /** True when `filePath` matches `schemaPath` (literal path, glob, or array with `!` exclusions). */
 export function matchesSchemaPath(
   projectDir: string,
@@ -136,17 +148,7 @@ export function matchesSchemaPath(
   for (const rawEntry of entries) {
     const negated = rawEntry.startsWith('!');
     const entry = negated ? rawEntry.slice(1) : rawEntry;
-    let hit = false;
-    if (!isGlobPattern(entry)) {
-      const abs = toPosix(isAbsolute(entry) ? entry : resolve(projectDir, entry));
-      hit = target === abs;
-    } else {
-      const { prefix, glob } = splitGlobPrefix(entry);
-      const walkRoot = isAbsolute(prefix) ? prefix : resolve(projectDir, prefix);
-      const rel = toPosix(relative(walkRoot, target));
-      hit = !rel.startsWith('..') && rel !== '' && matchesGlob(glob, rel);
-    }
-    if (hit) {
+    if (matchesSchemaEntry(projectDir, entry, target)) {
       matched = !negated;
     }
   }
@@ -170,7 +172,7 @@ export async function resolveSchemaFiles(
       return { rawEntry, matched };
     }),
   );
-  const resolved: string[] = [];
+  let resolved: string[] = [];
   const seen = new Set<string>();
   const add = (abs: string): void => {
     const key = toPosix(abs);
@@ -182,23 +184,14 @@ export async function resolveSchemaFiles(
   for (const { rawEntry, matched } of expanded) {
     if (rawEntry.startsWith('!')) {
       const negated = rawEntry.slice(1);
-      const negatedAbs = isGlobPattern(negated) ? undefined : toPosix(resolve(projectDir, negated));
-      const { prefix, glob } = isGlobPattern(negated)
-        ? splitGlobPrefix(negated)
-        : { prefix: '.', glob: '' };
-      const negatedRoot = isGlobPattern(negated) ? resolve(projectDir, prefix) : '';
-      const kept = resolved.filter((candidate) => {
-        if (negatedAbs !== undefined) {
-          return toPosix(candidate) !== negatedAbs;
+      resolved = resolved.filter((candidate) => {
+        const key = toPosix(candidate);
+        if (matchesSchemaEntry(projectDir, negated, key)) {
+          seen.delete(key);
+          return false;
         }
-        const rel = toPosix(relative(negatedRoot, candidate));
-        return rel.startsWith('..') || !matchesGlob(glob, rel);
+        return true;
       });
-      resolved.length = 0;
-      seen.clear();
-      for (const item of kept) {
-        add(item);
-      }
       continue;
     }
     if (matched === undefined) {

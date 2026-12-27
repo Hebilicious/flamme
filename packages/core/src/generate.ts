@@ -1131,14 +1131,20 @@ function composedFingerprintOf(composed: readonly RouteDocument[]): string {
   );
 }
 
-/** Content hash of local schema file(s), or `undefined` when absent or unreadable. */
-async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | undefined> {
-  const raw =
+/** Local `schemaPath` or file-backed `schema` entry on `client`, or `undefined` for inline/URL schemas. */
+function schemaSourceRawOf(client: ResolvedConfig): string | readonly string[] | undefined {
+  return (
     client.schemaPath ??
     (typeof client.schema === 'string' &&
     !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(client.schema)
       ? client.schema
-      : undefined);
+      : undefined)
+  );
+}
+
+/** Content hash of local schema file(s), or `undefined` when absent or unreadable. */
+async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | undefined> {
+  const raw = schemaSourceRawOf(client);
   if (raw === undefined) {
     return undefined;
   }
@@ -1166,12 +1172,7 @@ async function watchedFilesOf(run: RustRun, client: ResolvedConfig): Promise<Rea
       watched.add(toPosix(relative(client.projectDir, entry.resolved)));
     }
   }
-  const raw =
-    client.schemaPath ??
-    (typeof client.schema === 'string' &&
-    !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(client.schema)
-      ? client.schema
-      : undefined);
+  const raw = schemaSourceRawOf(client);
   if (raw !== undefined) {
     const schemaFiles = await resolveSchemaFiles(client.projectDir, raw).catch(
       () => [] as readonly string[],

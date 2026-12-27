@@ -2152,30 +2152,6 @@ fn absolute_at(candidate: &Candidate, index: u32) -> Offset {
     }
 }
 
-/// Returns the `&str` slice covered by UTF-16 code-unit offsets `[start, end)`.
-fn utf16_slice(text: &str, start: u32, end: u32) -> &str {
-    let mut utf16 = 0u32;
-    let mut byte_start = text.len();
-    let mut byte_end = text.len();
-    for (byte_index, ch) in text.char_indices() {
-        if utf16 == start {
-            byte_start = byte_index;
-        }
-        if utf16 == end {
-            byte_end = byte_index;
-            break;
-        }
-        utf16 += ch.len_utf16() as u32;
-    }
-    if utf16 == start {
-        byte_start = text.len();
-    }
-    if byte_start > byte_end {
-        return "";
-    }
-    &text[byte_start..byte_end]
-}
-
 /// Parses one candidate into one or more `RawDocument`s, reporting `FLM1011`, `FLM1065`, or `FLM1064`.
 fn documents_from_candidate(
     candidate: &Candidate,
@@ -2268,8 +2244,8 @@ fn documents_from_candidate(
         let Some(loc) = definition.loc() else {
             continue;
         };
-        let slice = utf16_slice(&candidate.text, loc.start, loc.end);
-        let sub_candidate = plain_candidate(slice, candidate.offset + loc.start);
+        let slice = source.slice_utf16(loc.start, loc.end);
+        let sub_candidate = plain_candidate(&slice, candidate.offset + loc.start);
         let Ok(sub_ast) =
             crate::graphql::parse_document_units(&sub_candidate.units, &sub_candidate.text)
         else {
