@@ -14,9 +14,13 @@ import {
   type SerializedRouteErrors,
 } from '@flamme-graphql/router';
 import type {
+  ClientPlugin,
+  FetchHeaders,
   SerializedCache,
   SerializedDeferredOccurrence,
   SsrDeferredStream,
+  SubscribeFn,
+  TransportFn,
 } from '@flamme-graphql/runtime';
 import {
   createFlamme,
@@ -37,13 +41,35 @@ import {
 } from './streaming.js';
 import { createNuxtTransport, type RawFetch } from './transport.js';
 
-/** One client the build declares: its generated name (`undefined` for one schema) and its keys. */
+/** One client the build declares: its generated name (`undefined` for one schema), keys, and merge types. */
 export interface BuildClient {
   readonly name: string | undefined;
   readonly keys: Readonly<Record<string, readonly string[]>>;
+  readonly mergeTypes?: readonly string[];
   readonly defaultKeys: readonly string[];
   readonly schemaHash?: string;
 }
+
+/** Mutable per-client configuration exposed to the Nuxt `flamme:config` runtime hook. */
+export interface FlammeClientConfigContext {
+  /** Client name in a multi-client project, or `undefined` for a single-schema app. */
+  readonly name: string | undefined;
+  /** `true` during SSR, `false` in the browser. */
+  readonly server: boolean;
+  /** Resolved GraphQL endpoint URL (already accounting for `ssrEndpoint`/`ssrEndpoints` on the server). */
+  endpoint: string;
+  /** Static or dynamic per-request HTTP headers merged over forwarded SSR headers. */
+  headers?: FetchHeaders;
+  /** Optional subscription transport (`createWebSocketTransport`, `createSseTransport`, ...). */
+  subscribe?: SubscribeFn;
+  /** Additional `ClientPlugin` instances appended to this client's pipeline. */
+  readonly plugins: ClientPlugin[];
+  /** Optional full `TransportFn` override replacing the default Nuxt `$fetch` transport. */
+  fetch?: TransportFn;
+}
+
+/** Synchronous per-client customizer applied before `createFlamme()` builds each client. */
+export type FlammeClientConfigurator = (context: FlammeClientConfigContext) => void;
 
 /** The part of a Nuxt app the setup reads and writes. */
 export interface NuxtAppLike {
@@ -51,6 +77,7 @@ export interface NuxtAppLike {
   readonly payload: Record<string, unknown>;
   hook(name: 'app:rendered' | 'app:mounted', listener: () => void): unknown;
   hook(name: 'link:prefetch', listener: (to: string) => Promise<void>): unknown;
+  callHook?(name: 'flamme:config', context: FlammeClientConfigContext): Promise<void> | void;
 }
 
 /** Everything the setup needs besides the app. */
@@ -63,6 +90,10 @@ export interface FlammeSetupInput {
   readonly payloadKey: string;
   /** `runtimeConfig.public.flamme`, read defensively. */
   readonly config: unknown;
+  /** Server-private `runtimeConfig.flamme` (carrying `ssrEndpoint`/`ssrEndpoints`), on the server. */
+  readonly serverConfig?: unknown;
+  /** Optional per-client customizer (populated from the Nuxt `flamme:config` runtime hook). */
+  readonly configureClient?: FlammeClientConfigurator;
   /** The incoming request's forwarded headers, on the server. */
   readonly headers: Readonly<Record<string, string | undefined>>;
   /** The incoming request's origin (`https://app.example`), on the server. */
@@ -100,20 +131,113 @@ interface EndpointConfig {
   readonly endpoints: Readonly<Record<string, string>>;
 }
 
+/** Server-only SSR endpoint overrides from `runtimeConfig.flamme`. */
+interface SsrEndpointConfig {
+  readonly ssrEndpoint: string | undefined;
+  readonly ssrEndpoints: Readonly<Record<string, string>>;
+}
+
+function stringMapOf(value: unknown): Readonly<Record<string, string>> {
+  const named: Record<string, string> = {};
+  if (typeof value === 'object' && value !== null) {
+    for (const [name, entry] of Object.entries(value)) {
+      if (typeof entry === 'string') {
+        named[name] = entry;
+      }
+    }
+  }
+  return named;
+}
+
 /** The public runtime config the module wrote, with its defaults. */
 export function endpointsOf(config: unknown): EndpointConfig {
   const record = typeof config === 'object' && config !== null ? config : {};
   const endpoint: unknown = Reflect.get(record, 'endpoint');
   const endpoints: unknown = Reflect.get(record, 'endpoints');
-  const named: Record<string, string> = {};
-  if (typeof endpoints === 'object' && endpoints !== null) {
-    for (const [name, value] of Object.entries(endpoints)) {
-      if (typeof value === 'string') {
-        named[name] = value;
-      }
-    }
+  return {
+    endpoint: typeof endpoint === 'string' ? endpoint : '/graphql',
+    endpoints: stringMapOf(endpoints),
+  };
+}
+
+function ssrEndpointsOf(config: unknown, serverConfig: unknown): SsrEndpointConfig {
+  const record = typeof config === 'object' && config !== null ? config : {};
+  const serverRecord =
+    typeof serverConfig === 'object' && serverConfig !== null ? serverConfig : {};
+  const serverSsrEndpoint: unknown = Reflect.get(serverRecord, 'ssrEndpoint');
+  const fallbackSsrEndpoint: unknown = Reflect.get(record, 'ssrEndpoint');
+  const ssrEndpoint =
+    typeof serverSsrEndpoint === 'string' && serverSsrEndpoint.length > 0
+      ? serverSsrEndpoint
+      : typeof fallbackSsrEndpoint === 'string' && fallbackSsrEndpoint.length > 0
+        ? fallbackSsrEndpoint
+        : undefined;
+  return {
+    ssrEndpoint,
+    ssrEndpoints: {
+      ...stringMapOf(Reflect.get(record, 'ssrEndpoints')),
+      ...stringMapOf(Reflect.get(serverRecord, 'ssrEndpoints')),
+    },
+  };
+}
+
+function resolveEndpoint(
+  config: EndpointConfig,
+  ssr: SsrEndpointConfig,
+  name: string | undefined,
+  server: boolean,
+): string {
+  const clientEndpoint =
+    name === undefined ? config.endpoint : (config.endpoints[name] ?? config.endpoint);
+  if (!server) {
+    return clientEndpoint;
   }
-  return { endpoint: typeof endpoint === 'string' ? endpoint : '/graphql', endpoints: named };
+  if (name === undefined) {
+    return ssr.ssrEndpoint ?? clientEndpoint;
+  }
+  return ssr.ssrEndpoints[name] ?? ssr.ssrEndpoint ?? clientEndpoint;
+}
+
+/**
+ * Runs the async `flamme:config` runtime hook once per build client and returns a synchronous
+ * {@link FlammeClientConfigurator} applying each resolved context inside {@link installFlamme}.
+ */
+export async function prepareFlammeClientConfigs(
+  nuxtApp: Pick<NuxtAppLike, 'callHook'>,
+  input: Pick<FlammeSetupInput, 'clients' | 'config' | 'server' | 'serverConfig'>,
+): Promise<FlammeClientConfigurator> {
+  const config = endpointsOf(input.config);
+  const ssr = ssrEndpointsOf(input.config, input.server ? input.serverConfig : undefined);
+  const resolved = new Map<string, FlammeClientConfigContext>();
+  await Promise.all(
+    input.clients.map(async (entry) => {
+      const context: FlammeClientConfigContext = {
+        name: entry.name,
+        server: input.server,
+        endpoint: resolveEndpoint(config, ssr, entry.name, input.server),
+        plugins: [],
+      };
+      await nuxtApp.callHook?.('flamme:config', context);
+      resolved.set(entry.name ?? '', context);
+    }),
+  );
+  return (target) => {
+    const saved = resolved.get(target.name ?? '');
+    if (saved === undefined) {
+      return;
+    }
+    target.endpoint = saved.endpoint;
+    if (saved.headers !== undefined) {
+      target.headers = saved.headers;
+    }
+    if (saved.subscribe !== undefined) {
+      target.subscribe = saved.subscribe;
+    }
+    if (saved.fetch !== undefined) {
+      target.fetch = saved.fetch;
+    }
+    target.plugins.push(...saved.plugins);
+  };
 }
 
 /** The forwarded request headers that carry a value. */
@@ -238,21 +362,34 @@ export function onResponseEnd(event: unknown, end: () => void): void {
  */
 export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): FlammeApp {
   const config = endpointsOf(input.config);
+  const ssr = ssrEndpointsOf(input.config, input.server ? input.serverConfig : undefined);
   const headers = input.server ? definedHeaders(input.headers) : {};
   const payload: unknown = input.server ? undefined : nuxtApp.payload[input.payloadKey];
 
   const optionsOf = (entry: BuildClient): FlammeClientOptions => {
     const snapshot = snapshotOf(payload, entry.name);
-    const endpoint =
-      entry.name === undefined
-        ? config.endpoint
-        : (config.endpoints[entry.name] ?? config.endpoint);
-    const forwarded = forwardsHeadersTo(endpoint, input.requestOrigin, input.forwardHeadersTo)
+    const context: FlammeClientConfigContext = {
+      name: entry.name,
+      server: input.server,
+      endpoint: resolveEndpoint(config, ssr, entry.name, input.server),
+      plugins: [],
+    };
+    input.configureClient?.(context);
+    const forwarded = forwardsHeadersTo(
+      context.endpoint,
+      input.requestOrigin,
+      input.forwardHeadersTo,
+    )
       ? headers
       : {};
     return {
-      fetch: createNuxtTransport(endpoint, forwarded, input.fetch),
+      fetch:
+        context.fetch ??
+        createNuxtTransport(context.endpoint, forwarded, input.fetch, context.headers),
+      ...(context.subscribe === undefined ? {} : { subscribe: context.subscribe }),
+      ...(context.plugins.length === 0 ? {} : { plugins: context.plugins }),
       keys: entry.keys,
+      ...(entry.mergeTypes === undefined ? {} : { mergeTypes: entry.mergeTypes }),
       defaultKeys: entry.defaultKeys,
       ...(entry.schemaHash === undefined ? {} : { schemaHash: entry.schemaHash }),
       ...(snapshot === undefined ? {} : { hydrate: snapshot }),

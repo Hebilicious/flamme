@@ -17,12 +17,15 @@ function evalLocalFactory(source: string): (name?: string) => unknown {
     createLocalFirst: (options: Record<string, unknown>) => options,
     DEFAULT_KEY: 'flamme.local.v1',
     cacheKeys: {},
+    cacheMerge: [],
     defaultKeys: [],
     schemaHash: '',
     keys0: {},
+    mergeTypes0: [],
     defaults0: [],
     schemaHash0: '',
     keys1: {},
+    mergeTypes1: [],
     defaults1: [],
     schemaHash1: '',
   });
@@ -43,7 +46,7 @@ describe('the #build/flamme.mjs template', () => {
     expect(source).not.toContain('@flamme-graphql/local');
     expect(source).toBe(
       [
-        "import { cacheKeys, defaultKeys, schemaHash } from '$flamme'",
+        "import { cacheKeys, cacheMerge, defaultKeys, schemaHash } from '$flamme'",
         "import '$flamme/routes'",
         '',
         `export const payloadKey = "${PAYLOAD_KEY}"`,
@@ -52,7 +55,7 @@ describe('the #build/flamme.mjs template', () => {
         'export const prefetchLinks = true',
         'export const devtools = true',
         'export const local = false',
-        'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',
+        'export const clients = [{ name: undefined, keys: cacheKeys, mergeTypes: cacheMerge, defaultKeys, schemaHash }]',
         '',
       ].join('\n'),
     );
@@ -69,10 +72,10 @@ describe('the #build/flamme.mjs template', () => {
     });
     expect(source).toContain('export const forwardHeadersTo = ["https://api.example.com"]');
     expect(source).toContain(
-      'import { cacheKeys as keys0, defaultKeys as defaults0, schemaHash as schemaHash0 } from "$flamme/shop"',
+      'import { cacheKeys as keys0, cacheMerge as mergeTypes0, defaultKeys as defaults0, schemaHash as schemaHash0 } from "$flamme/shop"',
     );
     expect(source).toContain(
-      'import { cacheKeys as keys1, defaultKeys as defaults1, schemaHash as schemaHash1 } from "$flamme/cms"',
+      'import { cacheKeys as keys1, cacheMerge as mergeTypes1, defaultKeys as defaults1, schemaHash as schemaHash1 } from "$flamme/cms"',
     );
     expect(source).toContain(
       "import { createLocalFirst, DEFAULT_KEY } from '@flamme-graphql/local'",
@@ -80,7 +83,7 @@ describe('the #build/flamme.mjs template', () => {
     expect(source).toContain('export const prefetchLinks = false');
     expect(source).toContain('export const devtools = false');
     expect(source).toContain(
-      'export const clients = [{ name: "shop", keys: keys0, defaultKeys: defaults0, schemaHash: schemaHash0 }, { name: "cms", keys: keys1, defaultKeys: defaults1, schemaHash: schemaHash1 }]',
+      'export const clients = [{ name: "shop", keys: keys0, mergeTypes: mergeTypes0, defaultKeys: defaults0, schemaHash: schemaHash0 }, { name: "cms", keys: keys1, mergeTypes: mergeTypes1, defaultKeys: defaults1, schemaHash: schemaHash1 }]',
     );
 
     const factory = evalLocalFactory(source);

@@ -17,11 +17,13 @@ declare module '#build/flamme.mjs' {
   export const devtools: boolean;
   /** Opt-in browser-only local-first persistence factory (`flamme.local`). */
   export const local: false | FlammeLocalInput;
-  /** One entry per client: its generated name (`undefined` for one schema) and its cache keys. */
+  /** One entry per client: its generated name (`undefined` for one schema), cache keys, and merge types. */
   export const clients: readonly {
     readonly name: string | undefined;
     readonly keys: Readonly<Record<string, readonly string[]>>;
+    readonly mergeTypes?: readonly string[];
     readonly defaultKeys: readonly string[];
+    readonly schemaHash?: string;
   }[];
 }
 
