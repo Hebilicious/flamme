@@ -192,7 +192,7 @@ function expectsInitialFetch(
     if (seed === undefined) {
       return true;
     }
-    if (seed.hasNext || (seed.errors !== null && !seed.stale)) {
+    if (!seed.stale && (seed.hasNext || seed.errors !== null)) {
       return false;
     }
     return seed.data === null || isPending(seed.data) || seed.stale;
