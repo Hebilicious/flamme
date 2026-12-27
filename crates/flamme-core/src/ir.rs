@@ -821,8 +821,7 @@ impl State<'_> {
         let mut injections: JsObject<FieldSpec> = JsObject::new();
         let mut branches: JsObject<SubscriptionSelection> = JsObject::new();
         if context.root || !context.path.is_empty() {
-            let auto_visible = self.config.default_fragment_masking == "disable"
-                && (!context.path.is_empty() || self.is_fragment);
+            let auto_visible = self.config.default_fragment_masking == "disable";
             fields.insert(
                 TYPENAME,
                 if auto_visible { visible_typename_spec() } else { typename_spec() },
