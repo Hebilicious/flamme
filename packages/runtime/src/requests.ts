@@ -190,99 +190,31 @@ export function dedupeConfigOf(artifact: Artifact): DedupeConfig {
 
 let opaqueMetadataSeq = 0;
 
-/** `` `${artifact.hash}::${stableStringify(variables)}` ``, or the hash alone for `match: 'all'`. */
-export function requestKey(artifact: Artifact, variables: Variables): string {
-  const config = dedupeConfigOf(artifact);
-  return config.match === 'all' ? artifact.hash : `${artifact.hash}::${stableStringify(variables)}`;
-}
-
 /**
- * Dedupe key for one request: identical to {@link requestKey} when neither `context` nor `headers`
- * is present; otherwise includes a canonical metadata suffix (case-insensitive header keys), or a
- * unique opaque key when `context` contains non-JSON-serializable values so concurrent callers with
- * distinct credentials or tenants never share one in-flight request.
+ * Dedupe key for one request: `` `${artifact.hash}::${stableStringify(variables)}` `` (or the hash
+ * alone for `match: 'all'`), isolated with an opaque suffix when `context` is present or a
+ * case-insensitive header suffix when `headers` is present.
  */
-export function requestKeyWithMetadata(
+export function requestKey(
   artifact: Artifact,
   variables: Variables,
-  context: Readonly<Record<string, unknown>> | undefined,
-  headers: Readonly<Record<string, string>> | undefined,
+  context?: Readonly<Record<string, unknown>>,
+  headers?: Readonly<Record<string, string>>,
 ): string {
-  const base = requestKey(artifact, variables);
-  if (context === undefined && headers === undefined) {
-    return base;
-  }
-  const normalizedHeaders =
-    headers === undefined
-      ? undefined
-      : Object.fromEntries(
-          Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
-        );
-  const ctxKey = context === undefined ? '' : serializeMetadataValue(context, new WeakSet());
-  if (ctxKey === null) {
+  const config = dedupeConfigOf(artifact);
+  const base =
+    config.match === 'all' ? artifact.hash : `${artifact.hash}::${stableStringify(variables)}`;
+  if (context !== undefined) {
     opaqueMetadataSeq += 1;
     return `${base}::opaque:${opaqueMetadataSeq}`;
   }
-  const hdrKey = normalizedHeaders === undefined ? '' : stableStringify(normalizedHeaders);
-  return `${base}::ctx:${ctxKey}::hdr:${hdrKey}`;
-}
-
-function serializeMetadataValue(value: unknown, seen: WeakSet<object>): string | null {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
-    return JSON.stringify(value);
+  if (headers === undefined) {
+    return base;
   }
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? JSON.stringify(value) : null;
-  }
-  if (value === undefined) {
-    return 'undefined';
-  }
-  if (typeof value !== 'object') {
-    return null;
-  }
-  if (seen.has(value)) {
-    return null;
-  }
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      const parts: string[] = [];
-      for (const entry of value) {
-        const encoded = serializeMetadataValue(entry, seen);
-        if (encoded === null) {
-          return null;
-        }
-        parts.push(encoded);
-      }
-      return `[${parts.join(',')}]`;
-    }
-    const proto: unknown = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) {
-      return null;
-    }
-    const record = asRecord(value);
-    if (record === null) {
-      return null;
-    }
-    const keys = Object.keys(record).toSorted();
-    if (
-      Object.getOwnPropertySymbols(value).length > 0 ||
-      Object.getOwnPropertyNames(value).length !== keys.length
-    ) {
-      return null;
-    }
-    const entries: string[] = [];
-    for (const key of keys) {
-      const encoded = serializeMetadataValue(record[key], seen);
-      if (encoded === null) {
-        return null;
-      }
-      entries.push(`${JSON.stringify(key)}:${encoded}`);
-    }
-    return `{${entries.join(',')}}`;
-  } finally {
-    seen.delete(value);
-  }
+  const normalized = Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+  );
+  return `${base}::hdr:${stableStringify(normalized)}`;
 }
 
 /** Canonical JSON: object keys are sorted at every depth, so two equal records share one key. */

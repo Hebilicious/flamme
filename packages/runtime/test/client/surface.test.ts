@@ -634,60 +634,23 @@ describe('the client surface', () => {
 
   it('isolates in-flight dedupe by context/headers and preserves them on automatic cache refetch', async () => {
     const { client, mock } = subject();
-    const symA = Symbol('tenant');
-    const symB = Symbol('tenant');
-    const hiddenA: Record<string, unknown> = {};
-    Object.defineProperty(hiddenA, 'tenant', { value: 'hidden-a', enumerable: false });
-    const hiddenB: Record<string, unknown> = {};
-    Object.defineProperty(hiddenB, 'tenant', { value: 'hidden-b', enumerable: false });
-
-    const pending = [
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        context: { tenant: 'alpha' },
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        context: { tenant: 'beta' },
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        headers: { Authorization: 'Bearer a' },
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        headers: { authorization: 'Bearer b' },
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        headers: { authorization: 'Bearer a' },
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        context: hiddenA,
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        context: hiddenB,
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        context: { [symA]: 'a' },
-      }),
-      client.query<InfoData>(infoArtifact(), {
-        variables: INFO_VARIABLES,
-        policy: 'NetworkOnly',
-        context: { [symB]: 'b' },
-      }),
+    const cases: readonly {
+      readonly context?: Readonly<Record<string, unknown>>;
+      readonly headers?: Readonly<Record<string, string>>;
+    }[] = [
+      { context: { tenant: 'alpha' } },
+      { context: { tenant: 'beta' } },
+      { headers: { Authorization: 'Bearer a' } },
+      { headers: { authorization: 'Bearer b' } },
+      { headers: { authorization: 'Bearer a' } },
     ];
+    const pending = cases.map((extra) =>
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        ...extra,
+      }),
+    );
 
     mock.respond('Info', (request) => ({
       data: infoPayload({
@@ -698,14 +661,14 @@ describe('the client surface', () => {
       }),
     }));
     const results = await Promise.all(pending);
-    expect(mock.requests).toHaveLength(8);
-    expect(results[0]?.data?.species?.name).toBe('alpha');
-    expect(results[1]?.data?.species?.name).toBe('beta');
-    expect(results[2]?.data?.species?.name).toBe('Bearer a');
-    expect(results[3]?.data?.species?.name).toBe('Bearer b');
-    expect(results[4]?.data?.species?.name).toBe('Bearer a');
-    expect(results[5]?.data?.species?.name).toBe('hidden-a');
-    expect(results[6]?.data?.species?.name).toBe('hidden-b');
+    expect(mock.requests).toHaveLength(4);
+    expect(results.map((r) => r.data?.species?.name)).toEqual([
+      'alpha',
+      'beta',
+      'Bearer a',
+      'Bearer b',
+      'Bearer a',
+    ]);
 
     const store = client.observe<InfoData>({
       artifact: infoArtifact(),

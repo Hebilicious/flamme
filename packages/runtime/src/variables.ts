@@ -107,10 +107,6 @@ export function wireVariablesOf<TData>(
 export function buildRequest<TData>(
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables,
-  extra?: {
-    readonly context?: Readonly<Record<string, unknown>>;
-    readonly headers?: Readonly<Record<string, string>>;
-  },
 ): TransportRequest {
   return {
     query: artifact.raw,
@@ -118,7 +114,5 @@ export function buildRequest<TData>(
     hash: artifact.hash,
     variables: wireVariablesOf(artifact, variables),
     artifact,
-    ...(extra?.context === undefined ? {} : { context: extra.context }),
-    ...(extra?.headers === undefined ? {} : { headers: extra.headers }),
   };
 }

@@ -25,7 +25,6 @@ import type { QueryResult } from './result.js';
 import {
   dedupeConfigOf,
   requestKey,
-  requestKeyWithMetadata,
   resolveCachePolicy,
   stableStringify,
   type InFlightRequest,
@@ -696,10 +695,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       commitBackground: (patch) => this.#write(patch, false),
       fetchNetwork: async (): Promise<TransportResponse> =>
         this.#client.config.fetch(
-          buildRequest(this.#artifact, init.resolved, {
+          {
+            ...buildRequest(this.#artifact, init.resolved),
             ...(init.options.context === undefined ? {} : { context: init.options.context }),
             ...(init.options.headers === undefined ? {} : { headers: init.options.headers }),
-          }),
+          },
           init.controller.signal,
         ),
       installSubscription: (dispose) => this.#installSubscription(dispose),
@@ -753,7 +753,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     if (registry === undefined) {
       return null;
     }
-    const key = requestKeyWithMetadata(artifact, variables, context, headers);
+    const key = requestKey(artifact, variables, context, headers);
     const existing = registry.get<TData>(key);
     if (existing === undefined) {
       return registry.create<TData>(key, requestId, controller);
