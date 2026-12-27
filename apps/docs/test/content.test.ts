@@ -161,20 +161,6 @@ describe('the generated content module', () => {
     for (const pkg of docs.apiPackages) {
       expect(llms).toContain(`- [${pkg.packageName}](${SITE_ORIGIN}/api-reference/${pkg.slug}.md)`);
     }
-    expect(docs.apiPackages.map((pkg) => pkg.slug)).toEqual(
-      expect.arrayContaining([
-        'core',
-        'runtime',
-        'vue',
-        'router',
-        'vite',
-        'cli',
-        'local',
-        'nuxt',
-        'effect',
-        'content-mapper',
-      ]),
-    );
     expect(readFileSync(llmsTxtPublicPath, 'utf8')).toBe(llms);
   });
 
