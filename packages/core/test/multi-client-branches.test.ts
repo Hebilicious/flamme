@@ -347,6 +347,17 @@ describe('the synthesized root of the generated tree', () => {
     ]);
     expect(quiet.diagnostics).toEqual([]);
     expect(quiet.contents).toContain("typeof import('./shop/artifacts/Info')");
+
+    const asymmetric = mergeAmbient([
+      { ...declaration('shop', 'TeamInfo', true), filename: 'src/shop/teams/Info.gql' },
+      { ...declaration('shop', 'UserInfo', false), filename: 'src/shop/users/Info.gql' },
+      { ...declaration('cms', 'CmsInfo', false), filename: 'src/cms/Info.gql' },
+    ]);
+    expect(asymmetric.diagnostics).toHaveLength(1);
+    expect(asymmetric.diagnostics[0]?.code).toBe('FLM2008');
+    expect(asymmetric.contents).toContain("declare module '*/teams/Info.gql'");
+    expect(asymmetric.contents).toContain("declare module '*/users/Info.gql'");
+    expect(asymmetric.contents).not.toContain("declare module '*/Info.gql'");
   });
 
   it('aggregates the manifest per client and per document', async () => {

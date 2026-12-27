@@ -1984,7 +1984,10 @@ resolves to the second signature and yields `never`, so passing it to a hook is 
 `any`.
 
 `ambient.d.ts` makes standalone `.gql`/`.graphql` operation and fragment imports typeable without a
-wildcard-to-`any` shim, keyed by each file's actual basename with both named and default exports:
+wildcard-to-`any` shim, keyed by each file's actual basename (or shortest unique trailing path
+suffix when multiple folders share a basename) with both named and default exports. Sibling relative
+imports of files that share a basename across folders are typed by `@flamme-graphql/content-mapper`
+or `flamme generate --declarations` sidecars:
 
 ```ts
 declare module '*/Info.gql' {
@@ -4661,7 +4664,7 @@ Rules:
 | Surface | Runtime resolution | Type resolution |
 |---|---|---|
 | `graphql(\`query Info…\`)` inline | the transform replaces the tag with the artifact import | the generated `DocumentMap` keyed lookup in `$flamme` (§4.7); the key is the exact source string, so the lookup is O(1) for the checker instead of an overload table `[extraction-and-vite.md F risk 11]` |
-| `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | the per-basename `declare module '*/Info.gql'` in `.flamme/ambient.d.ts`; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
+| `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | `declare module '*/Info.gql'` (or shortest unique trailing path suffix when multiple folders share a basename) in `.flamme/ambient.d.ts`, with `@flamme-graphql/content-mapper` or `flamme generate --declarations` sidecars typing sibling relative imports of shared basenames; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
 | `import { Info } from '$flamme'` | the artifact barrel | `Info` is re-exported as a **value**, which is what `useQuery(Info, …)` needs; the `$`-suffixed names (`Info$result`, `SpriteInfo$key`, …) are re-exported as types, which is what `defineProps<{ species: SpriteInfo$key }>()` needs |
 | `+page.ts` `export const Page = graphql(\`query Info…\`)` | the artefact is a normal module document; the route generator resolves `Page` to it and the route loads it (§4.3) | the same `DocumentMap` keyed lookup as an inline tag; the tag's source string is the key |
 

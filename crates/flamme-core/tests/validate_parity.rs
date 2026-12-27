@@ -561,13 +561,15 @@ fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_a
     write("src/users/add.graphql", "mutation AddUser { addB }\n");
     write("src/a/shared/get.gql", "query GetA { item { id ...TeamDetails } }\n");
     write("src/b/shared/get.gql", "query GetB { item { id ...UserDetails } }\n");
+    write("Info.gql", "query RootInfo { item { id } }\n");
+    write("src/nested/Info.gql", "query NestedInfo { item { name } }\n");
     let root_posix = flamme_core::offsets::to_posix(&root.to_string_lossy());
     let response = flamme_core::compile_project(&flamme_core::request::CompileRequest {
         route_documents: None,
         config: flamme_core::RustConfig {
             project_dir: root_posix.clone(),
             runtime_dir: format!("{root_posix}/.flamme"),
-            include: vec!["src/**/*.{gql,graphql,vue}".into()],
+            include: vec!["Info.gql".into(), "src/**/*.{gql,graphql,vue}".into()],
             fragment_ownership: "auto".into(),
             ..Default::default()
         },
@@ -594,9 +596,11 @@ fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_a
         "declare module '*/users/add.graphql'",
         "declare module '*/a/shared/get.gql'",
         "declare module '*/b/shared/get.gql'",
+        "declare module '*/nested/Info.gql'",
     ] {
         assert!(ambient.contains(expected), "missing {expected} in:\n{ambient}");
     }
     assert!(!ambient.contains("declare module '*/Details.gql'"));
     assert!(!ambient.contains("declare module '*/add.graphql'"));
+    assert!(!ambient.contains("declare module '*/Info.gql'"));
 }

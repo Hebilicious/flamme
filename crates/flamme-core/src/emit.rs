@@ -3088,12 +3088,10 @@ fn escape_ts_single_quoted(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
-/// Computes the shortest unique trailing POSIX path suffix for each `relative_path`.
-///
-/// A unique basename stays `<basename>` (for example `Info.gql`); colliding basenames expand
-/// upward one directory segment at a time until unique (for example `teams/Details.gql` and
-/// `users/Details.gql`).
-fn shortest_unique_suffixes(paths: &[&str]) -> Vec<String> {
+/// Computes the shortest unique trailing POSIX path suffix for each `relative_path`, or `None`
+/// when a path is a strict suffix of another (so a `*/<path>` wildcard would hijack the longer
+/// path).
+fn shortest_unique_suffixes(paths: &[&str]) -> Vec<Option<String>> {
     let segments: Vec<Vec<&str>> = paths.iter().map(|path| path.split('/').collect()).collect();
     segments
         .iter()
@@ -3107,10 +3105,10 @@ fn shortest_unique_suffixes(paths: &[&str]) -> Vec<String> {
                         || &other[other.len() - len..] != tail
                 });
                 if unique {
-                    return tail.join("/");
+                    return Some(tail.join("/"));
                 }
             }
-            segs.join("/")
+            None
         })
         .collect()
 }
@@ -3141,14 +3139,10 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
     let mut entries: Vec<(String, &str)> = suffixes
         .into_iter()
         .zip(raw_entries.into_iter().map(|(_, name)| name))
+        .filter_map(|(suffix, name)| suffix.map(|value| (value, name)))
         .collect();
     entries.sort_by(|a, b| compare_names(&a.0, &b.0).then_with(|| compare_names(a.1, b.1)));
-    let mut seen: Vec<String> = Vec::new();
     for (suffix, name) in entries {
-        if seen.contains(&suffix) {
-            continue;
-        }
-        seen.push(suffix.clone());
         let specifier = escape_ts_single_quoted(&format!("*/{suffix}"));
         lines.push(format!("declare module '{specifier}' {{"));
         lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));

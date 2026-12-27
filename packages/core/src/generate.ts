@@ -1632,26 +1632,6 @@ async function runClientPassesFor(
   return runs;
 }
 
-/** Shortest unique trailing POSIX path suffix for each relative path in a client. */
-function shortestUniqueSuffixes(paths: readonly string[]): readonly string[] {
-  const segments = paths.map((path) => path.split('/'));
-  return segments.map((segs, index) => {
-    for (let len = 1; len <= segs.length; len += 1) {
-      const tail = segs.slice(segs.length - len);
-      const unique = segments.every(
-        (other, otherIndex) =>
-          otherIndex === index ||
-          other.length < len ||
-          !tail.every((part, offset) => other[other.length - len + offset] === part),
-      );
-      if (unique) {
-        return tail.join('/');
-      }
-    }
-    return segs.join('/');
-  });
-}
-
 /** True when a standalone document file is a colocated routing document (`+page.*`, `+layout.*`, or Nuxt `*.page.*`/`*.layout.*`). */
 function isRoutingDocumentPath(
   docPath: string,
@@ -1735,26 +1715,26 @@ function fillClientTree(
       ...documentFileNames(entry.config.routing, 'page'),
       ...documentFileNames(entry.config.routing, 'layout'),
     ];
-    const standalone = entry.run.extraction.documents.filter((document) => {
+    for (const document of entry.run.extraction.documents) {
       if (document.surface !== 'file') {
-        return false;
+        continue;
       }
       const filename = document.relativePath.split('/').at(-1) ?? document.relativePath;
-      return !isRoutingDocumentPath(
-        document.relativePath,
-        filename,
-        entry.config,
-        exemptFiles,
-        extensions,
-      );
-    });
-    const suffixes = shortestUniqueSuffixes(standalone.map((document) => document.relativePath));
-    for (let index = 0; index < standalone.length; index += 1) {
-      const document = standalone[index]!;
+      if (
+        isRoutingDocumentPath(
+          document.relativePath,
+          filename,
+          entry.config,
+          exemptFiles,
+          extensions,
+        )
+      ) {
+        continue;
+      }
       ambient.push({
         client: entry.name,
         name: document.name,
-        filename: suffixes[index]!,
+        filename: document.relativePath,
         modulePath: `./${entry.name}/artifacts/${document.name}`,
         imported: importedFiles.has(document.file),
       });
