@@ -428,7 +428,7 @@ export async function openTs7Session(
                 raw,
                 modules.asyncApi.DiagnosticCategory,
               );
-              const dedupeKey = `${diag.file ?? ''}:${String(diag.line ?? 0)}:${String(diag.column ?? 0)}:${String(diag.code)}:${diag.message}`;
+              const dedupeKey = `${diag.project ?? ''}:${diag.file ?? ''}:${String(diag.line ?? 0)}:${String(diag.column ?? 0)}:${String(diag.code)}:${diag.message}`;
               if (!seenKeys.has(dedupeKey)) {
                 seenKeys.add(dedupeKey);
                 collected.push(diag);

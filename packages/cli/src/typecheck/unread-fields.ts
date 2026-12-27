@@ -23,6 +23,7 @@ import {
 } from '@flamme-graphql/core';
 import type {
   ArrayLiteralExpression,
+  ArrowFunction,
   BinaryExpression,
   CallExpression,
   ElementAccessExpression,
@@ -956,9 +957,11 @@ interface OwnerAstNodes {
   readonly spreadElements: readonly SpreadElement[];
   readonly typedVarDecls: readonly VariableDeclaration[];
   readonly returnStmts: readonly ReturnStatement[];
+  readonly typedArrowExprs: readonly ArrowFunction[];
   readonly binaryExprs: readonly BinaryExpression[];
   readonly arrayLiterals: readonly ArrayLiteralExpression[];
   readonly forInStmts: readonly ForInStatement[];
+  readonly vlsSlotsDecls: readonly Node[];
 }
 
 function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAstNodes {
@@ -972,9 +975,11 @@ function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAs
   const spreadElements: SpreadElement[] = [];
   const typedVarDecls: VariableDeclaration[] = [];
   const returnStmts: ReturnStatement[] = [];
+  const typedArrowExprs: ArrowFunction[] = [];
   const binaryExprs: BinaryExpression[] = [];
   const arrayLiterals: ArrayLiteralExpression[] = [];
   const forInStmts: ForInStatement[] = [];
+  const vlsSlotsDecls: Node[] = [];
 
   function walk(node: Node): void {
     if (astIs.isPropertyAccessExpression(node)) {
@@ -1000,6 +1005,12 @@ function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAs
     } else if (astIs.isReturnStatement(node) && node.expression !== undefined) {
       returnStmts.push(node);
     } else if (
+      astIs.isArrowFunction(node) &&
+      node.type !== undefined &&
+      !astIs.isBlock(node.body)
+    ) {
+      typedArrowExprs.push(node);
+    } else if (
       astIs.isBinaryExpression(node) &&
       (node.operatorToken.kind === ast.SyntaxKind.EqualsToken ||
         node.operatorToken.kind === ast.SyntaxKind.InKeyword)
@@ -1009,6 +1020,8 @@ function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAs
       arrayLiterals.push(node);
     } else if (astIs.isForInStatement(node)) {
       forInStmts.push(node);
+    } else if (astIs.isTypeAliasDeclaration(node) && node.name.text === '__VLS_Slots') {
+      vlsSlotsDecls.push(node);
     }
     node.forEachChild((child) => {
       walk(child);
@@ -1026,9 +1039,11 @@ function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAs
     spreadElements,
     typedVarDecls,
     returnStmts,
+    typedArrowExprs,
     binaryExprs,
     arrayLiterals,
     forInStmts,
+    vlsSlotsDecls,
   };
 }
 
@@ -1130,6 +1145,7 @@ function parseIgnoreDirectives(filePath: string): readonly IgnoreDirective[] {
 }
 
 function extractFragmentsFromUsage(
+  projectDir: string,
   cwd: string,
   entries: readonly UsageEntry[],
 ): readonly FragmentRecord[] {
@@ -1156,7 +1172,7 @@ function extractFragmentsFromUsage(
       const key = `${site.document}::${site.file}`;
       let record = byKey.get(key);
       if (record === undefined) {
-        const absFile = resolve(cwd, site.file);
+        const absFile = resolve(projectDir, site.file);
         const ownerAbs = site.file.endsWith('.vue')
           ? absFile
           : resolveFragmentOwnerFromDisk(absFile);
@@ -1165,7 +1181,7 @@ function extractFragmentsFromUsage(
         }
         record = {
           name: site.document,
-          file: toPosixPath(site.file),
+          file: toPosixPath(relative(cwd, absFile) || site.file),
           absFile,
           ownerAbs,
           ownerRel: toPosixPath(relative(cwd, ownerAbs)),
@@ -1232,6 +1248,7 @@ async function analyzeSingleFragment(options: {
 }): Promise<{
   readonly diagnostics: readonly CatalogDiagnostic[];
   readonly suppressedCount: number;
+  readonly skippedReason?: string;
 }> {
   const { config, includeKeys, client, frag, project, fragmentSf, ownerSf, modules } = options;
   const { checker, languageService } = project;
@@ -1239,10 +1256,19 @@ async function analyzeSingleFragment(options: {
 
   const dataTypeName = `${frag.name}$data`;
   const props: DataPropRecord[] = [];
+  let foundDataAlias = false;
   for (const stmt of fragmentSf.statements) {
     if (astIs.isTypeAliasDeclaration(stmt) && stmt.name.text === dataTypeName) {
+      foundDataAlias = true;
       collectDataProps(stmt.type, frag.absFile, '', props, modules);
     }
+  }
+  if (!foundDataAlias) {
+    return {
+      diagnostics: [],
+      suppressedCount: 0,
+      skippedReason: `Fragment type "${dataTypeName}" was not generated in virtual TypeScript output (check @flamme-graphql/content-mapper/vue-plugin configuration).`,
+    };
   }
   if (props.length === 0) {
     return { diagnostics: [], suppressedCount: 0 };
@@ -1650,6 +1676,34 @@ async function analyzeSingleFragment(options: {
     );
 
     await Promise.all(
+      ownerAst.typedArrowExprs.map(async (arrow) => {
+        if (astIs.isBlock(arrow.body)) {
+          return;
+        }
+        const [arrowSig, valType] = await Promise.all([
+          checker.getSignatureFromDeclaration(arrow),
+          checker.getTypeAtLocation(arrow.body),
+        ]);
+        const targetType = await arrowSig.getReturnType();
+        if (targetType.isTypeParameter()) {
+          return;
+        }
+        await alignValueToTargetType(
+          valType,
+          targetType,
+          checker,
+          project,
+          modules,
+          trackedDeclKeys,
+          structuralHits,
+          opaqueHits,
+          'arrow-return',
+          alignVisited,
+        );
+      }),
+    );
+
+    await Promise.all(
       ownerAst.binaryExprs.map(async (binary) => {
         if (binary.operatorToken.kind === ast.SyntaxKind.EqualsToken) {
           const [targetType, valType] = await Promise.all([
@@ -1763,6 +1817,40 @@ async function analyzeSingleFragment(options: {
           trackedDeclKeys,
           opaqueHits,
           'for-in',
+        );
+      }),
+    );
+
+    await Promise.all(
+      ownerAst.vlsSlotsDecls.map(async (slotsDecl) => {
+        const slotsType = await checker.getTypeAtLocation(slotsDecl);
+        const slotProps = await slotsType.getProperties();
+        await Promise.all(
+          slotProps.map(async (slotProp) => {
+            const slotFnType = await checker.getNonNullableType(
+              await checker.getTypeOfSymbol(slotProp),
+            );
+            const sigs = await slotFnType.getCallSignatures();
+            await Promise.all(
+              sigs.map(async (sig) => {
+                const params = await sig.getParameters();
+                const firstParam = params[0];
+                if (firstParam === undefined) {
+                  return;
+                }
+                const payloadType = await checker.getTypeOfSymbol(firstParam);
+                await recordOpaqueReachableKeys(
+                  payloadType,
+                  checker,
+                  project,
+                  modules,
+                  trackedDeclKeys,
+                  opaqueHits,
+                  `slot:${slotProp.name}`,
+                );
+              }),
+            );
+          }),
         );
       }),
     );
@@ -1911,7 +1999,7 @@ export async function analyzeUnreadFragmentFields(
   }
 
   const usageReport = await analyzeSchemaUsage(config);
-  const fragments = extractFragmentsFromUsage(cwd, usageReport.entries);
+  const fragments = extractFragmentsFromUsage(config.projectDir, cwd, usageReport.entries);
 
   if (fragments.length === 0) {
     return {
@@ -1977,6 +2065,16 @@ export async function analyzeUnreadFragmentFields(
         ownerSf: matched.ownerSf,
         modules: session.modules,
       });
+      if (result.skippedReason !== undefined) {
+        return {
+          skipped: {
+            fragment: frag.name,
+            file: frag.file,
+            owner: frag.ownerRel,
+            reason: result.skippedReason,
+          } satisfies SkippedFragment,
+        };
+      }
       return { result };
     }),
   );

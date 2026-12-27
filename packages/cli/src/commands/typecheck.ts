@@ -103,6 +103,7 @@ export async function executeTypecheck(
         if (
           input.unreadFieldsOnly === true &&
           unreadSummary.skipped &&
+          unreadSummary.fragmentsSkipped > 0 &&
           !session.hasVueContentMapper
         ) {
           return fail({
