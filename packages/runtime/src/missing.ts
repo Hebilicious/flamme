@@ -857,8 +857,9 @@ export class MissingFieldBatcher {
       if (artifact.loadRefetchArtifact === undefined) {
         return Promise.resolve([]);
       }
+      const resetGeneration = this.#resetGeneration;
       return resolveRefetchArtifact(artifact).then((loaded) => {
-        if (loaded === undefined) {
+        if (loaded === undefined || this.#resetGeneration !== resetGeneration) {
           return [];
         }
         return this.#enqueueWithCompanion(artifact, loaded, reference, options);

@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { build } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveConfig, type FlammeConfig } from '../src/config.js';
@@ -71,12 +72,32 @@ describe('refetch companions and client-mode @defer (FLM-11)', () => {
 
     const userCard = await compiled.artifact('UserCard');
     expect(userCard).not.toContain("import refetchArtifact from './UserCard_Refetch_Query.js'");
-    expect(userCard).not.toContain('"refetchArtifact": refetchArtifact');
-    expect(userCard).toContain(
-      '"loadRefetchArtifact": () => import(\'./UserCard_Refetch_Query.js\').then((module) => module.default)',
-    );
+    expect(userCard).toContain('loadRefetchArtifact');
     expect(userCard).toContain('"batchField": "nodes"');
     expect(userCard).toContain('"batchArg": "ids"');
+
+    const entryFile = join(compiled.config.projectDir, 'entry.ts');
+    await writeFile(
+      entryFile,
+      `import UserCard from './.flamme/artifacts/UserCard.js';\nexport { UserCard };\n`,
+      'utf8',
+    );
+    const bundled = await build({
+      root: compiled.config.projectDir,
+      logLevel: 'silent',
+      build: {
+        write: false,
+        lib: { entry: entryFile, formats: ['es'] },
+        rollupOptions: { external: ['@flamme-graphql/runtime'] },
+      },
+    });
+    const outputs = (Array.isArray(bundled) ? bundled : [bundled]).flatMap((item) =>
+      'output' in item ? item.output : [],
+    );
+    const entryChunk = outputs.find((chunk) => chunk.type === 'chunk' && chunk.isEntry);
+    const entryCode = entryChunk?.type === 'chunk' ? entryChunk.code : undefined;
+    expect(entryCode).toBeDefined();
+    expect(entryCode).not.toContain('query UserCard_Refetch_Query');
 
     const companion = await compiled.artifact('UserCard_Refetch_Query');
     expect(companion).toContain('"name": "UserCard_Refetch_Query"');

@@ -650,11 +650,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       return;
     }
     const target = slot.target;
-    const companion = document.refetchArtifact ?? (await resolveRefetchArtifact(document));
-    if (refetchState.kind === 'disposed' || activeSlot !== slot) {
-      return;
-    }
-    if (companion === undefined) {
+    if (document.refetchArtifact === undefined && document.loadRefetchArtifact === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -670,6 +666,20 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     slot.cancelRecovery();
     syncFromSlot();
     try {
+      const companion = document.refetchArtifact ?? (await resolveRefetchArtifact(document));
+      if (!isCurrentRefetch(generation, controller) || activeSlot !== slot) {
+        return;
+      }
+      if (companion === undefined) {
+        warnOnce(
+          `fragment-refetch:${artifact.name}`,
+          `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
+            'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
+        );
+        refetchState = { kind: 'idle' };
+        manualRefetching.value = false;
+        return;
+      }
       const outcome = await client.refetchFragment(
         companion,
         target,
@@ -1266,20 +1276,14 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     overrideVariables = null;
   });
 
-  const isDisposed = (): boolean => state.kind === 'disposed';
-
   async function refetch(
     variables?: RefetchFragmentVariables<A>,
     refetchOptions?: RefetchFragmentOptions,
   ): Promise<void> {
-    if (isDisposed()) {
+    if (state.kind === 'disposed') {
       return;
     }
-    const companion = artifact.refetchArtifact ?? (await resolveRefetchArtifact(artifact));
-    if (isDisposed()) {
-      return;
-    }
-    if (companion === undefined) {
+    if (artifact.refetchArtifact === undefined && artifact.loadRefetchArtifact === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -1306,6 +1310,21 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     };
 
     try {
+      const companion = artifact.refetchArtifact ?? (await resolveRefetchArtifact(artifact));
+      if (!isCurrentRefetch(generation, controller)) {
+        return;
+      }
+      if (companion === undefined) {
+        warnOnce(
+          `fragment-refetch:${artifact.name}`,
+          `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
+            'fragment target implement Node or configure types.<Type>.resolveQuery, add ' +
+            '`@refetchable(queryName: "...")`, and regenerate.',
+        );
+        state = { kind: 'idle' };
+        refetching.value = false;
+        return;
+      }
       const outcome = await core.client.refetchFragment(companion, target, nextVariables, {
         ...(refetchOptions?.policy === undefined ? {} : { policy: refetchOptions.policy }),
         signal: controller.signal,

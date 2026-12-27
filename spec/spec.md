@@ -348,6 +348,11 @@ export interface Artifact<
   /** Variables that survive printing but are unused by the operation. */
   readonly stripVariables: readonly string[]
   readonly refetch?: RefetchSpec
+  /** Companion query statically attached for explicit `@refetchable(queryName:)` fragments. */
+  readonly refetchArtifact?: Artifact<'query'>
+  /** Lazy dynamic loader emitted for implicit `Node` / `resolveQuery` refetch companions. */
+  readonly loadRefetchArtifact?: () => Promise<Artifact<'query'>>
+  readonly refetchTarget?: RefetchTargetSpec
   readonly operations?: readonly ListOperation[]
   readonly pluginData: Readonly<Record<string, unknown>>
   /** Queries only. */

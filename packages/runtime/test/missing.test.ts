@@ -1281,6 +1281,24 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     expect(requests).toHaveLength(1);
     expect(client.readFragment(lazyFragment, ref1).data).toMatchObject({ bio: 'Bio 1' });
     expect(client.readFragment(lazyFragment, ref2).data).toMatchObject({ bio: 'Bio 2' });
+
+    let resolveAccountLoad!: (value: Artifact<'query'>) => void;
+    const gatedFragment: Artifact<'fragment'> = {
+      ...withoutStatic,
+      loadRefetchArtifact: () =>
+        new Promise<Artifact<'query'>>((resolve) => {
+          resolveAccountLoad = resolve;
+        }),
+    };
+    writeFields(client, 'User:3', { __typename: 'User', id: '3', name: 'OldAccount' });
+    const oldRecovery = client.fetchMissingFields(gatedFragment, {
+      parent: 'User:3',
+      variables: { locale: 'en', includeExtra: false },
+    });
+    client.cache.clearData();
+    resolveAccountLoad(companion);
+    expect(await oldRecovery).toEqual([]);
+    expect(requests).toHaveLength(1);
     client.dispose();
   });
 });
