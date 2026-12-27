@@ -36,6 +36,10 @@ import {
 } from '../scripts/build-content.ts';
 import { labeled } from './labeled.js';
 
+function stripMarkdownFences(text: string): string {
+  return text.replaceAll(/^`{3,}[\s\S]*?^`{3,}/gm, '');
+}
+
 describe('the generated content module', () => {
   it('has one page per markdown source, with unique slugs', () => {
     const slugs = docs.pages.map((page) => page.slug);
@@ -176,7 +180,6 @@ describe('the generated content module', () => {
 
   it('writes clean UTF-8 per-page Markdown files, llms-full.txt, robots.txt, and sitemap.xml', () => {
     const rawHtmlPattern = /<(?:div|span|ul|li|img|small)\b/i;
-    const stripFences = (text: string): string => text.replaceAll(/^`{3,}[\s\S]*?^`{3,}/gm, '');
 
     for (const page of docs.pages) {
       const mdPath = resolve(appDir, 'public', `${page.slug}.md`);
@@ -186,7 +189,9 @@ describe('the generated content module', () => {
       expect(md).not.toContain('globalThis.flammeHydrateRoute');
       expect(md).not.toContain('class="highlights');
       expect(md).not.toContain('::: error-index');
-      expect(stripFences(md), `raw HTML in public/${page.slug}.md`).not.toMatch(rawHtmlPattern);
+      expect(stripMarkdownFences(md), `raw HTML in public/${page.slug}.md`).not.toMatch(
+        rawHtmlPattern,
+      );
     }
 
     const benchMd = readFileSync(resolve(appDir, 'public/client-benchmarks.md'), 'utf8');
@@ -214,7 +219,7 @@ describe('the generated content module', () => {
     expect(llmsFull).toContain(`# FLM1062: ${sampleError?.title ?? ''}`);
     expect(llmsFull).not.toContain('globalThis.flammeHydrateRoute');
     expect(llmsFull).not.toContain('class="highlights');
-    expect(stripFences(llmsFull), 'raw HTML in llms-full.txt').not.toMatch(rawHtmlPattern);
+    expect(stripMarkdownFences(llmsFull), 'raw HTML in llms-full.txt').not.toMatch(rawHtmlPattern);
 
     const robots = readFileSync(robotsTxtPublicPath, 'utf8');
     expect(robots).toBe(buildRobotsTxt());
