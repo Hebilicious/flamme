@@ -2444,20 +2444,25 @@ fn apply_wrappers(
 }
 
 /// A named type's TypeScript rendering (§9.1).
-fn leaf_ts_type(name: &str, context: &TypeContext) -> String {
-    if let Some(configured) = context.config.scalars.get(name) {
+fn resolve_leaf_ts_type(name: &str, schema: &SchemaIndex, config: &RustConfig) -> String {
+    if let Some(configured) = config.scalars.get(name) {
         return configured.type_name.clone().unwrap_or_default();
     }
     if let Some(built_in) = built_in_scalar(name) {
         return built_in.to_string();
     }
-    if context.schema.enums.get(name).is_some() {
+    if schema.enums.get(name).is_some() {
         return format!("{name}$options");
     }
-    if context.schema.input_types.get(name).is_some() {
+    if schema.input_types.get(name).is_some() {
         return name.to_string();
     }
     "unknown".to_string()
+}
+
+/// A named type's TypeScript rendering (§9.1).
+fn leaf_ts_type(name: &str, context: &TypeContext) -> String {
+    resolve_leaf_ts_type(name, context.schema, context.config)
 }
 
 /// The built-in scalar mapping (`BUILT_IN_SCALARS`).
@@ -2957,43 +2962,74 @@ pub fn emit_enums(schema: &SchemaIndex) -> String {
 }
 
 /// Input object interfaces for every input type (§9.1).
-pub fn emit_inputs(schema: &SchemaIndex) -> String {
-    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+pub fn emit_inputs(schema: &SchemaIndex, config: &RustConfig) -> String {
     let mut names: Vec<&str> = schema.input_types.keys();
     names.sort_by(|a, b| compare_names(a, b));
+    let mut enums: Vec<String> = Vec::new();
+    let mut scalar_imports: Vec<(&str, &str, bool)> = Vec::new();
+    let mut body: Vec<String> = Vec::new();
     for name in names {
-        lines.push(format!("export interface {name} {{"));
+        body.push(format!("export interface {name} {{"));
         let fields = schema.input_types.get(name).cloned().unwrap_or_default();
         let mut field_names: Vec<&str> = fields.keys();
         field_names.sort_by(|a, b| compare_names(a, b));
         for field in field_names {
             let text = fields.get(field).cloned().unwrap_or_else(|| "String".into());
             let optional = !text.ends_with('!');
-            lines.push(format!(
+            let node = safe_parse_type(&text);
+            let named = node.named_type().name.value.as_str();
+            if let Some(configured) = config.scalars.get(named) {
+                if let (Some(module), Some(type_name)) =
+                    (configured.module.as_deref(), configured.type_name.as_deref())
+                    && is_identifier(type_name)
+                {
+                    scalar_imports.push((type_name, module, configured.default == Some(true)));
+                }
+            } else if built_in_scalar(named).is_none() && schema.enums.get(named).is_some() {
+                enums.push(named.to_string());
+            }
+            body.push(format!(
                 "  readonly {field}{}: {};",
                 if optional { "?" } else { "" },
-                ts_input_type(&text, schema)
+                ts_input_type(&node, schema, config)
             ));
         }
-        lines.push("}".into());
+        body.push("}".into());
+        body.push(String::new());
+    }
+    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    let mut imports: Vec<String> = Vec::new();
+    enums.sort_by(|a, b| compare_names(a, b));
+    enums.dedup();
+    if !enums.is_empty() {
+        let imported: Vec<String> = enums.iter().map(|entry| format!("{entry}$options")).collect();
+        imports.push(format!("import type {{ {} }} from './enums'", imported.join(", ")));
+    }
+    scalar_imports.sort_by(|a, b| {
+        compare_names(a.0, b.0)
+            .then_with(|| compare_names(a.1, b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    scalar_imports.dedup();
+    for (type_name, module, is_default) in scalar_imports {
+        if is_default {
+            imports.push(format!("import type {type_name} from '{module}'"));
+        } else {
+            imports.push(format!("import type {{ {type_name} }} from '{module}'"));
+        }
+    }
+    if !imports.is_empty() {
+        lines.extend(imports);
         lines.push(String::new());
     }
+    lines.extend(body);
     format!("{}\n", lines.join("\n").trim_end())
 }
 
 /// The TS type of one input-object field's GraphQL type string.
-fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
-    let node = safe_parse_type(text);
-    let base = |named: &str| -> String {
-        if schema.input_types.get(named).is_some() {
-            return named.to_string();
-        }
-        if schema.enums.get(named).is_some() {
-            return format!("{named}$options");
-        }
-        built_in_scalar(named).unwrap_or("unknown").to_string()
-    };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false, false)
+fn ts_input_type(node: &TypeNode, schema: &SchemaIndex, config: &RustConfig) -> String {
+    let base = |named: &str| resolve_leaf_ts_type(named, schema, config);
+    apply_wrappers(node, &base, Mode::Unmasked, Outermost::Schema, false, false)
 }
 
 /// Module declarations for document imports, one per basename per configured extension.
@@ -3299,7 +3335,7 @@ pub(crate) fn emit_tree_with_types<'a>(
             ("props.ts".into(), emit_props_file(documents)),
             ("schema.graphql".into(), emit_schema_file(schema)),
             ("graphql/enums.ts".into(), emit_enums(schema)),
-            ("graphql/inputs.ts".into(), emit_inputs(schema)),
+            ("graphql/inputs.ts".into(), emit_inputs(schema, config)),
             ("tsconfig.json".into(), emit_tsconfig()),
             ("runtime/index.ts".into(), emit_runtime_index(schema, config)),
             ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),

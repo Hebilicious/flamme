@@ -60,7 +60,7 @@ fn schema_index_matches_the_frozen_expectation() {
         snapshot.files.get("graphql/enums.ts").expect("the snapshot emitted graphql/enums.ts")
     );
     assert_eq!(
-        &emit_inputs(&index),
+        &emit_inputs(&index, &snapshot.config),
         snapshot.files.get("graphql/inputs.ts").expect("the snapshot emitted graphql/inputs.ts")
     );
     assert_eq!(

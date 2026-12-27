@@ -5,11 +5,21 @@
  * compiler, so there is no second emitter to compare against.
  */
 
+import { execFile } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
 import { describe, expect, it } from 'vitest';
 
 import type { FlammeConfig } from '../src/config.js';
 import { readFixtureSchema } from './fixtures.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
 
 const SPECIES_SCHEMA = `type Query {
   species(id: Int!): Species
@@ -190,6 +200,84 @@ describe('emitter', () => {
     });
     expect(extended.file('ambient.d.ts')).toContain("declare module '*/Info.graphqls'");
     await extended.dispose();
+  });
+
+  it('typechecks generated graphql/inputs.ts with enum fields and custom scalars via tsc', async () => {
+    const compiled = await compile(
+      {
+        'schema.graphql': `
+          scalar DateTime
+          scalar Decimal
+          scalar Cursor
+          enum Kind { Grass Fire }
+          input SearchInput {
+            kinds: [Kind!]!
+            since: DateTime
+            price: Decimal!
+            cursor: Cursor
+          }
+          type Query { search(input: SearchInput!): [ID!]! }
+        `,
+        'src/Search.gql': 'query Search($input: SearchInput!) { search(input: $input) }',
+      },
+      {
+        scalars: {
+          DateTime: { type: 'DateValue', module: './scalars' },
+          Decimal: { type: 'DecimalValue', module: './decimal', default: true },
+          Cursor: { type: 'string' },
+        },
+      },
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const inputs = compiled.file('graphql/inputs.ts');
+      expect(inputs).toContain("import type { Kind$options } from './enums'");
+      expect(inputs).toContain("import type { DateValue } from './scalars'");
+      expect(inputs).toContain("import type DecimalValue from './decimal'");
+      expect(inputs).toContain('readonly cursor?: string | null;');
+      expect(inputs).toContain('readonly kinds: ReadonlyArray<Kind$options>;');
+      expect(inputs).toContain('readonly price: DecimalValue;');
+      expect(inputs).toContain('readonly since?: DateValue | null;');
+
+      const checkDir = join(compiled.config.projectDir, '.flamme-inputs-check');
+      await mkdir(join(checkDir, 'graphql'), { recursive: true });
+      await Promise.all([
+        writeFile(join(checkDir, 'graphql/enums.ts'), compiled.file('graphql/enums.ts'), 'utf8'),
+        writeFile(join(checkDir, 'graphql/inputs.ts'), inputs, 'utf8'),
+        writeFile(
+          join(checkDir, 'graphql/scalars.ts'),
+          'export interface DateValue { readonly iso: string }\n',
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'graphql/decimal.ts'),
+          'export default interface DecimalValue { readonly digits: string }\n',
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2023',
+              lib: ['ES2023'],
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              strict: true,
+              noUnusedLocals: true,
+              exactOptionalPropertyTypes: true,
+              verbatimModuleSyntax: true,
+              noEmit: true,
+              skipLibCheck: true,
+            },
+            include: ['graphql/**/*.ts'],
+          }),
+          'utf8',
+        ),
+      ]);
+      await execFileAsync(process.execPath, [TSC, '-p', join(checkDir, 'tsconfig.json')]);
+    } finally {
+      await compiled.dispose();
+    }
   });
 
   it('emits the schema with the compiler directives and reports none twice', async () => {
