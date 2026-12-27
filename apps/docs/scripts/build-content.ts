@@ -1460,14 +1460,7 @@ function decodeHtmlEntities(text: string): string {
 /** Converts inline HTML tags inside a non-code Markdown segment into plain CommonMark/GFM. */
 function stripInlineHtmlForMarkdown(segment: string): string {
   return segment
-    .replaceAll(
-      /<span class="bench-median"[^>]*>([^<]+)<span role="tooltip"[^>]*>([^<]+)<\/span><\/span>/g,
-      '$1 ($2)',
-    )
-    .replaceAll(
-      /<span data-stack="[^"]*">(?:<img\b[^>]*\/?>)?<span class="stack-text">([^<]+)<small\b[^>]*>([^<]+)<\/small><\/span><\/span>/g,
-      '$1 ($2)',
-    )
+    .replaceAll(/<span role="tooltip"[^>]*>([^<]+)<\/span>/g, ' ($1)')
     .replaceAll(/\s*<small\b[^>]*>([^<]+)<\/small>/g, ' ($1)')
     .replaceAll(/<code\b[^>]*>([^<]*)<\/code>/g, (_match, inner: string) => {
       return `\`${decodeHtmlEntities(inner)}\``;
@@ -2125,12 +2118,8 @@ export function buildLlmsTxt(content: ContentModule, origin: string = SITE_ORIGI
       '',
       `Each of the ${content.apiPackages.length} packages has a dedicated Markdown page at \`${base}/api-reference/<package>.md\` and HTML reference at \`${base}/api-reference/<package>\`:`,
       '',
+      renderApiIndexMarkdown(content.apiPackages, base),
     );
-    for (const pkg of content.apiPackages) {
-      lines.push(
-        `- [${pkg.packageName}](${base}/api-reference/${pkg.slug}.md) (${pkg.exports} exports): ${pkg.summary}`,
-      );
-    }
   }
   if (content.errorCodes.length > 0) {
     lines.push(
