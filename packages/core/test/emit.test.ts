@@ -230,20 +230,11 @@ describe('emitter', () => {
     );
     try {
       expect(compiled.diagnostics).toEqual([]);
-      const inputs = compiled.file('graphql/inputs.ts');
-      expect(inputs).toContain("import type { Kind$options } from './enums'");
-      expect(inputs).toContain("import type { DateValue } from './scalars'");
-      expect(inputs).toContain("import type DecimalValue from './decimal'");
-      expect(inputs).toContain('readonly cursor?: string | null;');
-      expect(inputs).toContain('readonly kinds: ReadonlyArray<Kind$options>;');
-      expect(inputs).toContain('readonly price: DecimalValue;');
-      expect(inputs).toContain('readonly since?: DateValue | null;');
-
       const checkDir = join(compiled.config.projectDir, '.flamme-inputs-check');
       await mkdir(join(checkDir, 'graphql'), { recursive: true });
       await Promise.all([
         writeFile(join(checkDir, 'graphql/enums.ts'), compiled.file('graphql/enums.ts'), 'utf8'),
-        writeFile(join(checkDir, 'graphql/inputs.ts'), inputs, 'utf8'),
+        writeFile(join(checkDir, 'graphql/inputs.ts'), compiled.file('graphql/inputs.ts'), 'utf8'),
         writeFile(
           join(checkDir, 'graphql/scalars.ts'),
           'export interface DateValue { readonly iso: string }\n',

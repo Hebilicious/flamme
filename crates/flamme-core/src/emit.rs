@@ -2334,7 +2334,7 @@ fn render_field_type(
                 object_list_id,
             );
         }
-        let leaf = leaf_ts_type(named, context);
+        let leaf = leaf_ts_type(named, context.schema, context.config);
         if mode == Mode::Data && field.loading.is_some() && field.selection.is_none() {
             return format!("LoadingType | {leaf}");
         }
@@ -2444,7 +2444,7 @@ fn apply_wrappers(
 }
 
 /// A named type's TypeScript rendering (§9.1).
-fn resolve_leaf_ts_type(name: &str, schema: &SchemaIndex, config: &RustConfig) -> String {
+fn leaf_ts_type(name: &str, schema: &SchemaIndex, config: &RustConfig) -> String {
     if let Some(configured) = config.scalars.get(name) {
         return configured.type_name.clone().unwrap_or_default();
     }
@@ -2458,11 +2458,6 @@ fn resolve_leaf_ts_type(name: &str, schema: &SchemaIndex, config: &RustConfig) -
         return name.to_string();
     }
     "unknown".to_string()
-}
-
-/// A named type's TypeScript rendering (§9.1).
-fn leaf_ts_type(name: &str, context: &TypeContext) -> String {
-    resolve_leaf_ts_type(name, context.schema, context.config)
 }
 
 /// The built-in scalar mapping (`BUILT_IN_SCALARS`).
@@ -2480,7 +2475,7 @@ fn ts_type_of_type_string(text: &str, context: Option<&TypeContext>) -> String {
     let node = safe_parse_type(text);
     let base = |named: &str| -> String {
         match context {
-            Some(context) => leaf_ts_type(named, context),
+            Some(context) => leaf_ts_type(named, context.schema, context.config),
             None => built_in_scalar(named).unwrap_or("unknown").to_string(),
         }
     };
@@ -3028,7 +3023,7 @@ pub fn emit_inputs(schema: &SchemaIndex, config: &RustConfig) -> String {
 
 /// The TS type of one input-object field's GraphQL type string.
 fn ts_input_type(node: &TypeNode, schema: &SchemaIndex, config: &RustConfig) -> String {
-    let base = |named: &str| resolve_leaf_ts_type(named, schema, config);
+    let base = |named: &str| leaf_ts_type(named, schema, config);
     apply_wrappers(node, &base, Mode::Unmasked, Outermost::Schema, false, false)
 }
 
