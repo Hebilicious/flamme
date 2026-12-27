@@ -1372,32 +1372,6 @@ fn unaddressable_type(view: &SchemaView, type_name: &str) -> bool {
     !concrete.is_empty() && concrete.iter().all(|name| view.is_embedded(name))
 }
 
-/// True when `parent` directly declares a non-list scalar `id` field.
-fn has_scalar_id_field(view: &SchemaView, parent: &str) -> bool {
-    view.field_def(parent, "id").is_some_and(|entry| {
-        let unwrapped = match &entry.type_node {
-            TypeNode::NonNull(inner) => inner.type_node.as_ref(),
-            other => other,
-        };
-        matches!(
-            unwrapped,
-            TypeNode::Named(named) if view.kind(&named.name.value) == Some(SchemaTypeKind::Scalar)
-        )
-    })
-}
-
-/// Builds the `FLM1023` hint without recommending a non-existent `id` key field.
-fn unaddressable_hint(view: &SchemaView, parent: &str) -> String {
-    if has_scalar_id_field(view, parent) {
-        return format!(
-            "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [\"id\"] }} }}) to make the fragment addressable, or use @mask_disable"
-        );
-    }
-    format!(
-        "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [...] }} }}) to make the fragment addressable, or use @mask_disable"
-    )
-}
-
 /// FLM1005: a type that declares key fields the selection cannot provide.
 fn validate_key_availability(
     ctx: &DocCtx<'_>,
@@ -3680,6 +3654,17 @@ fn walk_spread(
         && !view.is_root_type(parent)
         && unaddressable_type(view, parent)
     {
+        let has_scalar_id = view.field_def(parent, "id").is_some_and(|entry| {
+            let unwrapped = match &entry.type_node {
+                TypeNode::NonNull(inner) => inner.type_node.as_ref(),
+                other => other,
+            };
+            matches!(
+                unwrapped,
+                TypeNode::Named(named) if view.kind(&named.name.value) == Some(SchemaTypeKind::Scalar)
+            )
+        });
+        let keys_hint = if has_scalar_id { "[\"id\"]" } else { "[...]" };
         diagnostics.push(
             DiagnosticInput::warning(
                 "FLM1023",
@@ -3688,7 +3673,9 @@ fn walk_spread(
                 ),
                 ctx.at(spread.loc),
             )
-            .with_hint(unaddressable_hint(view, parent))
+            .with_hint(format!(
+                "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: {keys_hint} }} }}) to make the fragment addressable, or use @mask_disable"
+            ))
             .build(),
         );
     }
