@@ -639,6 +639,7 @@ describe('the client surface', () => {
       readonly headers?: Readonly<Record<string, string>>;
     }[] = [
       { context: { tenant: 'alpha' } },
+      { context: { tenant: 'alpha' } },
       { context: { tenant: 'beta' } },
       { headers: { Authorization: 'Bearer a' } },
       { headers: { authorization: 'Bearer b' } },
@@ -661,8 +662,9 @@ describe('the client surface', () => {
       }),
     }));
     const results = await Promise.all(pending);
-    expect(mock.requests).toHaveLength(4);
+    expect(mock.requests).toHaveLength(5);
     expect(results.map((r) => r.data?.species?.name)).toEqual([
+      'alpha',
       'alpha',
       'beta',
       'Bearer a',
