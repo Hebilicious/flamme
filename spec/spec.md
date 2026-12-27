@@ -1983,11 +1983,13 @@ written); the compiler emits them from the extracted `quasi.value.raw`. A string
 resolves to the second signature and yields `never`, so passing it to a hook is a type error rather than an
 `any`.
 
-`ambient.d.ts` makes `.gql` imports typeable without a wildcard-to-`any` shim:
+`ambient.d.ts` makes standalone `.gql`/`.graphql` operation and fragment imports typeable without a
+wildcard-to-`any` shim, keyed by each file's actual basename with both named and default exports:
 
 ```ts
 declare module '*/Info.gql' {
 	const document: typeof import('./artifacts/Info')['default']
+	export { document as Info }
 	export default document
 }
 ```

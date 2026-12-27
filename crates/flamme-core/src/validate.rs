@@ -778,13 +778,38 @@ fn index_project(
     }
 }
 
+/// `true` when `relative_path` is a colocated routing document (`+page.*`, `+layout.*`,
+/// `+page.<handle>.*`, or Nuxt `*.page.*` / `*.layout.*`).
+pub(crate) fn is_routing_path(config: &RustConfig, relative_path: &str) -> bool {
+    let exempt_documents: Vec<String> = config
+        .routing
+        .document_file_names("page")
+        .into_iter()
+        .chain(config.routing.document_file_names("layout"))
+        .collect();
+    if is_routing_basename(relative_path, &exempt_documents) {
+        return true;
+    }
+    if config.routing.is_nuxt() {
+        let pages_prefix = crate::page_module::routing_pages_prefix(config);
+        let layouts_prefix = crate::page_module::routing_layouts_prefix(config);
+        return config.routing.is_nuxt_routing_document(
+            relative_path,
+            &pages_prefix,
+            layouts_prefix.as_deref(),
+        );
+    }
+    false
+}
+
 /// `true` when a document file is one of the routing convention's own.
 fn is_routing_document(document: &RawDocument, document_files: &[String]) -> bool {
-    let basename = document
-        .relative_path
-        .rsplit('/')
-        .next()
-        .unwrap_or(document.relative_path.as_str());
+    is_routing_basename(&document.relative_path, document_files)
+}
+
+/// `true` when `relative_path`'s basename matches a routing document file or variant handle.
+fn is_routing_basename(relative_path: &str, document_files: &[String]) -> bool {
+    let basename = relative_path.rsplit('/').next().unwrap_or(relative_path);
     document_files.iter().any(|name| {
         if basename == name {
             return true;
