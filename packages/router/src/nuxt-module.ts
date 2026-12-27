@@ -248,7 +248,10 @@ export function emitNuxtPagesModule(
       continue;
     }
     const composed = composition === undefined ? [] : composedRecordsOf(composition, route.name);
-    const name = uniqueRecordName(route.name.replace(/\.vue$/u, ''), used);
+    const name = uniqueRecordName(
+      route.name.replace(/\.(?:vue|tsx|ts|jsx|js|mjs|mts)$/u, ''),
+      used,
+    );
     const module = pageModule(route, name, composed, plan, byName);
     if (module !== undefined) {
       modules.push(module);

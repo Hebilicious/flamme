@@ -24,6 +24,7 @@ describe('the #build/flamme.mjs template', () => {
         'export const forwardHeadersTo = []',
         'export const prefetchLinks = true',
         'export const devtools = true',
+        'export const local = false',
         'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',
         '',
       ].join('\n'),
@@ -37,6 +38,7 @@ describe('the #build/flamme.mjs template', () => {
       forwardHeadersTo: ['https://api.example.com'],
       prefetchLinks: false,
       devtools: false,
+      local: true,
     });
     expect(source).toContain('export const forwardHeadersTo = ["https://api.example.com"]');
     expect(source).toContain(
@@ -47,8 +49,37 @@ describe('the #build/flamme.mjs template', () => {
     );
     expect(source).toContain('export const prefetchLinks = false');
     expect(source).toContain('export const devtools = false');
+    expect(source).toContain('export const local = true');
     expect(source).toContain(
       'export const clients = [{ name: "shop", keys: keys0, defaultKeys: defaults0, schemaHash: schemaHash0 }, { name: "cms", keys: keys1, defaultKeys: defaults1, schemaHash: schemaHash1 }]',
     );
+  });
+
+  it('serializes NuxtLocalOptions while omitting non-finite numeric defaults', () => {
+    const source = clientTemplate({
+      clients: undefined,
+      forwardHeaders: ['cookie'],
+      forwardHeadersTo: [],
+      prefetchLinks: true,
+      local: {
+        key: 'app.local.v1',
+        maxAge: 60_000,
+        queryMaxAge: { Site: 5_000 },
+        maxBytes: 1024 * 1024,
+        maxAttempts: Number.POSITIVE_INFINITY,
+        retry: { initialDelayMs: 500, maxDelayMs: 5_000, factor: 2 },
+        user: 'u-1',
+      },
+    });
+    const match = /^export const local = (.+)$/mu.exec(source);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(match?.[1] ?? 'null')).toEqual({
+      key: 'app.local.v1',
+      retry: { initialDelayMs: 500, maxDelayMs: 5_000, factor: 2 },
+      user: 'u-1',
+      maxAge: 60_000,
+      queryMaxAge: { Site: 5_000 },
+      maxBytes: 1024 * 1024,
+    });
   });
 });
