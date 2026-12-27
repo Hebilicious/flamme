@@ -468,33 +468,12 @@ pub fn build_schema_index(
     let index_sdl = promote_key_directive(merged, has_key);
     let document = crate::graphql::parse_type_system_document(&index_sdl)
         .map_err(|error| SchemaError::new(format!("Invalid schema: {}", error.message)))?;
-    index_document_with_meta(sdl, &index_sdl, hash, has_key, &document, options, file)
+    index_document(sdl, &index_sdl, hash, has_key, &document, options, file)
 }
 
 /// Builds a [`SchemaIndex`] from an already parsed index SDL. Private so the unit
 /// tests can index a hand-built document independently of the parser port.
-#[cfg(test)]
 fn index_document(
-    sdl: &str,
-    index_sdl: &str,
-    document: &SchemaDocument,
-    options: &SchemaIndexOptions,
-    file: &str,
-) -> Result<SchemaIndex, SchemaError> {
-    let (merged, has_key) = merge_with_key_flag(sdl);
-    index_document_with_meta(
-        sdl,
-        index_sdl,
-        hash_document(&merged),
-        has_key,
-        document,
-        options,
-        file,
-    )
-}
-
-/// Shared implementation behind [`build_schema_index`] and unit tests.
-fn index_document_with_meta(
     sdl: &str,
     index_sdl: &str,
     hash: String,
@@ -1693,7 +1672,8 @@ mod tests {
     }
 
     fn index(schema: &SchemaDocument, options: &SchemaIndexOptions) -> SchemaIndex {
-        index_document("sdl", "sdl", schema, options, "schema.graphql").expect("index builds")
+        index_document("sdl", "sdl", String::new(), false, schema, options, "schema.graphql")
+            .expect("index builds")
     }
 
     fn build(schema: &SchemaDocument) -> SchemaIndex {
@@ -1701,9 +1681,17 @@ mod tests {
     }
 
     fn rejects(schema: &SchemaDocument) -> String {
-        index_document("sdl", "sdl", schema, &SchemaIndexOptions::default(), "schema.graphql")
-            .expect_err("invalid schema")
-            .message
+        index_document(
+            "sdl",
+            "sdl",
+            String::new(),
+            false,
+            schema,
+            &SchemaIndexOptions::default(),
+            "schema.graphql",
+        )
+        .expect_err("invalid schema")
+        .message
     }
 
     #[test]
