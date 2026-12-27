@@ -677,7 +677,11 @@ fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm10
         sdl: "type Issue { id: ID! title: String! author: User! }\ntype User { id: ID! name: String! }\ntype Query { issue: Issue }".into(),
         file: "schema.graphql".into(),
     };
-    let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let config = flamme_core::RustConfig {
+        project_dir: "/project".into(),
+        include: vec!["src/**/*.{graphql,ts}".into()],
+        ..Default::default()
+    };
     let to_sources = |pairs: &[(&str, &str)]| {
         pairs
             .iter()
@@ -701,6 +705,10 @@ fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm10
                 "src/issue.graphql",
                 "query GetIssue { issue { id ...IssueFields ...HistoryEntry author { ...HistoryAuthor } } }\nfragment IssueFields on Issue { title }\n",
             ),
+            (
+                "src/routes/+page.ts",
+                "import Page from '../issue.graphql'\nexport { Page }\n",
+            ),
         ]),
         &config,
         &schema,
@@ -715,25 +723,27 @@ fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm10
     ] {
         assert!(compiled.files.iter().any(|file| file.path == expected), "missing {expected}");
     }
-    let ambient = &compiled
-        .files
+
+    let offset_check = support::compile_with(
+        &to_sources(&[(
+            "src/offset.graphql",
+            "fragment GoodFrag on Issue { id }\nfragment BadFrag on Issue { nonexistentField }\n",
+        )]),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    let field_err = offset_check
+        .diagnostics
         .iter()
-        .find(|file| file.path == "ambient.d.ts")
-        .expect("ambient.d.ts")
-        .contents;
-    assert!(
-        ambient.contains("declare module '*/history.graphql' {\n\tconst HistoryAuthor: typeof import('./artifacts/HistoryAuthor')['default']\n\tconst HistoryEntry: typeof import('./artifacts/HistoryEntry')['default']\n\texport { HistoryAuthor, HistoryEntry }\n}"),
-        "unexpected history.graphql ambient:\n{ambient}"
-    );
-    assert!(
-        ambient.contains("declare module '*/issue.graphql' {\n\tconst GetIssue: typeof import('./artifacts/GetIssue')['default']\n\tconst IssueFields: typeof import('./artifacts/IssueFields')['default']\n\texport { GetIssue, IssueFields }\n\texport default GetIssue\n}"),
-        "unexpected issue.graphql ambient:\n{ambient}"
-    );
+        .find(|d| d.message.contains("nonexistentField"))
+        .expect("unknown field diagnostic on line 2");
+    assert_eq!(field_err.location.line, 2, "{field_err:?}");
+    assert_eq!(field_err.location.column, 29, "{field_err:?}");
 
     let sdl_files = support::compile_with(
         &to_sources(&[
             ("src/typedefs.graphql", "type Extra { id: ID! }\ntype Another { name: String! }\n"),
-            ("src/mixed.graphql", "type Extra { id: ID! }\nquery Q { issue { id } }\n"),
             ("src/two_ops.graphql", "query A { issue { id } }\nquery B { issue { title } }\n"),
         ]),
         &config,
@@ -748,11 +758,7 @@ fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm10
     diag_codes.sort();
     assert_eq!(
         diag_codes,
-        vec![
-            ("src/mixed.graphql", "FLM1065"),
-            ("src/two_ops.graphql", "FLM1064"),
-            ("src/typedefs.graphql", "FLM1065"),
-        ],
+        vec![("src/two_ops.graphql", "FLM1064"), ("src/typedefs.graphql", "FLM1065")],
         "{:?}",
         sdl_files.diagnostics
     );

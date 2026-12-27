@@ -1613,7 +1613,7 @@ the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Four sur
 
 | Surface | Discovery | Offset basis |
 |---|---|---|
-| `.graphql` / `.gql` file | whole file is one document | `0:0` `[extraction-and-vite.md B.1]` |
+| `.graphql` / `.gql` file | one definition, multiple fragments, or one operation plus helper fragments | each definition's UTF-16 `loc.start` offset (`0:0` for a single definition) `[extraction-and-vite.md B.1]` |
 | `<fragment lang="graphql">` / `<fragment lang="gql">` SFC block in `.vue` | single GraphQL fragment per block; operations are FLM1027 | custom block inner `loc.start.offset` |
 | `graphql()` tag or call in `.ts`/`.tsx` | Babel scan of the whole file | `0`, file text is the script |
 | `graphql()` tag/call inside `<script setup>` / `<script>` | Oxc scan of the block; a **fragment** only, and queries are FLM1027 | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |

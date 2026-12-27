@@ -27,7 +27,7 @@ import { matchesAny } from './glob.js';
 import { loadNativeModule, missingCompilerMessage, type NativeModule } from './native.js';
 import { toPosix } from './offsets.js';
 import { nativeConfig } from './rust-backend.js';
-import { readSchemaSourceForCompiler, resolveSchemaFiles } from './schema.js';
+import { matchesSchemaPath, readSchemaSourceForCompiler } from './schema.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -232,21 +232,27 @@ async function readBaseSchemaSdl(
   if (candidatePath === undefined) {
     return fallbackSdl;
   }
-  let paths: readonly string[];
-  try {
-    paths = await resolveSchemaFiles(config.projectDir, candidatePath);
-  } catch {
+  const treeOut = await tryGit(repoRoot, ['ls-tree', '-r', '--name-only', mergeBase]);
+  if (treeOut === undefined) {
     return fallbackSdl;
   }
-  const repoRels = paths.map((filePath) => toRepoRelative(repoRoot, config.projectDir, filePath));
-  if (repoRels.some((rel) => rel === undefined)) {
+  const matchedRels = treeOut
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(
+      (repoRel) =>
+        repoRel.length > 0 &&
+        matchesSchemaPath(config.projectDir, candidatePath, resolve(repoRoot, repoRel)),
+    )
+    .toSorted();
+  if (matchedRels.length === 0) {
     return fallbackSdl;
   }
   const fetched = await Promise.all(
-    repoRels.map((repoRel) => tryGit(repoRoot, ['show', `${mergeBase}:${repoRel!}`])),
+    matchedRels.map((repoRel) => tryGit(repoRoot, ['show', `${mergeBase}:${repoRel}`])),
   );
   const baseTexts = fetched.filter((text): text is string => text !== undefined);
-  if (baseTexts.length !== paths.length) {
+  if (baseTexts.length !== matchedRels.length) {
     return fallbackSdl;
   }
   if (baseTexts.length === 1 && baseTexts[0]!.trimStart().startsWith('{')) {

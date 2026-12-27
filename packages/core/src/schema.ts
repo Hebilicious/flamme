@@ -124,6 +124,35 @@ function splitGlobPrefix(pattern: string): { readonly prefix: string; readonly g
   return { prefix, glob };
 }
 
+/** True when `filePath` matches `schemaPath` (literal path, glob, or array with `!` exclusions). */
+export function matchesSchemaPath(
+  projectDir: string,
+  schemaPath: string | readonly string[],
+  filePath: string,
+): boolean {
+  const target = toPosix(isAbsolute(filePath) ? filePath : resolve(projectDir, filePath));
+  const entries = typeof schemaPath === 'string' ? [schemaPath] : schemaPath;
+  let matched = false;
+  for (const rawEntry of entries) {
+    const negated = rawEntry.startsWith('!');
+    const entry = negated ? rawEntry.slice(1) : rawEntry;
+    let hit = false;
+    if (!isGlobPattern(entry)) {
+      const abs = toPosix(isAbsolute(entry) ? entry : resolve(projectDir, entry));
+      hit = target === abs;
+    } else {
+      const { prefix, glob } = splitGlobPrefix(entry);
+      const walkRoot = isAbsolute(prefix) ? prefix : resolve(projectDir, prefix);
+      const rel = toPosix(relative(walkRoot, target));
+      hit = !rel.startsWith('..') && rel !== '' && matchesGlob(glob, rel);
+    }
+    if (hit) {
+      matched = !negated;
+    }
+  }
+  return matched;
+}
+
 /** Resolves a single path, glob pattern, or array of paths/globs (with optional `!` exclusions) into ordered absolute file paths. */
 export async function resolveSchemaFiles(
   projectDir: string,

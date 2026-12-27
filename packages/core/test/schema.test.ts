@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ConfigError, SchemaError } from '../src/diagnostics.js';
 import { resolveConfig, type FlammeConfig } from '../src/config.js';
-import { readSchemaSourceForCompiler, type SchemaIndex } from '../src/schema.js';
+import { matchesSchemaPath, readSchemaSourceForCompiler, type SchemaIndex } from '../src/schema.js';
 import { readFixtureSchema } from './fixtures.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
 
@@ -278,6 +278,17 @@ describe('schema index', () => {
     expect(fromArray.sdl).toContain('type User');
     expect(fromArray.sdl).not.toContain('shouldNotExist');
     expect(fromArray.files).toHaveLength(2);
+    const arrayPattern = [
+      './modular/base.graphql',
+      './modular/**/*.graphql',
+      '!./modular/ignored.graphql',
+    ];
+    expect(matchesSchemaPath(root, arrayPattern, join(root, 'modular/sub/user.graphql'))).toBe(
+      true,
+    );
+    expect(matchesSchemaPath(root, arrayPattern, join(root, 'modular/ignored.graphql'))).toBe(
+      false,
+    );
 
     const resolved = resolveConfig({ schemaPath: ['./modular/**/*.graphql'] }, root);
     expect(resolved.schemaPath).toEqual(['./modular/**/*.graphql']);

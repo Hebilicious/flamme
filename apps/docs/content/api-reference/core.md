@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 182
+exports: 183
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -713,6 +713,18 @@ interface TextFixEdit {
 
 ```ts
 const INTROSPECTION_QUERY: unknown;
+```
+
+### `matchesSchemaPath`
+
+`function` · `src/schema.ts`
+
+```ts
+function matchesSchemaPath(
+  projectDir: string,
+  schemaPath: string | readonly string[],
+  filePath: string,
+): boolean;
 ```
 
 ### `readSchemaSourceForCompiler`
