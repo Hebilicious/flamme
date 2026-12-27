@@ -59,7 +59,7 @@ expected: One POST carries the document with `accept: text/event-stream`; stream
 | Vue / Nuxt DevTools inspector (0 B in prod)                           | ✓      | ✓          | ✓                 | –      | ✓                        | ✓     | –       |
 | Dedicated GraphQL LSP + agent CLI (`check --json`, `explain`, `refs`) | ✓      | ◐          | ◐                 | –      | ◐                        | ◐     | ◐       |
 
-Layouts and pages compose into a single pre-mount GraphQL query via `vue-router` data loaders (`usePageQuery(Doc)`). SSR hydrates with zero client requests (`serializeJSON()` / `hydrateJSON()`) and streams `@defer` patches chunk-by-chunk via `streamDeferredHtml()` / `streamDeferredChunks()` (with automatic H3/Nitro middleware in `@flamme-graphql/nuxt`); `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)). See [Client bundle size](/client-benchmarks#client-bundle-size) for production gzip sizes.
+Layouts and pages compose into a single pre-mount GraphQL query via `vue-router` data loaders (`usePageQuery(Doc)`). SSR hydrates with zero client requests (`serializeJSON()` / `hydrateJSON()`) and streams `@defer` fragments and `@stream` list chunks incrementally via `@flamme-graphql/vue/ssr` and `@flamme-graphql/nuxt`. See [Client bundle size](/client-benchmarks#client-bundle-size) for production gzip sizes.
 
 ## Why Flamme has its own compiler
 
