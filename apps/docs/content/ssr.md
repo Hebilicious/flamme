@@ -52,6 +52,10 @@ const html = await renderToString(app);
 
 Because loaders seed the normalized cache during navigation, `usePageQuery(Doc)`, `useQuery()`, `useFragment()`, and `useFragments()` read synchronously during `setup()` with no SSR branches in your components. On the client, initial navigation hits the hydrated cache and sends **0 requests**.
 
+::: note Standard Vue (VDOM) SSR
+The examples below use `createVaporSSRApp` as the recommended default. Standard Vue VDOM apps work identically: substitute `createSSRApp` (on both server and client), `<script setup lang="ts">`, and standard `RouterView` from `vue-router`. VDOM apps can use either `<Deferred>` or `useDeferred()` for `@defer` boundaries; pure Vapor apps without `vaporInteropPlugin` use `useDeferred()` directly.
+:::
+
 ### Non-route queries with `useAwaitedQuery`
 
 Plain `useQuery()` does not suspend `renderToString`. For standalone queries outside route loaders, `prefetch` them before render or use `useAwaitedQuery()` inside `<Suspense>`:

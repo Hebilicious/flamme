@@ -183,6 +183,10 @@ app.mount('#app');
 
 Install plugins in that order: `flamme.plugin`, `DataLoaderPlugin`, then `router`, and always `await flamme.ready` before mounting.
 
+::: note Using standard Vue (VDOM)?
+The guides use Vue 3.6 Vapor as the recommended default, and standard Vue VDOM apps work out of the box with no extra adapter. Substitute `createApp` for `createVaporApp`, `createSSRApp` for `createVaporSSRApp`, `<script setup lang="ts">` for `<script setup vapor lang="ts">`, and `RouterView` from `vue-router` for `vue-router/experimental/vapor`. Every composable (`useQuery`, `useFragment`, `useFragments`, `useMutation`, `usePageQuery`, `useDeferred`) works identically in both modes; `<Deferred>` uses standard VDOM `defineComponent`, while pure Vapor apps without `vaporInteropPlugin` call `useDeferred()` directly.
+:::
+
 ::: warning Always pass `cacheKeys` and `defaultKeys`
 Omitting them makes the runtime key every type by `id` alone instead of respecting schema `@key` directives and `flamme.config.ts`.
 :::
