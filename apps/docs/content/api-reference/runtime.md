@@ -2551,7 +2551,7 @@ interface WriteResult {
 function checkSnapshotScope(
   scope: string | undefined,
   expectedScope: string,
-  requireScope?,
+  requireScope?: boolean,
 ): SnapshotScopeMismatchError | null;
 ```
 

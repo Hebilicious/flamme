@@ -1056,7 +1056,7 @@ interface DevtoolsHandle {
 `function` · `src/devtools.ts`
 
 ```ts
-function createDevtoolsTracker(maxOperations?): DevtoolsTracker;
+function createDevtoolsTracker(maxOperations?: number): DevtoolsTracker;
 ```
 
 ### `extractDevtoolsSnapshot`
@@ -1072,7 +1072,10 @@ function extractDevtoolsSnapshot(targets: readonly DevtoolsClientTarget[]): Devt
 `function` · `src/devtools.ts`
 
 ```ts
-function buildInspectorTree(snapshot: DevtoolsSnapshot, filter?): readonly DevtoolsTreeNode[];
+function buildInspectorTree(
+  snapshot: DevtoolsSnapshot,
+  filter?: string,
+): readonly DevtoolsTreeNode[];
 ```
 
 ### `buildInspectorState`
