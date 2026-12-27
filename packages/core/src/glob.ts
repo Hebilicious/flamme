@@ -5,7 +5,7 @@
  * implementation-defined (`spec/spec.md` §4.2).
  */
 
-import { readdir, stat } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { join, relative as relativePath, resolve } from 'node:path';
 
 import { compareNames } from './naming.js';
@@ -140,6 +140,28 @@ function isMissingEntryError(error: unknown): boolean {
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
+function matchesExternalInclude(patterns: readonly string[], rel: string): boolean {
+  let matched = false;
+  for (const pattern of patterns) {
+    if (pattern.startsWith('!')) {
+      if (matchesGlob(pattern.slice(1), rel)) {
+        matched = false;
+      }
+    } else if (
+      expandBraces(pattern).some((expanded) => {
+        const normalized = toPosix(expanded);
+        return (
+          (normalized === '..' || normalized.startsWith('../')) &&
+          globToRegExp(normalized).test(rel)
+        );
+      })
+    ) {
+      matched = true;
+    }
+  }
+  return matched;
+}
+
 /**
  * Walks `root` depth-first (plus any sibling/parent bases referenced by `../` include globs),
  * returning files whose project-relative posix path matches `include` and not `exclude`, sorted
@@ -162,7 +184,9 @@ export async function walkFiles(
       return;
     }
     const rel = toPosix(relativePath(resolvedRoot, absolute));
-    if (matchesAny(include, rel) && !matchesAny(exclude, rel)) {
+    const isExternal = rel === '..' || rel.startsWith('../');
+    const included = isExternal ? matchesExternalInclude(include, rel) : matchesAny(include, rel);
+    if (included && !matchesAny(exclude, rel)) {
       discoveredByAbsolute.set(absolute, { absolute, relative: rel });
     }
   };
@@ -191,9 +215,9 @@ export async function walkFiles(
       entries.map(
         async (
           entry,
-        ): Promise<{ entry: string; info: Awaited<ReturnType<typeof stat>> | undefined }> => ({
+        ): Promise<{ entry: string; info: Awaited<ReturnType<typeof lstat>> | undefined }> => ({
           entry,
-          info: await stat(join(normalizedDir, entry)).catch(() => undefined),
+          info: await lstat(join(normalizedDir, entry)).catch(() => undefined),
         }),
       ),
     );
@@ -220,9 +244,9 @@ export async function walkFiles(
   const externals = externalWalkTargets(resolvedRoot, include);
   await Promise.all(
     externals.map(async (target) => {
-      let info: Awaited<ReturnType<typeof stat>>;
+      let info: Awaited<ReturnType<typeof lstat>>;
       try {
-        info = await stat(target);
+        info = await lstat(target);
       } catch (error) {
         if (isMissingEntryError(error)) {
           return;
