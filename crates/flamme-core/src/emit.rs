@@ -2843,16 +2843,23 @@ pub fn emit_schema_file(schema: &SchemaIndex) -> String {
     let missing: Vec<&str> = SCHEMA_DIRECTIVE_DEFINITIONS
         .iter()
         .copied()
-        .filter(|definition| {
-            let name = definition_name(definition);
-            !has_definition(&base, &name)
-        })
+        .filter(|definition| !schema_declares_definition(schema, definition))
         .collect();
     if missing.is_empty() { base } else { format!("{base}\n{}\n", missing.join("\n")) }
 }
 
+/// True when `schema` already declares the directive or enum in `definition`.
+fn schema_declares_definition(schema: &SchemaIndex, definition: &str) -> bool {
+    let name = definition_name(definition);
+    if definition.starts_with("directive") {
+        schema.declared_directives.contains(name)
+    } else {
+        schema.declared_enums.contains(name)
+    }
+}
+
 /// The directive or enum name a compiler directive definition declares.
-fn definition_name(definition: &str) -> String {
+fn definition_name(definition: &str) -> &str {
     for marker in ["directive", "enum"] {
         if let Some(at) = definition.find(marker) {
             let rest = &definition[at + marker.len()..];
@@ -2861,83 +2868,10 @@ fn definition_name(definition: &str) -> String {
             let end = rest
                 .find(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
                 .unwrap_or(rest.len());
-            return rest[..end].to_string();
+            return &rest[..end];
         }
     }
-    String::new()
-}
-
-/// True for the characters JavaScript's `\s` matches, which is what the
-/// `emitSchemaFile` regexes use (it differs from Rust's `char::is_whitespace`:
-/// `\s` includes U+FEFF and excludes U+0085).
-fn is_js_whitespace(character: char) -> bool {
-    matches!(
-        character,
-        '\t' | '\n'
-            | '\u{b}'
-            | '\u{c}'
-            | '\r'
-            | ' '
-            | '\u{a0}'
-            | '\u{1680}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
-    ) || ('\u{2000}'..='\u{200a}').contains(&character)
-}
-
-/// True when `sdl` declares the directive or enum `name` at a line start.
-fn has_definition(sdl: &str, name: &str) -> bool {
-    let mut index = 0;
-    while index < sdl.len() {
-        let rest = &sdl[index..];
-        let next = match (rest.find("directive"), rest.find("enum")) {
-            (Some(directive), Some(enumeration)) => Some(directive.min(enumeration)),
-            (Some(found), None) | (None, Some(found)) => Some(found),
-            (None, None) => None,
-        };
-        let Some(offset) = next else {
-            return false;
-        };
-        let at = index + offset;
-        index = at + 1;
-        let before = &sdl[..at];
-        let run_start = before.trim_end_matches(is_js_whitespace).len();
-        let anchored = run_start == 0
-            || before[..run_start].ends_with('\n')
-            || before[run_start..].contains('\n');
-        if !anchored {
-            continue;
-        }
-        let keyword = if sdl[at..].starts_with("directive") { "directive" } else { "enum" };
-        let after_keyword = &sdl[at + keyword.len()..];
-        let trimmed = after_keyword.trim_start_matches(is_js_whitespace);
-        if trimmed.len() == after_keyword.len() {
-            continue;
-        }
-        let candidate = if keyword == "directive" {
-            match trimmed.strip_prefix('@') {
-                Some(candidate) => candidate,
-                None => continue,
-            }
-        } else {
-            trimmed
-        };
-        if !candidate.starts_with(name) {
-            continue;
-        }
-        let end = at + keyword.len() + (after_keyword.len() - candidate.len()) + name.len();
-        let bounded = end == sdl.len()
-            || !(sdl[end..].chars().next().expect("char").is_ascii_alphanumeric()
-                || sdl[end..].starts_with('_'));
-        if bounded {
-            return true;
-        }
-    }
-    false
+    ""
 }
 
 /// Enum unions, one per enum in the schema (§9.1).
