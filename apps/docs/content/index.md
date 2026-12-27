@@ -5,13 +5,13 @@ order: 1
 slug: "index"
 ---
 
-Flamme connects Vue, GraphQL, and TypeScript directly through native content mappers and Vite virtual modules. You get strict end-to-end types with no codegen watcher before `vite dev`, no generated barrels, and no browser GraphQL parser.
+Flamme connects Vue, GraphQL, and TypeScript directly through native content mappers and Vite virtual modules. You get strict end-to-end types with no codegen watcher before `vite dev`, no required generated barrels, and no browser GraphQL parser.
 
 Each component declares the fields it renders in a `<fragment lang="graphql">` SFC block or a sibling `.gql` file. Each route merges its layout and page queries into a single HTTP request before mount, and one normalized cache keeps every view in sync online and offline. This documentation site runs on Flamme and Vue Vapor itself, and every live proof executes against the real client.
 
 ## Native GraphQL types with zero codegen
 
-Register `@vue/content-mapper` and `@flamme-graphql/content-mapper` in `tsconfig.json`. TypeScript (`tsc --runExternalCode`) checks `.vue` files, inline `<fragment lang="graphql">` blocks, and `.gql` imports straight from memory through the Rust compiler, while Vite serves compiled runtime artifacts via virtual modules (`virtual: true` by default).
+Register `@vue/content-mapper` and `@flamme-graphql/content-mapper` in `tsconfig.json`. TypeScript (`tsc --runExternalCode`) checks `.vue` files, inline `<fragment lang="graphql">` blocks, and `.gql` imports straight from memory through the Rust compiler, while Vite serves compiled runtime artifacts and `virtual:flamme/*` modules in memory (`virtual: true` by default; opt into materialized `.flamme/` and `$flamme/*` barrels only when needed, such as multi-client setups).
 
 - **1:1 fragment ownership:** Each fragment belongs to one component (`FLM1075`, `FLM1076`). Put fragments inside `<fragment lang="graphql">` in the `.vue` file or beside it in a component folder (`Sprite/Sprite.vue` + `SpriteInfo.gql`).
 - **Pure Vue Vapor composables:** `fragmentProp`, `useFragment`, `useFragments`, `useQuery`, and `usePageQuery` work natively with `createVaporApp` and `vue-router/experimental/vapor`.
