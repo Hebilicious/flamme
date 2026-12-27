@@ -2099,7 +2099,7 @@ fn merge_field_spec(existing: Option<&FieldSpec>, spec: &FieldSpec) -> FieldSpec
     };
     if existing.abstract_fields.is_some() || spec.abstract_fields.is_some() {
         let mut base = merged.selection.clone().unwrap_or_default();
-        if merged.visible == Some(true) && base.fields.contains_key(TYPENAME) {
+        if base.fields.contains_key(TYPENAME) {
             let promoted = merge_field_spec(base.fields.get(TYPENAME), &visible_typename_spec());
             base.fields.insert(TYPENAME, promoted);
         }

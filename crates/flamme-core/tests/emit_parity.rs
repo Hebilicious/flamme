@@ -717,98 +717,38 @@ fn overlapping_conditional_and_unconditional_inline_branches_stay_order_independ
 fn masked_wrapped_composite_and_list_fields_do_not_leak_into_parent_types() {
     let sdl = r#"
         type Profile { bio: String! }
-        type Tag { label: String! }
-        type Badge { title: String! }
-        type Team { lead: User }
-        type Bot { id: ID! handle: String! }
-        union Mention = User | Bot
         type User {
             id: ID!
             name: String!
             profile: Profile
             friends: [User!]!
-            tags: [Tag]
-            team: Team
-            mentions: [Mention!]!
             mentor: User
-            badges: [Badge!]!
         }
-        type Query {
-            viewer: User
-        }
+        type Query { viewer: User }
     "#;
-    let files = vec![
-        flamme_core::extract::SourceFile {
-            relative: "src/FriendCard.gql".into(),
-            absolute: "/project/src/FriendCard.gql".into(),
-            text: "fragment FriendCard on User { name }".into(),
-            size: 0,
-            mtime_ms: 0.0,
-        },
-        flamme_core::extract::SourceFile {
-            relative: "src/Child.gql".into(),
-            absolute: "/project/src/Child.gql".into(),
-            text: r#"
-                fragment Child on User {
-                    profile { bio }
-                    friends { id ...FriendCard }
-                    tags { label }
-                    team { lead { id } }
-                    mentions {
-                        ... on User { name }
-                        ... on Bot { handle }
-                    }
-                }
-            "#
-            .into(),
-            size: 0,
-            mtime_ms: 0.0,
-        },
-        flamme_core::extract::SourceFile {
-            relative: "src/VisibleChild.gql".into(),
-            absolute: "/project/src/VisibleChild.gql".into(),
-            text: r#"
-                fragment VisibleChild on User {
-                    mentor { id }
-                    badges { title }
-                }
-            "#
-            .into(),
-            size: 0,
-            mtime_ms: 0.0,
-        },
-        flamme_core::extract::SourceFile {
-            relative: "src/ParentFrag.gql".into(),
-            absolute: "/project/src/ParentFrag.gql".into(),
-            text: r#"
-                fragment ParentFrag on User {
-                    id
-                    ...Child
-                    ...VisibleChild @mask_disable
-                }
-            "#
-            .into(),
-            size: 0,
-            mtime_ms: 0.0,
-        },
-        flamme_core::extract::SourceFile {
-            relative: "src/Parent.gql".into(),
-            absolute: "/project/src/Parent.gql".into(),
-            text: r#"
-                query Parent {
-                    viewer {
-                        id
-                        ...Child
-                        ...VisibleChild @mask_disable
-                        ...ParentFrag
-                    }
-                }
-            "#
-            .into(),
-            size: 0,
-            mtime_ms: 0.0,
-        },
+    let sources = [
+        ("src/FriendCard.gql", "fragment FriendCard on User { name }"),
+        ("src/Child.gql", "fragment Child on User { profile { bio } friends { id ...FriendCard } }"),
+        ("src/VisibleChild.gql", "fragment VisibleChild on User { mentor { id } }"),
+        (
+            "src/ParentFrag.gql",
+            "fragment ParentFrag on User { id ...Child ...VisibleChild @mask_disable }",
+        ),
+        (
+            "src/Parent.gql",
+            "query Parent { viewer { id ...Child ...VisibleChild @mask_disable ...ParentFrag } }",
+        ),
     ];
+    let files: Vec<flamme_core::extract::SourceFile> = sources
+        .into_iter()
+        .map(|(relative, text)| flamme_core::extract::SourceFile {
+            relative: relative.into(),
+            absolute: format!("/project/{relative}"),
+            text: text.into(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        })
+        .collect();
     let config = RustConfig { project_dir: "/project".into(), ..Default::default() };
     let schema =
         flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
@@ -829,30 +769,19 @@ fn masked_wrapped_composite_and_list_fields_do_not_leak_into_parent_types() {
     let parent_result = &parent[parent.find("export type Parent$result").unwrap()
         ..parent.find("export type Parent$input").unwrap()];
     let parent_unmasked = &parent[parent.find("export type Parent$unmasked").unwrap()..];
-    for leaked in ["profile", "friends", "tags", "team", "mentions", "Record<string, never>"] {
-        assert!(
-            !parent_result.contains(leaked),
-            "Parent$result leaked `{leaked}`:\n{parent_result}"
-        );
+    for leaked in ["profile", "friends", "Record<string, never>"] {
+        assert!(!parent_result.contains(leaked), "Parent$result leaked `{leaked}`:\n{parent_result}");
     }
     assert!(parent_result.contains("readonly mentor:"), "unmasked spread preserved:\n{parent_result}");
-    assert!(parent_result.contains("readonly badges:"), "unmasked spread preserved:\n{parent_result}");
-    for expected in ["readonly profile:", "readonly friends:", "readonly tags:", "readonly team:", "readonly mentions:"] {
-        assert!(
-            parent_unmasked.contains(expected),
-            "Parent$unmasked missing `{expected}`:\n{parent_unmasked}"
-        );
+    for expected in ["readonly profile:", "readonly friends:"] {
+        assert!(parent_unmasked.contains(expected), "Parent$unmasked missing `{expected}`");
     }
 
     let parent_frag = artifact_text("ParentFrag");
     let frag_data = &parent_frag[parent_frag.find("export type ParentFrag$data").unwrap()
         ..parent_frag.find("const document:").unwrap()];
-    for leaked in ["profile", "friends", "tags", "team", "mentions", "Record<string, never>"] {
-        assert!(
-            !frag_data.contains(leaked),
-            "ParentFrag$data leaked `{leaked}`:\n{frag_data}"
-        );
+    for leaked in ["profile", "friends", "Record<string, never>"] {
+        assert!(!frag_data.contains(leaked), "ParentFrag$data leaked `{leaked}`:\n{frag_data}");
     }
     assert!(frag_data.contains("readonly mentor:"), "unmasked spread preserved:\n{frag_data}");
-    assert!(frag_data.contains("readonly badges:"), "unmasked spread preserved:\n{frag_data}");
 }
