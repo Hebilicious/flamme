@@ -2,13 +2,15 @@
  * The client, its configuration and the transport seam (§5.1).
  *
  * `Client` owns three things: the cache, the plugin list and the in-flight request table that makes
- * §5.6 dedupe work across stores. It never touches `window` and holds no module-level state, so one
- * client per app (or per SSR request) is the whole lifecycle contract.
+ * §5.6 dedupe work across stores. It never touches `window` and holds no shared cross-client state,
+ * so one client per app (or per SSR request) is the whole lifecycle contract.
  *
- * The mutable internals live in a `WeakMap` rather than in `#private` fields, so `Client` stays
- * **structurally** typed exactly as §5.1 declares it (a test double that implements the declared
- * surface is still assignable, which is what `packages/runtime/test/cache/fake-client.ts` relies
- * on) and safe inside reactive proxies (`__v_skip: true`).
+ * Per-client mutable internals live in a `WeakMap` keyed by the `Client` instance rather than in
+ * `#private` fields, so `Client` stays **structurally** typed exactly as §5.1 declares it (a test
+ * double that implements the declared surface is still assignable, which is what
+ * `packages/runtime/test/cache/fake-client.ts` relies on) and GC reclaims internals with the
+ * client. Instances define non-enumerable `__v_skip: true` so Vue's `ref()`/`reactive()` opt out
+ * of proxying and preserve the original receiver identity.
  */
 import type {
   Artifact,
