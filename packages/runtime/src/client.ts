@@ -5,9 +5,10 @@
  * §5.6 dedupe work across stores. It never touches `window` and holds no module-level state, so one
  * client per app (or per SSR request) is the whole lifecycle contract.
  *
- * The mutable internals live under a symbol rather than in `#private` fields, so `Client` stays
- * **structurally** typed exactly as §5.1 declares it: a test double that implements the declared
- * surface is still assignable, which is what `packages/runtime/test/cache/fake-client.ts` relies on.
+ * The mutable internals live in a `WeakMap` rather than in `#private` fields, so `Client` stays
+ * **structurally** typed exactly as §5.1 declares it (a test double that implements the declared
+ * surface is still assignable, which is what `packages/runtime/test/cache/fake-client.ts` relies
+ * on) and safe inside reactive proxies (`__v_skip: true`).
  */
 import type {
   Artifact,
@@ -324,22 +325,23 @@ export class Client {
         }
       }
     });
-    Object.defineProperty(this, INTERNALS, {
-      value: {
-        requests,
-        stack: new DisposalStack(),
-        stores,
-        cleanups,
-        storePolicies,
-        windowRefetch,
-        missingBatcher,
-        fragmentStatus,
-        deferredTracker,
-        disposed: false,
-      } satisfies ClientInternals,
+    clientInternals.set(this, {
+      requests,
+      stack: new DisposalStack(),
+      stores,
+      cleanups,
+      storePolicies,
+      windowRefetch,
+      missingBatcher,
+      fragmentStatus,
+      deferredTracker,
+      disposed: false,
+    });
+    Object.defineProperty(this, '__v_skip', {
+      value: true,
       enumerable: false,
       writable: false,
-      configurable: false,
+      configurable: true,
     });
     windowRefetch.sync();
   }
@@ -1579,8 +1581,6 @@ export interface MutationOptions {
   readonly cause?: RequestCause;
 }
 
-const INTERNALS: unique symbol = Symbol('flamme.client');
-
 interface StoreRefetchPolicy {
   readonly refetchOnFocus?: boolean;
   readonly refetchOnReconnect?: boolean;
@@ -1604,11 +1604,11 @@ interface ClientInternals {
   disposed: boolean;
 }
 
-/** The symbol-keyed internals of a client (never part of the declared `Client` surface). */
+const clientInternals = new WeakMap<Client, ClientInternals>();
+
+/** The `WeakMap`-keyed internals of a client (never part of the declared `Client` surface). */
 function internalsOf(client: Client, member: string): ClientInternals {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the symbol key is private to this module
-  const carrier = client as unknown as Record<symbol, ClientInternals | undefined>;
-  const internals = carrier[INTERNALS];
+  const internals = clientInternals.get(client);
   if (internals === undefined) {
     throw new Error(
       `Client.${member} needs a client built by createClient (or new Client); this object is a double.`,

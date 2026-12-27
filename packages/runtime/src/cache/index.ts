@@ -235,6 +235,12 @@ export class Cache {
         config.gc?.onEvict?.(records);
       },
     });
+    Object.defineProperty(this, '__v_skip', {
+      value: true,
+      enumerable: false,
+      writable: false,
+      configurable: true,
+    });
   }
 
   /** Monotonic; bumped once per notification flush (§6.6). */
