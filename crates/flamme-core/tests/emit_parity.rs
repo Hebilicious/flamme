@@ -739,12 +739,19 @@ fn masked_wrapped_composite_and_list_fields_do_not_leak_into_parent_types() {
     "#;
     let files = vec![
         flamme_core::extract::SourceFile {
+            relative: "src/FriendCard.gql".into(),
+            absolute: "/project/src/FriendCard.gql".into(),
+            text: "fragment FriendCard on User { name }".into(),
+            size: 0,
+            mtime_ms: 0.0,
+        },
+        flamme_core::extract::SourceFile {
             relative: "src/Child.gql".into(),
             absolute: "/project/src/Child.gql".into(),
             text: r#"
                 fragment Child on User {
                     profile { bio }
-                    friends { id }
+                    friends { id ...FriendCard }
                     tags { label }
                     team { lead { id } }
                     mentions {
