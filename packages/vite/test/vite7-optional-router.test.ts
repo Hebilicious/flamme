@@ -3,6 +3,8 @@
  * (`transformWithEsbuild`, no `transformWithOxc`) and without `@flamme-graphql/router` installed.
  */
 
+import { stripTypeScriptTypes } from 'node:module';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTempProject } from './helpers/fixtures.js';
@@ -30,7 +32,7 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
     vi.resetModules();
   });
 
-  it('compiles documents and virtual TS modules with transformWithEsbuild when transformWithOxc and @flamme-graphql/router are absent', async () => {
+  it('compiles documents and virtual TS modules into stripped JS with transformWithEsbuild when transformWithOxc and @flamme-graphql/router are absent', async () => {
     const esbuildCalls: Array<{
       readonly filename: string;
       readonly options: { readonly loader?: string } | undefined;
@@ -44,7 +46,7 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
         options?: { readonly loader?: string },
       ) => {
         esbuildCalls.push({ filename, options });
-        return { code: `/* esbuild */ ${code}` };
+        return { code: stripTypeScriptTypes(code, { mode: 'strip' }) };
       },
     }));
     vi.doMock('@flamme-graphql/router/codegen', () => {
@@ -99,7 +101,8 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
         },
         runtimeId ?? '',
       );
-      expect(loadedRuntime).toContain('/* esbuild */');
+      expect(loadedRuntime).toContain('export const cacheKeys');
+      expect(loadedRuntime).not.toContain('import type');
 
       const artifactId = actions.runResolveId(state, '$flamme/artifacts/Ping');
       expect(artifactId).toBe('\0flamme:mem:artifacts/Ping.ts');
@@ -114,7 +117,8 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
         },
         artifactId ?? '',
       );
-      expect(loadedArtifact).toContain('/* esbuild */');
+      expect(loadedArtifact).toContain('export default');
+      expect(loadedArtifact).not.toContain('import type');
       expect(esbuildCalls.length).toBeGreaterThanOrEqual(2);
       expect(esbuildCalls.every((call) => call.options?.loader === 'ts')).toBe(true);
     } finally {
@@ -122,7 +126,28 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
     }
   });
 
-  it('fails with an actionable error when flammeRoutesPlugin runs without @flamme-graphql/router installed', async () => {
+  it('propagates missing transitive dependency errors from inside @flamme-graphql/router instead of silently disabling routing', async () => {
+    vi.resetModules();
+    vi.doMock('@flamme-graphql/router/codegen', () => {
+      const error: NodeJS.ErrnoException = new Error(
+        "Cannot find package 'graphql' imported from /app/node_modules/@flamme-graphql/router/dist/codegen.js",
+      );
+      error.code = 'ERR_MODULE_NOT_FOUND';
+      throw error;
+    });
+
+    const { tryLoadRouterCodegen } = await import('../src/router-codegen.js');
+    const caught: unknown = await tryLoadRouterCodegen().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(caught).toBeInstanceOf(Error);
+    const cause: unknown =
+      typeof caught === 'object' && caught !== null ? Reflect.get(caught, 'cause') : undefined;
+    expect(cause instanceof Error ? cause.message : '').toContain("Cannot find package 'graphql'");
+  });
+
+  it('fails with installation guidance when flammeRoutesPlugin runs without @flamme-graphql/router installed', async () => {
     vi.resetModules();
     vi.doMock('@flamme-graphql/router/codegen', () => {
       throw missingRouterError();
@@ -147,7 +172,9 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
 
       const result = await generate(config, { memory: true });
       const errors = result.diagnostics.filter((entry) => entry.severity === 'error');
-      expect(errors.some((entry) => entry.message.includes('@flamme-graphql/router'))).toBe(true);
+      expect(
+        errors.some((entry) => entry.message.includes('pnpm add @flamme-graphql/router')),
+      ).toBe(true);
     } finally {
       await project.cleanup();
     }
