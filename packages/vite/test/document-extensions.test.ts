@@ -175,8 +175,8 @@ describe('.graphql documents', () => {
     );
     const ambient = await readFile(join(dir, '.flamme/ambient.d.ts'), 'utf8');
     expect(ambient).toContain("declare module '*/Info.graphql'");
-    expect(ambient).toContain("declare module '*/Info.gql'");
-    expect(ambient).toContain("declare module '*/Home.graphql'");
+    expect(ambient).not.toContain("declare module '*/Info.gql'");
+    expect(ambient).not.toContain("declare module '*/Home.graphql'");
 
     const extraction = await extractProject(config, {});
     const routes = await generateRoutes({
@@ -228,6 +228,7 @@ describe('.graphql documents', () => {
       },
       { path: 'src/pages/index.vue', content: page('<h1 />') },
       { path: 'src/pages/index/+page.gql', content: 'query Home { favorites { id } }\n' },
+      { path: 'src/documents/Info.gql', content: 'query Info { favorites { name } }\n' },
       { path: 'src/pages/extra/+page.graphql', content: 'query Extra { favorites { id } }\n' },
     ]);
     const narrowedConfig = await loadConfig(narrowed);
@@ -235,8 +236,9 @@ describe('.graphql documents', () => {
     const narrowedResult = await generate(narrowedConfig);
     expect(narrowedResult.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const narrowedAmbient = await readFile(join(narrowed, '.flamme/ambient.d.ts'), 'utf8');
-    expect(narrowedAmbient).toContain("declare module '*/Home.gql'");
-    expect(narrowedAmbient).not.toContain('Home.graphql');
+    expect(narrowedAmbient).toContain("declare module '*/Info.gql'");
+    expect(narrowedAmbient).not.toContain('Info.graphql');
+    expect(narrowedAmbient).not.toContain('Home.gql');
     await expect(readFile(join(narrowed, '.flamme/artifacts/Extra.ts'), 'utf8')).rejects.toThrow(
       /ENOENT/u,
     );
@@ -265,8 +267,8 @@ describe('.graphql documents', () => {
     const customResult = await generate(customConfig);
     expect(customResult.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const customAmbient = await readFile(join(custom, '.flamme/ambient.d.ts'), 'utf8');
-    expect(customAmbient).toContain("declare module '*/Home.graphqls'");
     expect(customAmbient).toContain("declare module '*/Info.graphqls'");
+    expect(customAmbient).not.toContain("'*/Home.graphqls'");
     expect(customAmbient).not.toContain("'*/Info.gql'");
 
     const extraction = await extractProject(customConfig, {});

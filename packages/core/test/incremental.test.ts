@@ -288,8 +288,21 @@ describe('incremental compilation', () => {
       generate(cold.config, {}),
       generate(incremental.config, { files: [], cache }),
     ]);
+    const normalizeRoot = (
+      diagnostics: typeof coldResult.diagnostics,
+      root: string,
+    ): typeof coldResult.diagnostics =>
+      diagnostics.map((entry) => ({
+        ...entry,
+        location: {
+          ...entry.location,
+          file: entry.location.file.replace(root.replaceAll('\\', '/'), '<root>'),
+        },
+      }));
     expect(coldResult.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    expect(incrementalResult.diagnostics).toEqual(coldResult.diagnostics);
+    expect(normalizeRoot(incrementalResult.diagnostics, incremental.root)).toEqual(
+      normalizeRoot(coldResult.diagnostics, cold.root),
+    );
     const relative = coldResult.artifacts.map((artifact) => artifact.artifactFile);
     expect(await readTree(incremental.config.runtimeDir, relative)).toEqual(
       await readTree(cold.config.runtimeDir, relative),
