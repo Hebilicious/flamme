@@ -1,18 +1,43 @@
 /**
  * Runtime streaming SSR `@defer` protocol tests (`Client.createSsrStream` / `Client.applyStreamPatch`).
  */
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
   createClient,
   SnapshotLimitExceededError,
   type Artifact,
+  type Client,
   type FieldSpec,
   type FragmentReference,
+  type SerializedSsrBootstrap,
   type SerializedStreamPatch,
+  type SsrDeferredStream,
   type SubscriptionSelection,
   type TransportFn,
 } from '../src/index.js';
+
+async function collectPatches(stream: SsrDeferredStream): Promise<SerializedStreamPatch[]> {
+  const patches: SerializedStreamPatch[] = [];
+  for await (const patch of stream.patches) {
+    patches.push(patch);
+  }
+  return patches;
+}
+
+function hydrateBrowser(
+  bootstrap: SerializedSsrBootstrap,
+  keys?: Readonly<Record<string, readonly string[]>>,
+): Client {
+  const client = createClient({
+    fetch: async () => ({ data: {} }),
+    ...(keys === undefined ? {} : { keys, defaultKeys: ['id'] }),
+  });
+  client.hydrate(bootstrap.snapshot);
+  client.hydratePendingDeferred(bootstrap.pendingDeferred);
+  return client;
+}
 
 const TYPENAME: FieldSpec = {
   type: 'String',
@@ -943,5 +968,1080 @@ describe('streaming SSR @defer runtime protocol', () => {
 
     off1();
     browserClient.dispose();
+  });
+});
+
+describe('streaming SSR @stream list protocol', () => {
+  const productsStreamSpec = {
+    label: 'items',
+    path: ['products'],
+    kind: 'list' as const,
+    initialCount: 1,
+  };
+
+  const streamedProductsArtifact: Artifact<
+    'query',
+    { readonly products: readonly { readonly id: number; readonly name: string }[] }
+  > = {
+    name: 'StreamedProducts',
+    kind: 'query',
+    hash: 'streamed-products-hash',
+    raw: 'query StreamedProducts($category: Int!) { products(category: $category) @stream(initialCount: 1, label: "items") { id name } }',
+    rootType: 'Query',
+    stripVariables: [],
+    pluginData: {},
+    policy: 'CacheOrNetwork',
+    deferred: [productsStreamSpec],
+    selection: {
+      fields: {
+        products: {
+          type: 'Product',
+          modifiers: '[Product!]!',
+          keyRaw: 'products(category: $category)',
+          visible: true,
+          defer: productsStreamSpec,
+          selection: {
+            fields: {
+              __typename: TYPENAME,
+              id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+              name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            },
+          },
+        },
+      },
+    },
+  };
+
+  it('serializes initialCount items in the initial SSR snapshot, streams subsequent chunks incrementally, and preserves optimistic layers with 0 browser refetches', async () => {
+    const firstPayload = gate();
+    const chunk1Gate = gate();
+    const chunk2Gate = gate();
+
+    const serverClient = createClient({
+      fetch: async () => ({
+        data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+        hasNext: true,
+        patches: (async function* () {
+          await chunk1Gate.promise;
+          yield {
+            path: ['products', 1],
+            label: 'items',
+            items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
+            hasNext: true,
+          };
+          await chunk2Gate.promise;
+          yield {
+            path: ['products', 2],
+            label: 'items',
+            items: [{ __typename: 'Product', id: 3, name: 'Chair' }],
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+
+    const ssrStream = serverClient.createSsrStream();
+    const serverQuery = serverClient.query(streamedProductsArtifact, {
+      variables: { category: 1 },
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+
+    const bootstrap = ssrStream.captureInitial();
+    expect(ssrStream.state).toBe('streaming');
+    expect(bootstrap.snapshot.records['Product:1']).toEqual({
+      __typename: 'Product',
+      id: 1,
+      name: 'Lamp',
+    });
+    expect(bootstrap.snapshot.links['_ROOT_']?.['products(category: 1)']).toEqual(['Product:1']);
+    expect(bootstrap.pendingDeferred).toEqual([
+      {
+        recordId: '_ROOT_',
+        label: 'items',
+        path: ['products'],
+        kind: 'list',
+        fieldKey: 'products(category: 1)',
+        initialCount: 1,
+      },
+    ]);
+
+    const iterator = ssrStream.patches[Symbol.asyncIterator]();
+
+    chunk1Gate.resolve();
+    const firstPatchResult = await iterator.next();
+    expect(firstPatchResult.done).toBe(false);
+    const firstPatch = firstPatchResult.value;
+    expect(firstPatch.hasNext).toBe(true);
+    expect(firstPatch.streamItems).toEqual([
+      {
+        recordId: '_ROOT_',
+        fieldKey: 'products(category: 1)',
+        path: ['products'],
+        label: 'items',
+        index: 1,
+        storage: 'links',
+        items: ['Product:2'],
+        done: false,
+      },
+    ]);
+    expect(firstPatch.records?.['Product:2']?.['name']).toBe('Desk');
+    expect(firstPatch.links?.['_ROOT_']?.['products(category: 1)']).toBeUndefined();
+
+    chunk2Gate.resolve();
+    const secondPatchResult = await iterator.next();
+    const endResult = await iterator.next();
+    await serverQuery;
+    expect(ssrStream.state).toBe('closed');
+    expect(secondPatchResult.done).toBe(false);
+    expect(endResult.done).toBe(true);
+    const patches: SerializedStreamPatch[] = [firstPatch, secondPatchResult.value];
+    expect(patches[1]?.hasNext).toBe(false);
+    expect(patches[1]?.streamItems?.[0]).toMatchObject({
+      index: 2,
+      items: ['Product:3'],
+      done: true,
+    });
+    expect(patches[1]?.deferred[0]).toMatchObject({ label: 'items', status: 'ready' });
+
+    let browserNetworkCalls = 0;
+    const browserClient = createClient({
+      fetch: async () => {
+        browserNetworkCalls += 1;
+        return { data: {} };
+      },
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    browserClient.hydrate(bootstrap.snapshot);
+    browserClient.hydratePendingDeferred(bootstrap.pendingDeferred);
+
+    const store = browserClient.observe({
+      artifact: streamedProductsArtifact,
+      variables: { category: 1 },
+    });
+    const off = store.subscribe(() => undefined);
+    await store.send({ variables: { category: 1 } });
+
+    expect(browserNetworkCalls).toBe(0);
+    expect(store.state.data?.products).toEqual([{ id: 1, name: 'Lamp' }]);
+    expect(store.state.deferred).toEqual({ items: 'pending' });
+    expect(store.state.hasNext).toBe(true);
+
+    const optimisticLayer = browserClient.cache.createLayer(true);
+    browserClient.cache.write({
+      selection: streamedProductsArtifact.selection,
+      data: { products: [{ __typename: 'Product', id: 1, name: 'Optimistic Lamp' }] },
+      variables: { category: 1 },
+      layer: optimisticLayer,
+    });
+
+    browserClient.applyStreamPatch(patches[0]!);
+    expect(store.state.deferred).toEqual({ items: 'pending' });
+    expect(store.state.hasNext).toBe(true);
+    expect(
+      browserClient.cache.storage.getLink(
+        '_ROOT_',
+        'products(category: 1)',
+        browserClient.cache.storage.baseLayer(),
+      ),
+    ).toEqual(['Product:1', 'Product:2']);
+
+    browserClient.applyStreamPatch(patches[1]!);
+    expect(browserNetworkCalls).toBe(0);
+    expect(store.state.deferred).toEqual({ items: 'ready' });
+    expect(store.state.hasNext).toBe(false);
+    expect(store.state.data?.products).toEqual([{ id: 1, name: 'Optimistic Lamp' }]);
+
+    browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
+    browserClient.flushNow();
+    expect(store.state.data?.products).toEqual([
+      { id: 1, name: 'Lamp' },
+      { id: 2, name: 'Desk' },
+      { id: 3, name: 'Chair' },
+    ]);
+
+    off();
+    browserClient.dispose();
+    serverClient.dispose();
+  });
+
+  it('streams scalar lists with initialCount: 0, finishes cleanly on terminal hasNext: false, and never clobbers committed browser list writes', async () => {
+    const tagsSpec = {
+      label: 'tags',
+      path: ['tags'],
+      kind: 'list' as const,
+      initialCount: 0,
+    };
+    const tagsArtifact: Artifact<'query', { readonly tags: readonly string[] }> = {
+      name: 'StreamedTags',
+      kind: 'query',
+      hash: 'streamed-tags-hash',
+      raw: 'query StreamedTags { tags @stream(initialCount: 0, label: "tags") }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      deferred: [tagsSpec],
+      selection: {
+        fields: {
+          tags: {
+            type: 'String',
+            modifiers: '[String!]!',
+            keyRaw: 'tags',
+            visible: true,
+            defer: tagsSpec,
+          },
+        },
+      },
+    };
+
+    const firstPayload = gate();
+    const chunkGate = gate();
+    const endGate = gate();
+    const serverClient = createClient({
+      fetch: async () => ({
+        data: { tags: [] },
+        hasNext: true,
+        patches: (async function* () {
+          await chunkGate.promise;
+          yield { path: ['tags', 0], label: 'tags', items: ['alpha', 'beta'], hasNext: true };
+          await endGate.promise;
+          yield { path: [], terminal: true, hasNext: false };
+        })(),
+      }),
+    });
+
+    const ssrStream = serverClient.createSsrStream();
+    const serverQuery = serverClient.query(tagsArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    const bootstrap = ssrStream.captureInitial();
+
+    const draining = collectPatches(ssrStream);
+
+    chunkGate.resolve();
+    endGate.resolve();
+    const [, patches] = await Promise.all([serverQuery, draining]);
+
+    expect(patches).toHaveLength(2);
+    expect(patches[0]?.streamItems?.[0]).toMatchObject({
+      storage: 'values',
+      index: 0,
+      items: ['alpha', 'beta'],
+      done: false,
+    });
+    expect(patches[1]?.deferred[0]).toMatchObject({ label: 'tags', status: 'ready' });
+    expect(patches[1]?.hasNext).toBe(false);
+
+    const browserClient = hydrateBrowser(bootstrap);
+
+    browserClient.cache.write({
+      selection: tagsArtifact.selection,
+      data: { tags: ['browser-override'] },
+      variables: {},
+    });
+
+    for (const patch of patches) {
+      browserClient.applyStreamPatch(patch);
+    }
+    expect(browserClient.readQuery(tagsArtifact, {}).data).toEqual({ tags: ['browser-override'] });
+    expect(browserClient.readQuery(tagsArtifact, {}).deferred).toEqual({ tags: 'ready' });
+    expect(browserClient.readQuery(tagsArtifact, {}).hasNext).toBe(false);
+
+    browserClient.dispose();
+    serverClient.dispose();
+  });
+
+  it('propagates @stream chunk errors and supports AbortSignal cancellation', async () => {
+    const firstPayload = gate();
+    const failGate = gate();
+    const serverClient = createClient({
+      fetch: async () => ({
+        data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+        hasNext: true,
+        patches: (async function* () {
+          await failGate.promise;
+          yield {
+            path: ['products'],
+            label: 'items',
+            failed: true,
+            errors: [{ message: 'stream failed' }],
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const ssrStream = serverClient.createSsrStream();
+    const serverQuery = serverClient.query(streamedProductsArtifact, {
+      variables: { category: 1 },
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    const bootstrap = ssrStream.captureInitial();
+
+    const draining = collectPatches(ssrStream);
+    failGate.resolve();
+    const [, patches] = await Promise.all([serverQuery, draining]);
+
+    const browserClient = hydrateBrowser(bootstrap, { Product: ['id'] });
+    for (const patch of patches) {
+      browserClient.applyStreamPatch(patch);
+    }
+    const result = browserClient.readQuery(streamedProductsArtifact, { category: 1 });
+    expect(result.deferred).toEqual({ items: 'failed' });
+    expect(result.hasNext).toBe(false);
+    expect(result.errors?.map((err) => err.message)).toEqual(['stream failed']);
+    browserClient.dispose();
+    serverClient.dispose();
+
+    const abortFirst = gate();
+    const parked = gate();
+    const abortController = new AbortController();
+    let abortedCount = 0;
+    const cancelClient = createClient({
+      fetch: async () => ({
+        data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+        hasNext: true,
+        patches: (async function* () {
+          await parked.promise;
+          yield { path: ['products', 1], label: 'items', items: [], hasNext: false };
+        })(),
+      }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const cancelStream = cancelClient.createSsrStream({
+      signal: abortController.signal,
+      onAbort: () => {
+        abortedCount += 1;
+        cancelClient.dispose();
+      },
+    });
+    const pendingQuery = cancelClient.query(streamedProductsArtifact, {
+      variables: { category: 1 },
+      onFirstPayload: () => abortFirst.resolve(),
+    });
+    await abortFirst.promise;
+    cancelStream.captureInitial();
+    expect(cancelStream.state).toBe('streaming');
+
+    abortController.abort();
+    expect(cancelStream.state).toBe('closed');
+    expect(abortedCount).toBe(1);
+    parked.resolve();
+    await pendingQuery.catch(() => undefined);
+  });
+
+  it('revokes SSR stream write authority permanently even when a committed edit reverts to the initial SSR value before a chunk arrives', () => {
+    const browserClient = createClient({
+      fetch: async () => ({ data: {} }),
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+    browserClient.cache.write({
+      selection: streamedProductsArtifact.selection,
+      data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+      variables: { category: 1 },
+    });
+    browserClient.hydratePendingDeferred([
+      {
+        recordId: '_ROOT_',
+        label: 'items',
+        path: ['products'],
+        kind: 'list',
+        fieldKey: 'products(category: 1)',
+        initialCount: 1,
+      },
+    ]);
+
+    browserClient.cache.write({
+      selection: streamedProductsArtifact.selection,
+      data: { products: [{ __typename: 'Product', id: 99, name: 'Browser' }] },
+      variables: { category: 1 },
+    });
+    browserClient.cache.write({
+      selection: streamedProductsArtifact.selection,
+      data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+      variables: { category: 1 },
+    });
+
+    browserClient.applyStreamPatch({
+      v: 2,
+      records: { 'Product:2': { __typename: 'Product', id: 2, name: 'Desk' } },
+      deferred: [
+        {
+          recordId: '_ROOT_',
+          label: 'items',
+          path: ['products'],
+          fieldKey: 'products(category: 1)',
+          status: 'ready',
+        },
+      ],
+      streamItems: [
+        {
+          recordId: '_ROOT_',
+          fieldKey: 'products(category: 1)',
+          path: ['products'],
+          label: 'items',
+          index: 1,
+          storage: 'links',
+          items: ['Product:2'],
+          done: true,
+        },
+      ],
+      hasNext: false,
+    });
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 1 })).toMatchObject({
+      data: { products: [{ id: 1, name: 'Lamp' }] },
+      deferred: { items: 'ready' },
+      hasNext: false,
+    });
+
+    browserClient.dispose();
+  });
+
+  it('preserves SSR list ownership invariants across arbitrary interleaved chunk, edit, optimistic, and settlement sequences', () => {
+    const tagsSpec = {
+      label: 'tags',
+      path: ['tags'],
+      kind: 'list' as const,
+      initialCount: 1,
+    };
+    const tagsArtifact: Artifact<'query', { readonly tags: readonly string[] | null }> = {
+      name: 'PropStreamTags',
+      kind: 'query',
+      hash: 'prop-stream-tags-hash',
+      raw: 'query PropStreamTags { tags @stream(initialCount: 0, label: "tags") }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      deferred: [tagsSpec],
+      selection: {
+        fields: {
+          tags: {
+            type: 'String',
+            modifiers: '[String!]',
+            nullable: true,
+            keyRaw: 'tags',
+            visible: true,
+            defer: tagsSpec,
+          },
+        },
+      },
+    };
+
+    type Step =
+      | { readonly kind: 'chunk'; readonly items: readonly string[] }
+      | { readonly kind: 'browserEdit'; readonly items: readonly string[] | null }
+      | { readonly kind: 'optimisticWrite'; readonly items: readonly string[] }
+      | { readonly kind: 'optimisticClear' }
+      | { readonly kind: 'settle'; readonly status: 'ready' | 'failed' };
+
+    const stepArb: fc.Arbitrary<Step> = fc.oneof(
+      fc.record({
+        kind: fc.constant('chunk' as const),
+        items: fc.array(fc.constantFrom('s1', 's2', 's3'), { minLength: 1, maxLength: 2 }),
+      }),
+      fc.record({
+        kind: fc.constant('browserEdit' as const),
+        items: fc.oneof(
+          fc.constant(null),
+          fc.array(fc.constantFrom('s0', 's1', 'b1', 'b2'), { minLength: 0, maxLength: 2 }),
+        ),
+      }),
+      fc.record({
+        kind: fc.constant('optimisticWrite' as const),
+        items: fc.array(fc.constantFrom('o1', 'o2'), { minLength: 1, maxLength: 2 }),
+      }),
+      fc.constant({ kind: 'optimisticClear' as const }),
+      fc.record({
+        kind: fc.constant('settle' as const),
+        status: fc.constantFrom('ready' as const, 'failed' as const),
+      }),
+    );
+
+    fc.assert(
+      fc.property(
+        fc.constantFrom<readonly string[]>([], ['s0']),
+        fc.array(stepArb, { minLength: 1, maxLength: 12 }),
+        (initial, steps) => {
+          const browserClient = createClient({ fetch: async () => ({ data: {} }) });
+          browserClient.cache.write({
+            selection: tagsArtifact.selection,
+            data: { tags: initial },
+            variables: {},
+          });
+          browserClient.hydratePendingDeferred([
+            {
+              recordId: '_ROOT_',
+              label: 'tags',
+              path: ['tags'],
+              kind: 'list',
+              fieldKey: 'tags',
+              initialCount: initial.length,
+            },
+          ]);
+
+          let expectedBase: readonly string[] | null = [...initial];
+          let ssrIndex = initial.length;
+          let browserOwned = false;
+          let settled = false;
+          let optimisticLayer: ReturnType<typeof browserClient.cache.createLayer> | null = null;
+
+          for (const step of steps) {
+            if (settled) {
+              break;
+            }
+            if (step.kind === 'browserEdit') {
+              browserClient.cache.write({
+                selection: tagsArtifact.selection,
+                data: { tags: step.items },
+                variables: {},
+              });
+              if (JSON.stringify(step.items) !== JSON.stringify(expectedBase)) {
+                browserOwned = true;
+              }
+              expectedBase = step.items === null ? null : [...step.items];
+            } else if (step.kind === 'optimisticWrite') {
+              if (optimisticLayer !== null) {
+                browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
+              }
+              optimisticLayer = browserClient.cache.createLayer(true);
+              browserClient.cache.write({
+                selection: tagsArtifact.selection,
+                data: { tags: step.items },
+                variables: {},
+                layer: optimisticLayer,
+              });
+            } else if (step.kind === 'optimisticClear') {
+              if (optimisticLayer !== null) {
+                browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
+                optimisticLayer = null;
+              }
+            } else if (step.kind === 'chunk') {
+              browserClient.applyStreamPatch({
+                v: 2,
+                deferred: [],
+                streamItems: [
+                  {
+                    recordId: '_ROOT_',
+                    fieldKey: 'tags',
+                    path: ['tags'],
+                    label: 'tags',
+                    index: ssrIndex,
+                    storage: 'values',
+                    items: step.items,
+                    done: false,
+                  },
+                ],
+                hasNext: true,
+              });
+              if (!browserOwned && expectedBase !== null) {
+                expectedBase = [...expectedBase, ...step.items];
+              }
+              ssrIndex += step.items.length;
+            } else {
+              browserClient.applyStreamPatch({
+                v: 2,
+                deferred: [
+                  {
+                    recordId: '_ROOT_',
+                    label: 'tags',
+                    path: ['tags'],
+                    fieldKey: 'tags',
+                    status: step.status,
+                  },
+                ],
+                hasNext: false,
+              });
+              settled = true;
+            }
+
+            const baseValue = browserClient.cache.storage.resolve(
+              '_ROOT_',
+              'tags',
+              browserClient.cache.storage.baseLayer(),
+            ).value;
+            expect(baseValue).toEqual(expectedBase);
+          }
+
+          if (optimisticLayer !== null) {
+            browserClient.cache.clearLayer(optimisticLayer, { resolve: false });
+          }
+          expect(browserClient.readQuery(tagsArtifact, {}).data?.tags).toEqual(expectedBase);
+          browserClient.dispose();
+        },
+      ),
+      {
+        numRuns: 80,
+        examples: [
+          [
+            [],
+            [
+              { kind: 'browserEdit', items: null },
+              { kind: 'chunk', items: ['s1'] },
+              { kind: 'settle', status: 'ready' },
+            ],
+          ],
+        ],
+      },
+    );
+  });
+
+  it('keeps concurrent parameterized @stream queries isolated across hydration and settlement', async () => {
+    const firstA = gate();
+    const firstB = gate();
+    const chunkA = gate();
+    const chunkB = gate();
+    const serverClient = createClient({
+      fetch: async (request) => {
+        const category = Number(request.variables['category']);
+        if (category === 1) {
+          return {
+            data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+            hasNext: true,
+            patches: (async function* () {
+              await chunkA.promise;
+              yield {
+                path: ['products', 1],
+                label: 'items',
+                items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
+                hasNext: false,
+              };
+            })(),
+          };
+        }
+        return {
+          data: { products: [{ __typename: 'Product', id: 10, name: 'Kettle' }] },
+          hasNext: true,
+          patches: (async function* () {
+            await chunkB.promise;
+            yield {
+              path: ['products', 1],
+              label: 'items',
+              items: [{ __typename: 'Product', id: 11, name: 'Whisk' }],
+              hasNext: false,
+            };
+          })(),
+        };
+      },
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+
+    const ssrStream = serverClient.createSsrStream();
+    const queryA = serverClient.query(streamedProductsArtifact, {
+      variables: { category: 1 },
+      onFirstPayload: () => firstA.resolve(),
+    });
+    const queryB = serverClient.query(streamedProductsArtifact, {
+      variables: { category: 2 },
+      onFirstPayload: () => firstB.resolve(),
+    });
+    await Promise.all([firstA.promise, firstB.promise]);
+    const bootstrap = ssrStream.captureInitial();
+
+    expect(bootstrap.pendingDeferred).toHaveLength(2);
+    expect(
+      bootstrap.pendingDeferred
+        .map((entry) => entry.fieldKey ?? '')
+        .toSorted((left, right) => left.localeCompare(right)),
+    ).toEqual(['products(category: 1)', 'products(category: 2)']);
+
+    const iterator = ssrStream.patches[Symbol.asyncIterator]();
+    chunkA.resolve();
+    const patchA = await iterator.next();
+    expect(patchA.done).toBe(false);
+    expect(patchA.value.hasNext).toBe(true);
+    expect(patchA.value.deferred).toMatchObject([
+      { fieldKey: 'products(category: 1)', label: 'items', status: 'ready' },
+    ]);
+
+    const browserClient = hydrateBrowser(bootstrap, { Product: ['id'] });
+
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 1 }).deferred).toEqual({
+      items: 'pending',
+    });
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 2 }).deferred).toEqual({
+      items: 'pending',
+    });
+
+    browserClient.applyStreamPatch(patchA.value);
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 1 })).toMatchObject({
+      data: {
+        products: [
+          { id: 1, name: 'Lamp' },
+          { id: 2, name: 'Desk' },
+        ],
+      },
+      deferred: { items: 'ready' },
+      hasNext: false,
+    });
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 2 })).toMatchObject({
+      data: { products: [{ id: 10, name: 'Kettle' }] },
+      deferred: { items: 'pending' },
+      hasNext: true,
+    });
+
+    chunkB.resolve();
+    const patchB = await iterator.next();
+    const finished = await iterator.next();
+    await Promise.all([queryA, queryB]);
+    expect(patchB.done).toBe(false);
+    expect(patchB.value.hasNext).toBe(false);
+    expect(finished.done).toBe(true);
+
+    browserClient.applyStreamPatch(patchB.value);
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 2 })).toMatchObject({
+      data: {
+        products: [
+          { id: 10, name: 'Kettle' },
+          { id: 11, name: 'Whisk' },
+        ],
+      },
+      deferred: { items: 'ready' },
+      hasNext: false,
+    });
+
+    browserClient.dispose();
+    serverClient.dispose();
+  });
+
+  it('streams nested @stream lists introduced by a @defer patch without losing chunks or closing early', async () => {
+    const detailsSpec = {
+      label: 'details',
+      path: ['category'],
+      kind: 'fragment' as const,
+    };
+    const nestedItemsSpec = {
+      label: 'items',
+      path: ['category', 'products'],
+      kind: 'list' as const,
+      initialCount: 1,
+    };
+    const nestedArtifact: Artifact<
+      'query',
+      {
+        readonly category: {
+          readonly id: number;
+          readonly products?: readonly { readonly id: number; readonly name: string }[];
+        };
+      }
+    > = {
+      name: 'DeferredCategoryWithStreamedProducts',
+      kind: 'query',
+      hash: 'deferred-nested-stream-hash',
+      raw: 'query DeferredCategoryWithStreamedProducts { category { id ... @defer(label: "details") { products @stream(initialCount: 1, label: "items") { id name } } } }',
+      rootType: 'Query',
+      stripVariables: [],
+      pluginData: {},
+      policy: 'CacheOrNetwork',
+      deferred: [detailsSpec, nestedItemsSpec],
+      selection: {
+        fields: {
+          category: {
+            type: 'Category',
+            modifiers: 'Category!',
+            keyRaw: 'category',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: TYPENAME,
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                products: {
+                  type: 'Product',
+                  modifiers: '[Product!]!',
+                  keyRaw: 'products',
+                  visible: true,
+                  defer: detailsSpec,
+                  selection: {
+                    fields: {
+                      __typename: TYPENAME,
+                      id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                      name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const firstPayload = gate();
+    const deferGate = gate();
+    const streamGate = gate();
+    const serverClient = createClient({
+      fetch: async () => ({
+        data: { category: { __typename: 'Category', id: 1 } },
+        hasNext: true,
+        patches: (async function* () {
+          await deferGate.promise;
+          yield {
+            path: ['category'],
+            label: 'details',
+            data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+            hasNext: true,
+          };
+          await streamGate.promise;
+          yield {
+            path: ['category', 'products', 1],
+            label: 'items',
+            items: [{ __typename: 'Product', id: 2, name: 'Desk' }],
+            hasNext: false,
+          };
+        })(),
+      }),
+      keys: { Category: ['id'], Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+
+    const ssrStream = serverClient.createSsrStream();
+    const serverQuery = serverClient.query(nestedArtifact, {
+      variables: {},
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    const bootstrap = ssrStream.captureInitial();
+    expect(bootstrap.pendingDeferred).toEqual([
+      {
+        recordId: 'Category:1',
+        label: 'details',
+        path: ['category'],
+      },
+    ]);
+
+    const iterator = ssrStream.patches[Symbol.asyncIterator]();
+    deferGate.resolve();
+    const deferPatch = await iterator.next();
+    expect(deferPatch.done).toBe(false);
+    expect(deferPatch.value.hasNext).toBe(true);
+    expect(deferPatch.value.deferred).toMatchObject([{ label: 'details', status: 'ready' }]);
+    expect(deferPatch.value.pendingDeferred).toEqual([
+      {
+        recordId: 'Category:1',
+        label: 'items',
+        path: ['category', 'products'],
+        kind: 'list',
+        fieldKey: 'products',
+        initialCount: 1,
+      },
+    ]);
+
+    const browserClient = hydrateBrowser(bootstrap, { Category: ['id'], Product: ['id'] });
+
+    browserClient.applyStreamPatch(deferPatch.value);
+    expect(browserClient.readQuery(nestedArtifact, {})).toMatchObject({
+      data: { category: { id: 1, products: [{ id: 1, name: 'Lamp' }] } },
+      deferred: { details: 'ready', items: 'pending' },
+      hasNext: true,
+    });
+
+    streamGate.resolve();
+    const streamPatch = await iterator.next();
+    const done = await iterator.next();
+    await serverQuery;
+    expect(streamPatch.done).toBe(false);
+    expect(streamPatch.value.hasNext).toBe(false);
+    expect(done.done).toBe(true);
+
+    browserClient.applyStreamPatch(streamPatch.value);
+    expect(browserClient.readQuery(nestedArtifact, {})).toMatchObject({
+      data: {
+        category: {
+          id: 1,
+          products: [
+            { id: 1, name: 'Lamp' },
+            { id: 2, name: 'Desk' },
+          ],
+        },
+      },
+      deferred: { details: 'ready', items: 'ready' },
+      hasNext: false,
+    });
+
+    const editedBrowser = hydrateBrowser(bootstrap, { Category: ['id'], Product: ['id'] });
+    editedBrowser.cache.write({
+      selection: nestedArtifact.selection,
+      data: {
+        category: {
+          __typename: 'Category',
+          id: 1,
+          products: [{ __typename: 'Product', id: 99, name: 'Browser Lamp' }],
+        },
+      },
+      variables: {},
+    });
+    editedBrowser.applyStreamPatch(deferPatch.value);
+    editedBrowser.applyStreamPatch(streamPatch.value);
+    expect(editedBrowser.readQuery(nestedArtifact, {})).toMatchObject({
+      data: { category: { id: 1, products: [{ id: 99, name: 'Browser Lamp' }] } },
+      deferred: { details: 'ready', items: 'ready' },
+      hasNext: false,
+    });
+    editedBrowser.dispose();
+
+    browserClient.dispose();
+    serverClient.dispose();
+  });
+
+  it('ignores late @stream chunks after a failed occurrence settles while another occurrence keeps the stream open', async () => {
+    const firstA = gate();
+    const firstB = gate();
+    const failA = gate();
+    const lateA = gate();
+    const finishB = gate();
+    const serverClient = createClient({
+      fetch: async (request) => {
+        const category = Number(request.variables['category']);
+        if (category === 1) {
+          return {
+            data: { products: [{ __typename: 'Product', id: 1, name: 'Lamp' }] },
+            hasNext: true,
+            patches: (async function* () {
+              await failA.promise;
+              yield {
+                path: ['products'],
+                label: 'items',
+                failed: true,
+                errors: [{ message: 'category 1 failed' }],
+                hasNext: true,
+              };
+              await lateA.promise;
+              yield {
+                path: ['products', 1],
+                label: 'items',
+                items: [{ __typename: 'Product', id: 2, name: 'Late Desk' }],
+                hasNext: false,
+              };
+            })(),
+          };
+        }
+        return {
+          data: { products: [{ __typename: 'Product', id: 10, name: 'Kettle' }] },
+          hasNext: true,
+          patches: (async function* () {
+            await finishB.promise;
+            yield {
+              path: ['products', 1],
+              label: 'items',
+              items: [{ __typename: 'Product', id: 11, name: 'Whisk' }],
+              hasNext: false,
+            };
+          })(),
+        };
+      },
+      keys: { Product: ['id'] },
+      defaultKeys: ['id'],
+    });
+
+    const ssrStream = serverClient.createSsrStream();
+    const queryA = serverClient.query(streamedProductsArtifact, {
+      variables: { category: 1 },
+      onFirstPayload: () => firstA.resolve(),
+    });
+    const queryB = serverClient.query(streamedProductsArtifact, {
+      variables: { category: 2 },
+      onFirstPayload: () => firstB.resolve(),
+    });
+    await Promise.all([firstA.promise, firstB.promise]);
+    const bootstrap = ssrStream.captureInitial();
+
+    const draining = collectPatches(ssrStream);
+
+    failA.resolve();
+    await Promise.resolve();
+    lateA.resolve();
+    finishB.resolve();
+    const [, , patches] = await Promise.all([queryA, queryB, draining]);
+
+    const browserClient = hydrateBrowser(bootstrap, { Product: ['id'] });
+    for (const patch of patches) {
+      browserClient.applyStreamPatch(patch);
+    }
+
+    const serverResultA = serverClient.readQuery(streamedProductsArtifact, { category: 1 });
+    expect(serverResultA.data?.products).toEqual([{ id: 1, name: 'Lamp' }]);
+
+    const resultA = browserClient.readQuery(streamedProductsArtifact, { category: 1 });
+    expect(resultA.data?.products).toEqual([{ id: 1, name: 'Lamp' }]);
+    expect(resultA.deferred).toEqual({ items: 'failed' });
+    expect(resultA.errors?.map((err) => err.message)).toEqual(['category 1 failed']);
+    expect(browserClient.readQuery(streamedProductsArtifact, { category: 2 })).toMatchObject({
+      data: {
+        products: [
+          { id: 10, name: 'Kettle' },
+          { id: 11, name: 'Whisk' },
+        ],
+      },
+      deferred: { items: 'ready' },
+    });
+
+    browserClient.dispose();
+    serverClient.dispose();
+  });
+
+  it('does not leak an unrelated operation’s active @defer state into another query reading the same record', async () => {
+    const otherQuery: typeof pageArtifact = {
+      ...pageArtifact,
+      name: 'OtherSpeciesQuery',
+      hash: 'other-species-query-hash',
+    };
+    const firstPayload = gate();
+    const afterChainFail = gate();
+    const holdStats = gate();
+    const client = createClient({
+      fetch: async () => ({
+        data: { species: { __typename: 'Species', id: 25, name: 'Pikachu' } },
+        hasNext: true,
+        patches: (async function* () {
+          yield {
+            path: ['species'],
+            label: 'chain',
+            failed: true,
+            errors: [{ message: 'chain failed' }],
+            hasNext: true,
+          };
+          afterChainFail.resolve();
+          await holdStats.promise;
+          yield { path: ['species'], label: 'stats', data: { hp: 35 }, hasNext: false };
+        })(),
+      }),
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    client.cache.registerFragment('EvolutionChain', chainSelection);
+    client.cache.registerFragment('SpeciesStats', statsSelection);
+
+    const running = client.query(pageArtifact, {
+      variables: { id: 25 },
+      onFirstPayload: () => firstPayload.resolve(),
+    });
+    await firstPayload.promise;
+    await afterChainFail.promise;
+    await Promise.resolve();
+
+    const activeOwn = client.readQuery(pageArtifact, { id: 25 });
+    expect(activeOwn.deferred).toEqual({ chain: 'failed', stats: 'pending' });
+    expect(activeOwn.hasNext).toBe(true);
+    expect(activeOwn.errors?.map((err) => err.message)).toEqual(['chain failed']);
+
+    const unrelated = client.readQuery(otherQuery, { id: 25 });
+    expect(unrelated.deferred).toEqual({});
+    expect(unrelated.hasNext).toBe(false);
+    expect(unrelated.errors).toBeNull();
+
+    holdStats.resolve();
+    await running;
+    client.dispose();
   });
 });

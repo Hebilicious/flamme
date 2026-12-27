@@ -1,0 +1,6 @@
+query StreamedCategoryPage($category: Int!) {
+  products(category: $category) @stream(initialCount: 1, label: "items") {
+    id
+    name
+  }
+}

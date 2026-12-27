@@ -79,9 +79,9 @@ For non-GraphQL WebSocket or SSE feeds, pass a custom `SubscribeFn` (or combine 
 
 For keyed deferred fragment spreads (`Node` or `resolveQuery`), `client.canRetryFragmentDeferred` / `client.retryFragmentDeferred` and `client.canRetryQueryDeferred` / `client.retryQueryDeferred` retry a single failed occurrence through its refetch companion without refetching the parent query, clearing `MissingFieldBatcher` loop-prevention state for that occurrence and preserving sibling errors.
 
-## Streaming SSR `@defer`
+## Streaming SSR `@defer` and `@stream`
 
-Use `client.createSsrStream({ signal, onAbort })` during SSR to capture the initial shell snapshot (`captureInitial()`) and iterate over normalized `SerializedStreamPatch` deltas as `@defer` targets settle. On the browser, pass each received patch to `client.applyStreamPatch(patch)` after mount to merge cache deltas and settle deferred occurrences without issuing duplicate GraphQL requests.
+Use `client.createSsrStream({ signal, onAbort })` during SSR to capture the initial shell snapshot (`captureInitial()`, including `@stream` `initialCount` items) and iterate over normalized `SerializedStreamPatch` deltas (including incremental `streamItems` list-item append patches) as `@defer` targets settle and `@stream` chunks arrive. On the browser, pass each received patch to `client.applyStreamPatch(patch)` after mount to merge cache deltas and list items without overwriting committed browser mutations or issuing duplicate GraphQL requests.
 
 ## Smaller SSR payloads
 

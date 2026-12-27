@@ -103,15 +103,15 @@ Pass the parsed snapshot to `createFlamme({ hydrate: snapshot })` (or `client.hy
 
 `merge: 'preserve'` (default) fills only missing entries; `merge: 'replace'` swaps the base layer without touching active optimistic layers. Always await `router.isReady()` before `app.mount('#app')` to prevent hydration mismatches.
 
-## `@defer` during SSR
+## `@defer` and `@stream` during SSR
 
-Component queries (`await client.query(...)` / `useAwaitedQuery`) wait for all `@defer` patches (`hasNext: false`) so `renderToString` HTML contains complete data.
+Component queries (`await client.query(...)` / `useAwaitedQuery`) wait for all `@defer` and `@stream` patches (`hasNext: false`) so `renderToString` HTML contains complete data.
 
-For streaming SSR with `renderToWebStream` or `renderToNodeStream`, route loaders settle on the first payload so the server can flush the initial HTML shell immediately while `@defer` patches continue arriving over the GraphQL response:
+For streaming SSR with `renderToWebStream` or `renderToNodeStream`, route loaders settle on the first payload so the server flushes the initial HTML shell (including `@stream(initialCount: n)` items) immediately while remaining `@defer` fragments and `@stream` list chunks continue arriving over the GraphQL response:
 
 1. Create a request-scoped stream controller with `const ssrStream = flamme.client.createSsrStream({ signal, onAbort })` before awaiting `router.isReady()`.
-2. Call `ssrStream.captureInitial()` after the initial payload settles, then stream the shell and incremental patches with `streamDeferredHtml` (Web `ReadableStream<Uint8Array>`) or `streamDeferredChunks` (async iterable for Node `Readable.from(...)`) from `@flamme-graphql/vue/ssr`. Every `<script>` tag accepts a CSP `nonce` and escapes `<`, `>`, `&`, `U+2028`, and `U+2029`.
-3. On the browser, hydrate `snapshot` + `pendingDeferred` from `readDeferredBootstrap()` before `app.mount('#app')`, then call `attachDeferredStream(flamme.client)` right after `app.mount('#app')`. Chunks that arrived before mount sit in an in-memory buffer and replay after mount, producing 0 Vue 3.6 Vapor hydration warnings and 0 duplicate GraphQL requests.
+2. Call `ssrStream.captureInitial()` after the initial payload settles, then stream the shell and incremental patches with `streamDeferredHtml` (Web `ReadableStream<Uint8Array>`) or `streamDeferredChunks` (async iterable for Node `Readable.from(...)`) from `@flamme-graphql/vue/ssr`. `@stream` lists serialize their `initialCount` items in the initial snapshot and emit incremental `streamItems` append patches (`recordId`, `fieldKey`, `path`, `index`, `items`, `done`) as subsequent chunks arrive. Every `<script>` tag accepts a CSP `nonce` and escapes `<`, `>`, `&`, `U+2028`, and `U+2029`.
+3. On the browser, hydrate `snapshot` + `pendingDeferred` from `readDeferredBootstrap()` before `app.mount('#app')`, then call `attachDeferredStream(flamme.client)` right after `app.mount('#app')`. Chunks that arrived before mount sit in an in-memory buffer and replay after mount without overwriting browser mutations or touching optimistic layers, producing 0 Vue 3.6 Vapor hydration warnings and 0 duplicate GraphQL requests.
 
 ```ts:server-stream.ts
 import { createVaporSSRApp } from 'vue';
