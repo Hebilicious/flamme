@@ -27,40 +27,19 @@ const VITE_PKG_DIR = join(REPO_ROOT, 'packages/vite');
 const CORE_PKG_DIR = join(REPO_ROOT, 'packages/core');
 const RUNTIME_PKG_DIR = join(REPO_ROOT, 'packages/runtime');
 
-interface VitestJsonReport {
-  readonly success: boolean;
-  readonly numPassedTests: number;
-  readonly numFailedTests: number;
-}
+const FRONTEND_FILES = [
+  { path: 'app/frontend/schema.graphql', content: 'type Query { ping: String! }\n' },
+  {
+    path: 'app/frontend/flamme.config.ts',
+    content: "export default { schemaPath: './schema.graphql', include: ['src/**/*.gql'] };\n",
+  },
+  { path: 'app/frontend/src/Ping.gql', content: 'query Ping { ping }\n' },
+] as const;
 
-function isVitestJsonReport(value: unknown): value is VitestJsonReport {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    'success' in value &&
-    typeof value.success === 'boolean' &&
-    'numPassedTests' in value &&
-    typeof value.numPassedTests === 'number' &&
-    'numFailedTests' in value &&
-    typeof value.numFailedTests === 'number'
-  );
-}
-
-async function runVitestProject(virtual: boolean): Promise<VitestJsonReport> {
+async function runVitestProject(virtual: boolean): Promise<unknown> {
   const project = await createTempProject([
     { path: 'package.json', content: '{"name":"vitest-custom-root","type":"module"}\n' },
-    { path: 'app/frontend/schema.graphql', content: 'type Query { ping: String! }\n' },
-    {
-      path: 'app/frontend/flamme.config.ts',
-      content: [
-        'export default {',
-        "  schemaPath: './schema.graphql',",
-        "  include: ['src/**/*.gql'],",
-        '};',
-        '',
-      ].join('\n'),
-    },
-    { path: 'app/frontend/src/Ping.gql', content: 'query Ping { ping }\n' },
+    ...FRONTEND_FILES,
     {
       path: 'app/frontend/src/resolve.test.ts',
       content: [
@@ -125,42 +104,18 @@ async function runVitestProject(virtual: boolean): Promise<VitestJsonReport> {
     await execFileAsync(
       VITEST_BIN,
       ['run', '--config', 'vitest.config.ts', '--reporter=json', `--outputFile=${reportPath}`],
-      {
-        cwd: project.dir,
-        encoding: 'utf8',
-        timeout: 25_000,
-      },
+      { cwd: project.dir, encoding: 'utf8', timeout: 25_000 },
     );
-    const parsed: unknown = JSON.parse(await readFile(reportPath, 'utf8'));
-    if (!isVitestJsonReport(parsed)) {
-      throw new Error('Unexpected Vitest JSON report shape');
-    }
-    return parsed;
+    return JSON.parse(await readFile(reportPath, 'utf8'));
   } finally {
     await project.cleanup();
   }
 }
 
-async function runLateRootViteServer(virtual: boolean): Promise<{
-  readonly barrelName: string;
-  readonly artifactName: string;
-  readonly defaultKeys: readonly string[];
-  readonly cacheKeysEqual: boolean;
-}> {
+async function runLateRootViteServer(virtual: boolean): Promise<Record<string, unknown>> {
   const project = await createTempProject([
     { path: 'package.json', content: '{"name":"late-root-vite","type":"module"}\n' },
-    { path: 'app/frontend/schema.graphql', content: 'type Query { ping: String! }\n' },
-    {
-      path: 'app/frontend/flamme.config.ts',
-      content: [
-        'export default {',
-        "  schemaPath: './schema.graphql',",
-        "  include: ['src/**/*.gql'],",
-        '};',
-        '',
-      ].join('\n'),
-    },
-    { path: 'app/frontend/src/Ping.gql', content: 'query Ping { ping }\n' },
+    ...FRONTEND_FILES,
     {
       path: 'app/frontend/src/entry.ts',
       content: [
@@ -201,17 +156,7 @@ async function runLateRootViteServer(virtual: boolean): Promise<{
     });
 
     try {
-      const loaded: Record<string, unknown> = await server.ssrLoadModule(
-        join(frontendDir, 'src/entry.ts'),
-      );
-      return {
-        barrelName: String(loaded.barrelName),
-        artifactName: String(loaded.artifactName),
-        defaultKeys: Array.isArray(loaded.runtimeDefaultKeys)
-          ? loaded.runtimeDefaultKeys.map(String)
-          : [],
-        cacheKeysEqual: loaded.cacheKeysEqual === true,
-      };
+      return await server.ssrLoadModule(join(frontendDir, 'src/entry.ts'));
     } finally {
       await server.close();
     }
@@ -221,37 +166,28 @@ async function runLateRootViteServer(virtual: boolean): Promise<{
 }
 
 describe('Vitest 5 projects with custom root and vmForks', () => {
-  it('resolves $flamme/* in virtual: true mode without manual alias overrides', async () => {
-    const report = await runVitestProject(true);
-    expect(report.success).toBe(true);
-    expect(report.numPassedTests).toBe(1);
-    expect(report.numFailedTests).toBe(0);
-  }, 30_000);
+  it.each([true, false])(
+    'resolves $flamme/* in virtual: %s mode without manual alias overrides',
+    async (virtual) => {
+      await expect(runVitestProject(virtual)).resolves.toMatchObject({
+        success: true,
+        numPassedTests: 1,
+        numFailedTests: 0,
+      });
+    },
+    30_000,
+  );
 
-  it('resolves $flamme/* in virtual: false mode without manual alias overrides', async () => {
-    const report = await runVitestProject(false);
-    expect(report.success).toBe(true);
-    expect(report.numPassedTests).toBe(1);
-    expect(report.numFailedTests).toBe(0);
-  }, 30_000);
-
-  it('resolves $flamme/* in virtual: true mode when config.root moves between config and configResolved', async () => {
-    const result = await runLateRootViteServer(true);
-    expect(result).toEqual({
-      barrelName: 'Ping',
-      artifactName: 'Ping',
-      defaultKeys: ['id'],
-      cacheKeysEqual: true,
-    });
-  }, 15_000);
-
-  it('resolves $flamme/* in virtual: false mode when config.root moves between config and configResolved', async () => {
-    const result = await runLateRootViteServer(false);
-    expect(result).toEqual({
-      barrelName: 'Ping',
-      artifactName: 'Ping',
-      defaultKeys: ['id'],
-      cacheKeysEqual: true,
-    });
-  }, 15_000);
+  it.each([true, false])(
+    'resolves $flamme/* in virtual: %s mode when config.root moves between config and configResolved',
+    async (virtual) => {
+      await expect(runLateRootViteServer(virtual)).resolves.toMatchObject({
+        barrelName: 'Ping',
+        artifactName: 'Ping',
+        runtimeDefaultKeys: ['id'],
+        cacheKeysEqual: true,
+      });
+    },
+    15_000,
+  );
 });

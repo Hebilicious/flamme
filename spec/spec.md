@@ -4714,7 +4714,7 @@ codegen/HMR plugin `[extraction-and-vite.md B.0, C.1]`:
 | # | Name | Order | Responsibility |
 |---|---|---|---|
 | 1 | `vite:flamme:transform` | `enforce: 'pre'` | resolve `$flamme/*` (including remapping stale `config`-hook alias targets when `config.root` or `projectDir` changes before `configResolved`), `virtual:flamme/*`, and in-memory modules; rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; rewrite Vize's compiled module when it owns the SFC id; `this.addWatchFile` each artifact |
-| 2 | `vite:flamme` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId`/`load` (virtual modules and fragment ownership checks) |
+| 2 | `vite:flamme` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId` (fragment ownership checks), `load` (virtual modules and `.gql` re-exports) |
 
 `enforce: 'pre'` beats `@vitejs/plugin-vue` only because plugin-vue sets no `enforce` at all; within the
 `pre` group, array order decides, so the documented usage is `plugins: [flamme(), vize()]` or
@@ -4728,7 +4728,7 @@ ignore the rest of their plugin array order.
 |---|---|
 | `config(userConfig)` | inject `resolve.alias` for `$flamme` and `$flamme/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; record the injected `runtimeDir`; add `server.watch.ignored: ['**/.flamme/**', '**/*.flamme_tmp']`; write `.flamme/tsconfig.json` if absent or stale |
 | `configResolved(config)` | resolve the project root, reload `flamme.config.ts` (invalidating prior preparation state), write `.flamme/tsconfig.json` in disk mode, pick the SFC analyzer, warn on plugin-order mistakes, record `isProduction` |
-| `configureServer(server)` | run the full pipeline once (dev), transitioning to a failed recovery state on `CompileError` so the HMR watcher owns recovery instead of lazy hooks retrying, then wire our own watcher listeners and the 50 ms debounce `[extraction-and-vite.md C.1]` |
+| `configureServer(server)` | run the full pipeline once (dev), then wire our own watcher listeners and the 50 ms debounce `[extraction-and-vite.md C.1]` |
 | `buildStart()` | run the full pipeline when not serving; `skipCodegen` and a `FLAMME_SKIP_GENERATE` env escape hatch short-circuit it `[extraction-and-vite.md B.7]` |
 | `transform(code, id)` | lazily run initial preparation once in serve hosts without `configureServer` (such as Vitest) for authored/document modules; run the six-step algorithm's step 5 and return `{ code, map }` or `null` when the file has no document |
 | `resolveId(id)` | lazily run initial preparation once for Flamme/document specifiers in serve hosts without `configureServer`; resolve `virtual:flamme/{runtime,routes,manifest}`, `$flamme/auto-routes`, in-memory generated modules, and stale `config`-hook alias targets when `runtimeDir` moved in `configResolved`; other ids → `null` |

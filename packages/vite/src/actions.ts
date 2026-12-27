@@ -216,7 +216,7 @@ export async function runConfig(
 /** Resolves the config for on-disk paths, applying the `skipCodegen` tolerance. */
 async function resolveConfigForRoot(state: PluginState, root: string): Promise<void> {
   state.root = resolve(root);
-  state.preparation = { status: 'idle' };
+  state.lazyPreparation = { status: 'idle' };
   try {
     state.config = await loadProjectConfig(state.root, state.options);
     state.configError = undefined;
@@ -497,9 +497,6 @@ export async function generateProject(
   return run;
 }
 
-/** Lifecycle trigger driving {@link ensurePrepared}. */
-export type PrepareTrigger = 'build' | 'server' | 'lazy';
-
 /** Returns the active `runtimeDir` plus any stale `runtimeDir` captured during `config`. */
 function knownRuntimeDirs(state: PluginState): readonly string[] {
   const current = state.config?.runtimeDir;
@@ -514,25 +511,15 @@ function knownRuntimeDirs(state: PluginState): readonly string[] {
 }
 
 /**
- * Single transition authority for initial codegen / manifest preparation.
- *
- * - `'build'`: runs once in `buildStart`.
- * - `'server'`: runs once in `configureServer`; a `CompileError` transitions to `'failed'` so the
- *   HMR watcher owns recovery and lazy serve hooks never retry onto unrelated modules.
- * - `'lazy'`: runs once in serve mode when no dev server owns startup (such as Vitest).
+ * Runs initial preparation once in serve hosts without `configureServer` (such as Vitest),
+ * deduplicating concurrent hooks while leaving dev-server lifecycle to `configureServer` and HMR.
  */
-export async function ensurePrepared(state: PluginState, trigger: PrepareTrigger): Promise<void> {
-  if (state.config === undefined) {
+async function ensureLazyPrepared(state: PluginState): Promise<void> {
+  if (state.config === undefined || state.command !== 'serve' || state.server !== undefined) {
     return;
   }
-  if (trigger === 'lazy' && (state.command !== 'serve' || state.server !== undefined)) {
-    return;
-  }
-  const current = state.preparation;
-  if (current.status === 'ready' && trigger !== 'build') {
-    return;
-  }
-  if (current.status === 'failed' && trigger === 'lazy') {
+  const current = state.lazyPreparation;
+  if (current.status === 'ready') {
     return;
   }
   if (current.status === 'preparing') {
@@ -542,23 +529,18 @@ export async function ensurePrepared(state: PluginState, trigger: PrepareTrigger
   const promise = (async () => {
     try {
       await prepare(state);
-      state.preparation = { status: 'ready' };
+      state.lazyPreparation = { status: 'ready' };
     } catch (error) {
-      if (trigger === 'server' && error instanceof CompileError) {
-        state.preparation = { status: 'failed' };
-        reportCompileFailure(state, error);
-        return;
-      }
-      state.preparation = { status: 'idle' };
+      state.lazyPreparation = { status: 'idle' };
       throw error;
     }
   })();
-  state.preparation = { status: 'preparing', promise };
+  state.lazyPreparation = { status: 'preparing', promise };
   await promise;
 }
 
 /** `true` when `id` may depend on generated artifacts or virtual Flamme modules. */
-export function needsPreparedModules(state: PluginState, id: string): boolean {
+function needsPreparedModules(state: PluginState, id: string): boolean {
   if (
     id === MANIFEST_VIRTUAL_ID ||
     id === MANIFEST_RESOLVED_ID ||
@@ -579,29 +561,26 @@ export function needsPreparedModules(state: PluginState, id: string): boolean {
 }
 
 /** Remaps a disk-mode specifier rewritten by a stale `config`-hook alias to the final `runtimeDir`. */
-export function remapInjectedRuntimeId(state: PluginState, id: string): string | null {
+function remapInjectedRuntimeId(state: PluginState, id: string): string | null {
   const injected = state.injectedRuntimeDir;
   const current = state.config?.runtimeDir;
   if (injected === undefined || current === undefined || isVirtualMode(state)) {
     return null;
   }
-  const normalizedInjected = resolve(injected).replaceAll('\\', '/').replace(/\/+$/u, '');
   const normalizedCurrent = resolve(current).replaceAll('\\', '/').replace(/\/+$/u, '');
-  if (normalizedInjected === normalizedCurrent) {
+  if (resolve(injected).replaceAll('\\', '/').replace(/\/+$/u, '') === normalizedCurrent) {
     return null;
   }
   const { file, query } = splitId(id);
-  const normalizedFile = file.replaceAll('\\', '/').replace(/\/+$/u, '');
-  let suffix: string | undefined;
-  if (normalizedFile === normalizedInjected) {
-    suffix = '';
-  } else if (normalizedFile.startsWith(`${normalizedInjected}/`)) {
-    suffix = normalizedFile.slice(normalizedInjected.length);
-  }
-  if (suffix === undefined) {
+  if (file === '$flamme' || file.startsWith('$flamme/')) {
     return null;
   }
-  return `${normalizedCurrent}${suffix}${query === undefined ? '' : `?${query}`}`;
+  const subpath = flammeRuntimeSubpath(file, [injected]);
+  if (subpath === undefined) {
+    return null;
+  }
+  const target = subpath.length === 0 ? normalizedCurrent : `${normalizedCurrent}/${subpath}`;
+  return query === undefined ? target : `${target}?${query}`;
 }
 
 /** Resolves virtual Flamme ids and remaps stale `config`-hook alias targets on disk. */
@@ -612,7 +591,7 @@ export async function resolveFlammeId(
   importer?: string,
 ): Promise<string | { readonly id: string } | null> {
   if (needsPreparedModules(state, id)) {
-    await ensurePrepared(state, 'lazy');
+    await ensureLazyPrepared(state);
   }
   const direct = runResolveId(state, id, importer);
   if (direct !== null) {
@@ -632,7 +611,7 @@ export async function runBuildStart(state: PluginState, context: ErrorContextLik
   }
   state.warn = (message) => context.warn(message);
   try {
-    await ensurePrepared(state, 'build');
+    await prepare(state);
   } catch (error) {
     if (error instanceof CompileError) {
       context.error(formatCompileError(error));
@@ -649,7 +628,14 @@ export async function runConfigureServer(
 ): Promise<void> {
   state.server = server;
   state.warn = (message) => context.warn(message);
-  await ensurePrepared(state, 'server');
+  try {
+    await prepare(state);
+  } catch (error) {
+    if (!(error instanceof CompileError)) {
+      throw error;
+    }
+    reportCompileFailure(state, error);
+  }
   state.runner = createHmrRunner({
     projectDir: state.config?.projectDir ?? state.root,
     runtimeDir: state.config?.runtimeDir ?? defaultRuntimeDir(state.root, state.options),
@@ -747,7 +733,6 @@ async function regenerate(
     });
   }
   applyRun(state, run, config);
-  state.preparation = { status: 'ready' };
   return changed;
 }
 
@@ -941,7 +926,7 @@ export async function runTransform(
   }
   const compiled = vizeCompiledFile(id);
   if (compiled !== undefined) {
-    await ensurePrepared(state, 'lazy');
+    await ensureLazyPrepared(state);
     return secondaryTransform(state, context, code, id, compiled);
   }
   const { file, query } = splitId(id);
@@ -952,13 +937,13 @@ export async function runTransform(
     return null;
   }
   if (hasDocumentExtension(file, documentExtensionsOf(state.config.routing))) {
-    await ensurePrepared(state, 'lazy');
+    await ensureLazyPrepared(state);
     return serveDocumentFile(state, context, file);
   }
   if (!/\.(vue|ts|tsx|js|jsx|mts|mjs|cts)$/.test(file)) {
     return null;
   }
-  await ensurePrepared(state, 'lazy');
+  await ensureLazyPrepared(state);
   const relativePath = toPosix(relative(state.config.projectDir, file));
   const record = state.recordModules.get(file);
   let result: ReturnType<typeof rewriteFile>;
@@ -1192,7 +1177,7 @@ export async function runLoad(
   id: string,
 ): Promise<string | null> {
   if (needsPreparedModules(state, id)) {
-    await ensurePrepared(state, 'lazy');
+    await ensureLazyPrepared(state);
   }
   if (id === MANIFEST_RESOLVED_ID) {
     return manifestModule(state);

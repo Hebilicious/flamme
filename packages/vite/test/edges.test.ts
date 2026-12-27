@@ -318,9 +318,6 @@ describe('codegen failure edges', () => {
       await expect(
         runTransform(state, ctx, 'export const ok = 1;\n', join(project.dir, 'src/unrelated.ts')),
       ).resolves.toBeNull();
-      await expect(
-        runTransform(state, ctx, 'body { color: red; }\n', join(project.dir, 'src/style.css')),
-      ).resolves.toBeNull();
     } finally {
       await project.cleanup();
     }

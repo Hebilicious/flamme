@@ -26,12 +26,11 @@ export interface RecordModuleLike {
   readonly exports?: readonly string[];
 }
 
-/** Explicit lifecycle state for initial codegen / manifest preparation. */
+/** Explicit lifecycle state for lazy serve-mode preparation (e.g. Vitest). */
 export type PreparationState =
   | { readonly status: 'idle' }
   | { readonly status: 'preparing'; readonly promise: Promise<void> }
-  | { readonly status: 'ready' }
-  | { readonly status: 'failed' };
+  | { readonly status: 'ready' };
 
 /** Shared plugin state, created by {@link createPluginState}. */
 export interface PluginState {
@@ -87,8 +86,8 @@ export interface PluginState {
   runner: HmrRunner | undefined;
   /** The `runtimeDir` captured into Vite's alias entries during `config`. */
   injectedRuntimeDir: string | undefined;
-  /** Explicit preparation lifecycle state for initial codegen or manifest loading. */
-  preparation: PreparationState;
+  /** Lazy preparation lifecycle for serve hosts without `configureServer` (such as Vitest). */
+  lazyPreparation: PreparationState;
 }
 
 /** Creates the shared state for one `flamme()` call. */
@@ -116,7 +115,7 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     server: undefined,
     runner: undefined,
     injectedRuntimeDir: undefined,
-    preparation: { status: 'idle' },
+    lazyPreparation: { status: 'idle' },
   };
 }
 

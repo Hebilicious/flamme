@@ -69,10 +69,6 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
       await runConfigureServer(state, server, this);
     },
     async resolveId(id, importer) {
-      const direct = await resolveFlammeId(state, this, id, importer);
-      if (direct !== null) {
-        return direct;
-      }
       if (
         importer !== undefined &&
         !importer.startsWith('\0') &&
