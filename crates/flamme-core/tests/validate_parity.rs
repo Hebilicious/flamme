@@ -501,9 +501,11 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
         )
     };
 
-    for (label, sources) in [
+    for (label, expected_first, expected_second, sources) in [
         (
             "operation vs fragment",
+            "src/Milestone.fragment.gql",
+            "src/milestone.query.gql",
             &[
                 ("src/milestone.query.gql", "query milestone { milestone { id ...Milestone } }"),
                 ("src/Milestone.fragment.gql", "fragment Milestone on Milestone { title }"),
@@ -511,6 +513,8 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
         ),
         (
             "operation vs operation",
+            "src/a.gql",
+            "src/b.gql",
             &[
                 ("src/a.gql", "query getMilestone { milestone { id } }"),
                 ("src/b.gql", "query GetMilestone { milestone { id } }"),
@@ -518,6 +522,8 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
         ),
         (
             "fragment vs fragment",
+            "src/a.gql",
+            "src/b.gql",
             &[
                 ("src/q.gql", "query Q { milestone { id ...itemCard ...ItemCard } }"),
                 ("src/a.gql", "fragment itemCard on Milestone { title }"),
@@ -534,7 +540,10 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
             "{label}: expected 1 FLM1020, got {:?}",
             response.diagnostics
         );
-        assert!(collisions[0].related.as_ref().is_some_and(|r| r.len() == 1));
+        assert_eq!(collisions[0].location.file, expected_second);
+        let related = collisions[0].related.as_ref().expect("related location");
+        assert_eq!(related.len(), 1);
+        assert_eq!(related[0].location.file, expected_first);
         assert!(
             response.files.is_empty(),
             "{label}: no artifacts should emit on case-insensitive collision"
