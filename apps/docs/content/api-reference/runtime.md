@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 226
+exports: 227
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -2146,12 +2146,22 @@ class Cache {
   hasSerializedChanges(): boolean;
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
+  trackSsrStreamList(
+    recordId: RecordId,
+    fieldKey: string,
+    options?: {
+      readonly browserOwned?: boolean;
+    },
+  ): void;
+  releaseSsrStreamList(recordId: RecordId, fieldKey: string): void;
+  clearSsrStreamLists(): void;
   applyStreamDelta(
     delta: {
       readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
       readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
       readonly lists?: Readonly<Record<string, SerializedList>>;
       readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly streamItems?: readonly SerializedStreamListPatch[];
       readonly fetchedAt?: number;
     },
     options?: Omit<HydrateOptions, "merge">,
@@ -2749,6 +2759,9 @@ interface SerializedDeferredOccurrence {
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+  readonly kind?: "fragment" | "list";
+  readonly fieldKey?: string;
+  readonly initialCount?: number;
 }
 ```
 
@@ -2763,6 +2776,7 @@ interface SerializedDeferredSettlement {
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+  readonly fieldKey?: string;
   readonly status: "ready" | "failed";
   readonly errors?: readonly GraphQLResponseError[];
 }
@@ -2776,6 +2790,26 @@ interface SerializedDeferredSettlement {
 interface SerializedSsrBootstrap {
   readonly snapshot: SerializedCache;
   readonly pendingDeferred: readonly SerializedDeferredOccurrence[];
+}
+```
+
+### `SerializedStreamListPatch`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedStreamListPatch {
+  readonly recordId: RecordId;
+  readonly fieldKey: string;
+  readonly path: readonly (string | number)[];
+  readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
+  readonly index: number;
+  readonly storage: "links" | "values";
+  readonly items: readonly unknown[];
+  readonly done: boolean;
+  readonly errors?: readonly GraphQLResponseError[];
 }
 ```
 
@@ -2793,6 +2827,8 @@ interface SerializedStreamPatch {
   readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
   readonly fetchedAt?: number;
   readonly deferred: readonly SerializedDeferredSettlement[];
+  readonly pendingDeferred?: readonly SerializedDeferredOccurrence[];
+  readonly streamItems?: readonly SerializedStreamListPatch[];
   readonly hasNext: boolean;
 }
 ```
