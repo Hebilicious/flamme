@@ -78,9 +78,8 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
         logger: { info: () => undefined, warn: () => undefined },
       });
 
-      const warnings: string[] = [];
       await actions.runBuildStart(state, {
-        warn: (message) => warnings.push(message),
+        warn: () => undefined,
         error: (message) => {
           throw new Error(message);
         },

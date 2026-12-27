@@ -246,9 +246,6 @@ export async function routesAreCurrent(run: RoutesRun, runtimeDir: string): Prom
  * the record modules the plan no longer names.
  */
 export async function writeRoutes(run: RoutesRun, runtimeDir: string): Promise<readonly string[]> {
-  if (run.files.size === 0) {
-    return [];
-  }
   const outcomes = await Promise.all(
     [...run.files].map(async ([file, content]): Promise<string | undefined> => {
       const target = join(runtimeDir, file);

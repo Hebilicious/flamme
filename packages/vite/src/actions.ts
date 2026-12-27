@@ -1011,8 +1011,6 @@ async function loadGeneratedModule(state: PluginState, relPath: string): Promise
   return readFile(join(config.runtimeDir, relPath), 'utf8').catch(() => null);
 }
 
-type VirtualTsTransform = (code: string, filename: string) => Promise<{ readonly code: string }>;
-
 type ViteTransformFn<Options> = (
   source: string,
   file: string,
@@ -1023,39 +1021,27 @@ function isViteTransformFn<Options>(value: unknown): value is ViteTransformFn<Op
   return typeof value === 'function';
 }
 
-let cachedViteTsTransform: Promise<VirtualTsTransform> | undefined;
-
-async function resolveViteTsTransform(): Promise<VirtualTsTransform> {
-  const vite: unknown = await import('vite');
-  if (typeof vite === 'object' && vite !== null) {
-    const oxc: unknown =
-      'transformWithOxc' in vite ? Reflect.get(vite, 'transformWithOxc') : undefined;
-    if (isViteTransformFn<{ readonly lang: 'ts' }>(oxc)) {
-      return (code, filename) => oxc(code, filename, { lang: 'ts' });
-    }
-    const esbuild: unknown =
-      'transformWithEsbuild' in vite ? Reflect.get(vite, 'transformWithEsbuild') : undefined;
-    if (isViteTransformFn<{ readonly loader: 'ts' }>(esbuild)) {
-      return (code, filename) => esbuild(code, filename, { loader: 'ts' });
-    }
-  }
-  throw new Error(
-    '@flamme-graphql/vite requires Vite 7 (transformWithEsbuild) or Vite 8 (transformWithOxc) to compile virtual TypeScript modules.',
-  );
-}
-
 /** Strips TypeScript syntax from in-memory virtual modules so Vite dev and SSR can execute them directly. */
 async function compileVirtualTs(code: string | null, filename: string): Promise<string | null> {
   if (code === null || !filename.endsWith('.ts')) {
     return code;
   }
-  cachedViteTsTransform ??= resolveViteTsTransform().catch((error: unknown) => {
-    cachedViteTsTransform = undefined;
-    throw error;
-  });
-  const transform = await cachedViteTsTransform;
-  const transformed = await transform(code, filename);
-  return transformed.code;
+  const vite: unknown = await import('vite');
+  if (typeof vite === 'object' && vite !== null) {
+    const oxc: unknown =
+      'transformWithOxc' in vite ? Reflect.get(vite, 'transformWithOxc') : undefined;
+    if (isViteTransformFn<{ readonly lang: 'ts' }>(oxc)) {
+      return (await oxc(code, filename, { lang: 'ts' })).code;
+    }
+    const esbuild: unknown =
+      'transformWithEsbuild' in vite ? Reflect.get(vite, 'transformWithEsbuild') : undefined;
+    if (isViteTransformFn<{ readonly loader: 'ts' }>(esbuild)) {
+      return (await esbuild(code, filename, { loader: 'ts' })).code;
+    }
+  }
+  throw new Error(
+    '@flamme-graphql/vite requires Vite 7 (transformWithEsbuild) or Vite 8 (transformWithOxc) to compile virtual TypeScript modules.',
+  );
 }
 
 /** The `load` hook: virtual modules, `.gql` document re-exports, and the manifest module. */
