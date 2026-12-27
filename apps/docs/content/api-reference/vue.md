@@ -585,14 +585,16 @@ type MutateArgs<TData, TInput> =
 `type` · `src/mutation.ts`
 
 ```ts
-type MutateOptions<TData, TInput> = MutateCallBaseOptions<TData> &
-  (Record<string, never> extends TInput
-    ? {
-        readonly variables?: TInput;
-      }
-    : {
-        readonly variables: TInput;
-      });
+type MutateOptions<TData, TInput> = {
+  readonly optimistic?: DeepPartial<TData>;
+  readonly throwOnError?: boolean;
+} & (Record<string, never> extends TInput
+  ? {
+      readonly variables?: TInput;
+    }
+  : {
+      readonly variables: TInput;
+    });
 ```
 
 ### `MutationHandle`

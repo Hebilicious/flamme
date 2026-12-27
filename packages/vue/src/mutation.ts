@@ -42,8 +42,8 @@ export interface UseMutationOptions {
   readonly local?: boolean;
 }
 
-/** Base options shared by every `mutate` / `mutateOutcome` call. */
-interface MutateCallBaseOptions<TData> {
+/** One `mutate` call's options: `variables` is optional when `TInput` has no required keys. */
+export type MutateOptions<TData, TInput> = {
   /** Written as an optimistic layer before the request; rolled back on error. */
   readonly optimistic?: DeepPartial<TData>;
   /**
@@ -54,13 +54,9 @@ interface MutateCallBaseOptions<TData> {
    * default is `false` and `errors`/`outcome` report it. `true` opts back into the rejection.
    */
   readonly throwOnError?: boolean;
-}
-
-/** One `mutate` call's options: `variables` is optional when `TInput` has no required keys. */
-export type MutateOptions<TData, TInput> = MutateCallBaseOptions<TData> &
-  (Record<string, never> extends TInput
-    ? { readonly variables?: TInput }
-    : { readonly variables: TInput });
+} & (Record<string, never> extends TInput
+  ? { readonly variables?: TInput }
+  : { readonly variables: TInput });
 
 /** Argument tuple for `mutate` and `mutateOutcome`: omits `options` when `TInput` has no required keys. */
 export type MutateArgs<TData, TInput> =

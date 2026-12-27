@@ -4220,13 +4220,18 @@ export type DeepPartial<T> = T extends readonly (infer U)[]
     ? { readonly [K in keyof T]?: DeepPartial<T[K]> }
     : T
 
-export interface MutateOptions<TData, TInput> {
-  readonly variables: TInput
+export type MutateOptions<TData, TInput> = {
   /** Written as an optimistic layer before the request; rolled back on error. */
   readonly optimistic?: DeepPartial<TData>
   /** Reject instead of resolving with `null` data when the response carries errors. Default `true`. */
   readonly throwOnError?: boolean
-}
+} & (Record<string, never> extends TInput
+  ? { readonly variables?: TInput }
+  : { readonly variables: TInput })
+
+export type MutateArgs<TData, TInput> = Record<string, never> extends TInput
+  ? [options?: MutateOptions<TData, TInput>]
+  : [options: MutateOptions<TData, TInput>]
 
 export interface UseMutationOptions {
   /** Route through the installed local-first queue when available (default `true`). Set `false` to execute directly via `client.mutate`. */
@@ -4240,8 +4245,8 @@ export type MutationOutcome<TData> =
   | { readonly status: 'failed'; readonly errors: readonly GraphQLResponseError[] }
 
 export interface MutationHandle<TData, TInput> {
-  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>
-  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>
+  mutate(...args: MutateArgs<TData, TInput>): Promise<TData | null>
+  mutateOutcome(...args: MutateArgs<TData, TInput>): Promise<MutationOutcome<TData>>
   discard(entryId: string): Promise<void>
   readonly pending: ComputedRef<boolean>
   readonly fetching: ComputedRef<boolean>
@@ -4256,7 +4261,9 @@ export function useMutation<A extends Artifact<'mutation', unknown, unknown>>(
 ): MutationHandle<ArtifactData<A>, ArtifactInput<A>>
 ```
 
-`mutate` is never awaited by the template; `pending` drives the disabled state. The object shape
+`mutate` clears any prior `errors` at call start, populates `errors` (and clears `data`) on both GraphQL and
+network/HTTP rejections regardless of `throwOnError`, and omits `options` / `variables` when `TInput` has no
+required keys. `mutate` is never awaited by the template; `pending` drives the disabled state. The object shape
 (`{ mutate, pending, errors }`) is chosen over React's tuple because Vue has no destructuring-with-rename
 idiom and because `errors` is needed alongside `pending` for the error view (§12). The list effect requires no
 user code: `...FavoriteSpecies_toggle` in the payload produces `artifact.operations`, and the mutation plugin
