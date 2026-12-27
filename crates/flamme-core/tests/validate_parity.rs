@@ -475,3 +475,75 @@ fn unported_rules_are_named() {
     assert_eq!(COVERED_GRAPHQL_RULES[overlap - 1], "VariablesInAllowedPositionRule");
     assert_eq!(COVERED_GRAPHQL_RULES[overlap + 1], "UniqueInputFieldNamesRule");
 }
+
+#[test]
+fn case_insensitive_artifact_filename_collisions_report_flm1020() {
+    let sdl = "type Milestone { id: ID! title: String! }\ntype Query { milestone: Milestone }";
+    let compile_case = |sources: &[(&str, &str)]| {
+        let files: Vec<flamme_core::extract::SourceFile> = sources
+            .iter()
+            .map(|(relative, text)| flamme_core::extract::SourceFile {
+                relative: (*relative).into(),
+                absolute: format!("/project/{relative}"),
+                text: (*text).into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect();
+        let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+        let schema =
+            flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+        support::compile_with(
+            &files,
+            &config,
+            &schema,
+            flamme_core::request::CompileOptions::default(),
+        )
+    };
+
+    for (label, sources) in [
+        (
+            "operation vs fragment",
+            &[
+                ("src/milestone.query.gql", "query milestone { milestone { id ...Milestone } }"),
+                ("src/Milestone.fragment.gql", "fragment Milestone on Milestone { title }"),
+            ][..],
+        ),
+        (
+            "operation vs operation",
+            &[
+                ("src/a.gql", "query getMilestone { milestone { id } }"),
+                ("src/b.gql", "query GetMilestone { milestone { id } }"),
+            ][..],
+        ),
+        (
+            "fragment vs fragment",
+            &[
+                ("src/q.gql", "query Q { milestone { id ...itemCard ...ItemCard } }"),
+                ("src/a.gql", "fragment itemCard on Milestone { title }"),
+                ("src/b.gql", "fragment ItemCard on Milestone { id }"),
+            ][..],
+        ),
+    ] {
+        let response = compile_case(sources);
+        let collisions: Vec<&Diagnostic> =
+            response.diagnostics.iter().filter(|d| d.code == "FLM1020").collect();
+        assert_eq!(
+            collisions.len(),
+            1,
+            "{label}: expected 1 FLM1020, got {:?}",
+            response.diagnostics
+        );
+        assert!(collisions[0].related.as_ref().is_some_and(|r| r.len() == 1));
+        assert!(
+            response.files.is_empty(),
+            "{label}: no artifacts should emit on case-insensitive collision"
+        );
+    }
+
+    let clean = compile_case(&[
+        ("src/milestone.query.gql", "query milestone { milestone { id ...MilestoneDetail } }"),
+        ("src/MilestoneDetail.gql", "fragment MilestoneDetail on Milestone { title }"),
+    ]);
+    assert!(clean.diagnostics.is_empty(), "distinct names compile cleanly: {:?}", clean.diagnostics);
+}
