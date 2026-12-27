@@ -493,12 +493,10 @@ fn index_document(
             from_schema.iter().filter(|name| schema_key_valid(name.as_str())).cloned().collect();
         let configured_keys =
             options.types.get(&entry.name).and_then(|config| config.keys.as_ref());
-        let candidate = if !schema_leaf.is_empty() {
-            schema_leaf
-        } else if let Some(configured_keys) = configured_keys {
-            let is_known_key = |name: &str| {
-                name == "__typename" || entry.fields.iter().any(|field| field.name == name)
-            };
+        let is_known_key = |name: &str| {
+            name == "__typename" || entry.fields.iter().any(|field| field.name == name)
+        };
+        if let Some(configured_keys) = configured_keys {
             let unknown: Vec<&String> =
                 configured_keys.iter().filter(|name| !is_known_key(name.as_str())).collect();
             if !unknown.is_empty() {
@@ -524,6 +522,10 @@ fn index_document(
                     .build(),
                 );
             }
+        }
+        let candidate = if !schema_leaf.is_empty() {
+            schema_leaf
+        } else if let Some(configured_keys) = configured_keys {
             configured_keys
                 .iter()
                 .filter(|name| is_known_key(name.as_str()))
@@ -1926,16 +1928,28 @@ mod tests {
                 ..TypeConfig::default()
             },
         );
+        options.types.insert(
+            "Settings",
+            TypeConfig {
+                keys: Some(vec!["ghost".into()]),
+                ..TypeConfig::default()
+            },
+        );
         let indexed = index(&schema, &options);
         assert_eq!(indexed.key_fields_for_type("Wizard"), ["__typename"]);
         assert_eq!(indexed.key_fields_for_type("Settings"), ["__typename"]);
         assert!(!indexed.is_embedded("Wizard"));
-        assert_eq!(indexed.diagnostics.len(), 1, "{:?}", indexed.diagnostics);
+        assert_eq!(indexed.diagnostics.len(), 2, "{:?}", indexed.diagnostics);
         assert_eq!(indexed.diagnostics[0].code, "FLM1079");
         assert_eq!(indexed.diagnostics[0].severity, crate::diagnostics::Severity::Warning);
         assert_eq!(
             indexed.diagnostics[0].message,
             "types.Wizard.keys names \"bogus\", which is not a field of \"Wizard\"."
+        );
+        assert_eq!(indexed.diagnostics[1].code, "FLM1079");
+        assert_eq!(
+            indexed.diagnostics[1].message,
+            "types.Settings.keys names \"ghost\", which is not a field of \"Settings\"."
         );
     }
 
