@@ -140,7 +140,7 @@ export async function walkFiles(
   include: readonly string[],
   exclude: readonly string[],
   diagnostics: Diagnostic[] = [],
-  reportFile = 'flamme.config.ts',
+  reportFile: string = 'flamme.config.ts',
 ): Promise<readonly DiscoveredFile[]> {
   const resolvedRoot = resolve(root);
   const externalInclude = include.flatMap((pattern) =>
