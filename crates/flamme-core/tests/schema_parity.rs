@@ -52,7 +52,7 @@ fn schema_index_matches_the_frozen_expectation() {
     assert_eq!(index.file, snapshot.schema.file);
     assert!(!index.has_key_directive);
     assert_eq!(index.diagnostics.len(), 1, "{:?}", index.diagnostics);
-    assert_eq!(index.diagnostics[0].code, "FLM1079");
+    assert_eq!(index.diagnostics[0].code, "FLM1082");
     assert!(index.diagnostics[0].message.contains("types.League.keys names \"slug\""));
     assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
 
