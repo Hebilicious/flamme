@@ -1,8 +1,8 @@
 ---
 slug: "vite"
 package: "@flamme-graphql/vite"
-subpaths: ""
-exports: 13
+subpaths: "@flamme-graphql/vite/client"
+exports: 16
 summary: "One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, plus `flammeRoutesPlugin()` for CLI route generation."
 ---
 
@@ -135,5 +135,90 @@ type FlammeRoutesErrorMode = "report" | "fail" | "ignore";
 ```ts
 interface FlammeRoutesPluginOptions {
   readonly onError?: FlammeRoutesErrorMode;
+}
+```
+
+## `@flamme-graphql/vite/client`
+
+Ambient TypeScript module declarations for `virtual:flamme/runtime`, `virtual:flamme/routes`, and `virtual:flamme/manifest`.
+
+### `virtual:flamme/runtime`
+
+`module` · `client.d.ts`
+
+```ts
+declare module "virtual:flamme/runtime" {
+  import type { ScalarCodecs } from "@flamme-graphql/runtime";
+  export * from "@flamme-graphql/runtime";
+  export const COMPILER_VERSION: string;
+  export const RUNTIME_VERSION: string;
+  export const schemaHash: string;
+  export const cacheKeys: Readonly<Record<string, readonly string[]>>;
+  export const cacheMerge: readonly string[];
+  export const defaultKeys: readonly string[];
+  export const snapshotScope: string;
+  export const scalars: ScalarCodecs | undefined;
+}
+```
+
+### `virtual:flamme/routes`
+
+`module` · `client.d.ts`
+
+```ts
+declare module "virtual:flamme/routes" {
+  export interface VirtualFlammeRouteRecord {
+    readonly name: string;
+    readonly path: string;
+    readonly segment?: string | undefined;
+    readonly parent?: string | undefined;
+    readonly params?: readonly string[] | undefined;
+    readonly meta: {
+      readonly flamme: "page" | "layout";
+    };
+  }
+  export interface VirtualFlammePageMeta {
+    readonly file: string;
+    readonly path: string;
+    readonly params: readonly string[];
+    readonly documents: readonly string[];
+  }
+  export const records: readonly VirtualFlammeRouteRecord[];
+  export const pages: Readonly<Record<string, VirtualFlammePageMeta>>;
+  export const pageQueries: Readonly<Record<string, unknown>>;
+  export const routes: readonly Record<string, unknown>[];
+  export default routes;
+}
+```
+
+### `virtual:flamme/manifest`
+
+`module` · `client.d.ts`
+
+```ts
+declare module "virtual:flamme/manifest" {
+  export interface VirtualFlammeManifestDocument {
+    readonly name: string;
+    readonly kind: "query" | "mutation" | "subscription" | "fragment";
+    readonly hash: string;
+    readonly file: string;
+    readonly sources: readonly string[];
+    readonly client?: string;
+  }
+  export interface VirtualFlammeManifest {
+    readonly version: number;
+    readonly compiler: string;
+    readonly runtime: string;
+    readonly schemaHash: string;
+    readonly documents: readonly VirtualFlammeManifestDocument[];
+    readonly lists: Readonly<
+      Record<string, { readonly type: string; readonly connection: boolean }>
+    >;
+    readonly fragments: Readonly<Record<string, string>>;
+    readonly paginated: Readonly<Record<string, readonly string[]>>;
+    readonly persisted?: boolean;
+  }
+  const manifest: VirtualFlammeManifest | null;
+  export default manifest;
 }
 ```
