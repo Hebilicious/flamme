@@ -54,6 +54,8 @@ export function subscriptionPlugin(): ClientPlugin {
         hash: ctx.artifact.hash,
         variables: ctx.variables,
         artifact: ctx.artifact,
+        ...(ctx.context === undefined ? {} : { context: ctx.context }),
+        ...(ctx.headers === undefined ? {} : { headers: ctx.headers }),
       };
       const partialAllowed = ctx.artifact.partial === true;
       const cache = ctx.client.cache;
