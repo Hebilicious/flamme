@@ -3,7 +3,7 @@
  *
  * The hero states what Flamme is; these three lines are what a reader can check before reading
  * anything else. The `slug` names the page that declares the proof and `proof` its id, so the link is
- * `/routing#proof-one-composed-request-per-navigation` and the anchor is the one the pipeline leaves
+ * `/routing#proof-composition-one-request` and the anchor is the one the pipeline leaves
  * in that page's prose. `test/nav-order.test.ts` asserts that every claim still names a proof the
  * content declares, so a renamed proof fails the suite instead of shipping a dead link.
  */
@@ -26,7 +26,7 @@ export const CLAIMS: readonly LandingClaim[] = [
     detail:
       'A route declares its documents. The layout and the page load in one pass, and the deepest record names the single request.',
     slug: 'routing',
-    proof: 'one-composed-request-per-navigation',
+    proof: 'composition-one-request',
   },
   {
     title: 'Local-first',
@@ -40,7 +40,7 @@ export const CLAIMS: readonly LandingClaim[] = [
     detail:
       'A URL segment becomes a typed variable, a document compiles to typed artifacts, and reading a field a fragment did not select stops the build.',
     slug: 'types',
-    proof: 'vue-tsc-rejects-masked-field',
+    proof: 'masked-read-is-compile-error',
   },
 ];
 
