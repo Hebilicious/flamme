@@ -117,6 +117,7 @@ interface FlammeClientOptions {
 interface FlammeLocalOptions {
   readonly adapter?: LocalAdapter;
   readonly key?: string;
+  readonly scope?: string;
   readonly online?: OnlineSource;
   readonly retry?: LocalRetryOptions;
   readonly maxAttempts?: number;
