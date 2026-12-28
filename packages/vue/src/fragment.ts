@@ -34,6 +34,7 @@ import {
   isFragmentRef,
   isLoaded,
   isPending,
+  resolveRefetchArtifact,
   type Artifact,
   type ArtifactData,
   type ArtifactInput,
@@ -262,7 +263,11 @@ function shouldFetchMissingFor(
   target: FragmentReference,
   options: UseFragmentOptions | undefined,
 ): boolean {
-  if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+  if (
+    document.refetchArtifact === undefined &&
+    document.loadRefetchArtifact === undefined &&
+    document.refetchTarget === undefined
+  ) {
     return false;
   }
   if (options?.fetchMissing !== undefined) {
@@ -647,8 +652,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       return;
     }
     const target = slot.target;
-    const companion = document.refetchArtifact;
-    if (companion === undefined) {
+    if (document.refetchArtifact === undefined && document.loadRefetchArtifact === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -664,23 +668,29 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     slot.cancelRecovery();
     syncFromSlot();
     try {
-      const outcome = await client.refetchFragment(
-        companion,
-        target,
-        {},
-        {
-          policy: 'NetworkOnly',
-          signal: controller.signal,
-        },
-      );
-      if (!isCurrentRefetch(generation, controller)) {
+      const companion = document.refetchArtifact ?? (await resolveRefetchArtifact(document));
+      if (!isCurrentRefetch(generation, controller) || activeSlot !== slot) {
         return;
       }
-      if (outcome.errors !== null && outcome.errors.length > 0) {
-        manualRefetchErrors.value = outcome.errors;
-      }
-      if (activeSlot !== null) {
-        refreshTarget(activeSlot.target);
+      if (companion !== undefined) {
+        const outcome = await client.refetchFragment(
+          companion,
+          target,
+          {},
+          {
+            policy: 'NetworkOnly',
+            signal: controller.signal,
+          },
+        );
+        if (!isCurrentRefetch(generation, controller)) {
+          return;
+        }
+        if (outcome.errors !== null && outcome.errors.length > 0) {
+          manualRefetchErrors.value = outcome.errors;
+        }
+        if (activeSlot !== null) {
+          refreshTarget(activeSlot.target);
+        }
       }
       refetchState = { kind: 'idle' };
       manualRefetching.value = false;
@@ -1032,7 +1042,11 @@ export function useFragments<A extends Artifact<'fragment'>>(
     if (refetchState.kind === 'disposed') {
       return;
     }
-    if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+    if (
+      document.refetchArtifact === undefined &&
+      document.loadRefetchArtifact === undefined &&
+      document.refetchTarget === undefined
+    ) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `useFragments(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -1263,8 +1277,7 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     if (state.kind === 'disposed') {
       return;
     }
-    const companion = artifact.refetchArtifact;
-    if (companion === undefined) {
+    if (artifact.refetchArtifact === undefined && artifact.loadRefetchArtifact === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -1291,6 +1304,15 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     };
 
     try {
+      const companion = artifact.refetchArtifact ?? (await resolveRefetchArtifact(artifact));
+      if (!isCurrentRefetch(generation, controller)) {
+        return;
+      }
+      if (companion === undefined) {
+        state = { kind: 'idle' };
+        refetching.value = false;
+        return;
+      }
       const outcome = await core.client.refetchFragment(companion, target, nextVariables, {
         ...(refetchOptions?.policy === undefined ? {} : { policy: refetchOptions.policy }),
         signal: controller.signal,
