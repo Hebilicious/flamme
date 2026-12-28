@@ -2,7 +2,7 @@
 slug: "nuxt"
 package: "@flamme-graphql/nuxt"
 subpaths: "@flamme-graphql/nuxt/runtime/nitro-middleware, @flamme-graphql/nuxt/runtime/plugin, @flamme-graphql/nuxt/runtime/transport"
-exports: 12
+exports: 13
 summary: "**Node only.** The Nuxt module (`modules: ['@flamme-graphql/nuxt']`) and the two seams it is built from: the routing plugin that points Flamme at Nuxt's pages, and the page key it stamps on each page record."
 ---
 
@@ -112,6 +112,19 @@ async function default(event: unknown, next: () => unknown): Promise<unknown>;
 ## `@flamme-graphql/nuxt/runtime/plugin`
 
 The Nuxt runtime plugin registered automatically by `@flamme-graphql/nuxt`: installs one Flamme client per SSR request, serializes and hydrates the cache payload, and warms links.
+
+### `#app`
+
+`module` · `src/runtime/plugin.ts`
+
+```ts
+declare module "#app" {
+  interface RuntimeNuxtHooks {
+    /** Customize each Flamme client's endpoint, dynamic headers, subscribe transport, plugins, or fetch transport before creation. */
+    "flamme:config": (context: FlammeClientConfigContext) => void | Promise<void>;
+  }
+}
+```
 
 ### `default (@flamme-graphql/nuxt/runtime/plugin)`
 
