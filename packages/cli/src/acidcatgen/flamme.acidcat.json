@@ -56,6 +56,9 @@
               ],
               "capability": "fragment.refs"
             },
+            "typecheck": {
+              "capability": "project.typecheck"
+            },
             "usage": {
               "arguments": [
                 "type"
@@ -1400,6 +1403,138 @@
       ],
       "type": "object"
     },
+    "SkippedFragment": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "fragment": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fragment",
+        "file",
+        "owner",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "TsDiagnostic": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "enum": [
+            "error",
+            "warning",
+            "suggestion",
+            "message"
+          ]
+        },
+        "code": {
+          "type": "integer"
+        },
+        "column": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "category",
+        "source",
+        "message"
+      ],
+      "type": "object"
+    },
+    "TypeScriptUnavailable": {
+      "additionalProperties": false,
+      "properties": {
+        "_tag": {
+          "const": "TypeScriptUnavailable"
+        },
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "_tag",
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "UnreadFieldsSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "fragmentsAnalyzed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fragmentsSkipped": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skipReason": {
+          "type": "string"
+        },
+        "skipped": {
+          "type": "boolean"
+        },
+        "skippedFragments": {
+          "items": {
+            "$ref": "#/$defs/SkippedFragment"
+          },
+          "type": "array"
+        },
+        "suppressed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "warnings": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "skipped",
+        "fragmentsAnalyzed",
+        "fragmentsSkipped",
+        "warnings",
+        "suppressed"
+      ],
+      "type": "object"
+    },
     "UsageEntry": {
       "additionalProperties": false,
       "properties": {
@@ -2217,6 +2352,116 @@
         }
       },
       "destructive": true,
+      "idempotent": true
+    },
+    "project.typecheck": {
+      "description": "Run TypeScript 7.1 --noEmit diagnostics and default-on FLM1079 unread-fragment-field warnings in one shared session.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "failOn": {
+            "description": "Minimum diagnostic severity that returns a negative verdict (exit 1). Defaults to error.",
+            "enum": [
+              "error",
+              "warning"
+            ]
+          },
+          "includeKeys": {
+            "description": "Also report FLM1080 info diagnostics for unread explicit cache-key and __typename selections.",
+            "type": "boolean"
+          },
+          "noUnreadFields": {
+            "description": "Skip unread fragment field analysis and run TypeScript diagnostics only.",
+            "type": "boolean"
+          },
+          "project": {
+            "description": "Tsconfig file or directory path(s) to check (repeatable; shorthand -p on CLI). Defaults to tsconfig.json and auto-expands solution-style references.",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unreadFieldsOnly": {
+            "description": "Skip TypeScript compiler diagnostics and run unread fragment field analysis only.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "failOn": {
+            "enum": [
+              "error",
+              "warning"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tsDiagnostics": {
+            "items": {
+              "$ref": "#/$defs/TsDiagnostic"
+            },
+            "type": "array"
+          },
+          "unreadFields": {
+            "$ref": "#/$defs/UnreadFieldsSummary"
+          }
+        },
+        "required": [
+          "ok",
+          "failOn",
+          "projects",
+          "tsDiagnostics",
+          "diagnostics",
+          "unreadFields"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        },
+        "TypeScriptUnavailable": {
+          "$ref": "#/$defs/TypeScriptUnavailable"
+        }
+      },
+      "readOnly": true,
       "idempotent": true
     },
     "schema.impact": {

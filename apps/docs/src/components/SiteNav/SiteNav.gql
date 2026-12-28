@@ -6,7 +6,6 @@ fragment SiteNav on Site {
       title
       slug
       path
-      group
     }
   }
 }

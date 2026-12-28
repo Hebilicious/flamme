@@ -4,7 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { createClient, NetworkError, type Client, type DocumentStore } from '../../src/index.js';
+import {
+  createClient,
+  NetworkError,
+  type Artifact,
+  type Client,
+  type DocumentStore,
+} from '../../src/index.js';
 import {
   createMockTransport,
   flush,
@@ -200,6 +206,38 @@ describe('behaviour 8 — mutations', () => {
     expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(1);
   });
 
+  it('mutate runs zero-variable mutations without options or variables', async () => {
+    const { client, mock } = subject();
+    const zeroVarMutation: Artifact<
+      'mutation',
+      { readonly ping: boolean },
+      Record<string, never>
+    > = {
+      name: 'Ping',
+      kind: 'mutation',
+      hash: 'ping-mutation-hash',
+      raw: 'mutation Ping { ping }',
+      rootType: 'Mutation',
+      selection: {
+        fields: {
+          ping: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'ping', visible: true },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    mock.respond('Ping', { data: { ping: true } });
+    const first = await client.mutate(zeroVarMutation);
+    expect(first.data).toEqual({ ping: true });
+    expect(requestsFor(mock, 'Ping')[0]?.variables).toEqual({});
+
+    mock.respond('Ping', { data: { ping: false } });
+    const second = await client.mutate(zeroVarMutation, { signal: new AbortController().signal });
+    expect(second.data).toEqual({ ping: false });
+    expect(requestsFor(mock, 'Ping')[1]?.variables).toEqual({});
+  });
+
   it('settles joined one-shot mutations from a single response and releases the layer', async () => {
     const { client, mock } = subject();
     const send = () => client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
@@ -234,14 +272,37 @@ describe('behaviour 8 — mutations', () => {
     expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
   });
 
-  it('honors an explicit client cache-only policy for mutations', async () => {
-    const mock = createMockTransport();
-    mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
-    const client = createClient({ fetch: mock.fetch, cachePolicy: 'CacheOnly' });
-    const result = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
-    expect(result.errors?.[0]?.message).toBe('CacheMiss');
-    expect(mock.requests).toHaveLength(0);
-  });
+  it.each(['CacheAndNetwork', 'CacheOnly', 'CacheOrNetwork'] as const)(
+    'keeps mutations NetworkOnly by default when client cachePolicy is %s',
+    async (cachePolicy) => {
+      const mock = createMockTransport();
+      const client = createClient({
+        fetch: mock.fetch,
+        keys: KEYS,
+        defaultKeys: DEFAULT_KEYS,
+        cachePolicy,
+      });
+
+      mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
+      const first = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
+      expect(mock.aborted).toBe(0);
+      expect(first.source).toBe('network');
+      expect(first.errors).toBeNull();
+      expect(first.data?.toggleFavorite?.species?.favorite).toBe(true);
+
+      const controller = new AbortController();
+      mock.respond('ToggleFavorite', { data: togglePayload(9, false) });
+      const second = await client.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 9 },
+        signal: controller.signal,
+      });
+      expect(mock.aborted).toBe(0);
+      expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(2);
+      expect(second.source).toBe('network');
+      expect(second.errors).toBeNull();
+      expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
+    },
+  );
 
   it('mutate threads an AbortSignal to the transport and rolls the layer back', async () => {
     const { client, mock } = subject();
