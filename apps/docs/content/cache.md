@@ -169,14 +169,7 @@ expected: The hydrated client returns the same page title as the first client wh
 
 ## Subscriptions and invalidation
 
-Each subscription tracks the exact `(record, field)` pairs it read. Writes coalesce into one microtask flush with structural sharing so unchanged subtrees preserve object identity (`client.flushNow()` flushes synchronously when needed).
-
-```proof
-id: cache-write-updates-fragment
-claim: A cache write updates a mounted fragment immediately with zero requests.
-check: fragment-sees-cache-write
-expected: The mounted child displays the updated name after the cache write and the transport records 0 requests.
-```
+Each subscription tracks the exact `(record, field)` pairs it read. Writes coalesce into one microtask flush with structural sharing so unchanged subtrees preserve object identity (`client.flushNow()` flushes synchronously when needed). See the [live fragment cache-write proof](/fragments#proof-fragment-sees-cache-write).
 
 | Method                                                     | Effect                                                                                                |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |

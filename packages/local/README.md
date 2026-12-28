@@ -11,7 +11,7 @@ pnpm add @flamme-graphql/local @flamme-graphql/runtime
 ## Entry points
 
 - `@flamme-graphql/local`: framework-agnostic durable cache, offline queue, and storage adapters (`createLocalFirst`, `browserAdapter`, `indexedDBAdapter`, `localStorageAdapter`, `memoryAdapter`).
-- `@flamme-graphql/local/vue`: Vue plugin and composables (`localFirstPlugin`, `useLocalFirst`, `useLocalMutation`, `useSyncStatus`).
+- `@flamme-graphql/local/vue`: Vue plugin and composables (`localFirstPlugin`, `useLocalFirst`, `useLocalMutation`).
 - `@flamme-graphql/local/server`: framework-agnostic server idempotency receipt contract.
 - `@flamme-graphql/local/envelop`: Envelop plugin for GraphQL Yoga (optional peers: `@envelop/core`, `graphql`).
 
