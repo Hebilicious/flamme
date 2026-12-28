@@ -21,7 +21,7 @@ import {
   type Diagnostic,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
-import { transformWithOxc, type UserConfig } from 'vite';
+import type { UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
 import { formatCompileError, planRoutesFor, runCodegen, type CodegenRun } from './codegen.js';
@@ -1011,13 +1011,37 @@ async function loadGeneratedModule(state: PluginState, relPath: string): Promise
   return readFile(join(config.runtimeDir, relPath), 'utf8').catch(() => null);
 }
 
+type ViteTransformFn<Options> = (
+  source: string,
+  file: string,
+  options: Options,
+) => Promise<{ readonly code: string }>;
+
+function isViteTransformFn<Options>(value: unknown): value is ViteTransformFn<Options> {
+  return typeof value === 'function';
+}
+
 /** Strips TypeScript syntax from in-memory virtual modules so Vite dev and SSR can execute them directly. */
 async function compileVirtualTs(code: string | null, filename: string): Promise<string | null> {
   if (code === null || !filename.endsWith('.ts')) {
     return code;
   }
-  const transformed = await transformWithOxc(code, filename, { lang: 'ts' });
-  return transformed.code;
+  const vite: unknown = await import('vite');
+  if (typeof vite === 'object' && vite !== null) {
+    const oxc: unknown =
+      'transformWithOxc' in vite ? Reflect.get(vite, 'transformWithOxc') : undefined;
+    if (isViteTransformFn<{ readonly lang: 'ts' }>(oxc)) {
+      return (await oxc(code, filename, { lang: 'ts' })).code;
+    }
+    const esbuild: unknown =
+      'transformWithEsbuild' in vite ? Reflect.get(vite, 'transformWithEsbuild') : undefined;
+    if (isViteTransformFn<{ readonly loader: 'ts' }>(esbuild)) {
+      return (await esbuild(code, filename, { loader: 'ts' })).code;
+    }
+  }
+  throw new Error(
+    '@flamme-graphql/vite requires Vite 7 (transformWithEsbuild) or Vite 8 (transformWithOxc) to compile virtual TypeScript modules.',
+  );
 }
 
 /** The `load` hook: virtual modules, `.gql` document re-exports, and the manifest module. */

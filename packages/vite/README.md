@@ -1,6 +1,6 @@
 # @flamme-graphql/vite
 
-Vite plugin and HMR codegen integration for [Flamme](https://github.com/Hebilicious/flamme).
+Vite plugin (Vite 7 and Vite 8) and HMR codegen integration for [Flamme](https://github.com/Hebilicious/flamme).
 
 ## Install
 
