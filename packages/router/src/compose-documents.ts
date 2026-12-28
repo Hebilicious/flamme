@@ -45,7 +45,6 @@ import {
 } from '@flamme-graphql/core';
 import {
   Kind,
-  OperationTypeNode,
   print,
   type ArgumentNode,
   type DirectiveNode,
@@ -406,7 +405,7 @@ function composeRecord(input: {
 
   const operation: OperationDefinitionNode = {
     kind: Kind.OPERATION_DEFINITION,
-    operation: OperationTypeNode.QUERY,
+    operation: 'query',
     name: { kind: Kind.NAME, value: name },
     variableDefinitions: variables.definitions,
     directives: directives.directives,
@@ -642,7 +641,6 @@ function mergeSelectionSets(
   state: { conflict: Conflict | undefined },
 ): readonly SelectionNode[] {
   const entries: Entry[] = [];
-  /** Response key -> printed condition -> the occurrence copied for that condition. */
   const byKey = new Map<string, Map<string, FieldEntry>>();
   const spreads = new Set<string>();
   for (const set of sets) {
