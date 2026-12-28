@@ -10,7 +10,7 @@
 
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { stopIfCancelled } from './cancellation.js';
 import {
@@ -84,10 +84,18 @@ async function writeIfChanged(filePath: string, content: string): Promise<boolea
   return true;
 }
 
+function isInsideDir(filePath: string, rootDir: string): boolean {
+  const rel = relative(resolve(rootDir), resolve(filePath));
+  const posixRel = toPosix(rel);
+  return (
+    posixRel.length > 0 && posixRel !== '..' && !posixRel.startsWith('../') && !isAbsolute(rel)
+  );
+}
+
 /**
  * Renders `*.d.gql.ts` / `*.d.graphql.ts` sidecar declarations for every GraphQL document and
- * local schema in `config` (plus `.flamme/project.d.ts` for multi-client projects) in memory
- * without touching the filesystem.
+ * local schema inside `config.projectDir` (plus `.flamme/project.d.ts` for multi-client projects)
+ * in memory without touching the filesystem.
  */
 export async function renderDeclarations(
   config: ResolvedConfig,
@@ -116,13 +124,14 @@ export async function renderDeclarations(
     subConfigs.map(async ({ name, config: sub }) => {
       const loaded = await readSchemaSourceForCompiler(sub);
       const isFile = loaded.file !== '<inline>' && loaded.file !== '<introspection>';
-      if (isFile) {
-        schemaPaths.push(resolve(loaded.file));
+      const resolvedSchema = isFile ? resolve(loaded.file) : undefined;
+      if (resolvedSchema !== undefined && isInsideDir(resolvedSchema, config.projectDir)) {
+        schemaPaths.push(resolvedSchema);
       }
       return {
         name,
         schemaSdl: loaded.sdl,
-        schemaPath: isFile ? toPosix(loaded.file) : null,
+        schemaPath: resolvedSchema === undefined ? null : toPosix(resolvedSchema),
         config: nativeConfig(sub),
       };
     }),
@@ -143,7 +152,10 @@ export async function renderDeclarations(
       subConfigs.map(async ({ config: sub }) => {
         const discovered = await walkFiles(sub.projectDir, sub.include, sub.exclude);
         for (const entry of discovered) {
-          if (hasDocumentExtension(entry.absolute, extensions)) {
+          if (
+            hasDocumentExtension(entry.absolute, extensions) &&
+            isInsideDir(entry.absolute, config.projectDir)
+          ) {
             allTargets.add(entry.absolute);
           }
         }
@@ -187,8 +199,8 @@ export async function renderDeclarations(
 
 /**
  * Emits `*.d.gql.ts` / `*.d.graphql.ts` sidecar declarations for every GraphQL document and local
- * schema in `config`, plus `.flamme/project.d.ts` for multi-client projects. An aborted
- * `signal` rejects with its reason before the first write.
+ * schema inside `config.projectDir`, plus `.flamme/project.d.ts` for multi-client projects. An
+ * aborted `signal` rejects with its reason before the first write.
  */
 export async function emitDeclarations(
   config: ResolvedConfig,
