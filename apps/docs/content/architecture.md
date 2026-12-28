@@ -79,6 +79,8 @@ runtime-flow
 
 Every request passes through five client plugin stages (`start`, `beforeNetwork`, `network`, `afterNetwork`, `end`, plus `cleanup`) in fixed order: `cachePlugin`, `fetchPlugin`, the operation-kind plugin, custom plugins, and `throwOnError` last. Built-in transports cover HTTP + `@defer`/`@stream` (`createFetchTransport`), `graphql-transport-ws` (`createWebSocketTransport`), and `graphql-sse` (`createSseTransport`). Subscriptions write into the same normalized cache as queries and mutations.
 
+`@flamme-graphql/vue` and `@flamme-graphql/router` build on standard Vue reactivity and dependency injection with no Vapor-only runtime calls. Walkthroughs default to Vue 3.6 Vapor (`createVaporApp`, `createVaporSSRApp`, `<script setup vapor>`, `useDeferred`), while standard Vue VDOM apps (`createApp`, `createSSRApp`, `<script setup>`, standard `RouterView` from `vue-router`, and either `<Deferred>` or `useDeferred`) work out of the box.
+
 ## Routes, layouts, and composed loaders
 
 Files under `src/pages/` compile into route records (`virtual:flamme/routes`). Each `+page.gql` becomes a loader that runs before mount, and `+layout.gql` wraps nested routes (`(group)/+layout.vue` shares a layout without adding a URL segment).
@@ -113,7 +115,7 @@ Package dependencies stay strictly acyclic so compiler code never enters browser
 | -------------------------------- | ------------------------------------------------------------------------------ |
 | `@flamme-graphql/runtime`        | Zero-dependency cache, client, and transports (plus `/core` minimal SSR entry) |
 | `@flamme-graphql/core`           | Node-only wrapper around the native Rust compiler                              |
-| `@flamme-graphql/vue`, `router`  | Vue Vapor composables and `vue-router` data loaders                            |
+| `@flamme-graphql/vue`, `router`  | Vue composables (Vapor and standard VDOM) and `vue-router` data loaders        |
 | `@flamme-graphql/local`          | Local-first persistence and offline queue `ClientPlugin`                       |
 | `@flamme-graphql/content-mapper` | TypeScript content mapper and Vue `<fragment>` plugin                          |
 | `@flamme-graphql/vite`           | In-memory virtual modules and HMR integration                                  |

@@ -57,18 +57,20 @@ when commits land on `main` and publishes branch previews at
 
 - `cloudflare.config.ts` defines the `flamme` Worker (`src/worker.ts`) with an `ASSETS` binding
   (`htmlHandling: 'drop-trailing-slash'`, `notFoundHandling: 'none'`, and `runWorkerFirst`
-  excluding static assets, `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml`, `/*.md`,
-  `/errors/*.md`, and `/api-reference/*.md`). Static files and direct `.md` endpoints are served from Cloudflare edge
-  assets; `/api/graphql` and `/api/graphql/sse` invoke `handleGraphqlRequest`; documentation routes
-  negotiate `Accept: text/markdown` via `src/markdown-negotiation.ts` (returning `Vary: Accept`);
-  and unknown paths return real HTTP 404 responses instead of soft-200 homepage HTML.
+  excluding static assets, `/llms.txt`, `/llms-full.txt`, `/robots.txt`, and `/sitemap.xml`).
+  Static files are served from Cloudflare edge assets; `/api/graphql` and `/api/graphql/sse`
+  invoke `handleGraphqlRequest`; documentation routes negotiate `Accept: text/markdown` via
+  `src/markdown-negotiation.ts` (returning `Vary: Accept`); direct `.md` endpoints pass through
+  the Worker so existing files serve UTF-8 Markdown while unknown `.md` paths return real HTTP
+  404 plain-text responses instead of 0-byte edge misses; and unknown HTML paths return real HTTP
+  404 responses instead of soft-200 homepage HTML.
 - `scripts/build.ts` emits Cloudflare Build Output Specification v1 (`.cloudflare/output/v1/`) with
   a self-contained Worker bundle and static assets for `cf deploy --prebuilt` and
   `cf previews deploy --prebuilt`.
 - `public/_headers` caches content-hashed `/assets/*` files for one year (`immutable`), marks
   `/sw.js` and `/precache-manifest.json` as `no-cache, no-store, must-revalidate`, and sets UTF-8
-  `Content-Type` headers for `/*.md`, `/errors/*.md`, `/api-reference/*.md`, `/llms.txt`, `/llms-full.txt`, `/robots.txt`,
-  and `/sitemap.xml`.
+  `Content-Type` headers for `/*.md` (which matches root and nested `.md` routes in Cloudflare
+  Assets), `/llms.txt`, `/llms-full.txt`, `/robots.txt`, and `/sitemap.xml`.
 - `scripts/cloudflare.sh` is the Workers Builds entrypoint run from the repository root (`build` and
   `deploy` on `main`; `preview-build` and `preview` on non-main branches). It installs `proto`,
   `rustup` (for `core:native` during builds), workspace dependencies, and runs the corresponding Moon
@@ -132,8 +134,8 @@ with a **Run check** button.
 
 `test/checks.test.ts` runs every proof the content declares against a CI host and fails when the claim
 does not hold, printing what the check observed. It also asserts that every proof names a registered
-check and that no registered check is unnamed, so neither side can drift. 27 checks back 28 proof
-blocks: `fragment-sees-cache-write` is claimed on both `cache.md` and `fragments.md`.
+check and that no registered check is unnamed, so neither side can drift. 27 checks back 27 proof
+blocks, with every proof block's `id` matching its registered `check` name.
 
 Two of the checks are about the list and pagination surface, whose compiler half only exists in Node:
 the fixture project under `fixtures/proof-project/` is compiled by the **published CLI** into

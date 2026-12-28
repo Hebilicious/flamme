@@ -609,6 +609,7 @@ interface LocalFirstHandle {
   readonly lastSyncedAt: ComputedRef<number | null>;
   readonly error: ComputedRef<LocalError | null>;
   readonly awaitingCredentials: ComputedRef<boolean>;
+  readonly durable: ComputedRef<boolean>;
   readonly user: ComputedRef<string | null | undefined>;
   readonly queue: ShallowRef<readonly StoredMutation[]>;
   mutate<TData = unknown>(
