@@ -93,7 +93,7 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 | `@flamme-graphql/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
 | `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `SnapshotScopeMismatchError`, `SnapshotLimitExceededError`). Cache internals (`InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `DisposalStack`, `RequestRegistry`) are internal to `Cache` and `Client` and are not exported from the public barrel. |
 | `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useFragments`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `FragmentsHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
-| `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
+| `@flamme-graphql/vite` | yes (bundler layer) | `vite@^7.0.0 || ^8.0.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
 | `@flamme-graphql/cli` | no | `@acid-cat/core-ts`, `@acid-cat/spec-ts` | `flamme` (AcidCat App), `run(argv, io)`, `cliVersion`, `CliIo`, `RunOptions` (bin: `flamme`) |
 | `@flamme-graphql/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
 
@@ -142,7 +142,7 @@ The scaffold already provides the six package directories, `moon.yml` per projec
 | `packages/runtime` | **remove** the `@flamme-graphql/core` dependency; no deps at all |
 | `packages/core` | add deps `graphql@16.x` and `@flamme-graphql/runtime` (type-only imports); add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc`; **add `"types": ["node"]` to `tsconfig.json`/`tsconfig.build.json` and `@types/node` as a devDependency** (the compiler does file I/O and hashing) |
 | `packages/vue` | peer `vue@3.5.42`; dependency `@flamme-graphql/runtime` only; keeps `"types": []` (it must stay environment-neutral) |
-| `packages/vite` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; peer `vite@8.3.0`; optional peers `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
+| `packages/vite` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; peer `vite@^7.0.0 || ^8.0.0`; optional peers `@flamme-graphql/router`, `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
 | `packages/cli` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "flamme": "./dist/bin/bin.js" }` with the source at `packages/cli/src/bin.ts` compiled by the package build (REQ-1.2 forbids a hand-written `.js` entry) |
 | `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@flamme-graphql/runtime`; `vue-router` must be installed in the workspace (it is currently absent, `research/scaffold-verification.md` "Missing tooling") |
 | `apps/pokedex` | deps `@flamme-graphql/vue`, `@flamme-graphql/router`, `vue-router@5.0.0`; devDeps `@flamme-graphql/core` (for `defineConfig`), `@flamme-graphql/vite`, `@flamme-graphql/cli`, `vize` + `@vizejs/vite-plugin` (the second, bundler-neutrality config uses `@vitejs/plugin-vue`, D8) |
@@ -1539,9 +1539,9 @@ Defaults (every option that has one):
 | Option | Default | Why |
 |---|---|---|
 | `schemaPath` | `./schema.graphql` if it exists, else required | Houdini's convention-based fallback `[houdini-architecture.md F]` |
-| `include` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Houdini's default is `src/**/*`; we name extensions so a stray `README.md` is never scanned `[extraction-and-vite.md B.1]` |
+| `include` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Houdini's default is `src/**/*`; we name extensions so a stray `README.md` is never scanned `[extraction-and-vite.md B.1]`. `walkFiles` also traverses explicit `../` monorepo sibling prefixes (matched only against explicit `../` patterns). |
 | `exclude` | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Generated code must never be re-extracted; a feedback loop here is silent |
-| `projectDir` | config file directory | |
+| `projectDir` | config file directory | Resolved relative to `dirname(configFile)` when explicitly set; must be a non-empty string (`FLM2001`). |
 | `runtimeDir` | `.flamme` | §2.4 |
 | `scalars` | `{}` plus built-ins (`String→string`, `ID→string`, `Int/Float→number`, `Boolean→boolean`) | Houdini's mapping, with `config.scalars` taking precedence `[houdini-architecture.md G]` |
 | `types` | `{}` | |
@@ -4732,8 +4732,8 @@ codegen/HMR plugin `[extraction-and-vite.md B.0, C.1]`:
 
 | # | Name | Order | Responsibility |
 |---|---|---|---|
-| 1 | `vite:flamme:transform` | `enforce: 'pre'` | rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; rewrite Vize's compiled module when it owns the SFC id; `this.addWatchFile` each artifact |
-| 2 | `vite:flamme` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId`/`load` (virtual modules) |
+| 1 | `vite:flamme:transform` | `enforce: 'pre'` | resolve `$flamme/*` (including remapping stale `config`-hook alias targets when `config.root` or `projectDir` changes before `configResolved`), `virtual:flamme/*`, and in-memory modules; rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; rewrite Vize's compiled module when it owns the SFC id; `this.addWatchFile` each artifact |
+| 2 | `vite:flamme` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId` (fragment ownership checks), `load` (virtual modules and `.gql` re-exports) |
 
 `enforce: 'pre'` beats `@vitejs/plugin-vue` only because plugin-vue sets no `enforce` at all; within the
 `pre` group, array order decides, so the documented usage is `plugins: [flamme(), vize()]` or
@@ -4745,13 +4745,13 @@ ignore the rest of their plugin array order.
 
 | Hook | Behaviour |
 |---|---|
-| `config(userConfig)` | inject `resolve.alias` for `$flamme` and `$flamme/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; add `server.watch.ignored: ['**/.flamme/**', '**/*.flamme_tmp']`; write `.flamme/tsconfig.json` if absent or stale |
-| `configResolved(config)` | resolve the project root, load `flamme.config.ts`, pick the SFC analyzer, warn on plugin-order mistakes, record `isProduction` |
+| `config(userConfig)` | inject `resolve.alias` for `$flamme` and `$flamme/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; record the injected `runtimeDir`; add `server.watch.ignored: ['**/.flamme/**', '**/*.flamme_tmp']`; write `.flamme/tsconfig.json` if absent or stale |
+| `configResolved(config)` | resolve the project root, reload `flamme.config.ts` (invalidating prior preparation state), write `.flamme/tsconfig.json` in disk mode, pick the SFC analyzer, warn on plugin-order mistakes, record `isProduction` |
 | `configureServer(server)` | run the full pipeline once (dev), then wire our own watcher listeners and the 50 ms debounce `[extraction-and-vite.md C.1]` |
 | `buildStart()` | run the full pipeline when not serving; `skipCodegen` and a `FLAMME_SKIP_GENERATE` env escape hatch short-circuit it `[extraction-and-vite.md B.7]` |
-| `transform(code, id)` | the six-step algorithm's step 5; returns `{ code, map }` or `null` when the file has no document |
-| `resolveId(id)` | the router shim (`$flamme/auto-routes`) and the dev manifest id; other ids → `null` |
-| `load(id)` | the router shim's module (read from `<runtimeDir>/auto-routes.ts`), a `.gql` file's artifact re-export, and `virtual:flamme/manifest` (the inlined `manifest.json`, dev only) |
+| `transform(code, id)` | lazily run initial preparation once in serve hosts without `configureServer` (such as Vitest) for authored/document modules; run the six-step algorithm's step 5 and return `{ code, map }` or `null` when the file has no document |
+| `resolveId(id)` | lazily run initial preparation once for Flamme/document specifiers in serve hosts without `configureServer`; resolve `virtual:flamme/{runtime,routes,manifest}`, `$flamme/auto-routes`, in-memory generated modules, and stale `config`-hook alias targets when `runtimeDir` moved in `configResolved`; other ids → `null` |
+| `load(id)` | lazily run initial preparation once for Flamme/document ids in serve hosts without `configureServer`; serve `virtual:flamme/{runtime,routes,manifest}`, `$flamme/auto-routes`, in-memory generated modules, and `.gql` artifact re-exports |
 | `hotUpdate(options)` | §4.8, in full: ownership test, `[]` for generated paths, debounce + lock, delete handling, transitive regeneration, module invalidation, `ws` update plus the `flamme:artifact-update` custom event, own-write guard |
 | `handleHotUpdate` | not implemented; `hotUpdate` supersedes it and is the only hook that sees `create`/`delete` `[extraction-and-vite.md B.7]` |
 | `buildEnd` | not implemented; artifacts are already on disk before the bundle is written, which is why `buildStart` (not `buildEnd`) runs codegen |
