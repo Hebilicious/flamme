@@ -26,12 +26,9 @@ import {
   type RawDocument,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
-import {
-  planComposition,
-  planRoutes,
-  resolveRoutingConfig,
-  type RouteComposition,
-} from '@flamme-graphql/router/codegen';
+import type { planRoutes, RouteComposition } from '@flamme-graphql/router/codegen';
+
+import { tryLoadRouterCodegen, type RouterCodegenModule } from './router-codegen.js';
 
 /**
  * The per-project state one codegen pass hands the next. It is read off
@@ -99,6 +96,9 @@ export interface CodegenOptions {
  * skipped needs.
  */
 export async function planRoutesFor(config: ResolvedConfig): Promise<RoutesRun> {
+  if ((await tryLoadRouterCodegen()) === undefined) {
+    return generateRoutes({ config, documents: [], artifacts: [] });
+  }
   if (config.clients !== undefined) {
     const extractions = await extractClients(config, {});
     const documents = clientDocuments(config, extractions);
@@ -260,7 +260,8 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   const { config } = options;
   const existingPlugins = config.plugins ?? [];
   const hasFlammeRoutesPlugin = existingPlugins.some((plugin) => plugin.name === 'flamme:routes');
-  const composes = routingComposeMode(config) !== 'document';
+  const routerAvailable = (await tryLoadRouterCodegen()) !== undefined;
+  const composes = routerAvailable && routingComposeMode(config) !== 'document';
   let plannedComposition: RouteComposition | undefined;
 
   const routeComposerPlugin: CompilerPlugin = {
@@ -336,15 +337,19 @@ export async function composeRoutes(
   if (routingComposeMode(config) === 'document') {
     return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
   }
-  const files = await pageFileSources(config);
-  const plan = planRoutes({
+  const router = await tryLoadRouterCodegen();
+  if (router === undefined) {
+    return { documents: [], byRecord: new Map(), warnings: [], errors: [] };
+  }
+  const files = await pageFileSources(config, router);
+  const plan = router.planRoutes({
     config,
     projectDir: config.projectDir,
     runtimeDir: config.runtimeDir,
     files,
     documents,
   });
-  return planComposition({
+  return router.planComposition({
     plan,
     documents,
     config,
@@ -353,8 +358,11 @@ export async function composeRoutes(
 }
 
 /** The pages (and Nuxt layouts) tree, as absolute posix path -> source; the planner reads it for the record set. */
-async function pageFileSources(config: ResolvedConfig): Promise<Readonly<Record<string, string>>> {
-  const routing = resolveRoutingConfig(config);
+async function pageFileSources(
+  config: ResolvedConfig,
+  router: RouterCodegenModule,
+): Promise<Readonly<Record<string, string>>> {
+  const routing = router.resolveRoutingConfig(config);
   const globs = [routing.pagesDir === '' ? '**/*' : `${routing.pagesDir}/**/*`];
   if (routing.layoutsDir !== undefined && routing.layoutsDir !== '') {
     globs.push(`${routing.layoutsDir}/**/*`);
