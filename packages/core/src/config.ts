@@ -544,7 +544,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (typeof projectDir !== 'string' || projectDir.length === 0) {
     throw new ConfigError('FLM2001', 'A project directory is required to resolve the config.');
   }
-  const root = resolve(projectDir);
+  const baseRoot = resolve(projectDir);
 
   if (config.schemaPath !== undefined) {
     assertSchemaPath(config.schemaPath, 'schemaPath');
@@ -555,6 +555,10 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       throw new ConfigError('FLM2001', `"${option}" must be a string.`);
     }
   }
+  if (config.projectDir !== undefined && config.projectDir.trim().length === 0) {
+    throw new ConfigError('FLM2001', '"projectDir" must be a non-empty string.');
+  }
+  const root = config.projectDir !== undefined ? resolve(baseRoot, config.projectDir) : baseRoot;
   if (
     config.schema !== undefined &&
     typeof config.schema !== 'string' &&
@@ -1054,14 +1058,6 @@ function assertRouting(value: unknown): void {
 /** The default pages directory; mirrors `@flamme-graphql/router/codegen`'s `DEFAULT_PAGES_DIR`. */
 const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
 
-/**
- * `config.routing` with every default filled.
- *
- * The resolved object is what the compiler, the route planner and the native backend all read, so a
- * default is applied once here rather than three times: `documentExtensions` in particular decides
- * discovery, extraction, the route document names, the ambient declarations and the import rewrite,
- * and every one of them has to see the same list.
- */
 /** The default Nuxt layouts directory derived beside `pagesDir` (`app/pages` → `app/layouts`). */
 export function defaultNuxtLayoutsDir(pagesDir: string): string | undefined {
   const normalized = relativeDirectory(pagesDir);
@@ -1299,6 +1295,6 @@ export async function loadConfig(
     }
     options.diagnostics.push(...failures);
   }
-  const directory = isAbsolute(projectDir) ? resolve(projectDir) : resolve(dirname(file ?? root));
+  const directory = file !== undefined ? resolve(dirname(file)) : root;
   return resolveConfig(config, directory);
 }
