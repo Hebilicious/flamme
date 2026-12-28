@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
-exports: 145
+exports: 146
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -570,16 +570,32 @@ type DeepPartial<T> = T extends readonly (infer U)[]
     : T;
 ```
 
-### `MutateOptions`
+### `MutateArgs`
 
-`interface` · `src/mutation.ts`
+`type` · `src/mutation.ts`
 
 ```ts
-interface MutateOptions<TData, TInput> {
-  readonly variables: TInput;
+type MutateArgs<TData, TInput> =
+  Record<string, never> extends TInput
+    ? [options?: MutateOptions<TData, TInput>]
+    : [options: MutateOptions<TData, TInput>];
+```
+
+### `MutateOptions`
+
+`type` · `src/mutation.ts`
+
+```ts
+type MutateOptions<TData, TInput> = {
   readonly optimistic?: DeepPartial<TData>;
   readonly throwOnError?: boolean;
-}
+} & (Record<string, never> extends TInput
+  ? {
+      readonly variables?: TInput;
+    }
+  : {
+      readonly variables: TInput;
+    });
 ```
 
 ### `MutationHandle`
@@ -588,8 +604,8 @@ interface MutateOptions<TData, TInput> {
 
 ```ts
 interface MutationHandle<TData, TInput> {
-  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>;
-  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>;
+  mutate(...args: MutateArgs<TData, TInput>): Promise<TData | null>;
+  mutateOutcome(...args: MutateArgs<TData, TInput>): Promise<MutationOutcome<TData>>;
   discard(entryId: string): Promise<void>;
   readonly pending: ComputedRef<boolean>;
   readonly fetching: ComputedRef<boolean>;
