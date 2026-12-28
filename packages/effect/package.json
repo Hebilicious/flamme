@@ -47,7 +47,7 @@
   "peerDependencies": {
     "@effect/atom-vue": "^4.0.0-rc.115",
     "effect": "^4.0.0-rc.115",
-    "vue": "^3.6.0-rc.20",
+    "vue": "^3.5.0 || ^3.6.0-rc.0",
     "vue-router": "^5.7.0"
   },
   "peerDependenciesMeta": {

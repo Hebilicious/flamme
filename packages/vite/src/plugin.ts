@@ -19,6 +19,7 @@ import type { Plugin } from 'vite';
 import {
   assertFragmentOwnershipImport,
   isDocumentImportId,
+  resolveFlammeId,
   runBuildStart,
   runConfig,
   runConfigResolved,
@@ -46,6 +47,9 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
   const transform: Plugin = {
     name: TRANSFORM_PLUGIN_NAME,
     enforce: 'pre',
+    async resolveId(id, importer) {
+      return resolveFlammeId(state, this, id, importer);
+    },
     async transform(code, id) {
       return runTransform(state, this, code, id);
     },

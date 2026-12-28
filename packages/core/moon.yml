@@ -8,6 +8,7 @@ tasks:
   test:
     deps:
       - '^:build'
+      - '~:native'
     args:
       [
         '--project',
@@ -27,8 +28,6 @@ tasks:
     args: ['../../scripts/build-core.ts']
     options:
       mergeArgs: 'replace'
-    deps:
-      - '^:build'
     inputs:
       - '/scripts/build-core.ts'
       - '/package.json'
