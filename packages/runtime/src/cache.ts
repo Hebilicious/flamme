@@ -176,6 +176,23 @@ export type CacheMessage =
   | { readonly kind: 'update'; readonly data: unknown }
   | { readonly kind: 'refetch'; readonly session?: unknown };
 
+/** Options for cache invalidation methods (`refresh`, `markTypeStale`). */
+export interface InvalidateOptions {
+  /** When `true`, emit `{ kind: 'refetch' }` so active subscribed queries refetch from the network. */
+  readonly refetch?: boolean;
+}
+
+/** A direct field value or an updater function receiving the field's current cached value. */
+export type CacheFieldModifier =
+  | ((current: unknown) => unknown)
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly unknown[]
+  | object;
+
 export { CacheSubscriptions, subscriptionEntriesOf } from './cache/subscriptions.js';
 export type { SubscriptionEntrySnapshot } from './cache/subscriptions.js';
 
