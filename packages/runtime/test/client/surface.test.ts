@@ -3,6 +3,7 @@
  * failure modes, dedupe variants, `invalidate`, `set`, a custom lifecycle and the rollback a
  * teardown performs on an open optimistic layer.
  */
+import { reactive, ref } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 
 import { clientRequests } from '../../src/client.js';
@@ -569,6 +570,86 @@ describe('the client surface', () => {
     other.dispose();
     expect(isClientDisposed(other)).toBe(true);
     expect(pluginsFor(other, 'query').map((plugin) => plugin.name)).toContain('cachePlugin');
+  });
+
+  it('works inside Vue ref() and reactive() without Proxy invariant or private-field errors', async () => {
+    const mock = createMockTransport();
+    let emit: (value: TransportResponse) => void = noop;
+    const raw = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      subscribe: (_request, handlers) => {
+        emit = (value) => handlers.next(value);
+        return () => {};
+      },
+    });
+    const clientRef = ref(raw);
+    const holder = reactive({ client: raw });
+    expect(clientRef.value).toBe(raw);
+    expect(holder.client).toBe(raw);
+
+    mock.respond('Info', { data: infoPayload() });
+    const queryResult = await clientRef.value.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+    });
+    expect(queryResult.data?.species?.name).toBe('Bulbasaur');
+
+    mock.respond('ToggleFavorite', { data: togglePayload(1, true) });
+    const mutateResult = await holder.client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+    });
+    expect(mutateResult.data?.toggleFavorite?.species?.favorite).toBe(true);
+
+    const subArtifact = {
+      ...infoArtifact(),
+      name: 'InfoStream',
+      kind: 'subscription' as const,
+      hash: 'vue-ref-sub-hash',
+      raw: 'subscription InfoStream { species { id } }',
+      rootType: 'Subscription',
+    };
+    const seen: (string | undefined)[] = [];
+    let onOpen!: () => void;
+    let onPayload!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      onOpen = resolve;
+    });
+    const delivered = new Promise<void>((resolve) => {
+      onPayload = resolve;
+    });
+    const off = clientRef.value.subscribe(
+      subArtifact,
+      { variables: INFO_VARIABLES },
+      {
+        next: (result) => seen.push(result.data?.species?.name),
+        open: () => onOpen(),
+        payload: () => onPayload(),
+      },
+    );
+    await opened;
+    emit({ data: infoPayload({ moveName: 'live' }) });
+    await delivered;
+    off();
+    expect(seen).toContain('Bulbasaur');
+
+    clientRef.value.dispose();
+    expect(isClientDisposed(raw)).toBe(true);
+  });
+
+  it('resolves internals through a forwarding JS Proxy wrapper', async () => {
+    const { client, mock } = subject();
+    const proxied = new Proxy(client, {
+      get(target, property, receiver): unknown {
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    mock.respond('Info', { data: infoPayload() });
+    const queried = await proxied.query<InfoData>(infoArtifact(), { variables: INFO_VARIABLES });
+    expect(queried.data?.species?.name).toBe('Bulbasaur');
+    expect(proxied.readQuery(infoArtifact(), INFO_VARIABLES).data?.species?.name).toBe('Bulbasaur');
+    proxied.dispose();
+    expect(isClientDisposed(proxied)).toBe(true);
   });
 
   it('marshalInputs keeps an explicitly undefined variable from shadowing the default', () => {

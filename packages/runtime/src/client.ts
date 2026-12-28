@@ -2,12 +2,15 @@
  * The client, its configuration and the transport seam (§5.1).
  *
  * `Client` owns three things: the cache, the plugin list and the in-flight request table that makes
- * §5.6 dedupe work across stores. It never touches `window` and holds no module-level state, so one
- * client per app (or per SSR request) is the whole lifecycle contract.
+ * §5.6 dedupe work across stores. It never touches `window` and holds no shared cross-client state,
+ * so one client per app (or per SSR request) is the whole lifecycle contract.
  *
- * The mutable internals live under a symbol rather than in `#private` fields, so `Client` stays
- * **structurally** typed exactly as §5.1 declares it: a test double that implements the declared
- * surface is still assignable, which is what `packages/runtime/test/cache/fake-client.ts` relies on.
+ * Per-client mutable internals live in a `WeakMap` keyed by the `Client` instance rather than in
+ * `#private` fields, so `Client` stays **structurally** typed exactly as §5.1 declares it (a test
+ * double that implements the declared surface is still assignable, which is what
+ * `packages/runtime/test/cache/fake-client.ts` relies on) and GC reclaims internals with the
+ * client. Instances define non-enumerable `__v_skip: true` so Vue's `ref()`/`reactive()` opt out
+ * of proxying and preserve the original receiver identity.
  */
 import type {
   Artifact,
@@ -324,22 +327,28 @@ export class Client {
         }
       }
     });
-    Object.defineProperty(this, INTERNALS, {
-      value: {
-        requests,
-        stack: new DisposalStack(),
-        stores,
-        cleanups,
-        storePolicies,
-        windowRefetch,
-        missingBatcher,
-        fragmentStatus,
-        deferredTracker,
-        disposed: false,
-      } satisfies ClientInternals,
+    clientInternals.set(this, {
+      requests,
+      stack: new DisposalStack(),
+      stores,
+      cleanups,
+      storePolicies,
+      windowRefetch,
+      missingBatcher,
+      fragmentStatus,
+      deferredTracker,
+      disposed: false,
+    });
+    Object.defineProperty(this, CLIENT_TARGET, {
+      get: () => this,
+      enumerable: false,
+      configurable: true,
+    });
+    Object.defineProperty(this, '__v_skip', {
+      value: true,
       enumerable: false,
       writable: false,
-      configurable: false,
+      configurable: true,
     });
     windowRefetch.sync();
   }
@@ -1579,8 +1588,6 @@ export interface MutationOptions {
   readonly cause?: RequestCause;
 }
 
-const INTERNALS: unique symbol = Symbol('flamme.client');
-
 interface StoreRefetchPolicy {
   readonly refetchOnFocus?: boolean;
   readonly refetchOnReconnect?: boolean;
@@ -1604,11 +1611,17 @@ interface ClientInternals {
   disposed: boolean;
 }
 
-/** The symbol-keyed internals of a client (never part of the declared `Client` surface). */
+const CLIENT_TARGET: unique symbol = Symbol('flamme.clientTarget');
+const clientInternals = new WeakMap<Client, ClientInternals>();
+
+/** The `WeakMap`-keyed internals of a client (never part of the declared `Client` surface). */
 function internalsOf(client: Client, member: string): ClientInternals {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the symbol key is private to this module
-  const carrier = client as unknown as Record<symbol, ClientInternals | undefined>;
-  const internals = carrier[INTERNALS];
+  const direct = clientInternals.get(client);
+  if (direct !== undefined) {
+    return direct;
+  }
+  const target: unknown = Reflect.get(client, CLIENT_TARGET);
+  const internals = target instanceof Client ? clientInternals.get(target) : undefined;
   if (internals === undefined) {
     throw new Error(
       `Client.${member} needs a client built by createClient (or new Client); this object is a double.`,
