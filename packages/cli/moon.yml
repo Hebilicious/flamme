@@ -26,8 +26,11 @@ tasks:
   typecheck:
     inputs: ['build.ts', 'catalog.ts']
   test:
-    deps: ['~:build']
-    inputs: ['catalog.ts']
+    deps: ['~:build', 'content-mapper:build']
+    inputs:
+      - 'catalog.ts'
+      - '/packages/vue/src/**/*.ts'
+      - '/packages/runtime/src/**/*.ts'
     args:
       [
         '--project',
