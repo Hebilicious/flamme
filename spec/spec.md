@@ -1487,18 +1487,20 @@ export interface CompilerPlugin {
   schema?(schema: SchemaIndex, projectDir: string): void
   /** After the schema, before discovery. A returned promise is awaited. */
   beforeExtract?(context: PluginContext): unknown
+  /** @deprecated Unsupported in the Rust compiler (fails with `FLM2005`); extraction runs in Rust. */
   afterExtract?(documents: RawDocument[], context: PluginContext): unknown
-  /** Observes or replaces one compiled document; `undefined` keeps it. */
+  /** @deprecated Unsupported in the Rust compiler (fails with `FLM2005`); IR lives in Rust. */
   transformDocument?(
     document: IrDocument,
     context: PluginContext,
   ): IrDocument | undefined | Promise<IrDocument | undefined>
+  /** @deprecated Unsupported in the Rust compiler (fails with `FLM2005`); validation runs in Rust. */
   validate?(document: IrDocument, diagnostics: DiagnosticSink): void
   beforeEmit?(context: PluginContext): unknown
   afterEmit?(context: PluginContext): unknown
 }
 
-/** The context every run-level hook receives. `documents` grows while `transformDocument` runs. */
+/** The context every run-level hook receives. */
 export interface PluginContext extends EmitContext {
   readonly documents: readonly IrDocument[]
   readonly rawDocuments: readonly RawDocument[]
@@ -1587,11 +1589,11 @@ cannot change the artifact shape (the emitter is closed), so the seam is the sta
 | `configResolved` | once per run, before the schema loads | observe the resolved config |
 | `schema` | after the schema index is built, before extraction | observe the index |
 | `beforeExtract` | after the schema, before discovery | observe; read the config |
-| `afterExtract` | once, after discovery and parsing | add a raw document |
-| `transformDocument` | per compiled document, after the IR exists | return a replacement document |
-| `validate` | per document, after every transform | report diagnostics through the sink |
-| `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit` |
-| `afterEmit` | once, after the tree is on disk | observe `ctx.written` |
+| `afterExtract` | mid-compile AST stage | `@deprecated` — unsupported (`FLM2005`; runs in Rust) |
+| `transformDocument` | mid-compile IR stage | `@deprecated` — unsupported (`FLM2005`; IR lives in Rust) |
+| `validate` | mid-compile validation stage | `@deprecated` — unsupported (`FLM2005`; runs in Rust) |
+| `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit`, or call `ctx.report()` |
+| `afterEmit` | once, after the tree is on disk (not in check mode) | observe `ctx.written` |
 
 `enforce: 'pre'` runs a plugin before the built-ins and `enforce: 'post'` after every plugin that
 declares neither; everything else keeps the order the config file gives, and inside a stage the host
@@ -1599,13 +1601,13 @@ awaits a hook that returns a promise before it starts the next one. The built-in
 `defaultPlugins({ persisted })`: `artifactsPlugin`, `propsPlugin`, `schemaPlugin`, `tsconfigPlugin` and
 `runtimePlugin`, plus `persistedPlugin` under `--persisted`.
 
-**Failure contract (FLM2005).** A plugin that throws, or whose hook rejects, fails the run with one
-`FLM2005` error diagnostic naming the plugin and the hook: `Compiler plugin "<name>" failed in <hook>:
-<message>`, located at `flamme.config.ts:1:1` for a run-level hook and at the document's own source for
-`transformDocument`/`validate`. The run continues so every remaining diagnostic is still reported, and
-the error severity stops the write: nothing is written and the previous tree stays intact. The host is
-also the only writer of the generated tree (`beforeEmit` fills `EmitBag`, one stage writes it), which is
-what makes that guarantee hold for every hook.
+**Failure contract (FLM2005).** Registering an unsupported mid-compile hook (`afterExtract`,
+`transformDocument`, `validate`) fails fast with `FLM2005` naming the plugin and hook. A plugin that
+throws, or whose hook rejects, also fails the run with one `FLM2005` error diagnostic naming the
+plugin and hook: `Compiler plugin "<name>" failed in <hook>: <message>`, located at
+`flamme.config.ts:1:1`. Pre-emit errors stop the write so nothing is written and the previous tree
+stays intact; `afterEmit` runs after the write and does not roll back already-written files. The host
+is also the only writer of the generated tree (`beforeEmit` fills `EmitBag`, one stage writes it).
 
 This seam is deliberately smaller than Houdini's Go plugin SDK, which proves the hooks are enough to
 build a framework layer `[houdini-architecture.md F]`; a Vue framework layer does not need a plugin

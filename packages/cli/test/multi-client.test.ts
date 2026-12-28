@@ -120,7 +120,7 @@ describe('check --client', () => {
     expect(lines[0]).toMatch(/^src\/shop\/Broken\.gql:1:\d+ {2}error {2}FLM1007 {2}shop {2}/);
     expect(project.out.join('\n')).not.toContain('cms');
     expect(project.out.join('\n').split('\n').at(-1)).toBe(
-      'flamme: checked 0 document(s) in client "shop": 1 error(s), 0 warning(s).',
+      'flamme: checked 1 document(s) in client "shop": 1 error(s), 0 warning(s).',
     );
   });
 
