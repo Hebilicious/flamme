@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 227
+exports: 228
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -150,6 +150,14 @@ function hasFragment(value: unknown, name: string): boolean;
 
 ```ts
 function isFragmentRef(value: unknown): value is FragmentRef;
+```
+
+### `resolveRefetchArtifact`
+
+`function` · `src/artifact.ts`
+
+```ts
+function resolveRefetchArtifact(artifact: Artifact): Promise<Artifact<"query"> | undefined>;
 ```
 
 ### `isClientDeferredReference`
@@ -383,6 +391,7 @@ interface Artifact<
   readonly refetch?: RefetchSpec;
   readonly paginationArtifact?: Artifact<"query">;
   readonly refetchArtifact?: Artifact<"query">;
+  readonly loadRefetchArtifact?: () => Promise<Artifact<"query">>;
   readonly refetchTarget?: RefetchTargetSpec;
   readonly clientDeferredArtifacts?: Readonly<Record<string, Artifact<"query">>>;
   readonly operations?: readonly ListOperation[];
@@ -2575,7 +2584,7 @@ interface WriteResult {
 function checkSnapshotScope(
   scope: string | undefined,
   expectedScope: string,
-  requireScope?,
+  requireScope?: boolean,
 ): SnapshotScopeMismatchError | null;
 ```
 

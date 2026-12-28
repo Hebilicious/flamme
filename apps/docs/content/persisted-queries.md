@@ -75,7 +75,7 @@ When `persistedQueries` is enabled, fragment missing-field recovery (`fetchMissi
 Attempt 1 omits `query` and sends `extensions.persistedQuery: { version: 1, sha256Hash }`. On `PersistedQueryNotFound` / `PersistedQueryNotSupported` (or `PERSISTED_QUERY_NOT_FOUND` / `PERSISTED_QUERY_NOT_SUPPORTED`), the client retries **once** with the full `query` text over the same `AbortSignal`.
 
 ```proof
-id: persisted-query-sends-the-id-first
+id: persisted-query-sends-id-first
 claim: A persisted query sends only its SHA-256 id first and retries once with the document text if the server reports a miss.
 check: persisted-query-sends-id-first
 expected: Attempt 1 sends only the artifact's SHA-256 hash, attempt 2 retries with the document text, and the query resolves with the page title.
