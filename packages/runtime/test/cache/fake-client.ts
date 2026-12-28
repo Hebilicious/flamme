@@ -96,15 +96,18 @@ export function createFakeClient(cache: Cache): FakeClient {
     epoch: 0,
     observe: <TData>(_options: ObserveOptions<TData>): DocumentStore<TData> =>
       notImplemented('observe'),
-    query: async <TData>(_artifact: Artifact<'query', TData>, _options?: QueryOptions) =>
+    query: async <TData>(_artifact: Artifact<'query', TData>, _options?: QueryOptions<unknown>) =>
       EMPTY_RESULT,
-    mutate: async <TData>(_artifact: Artifact<'mutation', TData>, _options: MutationOptions) =>
-      EMPTY_RESULT,
+    mutate: async <TData>(
+      _artifact: Artifact<'mutation', TData>,
+      _options?: Omit<MutationOptions<unknown>, 'variables'> & { readonly variables?: unknown },
+    ) => EMPTY_RESULT,
     subscribe: () => () => {},
     readFragment: <TData, TKey>(
       _artifact: Artifact<'fragment', TData, unknown, TKey>,
       _reference: FragmentReference | null | undefined,
     ): QueryResult<TData> => EMPTY_RESULT,
+    writeFragment: (): void => {},
     subscribeFragment: () => () => {},
     fragmentStatus: () => ({ pending: false, errors: null }),
     subscribeFragmentStatus: () => () => {},
