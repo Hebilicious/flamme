@@ -17,8 +17,10 @@ import type {
 } from '../artifact.js';
 import type {
   CacheConfig,
+  CacheFieldModifier,
   CacheLayer,
   ConnectionSnapshot,
+  InvalidateOptions,
   ListHandle,
   ReadOptions,
   ReadResult,
@@ -79,7 +81,7 @@ import { collectFieldRefs, readForSubscription, readSelection } from './read.js'
 import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
 import type { GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
-import { InMemoryStorage } from './storage.js';
+import { InMemoryStorage, isLinkTarget } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
 import { writeSelection } from './write.js';
 
@@ -309,8 +311,19 @@ export class Cache {
     return this.lists.list(name);
   }
 
-  /** Marks the records and every key that reads them dirty, bypassing the field test (rule 7). */
-  refresh(recordId: RecordId | readonly RecordId[]): void {
+  /**
+   * Marks the records and every key that reads them dirty, bypassing the field test (rule 7).
+   * Pass `{ refetch: true }` to emit `{ kind: 'refetch' }` so active subscribed queries refetch.
+   */
+  refresh(recordId: RecordId | readonly RecordId[], options?: InvalidateOptions): void {
+    if (options?.refetch === true) {
+      const records = typeof recordId === 'string' ? [recordId] : recordId;
+      for (const id of records) {
+        this.stale.markRecordStale(id);
+      }
+      this.#markRecordsRefetch(records);
+      return;
+    }
     this.stale.refresh(recordId);
   }
 
@@ -319,10 +332,100 @@ export class Cache {
     this.stale.markRecordStale(recordId);
   }
 
-  /** Marks every record of `type` stale and dirties the keys that read them (rule 8). */
-  markTypeStale(type: string): void {
+  /**
+   * Marks every record of `type` stale and dirties the keys that read them (rule 8).
+   * Pass `{ refetch: true }` to emit `{ kind: 'refetch' }` so active subscribed queries refetch.
+   */
+  markTypeStale(type: string, options?: InvalidateOptions): void {
     this.stale.markTypeStale(type);
-    this.#markRecordsDirty(this.storage.typeIndex.get(type) ?? []);
+    const records = this.storage.typeIndex.get(type) ?? [];
+    if (options?.refetch === true) {
+      this.#markRecordsRefetch(records);
+    } else {
+      this.#markRecordsDirty(records);
+    }
+  }
+
+  /**
+   * Modifies fields on one normalized record directly or via `(currentValue) => nextValue`
+   * updaters, marking modified fields fresh and notifying affected subscribers.
+   */
+  modify(
+    recordId: RecordId,
+    fields: Readonly<Record<string, CacheFieldModifier>>,
+    options: { readonly layer?: CacheLayer } = {},
+  ): void {
+    const layer = options.layer ?? this.storage.baseLayer();
+    const pending: { readonly field: string; readonly link: boolean; readonly next: unknown }[] =
+      [];
+    for (const [field, entry] of Object.entries(fields)) {
+      const resolved = this.storage.resolve(recordId, field, layer);
+      const next: unknown =
+        typeof entry === 'function'
+          ? Reflect.apply(entry, undefined, [resolved.found ? resolved.value : undefined])
+          : entry;
+      if (next === undefined) {
+        continue;
+      }
+      pending.push({ field, link: resolved.link, next });
+    }
+    if (pending.length === 0) {
+      return;
+    }
+    const changes: [RecordId, string][] = [];
+    for (const { field, link, next } of pending) {
+      if (link && isLinkTarget(next)) {
+        this.storage.setLink(recordId, field, next, layer);
+      } else {
+        this.storage.set(recordId, field, next, layer);
+      }
+      this.stale.markFresh(recordId, field, layer.id);
+      changes.push([recordId, field]);
+    }
+    if (layer === this.storage.baseLayer()) {
+      this.#syncSsrStreamOwnership();
+    }
+    this.#markDirty(this.subscriptions.keysForChanges(changes));
+  }
+
+  /**
+   * Evicts every stored field key on `recordId` whose GraphQL field name matches `fieldName`
+   * (optionally filtered by `predicate(fieldKey)`), marking evicted fields stale and notifying
+   * subscribers. Returns `true` when at least one field key was removed.
+   */
+  evictField(
+    recordId: RecordId,
+    fieldName: string,
+    predicate?: (fieldKey: string) => boolean,
+    options: { readonly layer?: CacheLayer } = {},
+  ): boolean {
+    const layer = options.layer ?? this.storage.baseLayer();
+    const keys = new Set<string>();
+    for (const key of layer.fields.get(recordId)?.keys() ?? []) {
+      if ((key === fieldName || fieldNameOf(key) === fieldName) && predicate?.(key) !== false) {
+        keys.add(key);
+      }
+    }
+    for (const key of layer.links.get(recordId)?.keys() ?? []) {
+      if ((key === fieldName || fieldNameOf(key) === fieldName) && predicate?.(key) !== false) {
+        keys.add(key);
+      }
+    }
+    const changes: [RecordId, string][] = [];
+    for (const key of keys) {
+      if (this.storage.deleteField(recordId, key, layer)) {
+        this.stale.markFieldStale(recordId, key);
+        changes.push([recordId, key]);
+      }
+    }
+    if (changes.length === 0) {
+      return false;
+    }
+    if (layer === this.storage.baseLayer()) {
+      this.#syncSsrStreamOwnership();
+    }
+    this.#markDirty(this.subscriptions.keysForChanges(changes));
+    return true;
   }
 
   /** The write time of a field, or `null` when the field was never written or hydrated. */
@@ -1389,6 +1492,10 @@ export class Cache {
 
   #markRecordsDirty(records: Iterable<RecordId>): void {
     this.#markDirty(this.subscriptions.keysForRecords(records));
+  }
+
+  #markRecordsRefetch(records: Iterable<RecordId>): void {
+    this.subscriptions.markRefetch(this.subscriptions.keysForRecords(records));
   }
 
   /** Everything a collection must never evict: roots, live subscriptions, lists and pages. */

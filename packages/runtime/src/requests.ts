@@ -188,10 +188,33 @@ export function dedupeConfigOf(artifact: Artifact): DedupeConfig {
   };
 }
 
-/** `` `${artifact.hash}::${stableStringify(variables)}` ``, or the hash alone for `match: 'all'`. */
-export function requestKey(artifact: Artifact, variables: Variables): string {
+let opaqueMetadataSeq = 0;
+
+/**
+ * Dedupe key for one request: `` `${artifact.hash}::${stableStringify(variables)}` `` (or the hash
+ * alone for `match: 'all'`), isolated with an opaque suffix when `context` is present or a
+ * case-insensitive header suffix when `headers` is present.
+ */
+export function requestKey(
+  artifact: Artifact,
+  variables: Variables,
+  context?: Readonly<Record<string, unknown>>,
+  headers?: Readonly<Record<string, string>>,
+): string {
   const config = dedupeConfigOf(artifact);
-  return config.match === 'all' ? artifact.hash : `${artifact.hash}::${stableStringify(variables)}`;
+  const base =
+    config.match === 'all' ? artifact.hash : `${artifact.hash}::${stableStringify(variables)}`;
+  if (context !== undefined) {
+    opaqueMetadataSeq += 1;
+    return `${base}::opaque:${opaqueMetadataSeq}`;
+  }
+  if (headers === undefined) {
+    return base;
+  }
+  const normalized = Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+  );
+  return `${base}::hdr:${stableStringify(normalized)}`;
 }
 
 /** Canonical JSON: object keys are sorted at every depth, so two equal records share one key. */
