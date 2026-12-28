@@ -50,6 +50,16 @@ export interface ResolvedConfigLike {
   readonly logger: { warn(message: string): void; info(message: string): void };
 }
 
+/** Minimal resolver context used when remapping stale `config`-hook alias paths. */
+export interface ResolveContextLike {
+  /** Delegates resolution to Vite's resolver pipeline. */
+  resolve(
+    source: string,
+    importer?: string,
+    options?: { readonly skipSelf?: boolean },
+  ): Promise<{ readonly id: string } | null>;
+}
+
 /** A dev-server stand-in: only the members the HMR path uses. */
 export interface DevServerLike {
   /** The chokidar watcher, kept for lifecycle wiring. */
