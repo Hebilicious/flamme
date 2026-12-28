@@ -5,8 +5,6 @@ language: 'typescript'
 tags: ['typescript', 'tool']
 
 tasks:
-  build:
-    deps: ['core:build']
   test:
     deps: ['~:build', 'core:native']
     args:

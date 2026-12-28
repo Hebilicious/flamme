@@ -55,7 +55,7 @@
     "@flamme-graphql/runtime": "workspace:*"
   },
   "peerDependencies": {
-    "vue": "^3.6.0-rc.20"
+    "vue": "^3.5.0 || ^3.6.0-rc.0"
   },
   "devDependencies": {
     "@vue/test-utils": "2.6.0",
