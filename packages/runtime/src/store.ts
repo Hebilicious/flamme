@@ -168,6 +168,10 @@ export interface SendOptions {
   readonly optimistic?: Readonly<Record<string, unknown>>;
   /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
   readonly persistMaxAge?: number;
+  /** Per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** DEV-only causal trigger tag describing why this request was sent. */
   readonly cause?: RequestCause;
 }
@@ -185,6 +189,8 @@ function queryOptionsOf(options: SendOptions, policy: CachePolicy | undefined): 
     ...(options.variables === undefined ? {} : { variables: options.variables }),
     ...(effective === undefined ? {} : { policy: effective }),
     ...(options.setup === true ? { setup: true } : {}),
+    ...(options.context === undefined ? {} : { context: options.context }),
+    ...(options.headers === undefined ? {} : { headers: options.headers }),
     ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
     ...(Object.keys(sendOptions).length === 0 ? {} : { sendOptions }),
   };
