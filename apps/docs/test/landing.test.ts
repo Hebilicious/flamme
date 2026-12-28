@@ -49,8 +49,8 @@ describe('the landing page', () => {
       anchor.getAttribute('href'),
     );
     expect(links).toEqual([
-      '/types#proof-vue-tsc-rejects-masked-field',
-      '/routing#proof-one-composed-request-per-navigation',
+      '/types#proof-masked-read-is-compile-error',
+      '/routing#proof-composition-one-request',
       '/local-first#proof-offline-write-replays-once',
     ]);
   });
