@@ -22,7 +22,6 @@ fragment PartyPreview on TeamBox @partial {
       }
       moves {
         slug
-        damageClass
         ...MoveTag
       }
     }

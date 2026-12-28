@@ -28,6 +28,7 @@ export function buildFlammeCatalog(): Catalog {
         aliases: {
           generate: { capability: 'project.generate' },
           check: { capability: 'project.check' },
+          typecheck: { capability: 'project.typecheck' },
           fix: { capability: 'project.fix' },
           explain: { capability: 'document.explain', arguments: ['name'] },
           fixture: { capability: 'document.fixture', arguments: ['name'] },
@@ -638,6 +639,68 @@ export function buildFlammeCatalog(): Catalog {
     },
   });
 
+  const typeScriptUnavailable = catalog.type('TypeScriptUnavailable', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['_tag', 'code', 'message'],
+    properties: {
+      _tag: { const: 'TypeScriptUnavailable' },
+      code: { type: 'string' },
+      message: { type: 'string' },
+    },
+  });
+
+  const tsDiagnostic = catalog.type('TsDiagnostic', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['code', 'category', 'source', 'message'],
+    properties: {
+      code: { type: 'integer' },
+      category: { enum: ['error', 'warning', 'suggestion', 'message'] },
+      source: { type: 'string' },
+      message: { type: 'string' },
+      file: { type: 'string' },
+      line: { type: 'integer', minimum: 1 },
+      column: { type: 'integer', minimum: 1 },
+      project: { type: 'string' },
+    },
+  });
+
+  const skippedFragment = catalog.type('SkippedFragment', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['fragment', 'file', 'owner', 'reason'],
+    properties: {
+      fragment: { type: 'string' },
+      file: { type: 'string' },
+      owner: { type: 'string' },
+      reason: { type: 'string' },
+    },
+  });
+
+  const unreadFieldsSummary = catalog.type('UnreadFieldsSummary', {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'enabled',
+      'skipped',
+      'fragmentsAnalyzed',
+      'fragmentsSkipped',
+      'warnings',
+      'suppressed',
+    ],
+    properties: {
+      enabled: { type: 'boolean' },
+      skipped: { type: 'boolean' },
+      skipReason: { type: 'string' },
+      fragmentsAnalyzed: { type: 'integer', minimum: 0 },
+      fragmentsSkipped: { type: 'integer', minimum: 0 },
+      skippedFragments: { type: 'array', items: skippedFragment },
+      warnings: { type: 'integer', minimum: 0 },
+      suppressed: { type: 'integer', minimum: 0 },
+    },
+  });
+
   const configProp = {
     type: 'string',
     minLength: 1,
@@ -682,6 +745,66 @@ export function buildFlammeCatalog(): Catalog {
     failures: {
       ConfigError: configError,
       SchemaError: schemaError,
+    },
+  });
+
+  catalog.capability('project.typecheck', {
+    description:
+      'Run TypeScript 7.1 --noEmit diagnostics and default-on FLM1079 unread-fragment-field warnings in one shared session.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        project: {
+          type: 'array',
+          items: { type: 'string', minLength: 1 },
+          description:
+            'Tsconfig file or directory path(s) to check (repeatable; shorthand -p on CLI). Defaults to tsconfig.json and auto-expands solution-style references.',
+        },
+        noUnreadFields: {
+          type: 'boolean',
+          description: 'Skip unread fragment field analysis and run TypeScript diagnostics only.',
+        },
+        unreadFieldsOnly: {
+          type: 'boolean',
+          description:
+            'Skip TypeScript compiler diagnostics and run unread fragment field analysis only.',
+        },
+        includeKeys: {
+          type: 'boolean',
+          description:
+            'Also report FLM1080 info diagnostics for unread explicit cache-key and __typename selections.',
+        },
+        failOn: {
+          enum: ['error', 'warning'],
+          description:
+            'Minimum diagnostic severity that returns a negative verdict (exit 1). Defaults to error.',
+        },
+        config: configProp,
+        client: clientProp,
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['ok', 'failOn', 'projects', 'tsDiagnostics', 'diagnostics', 'unreadFields'],
+      properties: {
+        ok: { type: 'boolean' },
+        failOn: { enum: ['error', 'warning'] },
+        projects: { type: 'array', items: { type: 'string' } },
+        tsDiagnostics: { type: 'array', items: tsDiagnostic },
+        diagnostics: { type: 'array', items: diagnostic },
+        unreadFields: unreadFieldsSummary,
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
+      TypeScriptUnavailable: typeScriptUnavailable,
     },
   });
 

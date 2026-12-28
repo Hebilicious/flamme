@@ -21,6 +21,24 @@ export interface RunOptions {
   readonly output?: Writable | undefined;
 }
 
+/** Expands `-p` / `-p=<path>` shorthand to `--project` for `flamme typecheck`. */
+function normalizeCliArgv(argv: readonly string[]): readonly string[] {
+  if (argv[0] !== 'typecheck') {
+    return argv;
+  }
+  const normalized: string[] = [];
+  for (const arg of argv) {
+    if (arg === '-p') {
+      normalized.push('--project');
+    } else if (arg.startsWith('-p=')) {
+      normalized.push(`--project=${arg.slice(3)}`);
+    } else {
+      normalized.push(arg);
+    }
+  }
+  return normalized;
+}
+
 /** Runs the AcidCat-backed `flamme` CLI with `argv` and returns the process exit code. */
 export async function run(
   argv: readonly string[],
@@ -40,7 +58,7 @@ export async function run(
       },
       output: flammeCliOutput,
     },
-    argv,
+    normalizeCliArgv(argv),
     {
       stdout: resolved.stdout,
       stderr: resolved.stderr,
