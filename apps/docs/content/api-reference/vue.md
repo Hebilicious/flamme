@@ -214,6 +214,7 @@ interface SyncStatusHandle {
   readonly lastSyncedAt: ComputedRef<number | null>;
   readonly error: ComputedRef<LocalError | null>;
   readonly awaitingCredentials: ComputedRef<boolean>;
+  readonly durable: ComputedRef<boolean>;
   readonly user: ComputedRef<string | null | undefined>;
   readonly queue: ShallowRef<readonly StoredMutation[]>;
   flush(): Promise<void>;
@@ -1065,7 +1066,7 @@ interface DevtoolsHandle {
 `function` · `src/devtools.ts`
 
 ```ts
-function createDevtoolsTracker(maxOperations?): DevtoolsTracker;
+function createDevtoolsTracker(maxOperations?: number): DevtoolsTracker;
 ```
 
 ### `extractDevtoolsSnapshot`
@@ -1081,7 +1082,10 @@ function extractDevtoolsSnapshot(targets: readonly DevtoolsClientTarget[]): Devt
 `function` · `src/devtools.ts`
 
 ```ts
-function buildInspectorTree(snapshot: DevtoolsSnapshot, filter?): readonly DevtoolsTreeNode[];
+function buildInspectorTree(
+  snapshot: DevtoolsSnapshot,
+  filter?: string,
+): readonly DevtoolsTreeNode[];
 ```
 
 ### `buildInspectorState`
@@ -1281,6 +1285,7 @@ interface StreamDeferredHtmlOptions extends StreamScriptOptions {
   readonly suffix?: string;
   readonly signal?: AbortSignal;
   readonly onCancel?: () => void;
+  readonly onFinally?: () => void;
 }
 ```
 

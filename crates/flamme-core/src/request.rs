@@ -26,7 +26,8 @@ pub struct SchemaInput {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompileOptions {
-    /// `true` in check mode: the tree is still computed, the caller discards it.
+    /// `true` in check mode: `emit_tree_with_types` is skipped and `files` is empty
+    /// (persisted manifest validation still runs directly on the compiled IR).
     #[serde(default)]
     pub check: bool,
     /// `true` when the run carries persisted queries.
