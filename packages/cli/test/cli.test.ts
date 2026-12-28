@@ -110,7 +110,7 @@ describe('check', () => {
     expect(await project.exists('.flamme')).toBe(false);
   });
 
-  it('prints warnings in file:line:col  FLMxxxx  message form under --human and exits 0', async () => {
+  it('prints warnings in file:line:col  severity  FLMxxxx  message form under --human and exits 0', async () => {
     const project = await fixture({
       'src/warn.ts': 'export const doc = graphql`query Warn { species(id: 1) { id } }`;\n',
     });
@@ -120,7 +120,7 @@ describe('check', () => {
       project.out
         .join('\n')
         .split('\n')
-        .some((line) => /^src\/warn\.ts:\d+:\d+ {2}FLM1068 {2}\S/.test(line)),
+        .some((line) => /^src\/warn\.ts:\d+:\d+ {2}warning {2}FLM1068 {2}\S/.test(line)),
     ).toBe(true);
     expect(await project.exists('.flamme')).toBe(false);
   });
@@ -135,9 +135,11 @@ describe('check', () => {
     const lines = project.out
       .join('\n')
       .split('\n')
-      .filter((line) => /^src\/.*:\d+:\d+ {2}FLM\d+ {2}/.test(line));
+      .filter((line) => /^src\/.*:\d+:\d+ {2}(?:error|warning) {2}FLM\d+ {2}/.test(line));
     expect(lines.length).toBeGreaterThanOrEqual(2);
-    expect(lines.every((line) => /^[^:]+:\d+:\d+ {2}FLM\d{4} {2}\S/.test(line))).toBe(true);
+    expect(
+      lines.every((line) => /^[^:]+:\d+:\d+ {2}(?:error|warning) {2}FLM\d{4} {2}\S/.test(line)),
+    ).toBe(true);
     const prefixes = lines.map((line) => line.split('  ')[0] ?? '');
     expect(prefixes).toEqual([...prefixes].toSorted());
     expect(prefixes[0]).toMatch(/^src\/a\.gql:/);

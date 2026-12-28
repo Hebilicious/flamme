@@ -39,6 +39,8 @@ export interface SyncStatusHandle {
   readonly error: ComputedRef<LocalError | null>;
   /** A 401 or 403 holds the queue until {@link SyncStatusHandle.resume}. */
   readonly awaitingCredentials: ComputedRef<boolean>;
+  /** The queue is durable; `false` when the storage adapter refused a read or write. */
+  readonly durable: ComputedRef<boolean>;
   /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */
   readonly user: ComputedRef<string | null | undefined>;
   /** The pending queue, oldest first. */
@@ -94,6 +96,7 @@ export function useSyncStatus(): SyncStatusHandle {
     lastSyncedAt: computed(() => status.value.lastSyncedAt),
     error: computed(() => status.value.error),
     awaitingCredentials: computed(() => status.value.awaitingCredentials),
+    durable: computed(() => status.value.durable),
     user: computed(() => status.value.user),
     flush: () => local.flush(),
     retry: () => local.retry(),
