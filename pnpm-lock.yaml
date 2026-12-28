@@ -775,12 +775,6 @@ importers:
       '@envelop/core':
         specifier: 5.6.1
         version: 5.6.1
-      '@flamme-graphql/router':
-        specifier: workspace:*
-        version: link:../router
-      '@flamme-graphql/vue':
-        specifier: workspace:*
-        version: link:../vue
       graphql:
         specifier: 16.14.2
         version: 16.14.2
@@ -10553,7 +10547,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/gensync@1.0.5': {}
 
@@ -10561,7 +10555,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/node@22.20.2':
     dependencies:
