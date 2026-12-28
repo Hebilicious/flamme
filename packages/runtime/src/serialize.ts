@@ -112,7 +112,7 @@ export function computeSnapshotScope(input: SnapshotScopeInput = {}): string {
 export function checkSnapshotScope(
   scope: string | undefined,
   expectedScope: string,
-  requireScope = false,
+  requireScope: boolean = false,
 ): SnapshotScopeMismatchError | null {
   if (scope !== undefined) {
     if (scope !== expectedScope) {
