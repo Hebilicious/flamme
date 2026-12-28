@@ -903,7 +903,7 @@ class Client {
   ): QueryResult<TData>;
   subscribeFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
-    reference: FragmentReference,
+    reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void;
   fragmentStatus(

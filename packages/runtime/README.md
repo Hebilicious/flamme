@@ -37,7 +37,7 @@ files show the resulting types if a check fails.
 
 `client.query` takes a generated operation and its variables. `NetworkOnly` skips the cache lookup and writes the network result to the cache; under `CacheAndNetwork`, one-shot `client.query` awaits network settlement and returns the settled network result or errors. `client.readQuery` reads synchronously without transport. Use the same variables for the same root field.
 
-A fragment spread gives the parent a masked key. Read the selected fields directly through `client.readFragment(Fragment, maskedKey)` (which accepts either a masked `$key` or a raw `FragmentReference`), or build a typed key for a cached record with `createFragmentRef(Fragment, key)`:
+A fragment spread gives the parent a masked key. Read or subscribe to the selected fields directly through `client.readFragment(Fragment, maskedKey)` and `client.subscribeFragment(Fragment, maskedKey, listener)` (both accept either a masked `$key`, a raw `FragmentReference`, or `null`/`undefined`), or build a typed key for a cached record with `createFragmentRef(Fragment, key)`:
 
 ```ts
 const { data } = client.readQuery(AuthorDetail, { id });

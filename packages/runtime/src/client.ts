@@ -531,17 +531,10 @@ export class Client {
   ): QueryResult<TData> {
     assertAlive(this, 'readFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
-    const unwrapped = unwrapFragmentReference(artifact, reference);
-    if (unwrapped.ref === null) {
-      if (!unwrapped.excluded && reference !== null && reference !== undefined) {
-        devWarn(
-          `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
-          'read the fragment through the ` $fragments` entry the parent result carries',
-        );
-      }
+    const resolved = resolveFragmentReference(artifact, reference);
+    if (resolved === null) {
       return emptyResult<TData>(null);
     }
-    const resolved = unwrapped.ref;
     const read = readDocument<TData>(this.cache, artifact, resolved.variables, {
       parent: resolved.parent,
       ...(resolved.deferredOccurrence === undefined
@@ -574,26 +567,31 @@ export class Client {
     });
   }
 
-  /** The subscription form of `readFragment`: one listener per cache update of the parent. */
+  /** The subscription form of `readFragment`: accepts a raw `FragmentReference` or masked `$key` and calls `listener` immediately and on every cache update of the parent. */
   subscribeFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference,
+    reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void {
     assertAlive(this, 'subscribeFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
+    const resolved = resolveFragmentReference(artifact, reference);
+    if (resolved === null) {
+      listener(emptyResult<TData>(null));
+      return () => {};
+    }
     let retained: TData | null = null;
     let previous: TData | null = null;
     const partialOk = artifact.partial === true;
     const emit = (): void => {
-      const read = readDocument<TData>(this.cache, artifact, reference.variables, {
-        parent: reference.parent,
+      const read = readDocument<TData>(this.cache, artifact, resolved.variables, {
+        parent: resolved.parent,
         ...(previous === null ? {} : { previous }),
-        ...(reference.deferredOccurrence === undefined
+        ...(resolved.deferredOccurrence === undefined
           ? {}
           : {
-              deferredRequestId: reference.deferredOccurrence.requestId,
-              deferredBasePath: reference.deferredOccurrence.path,
+              deferredRequestId: resolved.deferredOccurrence.requestId,
+              deferredBasePath: resolved.deferredOccurrence.path,
             }),
       });
       const exposed = resolveExposedData({
@@ -614,7 +612,7 @@ export class Client {
           partial: reportPartial(read.partial, partialOk),
           stale: read.stale,
           source: 'cache',
-          variables: reference.variables,
+          variables: resolved.variables,
           extensions: null,
           hasNext: false,
           deferred: NO_DEFERRED,
@@ -628,11 +626,11 @@ export class Client {
       emit();
     });
     const stopSub = this.cache.subscribe({
-      key: fragmentSubscriptionKey(reference, artifact.hash),
+      key: fragmentSubscriptionKey(resolved, artifact.hash),
       rootType: artifact.rootType,
       selection: artifact.selection,
-      parentID: reference.parent,
-      variables: () => reference.variables,
+      parentID: resolved.parent,
+      variables: () => resolved.variables,
       onMessage: () => emit(),
       ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
     });
@@ -1988,6 +1986,17 @@ function abortReasonOf(signal: AbortSignal): unknown {
   const error = new Error('The operation was aborted.');
   error.name = 'AbortError';
   return error;
+}
+
+function resolveFragmentReference(artifact: Artifact, value: unknown): FragmentReference | null {
+  const unwrapped = unwrapFragmentReference(artifact, value);
+  if (unwrapped.ref === null && !unwrapped.excluded && value !== null && value !== undefined) {
+    devWarn(
+      `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
+      'read the fragment through the ` $fragments` entry the parent result carries',
+    );
+  }
+  return unwrapped.ref;
 }
 
 function unwrapFragmentReference(
