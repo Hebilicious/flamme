@@ -70,7 +70,7 @@ export function hasFragment(value: unknown, name: string): boolean {
  * Pass a single scalar key (`'overgrow'`, `25`) for single-key types, or an ordered tuple of key
  * values (`['flamme', 'core']`) matching the type's configured `keys` order for composite keys.
  * The resulting object matches the masked ` $fragments` channel that `useFragment`,
- * `client.readFragment`, and `hasFragment` accept.
+ * `client.readFragment`, `client.subscribeFragment`, and `hasFragment` accept.
  */
 export function createFragmentRef<A extends Artifact<'fragment'>>(
   artifact: A,

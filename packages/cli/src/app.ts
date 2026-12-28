@@ -34,6 +34,15 @@ export const projectCheck = capability({
   },
 });
 
+/** `project.typecheck` (`flamme typecheck`). */
+export const projectTypecheck = capability({
+  ...catalog.projectTypecheck,
+  run: async (input, { context }) => {
+    const { executeTypecheck } = await import('./commands/typecheck.js');
+    return await executeTypecheck(context.cwd, input);
+  },
+});
+
 /** `project.fix` (`flamme fix`). */
 export const projectFix = capability({
   ...catalog.projectFix,
@@ -168,6 +177,7 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
     projectFix,
     projectGenerate,
     projectInit,
+    projectTypecheck,
     schemaImpact,
     schemaUsage,
   ],
