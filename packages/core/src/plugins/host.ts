@@ -219,12 +219,19 @@ export interface CompilerPlugin {
   configResolved?(config: ResolvedConfig): unknown;
   /** Runs before extraction discovers anything. A returned promise is awaited. */
   beforeExtract?(context: PluginContext): unknown;
-  /** Observes or replaces one compiled document; `undefined` keeps it. */
+  /**
+   * @deprecated Unsupported in the Rust compiler (fails fast with `FLM2005`); IR lives in Rust.
+   * Use `beforeEmit` to inspect `context.documents` or edit `context.emit`.
+   */
   transformDocument?(
     document: IrDocument,
     context: PluginContext,
   ): IrDocument | undefined | Promise<IrDocument | undefined>;
-  /** Runs once after extraction, before validation. May add a raw document to the array. */
+  /**
+   * @deprecated Unsupported in the Rust compiler (fails fast with `FLM2005`); extraction runs in
+   * Rust. Use `routeDocuments` to contribute composed documents or `beforeEmit` to inspect
+   * `context.rawDocuments`.
+   */
   afterExtract?(documents: RawDocument[], context: PluginContext): unknown;
   /**
    * Plans the project's composed route documents (`research/route-composition-design.md`).
@@ -239,7 +246,10 @@ export interface CompilerPlugin {
     input: RouteDocumentInput,
     context: PluginContext,
   ): RouteDocumentResult | undefined | Promise<RouteDocumentResult | undefined>;
-  /** Per-document validation; reports diagnostics through the sink. */
+  /**
+   * @deprecated Unsupported in the Rust compiler (fails fast with `FLM2005`); validation runs in
+   * Rust. Report custom diagnostics through `context.report()` inside `beforeEmit`.
+   */
   validate?(document: IrDocument, diagnostics: DiagnosticSink): void;
   /** Runs before the generated tree is written; contributes files through `context.emit`. */
   beforeEmit?(context: PluginContext): unknown;
@@ -563,9 +573,10 @@ function createEmitBag(): EmitBag {
 /**
  * Creates the host of one run over `config.plugins`.
  *
- * The run options are the native request's (`check`, `persisted`, `files`); the
- * compiler's own tree is already in the emit bag when `beforeEmit` runs, and a
- * plugin contributes to it.
+ * The run options are the native request's (`check`, `persisted`, `files`); in
+ * normal and memory modes the compiler's own tree is already in the emit bag
+ * when `beforeEmit` runs, while check mode skips tree emission so `context.emit`
+ * starts empty and `beforeEmit` inspects `context.documents` or reports diagnostics.
  */
 export function createCompilerHost(
   config: ResolvedConfig,

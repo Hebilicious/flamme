@@ -193,7 +193,10 @@ import { prefetch, prefetchFragment, prefetchRoute } from '@flamme-graphql/route
 import type { Client, QueryResult } from '@flamme-graphql/runtime';
 import type { Router } from 'vue-router';
 import Info, { type Info$result } from './pages/[[id]]/+page.gql';
-import SpeciesCard, { type SpeciesCard$key } from './components/SpeciesCard/SpeciesCard.gql';
+import SpeciesCard, {
+  type SpeciesCard$data,
+  type SpeciesCard$key,
+} from './components/SpeciesCard/SpeciesCard.gql';
 
 export function warmRoute(
   client: Client,
@@ -207,8 +210,15 @@ export function warmSpecies(client: Client, id: number): Promise<QueryResult<Inf
   return prefetch(client, Info, { id });
 }
 
-export function warmCard(client: Client, species: SpeciesCard$key): Promise<unknown> {
-  return prefetchFragment(client, SpeciesCard, { parent: species, variables: {} });
+export function warmCard(
+  client: Client,
+  species: SpeciesCard$key,
+  id: number,
+): Promise<QueryResult<SpeciesCard$data>> {
+  return prefetchFragment(client, SpeciesCard, species[' $fragments'].SpeciesCard, {
+    parent: Info,
+    variables: { id },
+  });
 }
 ```
 
