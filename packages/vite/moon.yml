@@ -4,9 +4,14 @@ layer: 'tool'
 language: 'typescript'
 tags: ['typescript', 'tool']
 
+fileGroups:
+  sources:
+    - 'src/**/*'
+    - 'client.d.ts'
+
 tasks:
   test:
-    deps: ['core:native']
+    deps: ['~:build', 'core:native']
     inputs:
       - '@group(sources)'
       - '@group(tests)'
