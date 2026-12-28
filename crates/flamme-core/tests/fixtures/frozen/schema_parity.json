@@ -311,7 +311,7 @@
   ],
   "diagnostics": [
    {
-    "code": "FLM1079",
+    "code": "FLM1082",
     "severity": "warning",
     "message": "types.SpeciesMove.keys names \"name\", which is not a field of \"SpeciesMove\".",
     "location": {

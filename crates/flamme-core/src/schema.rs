@@ -536,7 +536,7 @@ fn index_document(
             if !unknown.is_empty() {
                 diagnostics.push(
                     DiagnosticInput::warning(
-                        "FLM1079",
+                        "FLM1082",
                         format!(
                             "types.{}.keys names {}, which is not a field of \"{}\".",
                             entry.name,
@@ -2005,13 +2005,13 @@ mod tests {
         assert_eq!(indexed.key_fields_for_type("Settings"), ["theme"]);
         assert!(!indexed.is_embedded("Wizard"));
         assert_eq!(indexed.diagnostics.len(), 2, "{:?}", indexed.diagnostics);
-        assert_eq!(indexed.diagnostics[0].code, "FLM1079");
+        assert_eq!(indexed.diagnostics[0].code, "FLM1082");
         assert_eq!(indexed.diagnostics[0].severity, crate::diagnostics::Severity::Warning);
         assert_eq!(
             indexed.diagnostics[0].message,
             "types.Wizard.keys names \"bogus\", which is not a field of \"Wizard\"."
         );
-        assert_eq!(indexed.diagnostics[1].code, "FLM1079");
+        assert_eq!(indexed.diagnostics[1].code, "FLM1082");
         assert_eq!(
             indexed.diagnostics[1].message,
             "types.Settings.keys names \"ghost\", which is not a field of \"Settings\"."

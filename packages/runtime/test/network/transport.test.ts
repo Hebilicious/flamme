@@ -390,4 +390,154 @@ describe('createFetchTransport — dynamic headers', () => {
       'Bearer refreshed-token',
     );
   });
+
+  it('resolves a dynamic url function per request across POST, GET, and multipart', async () => {
+    const fake = createFakeFetch(() => jsonResponse({ data: { ok: true } }));
+    const transport = createFetchTransport({
+      url: (request) => {
+        const tenant =
+          typeof request.context?.['tenant'] === 'string' ? request.context['tenant'] : 'default';
+        return `https://${tenant}.example.test/graphql?op=${request.operationName}#top`;
+      },
+      fetch: fake.fetch,
+      preferGetForQueries: true,
+    });
+
+    await transport(
+      requestFor(queryArtifact('List'), { context: { tenant: 'alpha' } }),
+      new AbortController().signal,
+    );
+    await transport(
+      requestFor(mutationArtifact('Save'), { context: { tenant: 'beta' } }),
+      new AbortController().signal,
+    );
+    await transport(
+      requestFor(mutationArtifact('Upload'), {
+        context: { tenant: 'gamma' },
+        variables: { file: new Blob(['hi'], { type: 'text/plain' }) },
+      }),
+      new AbortController().signal,
+    );
+
+    expect(fake.calls).toHaveLength(3);
+    const getUrl = new URL(fake.calls[0]!.url);
+    expect(getUrl.origin + getUrl.pathname).toBe('https://alpha.example.test/graphql');
+    expect(getUrl.searchParams.get('op')).toBe('List');
+    expect(getUrl.hash).toBe('#top');
+    expect(fake.calls[1]!.url).toBe('https://beta.example.test/graphql?op=Save#top');
+    expect(fake.calls[2]!.url).toBe('https://gamma.example.test/graphql?op=Upload#top');
+  });
+
+  it('merges per-operation request.headers case-insensitively over transport headers', async () => {
+    const fake = createFakeFetch(() => jsonResponse({ data: { ok: true } }));
+    const transport = createFetchTransport({
+      url: '/graphql',
+      fetch: fake.fetch,
+      preferGetForQueries: true,
+      headers: { Authorization: 'Bearer default', 'X-Static': '1' },
+    });
+
+    await transport(
+      requestFor(mutationArtifact('Save'), {
+        headers: { authorization: 'Bearer override', 'x-csrf-token': 'tok-1' },
+      }),
+      new AbortController().signal,
+    );
+    await transport(
+      requestFor(queryArtifact('List'), {
+        headers: { authorization: 'Bearer query-tok', 'Content-Type': 'application/json' },
+      }),
+      new AbortController().signal,
+    );
+
+    const postEntries = Object.entries(fake.calls[0]!.init.headers ?? {});
+    expect(
+      postEntries.map(([key]) => key).filter((key) => key.toLowerCase() === 'authorization'),
+    ).toEqual(['authorization']);
+    const postHeaders = headerRecord(fake.calls[0]!.init.headers);
+    expect(postHeaders['authorization']).toBe('Bearer override');
+    expect(postHeaders['x-static']).toBe('1');
+    expect(postHeaders['x-csrf-token']).toBe('tok-1');
+
+    const getHeaders = headerRecord(fake.calls[1]!.init.headers);
+    expect(getHeaders['authorization']).toBe('Bearer query-tok');
+    expect(getHeaders['content-type']).toBeUndefined();
+  });
+
+  it('awaits onResponse before reading body and before APQ retry, including on non-2xx responses', async () => {
+    let csrfToken = 'csrf-0';
+    const seen: {
+      readonly status: number;
+      readonly csrf: string | null;
+      readonly sendDocument: boolean | undefined;
+      readonly bodyUsed: boolean;
+    }[] = [];
+    const fake = createFakeFetch((_call, index) => {
+      if (index === 0) {
+        return new Response(JSON.stringify({ errors: [{ message: 'PersistedQueryNotFound' }] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-csrf-token': 'csrf-1' },
+        });
+      }
+      if (index === 1) {
+        return new Response(JSON.stringify({ data: { ok: true } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-csrf-token': 'csrf-2' },
+        });
+      }
+      return new Response('Unauthorized', {
+        status: 401,
+        headers: { 'x-csrf-token': 'csrf-3' },
+      });
+    });
+
+    const transport = createFetchTransport({
+      url: '/graphql',
+      fetch: fake.fetch,
+      headers: () => ({ 'x-csrf-token': csrfToken }),
+      onResponse: async (response, request) => {
+        const nextToken = response.headers.get('x-csrf-token');
+        await Promise.resolve();
+        await Promise.resolve();
+        const bodyUsed = response.bodyUsed;
+        if (nextToken !== null) {
+          csrfToken = nextToken;
+        }
+        seen.push({
+          status: response.status,
+          csrf: nextToken,
+          sendDocument: request.persistedQuery?.sendDocument,
+          bodyUsed,
+        });
+      },
+    });
+
+    const artifact = queryArtifact('SpeciesList');
+    const result = await transport(
+      requestFor(artifact, {
+        persistedQuery: {
+          mode: 'apq',
+          hash: artifact.hash,
+          sendDocument: false,
+          retryOnNotFound: true,
+        },
+      }),
+      new AbortController().signal,
+    );
+    expect(result.data).toEqual({ ok: true });
+    expect(headerRecord(fake.calls[0]!.init.headers)['x-csrf-token']).toBe('csrf-0');
+    expect(headerRecord(fake.calls[1]!.init.headers)['x-csrf-token']).toBe('csrf-1');
+
+    await expect(
+      transport(requestFor(mutationArtifact('Denied')), new AbortController().signal),
+    ).rejects.toThrow(/401/);
+    expect(headerRecord(fake.calls[2]!.init.headers)['x-csrf-token']).toBe('csrf-2');
+    expect(csrfToken).toBe('csrf-3');
+
+    expect(seen).toEqual([
+      { status: 200, csrf: 'csrf-1', sendDocument: false, bodyUsed: false },
+      { status: 200, csrf: 'csrf-2', sendDocument: true, bodyUsed: false },
+      { status: 401, csrf: 'csrf-3', sendDocument: undefined, bodyUsed: false },
+    ]);
+  });
 });

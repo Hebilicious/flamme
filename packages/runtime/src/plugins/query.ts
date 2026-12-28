@@ -2,17 +2,18 @@
  * `queryPlugin` (§5.2): the kind plugin for `query` artifacts.
  *
  * `end` installs the document's cache subscription exactly once, at the fragment granularity the
- * registry speaks: the key is `_ROOT_::<hash>`, the selection is the artifact's own, and the
- * variables are read from the store at message time. An `update` message re-reads the document and
- * commits it; a `refetch` message re-sends the store with `NetworkOnly`. A page request never
- * installs a subscription (`cacheParams.disableSubscriptions`), and a torn-down request does not
- * install one at all.
+ * registry speaks: the key is `_ROOT_::<hash>` (with `::<variables>` appended when variables are
+ * non-empty), the selection is the artifact's own, and the variables are read from the store at
+ * message time. An `update` message re-reads the document and commits it; a `refetch` message
+ * re-sends the store with `NetworkOnly`. A page request never installs a subscription
+ * (`cacheParams.disableSubscriptions`), and a torn-down request does not install one at all.
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from '../reader.js';
 import { requiredNullError } from '../required.js';
 import { clientDeferredTracker } from '../client.js';
+import { fragmentSubscriptionKey } from '../mask.js';
 import { stableStringify } from '../requests.js';
 import type { CacheMessage } from '../cache.js';
 
@@ -100,7 +101,10 @@ export function queryPlugin(): ClientPlugin {
       };
 
       const disposeCache = cache.subscribe({
-        key: `${ROOT_RECORD}::${artifact.hash}`,
+        key: fragmentSubscriptionKey(
+          { parent: ROOT_RECORD, variables: state.storeVariables },
+          artifact.hash,
+        ),
         rootType: artifact.rootType,
         selection: artifact.selection,
         parentID: ROOT_RECORD,
