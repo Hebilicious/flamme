@@ -25,7 +25,7 @@ export default defineConfig({
 ## Exports
 
 - `flamme(options?)`: returns the Flamme SFC rewrite plugin and codegen/HMR plugin pair (`FlammePluginOptions`, `FlammeVitePlugin`).
-- `flammeRoutesPlugin(options?)`: compiler plugin for filesystem route codegen under `flamme.config.ts` (`FlammeRoutesPluginOptions`, `FlammeRoutesErrorMode`).
+- `flammeRoutesPlugin(options?)`: compiler plugin for filesystem route codegen under `flamme.config.ts` (`FlammeRoutesPluginOptions`, `FlammeRoutesErrorMode`; requires the optional peer `@flamme-graphql/router`).
 - `generateProject`, `VizeSeamError`, and plugin constants (`FLAMME_ALIAS`, `ARTIFACT_UPDATE_EVENT`, `CODEGEN_PLUGIN_NAME`, `TRANSFORM_PLUGIN_NAME`, `SKIP_GENERATE_ENV`).
 
 ## License

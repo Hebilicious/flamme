@@ -675,9 +675,6 @@ importers:
       '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
-      '@vue/compiler-sfc':
-        specifier: ^3.6.0-rc.20
-        version: 3.6.0-rc.20
       oxc-parser:
         specifier: ^0.149.0
         version: 0.149.0
@@ -685,6 +682,9 @@ importers:
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
+      '@vue/compiler-sfc':
+        specifier: 3.6.0-rc.20
+        version: 3.6.0-rc.20
       graphql:
         specifier: 17.0.2
         version: 17.0.2
@@ -861,9 +861,6 @@ importers:
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
-      '@flamme-graphql/router':
-        specifier: workspace:*
-        version: link:../router
       '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
@@ -871,12 +868,15 @@ importers:
         specifier: ^0.419.0
         version: 0.419.0
       '@vue/compiler-sfc':
-        specifier: ^3.6.0-rc.20
+        specifier: ^3.5.0 || ^3.6.0-rc.0
         version: 3.6.0-rc.20
       magic-string:
         specifier: ^1.3.1
         version: 1.5.1
     devDependencies:
+      '@flamme-graphql/router':
+        specifier: workspace:*
+        version: link:../router
       '@jridgewell/trace-mapping':
         specifier: 0.3.31
         version: 0.3.31
@@ -10547,7 +10547,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/gensync@1.0.5': {}
 
@@ -10555,7 +10555,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.2
+      '@types/node': 22.20.7
 
   '@types/node@22.20.2':
     dependencies:
