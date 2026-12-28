@@ -97,6 +97,10 @@ export interface TransportRequest {
    * both the document and the persisted-query body. `undefined` leaves the body as it was.
    */
   readonly extensions?: Readonly<Record<string, unknown>>;
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers merged over transport-level headers by `createFetchTransport`. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -462,6 +466,8 @@ export class Client {
     if (
       options.optimistic === undefined &&
       options.signal === undefined &&
+      options.context === undefined &&
+      options.headers === undefined &&
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
       (!DEV || (!observerPlugins.has(this) && !hasTraceObservers(this))) &&
@@ -478,6 +484,8 @@ export class Client {
       const optimistic = options.optimistic;
       const result = await lifecycle.fetch(variables, {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.context === undefined ? {} : { context: options.context }),
+        ...(options.headers === undefined ? {} : { headers: options.headers }),
         ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
         ...(optimistic === undefined ? {} : { sendOptions: { optimistic } }),
       });
@@ -1606,6 +1614,10 @@ export interface QueryOptions<TInput = Variables> {
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  /** Per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** DEV-only causal trigger tag describing why this request was sent. */
   readonly cause?: RequestCause;
   /**
@@ -1650,6 +1662,10 @@ export interface MutationOptions<TInput = Variables> {
    * back (additive; existing callers are unaffected).
    */
   readonly signal?: AbortSignal;
+  /** Per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** DEV-only causal trigger tag describing why this mutation was sent. */
   readonly cause?: RequestCause;
 }
@@ -2039,6 +2055,8 @@ function queryOptionsOf(options: QueryOptions): QueryOptions {
     ...(options.setup === true ? { setup: true } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.context === undefined ? {} : { context: options.context }),
+    ...(options.headers === undefined ? {} : { headers: options.headers }),
     ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
     ...(options.onFirstPayload === undefined ? {} : { onFirstPayload: options.onFirstPayload }),
     ...(options.sendOptions === undefined ? {} : { sendOptions: options.sendOptions }),

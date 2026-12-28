@@ -2261,6 +2261,10 @@ export interface TransportRequest {
   readonly hash: string
   readonly variables: Readonly<Record<string, unknown>>
   readonly artifact: Artifact
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers merged over transport-level headers by `createFetchTransport`. */
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 export interface TransportResponse {
@@ -2435,6 +2439,8 @@ export interface QueryOptions<TInput = Variables> {
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal
   readonly fetch?: TransportFn
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 type TypedQueryOptions<TInput> =
@@ -2450,6 +2456,8 @@ export interface MutationOptions<TInput = Variables> {
   readonly optimistic?: Readonly<Record<string, unknown>>
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 
@@ -2471,6 +2479,10 @@ export interface RequestContext<TData = unknown> {
   readonly variables: Variables
   readonly policy: CachePolicy
   readonly signal: AbortSignal
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly headers?: Readonly<Record<string, string>>
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number
   /** The request was created with `setup: true`. */
@@ -2584,6 +2596,8 @@ export interface SendOptions<TData> {
     readonly applyUpdates?: readonly ('append' | 'prepend')[]
   }
   readonly optimistic?: Readonly<Record<string, unknown>>
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 
@@ -2670,11 +2684,16 @@ interface InFlightRequest {
 }
 ```
 
-* **Dedupe key**: `` `${artifact.hash}::${stableStringify(variables)}` ``. Houdini builds the equivalent key
-  from the document and variables and aborts an in-flight request with the same `controllerKey` when
-  `@dedupe(cancelFirst: true)` is set `[houdini-architecture.md C table]`. Our default is *share, not
-  cancel*: two components asking for the same document and variables share one network request and both
-  stores receive the result. `@dedupe(cancelFirst: true)` switches to cancel-and-replace.
+* **Dedupe key**: `` `${artifact.hash}::${stableStringify(variables)}` `` (or `artifact.hash` when
+  `@dedupe(match: all)` is set). When per-operation `headers` are supplied without `context`, a
+  case-insensitive header suffix is appended so callers with identical headers share or cancel
+  together while callers with distinct headers stay isolated. Requests carrying a per-operation
+  `context` bag receive an isolated opaque key and neither share nor cancel other callers' in-flight
+  requests. Houdini builds the equivalent key from the document and variables and aborts an in-flight
+  request with the same `controllerKey` when `@dedupe(cancelFirst: true)` is set
+  `[houdini-architecture.md C table]`. Our default is *share, not cancel*: two components asking for
+  the same document and variables share one network request and both stores receive the result.
+  `@dedupe(cancelFirst: true)` switches to cancel-and-replace for requests sharing a dedupe key.
 * **Monotonic request ids**: every store increments `#requestId` before a request and drops any response
   whose id is no longer current (`if (requestId !== this.#requestId) return`). This is the concrete mechanism
   behind REQ-2.5's deduplication and the reason a superseded navigation cannot overwrite fresh data
@@ -3736,7 +3755,7 @@ PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query an
 |---|---|
 | Syntax | `mutation ToggleFavorite($id: Int!) @dedupe(cancelFirst: true) { … }` |
 | Locations | `QUERY`, `MUTATION` |
-| Semantics | Controls the in-flight dedupe behaviour of §5.6. Default (`cancelFirst: false`, `match: 'variables'`) shares one request between callers with the same `(hash, variables)`. `cancelFirst: true` aborts the older request and lets the newest win. `match: 'all'` dedupes on the document alone, ignoring variables. Houdini's `@dedupe(cancelFirst:, match:)` is the same mechanism, keyed by a `controllerKey` `[houdini-architecture.md directive table]`. |
+| Semantics | Controls the in-flight dedupe behaviour of §5.6. Default (`cancelFirst: false`, `match: 'variables'`) shares one request between callers with the same dedupe key (`(hash, variables)`, plus lowercased `headers` when provided; requests carrying a per-operation `context` bag use an isolated opaque key and neither share nor cancel across callers). `cancelFirst: true` aborts an older in-flight request with the same dedupe key and lets the newest win. `match: 'all'` dedupes on the document alone, ignoring variables. Houdini's `@dedupe(cancelFirst:, match:)` is the same mechanism, keyed by a `controllerKey` `[houdini-architecture.md directive table]`. |
 | Artifact | `pluginData.dedupe: { cancelFirst: boolean, match: 'variables'|'all' }` (reserved namespace; the runtime reads it from `pluginData` so the artifact's top-level shape stays closed). |
 | Runtime | The corresponding behaviour in the dedupe table. |
 | Generated types | None. |

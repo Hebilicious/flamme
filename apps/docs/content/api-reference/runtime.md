@@ -1135,6 +1135,8 @@ interface MutationOptions<TInput = Variables> {
   readonly variables: TInput;
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly signal?: AbortSignal;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly cause?: RequestCause;
 }
 ```
@@ -1198,6 +1200,8 @@ interface QueryOptions<TInput = Variables> {
   readonly setup?: boolean;
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly cause?: RequestCause;
   readonly onFirstPayload?: (result: QueryResult) => void;
   readonly sendOptions?: {
@@ -1291,6 +1295,8 @@ interface TransportRequest {
   readonly artifact: Artifact;
   readonly persistedQuery?: PersistedQuerySpec;
   readonly extensions?: Readonly<Record<string, unknown>>;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 ```
 
@@ -1352,6 +1358,8 @@ interface RequestContext<TData = unknown> {
   readonly variables: Variables;
   readonly policy: CachePolicy;
   readonly signal: AbortSignal;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly requestId: number;
   readonly correlationId?: number;
   readonly cause?: RequestCause;
@@ -1600,6 +1608,8 @@ interface SendOptions {
   };
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly persistMaxAge?: number;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly cause?: RequestCause;
 }
 ```
@@ -1808,9 +1818,10 @@ type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 ```ts
 interface FetchTransportOptions {
-  readonly url: string;
+  readonly url: string | ((request: TransportRequest) => string);
   readonly fetch?: FetchLike;
   readonly headers?: FetchHeaders;
+  readonly onResponse?: (response: Response, request: TransportRequest) => void | Promise<void>;
   readonly credentials?: RequestCredentials;
   readonly body?: Readonly<Record<string, unknown>>;
   readonly bodyLimit?: number;

@@ -129,6 +129,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
   #variables: Variables;
   #subscriptionPolicy: CachePolicy | null = null;
+  #requestContext: Readonly<Record<string, unknown>> | undefined;
+  #requestHeaders: Readonly<Record<string, string>> | undefined;
   #resending = false;
   #partialRecoveryAttempted = false;
   #retainedData: TData | null = null;
@@ -370,6 +372,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     if (!this.#resending) {
       this.#subscriptionPolicy = policy;
       this.#partialRecoveryAttempted = false;
+      if (!setup && !pageRequest) {
+        this.#requestContext = options.context;
+        this.#requestHeaders = options.headers;
+      }
     }
     const subscriptionPolicy = this.#subscriptionPolicy ?? policy;
     const previousRequestId = this.#requestId;
@@ -389,7 +395,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const before = this.#result;
     this.#silentRequestId = send.silenceEcho === true ? requestId : null;
 
-    const entry = setup ? null : this.#acquire(artifact, resolved, controller, requestId);
+    const entry = setup
+      ? null
+      : this.#acquire(artifact, resolved, controller, requestId, options.context, options.headers);
     const joined = entry !== null && entry.controller !== controller;
     const cause: RequestCause | undefined =
       DEV && !setup ? (options.cause ?? { reason: 'manual' }) : undefined;
@@ -571,6 +579,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#generation += 1;
     this.#silentRequestId = null;
     this.#partialRecoveryAttempted = false;
+    this.#requestContext = undefined;
+    this.#requestHeaders = undefined;
     this.#controller?.abort();
     this.#controller = null;
     this.#subscription?.();
@@ -656,6 +666,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       policy: init.policy,
       subscriptionPolicy: init.subscriptionPolicy ?? init.policy,
       signal: init.controller.signal,
+      ...(init.options.context === undefined ? {} : { context: init.options.context }),
+      ...(init.options.headers === undefined ? {} : { headers: init.options.headers }),
       requestId: init.requestId,
       ...(DEV && init.correlationId !== undefined ? { correlationId: init.correlationId } : {}),
       ...(DEV && init.cause !== undefined ? { cause: init.cause } : {}),
@@ -683,7 +695,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       commitBackground: (patch) => this.#write(patch, false),
       fetchNetwork: async (): Promise<TransportResponse> =>
         this.#client.config.fetch(
-          buildRequest(this.#artifact, init.resolved),
+          {
+            ...buildRequest(this.#artifact, init.resolved),
+            ...(init.options.context === undefined ? {} : { context: init.options.context }),
+            ...(init.options.headers === undefined ? {} : { headers: init.options.headers }),
+          },
           init.controller.signal,
         ),
       installSubscription: (dispose) => this.#installSubscription(dispose),
@@ -692,6 +708,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         this.#resending = true;
         const pending = this.fetch(this.#variables, {
           policy,
+          ...(this.#requestContext === undefined ? {} : { context: this.#requestContext }),
+          ...(this.#requestHeaders === undefined ? {} : { headers: this.#requestHeaders }),
           ...(DEV ? { cause: { reason: 'refetch' } } : {}),
         });
         this.#resending = false;
@@ -728,12 +746,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     variables: Variables,
     controller: AbortController,
     requestId: number,
+    context: Readonly<Record<string, unknown>> | undefined,
+    headers: Readonly<Record<string, string>> | undefined,
   ): InFlightRequest<TData> | null {
     const registry = this.#requests;
     if (registry === undefined) {
       return null;
     }
-    const key = requestKey(artifact, variables);
+    const key = requestKey(artifact, variables, context, headers);
     const existing = registry.get<TData>(key);
     if (existing === undefined) {
       return registry.create<TData>(key, requestId, controller);
