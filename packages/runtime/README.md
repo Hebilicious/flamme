@@ -35,7 +35,7 @@ files show the resulting types if a check fails.
 
 ## Reading a masked fragment
 
-`client.query` takes a generated operation and its variables. `NetworkOnly` skips the cache lookup and writes the network result to the cache. `client.readQuery` reads synchronously without transport. Use the same variables for the same root field.
+`client.query` takes a generated operation and its variables. `NetworkOnly` skips the cache lookup and writes the network result to the cache; under `CacheAndNetwork`, one-shot `client.query` awaits network settlement and returns the settled network result or errors. `client.readQuery` reads synchronously without transport. Use the same variables for the same root field.
 
 A fragment spread gives the parent a masked key. Read the selected fields directly through `client.readFragment(Fragment, maskedKey)` (which accepts either a masked `$key` or a raw `FragmentReference`), or build a typed key for a cached record with `createFragmentRef(Fragment, key)`:
 
@@ -61,7 +61,7 @@ A direct read skips request plugins. Use `client.query` when plugins must run on
 
 ## Updating existing records
 
-`client.mutate` writes the response into the same normalized cache. The runtime does not infer server values from mutation inputs.
+`client.mutate` writes the response into the same normalized cache and always defaults to `NetworkOnly` regardless of `ClientConfig.cachePolicy`. The runtime does not infer server values from mutation inputs.
 
 An optimistic response is temporary. A successful response supplies the confirmed values. A failed mutation rolls back its layer. For list membership changes, see the [list directives](../../apps/docs/content/directives.md).
 

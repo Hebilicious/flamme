@@ -1500,6 +1500,7 @@ interface QueryLifecycleOptions<TData> {
   readonly onSubscriptionOpen?: () => void;
   readonly onSubscriptionClose?: () => void;
   readonly onSubscriptionPayload?: (result: QueryResult<TData>) => void;
+  readonly awaitNetwork?: boolean;
 }
 ```
 

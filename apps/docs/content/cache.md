@@ -231,7 +231,7 @@ expected: Reading a wider selection after caching only part of it returns `parti
 | `CacheAndNetwork`                | Returns cached data immediately and refreshes in the background     |
 | `CacheOnly`                      | Cache only; miss returns `partial: true` and `errors: [CACHE_MISS]` |
 
-Precedence: per-call option -> `@cache(policy:)` -> `defaultCachePolicy` -> built-in default. `@cache` on a fragment fails (`FLM1008`); on mutations/subscriptions it warns (`FLM1071`).
+Precedence for queries: per-call option -> `@cache(policy:)` -> `defaultCachePolicy` / `ClientConfig.cachePolicy` -> `CacheOrNetwork`. Mutations always default to `NetworkOnly` regardless of `ClientConfig.cachePolicy` (only `store.send({ policy })` or a hand-authored `artifact.policy` overrides). Imperative `client.query()` calls await network settlement under `CacheAndNetwork` rather than returning early with the cached value. `@cache` on a fragment fails (`FLM1008`); on mutations/subscriptions it warns (`FLM1071`).
 
 ## Polling, focus refresh, and HTTP transport options
 

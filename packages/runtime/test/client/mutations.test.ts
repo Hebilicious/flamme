@@ -234,14 +234,37 @@ describe('behaviour 8 — mutations', () => {
     expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
   });
 
-  it('honors an explicit client cache-only policy for mutations', async () => {
-    const mock = createMockTransport();
-    mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
-    const client = createClient({ fetch: mock.fetch, cachePolicy: 'CacheOnly' });
-    const result = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
-    expect(result.errors?.[0]?.message).toBe('CacheMiss');
-    expect(mock.requests).toHaveLength(0);
-  });
+  it.each(['CacheAndNetwork', 'CacheOnly', 'CacheOrNetwork'] as const)(
+    'keeps mutations NetworkOnly by default when client cachePolicy is %s',
+    async (cachePolicy) => {
+      const mock = createMockTransport();
+      const client = createClient({
+        fetch: mock.fetch,
+        keys: KEYS,
+        defaultKeys: DEFAULT_KEYS,
+        cachePolicy,
+      });
+
+      mock.respond('ToggleFavorite', { data: togglePayload(9, true) });
+      const first = await client.mutate(toggleFavoriteArtifact(), { variables: { id: 9 } });
+      expect(mock.aborted).toBe(0);
+      expect(first.source).toBe('network');
+      expect(first.errors).toBeNull();
+      expect(first.data?.toggleFavorite?.species?.favorite).toBe(true);
+
+      const controller = new AbortController();
+      mock.respond('ToggleFavorite', { data: togglePayload(9, false) });
+      const second = await client.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 9 },
+        signal: controller.signal,
+      });
+      expect(mock.aborted).toBe(0);
+      expect(requestsFor(mock, 'ToggleFavorite')).toHaveLength(2);
+      expect(second.source).toBe('network');
+      expect(second.errors).toBeNull();
+      expect(second.data?.toggleFavorite?.species?.favorite).toBe(false);
+    },
+  );
 
   it('mutate threads an AbortSignal to the transport and rolls the layer back', async () => {
     const { client, mock } = subject();

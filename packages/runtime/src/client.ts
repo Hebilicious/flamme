@@ -327,7 +327,6 @@ export class Client {
     Object.defineProperty(this, INTERNALS, {
       value: {
         requests,
-        mutationPolicy: config.cachePolicy ?? 'NetworkOnly',
         stack: new DisposalStack(),
         stores,
         cleanups,
@@ -400,7 +399,7 @@ export class Client {
         return cachedResult(hit, variables, artifact.partial === true);
       }
     }
-    const lifecycle = lifecycleFor(this, artifact, options.variables);
+    const lifecycle = lifecycleFor(this, artifact, options.variables, { awaitNetwork: true });
     try {
       const result = await lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options));
       if (options.signal?.aborted === true) {
@@ -441,12 +440,12 @@ export class Client {
       this.config.enabled &&
       this.config.persistedQueries === undefined &&
       artifact.deferred === undefined &&
-      (artifact.policy ?? mutationPolicy(this)) === 'NetworkOnly' &&
+      (artifact.policy ?? 'NetworkOnly') === 'NetworkOnly' &&
       clientRequests(this).size === 0
     ) {
       return sendMutation(this, artifact, options.variables);
     }
-    const lifecycle = lifecycleFor(this, artifact, options.variables);
+    const lifecycle = lifecycleFor(this, artifact, options.variables, { awaitNetwork: true });
     try {
       const optimistic = options.optimistic;
       const result = await lifecycle.fetch(options.variables, {
@@ -1593,7 +1592,6 @@ interface WindowRefetchCoordinator {
 }
 
 interface ClientInternals {
-  readonly mutationPolicy: CachePolicy;
   readonly requests: RequestRegistry;
   readonly stack: DisposalStack;
   readonly stores: Set<DocumentStore>;
@@ -1622,10 +1620,6 @@ function internalsOf(client: Client, member: string): ClientInternals {
 /** `true` when `client.dispose()` has run and every further store call must throw FLM4006. */
 export function isClientDisposed(client: Client): boolean {
   return internalsOf(client, 'disposed').disposed;
-}
-
-export function mutationPolicy(client: Client): CachePolicy {
-  return internalsOf(client, 'mutationPolicy').mutationPolicy;
 }
 
 /** The client's in-flight request table; the lifecycle dedupes through it (§5.6). */
@@ -1844,6 +1838,7 @@ function lifecycleFor<TData>(
     readonly open?: () => void;
     readonly close?: () => void;
     readonly payload?: (result: QueryResult<TData>) => void;
+    readonly awaitNetwork?: boolean;
   },
 ): QueryLifecycle<TData> {
   return client.config.lifecycle({
@@ -1865,6 +1860,7 @@ function lifecycleFor<TData>(
     ...(hooks?.open === undefined ? {} : { onSubscriptionOpen: hooks.open }),
     ...(hooks?.close === undefined ? {} : { onSubscriptionClose: hooks.close }),
     ...(hooks?.payload === undefined ? {} : { onSubscriptionPayload: hooks.payload }),
+    ...(hooks?.awaitNetwork === true ? { awaitNetwork: true } : {}),
   });
 }
 

@@ -2586,7 +2586,7 @@ them (it is about placeholder values, not network state).
 |---|---|---|---|---|
 | `CacheOrNetwork` (default) | always | only when the read is missing fields (`partial`) or `stale` | after the network result, or immediately on a complete cache hit | `'cache'` or `'network'` |
 | `NetworkOnly` | skipped for the result, used for the write | always | after the network result; a network failure surfaces as `errors` with `data: null` | `'network'` |
-| `CacheAndNetwork` | always, delivered first | always | resolves after the **cache** value; the store keeps updating when the network lands | `'cache'` then `'network'` |
+| `CacheAndNetwork` | always, delivered first | always | subscribed stores resolve after the **cache** value and update when the network lands; imperative `Client.query` awaits network settlement | `'cache'` then `'network'` |
 | `CacheOnly` | always | never | immediately; a missing selection yields `partial: true` and `errors: [CacheMiss]` | `'cache'` |
 
 **Policy precedence, stated once.** There is exactly one resolution order and both this section and §7.8
@@ -2600,7 +2600,7 @@ send({ policy })                                      wins over everything
                           that carry no baked policy, e.g. a hand-written one)
 ```
 
-When all three are absent, mutations default to `NetworkOnly` so a completed mutation cannot satisfy the next write. Other documents default to `CacheOrNetwork`. In-flight deduplication still applies (§5.6).
+Mutations always default to `NetworkOnly` regardless of `config.cachePolicy`, so configuring a client-wide query policy such as `CacheAndNetwork` never stops or aborts mutations (an explicit `send({ policy })` or `artifact.policy` still overrides). Other documents fall back to `config.cachePolicy` and then `CacheOrNetwork`. In-flight deduplication still applies (§5.6).
 
 `@cache` and `defaultCachePolicy` deliberately occupy the *same* slot, because both are compiler inputs
 baked into `artifact.policy`; a document that carries `@cache(policy: CacheOnly)` therefore keeps it
