@@ -30,6 +30,10 @@ export interface RequestContext<TData = unknown> {
   readonly variables: Variables;
   readonly policy: CachePolicy;
   readonly signal: AbortSignal;
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number;
   /** DEV-only monotonic per-client correlation ID; absent in production builds. */
@@ -156,6 +160,8 @@ export interface RequestContextInit<TData = unknown> {
   readonly policy: CachePolicy;
   readonly subscriptionPolicy?: CachePolicy;
   readonly signal: AbortSignal;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly requestId: number;
   readonly correlationId?: number;
   readonly cause?: RequestCause;
@@ -246,6 +252,8 @@ export function createRequestContext<TData>(
     variables: init.variables,
     policy: init.policy,
     signal: init.signal,
+    ...(init.context === undefined ? {} : { context: init.context }),
+    ...(init.headers === undefined ? {} : { headers: init.headers }),
     requestId: init.requestId,
     ...(DEV && init.correlationId !== undefined ? { correlationId: init.correlationId } : {}),
     ...(DEV && init.cause !== undefined ? { cause: init.cause } : {}),
