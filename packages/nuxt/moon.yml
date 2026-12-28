@@ -6,6 +6,7 @@ tags: ['typescript', 'tool']
 
 tasks:
   test:
+    deps: ['core:native']
     args:
       [
         '--project',
@@ -16,6 +17,3 @@ tasks:
         '--coverage.exclude=packages/nuxt/src/**/*.d.ts',
         '--coverage.reportsDirectory=coverage/nuxt',
       ]
-  build:
-    deps:
-      - '^:build'
