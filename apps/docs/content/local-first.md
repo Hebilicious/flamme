@@ -144,7 +144,7 @@ With local-first enabled, `throwOnError` defaults to `false` so parked writes re
 
 ## Monitoring sync status
 
-Call `useSyncStatus()` for reactive queue refs (`online`, `pending`, `syncing`, `lastSyncedAt`, `error`, `awaitingCredentials`, `user`, `queue`, `status`) and controls (`flush`, `retry`, `resume`, `discard`, `setUser`):
+Call `useSyncStatus()` for reactive queue refs (`online`, `pending`, `syncing`, `lastSyncedAt`, `error`, `awaitingCredentials`, `durable`, `user`, `queue`, `status`) and controls (`flush`, `retry`, `resume`, `discard`, `setUser`):
 
 ```vue:src/components/SyncBanner.vue
 <script setup vapor lang="ts">

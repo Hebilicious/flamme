@@ -422,7 +422,9 @@ function formatCausesSummary(op: DevtoolsOperationSnapshot): string | undefined 
 /**
  * Creates a dev-only pipeline tracker capturing recent GraphQL operations in a bounded ring buffer.
  */
-export function createDevtoolsTracker(maxOperations = DEFAULT_MAX_OPERATIONS): DevtoolsTracker {
+export function createDevtoolsTracker(
+  maxOperations: number = DEFAULT_MAX_OPERATIONS,
+): DevtoolsTracker {
   const limit = Math.max(1, maxOperations);
   let nextId = 1;
   const entries: MutableOperation[] = [];
@@ -915,7 +917,7 @@ function buildClientNodes(client: DevtoolsClientSnapshot, prefix: string): Devto
  */
 export function buildInspectorTree(
   snapshot: DevtoolsSnapshot,
-  filter = '',
+  filter: string = '',
 ): readonly DevtoolsTreeNode[] {
   const needle = filter.trim().toLowerCase();
   const roots: DevtoolsTreeNode[] =
