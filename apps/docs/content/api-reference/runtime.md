@@ -883,20 +883,33 @@ class Client {
   constructor(config: ClientConfig);
   get epoch(): number;
   observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>;
-  async query<TData>(
-    artifact: Artifact<"query", TData>,
-    options?: QueryOptions,
+  query<TData, TInput = unknown>(
+    artifact: Artifact<"query", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
   ): Promise<QueryResult<TData>>;
-  async mutate<TData>(
-    artifact: Artifact<"mutation", TData>,
-    options: MutationOptions,
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<"mutation", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, "variables"> & {
+            readonly variables?: ResolvedArtifactInput<TInput>;
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>;
-  subscribe<TData>(
-    artifact: Artifact<"subscription", TData>,
-    options: QueryOptions,
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    options: TypedQueryOptions<TInput>,
     handlers: SubscriptionHandlers<TData>,
   ): () => void;
-  subscribe<TData>(artifact: Artifact<"subscription", TData>, options?: QueryOptions): () => void;
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): () => void;
   readFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
     reference: FragmentReference | TKey | null | undefined,
@@ -1113,8 +1126,8 @@ interface GraphQLResponseError {
 `interface` · `src/client.ts`
 
 ```ts
-interface MutationOptions {
-  readonly variables: Variables;
+interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput;
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly signal?: AbortSignal;
   readonly cause?: RequestCause;
@@ -1174,8 +1187,8 @@ interface PersistedQuerySpec {
 `interface` · `src/client.ts`
 
 ```ts
-interface QueryOptions {
-  readonly variables?: Variables;
+interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput;
   readonly policy?: CachePolicy;
   readonly setup?: boolean;
   readonly signal?: AbortSignal;

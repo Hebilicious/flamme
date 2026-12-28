@@ -2349,9 +2349,33 @@ export class Client {
   observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>
 
   /** One-shot: observe, send, dispose. */
-  query<TData>(artifact: Artifact<'query', TData>, options?: QueryOptions): Promise<QueryResult<TData>>
-  mutate<TData>(artifact: Artifact<'mutation', TData>, options: MutationOptions): Promise<QueryResult<TData>>
-  subscribe<TData>(artifact: Artifact<'subscription', TData>, options?: QueryOptions): () => void
+  query<TData, TInput = unknown>(
+    artifact: Artifact<'query', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): Promise<QueryResult<TData>>
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<'mutation', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+            readonly variables?: ResolvedArtifactInput<TInput>
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
+  ): Promise<QueryResult<TData>>
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    options: TypedQueryOptions<TInput>,
+    handlers: SubscriptionHandlers<TData>,
+  ): () => void
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): () => void
 
   /** Masked read plus a subscription at fragment granularity. */
   readFragment<TData, TKey>(
@@ -2389,8 +2413,17 @@ export interface ObserveOptions<TData> {
   readonly policy?: CachePolicy
 }
 
-export interface QueryOptions {
-  readonly variables?: Variables
+type ResolvedArtifactInput<TInput> = unknown extends TInput
+  ? Variables
+  : [TInput] extends [never]
+    ? Variables
+    : TInput
+
+type OptionalArtifactInput<TInput> =
+  Record<never, never> extends ResolvedArtifactInput<TInput> ? true : false
+
+export interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput
   readonly policy?: CachePolicy
   /** Skip the forward pass: install state and subscriptions without a request. */
   readonly setup?: boolean
@@ -2399,8 +2432,15 @@ export interface QueryOptions {
   readonly fetch?: TransportFn
 }
 
-export interface MutationOptions {
-  readonly variables: Variables
+type TypedQueryOptions<TInput> =
+  OptionalArtifactInput<TInput> extends true
+    ? QueryOptions<ResolvedArtifactInput<TInput>>
+    : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+        readonly variables: ResolvedArtifactInput<TInput>
+      }
+
+export interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>
   /** Streamed into the layer when the response arrives with `hasNext`. */

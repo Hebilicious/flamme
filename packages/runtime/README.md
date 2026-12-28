@@ -61,7 +61,7 @@ A direct read skips request plugins. Use `client.query` when plugins must run on
 
 ## Updating existing records
 
-`client.mutate` writes the response into the same normalized cache and always defaults to `NetworkOnly` regardless of `ClientConfig.cachePolicy`. The runtime does not infer server values from mutation inputs.
+`client.mutate` writes the response into the same normalized cache and always defaults to `NetworkOnly` regardless of `ClientConfig.cachePolicy`. Variable types are inferred from the artifact (`ArtifactInput<A>`), and zero-variable or all-optional mutations can omit options and `variables`. The runtime does not infer server values from mutation inputs.
 
 An optimistic response is temporary. A successful response supplies the confirmed values. A failed mutation rolls back its layer. For list membership changes, see the [list directives](../../apps/docs/content/directives.md).
 

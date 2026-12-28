@@ -381,6 +381,12 @@ export class Client {
   }
 
   /** A complete one-shot cache hit needs no live subscription. Other requests use the lifecycle. */
+  query<TData, TInput = unknown>(
+    artifact: Artifact<'query', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): Promise<QueryResult<TData>>;
   async query<TData>(
     artifact: Artifact<'query', TData>,
     options: QueryOptions = {},
@@ -435,11 +441,22 @@ export class Client {
    * abort instead of failing, so the post-check below turns it into the rejection a caller that
    * passed a signal expects — without it an interrupted mutation would resolve as if it succeeded.
    */
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<'mutation', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+            readonly variables?: ResolvedArtifactInput<TInput>;
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
+  ): Promise<QueryResult<TData>>;
   async mutate<TData>(
     artifact: Artifact<'mutation', TData>,
-    options: MutationOptions,
+    options: Omit<MutationOptions, 'variables'> & { readonly variables?: Variables } = {},
   ): Promise<QueryResult<TData>> {
     assertAlive(this, 'mutate');
+    const variables = options.variables ?? {};
     if (
       options.optimistic === undefined &&
       options.signal === undefined &&
@@ -452,12 +469,12 @@ export class Client {
       (artifact.policy ?? 'NetworkOnly') === 'NetworkOnly' &&
       clientRequests(this).size === 0
     ) {
-      return sendMutation(this, artifact, options.variables);
+      return sendMutation(this, artifact, variables);
     }
-    const lifecycle = lifecycleFor(this, artifact, options.variables, { awaitNetwork: true });
+    const lifecycle = lifecycleFor(this, artifact, variables, { awaitNetwork: true });
     try {
       const optimistic = options.optimistic;
-      const result = await lifecycle.fetch(options.variables, {
+      const result = await lifecycle.fetch(variables, {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
         ...(optimistic === undefined ? {} : { sendOptions: { optimistic } }),
@@ -478,12 +495,17 @@ export class Client {
    * immediately and after every payload or failure, `open` fires when the transport accepts and
    * `close` fires exactly once when it ends or the returned unsubscribe runs.
    */
-  subscribe<TData>(
-    artifact: Artifact<'subscription', TData>,
-    options: QueryOptions,
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    options: TypedQueryOptions<TInput>,
     handlers: SubscriptionHandlers<TData>,
   ): () => void;
-  subscribe<TData>(artifact: Artifact<'subscription', TData>, options?: QueryOptions): () => void;
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): () => void;
   subscribe<TData>(
     artifact: Artifact<'subscription', TData>,
     options: QueryOptions = {},
@@ -1538,8 +1560,21 @@ export interface ObserveOptions<TData> {
   readonly refetchOnReconnect?: boolean;
 }
 
-export interface QueryOptions {
-  readonly variables?: Variables;
+/** Resolved variables type for a typed artifact (`unknown`/`never` fall back to {@link Variables}). */
+export type ResolvedArtifactInput<TInput> = unknown extends TInput
+  ? Variables
+  : [TInput] extends [never]
+    ? Variables
+    : TInput extends Variables
+      ? TInput
+      : Variables;
+
+/** `true` when `TInput` has no required keys (`Record<string, never>`, all-optional, or untyped). */
+export type OptionalArtifactInput<TInput> =
+  Record<never, never> extends ResolvedArtifactInput<TInput> ? true : false;
+
+export interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput;
   readonly policy?: CachePolicy;
   /** Skip the forward pass: install state and subscriptions without a request. */
   readonly setup?: boolean;
@@ -1572,8 +1607,16 @@ export interface QueryOptions {
   };
 }
 
-export interface MutationOptions {
-  readonly variables: Variables;
+/** Options for a {@link Client.query} or {@link Client.subscribe} call with inferred artifact variables. */
+export type TypedQueryOptions<TInput> =
+  OptionalArtifactInput<TInput> extends true
+    ? QueryOptions<ResolvedArtifactInput<TInput>>
+    : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+        readonly variables: ResolvedArtifactInput<TInput>;
+      };
+
+export interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput;
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>;
   /**
