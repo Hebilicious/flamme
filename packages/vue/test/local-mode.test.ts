@@ -319,6 +319,44 @@ describe('createFlamme({ local })', () => {
     expect(favoriteOf(v2.app)).toBe(true);
     v2.dispose();
   });
+
+  it('exposes durable reactively through useSyncStatus() when storage fails and recovers', async () => {
+    const backing = memoryAdapter();
+    let failWrites = false;
+    const flakyAdapter: LocalAdapter = {
+      get: (key) => backing.get(key),
+      set: async (key, value) => {
+        if (failWrites) {
+          throw new Error('storage quota exceeded');
+        }
+        await backing.set(key, value);
+      },
+      remove: (key) => backing.remove(key),
+    };
+    const network = createNetwork();
+    network.online = false;
+    const mounted = mountContainer(
+      createFlamme({ fetch: network.transport, local: localOptions(network, flakyAdapter) }),
+    );
+    await mounted.app.ready;
+
+    expect(mounted.probe.status?.durable.value).toBe(true);
+
+    failWrites = true;
+    await mounted.probe.handle?.mutate({
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { id: 1, favorite: true } },
+    });
+    await flushPromises();
+    expect(mounted.probe.status?.durable.value).toBe(false);
+    expect(mounted.probe.status?.error.value?.kind).toBe('storage');
+
+    failWrites = false;
+    await mounted.app.local?.persist();
+    await flushPromises();
+    expect(mounted.probe.status?.durable.value).toBe(true);
+    mounted.dispose();
+  });
 });
 
 describe('useMutation with a local store', () => {

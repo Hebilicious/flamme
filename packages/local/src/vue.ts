@@ -83,6 +83,8 @@ export interface LocalFirstHandle {
   readonly error: ComputedRef<LocalError | null>;
   /** A 401 or 403 holds the queue until {@link LocalFirstHandle.resume}. */
   readonly awaitingCredentials: ComputedRef<boolean>;
+  /** The queue is durable; `false` when the storage adapter refused a read or write. */
+  readonly durable: ComputedRef<boolean>;
   /** The signed-in user, `null` when signed out, `undefined` when the store has no user. */
   readonly user: ComputedRef<string | null | undefined>;
   /** The pending queue, oldest first. */
@@ -223,6 +225,7 @@ export function useLocalFirst(name?: string): LocalFirstHandle {
     lastSyncedAt: computed(() => status.value.lastSyncedAt),
     error: computed(() => status.value.error),
     awaitingCredentials: computed(() => status.value.awaitingCredentials),
+    durable: computed(() => status.value.durable),
     user: computed(() => status.value.user),
     mutate<TData = unknown>(artifact: Artifact<'mutation', TData>, options: LocalMutateOptions) {
       return local.mutate(artifact, options);
