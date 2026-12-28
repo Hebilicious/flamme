@@ -540,24 +540,26 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
 
     let mut tree: Vec<OutFile> = Vec::new();
     if !has_errors(&diagnostics) {
-        let rebuilt: HashSet<&str> = compiled.iter().map(String::as_str).collect();
-        tree = emit_tree_with_types(
-            &documents,
-            &schema,
-            config,
-            request.options.persisted,
-            |doc| rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name),
-            |doc| {
-                if reused_ir.contains(doc.name.as_str()) {
-                    &doc.fragment_types
-                } else {
-                    &types
-                }
-            },
-        )
-        .into_iter()
-        .map(|(path, contents)| OutFile { path, contents })
-        .collect();
+        if !request.options.check {
+            let rebuilt: HashSet<&str> = compiled.iter().map(String::as_str).collect();
+            tree = emit_tree_with_types(
+                &documents,
+                &schema,
+                config,
+                request.options.persisted,
+                |doc| rebuilt.contains(doc.name.as_str()) || !artifact_on_disk(config, &doc.name),
+                |doc| {
+                    if reused_ir.contains(doc.name.as_str()) {
+                        &doc.fragment_types
+                    } else {
+                        &types
+                    }
+                },
+            )
+            .into_iter()
+            .map(|(path, contents)| OutFile { path, contents })
+            .collect();
+        }
         if request.options.persisted && request.options.check {
             let file = request
                 .persisted_path

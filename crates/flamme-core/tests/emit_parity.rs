@@ -10,8 +10,6 @@
 
 mod support;
 
-use std::collections::HashMap;
-
 use flamme_core::config::{RustConfig, ScalarConfig};
 use flamme_core::contract::{
     ArtifactKind, IrDocument, SubscriptionSelection,
@@ -289,6 +287,7 @@ fn persisted_check_mode_reports_a_missing_manifest() {
         sources: None,
     });
     assert_eq!(response.diagnostics.len(), 1);
+    assert!(response.files.is_empty(), "check mode skips emitting the output tree");
     let diagnostic = &response.diagnostics[0];
     assert_eq!(diagnostic.code, "FLM1025");
     assert_eq!(diagnostic.message, frozen_run.diagnostics[0].message);
@@ -385,24 +384,12 @@ fn with_generated_banner_matches_the_frozen_implementation() {
     assert_eq!(expected[9], banner, "an already-bannered module is returned unchanged");
 }
 
-/// A [`SchemaIndex`] carrying only what `emit_schema_file` reads.
+/// A [`SchemaIndex`] built from `sdl` with `has_key_directive` overridden for `emit_schema_file` cases.
 fn schema_with_sdl(sdl: &str, has_key_directive: bool) -> SchemaIndex {
-    SchemaIndex {
-        types: Vec::new(),
-        type_positions: HashMap::new(),
-        possible_types: JsObject::new(),
-        key_fields: JsObject::new(),
-        schema_key_fields: JsObject::new(),
-        enums: JsObject::new(),
-        input_types: JsObject::new(),
-        hash: String::new(),
-        sdl: sdl.to_string(),
-        index_sdl: sdl.to_string(),
-        file: "schema.graphql".to_string(),
-        has_key_directive,
-        document: Default::default(),
-        diagnostics: Vec::new(),
-    }
+    let mut index = build_schema_index(sdl, &SchemaIndexOptions::default(), "schema.graphql")
+        .expect("schema parses");
+    index.has_key_directive = has_key_directive;
+    index
 }
 
 /// `emitSchemaFile` on schemas that declare some, none or all of the compiler's
@@ -638,6 +625,41 @@ fn emit_inputs_imports_used_enums_and_resolves_configured_scalars() {
     ]
     .join("\n");
     assert_same_text("emit_inputs", &expected, &output);
+}
+
+/// `options.check` skips `emit_tree_with_types` while still returning compiled artifacts.
+#[test]
+fn check_mode_skips_emit_tree_while_returning_artifacts() {
+    let project = fixture("persisted_lists");
+    let frozen_run = Frozen::from_json(&project, &snapshots()["persisted_lists_check_persisted"]);
+    let base_request = |check| flamme_core::request::CompileRequest {
+        route_documents: None,
+        config: frozen_run.config.clone(),
+        schema: frozen_run.schema.clone(),
+        files: Some(frozen_run.inputs.clone()),
+        options: CompileOptions {
+            check,
+            persisted: false,
+            files: None,
+            include_ir: false,
+            save_cache: false,
+        },
+        persisted_committed: None,
+        persisted_path: None,
+        cache: None,
+        sources: None,
+    };
+    let checked = flamme_core::compile(&base_request(true));
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != flamme_core::diagnostics::Severity::Error)
+    );
+    assert!(checked.files.is_empty(), "check mode skips emitting the output tree");
+    assert!(!checked.artifacts.is_empty(), "check mode still produces compiled artifacts");
+    let emitted_run = flamme_core::compile(&base_request(false));
+    assert!(!emitted_run.files.is_empty(), "non-check mode emits the output tree");
 }
 
 #[test]
