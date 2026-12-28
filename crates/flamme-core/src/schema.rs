@@ -154,6 +154,10 @@ pub struct SchemaIndex {
     pub file: String,
     /// `true` when the user's schema already defines `@key`.
     pub has_key_directive: bool,
+    /// Directive names declared in the user's schema (before compiler directives are merged).
+    pub declared_directives: HashSet<String>,
+    /// Enum names declared in the user's schema (before compiler enums are merged).
+    pub declared_enums: HashSet<String>,
     /// The parsed index SDL.
     pub document: SchemaDocument,
     /// Schema-level diagnostics (`FLM1015`, and `FLM2002` reported as an error).
@@ -270,11 +274,6 @@ pub fn has_directive_definition(sdl: &str, name: &str) -> bool {
     for_each_line_start(sdl, |text| matches_directive_declaration(text, name))
 }
 
-/// True when the SDL already declares the named enum (`(^|\n)\s*enum\s+name\b`).
-fn has_enum_definition(sdl: &str, name: &str) -> bool {
-    for_each_line_start(sdl, |text| matches_enum_declaration(text, name))
-}
-
 /// Calls `test` with the text at every position `(^|\n)` matches.
 fn for_each_line_start(sdl: &str, test: impl Fn(&str) -> bool) -> bool {
     let mut start = 0usize;
@@ -299,18 +298,6 @@ fn matches_directive_declaration(text: &str, name: &str) -> bool {
         return false;
     };
     let Some(rest) = rest.strip_prefix('@') else {
-        return false;
-    };
-    matches_name(rest, name)
-}
-
-/// Matches `\s*enum\s+name\b` at the start of `text`.
-fn matches_enum_declaration(text: &str, name: &str) -> bool {
-    let rest = text.trim_start_matches(is_js_space);
-    let Some(rest) = rest.strip_prefix("enum") else {
-        return false;
-    };
-    let Some(rest) = strip_required_space(rest) else {
         return false;
     };
     matches_name(rest, name)
@@ -356,9 +343,41 @@ fn is_word_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '_'
 }
 
-/// Adds only the compiler's directive/enum definitions the schema does not already declare.
-pub fn merge_directive_definitions(sdl: &str) -> String {
+/// Collects directive and enum names declared at line starts in a single O(|sdl|) pass.
+fn scan_declared_names(sdl: &str) -> (HashSet<&str>, HashSet<&str>) {
+    let mut directives = HashSet::new();
+    let mut enums = HashSet::new();
+    let mut start = 0usize;
+    loop {
+        let rest = sdl[start..].trim_start_matches(|c| is_js_space(c) && c != '\n');
+        if let Some(after) = rest.strip_prefix("directive")
+            && let Some(after) = strip_required_space(after).and_then(|s| s.strip_prefix('@'))
+        {
+            let end = after.find(|c: char| !is_word_character(c)).unwrap_or(after.len());
+            if end > 0 {
+                directives.insert(&after[..end]);
+            }
+        } else if let Some(after) = rest.strip_prefix("enum")
+            && let Some(after) = strip_required_space(after)
+        {
+            let end = after.find(|c: char| !is_word_character(c)).unwrap_or(after.len());
+            if end > 0 {
+                enums.insert(&after[..end]);
+            }
+        }
+        match sdl[start..].find('\n') {
+            Some(index) => start += index + 1,
+            None => break,
+        }
+    }
+    (directives, enums)
+}
+
+/// Adds missing compiler definitions in one pass, returning the merged SDL and whether `@key` was present.
+fn merge_with_key_flag(sdl: &str) -> (String, bool) {
     let text = if sdl.ends_with('\n') { sdl.to_string() } else { format!("{sdl}\n") };
+    let (directives, enums) = scan_declared_names(&text);
+    let has_key = directives.contains("key");
     let missing: Vec<&str> = SCHEMA_DIRECTIVE_DEFINITIONS
         .iter()
         .copied()
@@ -367,18 +386,25 @@ pub fn merge_directive_definitions(sdl: &str) -> String {
             if name.is_empty() {
                 return false;
             }
-            let declaration = if definition.starts_with("directive") {
-                has_directive_definition(&text, &name)
+            let declared = if definition.starts_with("directive") {
+                directives.contains(name.as_str())
             } else {
-                has_enum_definition(&text, &name)
+                enums.contains(name.as_str())
             };
-            !declaration
+            !declared
         })
         .collect();
-    if missing.is_empty() {
-        return text;
-    }
-    format!("{text}\n{}\n", missing.join("\n"))
+    let merged = if missing.is_empty() {
+        text
+    } else {
+        format!("{text}\n{}\n", missing.join("\n"))
+    };
+    (merged, has_key)
+}
+
+/// Adds only the compiler's directive/enum definitions the schema does not already declare.
+pub fn merge_directive_definitions(sdl: &str) -> String {
+    merge_with_key_flag(sdl).0
 }
 
 /// The name a compiler definition declares: the `(?:directive\s+@|enum\s+)(\w+)` match.
@@ -409,13 +435,18 @@ fn definition_name(definition: &str) -> String {
 
 /// The SDL the index is built from (user SDL plus merged directives, `@key` repeatable).
 pub fn index_sdl_for(sdl: &str) -> String {
-    if has_directive_definition(sdl, "key") {
-        return merge_directive_definitions(sdl);
+    let (merged, has_key) = merge_with_key_flag(sdl);
+    promote_key_directive(merged, has_key)
+}
+
+/// Replaces the appended plain `@key` declaration with its repeatable form for indexing.
+fn promote_key_directive(merged: String, has_key: bool) -> String {
+    if has_key {
+        return merged;
     }
-    let merged = merge_directive_definitions(sdl);
     match merged.find(PLAIN_KEY_DIRECTIVE) {
         Some(index) => {
-            let mut replaced = String::with_capacity(merged.len());
+            let mut replaced = String::with_capacity(merged.len() + INDEX_KEY_DIRECTIVE.len());
             replaced.push_str(&merged[..index]);
             replaced.push_str(INDEX_KEY_DIRECTIVE);
             replaced.push_str(&merged[index + PLAIN_KEY_DIRECTIVE.len()..]);
@@ -432,10 +463,12 @@ pub fn build_schema_index(
     options: &SchemaIndexOptions,
     file: &str,
 ) -> Result<SchemaIndex, SchemaError> {
-    let index_sdl = index_sdl_for(sdl);
+    let (merged, has_key) = merge_with_key_flag(sdl);
+    let hash = hash_document(&merged);
+    let index_sdl = promote_key_directive(merged, has_key);
     let document = crate::graphql::parse_type_system_document(&index_sdl)
         .map_err(|error| SchemaError::new(format!("Invalid schema: {}", error.message)))?;
-    index_document(sdl, &index_sdl, &document, options, file)
+    index_document(sdl, &index_sdl, hash, has_key, &document, options, file)
 }
 
 /// Builds a [`SchemaIndex`] from an already parsed index SDL. Private so the unit
@@ -443,6 +476,8 @@ pub fn build_schema_index(
 fn index_document(
     sdl: &str,
     index_sdl: &str,
+    hash: String,
+    has_key_directive: bool,
     document: &SchemaDocument,
     options: &SchemaIndexOptions,
     file: &str,
@@ -534,6 +569,26 @@ fn index_document(
         }
     }
 
+    let user_utf16_len = if sdl.is_ascii() { sdl.len() } else { sdl.encode_utf16().count() };
+    let mut declared_directives: HashSet<String> = HashSet::new();
+    let mut declared_enums: HashSet<String> = HashSet::new();
+    for definition in &document.definitions {
+        if definition.loc().is_some_and(|loc| (loc.start as usize) >= user_utf16_len) {
+            continue;
+        }
+        match definition {
+            TypeSystemDefinition::Directive(directive) => {
+                declared_directives.insert(directive.name.value.clone());
+            }
+            TypeSystemDefinition::Type(TypeDefinition::Enum(enumeration))
+                if !enumeration.is_extension =>
+            {
+                declared_enums.insert(enumeration.name.value.clone());
+            }
+            _ => {}
+        }
+    }
+
     Ok(SchemaIndex {
         types,
         type_positions: positions,
@@ -542,11 +597,13 @@ fn index_document(
         schema_key_fields,
         enums,
         input_types,
-        hash: hash_document(&merge_directive_definitions(sdl)),
+        hash,
         sdl: sdl.to_string(),
         index_sdl: index_sdl.to_string(),
         file: file.to_string(),
-        has_key_directive: has_directive_definition(sdl, "key"),
+        has_key_directive,
+        declared_directives,
+        declared_enums,
         document: document.clone(),
         diagnostics,
     })
@@ -1615,7 +1672,8 @@ mod tests {
     }
 
     fn index(schema: &SchemaDocument, options: &SchemaIndexOptions) -> SchemaIndex {
-        index_document("sdl", "sdl", schema, options, "schema.graphql").expect("index builds")
+        index_document("sdl", "sdl", String::new(), false, schema, options, "schema.graphql")
+            .expect("index builds")
     }
 
     fn build(schema: &SchemaDocument) -> SchemaIndex {
@@ -1623,9 +1681,17 @@ mod tests {
     }
 
     fn rejects(schema: &SchemaDocument) -> String {
-        index_document("sdl", "sdl", schema, &SchemaIndexOptions::default(), "schema.graphql")
-            .expect_err("invalid schema")
-            .message
+        index_document(
+            "sdl",
+            "sdl",
+            String::new(),
+            false,
+            schema,
+            &SchemaIndexOptions::default(),
+            "schema.graphql",
+        )
+        .expect_err("invalid schema")
+        .message
     }
 
     #[test]
