@@ -79,6 +79,11 @@ export interface FlammeLocalOptions {
   readonly adapter?: LocalAdapter;
   /** The adapter key of the snapshot. Default `'flamme.local.v1'`. */
   readonly key?: string;
+  /**
+   * Build or content version stored in the snapshot header; rotating it discards stale cached data
+   * on restore while preserving pending mutations.
+   */
+  readonly scope?: string;
   /** Connectivity source; default reads `navigator.onLine` and is `true` outside a browser. */
   readonly online?: OnlineSource;
   /** The backoff of a retryable transport failure. */
@@ -351,6 +356,7 @@ function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst 
   return createLocalFirst({
     ...(configured.adapter === undefined ? {} : { adapter: configured.adapter }),
     ...(key === undefined ? {} : { key }),
+    ...(configured.scope === undefined ? {} : { scope: configured.scope }),
     ...(configured.online === undefined ? {} : { online: configured.online }),
     ...(configured.retry === undefined ? {} : { retry: configured.retry }),
     ...(configured.maxAttempts === undefined ? {} : { maxAttempts: configured.maxAttempts }),
