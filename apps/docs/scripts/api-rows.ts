@@ -223,6 +223,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       '`flammeRoutesPlugin()` for CLI route generation.',
   },
   {
+    key: 'vite/client',
+    pkg: 'vite',
+    title: '@flamme-graphql/vite/client',
+    entry: 'packages/vite/client.d.ts',
+    blurb:
+      'Ambient TypeScript module declarations for `virtual:flamme/runtime`, ' +
+      '`virtual:flamme/routes`, and `virtual:flamme/manifest`.',
+  },
+  {
     key: 'cli',
     pkg: 'cli',
     title: '@flamme-graphql/cli',
@@ -764,6 +773,13 @@ function declaration(
     if (ts.isEnumDeclaration(stmt) && stmt.name.text === localName) {
       return { kind: 'enum', text: stripExportFromDeclaration(stmt, sf, exportedName) };
     }
+    if (
+      ts.isModuleDeclaration(stmt) &&
+      ts.isStringLiteral(stmt.name) &&
+      stmt.name.text === localName
+    ) {
+      return { kind: 'module', text: stmt.getText(sf).trim() };
+    }
     if (ts.isVariableStatement(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
         if (ts.isIdentifier(decl.name) && decl.name.text === localName) {
@@ -867,6 +883,8 @@ function moduleStructure(filePath: string): {
           }
         }
       }
+    } else if (ts.isModuleDeclaration(stmt) && ts.isStringLiteral(stmt.name)) {
+      exportedDecls.push(stmt.name.text);
     }
   }
 

@@ -412,10 +412,23 @@ try {
     '@flamme-graphql/nuxt/runtime/plugin',
     '@flamme-graphql/content-mapper/register',
   ]);
+  const isTypesOnlyExport = (entry: unknown): boolean =>
+    isRecord(entry) &&
+    typeof entry['types'] === 'string' &&
+    entry['import'] === undefined &&
+    entry['require'] === undefined &&
+    entry['default'] === undefined;
+  const typesOnlySpecifiers = packed.flatMap((pkg) => {
+    const exportsMap = pkg.manifest.exports ?? {};
+    return Object.entries(exportsMap)
+      .filter(([, entry]) => isTypesOnlyExport(entry))
+      .map(([subpath]) => (subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`));
+  });
   const specifiers = packed.flatMap((pkg) => {
     const exportsMap = pkg.manifest.exports ?? {};
-    return Object.keys(exportsMap)
-      .map((subpath) => (subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`))
+    return Object.entries(exportsMap)
+      .filter(([, entry]) => !isTypesOnlyExport(entry))
+      .map(([subpath]) => (subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`))
       .filter((specifier) => !CONTEXT_DEPENDENT_SPECIFIERS.has(specifier));
   });
   const runtimeExports = collectRuntimeExportNames(specifiers, consumerDir);
@@ -433,6 +446,21 @@ try {
   );
 
   writeExportsCheck(consumerDir, 'exports.ts', strictSpecifiers, runtimeExports);
+  if (typesOnlySpecifiers.length > 0) {
+    const virtualCheck = [
+      ...typesOnlySpecifiers.map(
+        (specifier) => `/// <reference types=${JSON.stringify(specifier)} />`,
+      ),
+      "import type { FlammeRoute } from '@flamme-graphql/router/auto';",
+      "import { cacheKeys, defaultKeys, scalars, snapshotScope } from 'virtual:flamme/runtime';",
+      "import routes, { pages, records } from 'virtual:flamme/routes';",
+      "import manifest from 'virtual:flamme/manifest';",
+      'export const checkedRecords: readonly FlammeRoute[] = records;',
+      'export const checkedVirtual = { cacheKeys, defaultKeys, scalars, snapshotScope, routes, pages, manifest };',
+      '',
+    ].join('\n');
+    writeFileSync(join(consumerDir, 'virtual-client-check.ts'), virtualCheck);
+  }
   writeExportsCheck(consumerDir, 'exports-nuxt.ts', nuxtSpecifiers, runtimeExports);
 
   const observerCheckSource = [
@@ -580,7 +608,12 @@ try {
           allowImportingTsExtensions: true,
           types: ['node'],
         },
-        include: ['exports.ts', 'observer-check.ts', 'smoke.ts'],
+        include: [
+          'exports.ts',
+          'observer-check.ts',
+          'smoke.ts',
+          ...(typesOnlySpecifiers.length > 0 ? ['virtual-client-check.ts'] : []),
+        ],
       },
       null,
       2,
