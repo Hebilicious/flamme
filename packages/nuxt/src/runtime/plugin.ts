@@ -33,12 +33,33 @@ import {
   prefetchLinks,
 } from '#build/flamme.mjs';
 
-import { installFlamme, onResponseEnd } from './setup.js';
+import {
+  installFlamme,
+  onResponseEnd,
+  prepareFlammeClientConfigs,
+  type FlammeClientConfigContext,
+} from './setup.js';
+
+declare module 'nuxt/app' {
+  interface RuntimeNuxtHooks {
+    /** Customize each Flamme client's endpoint, dynamic headers, subscribe transport, plugins, or fetch transport before creation. */
+    'flamme:config': (context: FlammeClientConfigContext) => void | Promise<void>;
+  }
+}
 
 export default defineNuxtPlugin({
   name: 'flamme',
   dependsOn: ['nuxt:router'],
-  setup(nuxtApp) {
+  async setup(nuxtApp) {
+    const runtimeConfig = useRuntimeConfig();
+    const publicFlammeConfig = runtimeConfig.public['flamme'];
+    const serverFlammeConfig = import.meta.server ? runtimeConfig['flamme'] : undefined;
+    const configureClient = await prepareFlammeClientConfigs(nuxtApp, {
+      server: import.meta.server,
+      clients,
+      config: publicFlammeConfig,
+      serverConfig: serverFlammeConfig,
+    });
     const flamme = installFlamme(nuxtApp, {
       server: import.meta.server,
       clients,
@@ -46,7 +67,9 @@ export default defineNuxtPlugin({
       prefetchLinks,
       devtools,
       local: import.meta.server ? false : local,
-      config: useRuntimeConfig().public['flamme'],
+      config: publicFlammeConfig,
+      serverConfig: serverFlammeConfig,
+      configureClient,
       headers: import.meta.server ? useRequestHeaders([...forwardHeaders]) : {},
       requestOrigin: import.meta.server ? useRequestURL().origin : undefined,
       forwardHeadersTo,

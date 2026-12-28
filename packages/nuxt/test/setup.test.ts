@@ -3,7 +3,7 @@
  * payload written when the server render ends and hydrated in the browser, the container disposed
  * with its request, and `NuxtLink`'s prefetch answered with the target page's reads.
  */
-import type { Artifact } from '@flamme-graphql/runtime';
+import type { Artifact, ClientPlugin, SubscribeFn } from '@flamme-graphql/runtime';
 import { EventEmitter } from 'node:events';
 
 import { createLocalFirst } from '@flamme-graphql/local';
@@ -11,13 +11,15 @@ import { ClientDisposedError } from '@flamme-graphql/runtime';
 import { DataLoaderPlugin, QueryLoaderError, queryLoader } from '@flamme-graphql/router';
 import { createApp } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   endpointsOf,
   forwardsHeadersTo,
   installFlamme,
   onResponseEnd,
+  prepareFlammeClientConfigs,
+  type FlammeClientConfigContext,
   type NuxtAppLike,
 } from '../src/runtime/setup.js';
 import type { RawFetch } from '../src/runtime/transport.js';
@@ -105,13 +107,47 @@ function payloadEntry(app: NuxtAppLike, name: string): unknown {
 }
 
 /** Extracts numeric `variables.id` from a JSON GraphQL request body, defaulting to `1`. */
-function idFromBody(body: string): number {
+function idFromBody(body: string | FormData): number {
+  if (typeof body !== 'string') {
+    return 1;
+  }
   const parsed: unknown = JSON.parse(body);
   const vars: unknown =
     typeof parsed === 'object' && parsed !== null ? Reflect.get(parsed, 'variables') : undefined;
   const raw: unknown =
     typeof vars === 'object' && vars !== null ? Reflect.get(vars, 'id') : undefined;
   return typeof raw === 'number' ? raw : 1;
+}
+
+function mediaArtifact<Field extends string>(
+  name: string,
+  field: Field,
+): Artifact<'query', { readonly media: Record<Field, string> }> {
+  return {
+    name,
+    kind: 'query',
+    hash: name.toLowerCase(),
+    raw: `query ${name} { media { __typename ${field} } }`,
+    rootType: 'Query',
+    selection: {
+      fields: {
+        media: {
+          type: 'SpeciesMedia',
+          modifiers: 'SpeciesMedia!',
+          keyRaw: 'media',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              [field]: { type: 'String', modifiers: 'String!', keyRaw: field, visible: true },
+            },
+          },
+        },
+      },
+    },
+    stripVariables: [],
+    pluginData: {},
+  };
 }
 
 const SINGLE = [{ name: undefined, keys: {}, defaultKeys: ['id'] }] as const;
@@ -629,7 +665,7 @@ describe('the runtime config the module wrote', () => {
     await firstBrowser.local!.persist();
     firstBrowser.dispose();
 
-    const replayedBodies: string[] = [];
+    const replayedBodies: (string | FormData)[] = [];
     const hydratedBrowser = installFlamme(nuxtApp({ flamme: ssrApp.payload['flamme'] }), {
       server: false,
       clients: CLIENTS,
@@ -677,5 +713,203 @@ describe('the runtime config the module wrote', () => {
       item: { id: 2, name: 'Confirmed Item 2' },
     });
     hydratedBrowser.dispose();
+  });
+
+  it('wires mergeTypes from build clients into createFlamme so opted-in embedded types merge without warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const mediaA = mediaArtifact('MediaA', 'thumb');
+      const mediaB = mediaArtifact('MediaB', 'full');
+      const flamme = installFlamme(nuxtApp(), {
+        server: false,
+        clients: [{ name: undefined, keys: {}, mergeTypes: ['SpeciesMedia'], defaultKeys: ['id'] }],
+        payloadKey: 'flamme',
+        config: { endpoint: '/graphql' },
+        headers: {},
+        fetch: (_url, options) => {
+          const body = typeof options.body === 'string' ? options.body : '';
+          const data = body.includes('MediaA')
+            ? { media: { __typename: 'SpeciesMedia', thumb: 't.png' } }
+            : { media: { __typename: 'SpeciesMedia', full: 'f.png' } };
+          const response = new Response(JSON.stringify({ data }), {
+            headers: { 'content-type': 'application/json' },
+          });
+          return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+        },
+        router: createRouter({ history: createMemoryHistory(), routes: [] }),
+      });
+
+      await flamme.client.query(mediaA, {});
+      await flamme.client.query(mediaB, {});
+
+      expect(flamme.client.readQuery(mediaA, {}).data).toEqual({ media: { thumb: 't.png' } });
+      expect(flamme.client.readQuery(mediaB, {}).data).toEqual({ media: { full: 'f.png' } });
+      expect(warn).not.toHaveBeenCalled();
+      flamme.dispose();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('uses split ssrEndpoint/ssrEndpoints on the server while keeping browser requests on endpoint/endpoints', async () => {
+    const serverFetch = rawFetch('Server');
+    const serverFlamme = installFlamme(nuxtApp(), {
+      server: true,
+      clients: [
+        { name: 'shop', keys: {}, defaultKeys: ['id'] },
+        { name: 'cms', keys: {}, defaultKeys: ['id'] },
+      ],
+      payloadKey: 'flamme',
+      config: {
+        endpoint: 'https://public.example/graphql',
+        endpoints: { shop: 'https://public.example/shop', cms: 'https://public.example/cms' },
+      },
+      serverConfig: {
+        ssrEndpoint: 'http://internal:4000/graphql',
+        ssrEndpoints: { shop: 'http://internal-shop:4001/graphql' },
+      },
+      headers: { cookie: 'session=secret' },
+      requestOrigin: 'https://public.example',
+      forwardHeadersTo: ['http://internal-shop:4001'],
+      fetch: serverFetch.fetch,
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    await serverFlamme.clients['shop']!.query(SITE, {});
+    await serverFlamme.clients['cms']!.query(SITE, {});
+    expect(serverFetch.urls).toEqual([
+      'http://internal-shop:4001/graphql',
+      'http://internal:4000/graphql',
+    ]);
+    expect(serverFetch.headers[0]?.['cookie']).toBe('session=secret');
+    expect(serverFetch.headers[1]?.['cookie']).toBeUndefined();
+    serverFlamme.dispose();
+
+    const browserFetch = rawFetch('Browser');
+    const browserFlamme = installFlamme(nuxtApp(), {
+      server: false,
+      clients: [
+        { name: 'shop', keys: {}, defaultKeys: ['id'] },
+        { name: 'cms', keys: {}, defaultKeys: ['id'] },
+      ],
+      payloadKey: 'flamme',
+      config: {
+        endpoint: 'https://public.example/graphql',
+        endpoints: { shop: 'https://public.example/shop', cms: 'https://public.example/cms' },
+      },
+      serverConfig: {
+        ssrEndpoint: 'http://internal:4000/graphql',
+      },
+      headers: {},
+      fetch: browserFetch.fetch,
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    await browserFlamme.clients['shop']!.query(SITE, {});
+    await browserFlamme.clients['cms']!.query(SITE, {});
+    expect(browserFetch.urls).toEqual([
+      'https://public.example/shop',
+      'https://public.example/cms',
+    ]);
+    browserFlamme.dispose();
+  });
+
+  it('applies async flamme:config hook for dynamic headers, subscribe transport, plugins, and origin-safe endpoint overrides', async () => {
+    const app = nuxtApp();
+    const hookCalls: string[] = [];
+    const pluginEvents: string[] = [];
+    const subscribedOps: string[] = [];
+    const customPlugin: ClientPlugin = {
+      name: 'audit',
+      beforeNetwork: (ctx) => {
+        pluginEvents.push(`before:${ctx.artifact.name}`);
+      },
+      end: (ctx) => {
+        pluginEvents.push(`end:${ctx.artifact.name}`);
+      },
+    };
+    const subscribe: SubscribeFn = (req, subscriber) => {
+      subscribedOps.push(req.operationName);
+      subscriber.next({ data: { ping: 'pong' } });
+      return () => undefined;
+    };
+
+    const hookableApp: NuxtAppLike = {
+      ...app,
+      async callHook(_name: 'flamme:config', ctx: FlammeClientConfigContext) {
+        await Promise.resolve();
+        hookCalls.push(`${String(ctx.name)}:${String(ctx.server)}:${ctx.endpoint}`);
+        ctx.endpoint = 'https://external.example/graphql';
+        ctx.headers = async (req) => ({
+          authorization: `Bearer dynamic-${req.operationName}`,
+        });
+        ctx.subscribe = subscribe;
+        ctx.plugins.push(customPlugin);
+      },
+    };
+
+    const configureClient = await prepareFlammeClientConfigs(hookableApp, {
+      server: true,
+      clients: SINGLE,
+      config: { endpoint: '/graphql' },
+      serverConfig: { ssrEndpoint: 'http://internal:4000/graphql' },
+    });
+
+    const mockFetch = rawFetch('Hooked');
+    const flamme = installFlamme(hookableApp, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      serverConfig: { ssrEndpoint: 'http://internal:4000/graphql' },
+      configureClient,
+      headers: { cookie: 'session=1' },
+      requestOrigin: 'https://app.example',
+      fetch: mockFetch.fetch,
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    await flamme.client.query(SITE, {});
+    expect(hookCalls).toEqual(['undefined:true:http://internal:4000/graphql']);
+    expect(mockFetch.urls).toEqual(['https://external.example/graphql']);
+    expect(mockFetch.headers[0]?.['cookie']).toBeUndefined();
+    expect(mockFetch.headers[0]?.['authorization']).toBe('Bearer dynamic-Site');
+    expect(pluginEvents).toEqual(['before:Site', 'end:Site']);
+
+    const PING_SUB: Artifact<'subscription', { readonly ping: string }> = {
+      name: 'Ping',
+      kind: 'subscription',
+      hash: 'ping',
+      raw: 'subscription Ping { ping }',
+      rootType: 'Subscription',
+      selection: {
+        fields: {
+          ping: { type: 'String', modifiers: 'String!', keyRaw: 'ping', visible: true },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+    const seen: (string | undefined)[] = [];
+    let markDelivered!: () => void;
+    const delivered = new Promise<void>((resolve) => {
+      markDelivered = resolve;
+    });
+    const close = flamme.client.subscribe(
+      PING_SUB,
+      {},
+      {
+        next: () => undefined,
+        payload: (res) => {
+          seen.push(res.data?.ping);
+          markDelivered();
+        },
+      },
+    );
+    await delivered;
+    expect(subscribedOps).toEqual(['Ping']);
+    expect(seen).toEqual(['pong']);
+    close();
+    flamme.dispose();
   });
 });
