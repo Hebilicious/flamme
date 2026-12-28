@@ -323,6 +323,9 @@ describe('codegen failure edges', () => {
       expect(ctx.warnings.join('\n')).toContain('FLM1007');
       expect(sent[0]).toMatchObject({ type: 'error' });
       expect(state.runner).toBeDefined();
+      await expect(
+        runTransform(state, ctx, 'export const ok = 1;\n', join(project.dir, 'src/unrelated.ts')),
+      ).resolves.toBeNull();
     } finally {
       await project.cleanup();
     }
