@@ -45,7 +45,6 @@ import { sameVariables } from './cache/read.js';
 import { buildRequest, marshalInputs } from './variables.js';
 import {
   isClientDisposed,
-  mutationPolicy,
   emptyResult,
   clientRequests,
   clientFragmentStatus,
@@ -100,6 +99,8 @@ export interface QueryLifecycleOptions<TData> {
   readonly onSubscriptionClose?: () => void;
   /** `Client.subscribe`'s accepted transport payload hook (additive). */
   readonly onSubscriptionPayload?: (result: QueryResult<TData>) => void;
+  /** `true` for one-shot calls (`Client.query`/`Client.mutate`) that await network settlement even under `CacheAndNetwork`. */
+  readonly awaitNetwork?: boolean;
 }
 
 /** The lifecycle every store is built on in v1. */
@@ -123,10 +124,13 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #onSubscriptionOpen: (() => void) | undefined;
   readonly #onSubscriptionClose: (() => void) | undefined;
   readonly #onSubscriptionPayload: ((result: QueryResult<TData>) => void) | undefined;
+  readonly #awaitNetwork: boolean;
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
   #subscriptionPolicy: CachePolicy | null = null;
+  #requestContext: Readonly<Record<string, unknown>> | undefined;
+  #requestHeaders: Readonly<Record<string, string>> | undefined;
   #resending = false;
   #partialRecoveryAttempted = false;
   #retainedData: TData | null = null;
@@ -149,6 +153,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#onSubscriptionOpen = options.onSubscriptionOpen;
     this.#onSubscriptionClose = options.onSubscriptionClose;
     this.#onSubscriptionPayload = options.onSubscriptionPayload;
+    this.#awaitNetwork = options.awaitNetwork === true;
     this.#variables =
       preMarshalled ??
       resolveInputVariables(
@@ -362,12 +367,15 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const resolved = this.#resending
       ? variables
       : resolveInputVariables(artifact, variables, client.config.scalars);
-    const fallback =
-      artifact.kind === 'mutation' ? mutationPolicy(client) : client.config.cachePolicy;
+    const fallback = artifact.kind === 'mutation' ? 'NetworkOnly' : client.config.cachePolicy;
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
     if (!this.#resending) {
       this.#subscriptionPolicy = policy;
       this.#partialRecoveryAttempted = false;
+      if (!setup && !pageRequest) {
+        this.#requestContext = options.context;
+        this.#requestHeaders = options.headers;
+      }
     }
     const subscriptionPolicy = this.#subscriptionPolicy ?? policy;
     const previousRequestId = this.#requestId;
@@ -387,7 +395,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const before = this.#result;
     this.#silentRequestId = send.silenceEcho === true ? requestId : null;
 
-    const entry = setup ? null : this.#acquire(artifact, resolved, controller, requestId);
+    const entry = setup
+      ? null
+      : this.#acquire(artifact, resolved, controller, requestId, options.context, options.headers);
     const joined = entry !== null && entry.controller !== controller;
     const cause: RequestCause | undefined =
       DEV && !setup ? (options.cause ?? { reason: 'manual' }) : undefined;
@@ -505,7 +515,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         DEV && correlationId !== undefined && cause !== undefined && causes !== undefined
           ? { correlationId, cause, causes, startedAt, ctx }
           : undefined;
-      if (policy === 'CacheAndNetwork' && !pageRequest) {
+      if (policy === 'CacheAndNetwork' && !pageRequest && !this.#awaitNetwork) {
         this.#seed(ctx, true);
         const background = runPipeline(this.#plugins, ctx, { setup: false });
         void this.#complete(background, entry, requestId, generation, before, traceMeta);
@@ -569,6 +579,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#generation += 1;
     this.#silentRequestId = null;
     this.#partialRecoveryAttempted = false;
+    this.#requestContext = undefined;
+    this.#requestHeaders = undefined;
     this.#controller?.abort();
     this.#controller = null;
     this.#subscription?.();
@@ -654,6 +666,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       policy: init.policy,
       subscriptionPolicy: init.subscriptionPolicy ?? init.policy,
       signal: init.controller.signal,
+      ...(init.options.context === undefined ? {} : { context: init.options.context }),
+      ...(init.options.headers === undefined ? {} : { headers: init.options.headers }),
       requestId: init.requestId,
       ...(DEV && init.correlationId !== undefined ? { correlationId: init.correlationId } : {}),
       ...(DEV && init.cause !== undefined ? { cause: init.cause } : {}),
@@ -681,7 +695,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       commitBackground: (patch) => this.#write(patch, false),
       fetchNetwork: async (): Promise<TransportResponse> =>
         this.#client.config.fetch(
-          buildRequest(this.#artifact, init.resolved),
+          {
+            ...buildRequest(this.#artifact, init.resolved),
+            ...(init.options.context === undefined ? {} : { context: init.options.context }),
+            ...(init.options.headers === undefined ? {} : { headers: init.options.headers }),
+          },
           init.controller.signal,
         ),
       installSubscription: (dispose) => this.#installSubscription(dispose),
@@ -690,6 +708,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         this.#resending = true;
         const pending = this.fetch(this.#variables, {
           policy,
+          ...(this.#requestContext === undefined ? {} : { context: this.#requestContext }),
+          ...(this.#requestHeaders === undefined ? {} : { headers: this.#requestHeaders }),
           ...(DEV ? { cause: { reason: 'refetch' } } : {}),
         });
         this.#resending = false;
@@ -726,12 +746,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     variables: Variables,
     controller: AbortController,
     requestId: number,
+    context: Readonly<Record<string, unknown>> | undefined,
+    headers: Readonly<Record<string, string>> | undefined,
   ): InFlightRequest<TData> | null {
     const registry = this.#requests;
     if (registry === undefined) {
       return null;
     }
-    const key = requestKey(artifact, variables);
+    const key = requestKey(artifact, variables, context, headers);
     const existing = registry.get<TData>(key);
     if (existing === undefined) {
       return registry.create<TData>(key, requestId, controller);
