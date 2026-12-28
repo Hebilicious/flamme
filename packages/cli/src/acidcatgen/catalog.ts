@@ -1409,6 +1409,142 @@ const $def_SchemaError = {
   "type": "object"
 } as const;
 
+const $def_SkippedFragment = {
+  "additionalProperties": false,
+  "properties": {
+    "file": {
+      "type": "string"
+    },
+    "fragment": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "fragment",
+    "file",
+    "owner",
+    "reason"
+  ],
+  "type": "object"
+} as const;
+
+const $def_TsDiagnostic = {
+  "additionalProperties": false,
+  "properties": {
+    "category": {
+      "enum": [
+        "error",
+        "warning",
+        "suggestion",
+        "message"
+      ]
+    },
+    "code": {
+      "type": "integer"
+    },
+    "column": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "file": {
+      "type": "string"
+    },
+    "line": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "message": {
+      "type": "string"
+    },
+    "project": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "category",
+    "source",
+    "message"
+  ],
+  "type": "object"
+} as const;
+
+const $def_TypeScriptUnavailable = {
+  "additionalProperties": false,
+  "properties": {
+    "_tag": {
+      "const": "TypeScriptUnavailable"
+    },
+    "code": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "_tag",
+    "code",
+    "message"
+  ],
+  "type": "object"
+} as const;
+
+const $def_UnreadFieldsSummary = {
+  "additionalProperties": false,
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "fragmentsAnalyzed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fragmentsSkipped": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "skipReason": {
+      "type": "string"
+    },
+    "skipped": {
+      "type": "boolean"
+    },
+    "skippedFragments": {
+      "items": {
+        "$ref": "#/$defs/SkippedFragment"
+      },
+      "type": "array"
+    },
+    "suppressed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "warnings": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "enabled",
+    "skipped",
+    "fragmentsAnalyzed",
+    "fragmentsSkipped",
+    "warnings",
+    "suppressed"
+  ],
+  "type": "object"
+} as const;
+
 const $def_UsageEntry = {
   "additionalProperties": false,
   "properties": {
@@ -1567,6 +1703,10 @@ export const $defs = {
   "RootFieldOverlap": $def_RootFieldOverlap,
   "RootFieldSelectionSite": $def_RootFieldSelectionSite,
   "SchemaError": $def_SchemaError,
+  "SkippedFragment": $def_SkippedFragment,
+  "TsDiagnostic": $def_TsDiagnostic,
+  "TypeScriptUnavailable": $def_TypeScriptUnavailable,
+  "UnreadFieldsSummary": $def_UnreadFieldsSummary,
   "UsageEntry": $def_UsageEntry,
   "UsageSite": $def_UsageSite,
 } as const;
@@ -3371,6 +3511,198 @@ function checkSchemaError(value: unknown, path: Path, issues: Issues): value is 
 }
 export const SchemaError = standard(checkSchemaError, { "$ref":"#/$defs/SchemaError", $defs: { "SchemaError": $def_SchemaError } });
 
+export type SkippedFragment = { readonly "file": string; readonly "fragment": string; readonly "owner": string; readonly "reason": string };
+function checkSkippedFragment(value: unknown, path: Path, issues: Issues): value is SkippedFragment {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "fragment")) report(issues, path, "must have the property \"fragment\"");
+    if (!Object.hasOwn(value, "file")) report(issues, path, "must have the property \"file\"");
+    if (!Object.hasOwn(value, "owner")) report(issues, path, "must have the property \"owner\"");
+    if (!Object.hasOwn(value, "reason")) report(issues, path, "must have the property \"reason\"");
+    if (Object.hasOwn(value, "file")) {
+      const value1 = value["file"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "fragment")) {
+      const value2 = value["fragment"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "fragment"], "must be a string");
+    }
+    if (Object.hasOwn(value, "owner")) {
+      const value3 = value["owner"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "owner"], "must be a string");
+    }
+    if (Object.hasOwn(value, "reason")) {
+      const value4 = value["reason"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "reason"], "must be a string");
+    }
+    for (const key5 of Object.keys(value)) {
+      if (!(["file","fragment","owner","reason"].includes(key5))) {
+        report(issues, [...path, key5], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const SkippedFragment = standard(checkSkippedFragment, { "$ref":"#/$defs/SkippedFragment", $defs: { "SkippedFragment": $def_SkippedFragment } });
+
+export type TsDiagnostic = { readonly "category": "error" | "warning" | "suggestion" | "message"; readonly "code": number; readonly "column"?: number; readonly "file"?: string; readonly "line"?: number; readonly "message": string; readonly "project"?: string; readonly "source": string };
+function checkTsDiagnostic(value: unknown, path: Path, issues: Issues): value is TsDiagnostic {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "code")) report(issues, path, "must have the property \"code\"");
+    if (!Object.hasOwn(value, "category")) report(issues, path, "must have the property \"category\"");
+    if (!Object.hasOwn(value, "source")) report(issues, path, "must have the property \"source\"");
+    if (!Object.hasOwn(value, "message")) report(issues, path, "must have the property \"message\"");
+    if (Object.hasOwn(value, "category")) {
+      const value1 = value["category"];
+      if (!(value1 === "error" || value1 === "warning" || value1 === "suggestion" || value1 === "message")) report(issues, [...path, "category"], "must be one of \"error\", \"warning\", \"suggestion\", \"message\"");
+    }
+    if (Object.hasOwn(value, "code")) {
+      const value2 = value["code"];
+      if (!Number.isInteger(value2)) report(issues, [...path, "code"], "must be an integer");
+    }
+    if (Object.hasOwn(value, "column")) {
+      const value3 = value["column"];
+      if (!Number.isInteger(value3)) report(issues, [...path, "column"], "must be an integer");
+      if (typeof value3 === "number") {
+        if (value3 < 1) report(issues, [...path, "column"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "file")) {
+      const value4 = value["file"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "line")) {
+      const value5 = value["line"];
+      if (!Number.isInteger(value5)) report(issues, [...path, "line"], "must be an integer");
+      if (typeof value5 === "number") {
+        if (value5 < 1) report(issues, [...path, "line"], "must be at least 1");
+      }
+    }
+    if (Object.hasOwn(value, "message")) {
+      const value6 = value["message"];
+      if (!(typeof value6 === "string")) report(issues, [...path, "message"], "must be a string");
+    }
+    if (Object.hasOwn(value, "project")) {
+      const value7 = value["project"];
+      if (!(typeof value7 === "string")) report(issues, [...path, "project"], "must be a string");
+    }
+    if (Object.hasOwn(value, "source")) {
+      const value8 = value["source"];
+      if (!(typeof value8 === "string")) report(issues, [...path, "source"], "must be a string");
+    }
+    for (const key9 of Object.keys(value)) {
+      if (!(["category","code","column","file","line","message","project","source"].includes(key9))) {
+        report(issues, [...path, key9], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const TsDiagnostic = standard(checkTsDiagnostic, { "$ref":"#/$defs/TsDiagnostic", $defs: { "TsDiagnostic": $def_TsDiagnostic } });
+
+export type TypeScriptUnavailable = { readonly "_tag": "TypeScriptUnavailable"; readonly "code": string; readonly "message": string };
+function checkTypeScriptUnavailable(value: unknown, path: Path, issues: Issues): value is TypeScriptUnavailable {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "_tag")) report(issues, path, "must have the property \"_tag\"");
+    if (!Object.hasOwn(value, "code")) report(issues, path, "must have the property \"code\"");
+    if (!Object.hasOwn(value, "message")) report(issues, path, "must have the property \"message\"");
+    if (Object.hasOwn(value, "_tag")) {
+      const value1 = value["_tag"];
+      if (!equalsOneOf(value1, ["TypeScriptUnavailable"])) report(issues, [...path, "_tag"], "must be \"TypeScriptUnavailable\"");
+    }
+    if (Object.hasOwn(value, "code")) {
+      const value2 = value["code"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "code"], "must be a string");
+    }
+    if (Object.hasOwn(value, "message")) {
+      const value3 = value["message"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "message"], "must be a string");
+    }
+    for (const key4 of Object.keys(value)) {
+      if (!(["_tag","code","message"].includes(key4))) {
+        report(issues, [...path, key4], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const TypeScriptUnavailable = standard(checkTypeScriptUnavailable, { "$ref":"#/$defs/TypeScriptUnavailable", $defs: { "TypeScriptUnavailable": $def_TypeScriptUnavailable } });
+
+export type UnreadFieldsSummary = { readonly "enabled": boolean; readonly "fragmentsAnalyzed": number; readonly "fragmentsSkipped": number; readonly "skipReason"?: string; readonly "skipped": boolean; readonly "skippedFragments"?: ReadonlyArray<SkippedFragment>; readonly "suppressed": number; readonly "warnings": number };
+function checkUnreadFieldsSummary(value: unknown, path: Path, issues: Issues): value is UnreadFieldsSummary {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "enabled")) report(issues, path, "must have the property \"enabled\"");
+    if (!Object.hasOwn(value, "skipped")) report(issues, path, "must have the property \"skipped\"");
+    if (!Object.hasOwn(value, "fragmentsAnalyzed")) report(issues, path, "must have the property \"fragmentsAnalyzed\"");
+    if (!Object.hasOwn(value, "fragmentsSkipped")) report(issues, path, "must have the property \"fragmentsSkipped\"");
+    if (!Object.hasOwn(value, "warnings")) report(issues, path, "must have the property \"warnings\"");
+    if (!Object.hasOwn(value, "suppressed")) report(issues, path, "must have the property \"suppressed\"");
+    if (Object.hasOwn(value, "enabled")) {
+      const value1 = value["enabled"];
+      if (!(typeof value1 === "boolean")) report(issues, [...path, "enabled"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "fragmentsAnalyzed")) {
+      const value2 = value["fragmentsAnalyzed"];
+      if (!Number.isInteger(value2)) report(issues, [...path, "fragmentsAnalyzed"], "must be an integer");
+      if (typeof value2 === "number") {
+        if (value2 < 0) report(issues, [...path, "fragmentsAnalyzed"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "fragmentsSkipped")) {
+      const value3 = value["fragmentsSkipped"];
+      if (!Number.isInteger(value3)) report(issues, [...path, "fragmentsSkipped"], "must be an integer");
+      if (typeof value3 === "number") {
+        if (value3 < 0) report(issues, [...path, "fragmentsSkipped"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "skipReason")) {
+      const value4 = value["skipReason"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "skipReason"], "must be a string");
+    }
+    if (Object.hasOwn(value, "skipped")) {
+      const value5 = value["skipped"];
+      if (!(typeof value5 === "boolean")) report(issues, [...path, "skipped"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "skippedFragments")) {
+      const value6 = value["skippedFragments"];
+      if (!Array.isArray(value6)) report(issues, [...path, "skippedFragments"], "must be an array");
+      if (Array.isArray(value6)) {
+        for (const [index7, item8] of value6.entries()) {
+          checkSkippedFragment(item8, [...path, "skippedFragments", index7], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "suppressed")) {
+      const value9 = value["suppressed"];
+      if (!Number.isInteger(value9)) report(issues, [...path, "suppressed"], "must be an integer");
+      if (typeof value9 === "number") {
+        if (value9 < 0) report(issues, [...path, "suppressed"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "warnings")) {
+      const value10 = value["warnings"];
+      if (!Number.isInteger(value10)) report(issues, [...path, "warnings"], "must be an integer");
+      if (typeof value10 === "number") {
+        if (value10 < 0) report(issues, [...path, "warnings"], "must be at least 0");
+      }
+    }
+    for (const key11 of Object.keys(value)) {
+      if (!(["enabled","fragmentsAnalyzed","fragmentsSkipped","skipReason","skipped","skippedFragments","suppressed","warnings"].includes(key11))) {
+        report(issues, [...path, key11], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const UnreadFieldsSummary = standard(checkUnreadFieldsSummary, { "$ref":"#/$defs/UnreadFieldsSummary", $defs: { "SkippedFragment": $def_SkippedFragment, "UnreadFieldsSummary": $def_UnreadFieldsSummary } });
+
 export type UsageEntry = { readonly "aliases": ReadonlyArray<string>; readonly "client"?: string; readonly "coordinate": string; readonly "deprecated": boolean; readonly "deprecationReason"?: string; readonly "memberKind": "field" | "inputField" | "enumValue" | "unionMember"; readonly "name": string; readonly "operations": ReadonlyArray<string>; readonly "parentKind": "object" | "interface" | "union" | "enum" | "input"; readonly "parentType": string; readonly "sites": ReadonlyArray<UsageSite>; readonly "type": string; readonly "used": boolean };
 function checkUsageEntry(value: unknown, path: Path, issues: Issues): value is UsageEntry {
   const count = issues.length;
@@ -4327,6 +4659,135 @@ function checkProjectInitOutput(value: unknown, path: Path, issues: Issues): val
 }
 export const ProjectInitOutput = standard(checkProjectInitOutput, { "additionalProperties":false,"properties":{"changes":{"items":{"$ref":"#/$defs/InitChange"},"type":"array"},"dryRun":{"type":"boolean"}},"required":["dryRun","changes"],"type":"object", $defs: { "InitChange": $def_InitChange } });
 
+export type ProjectTypecheckInput = { readonly "client"?: string; readonly "config"?: string; readonly "failOn"?: "error" | "warning"; readonly "includeKeys"?: boolean; readonly "noUnreadFields"?: boolean; readonly "project"?: ReadonlyArray<string>; readonly "unreadFieldsOnly"?: boolean };
+function checkProjectTypecheckInput(value: unknown, path: Path, issues: Issues): value is ProjectTypecheckInput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (Object.hasOwn(value, "client")) {
+      const value1 = value["client"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "client"], "must be a string");
+      if (typeof value1 === "string") {
+        if (Array.from(value1).length < 1) report(issues, [...path, "client"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "config")) {
+      const value2 = value["config"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "config"], "must be a string");
+      if (typeof value2 === "string") {
+        if (Array.from(value2).length < 1) report(issues, [...path, "config"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "failOn")) {
+      const value3 = value["failOn"];
+      if (!(value3 === "error" || value3 === "warning")) report(issues, [...path, "failOn"], "must be one of \"error\", \"warning\"");
+    }
+    if (Object.hasOwn(value, "includeKeys")) {
+      const value4 = value["includeKeys"];
+      if (!(typeof value4 === "boolean")) report(issues, [...path, "includeKeys"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "noUnreadFields")) {
+      const value5 = value["noUnreadFields"];
+      if (!(typeof value5 === "boolean")) report(issues, [...path, "noUnreadFields"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "project")) {
+      const value6 = value["project"];
+      if (!Array.isArray(value6)) report(issues, [...path, "project"], "must be an array");
+      if (Array.isArray(value6)) {
+        for (const [index7, item8] of value6.entries()) {
+          if (!(typeof item8 === "string")) report(issues, [...path, "project", index7], "must be a string");
+          if (typeof item8 === "string") {
+            if (Array.from(item8).length < 1) report(issues, [...path, "project", index7], "must have at least 1 characters");
+          }
+        }
+      }
+    }
+    if (Object.hasOwn(value, "unreadFieldsOnly")) {
+      const value9 = value["unreadFieldsOnly"];
+      if (!(typeof value9 === "boolean")) report(issues, [...path, "unreadFieldsOnly"], "must be a boolean");
+    }
+    for (const key10 of Object.keys(value)) {
+      if (!(["client","config","failOn","includeKeys","noUnreadFields","project","unreadFieldsOnly"].includes(key10))) {
+        report(issues, [...path, key10], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ProjectTypecheckInput = standard(checkProjectTypecheckInput, {"additionalProperties":false,"properties":{"client":{"description":"Scope the command to one client of a multi-client project.","minLength":1,"type":"string"},"config":{"description":"Use an explicit config file instead of searching.","minLength":1,"type":"string"},"failOn":{"description":"Minimum diagnostic severity that returns a negative verdict (exit 1). Defaults to error.","enum":["error","warning"]},"includeKeys":{"description":"Also report FLM1080 info diagnostics for unread explicit cache-key and __typename selections.","type":"boolean"},"noUnreadFields":{"description":"Skip unread fragment field analysis and run TypeScript diagnostics only.","type":"boolean"},"project":{"description":"Tsconfig file or directory path(s) to check (repeatable; shorthand -p on CLI). Defaults to tsconfig.json and auto-expands solution-style references.","items":{"minLength":1,"type":"string"},"type":"array"},"unreadFieldsOnly":{"description":"Skip TypeScript compiler diagnostics and run unread fragment field analysis only.","type":"boolean"}},"type":"object"});
+
+export type ProjectTypecheckOutput = { readonly "client"?: string; readonly "diagnostics": ReadonlyArray<Diagnostic>; readonly "failOn": "error" | "warning"; readonly "ok": boolean; readonly "projects": ReadonlyArray<string>; readonly "tsDiagnostics": ReadonlyArray<TsDiagnostic>; readonly "unreadFields": UnreadFieldsSummary };
+function checkProjectTypecheckOutput(value: unknown, path: Path, issues: Issues): value is ProjectTypecheckOutput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "ok")) report(issues, path, "must have the property \"ok\"");
+    if (!Object.hasOwn(value, "failOn")) report(issues, path, "must have the property \"failOn\"");
+    if (!Object.hasOwn(value, "projects")) report(issues, path, "must have the property \"projects\"");
+    if (!Object.hasOwn(value, "tsDiagnostics")) report(issues, path, "must have the property \"tsDiagnostics\"");
+    if (!Object.hasOwn(value, "diagnostics")) report(issues, path, "must have the property \"diagnostics\"");
+    if (!Object.hasOwn(value, "unreadFields")) report(issues, path, "must have the property \"unreadFields\"");
+    if (Object.hasOwn(value, "client")) {
+      const value1 = value["client"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "diagnostics")) {
+      const value2 = value["diagnostics"];
+      if (!Array.isArray(value2)) report(issues, [...path, "diagnostics"], "must be an array");
+      if (Array.isArray(value2)) {
+        for (const [index3, item4] of value2.entries()) {
+          checkDiagnostic(item4, [...path, "diagnostics", index3], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "failOn")) {
+      const value5 = value["failOn"];
+      if (!(value5 === "error" || value5 === "warning")) report(issues, [...path, "failOn"], "must be one of \"error\", \"warning\"");
+    }
+    if (Object.hasOwn(value, "ok")) {
+      const value6 = value["ok"];
+      if (!(typeof value6 === "boolean")) report(issues, [...path, "ok"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "projects")) {
+      const value7 = value["projects"];
+      if (!Array.isArray(value7)) report(issues, [...path, "projects"], "must be an array");
+      if (Array.isArray(value7)) {
+        for (const [index8, item9] of value7.entries()) {
+          if (!(typeof item9 === "string")) report(issues, [...path, "projects", index8], "must be a string");
+        }
+      }
+    }
+    if (Object.hasOwn(value, "tsDiagnostics")) {
+      const value10 = value["tsDiagnostics"];
+      if (!Array.isArray(value10)) report(issues, [...path, "tsDiagnostics"], "must be an array");
+      if (Array.isArray(value10)) {
+        for (const [index11, item12] of value10.entries()) {
+          checkTsDiagnostic(item12, [...path, "tsDiagnostics", index11], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "unreadFields")) {
+      const value13 = value["unreadFields"];
+      checkUnreadFieldsSummary(value13, [...path, "unreadFields"], issues);
+    }
+    for (const key14 of Object.keys(value)) {
+      if (!(["client","diagnostics","failOn","ok","projects","tsDiagnostics","unreadFields"].includes(key14))) {
+        report(issues, [...path, key14], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ProjectTypecheckOutput = standard(checkProjectTypecheckOutput, { "additionalProperties":false,"properties":{"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"failOn":{"enum":["error","warning"]},"ok":{"type":"boolean"},"projects":{"items":{"type":"string"},"type":"array"},"tsDiagnostics":{"items":{"$ref":"#/$defs/TsDiagnostic"},"type":"array"},"unreadFields":{"$ref":"#/$defs/UnreadFieldsSummary"}},"required":["ok","failOn","projects","tsDiagnostics","diagnostics","unreadFields"],"type":"object", $defs: { "Diagnostic": $def_Diagnostic, "SkippedFragment": $def_SkippedFragment, "TsDiagnostic": $def_TsDiagnostic, "UnreadFieldsSummary": $def_UnreadFieldsSummary } });
+
+export type FailureTypeScriptUnavailable = TypeScriptUnavailable;
+function checkFailureTypeScriptUnavailable(value: unknown, path: Path, issues: Issues): value is FailureTypeScriptUnavailable {
+  const count = issues.length;
+  checkTypeScriptUnavailable(value, path, issues);
+  return issues.length === count;
+}
+export const FailureTypeScriptUnavailable = standard(checkFailureTypeScriptUnavailable, { "$ref":"#/$defs/TypeScriptUnavailable", $defs: { "TypeScriptUnavailable": $def_TypeScriptUnavailable } });
+
 export type SchemaImpactInput = { readonly "client"?: string; readonly "config"?: string; readonly "failOn"?: "breaking" | "risk" | "deprecated" | "none"; readonly "manifest"?: ReadonlyArray<string>; readonly "nextSchema": string };
 function checkSchemaImpactInput(value: unknown, path: Path, issues: Issues): value is SchemaImpactInput {
   const count = issues.length;
@@ -4662,6 +5123,17 @@ export const projectInit = {
   failures: { "ConfigError": FailureConfigError },
 } as const;
 
+export const projectTypecheck = {
+  id: "project.typecheck",
+  "description": "Run TypeScript 7.1 --noEmit diagnostics and default-on FLM1079 unread-fragment-field warnings in one shared session.",
+  "readOnly": true,
+  "idempotent": true,
+  "audience": ["cli","mcp"],
+  input: ProjectTypecheckInput,
+  output: ProjectTypecheckOutput,
+  failures: { "ConfigError": FailureConfigError, "SchemaError": FailureSchemaError, "TypeScriptUnavailable": FailureTypeScriptUnavailable },
+} as const;
+
 export const schemaImpact = {
   id: "schema.impact",
   "description": "Compare the current workspace schema against a proposed next schema and optional deployed persisted.json manifests.",
@@ -4685,7 +5157,7 @@ export const schemaUsage = {
 } as const;
 
 export const declarations = {
-  capabilities: [documentExplain, documentFixture, fragmentRefs, lspServe, mcpServe, operationsDiff, projectCheck, projectFix, projectGenerate, projectInit, schemaImpact, schemaUsage],
+  capabilities: [documentExplain, documentFixture, fragmentRefs, lspServe, mcpServe, operationsDiff, projectCheck, projectFix, projectGenerate, projectInit, projectTypecheck, schemaImpact, schemaUsage],
 } as const;
 
 export const application = {
@@ -4744,6 +5216,9 @@ export const application = {
                 "fragment"
               ],
               "capability": "fragment.refs"
+            },
+            "typecheck": {
+              "capability": "project.typecheck"
             },
             "usage": {
               "arguments": [
