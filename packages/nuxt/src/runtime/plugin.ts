@@ -40,7 +40,7 @@ import {
   type FlammeClientConfigContext,
 } from './setup.js';
 
-declare module '#app' {
+declare module 'nuxt/app' {
   interface RuntimeNuxtHooks {
     /** Customize each Flamme client's endpoint, dynamic headers, subscribe transport, plugins, or fetch transport before creation. */
     'flamme:config': (context: FlammeClientConfigContext) => void | Promise<void>;

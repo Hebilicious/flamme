@@ -113,12 +113,12 @@ async function default(event: unknown, next: () => unknown): Promise<unknown>;
 
 The Nuxt runtime plugin registered automatically by `@flamme-graphql/nuxt`: installs one Flamme client per SSR request, serializes and hydrates the cache payload, and warms links.
 
-### `#app`
+### `nuxt/app`
 
 `module` · `src/runtime/plugin.ts`
 
 ```ts
-declare module "#app" {
+declare module "nuxt/app" {
   interface RuntimeNuxtHooks {
     /** Customize each Flamme client's endpoint, dynamic headers, subscribe transport, plugins, or fetch transport before creation. */
     "flamme:config": (context: FlammeClientConfigContext) => void | Promise<void>;
