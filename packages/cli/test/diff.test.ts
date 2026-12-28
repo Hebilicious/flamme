@@ -89,6 +89,10 @@ describe('flamme diff and explain cardinality', () => {
     });
     expect(diffJson['markdown']).toContain('| `Unbounded` | added |');
 
+    await project.write(
+      'src/warn.ts',
+      'export const doc = graphql`query Warn { items(limit: 1) { id } }`;\n',
+    );
     project.clear();
     expect(
       await run(
@@ -96,7 +100,9 @@ describe('flamme diff and explain cardinality', () => {
         project.io,
       ),
     ).toBe(1);
-    expect(project.out.join('\n')).toContain('### Flamme Operations Diff');
+    const diffHuman = project.out.join('\n');
+    expect(diffHuman).toMatch(/^### Flamme Operations Diff/);
+    expect(diffHuman).not.toContain('FLM1068');
 
     project.clear();
     expect(await run(['diff', '--base', 'no-such-branch'], project.io)).toBe(1);
