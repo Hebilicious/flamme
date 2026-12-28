@@ -713,3 +713,65 @@ test('isComplete narrows PartialResult to its exact complete type, preserving co
     expectTypeOf(data).toEqualTypeOf<Complete>();
   }
 });
+
+test('Client.query, mutate, and subscribe infer ArtifactInput<A> and make zero/optional-variable mutate options optional', () => {
+  type RequiredVars = { readonly id: string };
+  type OptionalVars = { readonly note?: string };
+  type ZeroVars = Record<string, never>;
+  type ResultData = { readonly ok: boolean };
+
+  expectTypeOf(
+    (
+      client: Client,
+      requiredQuery: Artifact<'query', ResultData, RequiredVars>,
+      optionalQuery: Artifact<'query', ResultData, OptionalVars>,
+      zeroQuery: Artifact<'query', ResultData, ZeroVars>,
+      requiredMutation: Artifact<'mutation', ResultData, RequiredVars>,
+      optionalMutation: Artifact<'mutation', ResultData, OptionalVars>,
+      zeroMutation: Artifact<'mutation', ResultData, ZeroVars>,
+      requiredSub: Artifact<'subscription', ResultData, RequiredVars>,
+      zeroSub: Artifact<'subscription', ResultData, ZeroVars>,
+    ): void => {
+      void client.query(requiredQuery, { variables: { id: 'abc' } });
+      // @ts-expect-error wrong variable type on typed query
+      void client.query(requiredQuery, { variables: { id: 123 } });
+      // @ts-expect-error missing required variables on typed query
+      void client.query(requiredQuery);
+      // @ts-expect-error missing required variables in options on typed query
+      void client.query(requiredQuery, { policy: 'NetworkOnly' });
+
+      void client.query(optionalQuery);
+      void client.query(optionalQuery, { variables: { note: 'hi' } });
+      // @ts-expect-error wrong optional variable type on typed query
+      void client.query(optionalQuery, { variables: { note: 42 } });
+      void client.query(zeroQuery);
+
+      void client.mutate(requiredMutation, { variables: { id: 'abc' } });
+      // @ts-expect-error wrong variable type on typed mutation
+      void client.mutate(requiredMutation, { variables: { id: 123 } });
+      // @ts-expect-error missing required options on typed mutation
+      void client.mutate(requiredMutation);
+      // @ts-expect-error missing required variables on typed mutation
+      void client.mutate(requiredMutation, {});
+
+      void client.mutate(zeroMutation);
+      void client.mutate(zeroMutation, {});
+      void client.mutate(zeroMutation, { signal: new AbortController().signal });
+      void client.mutate(zeroMutation, { variables: {} });
+
+      void client.mutate(optionalMutation);
+      void client.mutate(optionalMutation, {});
+      void client.mutate(optionalMutation, { variables: { note: 'hi' } });
+      // @ts-expect-error wrong optional variable type on typed mutation
+      void client.mutate(optionalMutation, { variables: { note: 42 } });
+
+      client.subscribe(requiredSub, { variables: { id: 'abc' } }, { next: () => {} });
+      // @ts-expect-error wrong variable type on typed subscription
+      client.subscribe(requiredSub, { variables: { id: 123 } }, { next: () => {} });
+      // @ts-expect-error missing required variables on typed subscription
+      client.subscribe(requiredSub);
+      client.subscribe(zeroSub);
+      client.subscribe(zeroSub, {}, { next: () => {} });
+    },
+  ).toBeFunction();
+});
