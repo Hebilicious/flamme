@@ -62,7 +62,7 @@
   "peerDependencies": {
     "@flamme-graphql/local": "workspace:*",
     "nuxt": "^5.0.0-alpha.0",
-    "vue": "^3.6.0-rc.20",
+    "vue": "^3.5.0 || ^3.6.0-rc.0",
     "vue-router": "^5.7.0"
   },
   "peerDependenciesMeta": {
