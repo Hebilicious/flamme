@@ -66,6 +66,11 @@ export interface Artifact<
    * recovery (`fetchMissing`), client-mode `@defer`, and `useRefetchableFragment`.
    */
   readonly refetchArtifact?: Artifact<'query'>;
+  /**
+   * Lazy dynamic loader for an implicit `Node` / `resolveQuery` fragment's refetch companion
+   * (`<FragmentName>_Refetch_Query`), keeping unused companions out of initial production bundles.
+   */
+  readonly loadRefetchArtifact?: () => Promise<Artifact<'query'>>;
   /** Target metadata describing how to re-resolve this fragment's owner record. */
   readonly refetchTarget?: RefetchTargetSpec;
   /**
@@ -490,3 +495,28 @@ export type FragmentRef = FragmentReference;
  * entry is `undefined` when its spread's `@include`/`@skip` excludes it (§7.6).
  */
 export type FragmentMarker = Readonly<Record<string, FragmentReference | undefined>>;
+
+const loadedRefetchArtifacts = new WeakMap<Artifact, Promise<Artifact<'query'> | undefined>>();
+
+/**
+ * Resolves a fragment's refetch companion artifact, dynamically loading and caching
+ * `loadRefetchArtifact` companions on first use.
+ */
+export function resolveRefetchArtifact(artifact: Artifact): Promise<Artifact<'query'> | undefined> {
+  if (artifact.refetchArtifact !== undefined) {
+    return Promise.resolve(artifact.refetchArtifact);
+  }
+  const loader = artifact.loadRefetchArtifact;
+  if (loader === undefined) {
+    return Promise.resolve(undefined);
+  }
+  let pending = loadedRefetchArtifacts.get(artifact);
+  if (pending === undefined) {
+    pending = loader().catch((error: unknown) => {
+      loadedRefetchArtifacts.delete(artifact);
+      throw error;
+    });
+    loadedRefetchArtifacts.set(artifact, pending);
+  }
+  return pending;
+}
