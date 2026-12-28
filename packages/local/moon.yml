@@ -6,6 +6,13 @@ tags: ['typescript', 'library']
 
 tasks:
   test:
+    inputs:
+      - '/packages/runtime/src/**/*'
+      - '/packages/runtime/package.json'
+      - '/packages/vue/src/**/*'
+      - '/packages/vue/package.json'
+      - '/packages/router/src/**/*'
+      - '/packages/router/package.json'
     args:
       [
         '--project',
