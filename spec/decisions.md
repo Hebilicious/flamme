@@ -292,3 +292,31 @@ Two boundaries are deliberate and must not be "fixed" by a later cleanup:
 
 Recorded because a future reader will find the old name in `research/`, in citations and in this
 repository's path, and needs to know that the mixture is intentional rather than an incomplete rename.
+
+## D14. Unread fragment field detection lives in `flamme typecheck`
+
+Detecting fields selected in a component-owned fragment (`FLM1075`/`FLM1076`) that the owning Vue
+component never reads requires Vue template lowering and structural TypeScript type information
+(`@vue/content-mapper` + TypeScript 7.1's `typescript/async` API).
+
+Decision: keep `flamme check` pure Rust (~20–50ms, zero `typescript` dependency, zero
+`runExternalCode` execution) and ship `flamme typecheck` (`project.typecheck`) running TypeScript
+7.1 `--noEmit` diagnostics alongside default-on `FLM1079` unread-fragment-field warnings in one
+shared `typescript/async` session. Native `tsc --runExternalCode` stays first-class for `--watch`,
+emit, and composite `tsc -b` builds (whose `BuildOrchestrator` is not publicly constructible in
+TS 7.1).
+
+Alternatives rejected:
+
+- **Hosting inside `tsc` alone:** TypeScript 7.1 removed `compilerOptions.plugins`, and
+  `@flamme-graphql/content-mapper` maps individual files without a `Checker` or reference graph, so
+  plain `tsc` cannot emit `FLM1079`.
+- **Adding TS 7.1 to `flamme check` (default-on or behind `--unread-fields`):** either slows `flamme
+  check` by ~100× and implicitly runs external content-mapper code, or forces CI to start TS 7.1
+  twice (once for `tsc` and once for `flamme check --unread-fields`) while turning unread-field
+  checks into rarely-enabled shelfware.
+- **A separate `flamme audit` command next to `tsc`:** adds a third CI command and pays TS 7.1 +
+  `@vue/content-mapper` startup twice (~1–3s wasted per app).
+
+Recorded because future maintainers might be tempted either to fold TS 7.1 into `flamme check` or
+to expand `flamme typecheck` into a full `tsc` CLI clone; both boundaries are intentional.
