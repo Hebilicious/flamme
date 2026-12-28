@@ -112,7 +112,7 @@ export async function walkFiles(
   include: readonly string[],
   exclude: readonly string[],
   diagnostics: Diagnostic[] = [],
-  reportFile = 'flamme.config.ts',
+  reportFile: string = 'flamme.config.ts',
 ): Promise<readonly DiscoveredFile[]> {
   const visit = async (directory: string): Promise<readonly DiscoveredFile[]> => {
     let entries: readonly string[];
