@@ -31,7 +31,7 @@ export async function executeCheck(
     const hasError = result.diagnostics.some((diagnostic) => diagnostic.severity === 'error');
     const report: ProjectCheckOutput = {
       ok: !hasError,
-      documents: result.artifacts.length,
+      documents: result.extraction?.documents.length ?? result.artifacts.length,
       diagnostics,
       ...(input.client === undefined ? {} : { client: input.client }),
       ...(isMultiClient(project) && input.client === undefined
