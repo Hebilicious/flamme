@@ -37,16 +37,16 @@ export default defineConfig({
 });
 ```
 
-| Hook                | Timing                                      | Behavior                                         |
-| ------------------- | ------------------------------------------- | ------------------------------------------------ |
-| `config`            | Inside `loadConfig` before normalization    | Return replacement `FlammeConfig` or `undefined` |
-| `configResolved`    | Once after config resolution                | Inspect `ResolvedConfig`                         |
-| `beforeExtract`     | After schema load, before discovery         | Inspect config and run options                   |
-| `afterExtract`      | Mid-compile AST stage                       | Unsupported (`FLM2005`; runs in Rust)            |
-| `transformDocument` | Mid-compile IR stage                        | Unsupported (`FLM2005`)                          |
-| `validate`          | Mid-compile validation stage                | Unsupported (`FLM2005`)                          |
-| `beforeEmit`        | Before writes (also runs in `flamme check`) | Edit `context.emit` or call `context.report()`   |
-| `afterEmit`         | After disk writes (skipped in `check` mode) | Inspect `context.written`                        |
+| Hook                | Timing                                      | Behavior                                                                                                   |
+| ------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `config`            | Inside `loadConfig` before normalization    | Return replacement `FlammeConfig` or `undefined`                                                           |
+| `configResolved`    | Once after config resolution                | Inspect `ResolvedConfig`                                                                                   |
+| `beforeExtract`     | After schema load, before discovery         | Inspect config and run options                                                                             |
+| `afterExtract`      | Mid-compile AST stage                       | Unsupported (`FLM2005`; runs in Rust)                                                                      |
+| `transformDocument` | Mid-compile IR stage                        | Unsupported (`FLM2005`)                                                                                    |
+| `validate`          | Mid-compile validation stage                | Unsupported (`FLM2005`)                                                                                    |
+| `beforeEmit`        | Before writes (also runs in `flamme check`) | Edit `context.emit` (starts empty in `flamme check`, which skips tree emission) or call `context.report()` |
+| `afterEmit`         | After disk writes (skipped in `check` mode) | Inspect `context.written`                                                                                  |
 
 Plugins run in `enforce: 'pre'`, default, then `enforce: 'post'` order. Inside `beforeEmit`, `context.emit` exposes `add`, `set`, `get`, `has`, `delete` (records a tombstone), `paths`, `entries`, `deleted`, and `size`, normalizing paths lexically under `.flamme/` (escaping paths fail with `FLM2005`).
 

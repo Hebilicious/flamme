@@ -12,12 +12,16 @@ import {
 import type { Diagnostic as CatalogDiagnostic } from '../acidcatgen/catalog.js';
 import { attributeClient } from '../client-scope.js';
 
-/** One JSON record for a single-schema run. */
+/** One JSON record for a single-schema run, stripping redundant leading `file:line:column ` prefixes. */
 function jsonDiagnosticRecord(diagnostic: CoreDiagnostic): CatalogDiagnostic {
+  const prefix = `${diagnostic.location.file}:${diagnostic.location.line}:${diagnostic.location.column} `;
+  const message = diagnostic.message.startsWith(prefix)
+    ? diagnostic.message.slice(prefix.length)
+    : diagnostic.message;
   return {
     code: diagnostic.code,
     severity: diagnostic.severity,
-    message: diagnostic.message,
+    message,
     file: diagnostic.location.file,
     line: diagnostic.location.line,
     column: diagnostic.location.column,

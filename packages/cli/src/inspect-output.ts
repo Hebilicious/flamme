@@ -107,6 +107,9 @@ function flagsOf(row: ExplainSelection): string {
 /** One tree row: indentation, key, type and flags. */
 function treeLine(row: ExplainSelection, depth: number): string {
   const indent = '  '.repeat(depth);
+  if (row.kind === 'inline') {
+    return `${indent}${row.key}${flagsOf(row)}`;
+  }
   const key = row.key.length >= KEY_COLUMN ? `${row.key} ` : row.key.padEnd(KEY_COLUMN);
   const type = row.kind === 'field' ? row.modifiers : `on ${orNone(row.type)}`;
   return `${indent}${key}${type}${flagsOf(row)}`;
