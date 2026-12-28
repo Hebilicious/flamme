@@ -60,9 +60,13 @@ export default {
     if (assetResponse.status === 404) {
       return notFoundResponse(markdownPath !== null);
     }
-    if (markdownPath !== null) {
+    if (markdownPath !== null || url.pathname.endsWith('.md')) {
       const headers = new Headers(assetResponse.headers);
-      appendVary(headers, 'Accept');
+      if (markdownPath !== null) {
+        appendVary(headers, 'Accept');
+      } else {
+        headers.set('content-type', 'text/markdown; charset=utf-8');
+      }
       return new Response(assetResponse.body, {
         status: assetResponse.status,
         statusText: assetResponse.statusText,
