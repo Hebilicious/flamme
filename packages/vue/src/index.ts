@@ -71,7 +71,7 @@ export type {
 } from './mutation.js';
 
 export { useSubscription } from './subscription.js';
-export type { SubscriptionHandle } from './subscription.js';
+export type { SubscriptionHandle, UseSubscriptionOptions } from './subscription.js';
 
 export {
   Pending,

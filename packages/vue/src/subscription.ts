@@ -11,6 +11,8 @@
  */
 import {
   getCurrentScope,
+  hasInjectionContext,
+  inject,
   onScopeDispose,
   shallowRef,
   toValue,
@@ -104,6 +106,20 @@ function registerLiveSubscription(client: Client, record: LiveSubscriptionRecord
   };
 }
 
+/** Options accepted by {@link useSubscription}. */
+export interface UseSubscriptionOptions<TData = unknown> {
+  /**
+   * Reactive toggle controlling whether the subscription is active. Default `true`.
+   * Setting this to `false` detaches/closes the handle; setting it back to `true` re-subscribes.
+   */
+  readonly enabled?: MaybeRefOrGetter<boolean>;
+  /**
+   * Called whenever a live subscription payload delivers non-null `data`.
+   * Does not fire on initial cache seeds, shared snapshot joins, or `clearData()` resets.
+   */
+  readonly onData?: (data: TData) => void;
+}
+
 /** The reactive subscription handle of §8.6. */
 export interface SubscriptionHandle<TData> {
   /** The masked result of the last payload, or `null` before the first one. */
@@ -112,15 +128,32 @@ export interface SubscriptionHandle<TData> {
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
   /** The transport accepted the subscription and has not closed it. */
   readonly connected: ShallowRef<boolean>;
+  /** Opens the subscription when idle or after a terminal end; idempotent while live and a no-op during SSR. */
+  start(): void;
+  /** Detaches any active attachment and opens a fresh subscription; a no-op during SSR or after disposal. */
+  restart(): void;
   /** Closes the transport; idempotent. */
   close(): void;
 }
+
+const SSR_CONTEXT_KEY: symbol = Symbol.for('v-scx');
+
+function isServerRender(): boolean {
+  return (
+    typeof window === 'undefined' ||
+    (hasInjectionContext() && inject(SSR_CONTEXT_KEY, null) !== null)
+  );
+}
+
+function noop(): void {}
+
+type HandleState = 'idle' | 'active' | 'disposed';
 
 type SharedPhase = 'opening' | 'connected' | 'errored' | 'completed' | 'closed';
 
 interface SharedSubscriptionListener {
   onConnected(value: boolean): void;
-  onPayload(data: unknown, errors: readonly GraphQLResponseError[] | null): void;
+  onPayload(data: unknown, errors: readonly GraphQLResponseError[] | null, live: boolean): void;
   onError(errors: readonly GraphQLResponseError[]): void;
   onComplete(): void;
 }
@@ -170,11 +203,26 @@ function broadcast(
   notify: (listener: SharedSubscriptionListener) => void,
   expectedEpoch?: number,
 ): void {
+  let firstError: unknown;
+  let hasError = false;
   for (const target of Array.from(shared.listeners)) {
     if (expectedEpoch !== undefined && shared.clearEpoch !== expectedEpoch) {
       break;
     }
-    notify(target);
+    if (!shared.listeners.has(target)) {
+      continue;
+    }
+    try {
+      notify(target);
+    } catch (error) {
+      if (!hasError) {
+        hasError = true;
+        firstError = error;
+      }
+    }
+  }
+  if (hasError) {
+    throw firstError;
   }
 }
 
@@ -221,8 +269,10 @@ function acquireSharedSubscription<TData>(
   const existing = registry.get(key);
   if (existing !== undefined && isLivePhase(existing.phase)) {
     existing.listeners.add(listener);
-    listener.onPayload(existing.lastData, existing.lastErrors);
-    listener.onConnected(existing.phase === 'connected');
+    listener.onPayload(existing.lastData, existing.lastErrors, false);
+    if (existing.listeners.has(listener)) {
+      listener.onConnected(existing.phase === 'connected');
+    }
     return existing;
   }
 
@@ -246,7 +296,7 @@ function acquireSharedSubscription<TData>(
     stopClearData: null,
   };
   registry.set(key, shared);
-  listener.onPayload(initialRead.data, null);
+  listener.onPayload(initialRead.data, null, false);
 
   shared.stopClearData = client.cache.onDataCleared(() => {
     shared.clearEpoch += 1;
@@ -255,7 +305,7 @@ function acquireSharedSubscription<TData>(
     }
     shared.lastData = null;
     shared.lastErrors = null;
-    broadcast(shared, (target) => target.onPayload(null, null));
+    broadcast(shared, (target) => target.onPayload(null, null, false));
   });
 
   const handleOpen = (): void => {
@@ -293,8 +343,11 @@ function acquireSharedSubscription<TData>(
     const list = result.errors === null ? null : normalizeErrors(result.errors);
     shared.lastData = result.data;
     shared.lastErrors = list;
-    broadcast(shared, (target) => target.onPayload(result.data, list), epoch);
-    emitDevEvent(shared, 'next', list);
+    try {
+      broadcast(shared, (target) => target.onPayload(result.data, list, true), epoch);
+    } finally {
+      emitDevEvent(shared, 'next', list);
+    }
   };
 
   const handleClose = (): void => {
@@ -346,12 +399,14 @@ function detachSharedSubscription(
 
 /**
  * Opens the subscription transport for `artifact` via `Client.subscribe` (`subscriptionPlugin`) and
- * deduplicates concurrent callers sharing `(client, artifact.hash, variables)`. Without a
- * `ClientConfig.subscribe` the handle stays disconnected and warns once (FLM3004).
+ * deduplicates concurrent callers sharing `(client, artifact.hash, variables)`. During SSR it is a
+ * clean no-op (no warning, no socket, no transport error). In the browser without
+ * `ClientConfig.subscribe`, the handle stays disconnected and warns once (FLM3004).
  */
 export function useSubscription<A extends Artifact<'subscription'>>(
   artifact: A,
   variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseSubscriptionOptions<ArtifactData<A>>,
 ): SubscriptionHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
@@ -362,19 +417,32 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const connected = shallowRef(false);
+
+  if (isServerRender()) {
+    return { data, errors, connected, start: noop, restart: noop, close: noop };
+  }
+
   let active: SharedSubscription | null = null;
+  let handleState: HandleState = 'idle';
   let clearEpoch = 0;
+  const isDisposed = (): boolean => handleState === 'disposed';
 
   const listener: SharedSubscriptionListener = {
     onConnected: (value) => {
-      connected.value = value;
+      if (!isDisposed()) {
+        connected.value = value;
+      }
     },
-    onPayload: (nextData, nextErrors) => {
+    onPayload: (nextData, nextErrors, live) => {
       const epoch = clearEpoch;
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- shared registry erases TData; this listener belongs to document's TData
-      data.value = (nextData as TData | null) ?? null;
+      const typed = (nextData as TData | null) ?? null;
+      data.value = typed;
       if (clearEpoch === epoch) {
         errors.value = nextErrors;
+      }
+      if (live && typed !== null && clearEpoch === epoch && handleState === 'active') {
+        options?.onData?.(typed);
       }
     },
     onError: (nextErrors) => {
@@ -386,20 +454,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     },
   };
 
-  function open(): void {
-    close();
-    if (client.config.subscribe === undefined) {
-      warnOnce(
-        `no-subscribe:${document.name}`,
-        `${document.name}: the client has no subscribe transport, so useSubscription() stays disconnected (FLM3004).`,
-      );
-      return;
-    }
-    const vars = asVariables(toValue(variables));
-    active = acquireSharedSubscription(client, document, vars, listener);
-  }
-
-  function close(): void {
+  function detach(): void {
     if (active !== null) {
       const current = active;
       active = null;
@@ -408,10 +463,77 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     connected.value = false;
   }
 
-  const stopVariables = watch(() => (variables === undefined ? null : toValue(variables)), open, {
-    flush: 'pre',
-  });
-  open();
+  function open(): void {
+    if (isDisposed()) {
+      return;
+    }
+    detach();
+    if (isDisposed()) {
+      return;
+    }
+    if (client.config.subscribe === undefined) {
+      handleState = 'idle';
+      warnOnce(
+        `no-subscribe:${document.name}`,
+        `${document.name}: the client has no subscribe transport, so useSubscription() stays disconnected (FLM3004).`,
+      );
+      return;
+    }
+    handleState = 'active';
+    const vars = asVariables(toValue(variables));
+    if (isDisposed()) {
+      return;
+    }
+    const nextShared = acquireSharedSubscription(client, document, vars, listener);
+    if (isDisposed()) {
+      detachSharedSubscription(nextShared, listener);
+      connected.value = false;
+      return;
+    }
+    active = nextShared;
+  }
+
+  function start(): void {
+    if (active !== null && isLivePhase(active.phase)) {
+      return;
+    }
+    open();
+  }
+
+  function close(): void {
+    if (isDisposed()) {
+      return;
+    }
+    handleState = 'idle';
+    detach();
+  }
+
+  const stopVariables = watch(
+    () => (variables === undefined ? null : toValue(variables)),
+    () => {
+      if (handleState === 'active') {
+        open();
+      }
+    },
+    { flush: 'pre' },
+  );
+
+  let stopEnabled: (() => void) | null = null;
+  if (options?.enabled === undefined) {
+    open();
+  } else {
+    stopEnabled = watch(
+      () => toValue(options.enabled),
+      (isEnabled) => {
+        if (isEnabled) {
+          start();
+        } else {
+          close();
+        }
+      },
+      { immediate: true, flush: 'pre' },
+    );
+  }
 
   const stopClear = client.cache.onDataCleared(() => {
     clearEpoch += 1;
@@ -438,11 +560,16 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   }
 
   function dispose(): void {
+    if (handleState === 'disposed') {
+      return;
+    }
+    handleState = 'disposed';
     unregisterLive?.();
     unregisterLive = null;
     stopVariables();
+    stopEnabled?.();
     stopClear?.();
-    close();
+    detach();
   }
 
   if (getCurrentScope()) {
@@ -456,5 +583,5 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     );
   }
 
-  return { data, errors, connected, close };
+  return { data, errors, connected, start, restart: open, close };
 }

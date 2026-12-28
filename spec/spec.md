@@ -4381,33 +4381,50 @@ async function toggle(id: number) {
 ### 8.6 `useSubscription`
 
 ```ts
+export interface UseSubscriptionOptions<TData = unknown> {
+  readonly enabled?: MaybeRefOrGetter<boolean>
+  readonly onData?: (data: TData) => void
+}
+
 export interface SubscriptionHandle<TData> {
   readonly data: ShallowRef<TData | null>
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>
   readonly connected: ShallowRef<boolean>
+  start(): void
+  restart(): void
   close(): void
 }
 
 export function useSubscription<A extends Artifact<'subscription', unknown, unknown>>(
   artifact: A,
   variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseSubscriptionOptions<ArtifactData<A>>,
 ): SubscriptionHandle<ArtifactData<A>>
 ```
 
-Requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
+During SSR (`typeof window === 'undefined'` or inside a Vue SSR context), `useSubscription` is a clean
+no-op: it opens no transport, logs no `FLM3004` warning, commits no `SubscriptionTransportError`, and
+returns a disconnected handle whose `start()`, `restart()`, and `close()` are no-ops. In the browser, it
+requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
 warning (FLM3004). `useSubscription` routes through `Client.subscribe` (`subscriptionPlugin`) so
 `@list` operations and `ClientPlugin` hooks fire on each subscription, and deduplicates concurrent callers
-sharing `(client, artifact.hash, variables)` over one refcounted upstream stream. Each payload is written
-into the cache through the subscription's own selection, so any mounted fragment or query that reads the
-same records updates without the subscription knowing about them `[houdini-architecture.md D]`. Scope
-disposal detaches the caller and closes the upstream transport once the final listener detaches; account
-switches (`cache.clearData()`) clear shared snapshots and attached handles immediately while restarting
-live streams. The PoC does not use subscriptions (`Subscription.speciesFavoriteToggled` exists in the
-schema and is unused, `[pokedex-example-spec.md B]`), so this is specified but exercised only by unit
-tests.
+sharing `(client, artifact.hash, variables)` over one refcounted upstream stream. `enabled` toggles the
+subscription reactively (variable changes while paused do not reopen it), `onData` fires on live incoming
+payloads (not on cache seeds or `clearData()` resets), and `start()`/`restart()` provide imperative
+lifecycle control alongside `close()`. Each payload is written into the cache through the subscription's
+own selection, so any mounted fragment or query that reads the same records updates without the
+subscription knowing about them `[houdini-architecture.md D]`. Scope disposal detaches the caller and
+closes the upstream transport once the final listener detaches; account switches (`cache.clearData()`)
+clear shared snapshots and attached handles immediately while restarting live streams. The PoC does not
+use subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is unused,
+`[pokedex-example-spec.md B]`), so this is specified but exercised only by unit tests.
 
 ```ts
-const { data, connected } = useSubscription(SpeciesFavoriteToggled, () => ({ id: props.id }))
+const { data, connected, start, restart, close } = useSubscription(
+  SpeciesFavoriteToggled,
+  () => ({ id: props.id }),
+  { enabled: isLive, onData: (payload) => notify(payload) },
+)
 ```
 
 ### 8.7 `isPending`, `isLoaded` and the frame marker

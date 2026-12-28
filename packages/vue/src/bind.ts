@@ -74,8 +74,8 @@ export function bindClient(name: string): BoundFlammeComposables {
     useMutation(artifact, options) {
       return useMutation(bound(artifact), options);
     },
-    useSubscription(artifact, variables) {
-      return useSubscription(bound(artifact), variables);
+    useSubscription(artifact, variables, options) {
+      return useSubscription(bound(artifact), variables, options);
     },
   };
 }

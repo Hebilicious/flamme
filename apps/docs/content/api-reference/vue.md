@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
-exports: 146
+exports: 147
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -658,6 +658,7 @@ interface UseMutationOptions {
 function useSubscription<A extends Artifact<"subscription">>(
   artifact: A,
   variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseSubscriptionOptions<ArtifactData<A>>,
 ): SubscriptionHandle<ArtifactData<A>>;
 ```
 
@@ -670,7 +671,20 @@ interface SubscriptionHandle<TData> {
   readonly data: ShallowRef<TData | null>;
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
   readonly connected: ShallowRef<boolean>;
+  start(): void;
+  restart(): void;
   close(): void;
+}
+```
+
+### `UseSubscriptionOptions`
+
+`interface` · `src/subscription.ts`
+
+```ts
+interface UseSubscriptionOptions<TData = unknown> {
+  readonly enabled?: MaybeRefOrGetter<boolean>;
+  readonly onData?: (data: TData) => void;
 }
 ```
 
