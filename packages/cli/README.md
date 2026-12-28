@@ -14,6 +14,7 @@ Every command outputs structured JSON by default (pass `--human` for line-orient
 
 ```sh
 pnpm exec flamme check                       # validate documents and schema with zero writes
+pnpm exec flamme typecheck [-p <tsconfig>] [--fail-on warning] # run TypeScript 7.1 --noEmit + default-on FLM1079 unread-fragment-field warnings
 pnpm exec flamme fix [--dry-run]             # apply proven-safe AST-span diagnostic fixes atomically
 pnpm exec flamme generate                    # compile documents and write .flamme/
 pnpm exec flamme explain <name> [--fragment] # inspect a compiled document's types, keys, and lists
