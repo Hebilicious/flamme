@@ -189,6 +189,79 @@ describe('config resolution edges', () => {
     }
   });
 
+  it('respects dirname(configFile) and config.projectDir when Vite root differs from config dir', async () => {
+    const project = await createTempProject([
+      { path: 'schema.graphql', content: 'type Query { ping: String! shared: String! }\n' },
+      {
+        path: 'flamme.config.ts',
+        content: [
+          'export default {',
+          "  schemaPath: './schema.graphql',",
+          "  include: ['packages/app/src/**/*.gql', 'packages/shared/src/**/*.gql'],",
+          '};',
+          '',
+        ].join('\n'),
+      },
+      {
+        path: 'explicit-dir.config.ts',
+        content: [
+          'export default {',
+          "  projectDir: './packages/app',",
+          "  schemaPath: '../../schema.graphql',",
+          "  include: ['src/**/*.gql'],",
+          '};',
+          '',
+        ].join('\n'),
+      },
+      { path: 'packages/app/src/Local.gql', content: 'query Local { ping }\n' },
+      { path: 'packages/shared/src/Shared.gql', content: 'query Shared { shared }\n' },
+      { path: 'app/frontend/index.html', content: '<div />\n' },
+    ]);
+    try {
+      const viteRoot = join(project.dir, 'app', 'frontend');
+      const rootState = createPluginState({
+        configFile: join(project.dir, 'flamme.config.ts'),
+        virtual: true,
+      });
+
+      await runConfig(rootState, { root: viteRoot });
+      await runConfigResolved(rootState, {
+        root: viteRoot,
+        command: 'build',
+        isProduction: true,
+        plugins: [],
+        logger: { info: () => undefined, warn: () => undefined },
+      });
+      await runBuildStart(rootState, {
+        warn: () => undefined,
+        error: (message) => {
+          throw new Error(message);
+        },
+      });
+
+      expect(rootState.config?.projectDir).toBe(project.dir);
+      expect(rootState.index.byName('Local')).toBeDefined();
+      expect(rootState.index.byName('Shared')).toBeDefined();
+
+      const explicitState = createPluginState({
+        configFile: join(project.dir, 'explicit-dir.config.ts'),
+        virtual: true,
+      });
+      await runConfig(explicitState, { root: viteRoot });
+      expect(explicitState.config?.projectDir).toBe(join(project.dir, 'packages', 'app'));
+
+      const overriddenDirState = createPluginState({
+        config: { projectDir: project.dir },
+        virtual: true,
+      });
+      await runConfig(overriddenDirState, { root: viteRoot });
+      expect(overriddenDirState.configError).toBeUndefined();
+      expect(overriddenDirState.config?.projectDir).toBe(project.dir);
+    } finally {
+      await project.cleanup();
+    }
+  });
+
   it('tolerates a missing config when codegen is skipped', async () => {
     const project = await createTempProject([{ path: 'src/main.ts', content: 'export {}\n' }]);
     try {

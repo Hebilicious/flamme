@@ -1539,9 +1539,9 @@ Defaults (every option that has one):
 | Option | Default | Why |
 |---|---|---|
 | `schemaPath` | `./schema.graphql` if it exists, else required | Houdini's convention-based fallback `[houdini-architecture.md F]` |
-| `include` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Houdini's default is `src/**/*`; we name extensions so a stray `README.md` is never scanned `[extraction-and-vite.md B.1]` |
+| `include` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Houdini's default is `src/**/*`; we name extensions so a stray `README.md` is never scanned `[extraction-and-vite.md B.1]`. `walkFiles` also traverses explicit `../` monorepo sibling prefixes (matched only against explicit `../` patterns). |
 | `exclude` | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Generated code must never be re-extracted; a feedback loop here is silent |
-| `projectDir` | config file directory | |
+| `projectDir` | config file directory | Resolved relative to `dirname(configFile)` when explicitly set; must be a non-empty string (`FLM2001`). |
 | `runtimeDir` | `.flamme` | §2.4 |
 | `scalars` | `{}` plus built-ins (`String→string`, `ID→string`, `Int/Float→number`, `Boolean→boolean`) | Houdini's mapping, with `config.scalars` taking precedence `[houdini-architecture.md G]` |
 | `types` | `{}` | |
