@@ -502,6 +502,7 @@ function collectErrorClassMap(
     'packages/core/src/diagnostics.ts',
     'packages/vite/src/errors.ts',
     'packages/cli/src/commands/fix.ts',
+    'packages/cli/src/typecheck/ts7-adapter.ts',
   ];
   for (const rel of errorFiles) {
     const full = join(root, rel);
@@ -676,7 +677,8 @@ function extractFromTypeScript(root: string): ExtractedRecord[] {
           const msgVals = evalTsExpr(msgProp, consts);
           const sevProp = getProperty(node, 'severity');
           const sevVals = sevProp ? evalTsExpr(sevProp, consts) : [];
-          let channel = sevVals[0] === 'warning' ? 'warning' : 'error';
+          let channel =
+            sevVals[0] === 'warning' ? 'warning' : sevVals[0] === 'info' ? 'info' : 'error';
           if (
             sevVals.length === 0 &&
             (rel === 'packages/router/src/routes-plan.ts' ||
@@ -918,6 +920,7 @@ const REPRESENTATIVE_TEMPLATE_CODES = new Set<string>([
   'FLM2013',
   'FLM2014',
   'FLM2015',
+  'FLM2016',
 ]);
 
 /** Extracts all emitted codes and compares them against `apps/docs/content/errors/`. */
