@@ -107,6 +107,7 @@ export function createFakeClient(cache: Cache): FakeClient {
       _artifact: Artifact<'fragment', TData, unknown, TKey>,
       _reference: FragmentReference | null | undefined,
     ): QueryResult<TData> => EMPTY_RESULT,
+    writeFragment: (): void => {},
     subscribeFragment: () => () => {},
     fragmentStatus: () => ({ pending: false, errors: null }),
     subscribeFragmentStatus: () => () => {},

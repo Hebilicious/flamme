@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 228
+exports: 230
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -914,6 +914,11 @@ class Client {
     artifact: Artifact<"fragment", TData, unknown, TKey>,
     reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData>;
+  writeFragment<TData, TKey>(
+    artifact: Artifact<"fragment", TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void;
   subscribeFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
     reference: FragmentReference | TKey | null | undefined,
@@ -2144,9 +2149,24 @@ class Cache {
   write(options: WriteOptions): WriteResult;
   subscribe(spec: SubscriptionSpec): () => void;
   list(name: string): ListHandle;
-  refresh(recordId: RecordId | readonly RecordId[]): void;
+  refresh(recordId: RecordId | readonly RecordId[], options?: InvalidateOptions): void;
   markRecordStale(recordId: RecordId): void;
-  markTypeStale(type: string): void;
+  markTypeStale(type: string, options?: InvalidateOptions): void;
+  modify(
+    recordId: RecordId,
+    fields: Readonly<Record<string, CacheFieldModifier>>,
+    options?: {
+      readonly layer?: CacheLayer;
+    },
+  ): void;
+  evictField(
+    recordId: RecordId,
+    fieldName: string,
+    predicate?: (fieldKey: string) => boolean,
+    options?: {
+      readonly layer?: CacheLayer;
+    },
+  ): boolean;
   getFieldTime(recordId: RecordId, field: string): number | null;
   delete(
     recordId: RecordId,
@@ -2309,6 +2329,22 @@ interface CacheConfig {
 }
 ```
 
+### `CacheFieldModifier`
+
+`type` · `src/cache.ts`
+
+```ts
+type CacheFieldModifier =
+  | ((current: unknown) => unknown)
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly unknown[]
+  | object;
+```
+
 ### `CacheGcConfig`
 
 `interface` · `src/cache.ts`
@@ -2378,6 +2414,16 @@ interface GarbageCollectorOptions {
   readonly records?: () => Iterable<RecordId>;
   readonly pins?: () => Iterable<RecordId>;
   readonly onEvict?: (recordIds: readonly RecordId[]) => void;
+}
+```
+
+### `InvalidateOptions`
+
+`interface` · `src/cache.ts`
+
+```ts
+interface InvalidateOptions {
+  readonly refetch?: boolean;
 }
 ```
 

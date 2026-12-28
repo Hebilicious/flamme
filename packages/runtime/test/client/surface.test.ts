@@ -83,6 +83,26 @@ function subject(): { client: Client; mock: ReturnType<typeof createMockTranspor
   return { client, mock };
 }
 
+function waitForSpeciesName(
+  store: { subscribe(run: (result: QueryResult<InfoData>) => void): () => void },
+  expected: string,
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let stop: (() => void) | undefined;
+    let settled = false;
+    stop = store.subscribe((result) => {
+      if (!result.fetching && result.data?.species?.name === expected) {
+        settled = true;
+        stop?.();
+        resolve();
+      }
+    });
+    if (settled) {
+      stop();
+    }
+  });
+}
+
 const reference = { parent: SPECIES_1, variables: {} };
 
 describe('the fragment store path (§5.2 fragmentPlugin)', () => {
@@ -413,6 +433,90 @@ describe('the client surface', () => {
     });
     expect(emptySeen).toEqual([null]);
     offNull();
+  });
+
+  it('writeFragment writes through masked $key, FragmentReference, or RecordId and notifies subscribers', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    await client.query<InfoData>(infoArtifact(), { variables: INFO_VARIABLES });
+
+    const sprite = spriteInfoArtifact();
+    const key = createFragmentRef(sprite, 1);
+    const seen: (string | undefined)[] = [];
+    const off = client.subscribeFragment(sprite, key, (result) => {
+      seen.push(result.data?.name);
+    });
+    expect(seen).toEqual(['Bulbasaur']);
+
+    client.writeFragment(sprite, key, { name: 'Ivysaur' });
+    client.flushNow();
+    expect(client.readFragment(sprite, key).data?.name).toBe('Ivysaur');
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur']);
+
+    client.writeFragment(sprite, reference, { name: 'Mega Ivysaur' });
+    client.flushNow();
+    expect(client.readFragment(sprite, reference).data?.name).toBe('Mega Ivysaur');
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur', 'Mega Ivysaur']);
+
+    client.writeFragment(sprite, SPECIES_1, { name: 'Venusaur' });
+    client.flushNow();
+    expect(client.readFragment(sprite, reference).data?.name).toBe('Venusaur');
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur', 'Mega Ivysaur', 'Venusaur']);
+
+    client.writeFragment(sprite, null, { name: 'Ignored' });
+    expect(client.readFragment(sprite, key).data?.name).toBe('Venusaur');
+    off();
+  });
+
+  it('cache.refresh and cache.markTypeStale with { refetch: true } trigger active query refetch', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload({ id: 1, name: 'Bulbasaur', moveName: 'initial' }) });
+    mock.respond('Info', { data: infoPayload({ id: 2, name: 'Charmander', moveName: 'ember' }) });
+    const store1 = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: { id: 1 },
+    });
+    const store2 = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: { id: 2 },
+    });
+    const off1 = store1.subscribe(() => {});
+    const off2 = store2.subscribe(() => {});
+    await store1.send({ variables: { id: 1 } });
+    await store2.send({ variables: { id: 2 } });
+    expect(mock.requests).toHaveLength(2);
+
+    client.cache.refresh('Species:2');
+    client.flushNow();
+    expect(mock.requests).toHaveLength(2);
+
+    const refetched2 = waitForSpeciesName(store2, 'Charmeleon');
+    mock.respond('Info', { data: infoPayload({ id: 2, name: 'Charmeleon' }) });
+    client.cache.refresh('Species:2', { refetch: true });
+    client.flushNow();
+    await refetched2;
+    expect(mock.requests).toHaveLength(3);
+    expect(mock.requests.at(-1)?.variables).toEqual({ id: 2 });
+    expect(store2.state.data?.species?.name).toBe('Charmeleon');
+    expect(store1.state.data?.species?.name).toBe('Bulbasaur');
+
+    const typeRefetched1 = waitForSpeciesName(store1, 'Venusaur');
+    const typeRefetched2 = waitForSpeciesName(store2, 'Charizard');
+    mock.respond('Info', (request) => ({
+      data:
+        request.variables['id'] === 1
+          ? infoPayload({ id: 1, name: 'Venusaur' })
+          : infoPayload({ id: 2, name: 'Charizard' }),
+    }));
+    client.cache.markTypeStale('Species', { refetch: true });
+    client.flushNow();
+    await Promise.all([typeRefetched1, typeRefetched2]);
+    expect(mock.requests).toHaveLength(5);
+    expect(store1.state.data?.species?.name).toBe('Venusaur');
+    expect(store2.state.data?.species?.name).toBe('Charizard');
+
+    off2();
+    off1();
   });
 
   it('subscribeFragment preserves nested === identity, suppresses unchanged first dirty flush, and resets on clearData', async () => {
