@@ -561,14 +561,20 @@ export function useFlamme(name?: string): Client {
 }
 
 /**
- * The client a document belongs to: its own `Artifact.client` when the compiler named one, and the
- * app's default client otherwise.
+ * The client a document belongs to: `explicitClient` when passed directly (for Pinia stores, route
+ * guards, async handlers, or web components outside `setup()`), else the injected client matching
+ * `Artifact.client` (or the app's default client).
  *
- * This is what keeps a multi-client call site free of a client argument: the artifact and the client
- * it was validated against travel together, and a document compiled for a client the app does not
- * register fails loudly instead of reading the wrong cache.
+ * Keeps multi-client call sites free of a client argument while preserving strict per-app /
+ * per-request SSR isolation (D6 — never backed by a module-level mutable singleton).
  */
-export function useClientFor(artifact?: { readonly client?: string }): Client {
+export function useClientFor(
+  artifact?: { readonly client?: string },
+  explicitClient?: Client,
+): Client {
+  if (explicitClient !== undefined) {
+    return explicitClient;
+  }
   if (!hasInjectionContext()) {
     throw new Error('useClientFor() must be called inside setup() or a plugin install');
   }

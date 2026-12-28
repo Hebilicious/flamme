@@ -108,6 +108,8 @@ function registerLiveSubscription(client: Client, record: LiveSubscriptionRecord
 
 /** Options accepted by {@link useSubscription}. */
 export interface UseSubscriptionOptions<TData = unknown> {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /**
    * Reactive toggle controlling whether the subscription is active. Default `true`.
    * Setting this to `false` detaches/closes the handle; setting it back to `true` re-subscribes.
@@ -411,7 +413,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, options?.client);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'subscription', TData, TInput>;
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);

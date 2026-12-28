@@ -9,6 +9,8 @@
  * The unbound composables stay in this package for tests, plugins and single-schema apps, where a
  * document's own `Artifact.client` (or the app's only client) is the answer.
  */
+import type { Client } from '@flamme-graphql/runtime';
+
 import { useFlamme } from './client.js';
 import {
   useFragment,
@@ -41,8 +43,13 @@ export interface BoundFlammeComposables {
  * the client's own.
  */
 export function bindClient(name: string): BoundFlammeComposables {
-  const bound = <A extends { readonly client?: string }>(artifact: A): A => {
-    useFlamme(name);
+  const bound = <A extends { readonly client?: string }>(
+    artifact: A,
+    explicitClient?: Client,
+  ): A => {
+    if (explicitClient === undefined) {
+      useFlamme(name);
+    }
     if (artifact.client === undefined) {
       return { ...artifact, client: name };
     }
@@ -57,25 +64,25 @@ export function bindClient(name: string): BoundFlammeComposables {
   };
   return {
     useQuery(artifact, variables, options) {
-      return useQuery(bound(artifact), variables, options);
+      return useQuery(bound(artifact, options?.client), variables, options);
     },
     useFragment(reference, artifact, options) {
-      return useFragment(reference, bound(artifact), options);
+      return useFragment(reference, bound(artifact, options?.client), options);
     },
     useFragments(references, artifact, options) {
-      return useFragments(references, bound(artifact), options);
+      return useFragments(references, bound(artifact, options?.client), options);
     },
     useRefetchableFragment(reference, artifact, options) {
-      return useRefetchableFragment(reference, bound(artifact), options);
+      return useRefetchableFragment(reference, bound(artifact, options?.client), options);
     },
     usePaginatedFragment(reference, artifact, options) {
-      return usePaginatedFragment(reference, bound(artifact), options);
+      return usePaginatedFragment(reference, bound(artifact, options?.client), options);
     },
     useMutation(artifact, options) {
-      return useMutation(bound(artifact), options);
+      return useMutation(bound(artifact, options?.client), options);
     },
     useSubscription(artifact, variables, options) {
-      return useSubscription(bound(artifact), variables, options);
+      return useSubscription(bound(artifact, options?.client), variables, options);
     },
   };
 }

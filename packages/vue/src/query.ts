@@ -154,6 +154,8 @@ export interface QueryHandle<TData> {
 
 /** The `useQuery` options of §8.3. */
 export interface UseQueryOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /** Cache policy for the requests this handle makes. */
   readonly policy?: CachePolicy;
   /** `false` pauses the query without unsubscribing (the data stays). */
@@ -219,7 +221,7 @@ export function useQuery<A extends Artifact<'query'>>(
 ): QueryHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, options?.client);
   const fetchOnMount = options?.fetchOnMount ?? true;
   const keepPreviousData = options?.keepPreviousData ?? true;
   const resolvedVariables = readVariables(variables);
