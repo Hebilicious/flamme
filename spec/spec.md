@@ -4395,11 +4395,16 @@ export function useSubscription<A extends Artifact<'subscription', unknown, unkn
 ```
 
 Requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
-warning (FLM3004). Each payload is written into the cache through the subscription's own selection, so any
-mounted fragment or query that reads the same records updates without the subscription knowing about them
-`[houdini-architecture.md D]`. Teardown closes the transport on scope dispose. The PoC does not use
-subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is unused,
-`[pokedex-example-spec.md B]`), so this is specified but exercised only by unit tests.
+warning (FLM3004). `useSubscription` routes through `Client.subscribe` (`subscriptionPlugin`) so
+`@list` operations and `ClientPlugin` hooks fire on each subscription, and deduplicates concurrent callers
+sharing `(client, artifact.hash, variables)` over one refcounted upstream stream. Each payload is written
+into the cache through the subscription's own selection, so any mounted fragment or query that reads the
+same records updates without the subscription knowing about them `[houdini-architecture.md D]`. Scope
+disposal detaches the caller and closes the upstream transport once the final listener detaches; account
+switches (`cache.clearData()`) clear shared snapshots and attached handles immediately while restarting
+live streams. The PoC does not use subscriptions (`Subscription.speciesFavoriteToggled` exists in the
+schema and is unused, `[pokedex-example-spec.md B]`), so this is specified but exercised only by unit
+tests.
 
 ```ts
 const { data, connected } = useSubscription(SpeciesFavoriteToggled, () => ({ id: props.id }))

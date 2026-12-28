@@ -6,13 +6,25 @@
  * surfaces the payload's errors, reconnects when the variables change, and closes on teardown. A
  * client without a subscription transport gets `connected: false` and one dev warning (FLM3004).
  */
+import { defineComponent, h, nextTick, ref, watch } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import type { SubscribeFn, TransportResponse } from '@flamme-graphql/runtime';
+import {
+  createClient,
+  type Artifact,
+  type ClientPlugin,
+  type SubscribeFn,
+  type TransportResponse,
+} from '@flamme-graphql/runtime';
 
-import { createFlamme } from '../src/index.js';
+import { createFlamme, useSubscription } from '../src/index.js';
 import { resetWarnings } from '../src/dev.js';
-import { Info, registerFragments, speciesPayload } from './fakes/artifacts.js';
+import {
+  Info,
+  SpeciesFavoriteToggled,
+  registerFragments,
+  speciesPayload,
+} from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import LiveFavorite from './fixtures/LiveFavorite.vue';
 
@@ -223,5 +235,302 @@ describe('useSubscription', () => {
 
     warn.mockRestore();
     wrapper.unmount();
+  });
+});
+
+function makeFavoriteSubscriptionHost(
+  id: number,
+  assign: (handle: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>) => void,
+) {
+  return defineComponent({
+    setup() {
+      assign(useSubscription(SpeciesFavoriteToggled, () => ({ id })));
+      return () => h('div');
+    },
+  });
+}
+
+describe('useSubscription plugin routing and deduplication (FLM-202)', () => {
+  const SPECIES_NAME_SELECTION = {
+    fields: {
+      __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+      id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+      name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+    },
+  } as const;
+
+  const FAVORITES_QUERY: Artifact<
+    'query',
+    { readonly favorites: readonly { readonly id: number; readonly name: string }[] }
+  > = {
+    name: 'Favorites',
+    kind: 'query',
+    hash: 'favorites-list-query',
+    raw: 'query Favorites { favorites { id name } }',
+    rootType: 'Query',
+    selection: {
+      fields: {
+        favorites: {
+          type: 'Species',
+          modifiers: '[Species!]!',
+          keyRaw: 'favorites',
+          visible: true,
+          list: { name: 'FavoriteSpecies', type: 'Species', connection: false },
+          selection: SPECIES_NAME_SELECTION,
+        },
+      },
+    },
+    stripVariables: [],
+    pluginData: {},
+  };
+
+  const FAVORITE_ADDED_SUB: Artifact<
+    'subscription',
+    { readonly favoriteAdded: { readonly id: number; readonly name: string } },
+    Record<string, never>
+  > = {
+    name: 'FavoriteAdded',
+    kind: 'subscription',
+    hash: 'favorite-added-sub',
+    raw: 'subscription FavoriteAdded { favoriteAdded { id name } }',
+    rootType: 'Subscription',
+    selection: {
+      fields: {
+        favoriteAdded: {
+          type: 'Species',
+          modifiers: 'Species!',
+          keyRaw: 'favoriteAdded',
+          visible: true,
+          selection: SPECIES_NAME_SELECTION,
+        },
+      },
+    },
+    operations: [
+      {
+        action: 'insert',
+        list: 'FavoriteSpecies',
+        position: 'last',
+        path: ['favoriteAdded'],
+      },
+    ],
+    stripVariables: [],
+    pluginData: {},
+  };
+
+  it('routes through subscriptionPlugin so @list operations and ClientPlugin hooks fire', async () => {
+    const transport = fakeSubscribe();
+    const pluginEvents: string[] = [];
+    const telemetryPlugin: ClientPlugin = {
+      name: 'telemetry',
+      beforeNetwork: (ctx) => {
+        pluginEvents.push(`before:${ctx.artifact.name}`);
+      },
+      end: (ctx) => {
+        pluginEvents.push(`end:${ctx.artifact.name}`);
+      },
+    };
+    const client = createClient({
+      fetch: async () => ({
+        data: {
+          favorites: [{ __typename: 'Species', id: 1, name: 'Bulbasaur' }],
+        },
+      }),
+      subscribe: transport.subscribe,
+      plugins: [telemetryPlugin],
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    await client.query(FAVORITES_QUERY, {});
+    const flamme = createFlamme({ client });
+
+    let handle!: ReturnType<typeof useSubscription<typeof FAVORITE_ADDED_SUB>>;
+    const Host = defineComponent({
+      setup() {
+        handle = useSubscription(FAVORITE_ADDED_SUB);
+        return () => h('div');
+      },
+    });
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    expect(pluginEvents).toContain('before:FavoriteAdded');
+    expect(pluginEvents).toContain('end:FavoriteAdded');
+    expect(handle.connected.value).toBe(true);
+
+    transport.handlers[0]?.next({
+      data: {
+        favoriteAdded: { __typename: 'Species', id: 25, name: 'Pikachu' },
+      },
+    });
+    await flushPromises();
+
+    expect(handle.data.value?.favoriteAdded.name).toBe('Pikachu');
+    const cached = client.readQuery(FAVORITES_QUERY, {});
+    expect(cached.data?.favorites.map((entry) => entry.name)).toEqual(['Bulbasaur', 'Pikachu']);
+
+    wrapper.unmount();
+    expect(transport.closes).toBe(1);
+    flamme.dispose();
+  });
+
+  it('deduplicates concurrent callers sharing (client, artifact.hash, variables) and closes only when the last caller unmounts', async () => {
+    const transport = fakeSubscribe();
+    const client = createClient({
+      fetch: async () => ({ data: {} }),
+      subscribe: transport.subscribe,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const flamme = createFlamme({ client });
+
+    let first!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    let second!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    let otherVars!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+
+    const showFirst = ref(true);
+    const showSecond = ref(true);
+    const showOther = ref(true);
+    const FirstChild = makeFavoriteSubscriptionHost(1, (sub) => {
+      first = sub;
+    });
+    const SecondChild = makeFavoriteSubscriptionHost(1, (sub) => {
+      second = sub;
+    });
+    const OtherChild = makeFavoriteSubscriptionHost(2, (sub) => {
+      otherVars = sub;
+    });
+    const Parent = defineComponent({
+      setup() {
+        return () =>
+          h('div', [
+            showFirst.value ? h(FirstChild) : null,
+            showSecond.value ? h(SecondChild) : null,
+            showOther.value ? h(OtherChild) : null,
+          ]);
+      },
+    });
+    const wrapper = mount(Parent, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    expect(transport.requests).toEqual([
+      'SpeciesFavoriteToggled:{"id":1}',
+      'SpeciesFavoriteToggled:{"id":2}',
+    ]);
+    expect(first.connected.value).toBe(true);
+    expect(second.connected.value).toBe(true);
+    expect(otherVars.connected.value).toBe(true);
+
+    transport.handlers[0]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true } },
+    });
+    await flushPromises();
+    expect(first.data.value?.speciesFavoriteToggled.favorite).toBe(true);
+    expect(second.data.value?.speciesFavoriteToggled.favorite).toBe(true);
+
+    showFirst.value = false;
+    await nextTick();
+    expect(transport.closes).toBe(0);
+    expect(second.connected.value).toBe(true);
+
+    transport.handlers[0]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: false } },
+    });
+    await flushPromises();
+    expect(second.data.value?.speciesFavoriteToggled.favorite).toBe(false);
+
+    showSecond.value = false;
+    await nextTick();
+    expect(transport.closes).toBe(1);
+
+    showOther.value = false;
+    await nextTick();
+    expect(transport.closes).toBe(2);
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('clears shared data and errors on clearData() and resets stale data when switching to uncached variables', async () => {
+    const transport = fakeSubscribe();
+    const client = createClient({
+      fetch: async () => ({ data: {} }),
+      subscribe: transport.subscribe,
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const flamme = createFlamme({ client });
+
+    const activeId = ref(1);
+    const mountLate = ref(false);
+    let primary!: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>>;
+    let lateJoiner: ReturnType<typeof useSubscription<typeof SpeciesFavoriteToggled>> | undefined;
+
+    const LateChild = makeFavoriteSubscriptionHost(1, (sub) => {
+      lateJoiner = sub;
+    });
+    const Host = defineComponent({
+      setup() {
+        primary = useSubscription(SpeciesFavoriteToggled, () => ({ id: activeId.value }));
+        return () => h('div', [mountLate.value ? h(LateChild) : null]);
+      },
+    });
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    transport.handlers[0]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: true } },
+      errors: [{ message: 'account-1 warning' }],
+    });
+    await flushPromises();
+    expect(primary.data.value?.speciesFavoriteToggled.favorite).toBe(true);
+    expect(primary.errors.value?.[0]?.message).toBe('account-1 warning');
+
+    client.cache.clearData();
+    expect(primary.data.value).toBeNull();
+    expect(primary.errors.value).toBeNull();
+
+    mountLate.value = true;
+    await nextTick();
+    expect(lateJoiner?.data.value).toBeNull();
+    expect(lateJoiner?.errors.value).toBeNull();
+
+    let clearedDuringBroadcast = false;
+    watch(
+      primary.data,
+      (value) => {
+        if (value !== null && !clearedDuringBroadcast) {
+          clearedDuringBroadcast = true;
+          client.cache.clearData();
+        }
+      },
+      { flush: 'sync' },
+    );
+
+    transport.handlers[1]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: false } },
+      errors: [{ message: 'stale-during-clear' }],
+    });
+    await flushPromises();
+    expect(clearedDuringBroadcast).toBe(true);
+    expect(primary.data.value).toBeNull();
+    expect(primary.errors.value).toBeNull();
+    expect(lateJoiner?.data.value).toBeNull();
+    expect(lateJoiner?.errors.value).toBeNull();
+
+    transport.handlers[2]?.next({
+      data: { speciesFavoriteToggled: { __typename: 'Species', id: 1, favorite: false } },
+      errors: [{ message: 'account-2 warning' }],
+    });
+    await flushPromises();
+    expect(primary.data.value?.speciesFavoriteToggled.favorite).toBe(false);
+    expect(primary.errors.value?.[0]?.message).toBe('account-2 warning');
+
+    activeId.value = 2;
+    await nextTick();
+    expect(primary.data.value).toBeNull();
+    expect(primary.errors.value).toBeNull();
+
+    wrapper.unmount();
+    flamme.dispose();
   });
 });
