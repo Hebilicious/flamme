@@ -41,6 +41,7 @@ export default defineConfig({
 Import each client's `.gql` files directly (every compiled artifact stamps `client: '<name>'`), and register every configured client in `createFlamme<ClientName>()`. Multi-client runtime metadata is exported per client under `$flamme/<client>` and `$flamme/clients`: while Vite resolves `$flamme/*` in memory, TypeScript (`tsc`) resolves `$flamme/*` through `.flamme/tsconfig.json`, so pass `flamme({ virtual: false })` (or run `flamme generate`) and extend `./.flamme/tsconfig.json` (or map `"$flamme/*": ["./.flamme/*"]` in `tsconfig.json` `paths`):
 
 ```ts:src/main.ts
+import { createLocalFirst } from '@flamme-graphql/local';
 import { createFlamme } from '@flamme-graphql/vue';
 import type { ClientName } from '$flamme/clients';
 import { cacheKeys as shopKeys, defaultKeys as shopDefaults } from '$flamme/shop';
@@ -52,7 +53,7 @@ const flamme = createFlamme<ClientName>({
       fetch: shopTransport,
       keys: shopKeys,
       defaultKeys: shopDefaults,
-      local: true,
+      local: createLocalFirst({ key: 'flamme.local.v1.shop' }),
     },
     cms: {
       fetch: cmsTransport,

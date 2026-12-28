@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, shallowRef } from 'vue';
 
-import { memoryAdapter } from '@flamme-graphql/local';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
 import type {
   SubscribeFn,
   TransportFn,
@@ -277,14 +277,14 @@ describe('Vue DevTools snapshot extraction', () => {
       keys: { Species: ['id'] },
       defaultKeys: ['id'],
       plugins: [tracker.plugin],
-      local: {
+      local: createLocalFirst({
         adapter: memoryAdapter(),
         key: 'devtools-test',
         online: () => online,
         events: null,
         locks: null,
         channel: null,
-      },
+      }),
     });
     await flamme.ready;
 
@@ -806,14 +806,14 @@ describe('Vue DevTools plugin hook registration and lifecycle', () => {
       },
       keys: { Species: ['id'] },
       devtools: false,
-      local: {
+      local: createLocalFirst({
         adapter: memoryAdapter(),
         key: 'devtools-events',
         online: () => true,
         events: null,
         locks: null,
         channel: null,
-      },
+      }),
     });
     await flamme.ready;
 

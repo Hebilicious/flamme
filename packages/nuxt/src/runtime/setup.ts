@@ -22,7 +22,7 @@ import {
   createFlamme,
   type FlammeApp,
   type FlammeClientOptions,
-  type FlammeLocalOptions,
+  type FlammeLocalInput,
   type FlammeOptions,
 } from '@flamme-graphql/vue';
 import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
@@ -91,7 +91,7 @@ export interface FlammeSetupInput {
    * Opt-in local-first persistence forwarded to `createFlamme({ local })` only in the browser
    * (`!server`). Ignored on SSR requests so server clients remain strictly request-scoped.
    */
-  readonly local?: boolean | FlammeLocalOptions;
+  readonly local?: false | FlammeLocalInput;
 }
 
 /** The endpoints `runtimeConfig.public.flamme` carries. */
