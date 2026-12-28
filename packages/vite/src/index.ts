@@ -1,3 +1,5 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- preserves ambient virtual:flamme/* declarations in dist/index.d.ts
+/// <reference path="../client.d.ts" preserve="true" />
 /**
  * `@flamme-graphql/vite` — the Vite plugin and codegen integration (`spec/spec.md` §10).
  *

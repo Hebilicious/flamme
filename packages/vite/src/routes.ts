@@ -18,19 +18,15 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { toPosix, walkFiles, type Diagnostic, type ResolvedConfig } from '@flamme-graphql/core';
-import {
-  PAGES_DIRECTORY,
-  RECORDS_DIRECTORY,
-  emitNuxtRoutesShim,
-  emitPlanModules,
-  emitRoutesShim,
+import type {
   planRoutes,
-  resolveRoutingConfig,
-  type RecordModule,
-  type RouteComposition,
-  type RoutePlan,
-  type RouteWarning,
+  RecordModule,
+  RouteComposition,
+  RoutePlan,
+  RouteWarning,
 } from '@flamme-graphql/router/codegen';
+
+import { tryLoadRouterCodegen, type RouterCodegenModule } from './router-codegen.js';
 
 /**
  * The banner every generated file starts with. It is the same line
@@ -111,15 +107,42 @@ export interface GenerateRoutesOptions {
  */
 export type RoutesDocument = Parameters<typeof planRoutes>[0]['documents'][number];
 
+function emptyRoutesRun(config: ResolvedConfig): RoutesRun {
+  const routing = config.routing;
+  return {
+    plan: {
+      routes: [],
+      roots: [],
+      pagesDir: routing?.pagesDir ?? 'src/pages',
+      projectDir: toPosix(config.projectDir),
+      runtimeDir: toPosix(config.runtimeDir),
+      documentFile: routing?.documentFile ?? '+page.gql',
+      layoutDocumentFile: routing?.layoutDocumentFile ?? '+layout.gql',
+      documentFiles: [],
+      layoutDocumentFiles: [],
+      loaders: routing?.loaders ?? 'await',
+      warnings: [],
+    },
+    records: new Map(),
+    files: new Map(),
+    warnings: [],
+    diagnostics: [],
+  };
+}
+
 /**
  * Reads the pages tree and plans the route table. Pure apart from the directory walk, so a test can
  * point it at a temp project.
  */
 export async function generateRoutes(options: GenerateRoutesOptions): Promise<RoutesRun> {
   const { config } = options;
-  const routing = resolveRoutingConfig(config);
+  const router = await tryLoadRouterCodegen();
+  if (router === undefined) {
+    return emptyRoutesRun(config);
+  }
+  const routing = router.resolveRoutingConfig(config);
   const walked = await pageFiles(config, routing.pagesDir, routing.layoutsDir);
-  const plan = planRoutes({
+  const plan = router.planRoutes({
     config,
     projectDir: toPosix(config.projectDir),
     runtimeDir: toPosix(config.runtimeDir),
@@ -127,11 +150,11 @@ export async function generateRoutes(options: GenerateRoutesOptions): Promise<Ro
     documents: options.documents,
     artifacts: options.artifacts,
   });
-  const emitted = emitPlanModules(plan, options.composition);
+  const emitted = router.emitPlanModules(plan, options.composition);
   return {
     plan,
     records: emitted.records,
-    files: routeModuleFiles(plan, options.composition),
+    files: routeModuleFiles(router, plan, options.composition),
     warnings: plan.warnings,
     diagnostics: walked.diagnostics,
   };
@@ -148,15 +171,18 @@ export async function generateRoutes(options: GenerateRoutesOptions): Promise<Ro
  * normalized here, where the files are written, and every generated file starts with the same line.
  */
 export function routeModuleFiles(
+  router: RouterCodegenModule,
   plan: RoutePlan,
   composition?: RouteComposition,
 ): ReadonlyMap<string, string> {
-  const emitted = emitPlanModules(plan, composition);
+  const emitted = router.emitPlanModules(plan, composition);
   return new Map<string, string>([
     [ROUTES_FILE, withGeneratedBanner(emitted.code)],
     [
       ROUTES_SHIM_FILE,
-      withGeneratedBanner(plan.convention === 'nuxt' ? emitNuxtRoutesShim() : emitRoutesShim()),
+      withGeneratedBanner(
+        plan.convention === 'nuxt' ? router.emitNuxtRoutesShim() : router.emitRoutesShim(),
+      ),
     ],
     ...[...emitted.files].map(([file, content]): [string, string] => [
       file,
@@ -251,8 +277,12 @@ async function removeStaleRecordModules(
   files: ReadonlyMap<string, string>,
   runtimeDir: string,
 ): Promise<void> {
+  const router = await tryLoadRouterCodegen();
+  if (router === undefined) {
+    return;
+  }
   await Promise.all(
-    [RECORDS_DIRECTORY, PAGES_DIRECTORY].map(async (owned) => {
+    [router.RECORDS_DIRECTORY, router.PAGES_DIRECTORY].map(async (owned) => {
       const prefix = `${owned}/`;
       const keep = new Set<string>();
       for (const file of files.keys()) {

@@ -45,7 +45,6 @@
   ],
   "dependencies": {
     "@flamme-graphql/runtime": "workspace:*",
-    "@vue/compiler-sfc": "^3.6.0-rc.20",
     "oxc-parser": "^0.149.0"
   },
   "optionalDependencies": {
@@ -59,10 +58,17 @@
     "@flamme-graphql/core-win32-x64-msvc": "workspace:*"
   },
   "peerDependencies": {
+    "@vue/compiler-sfc": "^3.5.0 || ^3.6.0-rc.0",
     "graphql": "^16.0.0 || ^17.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@vue/compiler-sfc": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@types/node": "22.20.2",
+    "@vue/compiler-sfc": "3.6.0-rc.20",
     "graphql": "17.0.2"
   }
 }

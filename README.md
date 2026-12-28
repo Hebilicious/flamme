@@ -14,7 +14,7 @@ Flamme is a compiler-first, fragment-first GraphQL client for **Vue 3.6 Vapor**,
 
 ## Quick start
 
-Install the runtime packages alongside `vue@rc` (3.6 Vapor), `vue-router` (5.7+), and `graphql`, and add the Vite plugin, CLI, and TypeScript 7.1 content mappers as development dependencies:
+Install the runtime packages alongside `vue` (`^3.5.0 || ^3.6.0-rc.0`; use `vue@rc` for Vue 3.6 Vapor), `vue-router` (5.7+, optional when not using filesystem routing), and `graphql`, and add the Vite plugin, CLI, and TypeScript 7.1 content mappers as development dependencies:
 
 ```sh
 pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue@rc vue-router graphql
