@@ -11,11 +11,11 @@ Test Flamme queries, fragments, mutations, subscriptions, and Vue components wit
 
 ## Creating a mock client
 
-`createMockClient` wires a real normalized-cache `Client` to a deterministic in-memory transport. Queue one-shot FIFO responses or register persistent handlers by artifact or operation name:
+`createMockClient` wires a real normalized-cache `Client` to a deterministic in-memory transport. With `@flamme-graphql/vite` in Vitest (or `@flamme-graphql/content-mapper/node-loader` in Node), import `.gql` documents directly as compiled artifacts without a codegen step. Queue one-shot FIFO responses or register persistent handlers by artifact or operation name:
 
 ```ts:test/species.test.ts
 import { createMockClient } from "@flamme-graphql/runtime/testing";
-import { SpeciesDetail } from "$flamme";
+import SpeciesDetail from "../src/documents/SpeciesDetail.gql";
 
 const mock = createMockClient({ keys: { Species: ["id"] } });
 
@@ -37,7 +37,7 @@ By default (`unmatched: "throw"`), any request without a matching response or ha
 
 ```ts:test/abort.test.ts
 import { createMockClient } from "@flamme-graphql/runtime/testing";
-import { SpeciesDetail } from "$flamme";
+import SpeciesDetail from "../src/documents/SpeciesDetail.gql";
 
 const mock = createMockClient({ unmatched: "park" });
 const controller = new AbortController();
@@ -59,7 +59,8 @@ Supply `incremental` patches on a mocked response to test incremental `@defer` d
 
 ```ts:test/streaming.test.ts
 import { createMockClient } from "@flamme-graphql/runtime/testing";
-import { SpeciesWithBio, OnMessage } from "$flamme";
+import SpeciesWithBio from "../src/documents/SpeciesWithBio.gql";
+import OnMessage from "../src/documents/OnMessage.gql";
 
 const mock = createMockClient();
 
@@ -84,7 +85,7 @@ When a component unsubscribes or `mock.reset()` runs, the mock aborts the subscr
 
 ```ts:test/species-card.test.ts
 import { createMockClient, mockFragment } from "@flamme-graphql/runtime/testing";
-import { SpeciesCard } from "$flamme";
+import SpeciesCard from "../src/components/SpeciesCard/SpeciesCard.gql";
 
 const mock = createMockClient({ keys: { Species: ["id"] } });
 
@@ -125,7 +126,7 @@ Import `mountWithFlamme` from `@flamme-graphql/vue/testing` to mount components 
 ```ts:test/SpeciesCard.spec.ts
 import { createMockClient, mockFragment, mountWithFlamme } from "@flamme-graphql/vue/testing";
 import SpeciesCardView from "../src/components/SpeciesCard.vue";
-import { SpeciesCard } from "$flamme";
+import SpeciesCard from "../src/components/SpeciesCard/SpeciesCard.gql";
 
 const mock = createMockClient({ keys: { Species: ["id"] } });
 const species = mockFragment(mock, SpeciesCard, {
@@ -152,7 +153,7 @@ If a test suite already mounts components with `@vue/test-utils`, call `createFl
 import { mount } from "@vue/test-utils";
 import { createFlammeTestingPlugin, mockFragment } from "@flamme-graphql/vue/testing";
 import SpeciesCardView from "../src/components/SpeciesCard.vue";
-import { SpeciesCard } from "$flamme";
+import SpeciesCard from "../src/components/SpeciesCard/SpeciesCard.gql";
 
 const testing = createFlammeTestingPlugin({ mock: { keys: { Species: ["id"] } } });
 const species = mockFragment(testing.client, SpeciesCard, {
@@ -177,7 +178,7 @@ Attach `requestLog(client)` (imported from `@flamme-graphql/runtime/testing` or 
 
 ```ts:test/causality.test.ts
 import { createMockClient, requestLog } from "@flamme-graphql/runtime/testing";
-import { SpeciesDetail } from "$flamme";
+import SpeciesDetail from "../src/documents/SpeciesDetail.gql";
 
 const mock = createMockClient({ keys: { Species: ["id"] } });
 const log = requestLog(mock);
