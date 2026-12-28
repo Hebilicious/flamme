@@ -17,8 +17,11 @@ import {
   FailureNativeUnavailable,
   FailureNotFound,
   FailureSchemaError,
+  FailureTypeScriptUnavailable,
   type Diagnostic,
   type ProjectCheckOutput,
+  type ProjectTypecheckOutput,
+  type TsDiagnostic,
 } from './acidcatgen/catalog.js';
 import {
   documentExplain,
@@ -29,6 +32,7 @@ import {
   projectFix,
   projectGenerate,
   projectInit,
+  projectTypecheck,
   schemaImpact,
   schemaUsage,
 } from './app.js';
@@ -67,6 +71,33 @@ function checkSummaryLine(report: ProjectCheckOutput): string | undefined {
   return errors === 0 ? undefined : `flamme: ${errors} error diagnostic(s).`;
 }
 
+/** Renders one TypeScript diagnostic in `file(line,col): category TSxxxx: message` form. */
+function formatTsDiagnosticRecord(diagnostic: TsDiagnostic): string {
+  const location =
+    diagnostic.file === undefined
+      ? ''
+      : diagnostic.line !== undefined && diagnostic.column !== undefined
+        ? `${diagnostic.file}(${String(diagnostic.line)},${String(diagnostic.column)}): `
+        : `${diagnostic.file}: `;
+  return `${location}${diagnostic.category} ${diagnostic.source}${String(diagnostic.code)}: ${diagnostic.message}`;
+}
+
+/** Renders a human summary line for `flamme typecheck --human`. */
+function typecheckSummaryLine(report: ProjectTypecheckOutput): string {
+  const tsErrors = report.tsDiagnostics.filter((entry) => entry.category === 'error').length;
+  const unreadWarnings = report.diagnostics.filter((entry) => entry.severity === 'warning').length;
+  const unreadInfos = report.diagnostics.filter((entry) => entry.severity === 'info').length;
+  const unreadPart = report.unreadFields.skipped
+    ? `unread-fields skipped (${report.unreadFields.skipReason ?? 'not applicable'})`
+    : `${String(report.unreadFields.fragmentsAnalyzed)} fragment(s) analyzed` +
+      (report.unreadFields.fragmentsSkipped > 0
+        ? `, ${String(report.unreadFields.fragmentsSkipped)} skipped`
+        : '') +
+      `, ${String(unreadWarnings)} warning(s)` +
+      (unreadInfos > 0 ? `, ${String(unreadInfos)} info` : '');
+  return `flamme: typechecked ${String(report.projects.length)} project(s) (${String(tsErrors)} TS error(s); ${unreadPart}).`;
+}
+
 /** AcidCat CLI output configuration: JSON-first by default, with `--human` and `--json`. */
 export const flammeCliOutput: CliOutput = {
   default: 'json',
@@ -82,6 +113,16 @@ export const flammeCliOutput: CliOutput = {
         if (summary !== undefined) {
           lines.push(summary);
         }
+        return lines.join('\n');
+      },
+    }),
+    cliFormat(projectTypecheck, {
+      value: (report) => {
+        const lines = [
+          ...report.tsDiagnostics.map(formatTsDiagnosticRecord),
+          ...formatDiagnosticLines(report.diagnostics),
+          typecheckSummaryLine(report),
+        ];
         return lines.join('\n');
       },
     }),
@@ -189,6 +230,11 @@ export const flammeCliOutput: CliOutput = {
     cliFailureFormat(
       'NativeUnavailable',
       FailureNativeUnavailable,
+      (failure) => `flamme: ${failure.code}: ${failure.message}`,
+    ),
+    cliFailureFormat(
+      'TypeScriptUnavailable',
+      FailureTypeScriptUnavailable,
       (failure) => `flamme: ${failure.code}: ${failure.message}`,
     ),
     cliFailureFormat('CompileFailed', FailureCompileFailed, (failure) =>

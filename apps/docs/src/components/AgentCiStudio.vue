@@ -160,10 +160,10 @@ function navigate(event: KeyboardEvent, index: number) {
           <template v-else>
             <h3>Ready for type checking</h3>
             <p>
-              The empty array means there are no diagnostics. Run TypeScript against the Vue and
-              GraphQL files next.
+              The empty array means there are no diagnostics. Run TypeScript and unread-field checks
+              against the Vue and GraphQL files next.
             </p>
-            <div class="next">tsc --runExternalCode --noEmit</div>
+            <div class="next">flamme typecheck</div>
           </template>
         </template>
         <template v-else-if="command === 'explain Info'">

@@ -175,6 +175,56 @@ describe('behaviour 2 — the cache policies', () => {
     expect(firstMoveName(store.state.data)).toBe('network-move');
   });
 
+  it('imperative client.query awaits network settlement under CacheAndNetwork on miss and hit', async () => {
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      cachePolicy: 'CacheAndNetwork',
+    });
+
+    mock.respond('Info', { data: infoPayload({ moveName: 'fresh-1' }) });
+    const firstResult = await client.query<InfoData>(infoArtifactWithoutPolicy(), {
+      variables: INFO_VARIABLES,
+    });
+    expect(mock.aborted).toBe(0);
+    expect(firstResult.source).toBe('network');
+    expect(firstResult.fetching).toBe(false);
+    expect(firstResult.errors).toBeNull();
+    expect(firstMoveName(firstResult.data)).toBe('fresh-1');
+
+    mock.respond('Info', { data: infoPayload({ moveName: 'fresh-2' }) });
+    const secondResult = await client.query<InfoData>(infoArtifactWithoutPolicy(), {
+      variables: INFO_VARIABLES,
+    });
+    expect(mock.aborted).toBe(0);
+    expect(secondResult.source).toBe('network');
+    expect(secondResult.fetching).toBe(false);
+    expect(firstMoveName(secondResult.data)).toBe('fresh-2');
+  });
+
+  it('imperative client.query surfaces GraphQL errors under CacheAndNetwork instead of dropping them', async () => {
+    const mock = createMockTransport();
+    const client = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      cachePolicy: 'CacheAndNetwork',
+      throwOnError: false,
+    });
+
+    mock.respond('Info', { data: null, errors: [{ message: 'Denied' }] });
+    const result = await client.query<InfoData>(infoArtifactWithoutPolicy(), {
+      variables: INFO_VARIABLES,
+    });
+    expect(mock.aborted).toBe(0);
+    expect(result.data).toBeNull();
+    expect(result.errors).toEqual([{ message: 'Denied' }]);
+    expect(result.fetching).toBe(false);
+    expect(result.source).toBe('network');
+  });
+
   it('config.enabled: false disables fetching for every policy', async () => {
     const mock = createMockTransport();
     mock.respond('Info', () => ({ data: infoPayload() }));
