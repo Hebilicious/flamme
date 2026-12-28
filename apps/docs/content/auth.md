@@ -23,7 +23,7 @@ export const flamme = createFlamme({
   defaultKeys,
   fetch: createFetchTransport({
     url: '/graphql',
-    headers: async (_request, signal) => {
+    headers: async (_request, signal): Promise<Record<string, string>> => {
       const token = await getAccessToken(signal);
       return token ? { authorization: `Bearer ${token}` } : {};
     },
@@ -33,7 +33,7 @@ export const flamme = createFlamme({
 
 ## JWT refresh on 401 and retry
 
-Wrap `createFetchTransport` in a `TransportFn` that collapses concurrent `401` or `UNAUTHENTICATED` responses into a single token refresh and replays each failed request at most once:
+Wrap `createFetchTransport` in a `TransportFn` that collapses concurrent `401` or GraphQL `UNAUTHENTICATED` execution responses (`{ data: null, errors: [...] }`) into a single token refresh and replays each failed request at most once:
 
 ```ts:src/auth-transport.ts
 import {
@@ -45,7 +45,7 @@ import {
 
 interface AuthSession {
   getAccessToken(): string | null;
-  refreshAccessToken(signal: AbortSignal): Promise<string | null>;
+  refreshAccessToken(): Promise<string | null>;
 }
 
 function hasUnauthenticatedError(response: TransportResponse): boolean {
@@ -62,7 +62,7 @@ export function createAuthTransport(
 ): TransportFn {
   const base = createFetchTransport({
     url,
-    headers: () => {
+    headers: (): Record<string, string> => {
       const token = session.getAccessToken();
       return token ? { authorization: `Bearer ${token}` } : {};
     },
@@ -71,12 +71,35 @@ export function createAuthTransport(
   let refreshInFlight: Promise<string | null> | null = null;
 
   function refreshOnce(signal: AbortSignal): Promise<string | null> {
-    if (refreshInFlight === null) {
-      refreshInFlight = session.refreshAccessToken(signal).finally(() => {
-        refreshInFlight = null;
-      });
+    if (signal.aborted) {
+      return Promise.reject(
+        signal.reason ?? new DOMException('Aborted', 'AbortError'),
+      );
     }
-    return refreshInFlight;
+    const pending = (refreshInFlight ??= session
+      .refreshAccessToken()
+      .finally(() => {
+        refreshInFlight = null;
+      }));
+    return new Promise<string | null>((resolve, reject) => {
+      const onAbort = () =>
+        reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+      pending.then(
+        (token) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(token);
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(error);
+        },
+      );
+    });
   }
 
   return async (request, signal) => {
@@ -105,7 +128,7 @@ export function createAuthTransport(
 }
 ```
 
-Concurrent `401` responses share one `refreshAccessToken` call, failed retries surface without looping, and APQ, GET queries, `@defer`/`@stream`, multipart uploads, and `AbortSignal` cancellation continue working transparently.
+Concurrent `401` responses share one detached `refreshAccessToken()` call so aborting one caller never cancels the refresh for sibling requests, each caller still honors its own `AbortSignal` while waiting and retrying, failed retries surface without looping, and APQ, `@defer`/`@stream`, and multipart uploads continue working transparently (pass `preferGetForQueries` to the inner `createFetchTransport` if you also want GET queries).
 
 ## WebSocket authentication (`connectionInit`)
 
@@ -132,7 +155,7 @@ export const flamme = createFlamme({
   defaultKeys,
   fetch: createFetchTransport({
     url: 'https://api.example.com/graphql',
-    headers: () => {
+    headers: (): Record<string, string> => {
       const token = session.getAccessToken();
       return token ? { authorization: `Bearer ${token}` } : {};
     },
@@ -148,12 +171,15 @@ For cookie sessions, pass `credentials: 'include'` to `createFetchTransport`. Du
 ```ts:src/entry-server.ts
 import { createFetchTransport } from '@flamme-graphql/runtime';
 import { createFlamme } from '@flamme-graphql/vue';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 
 export function createRequestFlamme(incomingHeaders: Headers) {
   const cookie = incomingHeaders.get('cookie');
   const authorization = incomingHeaders.get('authorization');
 
   return createFlamme({
+    keys: cacheKeys,
+    defaultKeys,
     fetch: createFetchTransport({
       url: 'https://api.example.com/graphql',
       headers: {
