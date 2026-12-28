@@ -49,6 +49,8 @@ export function fetchPlugin(): ClientPlugin {
         hash: ctx.artifact.hash,
         variables: wireVariablesOf(ctx.artifact, ctx.variables),
         artifact: ctx.artifact,
+        ...(ctx.context === undefined ? {} : { context: ctx.context }),
+        ...(ctx.headers === undefined ? {} : { headers: ctx.headers }),
         ...(persisted === undefined
           ? {}
           : {

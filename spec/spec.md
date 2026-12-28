@@ -2261,6 +2261,10 @@ export interface TransportRequest {
   readonly hash: string
   readonly variables: Readonly<Record<string, unknown>>
   readonly artifact: Artifact
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers merged over transport-level headers by `createFetchTransport`. */
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 export interface TransportResponse {
@@ -2349,18 +2353,47 @@ export class Client {
   observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>
 
   /** One-shot: observe, send, dispose. */
-  query<TData>(artifact: Artifact<'query', TData>, options?: QueryOptions): Promise<QueryResult<TData>>
-  mutate<TData>(artifact: Artifact<'mutation', TData>, options: MutationOptions): Promise<QueryResult<TData>>
-  subscribe<TData>(artifact: Artifact<'subscription', TData>, options?: QueryOptions): () => void
+  query<TData, TInput = unknown>(
+    artifact: Artifact<'query', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): Promise<QueryResult<TData>>
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<'mutation', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+            readonly variables?: ResolvedArtifactInput<TInput>
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
+  ): Promise<QueryResult<TData>>
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    options: TypedQueryOptions<TInput>,
+    handlers: SubscriptionHandlers<TData>,
+  ): () => void
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): () => void
 
-  /** Masked read plus a subscription at fragment granularity. */
+  /** Masked read, write, and subscription at fragment granularity. */
   readFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference | null | undefined,
+    reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData>
+  writeFragment<TData, TKey>(
+    artifact: Artifact<'fragment', TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void
   subscribeFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference,
+    reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void
 
@@ -2389,22 +2422,42 @@ export interface ObserveOptions<TData> {
   readonly policy?: CachePolicy
 }
 
-export interface QueryOptions {
-  readonly variables?: Variables
+type ResolvedArtifactInput<TInput> = unknown extends TInput
+  ? Variables
+  : [TInput] extends [never]
+    ? Variables
+    : TInput
+
+type OptionalArtifactInput<TInput> =
+  Record<never, never> extends ResolvedArtifactInput<TInput> ? true : false
+
+export interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput
   readonly policy?: CachePolicy
   /** Skip the forward pass: install state and subscriptions without a request. */
   readonly setup?: boolean
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal
   readonly fetch?: TransportFn
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 
-export interface MutationOptions {
-  readonly variables: Variables
+type TypedQueryOptions<TInput> =
+  OptionalArtifactInput<TInput> extends true
+    ? QueryOptions<ResolvedArtifactInput<TInput>>
+    : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+        readonly variables: ResolvedArtifactInput<TInput>
+      }
+
+export interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 
@@ -2426,6 +2479,10 @@ export interface RequestContext<TData = unknown> {
   readonly variables: Variables
   readonly policy: CachePolicy
   readonly signal: AbortSignal
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly headers?: Readonly<Record<string, string>>
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number
   /** The request was created with `setup: true`. */
@@ -2539,6 +2596,8 @@ export interface SendOptions<TData> {
     readonly applyUpdates?: readonly ('append' | 'prepend')[]
   }
   readonly optimistic?: Readonly<Record<string, unknown>>
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 
@@ -2586,7 +2645,7 @@ them (it is about placeholder values, not network state).
 |---|---|---|---|---|
 | `CacheOrNetwork` (default) | always | only when the read is missing fields (`partial`) or `stale` | after the network result, or immediately on a complete cache hit | `'cache'` or `'network'` |
 | `NetworkOnly` | skipped for the result, used for the write | always | after the network result; a network failure surfaces as `errors` with `data: null` | `'network'` |
-| `CacheAndNetwork` | always, delivered first | always | resolves after the **cache** value; the store keeps updating when the network lands | `'cache'` then `'network'` |
+| `CacheAndNetwork` | always, delivered first | always | subscribed stores resolve after the **cache** value and update when the network lands; imperative `Client.query` awaits network settlement | `'cache'` then `'network'` |
 | `CacheOnly` | always | never | immediately; a missing selection yields `partial: true` and `errors: [CacheMiss]` | `'cache'` |
 
 **Policy precedence, stated once.** There is exactly one resolution order and both this section and §7.8
@@ -2600,7 +2659,7 @@ send({ policy })                                      wins over everything
                           that carry no baked policy, e.g. a hand-written one)
 ```
 
-When all three are absent, mutations default to `NetworkOnly` so a completed mutation cannot satisfy the next write. Other documents default to `CacheOrNetwork`. In-flight deduplication still applies (§5.6).
+Mutations always default to `NetworkOnly` regardless of `config.cachePolicy`, so configuring a client-wide query policy such as `CacheAndNetwork` never stops or aborts mutations (an explicit `send({ policy })` or `artifact.policy` still overrides). Other documents fall back to `config.cachePolicy` and then `CacheOrNetwork`. In-flight deduplication still applies (§5.6).
 
 `@cache` and `defaultCachePolicy` deliberately occupy the *same* slot, because both are compiler inputs
 baked into `artifact.policy`; a document that carries `@cache(policy: CacheOnly)` therefore keeps it
@@ -2625,11 +2684,16 @@ interface InFlightRequest {
 }
 ```
 
-* **Dedupe key**: `` `${artifact.hash}::${stableStringify(variables)}` ``. Houdini builds the equivalent key
-  from the document and variables and aborts an in-flight request with the same `controllerKey` when
-  `@dedupe(cancelFirst: true)` is set `[houdini-architecture.md C table]`. Our default is *share, not
-  cancel*: two components asking for the same document and variables share one network request and both
-  stores receive the result. `@dedupe(cancelFirst: true)` switches to cancel-and-replace.
+* **Dedupe key**: `` `${artifact.hash}::${stableStringify(variables)}` `` (or `artifact.hash` when
+  `@dedupe(match: all)` is set). When per-operation `headers` are supplied without `context`, a
+  case-insensitive header suffix is appended so callers with identical headers share or cancel
+  together while callers with distinct headers stay isolated. Requests carrying a per-operation
+  `context` bag receive an isolated opaque key and neither share nor cancel other callers' in-flight
+  requests. Houdini builds the equivalent key from the document and variables and aborts an in-flight
+  request with the same `controllerKey` when `@dedupe(cancelFirst: true)` is set
+  `[houdini-architecture.md C table]`. Our default is *share, not cancel*: two components asking for
+  the same document and variables share one network request and both stores receive the result.
+  `@dedupe(cancelFirst: true)` switches to cancel-and-replace for requests sharing a dedupe key.
 * **Monotonic request ids**: every store increments `#requestId` before a request and drops any response
   whose id is no longer current (`if (requestId !== this.#requestId) return`). This is the concrete mechanism
   behind REQ-2.5's deduplication and the reason a superseded navigation cannot overwrite fresh data
@@ -2803,10 +2867,21 @@ export class Cache {
   write(options: WriteOptions): WriteResult
   subscribe(spec: SubscriptionSpec): () => void
   list(name: string): ListHandle
-  /** Marks the records and every key that reads them dirty, bypassing the field test. */
-  refresh(recordId: RecordId | readonly RecordId[]): void
+  /** Marks the records and every key that reads them dirty, bypassing the field test. Pass `{ refetch: true }` to emit `{ kind: 'refetch' }` to active query subscribers. */
+  refresh(recordId: RecordId | readonly RecordId[], options?: InvalidateOptions): void
   markRecordStale(recordId: RecordId): void
-  markTypeStale(type: string): void
+  markTypeStale(type: string, options?: InvalidateOptions): void
+  modify(
+    recordId: RecordId,
+    fields: Readonly<Record<string, CacheFieldModifier>>,
+    options?: { readonly layer?: CacheLayer },
+  ): void
+  evictField(
+    recordId: RecordId,
+    fieldName: string,
+    predicate?: (fieldKey: string) => boolean,
+    options?: { readonly layer?: CacheLayer },
+  ): boolean
   getFieldTime(recordId: RecordId, field: string): number | null
   delete(recordId: RecordId, options?: { layer?: CacheLayer }): void
 
@@ -3068,6 +3143,8 @@ export class CacheSubscriptions {
   subscribe(spec: SubscriptionSpec): () => void
   /** Called by the writer with the exact keys whose data changed. */
   markDirty(keys: Iterable<FragmentKey>): void
+  /** Queues keys to emit `{ kind: 'refetch' }` on the next flush, superseding `'update'`. */
+  markRefetch(keys: Iterable<FragmentKey>): void
   /** Deliver pending notifications now instead of on the next microtask. */
   flush(): void
   clear(): void
@@ -3076,10 +3153,10 @@ export class CacheSubscriptions {
 ```
 
 * **Key**: `` `${parentID}::${artifact.hash}` `` for a fragment or query selection rooted at a record,
-  with `` `::${stableStringify(variables)}` `` appended for a fragment reference that carries bound
-  arguments (`fragmentSubscriptionKey`, §7.15): two bindings of one fragment on one record are two
-  keys, so each has its own field index and last snapshot, and a write under one binding never
-  notifies the other;
+  with `` `::${stableStringify(variables)}` `` appended when the query or fragment reference carries
+  non-empty variables (`fragmentSubscriptionKey`, §7.15): two bindings of one query or fragment on one
+  record are two keys, so each has its own field index and last snapshot, and an update or refetch under
+  one binding never notifies or refetches the other;
   `List:<name>::<artifact.hash>` for a list selection. Normalizing the key is mandatory; two components
   reading the same fragment from the same record must produce the same key or listeners multiply
   `[vue-reactivity-ssr.md B.3 failure 3]`.
@@ -3093,9 +3170,12 @@ export class CacheSubscriptions {
   `FragmentKey` and passes it to the next `read` as `ReadOptions.previous` (§6.5 rule 1). That slot is
   **the** owner of the structural-sharing invariant; `CacheSubscriptions` evicts it in the same step as
   the refcount-zero cleanup, so it is not a second leak surface.
-* **Coalescing**: `markDirty` adds to a pending set and schedules exactly one `queueMicrotask`, so N writes in
-  one tick produce one notification per key. `flush()` copies the listener set before iterating, because a
-  listener may unsubscribe during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
+* **Coalescing**: `markDirty` and `markRefetch` add to the pending batch and schedule exactly one
+  `queueMicrotask`, so N writes in one tick produce one notification per key. Within a batch, refetch
+  intent escalates monotonically (`update` → `refetch`) and bypasses unchanged-snapshot suppression on
+  flush; `flush()` binds each pending intent to the live entry reference captured at flush start and
+  copies the listener set before iterating, because a listener may unsubscribe or replace a subscription
+  during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
 * **Ordering**: the writer mutates, rebuilds snapshots, then calls `markDirty`. A `computed` re-evaluating
   during a notification therefore sees the new values `[vue-reactivity-ssr.md F risk 4]`.
 * **`flushNow()`** exists for the one case coalescing cannot serve: imperative code that writes and then
@@ -3675,7 +3755,7 @@ PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query an
 |---|---|
 | Syntax | `mutation ToggleFavorite($id: Int!) @dedupe(cancelFirst: true) { … }` |
 | Locations | `QUERY`, `MUTATION` |
-| Semantics | Controls the in-flight dedupe behaviour of §5.6. Default (`cancelFirst: false`, `match: 'variables'`) shares one request between callers with the same `(hash, variables)`. `cancelFirst: true` aborts the older request and lets the newest win. `match: 'all'` dedupes on the document alone, ignoring variables. Houdini's `@dedupe(cancelFirst:, match:)` is the same mechanism, keyed by a `controllerKey` `[houdini-architecture.md directive table]`. |
+| Semantics | Controls the in-flight dedupe behaviour of §5.6. Default (`cancelFirst: false`, `match: 'variables'`) shares one request between callers with the same dedupe key (`(hash, variables)`, plus lowercased `headers` when provided; requests carrying a per-operation `context` bag use an isolated opaque key and neither share nor cancel across callers). `cancelFirst: true` aborts an older in-flight request with the same dedupe key and lets the newest win. `match: 'all'` dedupes on the document alone, ignoring variables. Houdini's `@dedupe(cancelFirst:, match:)` is the same mechanism, keyed by a `controllerKey` `[houdini-architecture.md directive table]`. |
 | Artifact | `pluginData.dedupe: { cancelFirst: boolean, match: 'variables'|'all' }` (reserved namespace; the runtime reads it from `pluginData` so the artifact's top-level shape stays closed). |
 | Runtime | The corresponding behaviour in the dedupe table. |
 | Generated types | None. |
@@ -4800,6 +4880,7 @@ An explicit `--config` accepts JSON as well as a module. The default config sear
 ```
 flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--declarations] [--human]
 flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
+flamme typecheck [-p <tsconfig>] [--no-unread-fields] [--unread-fields-only] [--include-keys] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
 flamme fix      [--config <path>] [--client <name>] [--dry-run] [--human]    # apply proven-safe AST-span diagnostic fixes atomically
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
 flamme fixture  <name> [--fragment] [--type <Name>] [--seed <n>] [--config <path>] [--client <name>] [--human]
@@ -4814,12 +4895,13 @@ flamme listCatalog                                                           # l
 flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
-`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `FixConflictError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/impact/diff verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `FixConflictError`, `TypeScriptUnavailable`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/typecheck/impact/diff verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
 
 | Command | Behaviour |
 |---|---|
 | `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file. Cancelling the call before it starts to write or delete exits `130` (`1` when the compile already failed) and leaves the project unchanged; after that the command finishes writing and reports its real outcome, unless a second `SIGINT` or the end of the interrupt grace period stops the process |
 | `check` | the same pipeline without writing (`readOnly: true`); emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
+| `typecheck` | loads optional-peer TypeScript 7.1+ (`typescript/async`) lazily and runs `--noEmit` diagnostics across configured/referenced tsconfigs alongside default-on `FLM1079` unread-fragment-field warnings (optional `--include-keys` `FLM1080`, `# flamme-ignore-next-line` + `FLM1081`, `--fail-on warning`, `--no-unread-fields`, `--unread-fields-only`) |
 | `fix` | applies proven-safe, AST-span-backed diagnostic fixes atomically (`project.fix`, `destructive: true`, `idempotent: true`) with `--dry-run`, overlap/stale rejection (`FixConflictError`), and rollback |
 | `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, static list cardinality, types, and printed wire GraphQL |
 | `fixture` | generate a deterministic JSON test fixture (`document.fixture`, `readOnly: true`) from the compiled IR of an operation or fragment (`--fragment`, `--type <Name>`, `--seed <n>`) ready for `@flamme-graphql/runtime/testing` |
@@ -4829,7 +4911,7 @@ flamme callCapability <id> [input]                                           # c
 | `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), quick-fix code actions (`textDocument/codeAction`), and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

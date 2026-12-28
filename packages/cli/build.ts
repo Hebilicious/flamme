@@ -25,7 +25,7 @@ await build({
     license: { fileName: 'THIRD-PARTY-LICENSES.md' },
     lib: { entry: { 'bin-main': 'src/bin-main.ts' }, formats: ['es'] },
     rolldownOptions: {
-      external: [/^node:/, /^@flamme-graphql\//],
+      external: [/^node:/, /^@flamme-graphql\//, /^typescript(?:\/|$)/],
       output: {
         entryFileNames: '[name].js',
         codeSplitting: false,
