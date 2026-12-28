@@ -54,7 +54,7 @@ expected: One POST carries the document with `accept: text/event-stream`; stream
 | --------------------------------------------------------------------- | ------ | ---------- | ----------------- | ------ | ------------------------ | ----- | ------- |
 | Vue Vapor native                                                      | ✓      | ✓          | ✓                 | ✓      | ✓                        | –     | –       |
 | Filesystem route loader composition (one request/route)               | ✓      | –          | –                 | –      | –                        | ◐     | ◐       |
-| First-party Nuxt 5 module                                             | ✓      | ◐          | ◐                 | –      | ◐                        | –     | ✓       |
+| First-party Nuxt 5 module                                             | ✓      | ◐          | ◐                 | –      | ◐                        | –     | –       |
 | SSR cache transfer & zero-request hydration                           | ✓      | ◐          | ◐                 | ◐      | ◐                        | ◐     | ◐       |
 | Vue / Nuxt DevTools inspector (0 B in prod)                           | ✓      | ✓          | ✓                 | –      | ✓                        | ✓     | –       |
 | Dedicated GraphQL LSP + agent CLI (`check --json`, `explain`, `refs`) | ✓      | ◐          | ◐                 | –      | ◐                        | ◐     | ◐       |
@@ -67,4 +67,4 @@ Flamme keeps per-document type locality (like Relay and codegen) and branded fra
 
 ## Versions checked
 
-Aligned with [Client benchmark results](/client-benchmarks): Flamme (`e0093e80`), Vue `3.6.0-rc.20`, TypeScript `7.1.2`, `@apollo/client` `4.3.9` (`@vue/apollo-composable` `5.0.0-beta.1`), `@urql/core` `6.0.4` + `@urql/exchange-graphcache` `9.0.3` (`@urql/vue` `2.1.1`), `villus` `3.5.2`, `@tanstack/vue-query` `5.108.9`, `@graphql-codegen/cli` `8.0.0` + `client-preset` `7.0.1`, `gql.tada` `1.11.6`, `relay-compiler`/`relay-runtime` `21.0.1`, `houdini` `2.0.13`.
+Aligned with [Client benchmark results](/client-benchmarks): Flamme (`261fa28d`), Vue `3.6.0-rc.20`, TypeScript `7.1.2`, `@apollo/client` `4.3.9` (`@vue/apollo-composable` `5.0.0-beta.1`), `@urql/core` `6.0.4` + `@urql/exchange-graphcache` `9.0.3` (`@urql/vue` `2.1.1`), `villus` `3.5.2`, `@tanstack/vue-query` `5.108.9`, `@graphql-codegen/cli` `8.0.0` + `client-preset` `7.0.1`, `gql.tada` `1.11.6`, `relay-compiler`/`relay-runtime` `21.0.1`, `houdini` `2.0.13`.

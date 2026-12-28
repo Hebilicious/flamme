@@ -36,6 +36,10 @@ import {
 } from '../scripts/build-content.ts';
 import { labeled } from './labeled.js';
 
+function stripMarkdownFences(text: string): string {
+  return text.replaceAll(/^`{3,}[\s\S]*?^`{3,}/gm, '');
+}
+
 describe('the generated content module', () => {
   it('has one page per markdown source, with unique slugs', () => {
     const slugs = docs.pages.map((page) => page.slug);
@@ -112,6 +116,7 @@ describe('the generated content module', () => {
     for (const { slug, proof } of proofs) {
       const page = docs.pages.find((candidate) => candidate.slug === slug);
       labeled(proof.id, () => {
+        expect(proof.id).toBe(proof.check);
         expect(page?.proofs.some((entry) => entry.id === proof.id)).toBe(true);
         expect(page?.html).toContain(`id="proof-${proof.id}"`);
       });
@@ -153,10 +158,15 @@ describe('the generated content module', () => {
         expect(summary, `missing space before dot-path in ${item.slug}`).not.toContain('under.');
       }
     }
+    for (const pkg of docs.apiPackages) {
+      expect(llms).toContain(`- [${pkg.packageName}](${SITE_ORIGIN}/api-reference/${pkg.slug}.md)`);
+    }
     expect(readFileSync(llmsTxtPublicPath, 'utf8')).toBe(llms);
   });
 
   it('writes clean UTF-8 per-page Markdown files, llms-full.txt, robots.txt, and sitemap.xml', () => {
+    const rawHtmlPattern = /<(?:div|span|ul|li|img|small)\b/i;
+
     for (const page of docs.pages) {
       const mdPath = resolve(appDir, 'public', `${page.slug}.md`);
       expect(existsSync(mdPath), `missing public/${page.slug}.md`).toBe(true);
@@ -165,7 +175,18 @@ describe('the generated content module', () => {
       expect(md).not.toContain('globalThis.flammeHydrateRoute');
       expect(md).not.toContain('class="highlights');
       expect(md).not.toContain('::: error-index');
+      expect(stripMarkdownFences(md), `raw HTML in public/${page.slug}.md`).not.toMatch(
+        rawHtmlPattern,
+      );
     }
+
+    const benchMd = readFileSync(resolve(appDir, 'public/client-benchmarks.md'), 'utf8');
+    expect(benchMd).toMatch(/\| Flamme \([0-9a-f]+\) \|/);
+    expect(benchMd).toMatch(/\d+\.\d+ \(\d+\.\d+–\d+\.\d+\)/);
+
+    const proofsMd = readFileSync(resolve(appDir, 'public/proofs.md'), 'utf8');
+    expect(proofsMd).toContain('- `warm-cache-paints`: Cold fetch issues 1 request');
+    expect(proofsMd).toContain('`<Deferred>` renders fallback while pending');
 
     const errorsMd = readFileSync(resolve(appDir, 'public/errors.md'), 'utf8');
     expect(errorsMd).toContain('/errors/FLM1062.md');
@@ -184,6 +205,7 @@ describe('the generated content module', () => {
     expect(llmsFull).toContain(`# FLM1062: ${sampleError?.title ?? ''}`);
     expect(llmsFull).not.toContain('globalThis.flammeHydrateRoute');
     expect(llmsFull).not.toContain('class="highlights');
+    expect(stripMarkdownFences(llmsFull), 'raw HTML in llms-full.txt').not.toMatch(rawHtmlPattern);
 
     const robots = readFileSync(robotsTxtPublicPath, 'utf8');
     expect(robots).toBe(buildRobotsTxt());
