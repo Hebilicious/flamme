@@ -52,6 +52,10 @@ const html = await renderToString(app);
 
 Because loaders seed the normalized cache during navigation, `usePageQuery(Doc)`, `useQuery()`, `useFragment()`, and `useFragments()` read synchronously during `setup()` with no SSR branches in your components. On the client, initial navigation hits the hydrated cache and sends **0 requests**.
 
+::: note Standard Vue (VDOM) SSR
+The examples below use `createVaporSSRApp` as the recommended default. Standard Vue VDOM apps work identically: substitute `createSSRApp` (on both server and client), `<script setup lang="ts">`, and standard `RouterView` from `vue-router`. VDOM apps can use either `<Deferred>` or `useDeferred()` for `@defer` boundaries; pure Vapor apps without `vaporInteropPlugin` use `useDeferred()` directly.
+:::
+
 ### Non-route queries with `useAwaitedQuery`
 
 Plain `useQuery()` does not suspend `renderToString`. For standalone queries outside route loaders, `prefetch` them before render or use `useAwaitedQuery()` inside `<Suspense>`:
@@ -116,29 +120,54 @@ For streaming SSR with `renderToWebStream` or `renderToNodeStream`, route loader
 ```ts:server-stream.ts
 import { createVaporSSRApp } from 'vue';
 import { renderToWebStream } from 'vue/server-renderer';
+import {
+  DataLoaderPlugin,
+  createFlammeRouter,
+  createMemoryHistory,
+} from '@flamme-graphql/router/auto';
 import { createFlamme } from '@flamme-graphql/vue';
 import { streamDeferredHtml } from '@flamme-graphql/vue/ssr';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
+
+import App from './src/pages/+layout.vue';
+import { createTransport } from './src/client.js';
+
+const transport = createTransport('http://localhost:3000/graphql');
 
 export async function handleRequest(request: Request, nonce: string): Promise<Response> {
   const flamme = createFlamme({ fetch: transport, keys: cacheKeys, defaultKeys });
-  const ssrStream = flamme.client.createSsrStream({
-    signal: request.signal,
-    onAbort: () => flamme.dispose(),
-  });
-  const app = createVaporSSRApp(App);
-  app.use(flamme.plugin);
-  await router.push(new URL(request.url).pathname);
-  await router.isReady();
-  ssrStream.captureInitial();
+  try {
+    const ssrStream = flamme.client.createSsrStream({
+      signal: request.signal,
+      onAbort: () => flamme.dispose(),
+    });
+    const app = createVaporSSRApp(App);
+    app.use(flamme.plugin);
 
-  const body = streamDeferredHtml({
-    shell: renderToWebStream(app),
-    stream: ssrStream,
-    nonce,
-    signal: request.signal,
-    onCancel: () => flamme.dispose(),
-  });
-  return new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    const { router, dataLoader } = await createFlammeRouter({
+      client: flamme.client,
+      history: createMemoryHistory(),
+    });
+    app.use(DataLoaderPlugin, dataLoader());
+    app.use(router);
+
+    const url = new URL(request.url);
+    await router.push(`${url.pathname}${url.search}`);
+    await router.isReady();
+    ssrStream.captureInitial();
+
+    const body = streamDeferredHtml({
+      shell: renderToWebStream(app),
+      stream: ssrStream,
+      nonce,
+      signal: request.signal,
+      onFinally: () => flamme.dispose(),
+    });
+    return new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  } catch (error) {
+    flamme.dispose();
+    throw error;
+  }
 }
 ```
 
