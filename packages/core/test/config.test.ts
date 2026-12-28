@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -338,5 +338,44 @@ export default defineConfig({
         root,
       ),
     ).toThrow(ConfigError);
+  });
+
+  it('honors explicit config.projectDir and defaults loadConfig to dirname(configFile)', async () => {
+    const repo = await mkdtemp(join(root, 'monorepo-'));
+    const frontend = join(repo, 'app', 'frontend');
+    const customTarget = join(repo, 'packages', 'web');
+    await mkdir(frontend, { recursive: true });
+    await mkdir(customTarget, { recursive: true });
+    await writeFile(join(repo, 'schema.graphql'), 'type Query { ok: Boolean! }', 'utf8');
+    await writeFile(
+      join(repo, 'flamme.config.ts'),
+      "export default { schemaPath: './schema.graphql', runtimeDir: '.flamme' };\n",
+      'utf8',
+    );
+    await writeFile(
+      join(repo, 'custom-dir.config.ts'),
+      "export default { projectDir: './packages/web', schemaPath: '../../schema.graphql', runtimeDir: '.flamme' };\n",
+      'utf8',
+    );
+
+    const direct = resolveConfig(
+      { projectDir: './packages/web', schemaPath: '../../schema.graphql' },
+      repo,
+    );
+    expect(direct.projectDir).toBe(customTarget);
+    expect(direct.runtimeDir).toBe(join(customTarget, '.flamme'));
+    expect(() =>
+      resolveConfig({ projectDir: '   ', schemaPath: './schema.graphql' }, repo),
+    ).toThrow(ConfigError);
+
+    const fromSubdir = await loadConfig(frontend, { configFile: '../../flamme.config.ts' });
+    expect(fromSubdir.projectDir).toBe(repo);
+    expect(fromSubdir.runtimeDir).toBe(join(repo, '.flamme'));
+
+    const withExplicitDir = await loadConfig(frontend, {
+      configFile: '../../custom-dir.config.ts',
+    });
+    expect(withExplicitDir.projectDir).toBe(customTarget);
+    expect(withExplicitDir.runtimeDir).toBe(join(customTarget, '.flamme'));
   });
 });
