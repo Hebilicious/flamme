@@ -1862,7 +1862,7 @@ async function walkFiles(
   include: readonly string[],
   exclude: readonly string[],
   diagnostics?: Diagnostic[],
-  reportFile?,
+  reportFile?: string,
 ): Promise<readonly DiscoveredFile[]>;
 ```
 
