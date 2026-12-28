@@ -864,4 +864,88 @@ describe('useRefetchableFragment and non-Node resolveQuery pagination (FLM-69)',
     warnSpy.mockRestore();
     flamme.dispose();
   });
+
+  it('tracks refetching, records loader errors, and cancels stale loads on parent rebind with loadRefetchArtifact', async () => {
+    const requests: TransportRequest[] = [];
+    const flamme = createFlamme({
+      keys: { User: ['id'], Post: ['id'] },
+      fetch: async (request) => {
+        requests.push(request);
+        if (request.operationName === 'UserPageQuery') {
+          const id = String(request.variables['id']);
+          return {
+            data: {
+              user: {
+                __typename: 'User',
+                id,
+                posts: [{ __typename: 'Post', id: `${id}-p1`, title: `User ${id}` }],
+              },
+            },
+          };
+        }
+        return {
+          data: {
+            node: {
+              __typename: 'User',
+              id: String(request.variables['id']),
+              posts: [{ __typename: 'Post', id: 'refetched', title: 'Refetched' }],
+            },
+          },
+        };
+      },
+    });
+
+    let mode: 'reject' | 'defer' = 'reject';
+    let resolveChunk!: (value: Artifact<'query'>) => void;
+    const { refetchArtifact: _, ...withoutStatic } = UserPosts;
+    const LazyUserPosts: typeof UserPosts = {
+      ...withoutStatic,
+      loadRefetchArtifact: () => {
+        if (mode === 'reject') {
+          return Promise.reject(new Error('lazy chunk offline'));
+        }
+        return new Promise<Artifact<'query'>>((resolve) => {
+          resolveChunk = resolve;
+        });
+      },
+    };
+
+    let handle!: ReturnType<typeof useRefetchableFragment<typeof LazyUserPosts>>;
+    const Harness = defineComponent({
+      props: { uid: { type: String, required: true } },
+      setup(props) {
+        const q = useQuery(UserPageQuery, () => ({ id: props.uid }));
+        handle = useRefetchableFragment(() => q.data.value?.user, LazyUserPosts);
+        return () => h('div', handle.data.value?.posts.map((p) => p.title).join(',') ?? '');
+      },
+    });
+
+    const wrapper = mount(Harness, {
+      props: { uid: 'u1' },
+      global: { plugins: [flamme.plugin] },
+    });
+    await flush();
+    expect(wrapper.text()).toBe('User u1');
+
+    await handle.refetch({ filter: 'ARCHIVED' });
+    expect(handle.refetching.value).toBe(false);
+    expect(handle.errors.value).toEqual([{ message: 'lazy chunk offline' }]);
+
+    mode = 'defer';
+    const pendingRefetch = handle.refetch({ filter: 'ARCHIVED' });
+    expect(handle.refetching.value).toBe(true);
+
+    await wrapper.setProps({ uid: 'u2' });
+    await flush();
+    expect(handle.refetching.value).toBe(false);
+    expect(wrapper.text()).toBe('User u2');
+
+    resolveChunk(UserPostsRefetchQuery);
+    await pendingRefetch;
+    expect(requests.filter((r) => r.operationName === 'UserPostsRefetchQuery')).toHaveLength(0);
+    expect(wrapper.text()).toBe('User u2');
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
 });

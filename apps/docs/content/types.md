@@ -182,7 +182,7 @@ When you run `flamme generate` (or `flamme({ virtual: false })`), Flamme writes 
 Reading a field outside a fragment's selection fails `tsc --runExternalCode` before code ships. Add the field to the component's fragment instead of casting around the mask ([Fragments](/fragments)).
 
 ```proof
-id: vue-tsc-rejects-masked-field
+id: masked-read-is-compile-error
 claim: Reading a field outside a fragment's selection is a compile-time type error.
 check: masked-read-is-compile-error
 expected: The compiled selections expose only the fragment's own fields, and reading a parent-only field fails type checking under TypeScript.
