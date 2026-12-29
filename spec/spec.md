@@ -1990,11 +1990,13 @@ written); the compiler emits them from the extracted `quasi.value.raw`. A string
 resolves to the second signature and yields `never`, so passing it to a hook is a type error rather than an
 `any`.
 
-`ambient.d.ts` makes `.gql` imports typeable without a wildcard-to-`any` shim:
+`ambient.d.ts` makes standalone `.gql`/`.graphql` operation and fragment imports typeable without a
+wildcard-to-`any` shim, keyed by each file's actual basename with both named and default exports:
 
 ```ts
 declare module '*/Info.gql' {
 	const document: typeof import('./artifacts/Info')['default']
+	export { document as Info }
 	export default document
 }
 ```
@@ -2169,11 +2171,11 @@ granularity by the same mechanism (`include: ['src/shop/**', 'src/pages/dashboar
 
 A fragment is a document like any other, so it inherits its client from its directory: a spread across
 clients is an unknown fragment in the other client's pass, which is exactly the diagnostic a reader
-needs. Two clients cannot declare documents with the same **name** when that document is reached
-through a relative `.gql` import: the ambient declaration matches the import specifier (`*/Info.gql`),
-not the file it resolves to, so the collision is `FLM2008` and names both files and both clients.
-Nothing imports it ⇒ no reader whose meaning could change ⇒ the declaration is emitted for the first
-client and no error is reported.
+needs. Two clients cannot expose standalone document files with the same **basename** when that file is
+reached through a relative `.gql`/`.graphql` import: the ambient declaration matches the import
+specifier (`*/Info.gql`), not the file it resolves to, so the collision is `FLM2008` and names both
+clients. Nothing imports it ⇒ no reader whose meaning could change ⇒ the declaration is emitted for the
+first client and no error is reported.
 
 **The compiler runs one native pass per client.** One native call compiles one schema, so
 `generate()` resolves each client's own config (`clientConfig(config, name)`: its schema, its globs,

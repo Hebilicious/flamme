@@ -19,11 +19,14 @@ import { join, relative, resolve } from 'node:path';
 import {
   clientConfig,
   clientsOf,
+  documentExtensionsOf,
+  documentFileNames,
   loadConfig,
   resolveConfig,
   type FlammeConfig,
   type ResolvedConfig,
 } from './config.js';
+import { routingLayoutsPrefix, routingPagesPrefix } from './page-module.js';
 import { isCancellation, stopIfCancelled } from './cancellation.js';
 import { clientOwnershipDiagnostics, documentCandidatesOf } from './clients.js';
 import { matchesAny } from './glob.js';
@@ -1629,6 +1632,47 @@ async function runClientPassesFor(
   return runs;
 }
 
+/** True when a standalone document file is a colocated routing document (`+page.*`, `+layout.*`, or Nuxt `*.page.*`/`*.layout.*`). */
+function isRoutingDocumentPath(
+  docPath: string,
+  filename: string,
+  config: ResolvedConfig,
+  exemptFiles: readonly string[],
+  extensions: readonly string[],
+): boolean {
+  for (const name of exemptFiles) {
+    if (filename === name) {
+      return true;
+    }
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    if (filename.startsWith(`${stem}.`) && filename.endsWith(ext)) {
+      const end = ext.length > 0 ? filename.length - ext.length : filename.length;
+      const handle = filename.slice(stem.length + 1, end);
+      if (handle.length > 0 && /^[\w]+$/u.test(handle)) {
+        return true;
+      }
+    }
+  }
+  if (config.routing?.convention === 'nuxt') {
+    const lower = filename.toLowerCase();
+    const pagesPrefix = routingPagesPrefix(config);
+    const layoutsPrefix = routingLayoutsPrefix(config);
+    if (docPath.startsWith(pagesPrefix)) {
+      return extensions.some(
+        (ext) => lower.endsWith(`.page${ext}`) && lower.length > `.page${ext}`.length,
+      );
+    }
+    if (layoutsPrefix !== undefined && docPath.startsWith(layoutsPrefix)) {
+      return extensions.some(
+        (ext) => lower.endsWith(`.layout${ext}`) && lower.length > `.layout${ext}`.length,
+      );
+    }
+  }
+  return false;
+}
+
 /**
  * Fills one host's emit bag with every client's tree, prefixed by the client name, and collects what
  * the root synthesizer needs: the documents of the aggregate manifest and the `.gql` declarations of
@@ -1666,13 +1710,31 @@ function fillClientTree(
         .map((gqlImport) => gqlImport.resolved)
         .filter((resolved): resolved is string => resolved !== undefined),
     );
+    const extensions = documentExtensionsOf(entry.config.routing);
+    const exemptFiles = [
+      ...documentFileNames(entry.config.routing, 'page'),
+      ...documentFileNames(entry.config.routing, 'layout'),
+    ];
     for (const document of entry.run.extraction.documents) {
-      if (document.surface === 'composed') {
+      if (document.surface !== 'file') {
+        continue;
+      }
+      const filename = document.relativePath.split('/').at(-1) ?? document.relativePath;
+      if (
+        isRoutingDocumentPath(
+          document.relativePath,
+          filename,
+          entry.config,
+          exemptFiles,
+          extensions,
+        )
+      ) {
         continue;
       }
       ambient.push({
         client: entry.name,
         name: document.name,
+        filename,
         modulePath: `./${entry.name}/artifacts/${document.name}`,
         imported: importedFiles.has(document.file),
       });
@@ -1829,7 +1891,7 @@ async function generateClients(
       }
     }
   }
-  const merged = mergeAmbient(config, ambient);
+  const merged = mergeAmbient(ambient);
   diagnostics.push(...merged.diagnostics);
   host.emit.set('clients.ts', emitClientsModule(config));
   host.emit.set('index.ts', emitRootIndex());

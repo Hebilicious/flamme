@@ -6,7 +6,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -202,8 +202,9 @@ describe('emitter', () => {
     expect(index).toContain('export function graphql<T extends keyof DocumentMap>');
     const ambient = compiled.file('ambient.d.ts');
     expect(ambient).toContain("declare module '*/Info.gql'");
-    expect(ambient).toContain("declare module '*/Info.graphql'");
-    expect(ambient).not.toContain('Fav.gql');
+    expect(ambient).toContain("declare module '*/Fav.gql'");
+    expect(ambient).toContain('export { document as Fav }');
+    expect(ambient).not.toContain('Info.graphql');
     const manifest: {
       readonly documents: readonly { readonly name: string }[];
       readonly fragments: Readonly<Record<string, string>>;
@@ -214,16 +215,92 @@ describe('emitter', () => {
     expect(manifest.compiler).toMatch(/^\d/);
     await compiled.dispose();
 
-    const narrowed = await compile(files, { routing: { documentExtensions: ['.gql'] } });
+    const multiExtFiles = {
+      ...files,
+      'src/Other.graphql': 'query Other { species(id: 2) { id } }',
+      'src/Extra.graphqls': 'query Extra { species(id: 3) { id } }',
+    };
+    const narrowed = await compile(multiExtFiles, { routing: { documentExtensions: ['.gql'] } });
     expect(narrowed.file('ambient.d.ts')).toContain("declare module '*/Info.gql'");
-    expect(narrowed.file('ambient.d.ts')).not.toContain('Info.graphql');
+    expect(narrowed.file('ambient.d.ts')).not.toContain('Other.graphql');
     await narrowed.dispose();
 
-    const extended = await compile(files, {
+    const extended = await compile(multiExtFiles, {
+      include: ['src/**/*.{gql,graphql,graphqls}'],
       routing: { documentExtensions: ['.gql', '.graphql', '.graphqls'] },
     });
-    expect(extended.file('ambient.d.ts')).toContain("declare module '*/Info.graphqls'");
+    expect(extended.file('ambient.d.ts')).toContain("declare module '*/Extra.graphqls'");
     await extended.dispose();
+  });
+
+  it('typechecks renamed operation and fragment .gql/.graphql imports via ambient.d.ts', async () => {
+    const compiled = await compile({
+      'src/queries/pendingInvites.graphql':
+        'query GetPendingInvites { species(id: 1) { id ...UserCard } }',
+      "src/fragments/user'sCard.gql": 'fragment UserCard on Species { name }',
+    });
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const checkDir = join(compiled.config.projectDir, '.flamme-ambient-check');
+      await mkdir(join(checkDir, 'artifacts'), { recursive: true });
+      await mkdir(join(checkDir, 'node_modules/@flamme-graphql'), { recursive: true });
+      await symlink(
+        join(REPO_ROOT, 'packages/runtime'),
+        join(checkDir, 'node_modules/@flamme-graphql/runtime'),
+        'dir',
+      ).catch(() => undefined);
+      await Promise.all([
+        writeFile(join(checkDir, 'ambient.d.ts'), compiled.file('ambient.d.ts'), 'utf8'),
+        writeFile(
+          join(checkDir, 'artifacts/GetPendingInvites.ts'),
+          compiled.file('artifacts/GetPendingInvites.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/UserCard.ts'),
+          compiled.file('artifacts/UserCard.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'check.ts'),
+          [
+            "import type { GetPendingInvites } from './artifacts/GetPendingInvites'",
+            "import type { UserCard } from './artifacts/UserCard'",
+            "import DefaultPending, { GetPendingInvites as NamedPending } from '../src/queries/pendingInvites.graphql'",
+            'import DefaultCard, { UserCard as NamedCard } from "../src/fragments/user\'sCard.gql"',
+            'export const a: GetPendingInvites = DefaultPending',
+            'export const b: GetPendingInvites = NamedPending',
+            'export const c: UserCard = DefaultCard',
+            'export const d: UserCard = NamedCard',
+            '// @ts-expect-error ambient fragment import is typed, not any',
+            'export const wrong: GetPendingInvites = DefaultCard',
+            '',
+          ].join('\n'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2023',
+              lib: ['ES2023'],
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              strict: true,
+              verbatimModuleSyntax: true,
+              isolatedModules: true,
+              noEmit: true,
+              skipLibCheck: true,
+            },
+            include: ['ambient.d.ts', 'artifacts/**/*.ts', 'check.ts'],
+          }),
+          'utf8',
+        ),
+      ]);
+      await execFileAsync(process.execPath, [TSC, '-p', join(checkDir, 'tsconfig.json')]);
+    } finally {
+      await compiled.dispose();
+    }
   });
 
   it('typechecks generated graphql/inputs.ts with enum fields and custom scalars via tsc', async () => {

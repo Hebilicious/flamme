@@ -166,8 +166,9 @@ export interface RoutingConfig {
    * - the **route document names**: `documentFile`/`layoutDocumentFile` contribute their stem, and
    *   each configured extension makes a name (`+page.gql` → `+page.gql` and `+page.graphql`), so a
    *   page may write its query to whichever extension the project allows;
-   * - the **ambient declarations** `ambient.d.ts` writes, one `declare module` per document per
-   *   extension (the `<star>/<Name><ext>` spelling a default import resolves against);
+   * - the **ambient declarations** `ambient.d.ts` writes, one `declare module` per standalone
+   *   document file keyed by its actual source filename (`<star>/<basename>`, exporting both the
+   *   named and default document handles for operations and fragments);
    * - the **import rewrite**: an `import Doc from './Doc<ext>'` is an artifact import.
    *
    * An entry may be written with or without its leading dot (`'graphql'` and `'.graphql'` are the

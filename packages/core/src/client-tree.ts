@@ -16,12 +16,12 @@
  */
 
 import { createDiagnostic, type Diagnostic } from './diagnostics.js';
-import { clientsOf, documentExtensionsOf, type ResolvedConfig } from './config.js';
+import { clientsOf, type ResolvedConfig } from './config.js';
 import { GENERATED_BANNER, COMPILER_VERSION, RUNTIME_VERSION } from './generated.js';
 
-/** The ambient module pattern one document declares: a star, a slash, then the file name. */
-function modulePattern(name: string, extension: string): string {
-  return `*/${name}${extension}`;
+/** Escapes a module specifier for a single-quoted TypeScript string literal. */
+function escapeSingleQuoted(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
 }
 
 /**
@@ -126,6 +126,8 @@ export interface ClientAmbientDeclaration {
   readonly client: string;
   /** The document's artifact name. */
   readonly name: string;
+  /** The actual source file basename (for example `pendingInvites.graphql`). */
+  readonly filename: string;
   /** The client-relative artifact module (`/artifacts/Info`). */
   readonly modulePath: string;
   /** The `.gql` import that resolves to this document, when one exists. */
@@ -142,8 +144,8 @@ export interface MergedAmbient {
  * Merges every client's `.gql` module declarations into one file.
  *
  * The ambient mechanism matches a module **specifier** (`./Info.gql`), not the file it resolves to,
- * so two clients that both declare a document named `Info` cannot both be expressed in one program
- * (`TS2300`). Two things are true about such a pair, and the run decides which it is:
+ * so two clients that both expose a document file with the same basename cannot both be expressed
+ * in one program (`TS2300`). Two things are true about such a pair, and the run decides which it is:
  *
  * - a `.gql` import in one of the clients actually resolves to it (the status quo cannot say which
  *   artifact the import means), so the run fails with `FLM2008` and names both files;
@@ -151,19 +153,13 @@ export interface MergedAmbient {
  *   barrel), so the declaration is emitted for the first client and no error is reported: the
  *   ambiguity has no reader whose meaning could change.
  */
-export function mergeAmbient(
-  config: ResolvedConfig,
-  declarations: readonly ClientAmbientDeclaration[],
-): MergedAmbient {
-  const extensions = documentExtensionsOf(config.routing);
+export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]): MergedAmbient {
   const byPattern = new Map<string, ClientAmbientDeclaration[]>();
   for (const declaration of declarations) {
-    for (const extension of extensions) {
-      const pattern = modulePattern(declaration.name, extension);
-      const list = byPattern.get(pattern) ?? [];
-      list.push(declaration);
-      byPattern.set(pattern, list);
-    }
+    const pattern = `*/${declaration.filename}`;
+    const list = byPattern.get(pattern) ?? [];
+    list.push(declaration);
+    byPattern.set(pattern, list);
   }
   const lines: string[] = [GENERATED_BANNER, ''];
   const diagnostics: Diagnostic[] = [];
@@ -173,16 +169,16 @@ export function mergeAmbient(
     const chosen = entries[0]!;
     if (clients.length > 1) {
       const imported = entries.filter((entry) => entry.imported);
-      if (imported.length > 0 && !reported.has(chosen.name)) {
-        reported.add(chosen.name);
+      if (imported.length > 0 && !reported.has(chosen.filename)) {
+        reported.add(chosen.filename);
         diagnostics.push(
           createDiagnostic({
             code: 'FLM2008',
             severity: 'error',
             message:
-              `Clients ${clients.map((name) => `"${name}"`).join(' and ')} both declare a document ` +
-              `named "${chosen.name}", and a ".gql" import cannot say which one it means. ` +
-              'Rename one of the documents, or import the artifact from its client barrel ' +
+              `Clients ${clients.map((name) => `"${name}"`).join(' and ')} both expose a document ` +
+              `file named "${chosen.filename}", and a ".gql" import cannot say which one it means. ` +
+              'Rename one of the files, or import the artifact from its client barrel ' +
               `(\`import { ${chosen.name} } from '$flamme/${chosen.client}'\`) instead of the document path.`,
             hint: 'the ambient declaration matches the import specifier, not the file it resolves to',
             location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
@@ -190,8 +186,9 @@ export function mergeAmbient(
         );
       }
     }
-    lines.push(`declare module '${pattern}' {`);
+    lines.push(`declare module '${escapeSingleQuoted(pattern)}' {`);
     lines.push(`\tconst document: typeof import('${chosen.modulePath}')['default']`);
+    lines.push(`\texport { document as ${chosen.name} }`);
     lines.push('\texport default document');
     lines.push('}');
     lines.push('');

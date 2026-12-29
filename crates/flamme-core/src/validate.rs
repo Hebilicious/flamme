@@ -331,28 +331,8 @@ pub fn prepare_project(
     documents: &[RawDocument],
 ) -> PreparedProject {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let exempt_documents: Vec<String> = config
-        .routing
-        .document_file_names("page")
-        .into_iter()
-        .chain(config.routing.document_file_names("layout"))
-        .collect();
-    let nuxt_prefixes = if config.routing.is_nuxt() {
-        Some((
-            crate::page_module::routing_pages_prefix(config),
-            crate::page_module::routing_layouts_prefix(config),
-        ))
-    } else {
-        None
-    };
-    let mut index = index_project(
-        documents,
-        schema,
-        &mut diagnostics,
-        &exempt_documents,
-        &config.routing,
-        nuxt_prefixes.as_ref(),
-    );
+    let routing_matcher = RoutingPathMatcher::new(config);
+    let mut index = index_project(documents, schema, &mut diagnostics, &routing_matcher);
     register_lists(documents, schema, &mut index, &mut diagnostics);
     PreparedProject { index, diagnostics }
 }
@@ -594,9 +574,7 @@ fn index_project(
     documents: &[RawDocument],
     _schema: &SchemaIndex,
     diagnostics: &mut Vec<Diagnostic>,
-    exempt_documents: &[String],
-    routing: &crate::config::RoutingConfig,
-    nuxt_prefixes: Option<&(String, Option<String>)>,
+    routing: &RoutingPathMatcher<'_>,
 ) -> DocumentIndex {
     let mut operations: Vec<usize> = Vec::new();
     let mut fragments: HashMap<String, FragmentDefinition> = HashMap::new();
@@ -726,14 +704,7 @@ fn index_project(
     for (position, document) in documents.iter().enumerate() {
         if document.surface != DocumentSurface::File
             || document.surface == DocumentSurface::Composed
-            || is_routing_document(document, exempt_documents)
-            || nuxt_prefixes.is_some_and(|(pages_prefix, layouts_prefix)| {
-                routing.is_nuxt_routing_document(
-                    &document.relative_path,
-                    pages_prefix,
-                    layouts_prefix.as_deref(),
-                )
-            })
+            || routing.matches(&document.relative_path)
         {
             continue;
         }
@@ -778,13 +749,48 @@ fn index_project(
     }
 }
 
-/// `true` when a document file is one of the routing convention's own.
-fn is_routing_document(document: &RawDocument, document_files: &[String]) -> bool {
-    let basename = document
-        .relative_path
-        .rsplit('/')
-        .next()
-        .unwrap_or(document.relative_path.as_str());
+/// Precomputed matcher for colocated routing documents (`+page.*`, `+layout.*`,
+/// `+page.<handle>.*`, and Nuxt `*.page.*` / `*.layout.*`).
+pub(crate) struct RoutingPathMatcher<'a> {
+    exempt_documents: Vec<String>,
+    routing: &'a crate::config::RoutingConfig,
+    nuxt_prefixes: Option<(String, Option<String>)>,
+}
+
+impl<'a> RoutingPathMatcher<'a> {
+    pub(crate) fn new(config: &'a RustConfig) -> Self {
+        let exempt_documents = config
+            .routing
+            .document_file_names("page")
+            .into_iter()
+            .chain(config.routing.document_file_names("layout"))
+            .collect();
+        let nuxt_prefixes = config.routing.is_nuxt().then(|| {
+            (
+                crate::page_module::routing_pages_prefix(config),
+                crate::page_module::routing_layouts_prefix(config),
+            )
+        });
+        Self { exempt_documents, routing: &config.routing, nuxt_prefixes }
+    }
+
+    pub(crate) fn matches(&self, relative_path: &str) -> bool {
+        if is_routing_basename(relative_path, &self.exempt_documents) {
+            return true;
+        }
+        self.nuxt_prefixes.as_ref().is_some_and(|(pages_prefix, layouts_prefix)| {
+            self.routing.is_nuxt_routing_document(
+                relative_path,
+                pages_prefix,
+                layouts_prefix.as_deref(),
+            )
+        })
+    }
+}
+
+/// `true` when `relative_path`'s basename matches a routing document file or variant handle.
+fn is_routing_basename(relative_path: &str, document_files: &[String]) -> bool {
+    let basename = relative_path.rsplit('/').next().unwrap_or(relative_path);
     document_files.iter().any(|name| {
         if basename == name {
             return true;

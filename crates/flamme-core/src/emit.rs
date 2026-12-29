@@ -3039,35 +3039,43 @@ fn ts_input_type(node: &TypeNode, schema: &SchemaIndex, config: &RustConfig) -> 
     apply_wrappers(node, &base, Mode::Unmasked, Outermost::Schema, false, false)
 }
 
-/// Module declarations for document imports, one per basename per configured extension.
-///
-/// `declare module '*/<Name>.gql'` and `declare module '*/<Name>.graphql'` both resolve, so an
-/// `import Doc from './Doc.graphql'` is typed exactly like its `.gql` spelling. The extension list
-/// is `routing.documentExtensions`, which extraction and the import rewrite read too; the spelling
-/// is byte-identical to `emitAmbient` in `packages/core/src/emit.ts`.
-pub fn emit_ambient(documents: &[IrDocument], extensions: &[String]) -> String {
+/// Escapes a module specifier for a single-quoted TypeScript string literal.
+fn escape_ts_single_quoted(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('\'', "\\'")
+}
+
+/// Module declarations for standalone `.gql`/`.graphql` document imports, keyed by actual source
+/// file basename and covering both operations and fragments with default and named exports matching
+/// the Vite module surface (`packages/vite/src/actions.ts`).
+pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
-    let mut sorted: Vec<&IrDocument> = documents
-        .iter()
-        .filter(|document| document.document.surface != crate::extract::DocumentSurface::Composed)
-        .collect();
-    sorted.sort_by(|a, b| compare_names(&a.name, &b.name));
-    let mut seen: Vec<&str> = Vec::new();
-    for document in sorted {
-        if document.kind == ArtifactKind::Fragment || seen.contains(&document.name.as_str()) {
+    let routing = crate::validate::RoutingPathMatcher::new(config);
+    let mut entries: Vec<(String, &str)> = Vec::new();
+    for document in documents {
+        if document.document.surface != crate::extract::DocumentSurface::File {
             continue;
         }
-        seen.push(&document.name);
-        let name = &document.name;
-        for extension in extensions {
-            lines.push(format!("declare module '*/{name}{extension}' {{"));
-            lines.push(format!(
-                "\tconst document: typeof import('./artifacts/{name}')['default']"
-            ));
-            lines.push("\texport default document".into());
-            lines.push("}".into());
-            lines.push(String::new());
+        let relative = document.document.relative_path.as_str();
+        let basename = relative.rsplit('/').next().unwrap_or(relative);
+        if !config.routing.has_document_extension(basename) || routing.matches(relative) {
+            continue;
         }
+        entries.push((basename.to_string(), document.name.as_str()));
+    }
+    entries.sort_by(|a, b| compare_names(&a.0, &b.0).then_with(|| compare_names(a.1, b.1)));
+    let mut seen: Vec<String> = Vec::new();
+    for (basename, name) in entries {
+        if seen.contains(&basename) {
+            continue;
+        }
+        seen.push(basename.clone());
+        let specifier = escape_ts_single_quoted(&format!("*/{basename}"));
+        lines.push(format!("declare module '{specifier}' {{"));
+        lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));
+        lines.push(format!("\texport {{ document as {name} }}"));
+        lines.push("\texport default document".into());
+        lines.push("}".into());
+        lines.push(String::new());
     }
     format!("{}\n", lines.join("\n").trim_end())
 }
@@ -3343,10 +3351,7 @@ pub(crate) fn emit_tree_with_types<'a>(
     let (mut files, aggregate) = crate::session::ordered_map_with(&artifacts, artifact, || {
         let mut files = vec![
             ("index.ts".into(), emit_index(documents)),
-            (
-                "ambient.d.ts".into(),
-                emit_ambient(documents, &config.routing.document_extensions()),
-            ),
+            ("ambient.d.ts".into(), emit_ambient(documents, config)),
             ("props.ts".into(), emit_props_file(documents)),
             ("schema.graphql".into(), emit_schema_file(schema)),
             ("graphql/enums.ts".into(), emit_enums(schema)),
