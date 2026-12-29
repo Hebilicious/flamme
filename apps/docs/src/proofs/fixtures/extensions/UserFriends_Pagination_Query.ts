@@ -57,6 +57,7 @@ fragment UserFriends_paginated on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
                         },
                         "scalarKeys": ["__typename"],
@@ -68,6 +69,7 @@ fragment UserFriends_paginated on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
 
                             "friends": {
@@ -82,6 +84,7 @@ fragment UserFriends_paginated on User {
                                             "type": "String",
                                             "modifiers": "String!",
                                             "keyRaw": "__typename",
+                                            "visible": true,
                                         },
 
                                         "edges": {
@@ -95,6 +98,7 @@ fragment UserFriends_paginated on User {
                                                         "type": "String",
                                                         "modifiers": "String!",
                                                         "keyRaw": "__typename",
+                                                        "visible": true,
                                                     },
 
                                                     "cursor": {
@@ -116,6 +120,7 @@ fragment UserFriends_paginated on User {
                                                                     "type": "String",
                                                                     "modifiers": "String!",
                                                                     "keyRaw": "__typename",
+                                                                    "visible": true,
                                                                 },
 
                                                                 "id": {
@@ -153,6 +158,7 @@ fragment UserFriends_paginated on User {
                                                         "type": "String",
                                                         "modifiers": "String!",
                                                         "keyRaw": "__typename",
+                                                        "visible": true,
                                                     },
 
                                                     "endCursor": {
@@ -254,181 +260,7 @@ fragment UserFriends_paginated on User {
                             "type": "String",
                             "modifiers": "String!",
                             "keyRaw": "__typename",
-                        },
-
-                        "friends": {
-                            "type": "UserConnection",
-                            "modifiers": "UserConnection!",
-                            "keyRaw": "friends(first: 2, status: \"active\")::paginated",
-                            "nullable": false,
-
-                            "selection": {
-                                "fields": {
-                                    "__typename": {
-                                        "type": "String",
-                                        "modifiers": "String!",
-                                        "keyRaw": "__typename",
-                                    },
-
-                                    "edges": {
-                                        "type": "UserEdge",
-                                        "modifiers": "[UserEdge!]!",
-                                        "keyRaw": "edges",
-
-                                        "selection": {
-                                            "fields": {
-                                                "__typename": {
-                                                    "type": "String",
-                                                    "modifiers": "String!",
-                                                    "keyRaw": "__typename",
-                                                },
-
-                                                "cursor": {
-                                                    "type": "String",
-                                                    "modifiers": "String",
-                                                    "keyRaw": "cursor",
-                                                    "nullable": true,
-                                                    "visible": false,
-                                                },
-
-                                                "node": {
-                                                    "type": "User",
-                                                    "modifiers": "User!",
-                                                    "keyRaw": "node",
-
-                                                    "selection": {
-                                                        "fields": {
-                                                            "__typename": {
-                                                                "type": "String",
-                                                                "modifiers": "String!",
-                                                                "keyRaw": "__typename",
-                                                            },
-
-                                                            "id": {
-                                                                "type": "ID",
-                                                                "modifiers": "ID!",
-                                                                "keyRaw": "id",
-                                                                "visible": true,
-                                                            },
-
-                                                            "name": {
-                                                                "type": "String",
-                                                                "modifiers": "String!",
-                                                                "keyRaw": "name",
-                                                                "visible": true,
-                                                            },
-                                                        },
-                                                        "scalarKeys": ["__typename", "id", "name"],
-                                                    },
-                                                    "visible": true,
-                                                },
-                                            },
-                                        },
-                                        "visible": true,
-                                        "updates": ["append"],
-                                    },
-
-                                    "pageInfo": {
-                                        "type": "PageInfo",
-                                        "modifiers": "PageInfo!",
-                                        "keyRaw": "pageInfo",
-
-                                        "selection": {
-                                            "fields": {
-                                                "__typename": {
-                                                    "type": "String",
-                                                    "modifiers": "String!",
-                                                    "keyRaw": "__typename",
-                                                },
-
-                                                "endCursor": {
-                                                    "type": "String",
-                                                    "modifiers": "String",
-                                                    "keyRaw": "endCursor",
-                                                    "nullable": true,
-                                                    "visible": true,
-                                                },
-
-                                                "hasNextPage": {
-                                                    "type": "Boolean",
-                                                    "modifiers": "Boolean!",
-                                                    "keyRaw": "hasNextPage",
-                                                    "visible": true,
-                                                },
-
-                                                "hasPreviousPage": {
-                                                    "type": "Boolean",
-                                                    "modifiers": "Boolean!",
-                                                    "keyRaw": "hasPreviousPage",
-                                                    "visible": true,
-                                                },
-
-                                                "startCursor": {
-                                                    "type": "String",
-                                                    "modifiers": "String",
-                                                    "keyRaw": "startCursor",
-                                                    "nullable": true,
-                                                    "visible": true,
-                                                },
-                                            },
-                                            "scalarKeys": ["__typename", "endCursor", "hasNextPage", "hasPreviousPage", "startCursor"],
-                                        },
-                                        "visible": true,
-                                    },
-                                },
-                            },
                             "visible": true,
-                            "list": {
-                                "name": "Fixture_Friends",
-                                "connection": true,
-                                "type": "User",
-                            },
-                            "filters": {
-                                "after": {
-                                    "kind": "Variable",
-                                    "name": "after",
-                                },
-                                "before": {
-                                    "kind": "Variable",
-                                    "name": "before",
-                                },
-                                "first": {
-                                    "kind": "Variable",
-                                    "name": "first",
-                                },
-                                "last": {
-                                    "kind": "Variable",
-                                    "name": "last",
-                                },
-                                "status": {
-                                    "kind": "StringValue",
-                                    "value": "active",
-                                },
-                            },
-                            "pagination": {
-                                "path": ["node", "friends"],
-                                "method": "cursor",
-                                "mode": "Infinite",
-                                "pageSize": 2,
-                                "embedded": false,
-                                "targetType": "User",
-                                "paginated": true,
-                                "direction": "forward",
-                                "supportsForward": true,
-                                "supportsBackward": false,
-                                "cursorType": "String",
-                            },
-                            "directives": [
-                                {
-                                    "name": "paginate",
-                                    "arguments": {
-                                        "mode": {
-                                            "kind": "EnumValue",
-                                            "value": "Infinite",
-                                        },
-                                    },
-                                },
-                            ],
                         },
 
                         "id": {
@@ -438,6 +270,7 @@ fragment UserFriends_paginated on User {
                             "visible": true,
                         },
                     },
+                    "scalarKeys": ["__typename", "id"],
                 },
                 "visible": true,
             },
@@ -496,13 +329,17 @@ export type UserFriends_Pagination_Query$result = {
 	readonly node: {
 		readonly __typename: "User";
 		readonly friends: {
+			readonly __typename: "UserConnection";
 			readonly edges: ReadonlyArray<{
+				readonly __typename: "UserEdge";
 				readonly node: {
+					readonly __typename: "User";
 					readonly id: string;
 					readonly name: string;
 				};
 			}>;
 			readonly pageInfo: {
+				readonly __typename: "PageInfo";
 				readonly endCursor: string | null;
 				readonly hasNextPage: boolean;
 				readonly hasPreviousPage: boolean;

@@ -50,6 +50,7 @@ fragment UserFriends_refetch on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
                         },
                         "scalarKeys": ["__typename"],
@@ -61,6 +62,7 @@ fragment UserFriends_refetch on User {
                                 "type": "String",
                                 "modifiers": "String!",
                                 "keyRaw": "__typename",
+                                "visible": true,
                             },
 
                             "friends": {
@@ -74,6 +76,7 @@ fragment UserFriends_refetch on User {
                                             "type": "String",
                                             "modifiers": "String!",
                                             "keyRaw": "__typename",
+                                            "visible": true,
                                         },
 
                                         "edges": {
@@ -87,6 +90,7 @@ fragment UserFriends_refetch on User {
                                                         "type": "String",
                                                         "modifiers": "String!",
                                                         "keyRaw": "__typename",
+                                                        "visible": true,
                                                     },
 
                                                     "node": {
@@ -100,6 +104,7 @@ fragment UserFriends_refetch on User {
                                                                     "type": "String",
                                                                     "modifiers": "String!",
                                                                     "keyRaw": "__typename",
+                                                                    "visible": true,
                                                                 },
 
                                                                 "id": {
@@ -138,71 +143,6 @@ fragment UserFriends_refetch on User {
                             "type": "String",
                             "modifiers": "String!",
                             "keyRaw": "__typename",
-                        },
-
-                        "friends": {
-                            "type": "UserConnection",
-                            "modifiers": "UserConnection!",
-                            "keyRaw": "friends(first: 2, status: \"active\")::paginated",
-
-                            "selection": {
-                                "fields": {
-                                    "__typename": {
-                                        "type": "String",
-                                        "modifiers": "String!",
-                                        "keyRaw": "__typename",
-                                    },
-
-                                    "edges": {
-                                        "type": "UserEdge",
-                                        "modifiers": "[UserEdge!]!",
-                                        "keyRaw": "edges",
-
-                                        "selection": {
-                                            "fields": {
-                                                "__typename": {
-                                                    "type": "String",
-                                                    "modifiers": "String!",
-                                                    "keyRaw": "__typename",
-                                                },
-
-                                                "node": {
-                                                    "type": "User",
-                                                    "modifiers": "User!",
-                                                    "keyRaw": "node",
-
-                                                    "selection": {
-                                                        "fields": {
-                                                            "__typename": {
-                                                                "type": "String",
-                                                                "modifiers": "String!",
-                                                                "keyRaw": "__typename",
-                                                            },
-
-                                                            "id": {
-                                                                "type": "ID",
-                                                                "modifiers": "ID!",
-                                                                "keyRaw": "id",
-                                                                "visible": true,
-                                                            },
-
-                                                            "name": {
-                                                                "type": "String",
-                                                                "modifiers": "String!",
-                                                                "keyRaw": "name",
-                                                                "visible": true,
-                                                            },
-                                                        },
-                                                        "scalarKeys": ["__typename", "id", "name"],
-                                                    },
-                                                    "visible": true,
-                                                },
-                                            },
-                                        },
-                                        "visible": true,
-                                    },
-                                },
-                            },
                             "visible": true,
                         },
 
@@ -213,6 +153,7 @@ fragment UserFriends_refetch on User {
                             "visible": true,
                         },
                     },
+                    "scalarKeys": ["__typename", "id"],
                 },
                 "visible": true,
             },
@@ -254,8 +195,11 @@ export type UserFriends_Refetch_Query$result = {
 	readonly node: {
 		readonly __typename: "User";
 		readonly friends: {
+			readonly __typename: "UserConnection";
 			readonly edges: ReadonlyArray<{
+				readonly __typename: "UserEdge";
 				readonly node: {
+					readonly __typename: "User";
 					readonly id: string;
 					readonly name: string;
 				};

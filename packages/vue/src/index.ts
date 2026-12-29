@@ -17,9 +17,10 @@ export {
 export type {
   FlammeApp,
   FlammeClientOptions,
-  FlammeLocalOptions,
+  FlammeLocalInput,
   FlammeOptions,
   FlammePluginOptions,
+  LocalFirstFactory,
 } from './client.js';
 
 /** The composables a generated per-client barrel exports (`$flamme/<client>`). */
@@ -62,6 +63,7 @@ export type { DeferredBoundary, DeferredInput, DeferredSource } from './deferred
 export { useMutation } from './mutation.js';
 export type {
   DeepPartial,
+  MutateArgs,
   MutateOptions,
   MutationHandle,
   MutationOutcome,
@@ -69,7 +71,7 @@ export type {
 } from './mutation.js';
 
 export { useSubscription } from './subscription.js';
-export type { SubscriptionHandle } from './subscription.js';
+export type { SubscriptionHandle, UseSubscriptionOptions } from './subscription.js';
 
 export {
   Pending,

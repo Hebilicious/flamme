@@ -86,7 +86,6 @@ export function useRouteQuery<TData>(
 ): RouteQueryHandle<TData> {
   const route = useRoute();
   const serverRender = isServerRender();
-  const fetchOnMount = options.fetchOnMount ?? (serverRender ? false : undefined);
   const policy = loader.policy;
   const loaderEnabled = loader.enabled;
   const handleEnabled = options.enabled;
@@ -98,6 +97,9 @@ export function useRouteQuery<TData>(
     enabled === undefined || enabled()
       ? readLoaderState(loader)
       : pauseLoaderFor(loader, () => readLoaderState(loader));
+  const fetchOnMount =
+    options.fetchOnMount ??
+    (serverRender || state?.error.value instanceof QueryLoaderError ? false : undefined);
   const query = useQuery(loader.artifact, () => loader.variables(route), {
     ...(policy === undefined ? {} : { policy }),
     ...(enabled === undefined ? {} : { enabled }),

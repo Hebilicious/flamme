@@ -42,7 +42,9 @@ async function readLocalSchema(
     });
     const isFile = loaded.file !== '<inline>' && loaded.file !== '<introspection>';
     if (isFile) {
-      watched.add(normalize(loaded.file));
+      for (const file of loaded.files ?? [loaded.file]) {
+        watched.add(normalize(file));
+      }
     }
     return { sdl: loaded.sdl, schemaPath: isFile ? toPosix(loaded.file) : null };
   } catch (error) {

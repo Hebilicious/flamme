@@ -332,6 +332,20 @@ fn follow_import(
     if in_file.len() == 1 {
         return Attempt { document: in_file.first().copied(), detail: String::new() };
     }
+    if imported == "default" {
+        let operations: Vec<usize> = in_file
+            .iter()
+            .copied()
+            .filter(|index| {
+                documents
+                    .get(*index)
+                    .is_some_and(|entry| entry.kind != crate::contract::ArtifactKind::Fragment)
+            })
+            .collect();
+        if operations.len() == 1 {
+            return Attempt { document: operations.first().copied(), detail: String::new() };
+        }
+    }
     let stem = imported.strip_suffix("Document").unwrap_or(imported);
     let named: Vec<usize> = in_file
         .iter()

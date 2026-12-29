@@ -87,6 +87,7 @@ export class CacheSubscriptions {
   /** `recordId → keys`: every key that reads the record, for record-level invalidation (rule 3). */
   readonly #recordSubs = new Map<RecordId, Set<FragmentKey>>();
   readonly #dirty = new Set<FragmentKey>();
+  readonly #refetch = new Set<FragmentKey>();
   readonly #read: ((spec: SubscriptionSpec, previous: unknown) => SnapshotRead) | undefined;
   readonly #lookup:
     | ((recordId: RecordId, field: string) => string | readonly (string | null)[] | null)
@@ -149,16 +150,29 @@ export class CacheSubscriptions {
         this.#unindex(spec.key, current);
         this.#entries.delete(spec.key);
         this.#dirty.delete(spec.key);
+        this.#refetch.delete(spec.key);
       }
     };
   }
 
   /** Queues the given keys and schedules exactly one microtask flush. */
   markDirty(keys: Iterable<FragmentKey>): void {
+    this.#enqueue(keys, false);
+  }
+
+  /** Queues the given keys to emit `{ kind: 'refetch' }` on the next flush, superseding `'update'`. */
+  markRefetch(keys: Iterable<FragmentKey>): void {
+    this.#enqueue(keys, true);
+  }
+
+  #enqueue(keys: Iterable<FragmentKey>, refetch: boolean): void {
     let added = false;
     for (const key of keys) {
       if (this.#entries.has(key)) {
         this.#dirty.add(key);
+        if (refetch) {
+          this.#refetch.add(key);
+        }
         added = true;
       }
     }
@@ -174,14 +188,24 @@ export class CacheSubscriptions {
   /** Rebuilds and delivers every pending key now instead of on the next microtask. */
   flush(): void {
     this.#scheduled = false;
-    const keys = [...this.#dirty];
+    const pending: {
+      readonly key: FragmentKey;
+      readonly entry: Entry;
+      readonly shouldRefetch: boolean;
+    }[] = [];
+    for (const key of this.#dirty) {
+      const entry = this.#entries.get(key);
+      if (entry !== undefined) {
+        pending.push({ key, entry, shouldRefetch: this.#refetch.has(key) });
+      }
+    }
     this.#dirty.clear();
+    this.#refetch.clear();
     this.#flushes += 1;
     const failures: { readonly error: unknown; readonly key: FragmentKey }[] = [];
 
-    for (const key of keys) {
-      const entry = this.#entries.get(key);
-      if (entry === undefined) {
+    for (const { key, entry, shouldRefetch } of pending) {
+      if (this.#entries.get(key) !== entry) {
         continue;
       }
       const previous = entry.hasSnapshot ? entry.snapshot : undefined;
@@ -196,6 +220,7 @@ export class CacheSubscriptions {
 
       const nextStale = outcome.stale ?? false;
       if (
+        !shouldRefetch &&
         entry.hasSnapshot &&
         Object.is(outcome.data, entry.snapshot) &&
         nextStale === entry.stale
@@ -205,9 +230,12 @@ export class CacheSubscriptions {
       entry.snapshot = outcome.data;
       entry.stale = nextStale;
       entry.hasSnapshot = true;
+      const message: CacheMessage = shouldRefetch
+        ? { kind: 'refetch' }
+        : { kind: 'update', data: outcome.data };
       for (const listener of Array.from(entry.listeners)) {
         try {
-          listener({ kind: 'update', data: outcome.data });
+          listener(message);
         } catch (error) {
           failures.push({ error, key });
         }
@@ -250,6 +278,7 @@ export class CacheSubscriptions {
     this.#fieldSubs.clear();
     this.#recordSubs.clear();
     this.#dirty.clear();
+    this.#refetch.clear();
   }
 
   /** The number of live listeners across every key: the refcount (§6.6). */

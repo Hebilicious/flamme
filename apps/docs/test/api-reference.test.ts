@@ -205,7 +205,7 @@ describe('the API reference', () => {
     expect(runtimeConfig?.heading).toBe('ClientConfig (@flamme-graphql/runtime)');
     expect(coreConfig?.heading).toBe('ClientConfig (@flamme-graphql/core)');
     expect(runtimeConfig?.signature).toContain('readonly fetch: TransportFn;');
-    expect(coreConfig?.signature).toContain('readonly schemaPath?: string;');
+    expect(coreConfig?.signature).toContain('readonly schemaPath?: string | readonly string[];');
   });
 
   it('does not expose internal cache classes and removes dead deep-imports cross-references', () => {

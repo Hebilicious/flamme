@@ -51,13 +51,19 @@
     "dist"
   ],
   "dependencies": {
-    "@flamme-graphql/local": "workspace:*",
     "@flamme-graphql/runtime": "workspace:*"
   },
   "peerDependencies": {
+    "@flamme-graphql/local": "workspace:*",
     "vue": "^3.5.0 || ^3.6.0-rc.0"
   },
+  "peerDependenciesMeta": {
+    "@flamme-graphql/local": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@flamme-graphql/local": "workspace:*",
     "@vue/test-utils": "2.6.0",
     "vue": "3.6.0-rc.20"
   }

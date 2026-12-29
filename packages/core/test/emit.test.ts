@@ -5,11 +5,23 @@
  * compiler, so there is no second emitter to compare against.
  */
 
+import { execFile } from 'node:child_process';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+import { Cache, type SubscriptionSelection } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
 
 import type { FlammeConfig } from '../src/config.js';
 import { readFixtureSchema } from './fixtures.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
+
+const execFileAsync = promisify(execFile);
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
 
 const SPECIES_SCHEMA = `type Query {
   species(id: Int!): Species
@@ -31,6 +43,28 @@ async function compile(
   extra: FlammeConfig = {},
 ): Promise<CompiledFixture> {
   return compileFixture({ 'schema.graphql': await readFixtureSchema(), ...files }, extra);
+}
+
+async function evaluateSelection(
+  compiled: CompiledFixture,
+  name: string,
+): Promise<SubscriptionSelection> {
+  const js = stripTypeScriptTypes(compiled.artifact(name));
+  const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
+  const mod: unknown = await import(/* @vite-ignore */ url);
+  if (
+    typeof mod === 'object' &&
+    mod !== null &&
+    'default' in mod &&
+    typeof mod.default === 'object' &&
+    mod.default !== null &&
+    'selection' in mod.default &&
+    typeof mod.default.selection === 'object' &&
+    mod.default.selection !== null
+  ) {
+    return mod.default.selection;
+  }
+  throw new Error(`emitted artifact ${name} did not export a default selection`);
 }
 
 describe('emitter', () => {
@@ -168,8 +202,9 @@ describe('emitter', () => {
     expect(index).toContain('export function graphql<T extends keyof DocumentMap>');
     const ambient = compiled.file('ambient.d.ts');
     expect(ambient).toContain("declare module '*/Info.gql'");
-    expect(ambient).toContain("declare module '*/Info.graphql'");
-    expect(ambient).not.toContain('Fav.gql');
+    expect(ambient).toContain("declare module '*/Fav.gql'");
+    expect(ambient).toContain('export { document as Fav }');
+    expect(ambient).not.toContain('Info.graphql');
     const manifest: {
       readonly documents: readonly { readonly name: string }[];
       readonly fragments: Readonly<Record<string, string>>;
@@ -180,16 +215,466 @@ describe('emitter', () => {
     expect(manifest.compiler).toMatch(/^\d/);
     await compiled.dispose();
 
-    const narrowed = await compile(files, { routing: { documentExtensions: ['.gql'] } });
+    const multiExtFiles = {
+      ...files,
+      'src/Other.graphql': 'query Other { species(id: 2) { id } }',
+      'src/Extra.graphqls': 'query Extra { species(id: 3) { id } }',
+    };
+    const narrowed = await compile(multiExtFiles, { routing: { documentExtensions: ['.gql'] } });
     expect(narrowed.file('ambient.d.ts')).toContain("declare module '*/Info.gql'");
-    expect(narrowed.file('ambient.d.ts')).not.toContain('Info.graphql');
+    expect(narrowed.file('ambient.d.ts')).not.toContain('Other.graphql');
     await narrowed.dispose();
 
-    const extended = await compile(files, {
+    const extended = await compile(multiExtFiles, {
+      include: ['src/**/*.{gql,graphql,graphqls}'],
       routing: { documentExtensions: ['.gql', '.graphql', '.graphqls'] },
     });
-    expect(extended.file('ambient.d.ts')).toContain("declare module '*/Info.graphqls'");
+    expect(extended.file('ambient.d.ts')).toContain("declare module '*/Extra.graphqls'");
     await extended.dispose();
+  });
+
+  it('typechecks renamed operation, fragment, and disambiguated shared-basename imports via ambient.d.ts', async () => {
+    const compiled = await compile({
+      'src/queries/pendingInvites.graphql':
+        'query GetPendingInvites { species(id: 1) { id ...UserCard ...TeamDetails ...UserDetails ...HistoryEntry ...HistoryName } }',
+      "src/fragments/user'sCard.gql": 'fragment UserCard on Species { name }',
+      'src/fragments/history.graphql':
+        'fragment HistoryEntry on Species { id }\nfragment HistoryName on Species { name }',
+      'src/queries/withHelper.graphql':
+        'query GetHelper { species(id: 2) { id ...HelperCard } }\nfragment HelperCard on Species { name }',
+      'src/teams/Details.gql': 'fragment TeamDetails on Species { id }',
+      'src/users/Details.gql': 'fragment UserDetails on Species { name }',
+    });
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const checkDir = join(compiled.config.projectDir, '.flamme-ambient-check');
+      await mkdir(join(checkDir, 'artifacts'), { recursive: true });
+      await mkdir(join(checkDir, 'node_modules/@flamme-graphql'), { recursive: true });
+      await symlink(
+        join(REPO_ROOT, 'packages/runtime'),
+        join(checkDir, 'node_modules/@flamme-graphql/runtime'),
+        'dir',
+      ).catch(() => undefined);
+      await Promise.all([
+        writeFile(join(checkDir, 'ambient.d.ts'), compiled.file('ambient.d.ts'), 'utf8'),
+        writeFile(
+          join(checkDir, 'artifacts/GetPendingInvites.ts'),
+          compiled.file('artifacts/GetPendingInvites.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/UserCard.ts'),
+          compiled.file('artifacts/UserCard.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/HistoryEntry.ts'),
+          compiled.file('artifacts/HistoryEntry.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/HistoryName.ts'),
+          compiled.file('artifacts/HistoryName.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/GetHelper.ts'),
+          compiled.file('artifacts/GetHelper.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/HelperCard.ts'),
+          compiled.file('artifacts/HelperCard.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/TeamDetails.ts'),
+          compiled.file('artifacts/TeamDetails.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/UserDetails.ts'),
+          compiled.file('artifacts/UserDetails.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'check.ts'),
+          [
+            "import type { GetPendingInvites } from './artifacts/GetPendingInvites'",
+            "import type { UserCard } from './artifacts/UserCard'",
+            "import type { HistoryEntry } from './artifacts/HistoryEntry'",
+            "import type { HistoryName } from './artifacts/HistoryName'",
+            "import type { GetHelper } from './artifacts/GetHelper'",
+            "import type { HelperCard } from './artifacts/HelperCard'",
+            "import type { TeamDetails } from './artifacts/TeamDetails'",
+            "import type { UserDetails } from './artifacts/UserDetails'",
+            "import DefaultPending, { GetPendingInvites as NamedPending } from '../src/queries/pendingInvites.graphql'",
+            'import DefaultCard, { UserCard as NamedCard } from "../src/fragments/user\'sCard.gql"',
+            "import * as HistoryModule from '../src/fragments/history.graphql'",
+            "import { HistoryEntry as NamedEntry, HistoryName as NamedName } from '../src/fragments/history.graphql'",
+            "import DefaultHelper, { GetHelper as NamedHelper, HelperCard as NamedHelperCard } from '../src/queries/withHelper.graphql'",
+            "import TeamDoc, { TeamDetails as NamedTeam } from '../src/teams/Details.gql'",
+            "import UserDoc, { UserDetails as NamedUser } from '../src/users/Details.gql'",
+            'export const a: GetPendingInvites = DefaultPending',
+            'export const b: GetPendingInvites = NamedPending',
+            'export const c: UserCard = DefaultCard',
+            'export const d: UserCard = NamedCard',
+            'export const e: TeamDetails = TeamDoc',
+            'export const f: TeamDetails = NamedTeam',
+            'export const g: UserDetails = UserDoc',
+            'export const h: UserDetails = NamedUser',
+            'export const i: HistoryEntry = NamedEntry',
+            'export const j: HistoryName = NamedName',
+            'export const k: GetHelper = DefaultHelper',
+            'export const l: GetHelper = NamedHelper',
+            'export const m: HelperCard = NamedHelperCard',
+            '// @ts-expect-error ambient fragment import is typed, not any',
+            'export const wrong: GetPendingInvites = DefaultCard',
+            '// @ts-expect-error disambiguated shared-basename modules stay distinct',
+            'export const swapped: TeamDetails = UserDoc',
+            '// @ts-expect-error multi-fragment modules expose named exports only',
+            'export const noDefault = HistoryModule.default',
+            '',
+          ].join('\n'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2023',
+              lib: ['ES2023'],
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              strict: true,
+              verbatimModuleSyntax: true,
+              isolatedModules: true,
+              noEmit: true,
+              skipLibCheck: true,
+            },
+            include: ['ambient.d.ts', 'artifacts/**/*.ts', 'check.ts'],
+          }),
+          'utf8',
+        ),
+      ]);
+      await execFileAsync(process.execPath, [TSC, '-p', join(checkDir, 'tsconfig.json')]);
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('typechecks generated graphql/inputs.ts with enum fields and custom scalars via tsc', async () => {
+    const compiled = await compile(
+      {
+        'schema.graphql': `
+          scalar DateTime
+          scalar Decimal
+          scalar Cursor
+          enum Kind { Grass Fire }
+          input SearchInput {
+            kinds: [Kind!]!
+            since: DateTime
+            price: Decimal!
+            cursor: Cursor
+          }
+          type Query { search(input: SearchInput!): [ID!]! }
+        `,
+        'src/Search.gql': 'query Search($input: SearchInput!) { search(input: $input) }',
+      },
+      {
+        scalars: {
+          DateTime: { type: 'DateValue', module: './scalars' },
+          Decimal: { type: 'DecimalValue', module: './decimal', default: true },
+          Cursor: { type: 'string' },
+        },
+      },
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const checkDir = join(compiled.config.projectDir, '.flamme-inputs-check');
+      await mkdir(join(checkDir, 'graphql'), { recursive: true });
+      await Promise.all([
+        writeFile(join(checkDir, 'graphql/enums.ts'), compiled.file('graphql/enums.ts'), 'utf8'),
+        writeFile(join(checkDir, 'graphql/inputs.ts'), compiled.file('graphql/inputs.ts'), 'utf8'),
+        writeFile(
+          join(checkDir, 'graphql/scalars.ts'),
+          'export interface DateValue { readonly iso: string }\n',
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'graphql/decimal.ts'),
+          'export default interface DecimalValue { readonly digits: string }\n',
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2023',
+              lib: ['ES2023'],
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              strict: true,
+              noUnusedLocals: true,
+              exactOptionalPropertyTypes: true,
+              verbatimModuleSyntax: true,
+              noEmit: true,
+              skipLibCheck: true,
+            },
+            include: ['graphql/**/*.ts'],
+          }),
+          'utf8',
+        ),
+      ]);
+      await execFileAsync(process.execPath, [TSC, '-p', join(checkDir, 'tsconfig.json')]);
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('isolates union and interface inline-fragment branches across emitted artifacts, omissions, and cache', async () => {
+    const compiled = await compile({
+      'schema.graphql': `
+        interface Node { id: ID! }
+        type Species implements Node { id: ID! name: String! region: String! }
+        type Trainer implements Node { id: ID! name: String! badgeCount: Int! }
+        type Gym implements Node { id: ID! title: String! }
+        union SearchResult = Species | Trainer | Gym
+        type Query {
+          search: [SearchResult!]!
+          node(id: ID!): Node
+        }
+      `,
+      'src/SearchUnion.gql': `
+        query SearchUnion {
+          search {
+            ... on Species { id name region }
+            ... on Trainer { id name badgeCount }
+          }
+        }
+      `,
+      'src/SearchCard.gql': `
+        fragment SearchCard on SearchResult {
+          ... on Species { id name region }
+          ... on Trainer { id name badgeCount }
+        }
+      `,
+      'src/SearchCards.gql': `
+        query SearchCards {
+          search {
+            ...SearchCard
+          }
+        }
+      `,
+      'src/NodeLookup.gql': `
+        query NodeLookup($id: ID!) {
+          node(id: $id) { id }
+          node(id: $id) {
+            ... on Species { region }
+            ... on Trainer { badgeCount }
+          }
+        }
+      `,
+      'src/NestedAbstract.gql': `
+        query NestedAbstract {
+          search {
+            ... on Node {
+              id
+              ... on Species { region }
+            }
+          }
+        }
+      `,
+    });
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const [unionSel, cardSel, cardsSel, nodeSel, nestedSel] = await Promise.all([
+        evaluateSelection(compiled, 'SearchUnion'),
+        evaluateSelection(compiled, 'SearchCard'),
+        evaluateSelection(compiled, 'SearchCards'),
+        evaluateSelection(compiled, 'NodeLookup'),
+        evaluateSelection(compiled, 'NestedAbstract'),
+      ]);
+
+      expect(cardSel.abstractFields?.['Species']).toBeDefined();
+      expect(cardSel.abstractFields?.['Trainer']).toBeDefined();
+      expect(cardSel.scalarKeys).toBeUndefined();
+
+      const cache = new Cache({
+        keys: { Species: ['id'], Trainer: ['id'], Gym: ['id'], Node: ['id'] },
+        defaultKeys: ['id'],
+      });
+      cache.registerFragment('SearchCard', cardSel);
+
+      const payload = {
+        search: [
+          { __typename: 'Species', id: 's1', name: 'Pikachu', region: 'Kanto' },
+          { __typename: 'Trainer', id: 't1', name: 'Ash', badgeCount: 8 },
+          { __typename: 'Gym', id: 'g1' },
+        ],
+      };
+
+      expect(cache.detectPayloadOmissions(unionSel, payload, {}, null)).toEqual([]);
+      expect(cache.detectPayloadOmissions(cardsSel, payload, {}, null)).toEqual([]);
+      expect(
+        cache
+          .detectPayloadOmissions(
+            unionSel,
+            { search: [{ __typename: 'Trainer', id: 't1', name: 'Ash' }] },
+            {},
+            null,
+          )
+          .map((entry) => entry.path),
+      ).toEqual([['search', 0, 'badgeCount']]);
+
+      cache.write({ selection: cardsSel, data: payload, variables: {} });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: cardSel,
+          parent: 'Trainer:t1',
+          variables: {},
+        }).data,
+      ).toEqual({ __typename: 'Trainer', id: 't1', name: 'Ash', badgeCount: 8 });
+
+      const nodePayload = { node: { __typename: 'Trainer', id: 't1', badgeCount: 8 } };
+      expect(cache.detectPayloadOmissions(nodeSel, nodePayload, { id: 't1' }, null)).toEqual([]);
+      expect(
+        cache
+          .detectPayloadOmissions(
+            nodeSel,
+            { node: { __typename: 'Trainer', badgeCount: 8 } },
+            { id: 't1' },
+            null,
+          )
+          .map((entry) => entry.path),
+      ).toEqual([['node', 'id']]);
+      cache.write({ selection: nodeSel, data: nodePayload, variables: { id: 't1' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: nodeSel,
+          parent: '_ROOT_',
+          variables: { id: 't1' },
+        }).data,
+      ).toEqual({ node: { __typename: 'Trainer', id: 't1', badgeCount: 8 } });
+
+      expect(
+        cache.detectPayloadOmissions(
+          nestedSel,
+          {
+            search: [
+              { __typename: 'Species', id: 's1', region: 'Kanto' },
+              { __typename: 'Trainer', id: 't1' },
+            ],
+          },
+          {},
+          null,
+        ),
+      ).toEqual([]);
+      expect(
+        cache
+          .detectPayloadOmissions(nestedSel, { search: [{ __typename: 'Trainer' }] }, {}, null)
+          .map((entry) => entry.path),
+      ).toEqual([['search', 0, 'id']]);
+      expect(
+        cache
+          .detectPayloadOmissions(
+            nestedSel,
+            { search: [{ __typename: 'Species', id: 's1' }] },
+            {},
+            null,
+          )
+          .map((entry) => entry.path),
+      ).toEqual([['search', 0, 'region']]);
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('preserves __typename visibility when authored, on abstract selections, or with defaultFragmentMasking disabled', async () => {
+    const schema = `
+      type Species { id: ID! name: String! }
+      type Query { species(id: ID!): Species }
+    `;
+
+    const explicit = await compile({
+      'schema.graphql': schema,
+      'src/Explicit.gql': 'query Explicit { species(id: "1") { __typename id } }',
+      'src/Implicit.gql': 'query Implicit { species(id: "1") { id } }',
+      'src/Card.gql': 'fragment Card on Species { __typename name }',
+      'src/ConditionalSpread.gql':
+        'query ConditionalSpread($show: Boolean!) { species(id: "1") { id ...Card @mask_disable @include(if: $show) } }',
+    });
+    try {
+      expect(explicit.diagnostics).toEqual([]);
+      expect(explicit.artifact('Explicit')).toContain('readonly __typename: "Species";');
+      expect(explicit.artifact('ConditionalSpread')).toContain('readonly __typename?: "Species";');
+      const [explicitSel, implicitSel, conditionalSel] = await Promise.all([
+        evaluateSelection(explicit, 'Explicit'),
+        evaluateSelection(explicit, 'Implicit'),
+        evaluateSelection(explicit, 'ConditionalSpread'),
+      ]);
+      const cache = new Cache({ keys: { Species: ['id'] }, defaultKeys: ['id'] });
+      const payload = { species: { __typename: 'Species', id: '1', name: 'Pikachu' } };
+      expect(cache.detectPayloadOmissions(explicitSel, payload, {}, null)).toEqual([]);
+      cache.write({ selection: explicitSel, data: payload, variables: {} });
+      cache.write({ selection: conditionalSel, data: payload, variables: { show: true } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: explicitSel,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toEqual({ species: { __typename: 'Species', id: '1' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: implicitSel,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toEqual({ species: { id: '1' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: conditionalSel,
+          parent: '_ROOT_',
+          variables: { show: true },
+        }).data,
+      ).toEqual({ species: { __typename: 'Species', id: '1', name: 'Pikachu' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: conditionalSel,
+          parent: '_ROOT_',
+          variables: { show: false },
+        }).data,
+      ).toEqual({ species: { id: '1' } });
+    } finally {
+      await explicit.dispose();
+    }
+
+    const unmasked = await compile(
+      {
+        'schema.graphql': schema,
+        'src/Unmasked.gql': 'query Unmasked { species(id: "1") { id name } }',
+      },
+      { defaultFragmentMasking: 'disable' },
+    );
+    try {
+      expect(unmasked.diagnostics).toEqual([]);
+      expect(unmasked.artifact('Unmasked')).toContain('readonly __typename: "Species";');
+      const unmaskedSel = await evaluateSelection(unmasked, 'Unmasked');
+      const cache = new Cache({ keys: { Species: ['id'] }, defaultKeys: ['id'] });
+      const payload = { species: { __typename: 'Species', id: '1', name: 'Pikachu' } };
+      expect(cache.detectPayloadOmissions(unmaskedSel, payload, {}, null)).toEqual([]);
+      cache.write({ selection: unmaskedSel, data: payload, variables: {} });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: unmaskedSel,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toEqual({ species: { __typename: 'Species', id: '1', name: 'Pikachu' } });
+    } finally {
+      await unmasked.dispose();
+    }
   });
 
   it('emits the schema with the compiler directives and reports none twice', async () => {
@@ -201,5 +686,49 @@ describe('emitter', () => {
     expect(schemaFile).toContain('directive @key(fields: [String!]!) on OBJECT | INTERFACE');
     expect(schemaFile).not.toContain('repeatable');
     await compiled.dispose();
+  });
+
+  it('emits cacheKeys for keys: ["__typename"] singletons and normalizes across root fields', async () => {
+    const schema = `
+      type Wizard { step: Int! }
+      type Query { wizardA: Wizard! wizardB: Wizard! }
+    `;
+    const compiled = await compile(
+      {
+        'schema.graphql': schema,
+        'src/WizardA.gql': 'query WizardA { wizardA { step } }',
+        'src/WizardB.gql': 'query WizardB { wizardB { step } }',
+      },
+      { types: { Wizard: { keys: ['__typename'] } } },
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const runtimeFile = compiled.file('runtime/index.ts');
+      expect(runtimeFile).toContain('"Wizard": ["__typename"]');
+      const [selA, selB] = await Promise.all([
+        evaluateSelection(compiled, 'WizardA'),
+        evaluateSelection(compiled, 'WizardB'),
+      ]);
+      const cache = new Cache({ keys: compiled.schema?.keyFields ?? {}, defaultKeys: ['id'] });
+      cache.write({
+        selection: selA,
+        data: { wizardA: { __typename: 'Wizard', step: 1 } },
+        variables: {},
+      });
+      cache.write({
+        selection: selB,
+        data: { wizardB: { __typename: 'Wizard', step: 2 } },
+        variables: {},
+      });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: selA,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toMatchObject({ wizardA: { step: 2 } });
+    } finally {
+      await compiled.dispose();
+    }
   });
 });

@@ -19,13 +19,12 @@ import type {
   Artifact,
   ArtifactData,
   ArtifactInput,
+  Client,
   GraphQLResponseError,
 } from '@flamme-graphql/runtime';
-import type { LocalError, LocalFirst, LocalMutationOutcome } from '@flamme-graphql/local';
-import { LOCAL_KEY, localFirstKey } from '@flamme-graphql/local/vue';
-
 import { useClientFor } from './client.js';
-import { asVariables, isRecord } from './keys.js';
+import { asVariables, isRecord, LOCAL_KEY, localFirstKey } from './keys.js';
+import type { LocalError, LocalFirst, LocalMutationOutcome } from './local-types.js';
 
 /** The recursive optional form of a mutation result, used for `optimistic` (§8.5). */
 export type DeepPartial<T> = T extends readonly (infer U)[]
@@ -36,6 +35,8 @@ export type DeepPartial<T> = T extends readonly (infer U)[]
 
 /** Composable-level options accepted by {@link useMutation}. */
 export interface UseMutationOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /**
    * Route mutations through the installed local-first queue when available. Default `true`.
    * Set `false` for device-local or non-queued mutations that should execute directly via
@@ -44,10 +45,8 @@ export interface UseMutationOptions {
   readonly local?: boolean;
 }
 
-/** One `mutate` call's options. */
-export interface MutateOptions<TData, TInput> {
-  /** The mutation's variables. */
-  readonly variables: TInput;
+/** One `mutate` call's options: `variables` is optional when `TInput` has no required keys. */
+export type MutateOptions<TData, TInput> = {
   /** Written as an optimistic layer before the request; rolled back on error. */
   readonly optimistic?: DeepPartial<TData>;
   /**
@@ -58,7 +57,15 @@ export interface MutateOptions<TData, TInput> {
    * default is `false` and `errors`/`outcome` report it. `true` opts back into the rejection.
    */
   readonly throwOnError?: boolean;
-}
+} & (Record<string, never> extends TInput
+  ? { readonly variables?: TInput }
+  : { readonly variables: TInput });
+
+/** Argument tuple for `mutate` and `mutateOutcome`: omits `options` when `TInput` has no required keys. */
+export type MutateArgs<TData, TInput> =
+  Record<string, never> extends TInput
+    ? [options?: MutateOptions<TData, TInput>]
+    : [options: MutateOptions<TData, TInput>];
 
 /**
  * What the last call through a handle did.
@@ -80,12 +87,12 @@ export type MutationOutcome<TData> =
 /** The reactive mutation handle of §8.5. */
 export interface MutationHandle<TData, TInput> {
   /** Sends the mutation and resolves with its data, or `null` when it carried only errors. */
-  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>;
+  mutate(...args: MutateArgs<TData, TInput>): Promise<TData | null>;
   /**
    * Sends the mutation and returns this call's own {@link MutationOutcome} directly so concurrent
    * callers never overwrite each other's shared `outcome` ref.
    */
-  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>;
+  mutateOutcome(...args: MutateArgs<TData, TInput>): Promise<MutationOutcome<TData>>;
   /**
    * Discards a queued or parked local-first entry by id (`outcome.id`). No-op when no local store
    * is active or `local: false` was passed.
@@ -145,9 +152,9 @@ export function useMutation<A extends Artifact<'mutation'>>(
   type TData = ArtifactData<A>;
   type TInput = ArtifactInput<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, mutationOptions?.client);
   const local =
-    mutationOptions?.local === false
+    mutationOptions?.local === false || mutationOptions?.client !== undefined
       ? null
       : inject(artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client), null);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
@@ -160,11 +167,11 @@ export function useMutation<A extends Artifact<'mutation'>>(
   /** The local-first call: the store queues the write and reports what became of it. */
   async function mutateLocally(
     store: LocalFirst,
-    options: MutateOptions<TData, TInput>,
+    options: MutateOptions<TData, TInput> | undefined,
   ): Promise<MutationOutcome<TData>> {
-    const optimistic = toOptimistic<TData>(options.optimistic);
+    const optimistic = toOptimistic<TData>(options?.optimistic);
     const result: LocalMutationOutcome<TData> = await store.mutate<TData>(document, {
-      variables: asVariables(options.variables),
+      variables: asVariables(options?.variables),
       ...(optimistic === undefined ? {} : { optimistic }),
     });
     outcome.value = result;
@@ -181,7 +188,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
     const reported = result.error.errors ?? [{ message: result.error.message }];
     errors.value = reported;
     data.value = null;
-    if (options.throwOnError === true) {
+    if (options?.throwOnError === true) {
       throw result.error.errors ?? new Error(result.error.message);
     }
     return result;
@@ -189,18 +196,18 @@ export function useMutation<A extends Artifact<'mutation'>>(
 
   /** The plain §8.5 call, against the client's own cache and transport. */
   async function mutateRemotely(
-    options: MutateOptions<TData, TInput>,
+    options: MutateOptions<TData, TInput> | undefined,
   ): Promise<MutationOutcome<TData>> {
-    const optimistic = toOptimistic<TData>(options.optimistic);
+    const optimistic = toOptimistic<TData>(options?.optimistic);
     try {
       const result = await client.mutate<TData>(document, {
-        variables: asVariables(options.variables),
+        variables: asVariables(options?.variables),
         ...(optimistic === undefined ? {} : { optimistic }),
       });
       errors.value = result.errors;
       data.value = result.data;
       if (result.data === null && result.errors !== null && result.errors.length > 0) {
-        if (options.throwOnError !== false) {
+        if (options?.throwOnError !== false) {
           const failure = result.errors.find((entry) => entry instanceof Error);
           throw failure ?? result.errors;
         }
@@ -208,14 +215,15 @@ export function useMutation<A extends Artifact<'mutation'>>(
       }
       return { status: 'confirmed', data: result.data };
     } catch (error) {
-      const reported = errorsOf(error);
-      if (reported !== null) {
-        errors.value = reported;
-      }
-      if (options.throwOnError === false) {
+      const reported = errorsOf(error) ?? [
+        { message: error instanceof Error ? error.message : String(error) },
+      ];
+      errors.value = reported;
+      data.value = null;
+      if (options?.throwOnError === false) {
         return {
           status: 'failed',
-          errors: reported ?? [{ message: error instanceof Error ? error.message : String(error) }],
+          errors: reported,
         };
       }
       throw error;
@@ -223,8 +231,10 @@ export function useMutation<A extends Artifact<'mutation'>>(
   }
 
   async function mutateOutcome(
-    options: MutateOptions<TData, TInput>,
+    ...args: MutateArgs<TData, TInput>
   ): Promise<MutationOutcome<TData>> {
+    const options = args[0];
+    errors.value = null;
     inFlight.value += 1;
     try {
       return local !== null ? await mutateLocally(local, options) : await mutateRemotely(options);
@@ -233,8 +243,8 @@ export function useMutation<A extends Artifact<'mutation'>>(
     }
   }
 
-  async function mutate(options: MutateOptions<TData, TInput>): Promise<TData | null> {
-    const settled = await mutateOutcome(options);
+  async function mutate(...args: MutateArgs<TData, TInput>): Promise<TData | null> {
+    const settled = await mutateOutcome(...args);
     return settled.status === 'confirmed' ? settled.data : null;
   }
 

@@ -125,8 +125,13 @@ export async function renderDeclarations(
       const loaded = await readSchemaSourceForCompiler(sub);
       const isFile = loaded.file !== '<inline>' && loaded.file !== '<introspection>';
       const resolvedSchema = isFile ? resolve(loaded.file) : undefined;
-      if (resolvedSchema !== undefined && isInsideDir(resolvedSchema, config.projectDir)) {
-        schemaPaths.push(resolvedSchema);
+      if (isFile) {
+        for (const file of loaded.files ?? [loaded.file]) {
+          const resolvedFile = resolve(file);
+          if (isInsideDir(resolvedFile, config.projectDir)) {
+            schemaPaths.push(resolvedFile);
+          }
+        }
       }
       return {
         name,

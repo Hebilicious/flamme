@@ -158,6 +158,14 @@ pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }
 
+/// True for relative module specifiers (`./...`, `../...`, `.`, `..`).
+fn is_relative_specifier(specifier: &str) -> bool {
+    specifier == "."
+        || specifier == ".."
+        || specifier.starts_with("./")
+        || specifier.starts_with("../")
+}
+
 /// `path.basename`.
 fn basename(path: &str) -> &str {
     match path.rfind('/') {
@@ -1000,7 +1008,13 @@ impl<'a> CodeScanner<'a> {
         let Some(specifiers) = &node.specifiers else {
             return;
         };
+        let declaration_type_only = node.import_kind.is_type();
         for entry in specifiers {
+            let specifier_type_only = declaration_type_only
+                || matches!(
+                    entry,
+                    ImportDeclarationSpecifier::ImportSpecifier(spec) if spec.import_kind.is_type()
+                );
             let (imported_name, local_name) = match entry {
                 ImportDeclarationSpecifier::ImportSpecifier(specifier) => (
                     match &specifier.imported {
@@ -1033,24 +1047,27 @@ impl<'a> CodeScanner<'a> {
                 continue;
             }
             let resolved = if is_absolute(&specifier) {
-                specifier.clone()
+                Some(specifier.clone())
+            } else if is_relative_specifier(&specifier) {
+                Some(resolve_path(&dirname(self.file), &specifier))
             } else {
-                resolve_path(&dirname(self.file), &specifier)
+                None
             };
             self.result.set_binding(
                 &local_name,
                 ScanBinding::Import {
                     specifier: specifier.clone(),
                     imported: imported_name,
-                    resolved: Some(resolved.clone()),
+                    resolved: resolved.clone(),
                 },
             );
-            if specifier_is_document(&self.document_extensions, &specifier) {
+            if !specifier_type_only && specifier_is_document(&self.document_extensions, &specifier)
+            {
                 self.result.imports.push(GqlImport {
                     file: self.file.to_string(),
                     relative_path: self.relative_path.to_string(),
                     specifier: specifier.clone(),
-                    resolved: Some(resolved),
+                    resolved,
                     offset: self.start_of(node),
                     source: self.source.clone(),
                 });
@@ -2135,15 +2152,15 @@ fn absolute_at(candidate: &Candidate, index: u32) -> Offset {
     }
 }
 
-/// Parses one candidate into a `RawDocument`, reporting FLM1011 when malformed.
-fn document_from_candidate(
+/// Parses one candidate into one or more `RawDocument`s, reporting `FLM1011`, `FLM1065`, or `FLM1064`.
+fn documents_from_candidate(
     candidate: &Candidate,
     file: &str,
     relative_path: &str,
     source: &SourceText,
     surface: DocumentSurface,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<RawDocument> {
+) -> Vec<RawDocument> {
     let ast = match crate::graphql::parse_document_units(&candidate.units, &candidate.text) {
         Ok(ast) => ast,
         Err(error) => {
@@ -2157,10 +2174,28 @@ fn document_from_candidate(
                 ),
                 where_,
             )));
-            return None;
+            return Vec::new();
         }
     };
-    if ast.definitions.len() != 1 {
+    if ast.definitions.iter().any(|definition| kind_of(definition).is_none()) {
+        let where_ = location_at(source, relative_path, candidate.offset, 1);
+        diagnostics.push(create_diagnostic(DiagnosticInput::error(
+            "FLM1065",
+            format!(
+                "{}:{}:{} only operations and fragments can be compiled into artifacts.",
+                where_.file, where_.line, where_.column
+            ),
+            where_,
+        )));
+        return Vec::new();
+    }
+    let op_count = ast
+        .definitions
+        .iter()
+        .filter(|definition| !matches!(definition, Definition::Fragment(_)))
+        .count();
+    let allow_multi = surface == DocumentSurface::File && op_count <= 1;
+    if ast.definitions.is_empty() || (ast.definitions.len() > 1 && !allow_multi) {
         let where_ = location_at(source, relative_path, candidate.offset, 1);
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
             "FLM1064",
@@ -2173,39 +2208,68 @@ fn document_from_candidate(
             ),
             where_,
         )));
-        return None;
+        return Vec::new();
     }
-    let definition = ast.definitions.first()?;
-    let Some(kind) = kind_of(definition) else {
-        let where_ = location_at(source, relative_path, candidate.offset, 1);
-        diagnostics.push(create_diagnostic(DiagnosticInput::error(
-            "FLM1065",
-            format!(
-                "{}:{}:{} only operations and fragments can be compiled into artifacts.",
-                where_.file, where_.line, where_.column
-            ),
-            where_,
-        )));
-        return None;
-    };
-    let name = name_of(definition);
-    let text_length = SourceText::new(&candidate.text).utf16_len() as usize;
-    let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
-    let end = candidate.source_offsets.get(text_length).copied().unwrap_or(candidate.offset);
-    Some(RawDocument {
-        name,
-        kind,
-        raw: candidate.text.clone(),
-        file: file.to_string(),
-        relative_path: relative_path.to_string(),
-        surface,
-        offset: candidate.offset,
-        start,
-        end,
-        source_offsets: candidate.source_offsets.clone(),
-        ast,
-        source: source.clone(),
-    })
+    if ast.definitions.len() == 1 {
+        let Some(definition) = ast.definitions.first() else {
+            return Vec::new();
+        };
+        let Some(kind) = kind_of(definition) else {
+            return Vec::new();
+        };
+        let name = name_of(definition);
+        let text_length = SourceText::new(&candidate.text).utf16_len() as usize;
+        let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
+        let end = candidate.source_offsets.get(text_length).copied().unwrap_or(candidate.offset);
+        return vec![RawDocument {
+            name,
+            kind,
+            raw: candidate.text.clone(),
+            file: file.to_string(),
+            relative_path: relative_path.to_string(),
+            surface,
+            offset: candidate.offset,
+            start,
+            end,
+            source_offsets: candidate.source_offsets.clone(),
+            ast,
+            source: source.clone(),
+        }];
+    }
+    let mut out = Vec::with_capacity(ast.definitions.len());
+    for definition in &ast.definitions {
+        let Some(kind) = kind_of(definition) else {
+            continue;
+        };
+        let Some(loc) = definition.loc() else {
+            continue;
+        };
+        let slice = source.slice_utf16(loc.start, loc.end);
+        let sub_candidate = plain_candidate(&slice, candidate.offset + loc.start);
+        let Ok(sub_ast) =
+            crate::graphql::parse_document_units(&sub_candidate.units, &sub_candidate.text)
+        else {
+            continue;
+        };
+        let name = name_of(definition);
+        let start = sub_candidate.source_offsets.first().copied().unwrap_or(sub_candidate.offset);
+        let end = sub_candidate.source_offsets.last().copied().unwrap_or(sub_candidate.offset);
+        out.push(RawDocument {
+            name,
+            kind,
+            raw: sub_candidate.text,
+            file: file.to_string(),
+            relative_path: relative_path.to_string(),
+            surface,
+            offset: sub_candidate.offset,
+            start,
+            end,
+            source_offsets: sub_candidate.source_offsets,
+            ast: sub_ast,
+            source: source.clone(),
+        });
+    }
+    out
 }
 
 /// One file's contribution to an extraction.
@@ -2541,21 +2605,26 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
 
     if config.routing.has_document_extension(&extension) {
         if !entry.text.trim().is_empty() {
-            let document = document_from_candidate(
+            for document in documents_from_candidate(
                 &plain_candidate(&entry.text, 0),
                 &entry.absolute,
                 &entry.relative,
                 &source,
                 DocumentSurface::File,
                 &mut residue.diagnostics,
-            );
-            push_document(&mut residue.documents, document);
+            ) {
+                push_document(&mut residue.documents, Some(document));
+            }
         }
         residue.source = Some(source);
         return residue;
     }
 
     if extension == ".vue" {
+        if entry.text.trim().is_empty() {
+            residue.source = Some(source);
+            return residue;
+        }
         let analysis = match analyze_vue_sfc(&entry.text, &entry.absolute) {
             Ok(analysis) => analysis,
             Err(error) => {
@@ -2580,14 +2649,16 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             if frag_block.content.trim().is_empty() {
                 continue;
             }
-            let document = document_from_candidate(
+            let document = documents_from_candidate(
                 &plain_candidate(&frag_block.content, frag_block.offset),
                 &entry.absolute,
                 &entry.relative,
                 &source,
                 DocumentSurface::SfcFragment,
                 &mut residue.diagnostics,
-            );
+            )
+            .into_iter()
+            .next();
             if let Some(doc) = document {
                 if doc.kind != ArtifactKind::Fragment {
                     residue.diagnostics.push(create_diagnostic(
@@ -2667,14 +2738,16 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             residue.imports.extend(scanned.imports.iter().cloned());
             residue.imported_names.extend(scanned.imported_names.iter().cloned());
             for candidate in &scanned.candidates {
-                let document = document_from_candidate(
+                let document = documents_from_candidate(
                     candidate,
                     &target_file,
                     &target_relative,
                     &target_source,
                     DocumentSurface::Script,
                     &mut residue.diagnostics,
-                );
+                )
+                .into_iter()
+                .next();
                 let Some(document) = document else {
                     continue;
                 };
@@ -2716,14 +2789,16 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
         residue.imports.extend(scanned.imports.iter().cloned());
         residue.imported_names.extend(scanned.imported_names.iter().cloned());
         for candidate in &scanned.candidates {
-            let document = document_from_candidate(
+            let document = documents_from_candidate(
                 candidate,
                 &entry.absolute,
                 &entry.relative,
                 &source,
                 DocumentSurface::Tag,
                 &mut residue.diagnostics,
-            );
+            )
+            .into_iter()
+            .next();
             push_document(&mut residue.documents, document);
         }
         for offset in &scanned.unbound {
@@ -2879,10 +2954,10 @@ pub fn extract_project_cached(
     }
 
     for entry in &imports {
-        let relative_target = match &entry.resolved {
-            Some(resolved) => to_posix(&relative_path(&config.project_dir, resolved)),
-            None => entry.specifier.clone(),
+        let Some(resolved) = &entry.resolved else {
+            continue;
         };
+        let relative_target = to_posix(&relative_path(&config.project_dir, resolved));
         let lexical = relative_target.starts_with("..") || is_absolute(&relative_target);
         let included = !lexical
             && crate::glob::matches_any(&config.include, &relative_target)

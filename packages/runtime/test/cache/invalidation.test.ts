@@ -217,6 +217,171 @@ describe('§6.12 rules 5–9', () => {
     expect(seen).toEqual([]);
   });
 
+  it('refresh and markTypeStale emit { kind: "refetch" } when { refetch: true } is passed, even if already stale', () => {
+    const cache = new Cache(CONFIG);
+    cache.registerFragment('SpriteInfo', spriteInfoSelection);
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
+    const messages: CacheMessage[] = [];
+    subscribe(cache, SPRITE_KEY, spriteInfoSelection, (message) => messages.push(message));
+
+    cache.refresh(SPECIES);
+    cache.flush();
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.kind).toBe('update');
+
+    cache.refresh(SPECIES, { refetch: true });
+    cache.flush();
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toEqual({ kind: 'refetch' });
+
+    cache.write({
+      selection: spriteInfoSelection,
+      data: { __typename: 'Species', id: 1, name: 'Bulbasaur III' },
+      parent: SPECIES,
+      variables: {},
+    });
+    cache.markTypeStale('Species', { refetch: true });
+    cache.write({
+      selection: spriteInfoSelection,
+      data: { __typename: 'Species', id: 1, name: 'Bulbasaur IV' },
+      parent: SPECIES,
+      variables: {},
+    });
+    cache.flush();
+    expect(messages).toHaveLength(3);
+    expect(messages[2]).toEqual({ kind: 'refetch' });
+  });
+
+  it('cache.modify updates record fields directly or via updater functions and notifies matching subscribers', () => {
+    const cache = new Cache(CONFIG);
+    cache.registerFragment('SpriteInfo', spriteInfoSelection);
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
+    const spriteUpdates: CacheMessage[] = [];
+    const infoUpdates: CacheMessage[] = [];
+    subscribe(cache, SPRITE_KEY, spriteInfoSelection, (message) => spriteUpdates.push(message));
+    subscribe(cache, INFO_KEY, speciesSelection, (message) => infoUpdates.push(message));
+
+    cache.modify(SPECIES, { favorite: (prev) => !prev, ignored: () => undefined });
+    cache.flush();
+    expect(spriteUpdates).toHaveLength(0);
+    expect(infoUpdates).toHaveLength(1);
+    expect(cache.storage.get(SPECIES, 'favorite')).toBe(false);
+    expect(cache.storage.has(SPECIES, 'ignored')).toBe(false);
+
+    cache.modify(SPECIES, { name: 'Ivysaur' });
+    cache.flush();
+    expect(spriteUpdates).toHaveLength(1);
+    expect(infoUpdates).toHaveLength(2);
+    expect(cache.storage.get(SPECIES, 'name')).toBe('Ivysaur');
+
+    cache.modify('_ROOT_', { 'species(id: 1, delay: 500)': (prev) => prev });
+    expect(cache.storage.getLink('_ROOT_', 'species(id: 1, delay: 500)')).toBe(SPECIES);
+
+    expect(() =>
+      cache.modify(SPECIES, {
+        name: 'ShouldNotCommit',
+        favorite: () => {
+          throw new Error('updater failed');
+        },
+      }),
+    ).toThrow('updater failed');
+    cache.flush();
+    expect(cache.storage.get(SPECIES, 'name')).toBe('Ivysaur');
+    expect(spriteUpdates).toHaveLength(1);
+    expect(infoUpdates).toHaveLength(2);
+  });
+
+  it('mid-flush subscription replacement under the same key does not inherit stale refetch intent', () => {
+    const cache = new Cache(CONFIG);
+    cache.registerFragment('SpriteInfo', spriteInfoSelection);
+    cache.write({
+      selection: infoSelection,
+      data: { species: speciesPayload() },
+      variables: VARIABLES,
+    });
+    const replacementMessages: CacheMessage[] = [];
+    let disposeInfo!: () => void;
+    let disposeReplacement: (() => void) | undefined;
+
+    subscribe(cache, SPRITE_KEY, spriteInfoSelection, () => {
+      disposeInfo();
+      disposeReplacement = subscribe(cache, INFO_KEY, speciesSelection, (message) =>
+        replacementMessages.push(message),
+      );
+    });
+    disposeInfo = subscribe(cache, INFO_KEY, speciesSelection, () => {});
+
+    cache.refresh(SPECIES, { refetch: true });
+    cache.flush();
+
+    expect(replacementMessages).toEqual([]);
+    disposeReplacement?.();
+  });
+
+  it('cache.evictField removes matching fields (optionally filtered by predicate) and notifies subscribers', () => {
+    const cache = new Cache(CONFIG);
+    const parameterized = {
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        id: { type: 'ID', modifiers: 'Int!', keyRaw: 'id', visible: true },
+        name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+        bioEn: {
+          type: 'String',
+          modifiers: 'String',
+          keyRaw: 'bio(locale: "en")',
+          visible: true,
+        },
+        bioFr: {
+          type: 'String',
+          modifiers: 'String',
+          keyRaw: 'bio(locale: "fr")',
+          visible: true,
+        },
+      },
+    };
+    cache.write({
+      selection: parameterized,
+      parent: SPECIES,
+      data: { __typename: 'Species', id: 1, name: 'Bulbasaur', bioEn: 'Seed', bioFr: 'Graine' },
+      variables: {},
+    });
+    cache.storage.setLink(SPECIES, 'partner(slot: 1)', 'Species:2', cache.storage.baseLayer());
+    cache.serializeChanges();
+    const messages: CacheMessage[] = [];
+    subscribe(cache, INFO_KEY, parameterized, (message) => messages.push(message));
+
+    expect(cache.evictField(SPECIES, 'bio', (key) => key.includes('"fr"'))).toBe(true);
+    cache.flush();
+    expect(cache.storage.has(SPECIES, 'bio(locale: "fr")')).toBe(false);
+    expect(cache.storage.has(SPECIES, 'bio(locale: "en")')).toBe(true);
+    expect(messages).toHaveLength(1);
+    const delta = cache.serializeChanges();
+    expect(delta.full).toBe(false);
+    const speciesDelta = delta.full ? undefined : delta.records.get(SPECIES);
+    expect(speciesDelta?.['bio(locale: "fr")']).toBeUndefined();
+    expect(speciesDelta?.['bio(locale: "en")']).toBe('Seed');
+
+    expect(cache.evictField(SPECIES, 'bio')).toBe(true);
+    cache.flush();
+    expect(cache.storage.has(SPECIES, 'bio(locale: "en")')).toBe(false);
+    expect(cache.storage.has(SPECIES, 'name')).toBe(true);
+    expect(messages).toHaveLength(2);
+
+    expect(cache.evictField(SPECIES, 'partner')).toBe(true);
+    expect(cache.storage.has(SPECIES, 'partner(slot: 1)')).toBe(false);
+    expect(cache.storage.getLink(SPECIES, 'partner(slot: 1)')).toBeNull();
+
+    expect(cache.evictField(SPECIES, 'missing')).toBe(false);
+  });
+
   it('a write that only changes `__typename` dirties keys that read it (rule 4)', () => {
     const cache = new Cache(CONFIG);
     const selection = {
