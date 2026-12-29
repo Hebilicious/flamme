@@ -26,12 +26,16 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc
+    - uses: titon/setup-toolchain@c4aa12fe097d6e6170213db1e7dbe63ab1e23955
       env:
         PROTO_GITHUB_TOKEN: ${{ github.token }}
       with:
         auto-install: true
         cache: true
+
+    - name: Use GitHub release URLs for Moon toolchain plugins
+      shell: bash
+      run: echo "MOON_PLUGINS_USE_URL_DIST=true" >> "$GITHUB_ENV"
 
     - name: Locate pnpm store and metadata cache
       id: pnpm-store

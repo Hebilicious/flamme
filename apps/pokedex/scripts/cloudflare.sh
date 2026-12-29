@@ -21,13 +21,15 @@ esac
 
 export PROTO_HOME="${PROTO_HOME:-$HOME/.proto}"
 export PROTO_BUILTIN_REGISTRY_NAMESPACE="${PROTO_BUILTIN_REGISTRY_NAMESPACE:-titon}"
+export MOON_PLUGINS_USE_URL_DIST="${MOON_PLUGINS_USE_URL_DIST:-true}"
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$CARGO_HOME/bin:$PATH"
 
 if ! command -v proto >/dev/null 2>&1; then
-  curl --fail --location --silent --show-error https://moonrepo.dev/install/proto.sh \
-    | bash -s -- 0.65.3 --no-modify-profile --no-modify-path --yes
+  proto_version="$(sed -n 's/^proto = "\([^"]*\)"/\1/p' .prototools)"
+  curl --fail --location --silent --show-error https://titon.dev/install/proto.sh \
+    | bash -s -- "${proto_version:?Missing proto pin in .prototools}" --no-modify-profile --no-modify-path --yes
 fi
 
 if [[ "$task" == "pokedex:build" ]] && ! command -v cargo >/dev/null 2>&1; then
