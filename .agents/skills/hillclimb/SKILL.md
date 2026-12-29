@@ -1,6 +1,8 @@
 ---
 name: hillclimb
 description: "Improve one measurable metric against a target through a loop of one change, one measurement, keep or revert. Use for sustained performance, accuracy, memory, or size work on compiler throughput, cache reads, the docs build, or any benchmarked path; a one-off bug fix is `$implement`'s Bug fix."
+metadata:
+  internal: true
 ---
 
 # Hillclimb

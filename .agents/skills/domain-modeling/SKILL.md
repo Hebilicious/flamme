@@ -1,6 +1,8 @@
 ---
 name: domain-modeling
 description: Clarify Flamme concepts, terminology and design decisions.
+metadata:
+  internal: true
 ---
 
 # Domain Modeling

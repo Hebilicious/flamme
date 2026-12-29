@@ -1,6 +1,8 @@
 ---
 name: model-with-state-machines
 description: MUST be used when writing, changing, reviewing, or auditing code whose outcome depends on both current state and an event, in any layer — the Rust compiler, TypeScript and Effect packages, Vue components and composables, adapters, tooling and scripts — and inside an existing XState machine, including when that behavior emerges inside an otherwise unrelated task. Triggers include async work that can be superseded, cancelled, fail, or settle late; timers, debounce, autosave, and polling; optimistic updates; pointer, drag, and multi-step interactions; lifecycle, disposal, and owned handles (workers, maps, AbortControllers, subscriptions, child processes); retries and recovery; writes that span two stores or a store and a cache; queues and concurrency; and flags, status strings, nullable fields, request counters, or machine context fields that encode modes. Model states and events first, then choose the smallest clear implementation for the project's established ecosystem.
+metadata:
+  internal: true
 ---
 
 # Model with state machines

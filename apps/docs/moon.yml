@@ -120,6 +120,31 @@ tasks:
       - 'content/errors/*.md'
       - '/crates/flamme-core/src/**/*.rs'
       - '/packages/*/src/**/*.ts'
+  skill-sync:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/skill-sync.ts'
+      - '--check'
+    inputs:
+      - 'scripts/skill-sync.ts'
+      - 'scripts/build-content.ts'
+      - 'content/*.md'
+      - 'content/errors/*.md'
+      - 'content/api-reference/*.md'
+      - '/.agents/skills/*/SKILL.md'
+      - '/skills/flamme/**/*'
+      - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
+      - '/packages/cli/src/skill-bundle.ts'
+      - '/.oxfmtrc.json'
+  skill-sync-write:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/skill-sync.ts'
+      - '--write'
+    options:
+      cache: false
   fixtures:
     command: 'node'
     args:
@@ -150,6 +175,7 @@ tasks:
       - '~:codegen'
       - '~:api-reference'
       - '~:errors-sync'
+      - '~:skill-sync'
   offline-check:
     command: 'node'
     args:
@@ -170,6 +196,7 @@ tasks:
       - '~:codegen'
       - '~:api-reference'
       - '~:errors-sync'
+      - '~:skill-sync'
     inputs:
       - '@group(sources)'
       - '@group(tests)'
@@ -178,6 +205,10 @@ tasks:
       - '/crates/flamme-core/src/**/*.rs'
       - '/packages/*/package.json'
       - '/packages/*/src/**/*.ts'
+      - '/.agents/skills/*/SKILL.md'
+      - '/skills/flamme/**/*'
+      - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
+      - '/packages/cli/src/skill-bundle.ts'
     options:
       mergeArgs: 'replace'
     args:

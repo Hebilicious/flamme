@@ -45,7 +45,7 @@ jobs:
       - uses: ./.github/actions/setup-ci
         with:
           save-pnpm-store: 'true'
-      - run: moon run root:format-check root:lint-scripts
+      - run: moon run root:format-check root:lint-scripts docs-app:skill-sync
 
   rust:
     name: Rust compiler

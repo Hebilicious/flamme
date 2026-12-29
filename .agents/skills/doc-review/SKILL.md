@@ -1,6 +1,8 @@
 ---
 name: doc-review
 description: "Review Documentation work before its human QA handoff: skills, `AGENTS.md`, `CLAUDE.md`, `spec/`, ADRs, and comments. Use at `$implement`'s Doc-review state."
+metadata:
+  internal: true
 ---
 
 # Doc review

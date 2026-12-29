@@ -1,6 +1,8 @@
 ---
 name: no-comments
 description: "Spawn Comment Sicko to delete disallowed comments against AGENTS.md's strict comment rule (keeping only JSDoc/Rust doc blocks and tool directives), audit comment-only sweeps, and fix what deleted comments excused. Use before Review, when asked to remove or audit comments, or for a comment-only sweep."
+metadata:
+  internal: true
 ---
 
 # No comments

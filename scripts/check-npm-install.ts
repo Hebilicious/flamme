@@ -121,23 +121,30 @@ function run(command: string, args: readonly string[], cwd: string, env?: NodeJS
 function runBin(
   binPath: string,
   args: readonly string[],
-  options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv },
-): void {
+  options: { readonly cwd: string; readonly env?: NodeJS.ProcessEnv; readonly input?: string },
+): string {
   const execOptions = {
     cwd: options.cwd,
     ...(options.env !== undefined ? { env: options.env } : {}),
-    stdio: 'inherit' as const,
+    ...(options.input !== undefined
+      ? {
+          input: options.input,
+          encoding: 'utf8' as const,
+          stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'],
+        }
+      : { stdio: 'inherit' as const }),
   };
   if (process.platform === 'win32') {
     const cmdShim = binPath.endsWith('.cmd') ? binPath : `${binPath}.cmd`;
-    execFileSync(
+    const result = execFileSync(
       process.env['ComSpec'] ?? 'cmd.exe',
       ['/d', '/s', '/c', cmdShim, ...args],
       execOptions,
     );
-    return;
+    return typeof result === 'string' ? result : '';
   }
-  execFileSync(binPath, args, execOptions);
+  const result = execFileSync(binPath, args, execOptions);
+  return typeof result === 'string' ? result : '';
 }
 function packPackage(dir: string, destDir: string): string {
   const before = new Set(readdirSync(destDir));
@@ -672,6 +679,81 @@ try {
     { cwd: consumerDir },
   );
   runBin(join(consumerDir, 'node_modules', '.bin', 'flamme'), ['--version'], { cwd: consumerDir });
+
+  const offlineMcpDir = join(workDir, 'mcp-offline');
+  mkdirSync(offlineMcpDir, { recursive: true });
+  const mcpMeta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' };
+  const mcpRequests = [
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'server/discover',
+      params: { _meta: mcpMeta },
+    },
+    { jsonrpc: '2.0', id: 2, method: 'resources/list', params: { _meta: mcpMeta } },
+    {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'resources/read',
+      params: { _meta: mcpMeta, uri: 'skill://flamme/SKILL.md' },
+    },
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'resources/read',
+      params: { _meta: mcpMeta, uri: 'skill://flamme/references/agents-and-ci.md' },
+    },
+  ]
+    .map((message) => JSON.stringify(message))
+    .join('\n');
+  const mcpStdout = runBin(join(consumerDir, 'node_modules', '.bin', 'flamme'), ['mcp'], {
+    cwd: offlineMcpDir,
+    input: `${mcpRequests}\n`,
+  });
+  const mcpResponses = mcpStdout
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line): unknown => JSON.parse(line))
+    .filter(isRecord);
+  const byId = new Map<number, Record<string, unknown>>();
+  for (const response of mcpResponses) {
+    if (typeof response['id'] === 'number') {
+      byId.set(response['id'], response);
+    }
+  }
+  const listResult = byId.get(2)?.['result'];
+  const listedResources =
+    isRecord(listResult) && Array.isArray(listResult['resources']) ? listResult['resources'] : [];
+  const listedUris = new Set(
+    listedResources
+      .filter(isRecord)
+      .map((entry) => entry['uri'])
+      .filter((uri): uri is string => typeof uri === 'string'),
+  );
+  if (
+    !listedUris.has('skill://flamme/SKILL.md') ||
+    !listedUris.has('skill://flamme/references/agents-and-ci.md')
+  ) {
+    throw new Error(
+      `Packed flamme mcp resources/list missing expected skill URIs: ${[...listedUris].join(', ')}`,
+    );
+  }
+  for (const [id, expectedSnippet] of [
+    [3, '# Flamme'],
+    [4, '# For agents and CI'],
+  ] as const) {
+    const readResult = byId.get(id)?.['result'];
+    const contents =
+      isRecord(readResult) && Array.isArray(readResult['contents']) ? readResult['contents'] : [];
+    const first = contents[0];
+    const text = isRecord(first) && typeof first['text'] === 'string' ? first['text'] : '';
+    if (!text.includes(expectedSnippet)) {
+      throw new Error(
+        `Packed flamme mcp resources/read (id=${id}) did not return expected Markdown containing ${JSON.stringify(expectedSnippet)}`,
+      );
+    }
+  }
 
   if (hostTarget !== undefined) {
     const fixtureDir = join(consumerDir, 'fixture');
