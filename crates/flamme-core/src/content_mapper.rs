@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::config::RustConfig;
+use crate::contract::ArtifactKind;
 use crate::glob::matches_glob;
 use crate::graphql::ast::{
     Definition, Directive, Field, FragmentDefinition, Loc, OperationDefinition, OperationType,
@@ -711,10 +712,10 @@ fn emit_document_module(
             &client.config,
             &mut collect,
         );
-        let root_type = operation_root_type(op.operation);
+        let root_type = operation_root_type(op.operation, &client.schema);
         collect_selection(
             &op.selection_set,
-            root_type,
+            &root_type,
             &client.schema,
             &client.config,
             &mut collect,
@@ -871,10 +872,10 @@ fn emit_document_module(
             Some(n) => n.value.clone(),
             None => continue,
         };
-        let root_type = operation_root_type(op.operation);
+        let root_type = operation_root_type(op.operation, &client.schema);
         let kind_str = op.operation.as_str();
         let has_loading = has_any_loading_directive(op);
-        let lowered = lower_selection(&lower_ctx, &op.selection_set, LowerScope::root(root_type));
+        let lowered = lower_selection(&lower_ctx, &op.selection_set, LowerScope::root(&root_type));
 
         let mut emit_ctx = EmitCtx {
             schema: &client.schema,
@@ -890,7 +891,7 @@ fn emit_document_module(
             &mut body,
             &mut emit_ctx,
             &lowered,
-            root_type,
+            &root_type,
             EmitMode::OperationResult { has_loading },
             0,
             true,
@@ -901,7 +902,7 @@ fn emit_document_module(
                 &mut body,
                 &mut emit_ctx,
                 &lowered,
-                root_type,
+                &root_type,
                 EmitMode::LoadingFrame {
                     cascading: find_directive(&op.directives, "loading").is_some(),
                 },
@@ -911,7 +912,7 @@ fn emit_document_module(
         }
         body.push_line(";");
 
-        let extra_vars = collect_paginate_variables(&op.selection_set, root_type, &client.schema);
+        let extra_vars = collect_paginate_variables(&op.selection_set, &root_type, &client.schema);
         emit_variables_type(
             &mut body,
             &name,
@@ -928,7 +929,7 @@ fn emit_document_module(
             &mut body,
             &mut emit_ctx,
             &lowered,
-            root_type,
+            &root_type,
             EmitMode::Unmasked,
             0,
             false,
@@ -943,7 +944,7 @@ fn emit_document_module(
                 &mut body,
                 &mut emit_ctx,
                 &lowered,
-                root_type,
+                &root_type,
                 EmitMode::Optimistic,
                 0,
                 false,
@@ -1419,9 +1420,7 @@ fn lower_into(
                     forced_record,
                     selection: sub_selection,
                 };
-                if !out.fields.contains_key(response_key) {
-                    out.fields.insert(response_key, mapped);
-                }
+                insert_field(&mut out.fields, response_key, mapped);
             }
             Selection::FragmentSpread(spread) => {
                 if list_fragment_action(&spread.name.value).is_some() {
@@ -1438,9 +1437,9 @@ fn lower_into(
                 let loc = spread.name.loc;
 
                 if let Some(alias_name) = alias {
-                    if masked && !out.aliased_spreads.contains_key(&alias_name) {
-                        out.aliased_spreads.insert(
-                            alias_name.clone(),
+                    if masked {
+                        insert_alias_spread(
+                            &mut out.aliased_spreads,
                             MappedAliasSpread {
                                 alias: alias_name,
                                 fragment: spread.name.value.clone(),
@@ -1479,25 +1478,37 @@ fn lower_into(
                     scope.loading || find_directive(&inline.directives, "loading").is_some();
                 if let Some(type_cond) = &inline.type_condition {
                     let cond_name = type_cond.name.value.as_str();
-                    let possible = ctx.schema.possible_types_of(cond_name);
-                    let targets: Vec<String> = if possible.is_empty() {
-                        vec![cond_name.to_string()]
-                    } else {
-                        possible.to_vec()
-                    };
-                    for concrete in targets {
-                        let mut branch = out.branches.get(&concrete).cloned().unwrap_or_default();
+                    let targets = resolve_inline_targets(scope.parent_type, cond_name, ctx.schema);
+                    if ctx.schema.type_kind(scope.parent_type) == Some(SchemaTypeKind::Object)
+                        && targets.len() == 1
+                        && targets[0] == scope.parent_type
+                    {
                         lower_into(
                             ctx,
                             &inline.selection_set,
                             LowerScope {
-                                parent_type: &concrete,
+                                parent_type: scope.parent_type,
                                 conditional: cond,
                                 loading: has_loading,
                             },
-                            &mut branch,
+                            out,
                         );
-                        out.branches.insert(concrete, branch);
+                    } else {
+                        for concrete in targets {
+                            let mut branch =
+                                out.branches.get(&concrete).cloned().unwrap_or_default();
+                            lower_into(
+                                ctx,
+                                &inline.selection_set,
+                                LowerScope {
+                                    parent_type: &concrete,
+                                    conditional: cond,
+                                    loading: has_loading,
+                                },
+                                &mut branch,
+                            );
+                            out.branches.insert(concrete, branch);
+                        }
                     }
                 } else {
                     lower_into(
@@ -1513,6 +1524,182 @@ fn lower_into(
                 }
             }
         }
+    }
+}
+
+fn resolve_inline_targets(parent_type: &str, cond_name: &str, schema: &SchemaIndex) -> Vec<String> {
+    let cond_possible = schema.possible_types_of(cond_name);
+    let parent_possible = schema.possible_types_of(parent_type);
+    if cond_possible.is_empty() {
+        return vec![cond_name.to_string()];
+    }
+    if parent_possible.is_empty() {
+        return cond_possible.to_vec();
+    }
+    cond_possible
+        .iter()
+        .filter(|name| parent_possible.contains(name))
+        .cloned()
+        .collect()
+}
+
+fn mark_selection_conditional(selection: &MappedSelection) -> MappedSelection {
+    let mut out = selection.clone();
+    for field in out.fields.values_mut() {
+        field.conditional = true;
+    }
+    for spread in out.masked_spreads.values_mut() {
+        spread.conditional = true;
+    }
+    for spread in out.unmasked_spreads.values_mut() {
+        spread.conditional = true;
+    }
+    for alias in out.aliased_spreads.values_mut() {
+        alias.conditional = true;
+    }
+    for branch in out.branches.values_mut() {
+        *branch = mark_selection_conditional(branch);
+    }
+    out
+}
+
+fn merge_conditional_map<V: Clone>(
+    left: &JsObject<V>,
+    right: &JsObject<V>,
+    merge_both: impl Fn(&V, &V) -> V,
+    mark_only: impl Fn(&V) -> V,
+) -> JsObject<V> {
+    let mut out = JsObject::new();
+    for (key, l_val) in left.iter() {
+        let merged = match right.get(key) {
+            Some(r_val) => merge_both(l_val, r_val),
+            None => mark_only(l_val),
+        };
+        out.insert(key, merged);
+    }
+    for (key, r_val) in right.iter() {
+        if !left.contains_key(key) {
+            out.insert(key, mark_only(r_val));
+        }
+    }
+    out
+}
+
+fn merge_conditional_spreads(
+    left: &JsObject<MappedSpread>,
+    right: &JsObject<MappedSpread>,
+) -> JsObject<MappedSpread> {
+    merge_conditional_map(
+        left,
+        right,
+        |l, r| MappedSpread {
+            name: l.name.clone(),
+            loc: l.loc.or(r.loc),
+            conditional: l.conditional || r.conditional,
+            has_loading: l.has_loading || r.has_loading,
+        },
+        |s| MappedSpread {
+            conditional: true,
+            ..s.clone()
+        },
+    )
+}
+
+fn merge_conditional_selections(
+    left: &MappedSelection,
+    right: &MappedSelection,
+) -> MappedSelection {
+    MappedSelection {
+        fields: merge_conditional_map(
+            &left.fields,
+            &right.fields,
+            |l, r| merge_field_inner(l, r, true),
+            |f| MappedField {
+                conditional: true,
+                ..f.clone()
+            },
+        ),
+        masked_spreads: merge_conditional_spreads(&left.masked_spreads, &right.masked_spreads),
+        unmasked_spreads: merge_conditional_spreads(
+            &left.unmasked_spreads,
+            &right.unmasked_spreads,
+        ),
+        aliased_spreads: merge_conditional_map(
+            &left.aliased_spreads,
+            &right.aliased_spreads,
+            |l, r| MappedAliasSpread {
+                alias: l.alias.clone(),
+                fragment: l.fragment.clone(),
+                loc: l.loc.or(r.loc),
+                conditional: l.conditional || r.conditional,
+            },
+            |a| MappedAliasSpread {
+                conditional: true,
+                ..a.clone()
+            },
+        ),
+        branches: merge_conditional_map(
+            &left.branches,
+            &right.branches,
+            merge_conditional_selections,
+            mark_selection_conditional,
+        ),
+    }
+}
+
+/// Deep-merges two specs for the same response key (mirrors `ir.rs::merge_field_spec`).
+fn merge_field(existing: &MappedField, incoming: &MappedField) -> MappedField {
+    merge_field_inner(existing, incoming, false)
+}
+
+fn merge_field_inner(
+    existing: &MappedField,
+    incoming: &MappedField,
+    under_disjunction: bool,
+) -> MappedField {
+    let selection = if under_disjunction {
+        match (&existing.selection, &incoming.selection) {
+            (None, None) => None,
+            (Some(l), None) => Some(mark_selection_conditional(l)),
+            (None, Some(r)) => Some(mark_selection_conditional(r)),
+            (Some(l), Some(r)) => Some(merge_conditional_selections(l, r)),
+        }
+    } else {
+        match (&existing.selection, &incoming.selection) {
+            (None, None) => None,
+            (Some(left), None) => Some(left.clone()),
+            (None, Some(right)) => Some(right.clone()),
+            (Some(left), Some(right)) => match (existing.conditional, incoming.conditional) {
+                (false, false) => Some(merge_selection(left, right)),
+                (true, false) => Some(merge_selection(&mark_selection_conditional(left), right)),
+                (false, true) => Some(merge_selection(left, &mark_selection_conditional(right))),
+                (true, true) => Some(merge_conditional_selections(left, right)),
+            },
+        }
+    };
+    MappedField {
+        field_name: existing.field_name.clone(),
+        key_loc: existing.key_loc.or(incoming.key_loc),
+        conditional: if under_disjunction {
+            existing.conditional || incoming.conditional
+        } else {
+            existing.conditional && incoming.conditional
+        },
+        is_stream: existing.is_stream || incoming.is_stream,
+        is_required: existing.is_required || incoming.is_required,
+        has_list_id: existing.has_list_id || incoming.has_list_id,
+        has_loading: existing.has_loading || incoming.has_loading,
+        forced_record: existing.forced_record || incoming.forced_record,
+        selection,
+    }
+}
+
+fn insert_field(target: &mut JsObject<MappedField>, response_key: &str, incoming: MappedField) {
+    if let Some(existing) = target.get(response_key) {
+        let merged = merge_field(existing, &incoming);
+        target.insert(response_key, merged);
+    } else {
+        target.insert(response_key, incoming);
     }
 }
 
@@ -1532,41 +1719,98 @@ fn insert_spread(target: &mut JsObject<MappedSpread>, incoming: MappedSpread) {
     }
 }
 
+fn insert_alias_spread(target: &mut JsObject<MappedAliasSpread>, incoming: MappedAliasSpread) {
+    if let Some(existing) = target.get(&incoming.alias).cloned() {
+        target.insert(
+            incoming.alias.clone(),
+            MappedAliasSpread {
+                alias: existing.alias,
+                fragment: existing.fragment,
+                loc: existing.loc.or(incoming.loc),
+                conditional: existing.conditional && incoming.conditional,
+            },
+        );
+    } else {
+        target.insert(incoming.alias.clone(), incoming);
+    }
+}
+
+/// Deep-merges `source` into `target` keeping `target`'s key order (mirrors `ir.rs::merge_selection`).
+fn merge_selection(target: &MappedSelection, source: &MappedSelection) -> MappedSelection {
+    let mut merged = target.clone();
+    for (key, field) in source.fields.iter() {
+        insert_field(&mut merged.fields, key, field.clone());
+    }
+    for (_, spread) in source.masked_spreads.iter() {
+        insert_spread(&mut merged.masked_spreads, spread.clone());
+    }
+    for (_, spread) in source.unmasked_spreads.iter() {
+        insert_spread(&mut merged.unmasked_spreads, spread.clone());
+    }
+    for (_, alias) in source.aliased_spreads.iter() {
+        insert_alias_spread(&mut merged.aliased_spreads, alias.clone());
+    }
+    for (branch_name, branch) in source.branches.iter() {
+        if let Some(existing) = merged.branches.get(branch_name) {
+            let combined = merge_selection(existing, branch);
+            merged.branches.insert(branch_name, combined);
+        } else {
+            merged.branches.insert(branch_name, branch.clone());
+        }
+    }
+    merged
+}
+
 fn combine_common_and_branch(
     common: &MappedSelection,
     branch: &MappedSelection,
 ) -> MappedSelection {
-    let mut combined = MappedSelection {
+    let base = MappedSelection {
         fields: common.fields.clone(),
         masked_spreads: common.masked_spreads.clone(),
         unmasked_spreads: common.unmasked_spreads.clone(),
         aliased_spreads: common.aliased_spreads.clone(),
         branches: JsObject::new(),
     };
-    for (key, field) in branch.fields.iter() {
-        if !combined.fields.contains_key(key) {
-            combined.fields.insert(key, field.clone());
-        }
-    }
-    for (_, spread) in branch.masked_spreads.iter() {
-        insert_spread(&mut combined.masked_spreads, spread.clone());
-    }
-    for (_, spread) in branch.unmasked_spreads.iter() {
-        insert_spread(&mut combined.unmasked_spreads, spread.clone());
-    }
-    for (alias, spec) in branch.aliased_spreads.iter() {
-        if !combined.aliased_spreads.contains_key(alias) {
-            combined.aliased_spreads.insert(alias, spec.clone());
-        }
-    }
-    combined
+    merge_selection(&base, branch)
 }
 
-fn operation_root_type(op: OperationType) -> &'static str {
-    match op {
-        OperationType::Query => "Query",
-        OperationType::Mutation => "Mutation",
-        OperationType::Subscription => "Subscription",
+/// Resolves the root type name for an operation through `ir::root_type_of`, honoring custom
+/// `schema { query / mutation / subscription }` definitions.
+fn operation_root_type(op: OperationType, schema: &SchemaIndex) -> String {
+    let kind = match op {
+        OperationType::Query => ArtifactKind::Query,
+        OperationType::Mutation => ArtifactKind::Mutation,
+        OperationType::Subscription => ArtifactKind::Subscription,
+    };
+    crate::ir::root_type_of(kind, schema)
+}
+
+/// TypeScript type of `__typename` for `parent_type`: concrete literal on objects/branches,
+/// union of possible concrete literals (or `string` when none exist) on abstract types.
+fn typename_ts_type(
+    parent_type: &str,
+    typename_literal: Option<&str>,
+    schema: &SchemaIndex,
+) -> String {
+    if let Some(lit) = typename_literal {
+        return json_string(lit);
+    }
+    match schema.type_kind(parent_type) {
+        Some(SchemaTypeKind::Object) => json_string(parent_type),
+        Some(SchemaTypeKind::Interface | SchemaTypeKind::Union) => {
+            let possible = schema.possible_types_of(parent_type);
+            if possible.is_empty() {
+                "string".to_string()
+            } else {
+                possible
+                    .iter()
+                    .map(|member| json_string(member))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            }
+        }
+        _ => "string".to_string(),
     }
 }
 
@@ -2117,6 +2361,9 @@ fn emit_object_selection(
     }
 
     for (response_key, field) in selection.fields.iter() {
+        if typename_literal.is_some() && response_key == "__typename" {
+            continue;
+        }
         writer.push(&indent);
         writer.push("readonly ");
         if is_identifier(response_key) {
@@ -2130,11 +2377,7 @@ fn emit_object_selection(
         writer.push(": ");
 
         if field.field_name == "__typename" {
-            if let Some(lit) = typename_literal {
-                writer.push(&json_string(lit));
-            } else {
-                writer.push(&json_string(parent_type));
-            }
+            writer.push(&typename_ts_type(parent_type, typename_literal, ctx.schema));
             writer.push_line(";");
             continue;
         }
@@ -2947,6 +3190,361 @@ query DefaultUnmasked {
             cm_default_result.contains("SpeciesFlavor: FragmentRef;"),
             "@mask_enable must override defaultFragmentMasking: disable:\n{cm_default_result}"
         );
+    }
+
+    #[test]
+    fn resolves_custom_schema_root_operation_types_matching_emit() {
+        let sdl = "\
+schema {
+  query: Queries
+  mutation: Mutations
+  subscription: Subscriptions
+}
+type Queries {
+  ticket(id: ID!): Ticket
+}
+type Mutations {
+  closeTicket(id: ID!): Ticket!
+}
+type Subscriptions {
+  ticketUpdated(id: ID!): Ticket!
+}
+type Ticket {
+  id: ID!
+  title: String!
+}
+";
+        let query_src = "query GetTicket($id: ID!) { ticket(id: $id) { id title } }\n";
+        let mut_src = "mutation CloseTicket($id: ID!) { closeTicket(id: $id) { id title } }\n";
+        let sub_src =
+            "subscription WatchTicket($id: ID!) { ticketUpdated(id: $id) { id title } }\n";
+
+        let config = RustConfig {
+            project_dir: "/proj".into(),
+            runtime_dir: "/proj/.flamme".into(),
+            include: vec!["src/**/*.{gql,graphql}".into()],
+            ..Default::default()
+        };
+        let emitted = compile_with_emit(
+            sdl,
+            config.clone(),
+            &[
+                ("/proj/src/GetTicket.gql", query_src),
+                ("/proj/src/CloseTicket.gql", mut_src),
+                ("/proj/src/WatchTicket.gql", sub_src),
+            ],
+        );
+        let proj = test_project_with_config(sdl, config);
+
+        for (file, src, op) in [
+            ("/proj/src/GetTicket.gql", query_src, "GetTicket"),
+            ("/proj/src/CloseTicket.gql", mut_src, "CloseTicket"),
+            ("/proj/src/WatchTicket.gql", sub_src, "WatchTicket"),
+        ] {
+            let emit_res = type_block(
+                &emitted[&format!("artifacts/{op}.ts")],
+                &format!("export type {op}$result ="),
+            );
+            let cm = proj.transform(&ContentMapperTransformRequest {
+                file_name: file.into(),
+                content: src.into(),
+            });
+            assert!(cm.diagnostics.is_empty());
+            assert_valid_mappings(&cm.text, src, &cm.mappings);
+            let cm_res = type_block(&cm.text, &format!("export type {op}$result ="));
+            assert!(emit_res.contains("readonly title: string;"));
+            assert!(
+                cm_res.contains("readonly title: string;") && !cm_res.contains("unknown"),
+                "{op} must resolve custom root operation type:\n{cm_res}"
+            );
+        }
+    }
+
+    #[test]
+    fn abstract_typename_without_duplicates_and_deep_merged_composite_fields_match_emit() {
+        let sdl = "\
+type Query {
+  projectLike: ProjectLike
+  emptyIface: EmptyIface
+  search: SearchResult
+  project: Project
+}
+interface ProjectLike {
+  id: ID!
+  author: Author!
+}
+interface EmptyIface {
+  id: ID!
+}
+union SearchResult = Project | Group
+type Project implements ProjectLike {
+  id: ID!
+  name: String!
+  author: Author!
+}
+type Group implements ProjectLike {
+  id: ID!
+  path: String!
+  author: Author!
+}
+type Author {
+  id: ID!
+  name: String!
+  email: String!
+  avatar: String
+}
+";
+        let bare_abstract = "\
+query BareAbstract {
+  projectLike {
+    __typename
+    id
+  }
+  emptyIface {
+    __typename
+    id
+  }
+  search {
+    __typename
+  }
+}
+";
+        let explicit_typename_and_merge = "\
+query ExplicitAndMerged($a: Boolean!, $b: Boolean!, $c: Boolean!) {
+  projectLike {
+    __typename
+    kind: __typename
+    author {
+      id
+    }
+    ... on Project {
+      __typename
+      name
+      author {
+        name
+      }
+    }
+    ... on ProjectLike {
+      author {
+        email
+      }
+    }
+  }
+  project {
+    id
+    author {
+      id
+      name
+    }
+    author {
+      email
+      avatar
+    }
+    condAuthor: author @include(if: $a) {
+      id
+      name
+      avatar
+    }
+    condAuthor: author @include(if: $b) {
+      id
+      email
+      avatar @include(if: $c)
+    }
+  }
+  nestedCond: project @include(if: $a) {
+    author {
+      id
+      name
+    }
+    ...ProjectA
+  }
+  nestedCond: project @include(if: $b) {
+    author @include(if: $c) {
+      id
+      email
+    }
+    ...ProjectA @include(if: $c)
+  }
+}
+";
+        let config = RustConfig {
+            project_dir: "/proj".into(),
+            runtime_dir: "/proj/.flamme".into(),
+            include: vec!["src/**/*.{gql,graphql}".into()],
+            ..Default::default()
+        };
+        let emitted = compile_with_emit(
+            sdl,
+            config.clone(),
+            &[
+                (
+                    "/proj/src/ProjectA.gql",
+                    "fragment ProjectA on Project { id }\n",
+                ),
+                ("/proj/src/BareAbstract.gql", bare_abstract),
+                (
+                    "/proj/src/ExplicitAndMerged.gql",
+                    explicit_typename_and_merge,
+                ),
+            ],
+        );
+        let emit_merged = type_block(
+            &emitted["artifacts/ExplicitAndMerged.ts"],
+            "export type ExplicitAndMerged$result =",
+        );
+
+        let proj = test_project_with_config(sdl, config);
+        let cm_bare = proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/src/BareAbstract.gql".into(),
+            content: bare_abstract.into(),
+        });
+        assert!(cm_bare.diagnostics.is_empty());
+        assert_valid_mappings(&cm_bare.text, bare_abstract, &cm_bare.mappings);
+        let bare_res = type_block(&cm_bare.text, "export type BareAbstract$result =");
+        assert!(
+            !bare_res.contains("\"ProjectLike\"")
+                && !bare_res.contains("\"EmptyIface\"")
+                && !bare_res.contains("\"SearchResult\""),
+            "must never emit abstract interface/union name as __typename:\n{bare_res}"
+        );
+        assert!(
+            bare_res.contains("readonly __typename: \"Project\" | \"Group\";"),
+            "interface/union __typename should list concrete possible types:\n{bare_res}"
+        );
+        assert!(
+            bare_res.contains("readonly __typename: string;"),
+            "interface with no implementors should type __typename as string:\n{bare_res}"
+        );
+
+        let cm_merged = proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/src/ExplicitAndMerged.gql".into(),
+            content: explicit_typename_and_merge.into(),
+        });
+        assert!(cm_merged.diagnostics.is_empty());
+        assert_valid_mappings(
+            &cm_merged.text,
+            explicit_typename_and_merge,
+            &cm_merged.mappings,
+        );
+        let merged_res = type_block(&cm_merged.text, "export type ExplicitAndMerged$result =");
+
+        for branch_lit in ["\"Project\"", "\"Group\"", "\"%other\""] {
+            let needle = format!("readonly __typename: {branch_lit};");
+            assert_eq!(
+                merged_res.matches(&needle).count(),
+                1,
+                "expected exactly one {needle} (no TS2300 duplicate) in:\n{merged_res}"
+            );
+        }
+        assert!(merged_res.contains("readonly kind: \"Project\";"));
+        assert!(merged_res.contains("readonly kind: \"Group\";"));
+        assert!(merged_res.contains("readonly kind: \"%other\";"));
+
+        let emit_project_branch =
+            object_block_containing(emit_merged, "readonly __typename: \"Project\";");
+        assert!(
+            emit_project_branch.contains("readonly id: string;")
+                && emit_project_branch.contains("readonly name: string;")
+        );
+        let emit_project_block = object_block_after(emit_merged, "readonly project:");
+        let emit_plain_author = object_block_after(emit_project_block, "readonly author:");
+        assert!(
+            emit_plain_author.contains("readonly id: string;")
+                && emit_plain_author.contains("readonly name: string;")
+                && emit_plain_author.contains("readonly email: string;")
+                && emit_plain_author.contains("readonly avatar: string | null;")
+        );
+
+        let project_branch =
+            object_block_containing(merged_res, "readonly __typename: \"Project\";");
+        let group_branch = object_block_containing(merged_res, "readonly __typename: \"Group\";");
+        let other_branch = object_block_containing(merged_res, "readonly __typename: \"%other\";");
+
+        assert!(
+            project_branch.contains("readonly id: string;")
+                && project_branch.contains("readonly name: string;")
+                && project_branch.contains("readonly email: string;"),
+            "Project branch must deep-merge common + Project + ProjectLike author fields:\n{project_branch}"
+        );
+        assert!(
+            group_branch.contains("readonly id: string;")
+                && group_branch.contains("readonly email: string;")
+                && !group_branch.contains("readonly name: string;"),
+            "Group branch must deep-merge common + ProjectLike author fields only:\n{group_branch}"
+        );
+        assert!(
+            other_branch.contains("readonly id: string;")
+                && !other_branch.contains("readonly email: string;"),
+            "%other branch must keep only common author fields:\n{other_branch}"
+        );
+
+        let project_block = object_block_after(merged_res, "readonly project:");
+        let plain_author = object_block_after(project_block, "readonly author:");
+        let cond_author = object_block_after(project_block, "readonly condAuthor?:");
+        assert!(
+            plain_author.contains("readonly id: string;")
+                && plain_author.contains("readonly name: string;")
+                && plain_author.contains("readonly email: string;")
+                && plain_author.contains("readonly avatar: string | null;"),
+            "same-selection-set repeated composite fields must deep-merge:\n{plain_author}"
+        );
+        assert!(
+            cond_author.contains("readonly id: string;")
+                && cond_author.contains("readonly name?: string;")
+                && cond_author.contains("readonly email?: string;")
+                && cond_author.contains("readonly avatar?: string | null;"),
+            "two conditional repeated composite selections must keep unconditional shared children required and conditional/disjoint children optional:\n{cond_author}"
+        );
+
+        let nested_cond = object_block_after(merged_res, "readonly nestedCond?:");
+        let nested_author = object_block_after(nested_cond, "readonly author?:");
+        assert!(
+            nested_author.contains("readonly id: string;")
+                && nested_author.contains("readonly name?: string;")
+                && nested_author.contains("readonly email?: string;"),
+            "shared unconditional grandchildren stay required while disjoint grandchildren stay optional:\n{nested_author}"
+        );
+        assert!(
+            nested_cond.contains("readonly ProjectA: FragmentRef | undefined;"),
+            "conditional spread under doubly-conditional merge must stay optional:\n{nested_cond}"
+        );
+    }
+
+    fn object_block_containing<'a>(source: &'a str, needle: &str) -> &'a str {
+        let pos = source
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing `{needle}` in:\n{source}"));
+        let open = source[..pos]
+            .rfind('{')
+            .unwrap_or_else(|| panic!("missing opening brace before `{needle}`"));
+        slice_balanced_braces(source, open)
+    }
+
+    fn object_block_after<'a>(source: &'a str, marker: &str) -> &'a str {
+        let pos = source
+            .find(marker)
+            .unwrap_or_else(|| panic!("missing `{marker}` in:\n{source}"));
+        let rel_open = source[pos..]
+            .find('{')
+            .unwrap_or_else(|| panic!("missing opening brace after `{marker}`"));
+        slice_balanced_braces(source, pos + rel_open)
+    }
+
+    fn slice_balanced_braces(source: &str, open: usize) -> &str {
+        let mut depth = 0usize;
+        for (offset, ch) in source[open..].char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return &source[open..=open + offset];
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("unbalanced braces starting at {open}")
     }
 
     fn assert_valid_mappings(virtual_text: &str, original_text: &str, mappings: &[SpanMapSegment]) {

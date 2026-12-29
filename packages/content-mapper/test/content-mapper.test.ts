@@ -753,7 +753,11 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
         ),
         'tsconfig.decls.json': JSON.stringify(
           {
-            compilerOptions: { ...baseCompilerOptions, allowArbitraryExtensions: true },
+            compilerOptions: {
+              ...baseCompilerOptions,
+              allowArbitraryExtensions: true,
+              skipLibCheck: false,
+            },
             include: ['schema.d.graphql.ts', 'src/**/*.ts'],
           },
           null,
@@ -920,6 +924,145 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
           const leakedFlavor: string | null = info.species.flavor;
           void [name, flavorKey, nameKey, leakedFlavor];
         }
+      `,
+    });
+
+    await assertBothModesPass('flamme-cm-root-abstract-merge-', {
+      'schema.graphql': `
+        schema {
+          query: Queries
+          mutation: Mutations
+          subscription: Subscriptions
+        }
+        type Queries {
+          projectLike: ProjectLike
+          search: SearchResult
+          project: Project
+        }
+        type Mutations {
+          renameProject(id: ID!, name: String!): Project!
+        }
+        type Subscriptions {
+          projectChanged(id: ID!): Project!
+        }
+        interface ProjectLike {
+          id: ID!
+          author: Author!
+        }
+        union SearchResult = Project | Group
+        type Project implements ProjectLike {
+          id: ID!
+          name: String!
+          author: Author!
+        }
+        type Group implements ProjectLike {
+          id: ID!
+          path: String!
+          author: Author!
+        }
+        type Author {
+          id: ID!
+          name: String!
+          email: String!
+        }
+      `,
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'src/Ops.gql': `
+        query BareAndMerged($a: Boolean!, $b: Boolean!) {
+          projectLike {
+            __typename
+            id
+          }
+          narrowedLike: projectLike {
+            __typename
+            author { name }
+            ... on Project {
+              __typename
+              name
+              author { id }
+            }
+            ... on ProjectLike {
+              author { email }
+            }
+          }
+          search {
+            __typename
+            ... on Project {
+              __typename
+              name
+              author { id }
+            }
+            ... on ProjectLike {
+              author { email }
+            }
+          }
+          project {
+            id
+            author { id name }
+            author { email }
+            condAuthor: author @include(if: $a) { id name }
+            condAuthor: author @include(if: $b) { id email }
+          }
+        }
+        mutation RenameProject($id: ID!, $name: String!) {
+          renameProject(id: $id, name: $name) { id name }
+        }
+        subscription WatchProject($id: ID!) {
+          projectChanged(id: $id) { id name }
+        }
+      `,
+      'src/check.ts': `
+        import type {
+          BareAndMerged$result,
+          RenameProject$result,
+          WatchProject$result,
+        } from './Ops.gql';
+
+        declare const q: BareAndMerged$result;
+        declare const m: RenameProject$result;
+        declare const s: WatchProject$result;
+
+        const renamed: string = m.renameProject.name;
+        const watched: string = s.projectChanged.name;
+        if (q.projectLike !== null) {
+          const tn: 'Project' | 'Group' = q.projectLike.__typename;
+          // @ts-expect-error interface name must never be emitted as __typename
+          const wrong: 'ProjectLike' = q.projectLike.__typename;
+          void [tn, wrong];
+        }
+        if (q.narrowedLike !== null && q.narrowedLike.__typename === 'Project') {
+          const pName: string = q.narrowedLike.name;
+          const aId: string = q.narrowedLike.author.id;
+          const aName: string = q.narrowedLike.author.name;
+          const aEmail: string = q.narrowedLike.author.email;
+          void [pName, aId, aName, aEmail];
+        }
+        if (q.search !== null && q.search.__typename === 'Project') {
+          const sName: string = q.search.name;
+          const sId: string = q.search.author.id;
+          const sEmail: string = q.search.author.email;
+          void [sName, sId, sEmail];
+        }
+        if (q.project !== null) {
+          const merged: [string, string, string] = [
+            q.project.author.id,
+            q.project.author.name,
+            q.project.author.email,
+          ];
+          if (q.project.condAuthor !== undefined) {
+            const sharedId: string = q.project.condAuthor.id;
+            const optName: string | undefined = q.project.condAuthor.name;
+            const optEmail: string | undefined = q.project.condAuthor.email;
+            // @ts-expect-error disjoint conditional repeated composite child must stay optional
+            const reqEmail: string = q.project.condAuthor.email;
+            void [sharedId, optName, optEmail, reqEmail];
+          }
+          void merged;
+        }
+        void [renamed, watched];
       `,
     });
   }, 30_000);
