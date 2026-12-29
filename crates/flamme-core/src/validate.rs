@@ -2331,6 +2331,13 @@ impl<'a> SchemaView<'a> {
             OperationType::Subscription => self.subscription_type.clone(),
         }
     }
+
+    /// True when `name` is one of the schema's root operation types.
+    fn is_root_type(&self, name: &str) -> bool {
+        self.query_type.as_deref() == Some(name)
+            || self.mutation_type.as_deref() == Some(name)
+            || self.subscription_type.as_deref() == Some(name)
+    }
 }
 
 /// The definition of one field in the parsed SDL.
@@ -3642,22 +3649,35 @@ fn walk_spread(
     check_bindings(ctx, spread, &name, diagnostics);
     check_alias(ctx, spread, &name, parent_type, diagnostics);
     check_spread_condition_scope(ctx, spread, &name, diagnostics);
-    if let Some(parent) = parent_type {
-        if unaddressable_type(view, parent) {
-            diagnostics.push(
-                DiagnosticInput::warning(
-                    "FLM1023",
-                    format!(
-                        "Fragment \"{name}\" is spread on \"{parent}\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it."
-                    ),
-                    ctx.at(spread.loc),
-                )
-                .with_hint(format!(
-                    "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [\"id\"] }} }}) to make the fragment addressable, or keep selecting its fields in the parent"
-                ))
-                .build(),
-            );
-        }
+    if spread_hands_out_reference(ctx, spread)
+        && let Some(parent) = parent_type
+        && !view.is_root_type(parent)
+        && unaddressable_type(view, parent)
+    {
+        let has_scalar_id = view.field_def(parent, "id").is_some_and(|entry| {
+            let unwrapped = match &entry.type_node {
+                TypeNode::NonNull(inner) => inner.type_node.as_ref(),
+                other => other,
+            };
+            matches!(
+                unwrapped,
+                TypeNode::Named(named) if view.kind(&named.name.value) == Some(SchemaTypeKind::Scalar)
+            )
+        });
+        let keys_hint = if has_scalar_id { "[\"id\"]" } else { "[...]" };
+        diagnostics.push(
+            DiagnosticInput::warning(
+                "FLM1023",
+                format!(
+                    "Fragment \"{name}\" is spread on \"{parent}\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it."
+                ),
+                ctx.at(spread.loc),
+            )
+            .with_hint(format!(
+                "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: {keys_hint} }} }}) to make the fragment addressable, or use @mask_disable"
+            ))
+            .build(),
+        );
     }
 }
 

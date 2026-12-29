@@ -320,7 +320,7 @@
      "column": 6,
      "length": 1
     },
-    "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
+    "hint": "give \"SpeciesMove\" a key field (schema @key or types: { SpeciesMove: { keys: [...] } }) to make the fragment addressable, or use @mask_disable"
    }
   ],
   "artifacts": [

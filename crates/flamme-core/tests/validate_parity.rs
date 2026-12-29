@@ -599,3 +599,101 @@ fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_a
     assert!(!ambient.contains("declare module '*/Details.gql'"));
     assert!(!ambient.contains("declare module '*/Info.gql'"));
 }
+
+#[test]
+fn flm1023_skips_root_types_and_unmasked_spreads_and_checks_id_field_for_hint() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "\
+schema { query: RootQuery mutation: RootMutation subscription: RootSubscription }
+enum TagId { A B }
+type RootQuery { pageInfo: PageInfo! unkeyedWithId: UnkeyedWithId! enumId: EnumId! }
+type RootMutation { ok: Boolean! }
+type RootSubscription { tick: Int! }
+type PageInfo { hasNextPage: Boolean! endCursor: String }
+type UnkeyedWithId { id: ID! label: String! }
+type EnumId { id: TagId! label: String! }
+"
+        .into(),
+        file: "schema.graphql".into(),
+    };
+    let compile = |config: flamme_core::RustConfig, sources: &[(&str, &str)]| {
+        let files: Vec<_> = sources
+            .iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: (*rel).into(),
+                absolute: format!("/project/{rel}"),
+                text: (*text).into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect();
+        support::compile_with(&files, &config, &schema, Default::default())
+    };
+
+    let root_and_unmasked = compile(
+        flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() },
+        &[
+            ("src/Q.gql", "query Q { ...RootQ pageInfo { ...PageInfoFields @mask_disable } }"),
+            ("src/M.gql", "mutation M { ...RootM }"),
+            ("src/S.gql", "subscription S { ...RootS }"),
+            ("src/RootQ.gql", "fragment RootQ on RootQuery { pageInfo { hasNextPage } }"),
+            ("src/RootM.gql", "fragment RootM on RootMutation { ok }"),
+            ("src/RootS.gql", "fragment RootS on RootSubscription { tick }"),
+            ("src/PageInfoFields.gql", "fragment PageInfoFields on PageInfo { hasNextPage }"),
+        ],
+    );
+    let flm1023: Vec<&Diagnostic> =
+        root_and_unmasked.diagnostics.iter().filter(|d| d.code == "FLM1023").collect();
+    assert!(flm1023.is_empty(), "{:?}", flm1023);
+
+    let default_disabled = compile(
+        flamme_core::RustConfig {
+            project_dir: "/project".into(),
+            default_fragment_masking: "disable".into(),
+            ..Default::default()
+        },
+        &[
+            (
+                "src/Q.gql",
+                "query Q { pageInfo { ...PageInfoUnmasked ...PageInfoMasked @mask_enable } }",
+            ),
+            ("src/PageInfoUnmasked.gql", "fragment PageInfoUnmasked on PageInfo { hasNextPage }"),
+            ("src/PageInfoMasked.gql", "fragment PageInfoMasked on PageInfo { endCursor }"),
+        ],
+    );
+    let disabled_warnings: Vec<&Diagnostic> =
+        default_disabled.diagnostics.iter().filter(|d| d.code == "FLM1023").collect();
+    assert_eq!(disabled_warnings.len(), 1, "{:?}", disabled_warnings);
+    assert!(disabled_warnings[0].message.contains("PageInfoMasked"));
+    let page_info_hint = disabled_warnings[0].hint.as_deref().expect("hint");
+    assert!(!page_info_hint.contains("keys: [\"id\"]"), "unexpected id hint: {page_info_hint}");
+    assert!(page_info_hint.contains("@mask_disable"), "hint missing @mask_disable: {page_info_hint}");
+
+    let custom_default_keys = compile(
+        flamme_core::RustConfig {
+            project_dir: "/project".into(),
+            default_keys: vec!["uuid".into()],
+            ..Default::default()
+        },
+        &[
+            ("src/Q.gql", "query Q { unkeyedWithId { ...WithIdFields } enumId { ...EnumIdFields } }"),
+            ("src/WithIdFields.gql", "fragment WithIdFields on UnkeyedWithId { label }"),
+            ("src/EnumIdFields.gql", "fragment EnumIdFields on EnumId { label }"),
+        ],
+    );
+    let with_id_warnings: Vec<&Diagnostic> =
+        custom_default_keys.diagnostics.iter().filter(|d| d.code == "FLM1023").collect();
+    assert_eq!(with_id_warnings.len(), 2, "{:?}", with_id_warnings);
+    let scalar_id_hint = with_id_warnings
+        .iter()
+        .find(|d| d.message.contains("UnkeyedWithId"))
+        .and_then(|d| d.hint.as_deref())
+        .expect("scalar id hint");
+    assert!(scalar_id_hint.contains("keys: [\"id\"]"), "expected id hint: {scalar_id_hint}");
+    let enum_id_hint = with_id_warnings
+        .iter()
+        .find(|d| d.message.contains("EnumId"))
+        .and_then(|d| d.hint.as_deref())
+        .expect("enum id hint");
+    assert!(!enum_id_hint.contains("keys: [\"id\"]"), "unexpected enum id hint: {enum_id_hint}");
+}
