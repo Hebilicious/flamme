@@ -6,11 +6,18 @@
  * pagination surface (§8.3's "pagination is part of this handle and nothing else").
  */
 import { flushPromises, mount } from '@vue/test-utils';
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick, watchEffect } from 'vue';
 import { describe, expect, it } from 'vitest';
+import { createClient, type TransportResponse } from '@flamme-graphql/runtime';
 
-import { createFlamme, isPending } from '../src/index.js';
-import { MovesQuery, infoPayload, movesPagePayload, registerFragments } from './fakes/artifacts.js';
+import { createFlamme, isPending, useQuery } from '../src/index.js';
+import {
+  Info,
+  MovesQuery,
+  infoPayload,
+  movesPagePayload,
+  registerFragments,
+} from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import MovesPanel from './fixtures/MovesPanel.vue';
 import SpeciesPanel from './fixtures/SpeciesPanel.vue';
@@ -280,5 +287,168 @@ describe('useQuery pagination', () => {
 
     expect(handle.loadingPreviousPage!.value).toBe(false);
     wrapper.unmount();
+  });
+});
+
+function realClientHarness(fetch: () => Promise<TransportResponse>): {
+  readonly client: ReturnType<typeof createClient>;
+  readonly flamme: ReturnType<typeof createFlamme>;
+} {
+  const client = createClient({
+    fetch,
+    keys: { Species: ['id'] },
+    defaultKeys: ['id'],
+  });
+  return { client, flamme: createFlamme({ client }) };
+}
+
+describe('useQuery frame-0 fetching state (real Client)', () => {
+  it('sets fetching: true synchronously on frame 0 for an uncached mount and never flashes { fetching: false, data: null }', async () => {
+    let resolveFetch: ((response: TransportResponse) => void) | undefined;
+    const { flamme } = realClientHarness(
+      () =>
+        new Promise<TransportResponse>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    const observedFrames: Array<{ readonly fetching: boolean; readonly hasData: boolean }> = [];
+    let handle!: ReturnType<typeof useQuery<typeof Info>>;
+
+    const Host = defineComponent({
+      setup() {
+        handle = useQuery(Info, () => ({ id: 1 }));
+        watchEffect(
+          () => {
+            observedFrames.push({
+              fetching: handle.fetching.value,
+              hasData: handle.data.value !== null,
+            });
+          },
+          { flush: 'sync' },
+        );
+        return () => {
+          const name = handle.data.value?.species?.name;
+          return h(
+            'div',
+            {
+              'data-testid': 'loader',
+              'data-loading': String(handle.fetching.value && !handle.data.value),
+            },
+            typeof name === 'string' ? name : 'loading',
+          );
+        };
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+
+    expect(handle.fetching.value).toBe(true);
+    expect(wrapper.get('[data-testid="loader"]').attributes('data-loading')).toBe('true');
+
+    await flushPromises();
+
+    expect(resolveFetch).toBeDefined();
+    expect(handle.fetching.value).toBe(true);
+    expect(observedFrames.every((frame) => frame.fetching || frame.hasData)).toBe(true);
+
+    resolveFetch!({ data: infoPayload() });
+    await flushPromises();
+
+    expect(handle.fetching.value).toBe(false);
+    expect(handle.data.value?.species?.name).toBe('Bulbasaur');
+    expect(wrapper.get('[data-testid="loader"]').attributes('data-loading')).toBe('false');
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('renders cached hits synchronously with data and fetching: false under CacheOrNetwork', async () => {
+    let fetchCount = 0;
+    const { client, flamme } = realClientHarness(async () => {
+      fetchCount += 1;
+      return { data: infoPayload() };
+    });
+    await client.query(Info, { variables: { id: 1 } });
+    expect(fetchCount).toBe(1);
+
+    let frame0Fetching = true;
+    let frame0Name: unknown;
+
+    const Host = defineComponent({
+      setup() {
+        const query = useQuery(Info, () => ({ id: 1 }));
+        frame0Fetching = query.fetching.value;
+        frame0Name = query.data.value?.species?.name;
+        return () => {
+          const name = query.data.value?.species?.name;
+          return h('div', typeof name === 'string' ? name : '');
+        };
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    expect(frame0Fetching).toBe(false);
+    expect(frame0Name).toBe('Bulbasaur');
+    await flushPromises();
+    expect(fetchCount).toBe(1);
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('keeps fetching: false when disabled or CacheOnly, and never flashes on concurrent shared-store subscribers', async () => {
+    let resolveFetch: ((response: TransportResponse) => void) | undefined;
+    const { flamme } = realClientHarness(
+      () =>
+        new Promise<TransportResponse>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    let disabledFetching = true;
+    let cacheOnlyFetching = true;
+    const secondObserved: Array<{ readonly fetching: boolean; readonly hasData: boolean }> = [];
+    let firstHandle!: ReturnType<typeof useQuery<typeof Info>>;
+    let secondHandle!: ReturnType<typeof useQuery<typeof Info>>;
+
+    const Host = defineComponent({
+      setup() {
+        const disabled = useQuery(Info, () => ({ id: 99 }), { enabled: false });
+        const cacheOnly = useQuery(Info, () => ({ id: 98 }), { policy: 'CacheOnly' });
+        firstHandle = useQuery(Info, () => ({ id: 1 }));
+        secondHandle = useQuery(Info, () => ({ id: 1 }));
+        disabledFetching = disabled.fetching.value;
+        cacheOnlyFetching = cacheOnly.fetching.value;
+        watchEffect(
+          () => {
+            secondObserved.push({
+              fetching: secondHandle.fetching.value,
+              hasData: secondHandle.data.value !== null,
+            });
+          },
+          { flush: 'sync' },
+        );
+        return () => h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    expect(disabledFetching).toBe(false);
+    expect(cacheOnlyFetching).toBe(false);
+    expect(firstHandle.fetching.value).toBe(true);
+    expect(secondHandle.fetching.value).toBe(true);
+
+    await flushPromises();
+    expect(resolveFetch).toBeDefined();
+    expect(secondObserved.every((frame) => frame.fetching || frame.hasData)).toBe(true);
+
+    resolveFetch!({ data: infoPayload() });
+    await flushPromises();
+    expect(firstHandle.fetching.value).toBe(false);
+    expect(secondHandle.fetching.value).toBe(false);
+
+    wrapper.unmount();
+    flamme.dispose();
   });
 });

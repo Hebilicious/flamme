@@ -195,7 +195,7 @@ Never share a client or token closure across SSR requests ([Server rendering](/s
 
 ## Signing out and switching accounts
 
-- **With `local: true`:** Pass `local: { user: session.userId }` and call `await flamme.local.setUser(null)` on sign-out or `await flamme.local.setUser(nextUserId)` on sign-in. Flamme saves the outgoing user's queue, clears in-memory records, restarts subscriptions, and restores the next user's namespace. Call `flamme.local.resume()` if a queue paused on `401` ([Local-first: Users](/local-first#users)).
+- **With local-first:** Pass `local: createLocalFirst({ user: session.userId })` and call `await flamme.local.setUser(null)` on sign-out or `await flamme.local.setUser(nextUserId)` on sign-in. Flamme saves the outgoing user's queue, clears in-memory records, restarts subscriptions, and restores the next user's namespace. Call `flamme.local.resume()` if a queue paused on `401` ([Local-first: Users](/local-first#users)).
 - **Without `local`:** Call `flamme.client.cache.clearData()` to abort in-flight operations, clear cached records, and refetch mounted queries under the new session.
 
 ## Related pages
