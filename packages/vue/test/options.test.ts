@@ -288,7 +288,7 @@ describe('useFragment diagnostics', () => {
 });
 
 describe('mutation and subscription error carriers', () => {
-  it('reads the errors a rejection carries, and leaves `errors` alone otherwise', async () => {
+  it('reads the errors a rejection carries, and wraps plain rejections as response errors', async () => {
     const { client, app, scope } = harness();
     const mutation = app.runWithContext(() => scope.run(() => useMutation(ToggleFavorite)));
 
@@ -300,12 +300,14 @@ describe('mutation and subscription error carriers', () => {
     const plain = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
     client.rejectNext(new Error('plain'));
     await plain;
-    expect(mutation?.errors.value).toEqual([{ message: 'inner' } as GraphQLResponseError]);
+    expect(mutation?.errors.value).toEqual([{ message: 'plain' } as GraphQLResponseError]);
 
     const notAnObject = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
     client.rejectNext('a string failure');
     await notAnObject;
-    expect(mutation?.errors.value).toEqual([{ message: 'inner' } as GraphQLResponseError]);
+    expect(mutation?.errors.value).toEqual([
+      { message: 'a string failure' } as GraphQLResponseError,
+    ]);
   });
 
   it('marks a subscription disconnected when the transport completes', () => {

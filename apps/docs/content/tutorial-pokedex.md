@@ -72,7 +72,7 @@ Four decisions in this file shape the rest of the app:
 `src/client.ts` wraps `createFetchTransport` with an offline fallback and builds a per-app container with `createFlamme`:
 
 ```ts:src/client.ts (excerpt)
-import { browserAdapter, type LocalFirst } from '@flamme-graphql/local';
+import { browserAdapter, createLocalFirst, type LocalFirst } from '@flamme-graphql/local';
 import {
   GraphQLHttpError,
   HttpError,
@@ -135,12 +135,12 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
     keys: cacheKeys,
     mergeTypes: cacheMerge,
     defaultKeys,
-    local: {
+    local: createLocalFirst({
       adapter: options.adapter ?? browserAdapter(),
       key: options.key ?? LOCAL_SNAPSHOT_KEY,
       maxAge: DEFAULT_POKEDEX_MAX_AGE,
       queryMaxAge: POKEDEX_QUERY_MAX_AGE,
-    },
+    }),
   });
   attachTelemetry(flamme.client, telemetry);
   const local = flamme.local;

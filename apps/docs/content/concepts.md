@@ -183,7 +183,7 @@ The compiler resolves cache keys from `@key` schema directives, `types` in `flam
 
 ## Local-first
 
-Enable local-first mode with `createFlamme({ local: true })`. Confirmed server state and pending local edits stay cleanly separated: `local.persist()` stores the base cache layer alongside a FIFO mutation queue, while `useMutation` writes optimistic updates into a layer on top so UI updates instantly and replays in order after reload or reconnect.
+Enable local-first mode with `createFlamme({ local: createLocalFirst() })` (importing `createLocalFirst` from `@flamme-graphql/local`). Confirmed server state and pending local edits stay cleanly separated: `local.persist()` stores the base cache layer alongside a FIFO mutation queue, while `useMutation` writes optimistic updates into a layer on top so UI updates instantly and replays in order after reload or reconnect.
 
 Each `useMutation` exposes `outcome`:
 
