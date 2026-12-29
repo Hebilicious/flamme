@@ -45,7 +45,7 @@ import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './deferred.js
 import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
-import { acquireStore, releaseStore, type StoreEntry } from './stores.js';
+import { acquireStore, releaseStore, trackStoreSend, type StoreEntry } from './stores.js';
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
@@ -154,6 +154,8 @@ export interface QueryHandle<TData> {
 
 /** The `useQuery` options of §8.3. */
 export interface UseQueryOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /** Cache policy for the requests this handle makes. */
   readonly policy?: CachePolicy;
   /** `false` pauses the query without unsubscribing (the data stays). */
@@ -176,6 +178,30 @@ export interface UseQueryOptions {
   readonly persistMaxAge?: number;
 }
 
+/**
+ * `true` when sending `policy` against an uncached or stale `seed` is expected to fetch from the
+ * network, so frame 0 reports `fetching: true` synchronously before `runPipeline()` yields.
+ */
+function expectsInitialFetch(
+  policy: CachePolicy,
+  seed: QueryResult | undefined,
+  clientEnabled: boolean,
+): boolean {
+  if (!clientEnabled || policy === 'CacheOnly') {
+    return false;
+  }
+  if (policy === 'CacheOrNetwork') {
+    if (seed === undefined) {
+      return true;
+    }
+    if (!seed.stale && (seed.hasNext || seed.errors !== null)) {
+      return false;
+    }
+    return seed.data === null || isPending(seed.data) || seed.stale;
+  }
+  return true;
+}
+
 /** Reads the resolved variables of a `MaybeRefOrGetter`, or `null` when none were given. */
 function readVariables<A extends Artifact<'query'>>(
   variables: MaybeRefOrGetter<ArtifactInput<A>> | undefined,
@@ -195,7 +221,7 @@ export function useQuery<A extends Artifact<'query'>>(
 ): QueryHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, options?.client);
   const fetchOnMount = options?.fetchOnMount ?? true;
   const keepPreviousData = options?.keepPreviousData ?? true;
   const resolvedVariables = readVariables(variables);
@@ -205,6 +231,7 @@ export function useQuery<A extends Artifact<'query'>>(
   const initialVariables: Variables = resolvedVariables ?? {};
   const seed = client.readQuery<TData>(document, initialVariables);
   let entry: StoreEntry<TData> = acquireStore(client, document, initialVariables, seed.data);
+  const activeEntry = shallowRef<StoreEntry<TData>>(entry);
 
   const result = shallowRef<QueryResult<TData>>(entry.store.state);
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
@@ -267,21 +294,39 @@ export function useQuery<A extends Artifact<'query'>>(
     };
   }
 
+  function sendTracked(
+    target: StoreEntry<TData>,
+    policy: CachePolicy | undefined,
+    cause: RequestCause | undefined,
+    seedForTarget?: QueryResult<TData>,
+  ): Promise<unknown> {
+    const effectivePolicy: CachePolicy = policy ?? document.policy ?? client.config.cachePolicy;
+    const currentSeed =
+      effectivePolicy === 'CacheOrNetwork'
+        ? (seedForTarget ?? client.readQuery<TData>(document, variablesRef.value ?? {}))
+        : undefined;
+    const run = (): Promise<unknown> =>
+      target.store.send({
+        variables: variablesRef.value ?? {},
+        ...(policy === undefined ? {} : { policy }),
+        ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+        ...(DEV && cause !== undefined ? { cause } : {}),
+      });
+    return expectsInitialFetch(effectivePolicy, currentSeed, client.config.enabled)
+      ? trackStoreSend(target, run)
+      : run();
+  }
+
   /** Fires the store's request, swallowing the rejection: failures surface through `errors`. */
   function sendInBackground(
     target: StoreEntry<TData>,
     policy?: CachePolicy,
     cause?: RequestCause,
+    seedForTarget?: QueryResult<TData>,
   ): Promise<void> {
     hasFetched = true;
     target.started = true;
-    const request = target.store.send({
-      variables: variablesRef.value ?? {},
-      ...(policy === undefined ? {} : { policy }),
-      ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
-      ...(DEV && cause !== undefined ? { cause } : {}),
-    });
-    const settled = request.then(
+    const settled = sendTracked(target, policy, cause, seedForTarget).then(
       () => undefined,
       () => undefined,
     );
@@ -290,14 +335,14 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   /** The automatic send: once per store, gated by `enabled` and by `fetchOnMount` on first mount. */
-  function startIfNeeded(cause?: RequestCause): boolean {
+  function startIfNeeded(cause?: RequestCause, seedForTarget?: QueryResult<TData>): boolean {
     if (entry.started || !enabled()) {
-      return entry.store.state.fetching;
+      return entry.store.state.fetching || entry.pendingFetch.value;
     }
     if (!fetchOnMount && !hasFetched) {
       return false;
     }
-    void sendInBackground(entry, options?.policy, cause);
+    void sendInBackground(entry, options?.policy, cause, seedForTarget);
     return true;
   }
 
@@ -319,6 +364,7 @@ export function useQuery<A extends Artifact<'query'>>(
       switchedFrom !== null &&
       (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data);
+    activeEntry.value = entry;
     unsubscribe = subscribeCurrent();
     const started = startIfNeeded(
       DEV
@@ -327,8 +373,14 @@ export function useQuery<A extends Artifact<'query'>>(
             ...(changed !== undefined && changed.length > 0 ? { changedVariables: changed } : {}),
           }
         : undefined,
+      nextSeed,
     );
-    if (awaitingSwitchFetch && !started && !entry.store.state.fetching) {
+    if (
+      awaitingSwitchFetch &&
+      !started &&
+      !entry.store.state.fetching &&
+      !entry.pendingFetch.value
+    ) {
       awaitingSwitchFetch = false;
       switchedFrom = null;
       data.value = entry.store.state.data;
@@ -353,7 +405,7 @@ export function useQuery<A extends Artifact<'query'>>(
     { flush: 'pre' },
   );
 
-  startIfNeeded(DEV ? { reason: 'mount' } : undefined);
+  startIfNeeded(DEV ? { reason: 'mount' } : undefined, seed);
 
   const refresh = createQueryRefreshController(refreshConfig(), (reason) => {
     if (!enabled() || entry.store.state.fetching) {
@@ -510,7 +562,7 @@ export function useQuery<A extends Artifact<'query'>>(
   const handle: QueryHandle<TData> = {
     data,
     errors,
-    fetching: computed(() => result.value.fetching),
+    fetching: computed(() => result.value.fetching || activeEntry.value.pendingFetch.value),
     partial: computed(() => result.value.partial),
     stale: computed(() => result.value.stale),
     hasNext: computed(() => result.value.hasNext),
@@ -530,12 +582,7 @@ export function useQuery<A extends Artifact<'query'>>(
       abortDeferredRetries();
       hasFetched = true;
       entry.started = true;
-      await entry.store.send({
-        variables: variablesRef.value ?? {},
-        policy: 'NetworkOnly',
-        ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
-        ...(DEV ? { cause: { reason: 'refetch' } } : {}),
-      });
+      await sendTracked(entry, 'NetworkOnly', DEV ? { reason: 'refetch' } : undefined);
     },
     get store(): DocumentStore<TData> {
       return entry.store;
