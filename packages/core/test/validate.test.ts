@@ -172,14 +172,12 @@ describe('validation diagnostics', () => {
     );
   });
 
-  it('FLM1010: two standalone documents sharing a basename', async () => {
+  it('allows two standalone documents in different directories sharing a basename', async () => {
     const diagnostics = await diagnose({
-      'src/routes/Info.gql': 'query Info { species { id } }',
-      'src/other/Info.gql': 'query Other { species { id } }',
+      'src/routes/Info.gql': 'query Info { species(id: 1) { id } }',
+      'src/other/Info.gql': 'query Other { species(id: 2) { id } }',
     });
-    expect(only(diagnostics, 'FLM1010').message).toBe(
-      'Ambiguous document filename "Info.gql": src/other/Info.gql and src/routes/Info.gql cannot both be imported as \'./Info.gql\'.',
-    );
+    expect(diagnostics).toEqual([]);
   });
 
   it('FLM1064/FLM1067/FLM1070: a non-static tag, a two-definition document and an unreadable <script src>', async () => {

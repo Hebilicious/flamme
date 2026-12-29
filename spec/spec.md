@@ -1826,7 +1826,7 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1007 | any `graphql.validate` failure (unknown field, unknown argument, unknown type, missing required argument, wrong argument type, undefined/unused variable, impossible fragment spread) | the `graphql` message, prefixed with the source position |
 | FLM1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by flamme 0.x; it is reserved (see spec/spec.md §7.11).` |
 | FLM1009 | more than one `@paginate` field in one document | `Document "Info" paginates two fields ("moves", "pokemon"); only one paginated field per document is supported.` |
-| FLM1010 | two standalone documents share a basename | `Ambiguous document filename "Info.gql": src/routes/Info.gql and src/other/Info.gql cannot both be imported as './Info.gql'.` |
+| FLM1010 | retired (previously banned duplicate `.gql` basenames; `ambient.d.ts` now disambiguates shared basenames by shortest unique trailing path suffix) | — |
 | FLM1011 | GraphQL syntax parse error | `<path:line:col> cannot parse the document: <message>` |
 | FLM1012 | `@list` name reused for a different element type | `List "FavoriteSpecies" is also declared on type "Move" at …` |
 | FLM1013 | `@loading(count:)` on a non-list field | `@loading(count: 3) requires a list field; "name" is Species.name.` |
@@ -1939,7 +1939,7 @@ semantic and never sorted.
 
 ```
 .flamme/
-├── ambient.d.ts          # module declarations for .gql/.graphql imports (one per basename, FLM1010)
+├── ambient.d.ts          # module declarations for .gql/.graphql imports (by basename or shortest unique trailing path)
 ├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
 ├── runtime/index.ts      # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
 │                         #   and the compiler/runtime version stamps
@@ -1991,7 +1991,10 @@ resolves to the second signature and yields `never`, so passing it to a hook is 
 `any`.
 
 `ambient.d.ts` makes standalone `.gql`/`.graphql` operation and fragment imports typeable without a
-wildcard-to-`any` shim, keyed by each file's actual basename with both named and default exports:
+wildcard-to-`any` shim, keyed by each file's actual basename (or shortest unique trailing path
+suffix when multiple folders share a basename) with both named and default exports. Sibling relative
+imports of files that share a basename across folders are typed by `@flamme-graphql/content-mapper`
+or `flamme generate --declarations` sidecars:
 
 ```ts
 declare module '*/Info.gql' {
@@ -4787,7 +4790,7 @@ Rules:
 | Surface | Runtime resolution | Type resolution |
 |---|---|---|
 | `graphql(\`query Info…\`)` inline | the transform replaces the tag with the artifact import | the generated `DocumentMap` keyed lookup in `$flamme` (§4.7); the key is the exact source string, so the lookup is O(1) for the checker instead of an overload table `[extraction-and-vite.md F risk 11]` |
-| `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | the per-basename `declare module '*/Info.gql'` in `.flamme/ambient.d.ts`; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
+| `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | `declare module '*/Info.gql'` (or shortest unique trailing path suffix when multiple folders share a basename) in `.flamme/ambient.d.ts`, with `@flamme-graphql/content-mapper` or `flamme generate --declarations` sidecars typing sibling relative imports of shared basenames; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
 | `import { Info } from '$flamme'` | the artifact barrel | `Info` is re-exported as a **value**, which is what `useQuery(Info, …)` needs; the `$`-suffixed names (`Info$result`, `SpriteInfo$key`, …) are re-exported as types, which is what `defineProps<{ species: SpriteInfo$key }>()` needs |
 | `+page.ts` `export const Page = graphql(\`query Info…\`)` | the artefact is a normal module document; the route generator resolves `Page` to it and the route loads it (§4.3) | the same `DocumentMap` keyed lookup as an inline tag; the tag's source string is the key |
 
@@ -5280,7 +5283,7 @@ candidate wins. The retirement of the named-document handle API is recorded in `
 **Nuxt convention (`routing.convention: 'nuxt'`).** Under `@flamme-graphql/nuxt`, Nuxt owns `app/pages/`
 and `app/layouts/`. Route loaders use `<stem>.page.{gql,graphql,ts}` beside `<stem>.vue` or script pages
 (`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.mjs`), leaving plain `*.gql` files in `app/pages/` as standalone
-queries or fragments, with `FLM1010` exempting only `*.page.<ext>` and `*.layout.<ext>`). Static Nuxt
+queries or fragments, with `ambient.d.ts` excluding `*.page.<ext>` and `*.layout.<ext>`). Static Nuxt
 layouts (`app/layouts/<name>.layout.{gql,graphql,ts}`, defaulting to `default` and honoring static string
 literals in `definePageMeta({ layout })` across both `.vue` SFCs and script pages) compose with matched
 page loaders into one request; runtime-dynamic layouts (`setPageLayout()` or non-literal expressions) are

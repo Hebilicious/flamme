@@ -233,11 +233,13 @@ describe('emitter', () => {
     await extended.dispose();
   });
 
-  it('typechecks renamed operation and fragment .gql/.graphql imports via ambient.d.ts', async () => {
+  it('typechecks renamed operation, fragment, and disambiguated shared-basename imports via ambient.d.ts', async () => {
     const compiled = await compile({
       'src/queries/pendingInvites.graphql':
-        'query GetPendingInvites { species(id: 1) { id ...UserCard } }',
+        'query GetPendingInvites { species(id: 1) { id ...UserCard ...TeamDetails ...UserDetails } }',
       "src/fragments/user'sCard.gql": 'fragment UserCard on Species { name }',
+      'src/teams/Details.gql': 'fragment TeamDetails on Species { id }',
+      'src/users/Details.gql': 'fragment UserDetails on Species { name }',
     });
     try {
       expect(compiled.diagnostics).toEqual([]);
@@ -262,18 +264,38 @@ describe('emitter', () => {
           'utf8',
         ),
         writeFile(
+          join(checkDir, 'artifacts/TeamDetails.ts'),
+          compiled.file('artifacts/TeamDetails.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/UserDetails.ts'),
+          compiled.file('artifacts/UserDetails.ts'),
+          'utf8',
+        ),
+        writeFile(
           join(checkDir, 'check.ts'),
           [
             "import type { GetPendingInvites } from './artifacts/GetPendingInvites'",
             "import type { UserCard } from './artifacts/UserCard'",
+            "import type { TeamDetails } from './artifacts/TeamDetails'",
+            "import type { UserDetails } from './artifacts/UserDetails'",
             "import DefaultPending, { GetPendingInvites as NamedPending } from '../src/queries/pendingInvites.graphql'",
             'import DefaultCard, { UserCard as NamedCard } from "../src/fragments/user\'sCard.gql"',
+            "import TeamDoc, { TeamDetails as NamedTeam } from '../src/teams/Details.gql'",
+            "import UserDoc, { UserDetails as NamedUser } from '../src/users/Details.gql'",
             'export const a: GetPendingInvites = DefaultPending',
             'export const b: GetPendingInvites = NamedPending',
             'export const c: UserCard = DefaultCard',
             'export const d: UserCard = NamedCard',
+            'export const e: TeamDetails = TeamDoc',
+            'export const f: TeamDetails = NamedTeam',
+            'export const g: UserDetails = UserDoc',
+            'export const h: UserDetails = NamedUser',
             '// @ts-expect-error ambient fragment import is typed, not any',
             'export const wrong: GetPendingInvites = DefaultCard',
+            '// @ts-expect-error disambiguated shared-basename modules stay distinct',
+            'export const swapped: TeamDetails = UserDoc',
             '',
           ].join('\n'),
           'utf8',

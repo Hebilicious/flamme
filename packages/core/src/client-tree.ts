@@ -153,31 +153,49 @@ export interface MergedAmbient {
  *   barrel), so the declaration is emitted for the first client and no error is reported: the
  *   ambiguity has no reader whose meaning could change.
  */
+/** Shortest unique trailing POSIX path suffix, or `undefined` when a path is a strict suffix of another. */
+function shortestUniqueSuffixes(paths: readonly string[]): readonly (string | undefined)[] {
+  const segments = paths.map((path) => path.split('/'));
+  return segments.map((segs, index) => {
+    for (let len = 1; len <= segs.length; len += 1) {
+      const tail = segs.slice(segs.length - len);
+      const unique = segments.every(
+        (other, otherIndex) =>
+          otherIndex === index ||
+          other.length < len ||
+          !tail.every((part, offset) => other[other.length - len + offset] === part),
+      );
+      if (unique) {
+        return tail.join('/');
+      }
+    }
+    return undefined;
+  });
+}
+
 export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]): MergedAmbient {
-  const byPattern = new Map<string, ClientAmbientDeclaration[]>();
+  const byBasename = new Map<string, ClientAmbientDeclaration[]>();
   for (const declaration of declarations) {
-    const pattern = `*/${declaration.filename}`;
-    const list = byPattern.get(pattern) ?? [];
+    const basename = declaration.filename.split('/').at(-1) ?? declaration.filename;
+    const list = byBasename.get(basename) ?? [];
     list.push(declaration);
-    byPattern.set(pattern, list);
+    byBasename.set(basename, list);
   }
-  const lines: string[] = [GENERATED_BANNER, ''];
   const diagnostics: Diagnostic[] = [];
-  const reported = new Set<string>();
-  for (const [pattern, entries] of byPattern) {
+  const emitted: ClientAmbientDeclaration[] = [];
+  for (const [basename, entries] of byBasename) {
     const clients = [...new Set(entries.map((entry) => entry.client))];
     const chosen = entries[0]!;
     if (clients.length > 1) {
       const imported = entries.filter((entry) => entry.imported);
-      if (imported.length > 0 && !reported.has(chosen.filename)) {
-        reported.add(chosen.filename);
+      if (imported.length > 0) {
         diagnostics.push(
           createDiagnostic({
             code: 'FLM2008',
             severity: 'error',
             message:
               `Clients ${clients.map((name) => `"${name}"`).join(' and ')} both expose a document ` +
-              `file named "${chosen.filename}", and a ".gql" import cannot say which one it means. ` +
+              `file named "${basename}", and a ".gql" import cannot say which one it means. ` +
               'Rename one of the files, or import the artifact from its client barrel ' +
               `(\`import { ${chosen.name} } from '$flamme/${chosen.client}'\`) instead of the document path.`,
             hint: 'the ambient declaration matches the import specifier, not the file it resolves to',
@@ -185,8 +203,20 @@ export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]):
           }),
         );
       }
+      emitted.push(...entries.filter((entry) => entry.client === chosen.client));
+    } else {
+      emitted.push(...entries);
     }
-    lines.push(`declare module '${escapeSingleQuoted(pattern)}' {`);
+  }
+  const suffixes = shortestUniqueSuffixes(emitted.map((entry) => entry.filename));
+  const lines: string[] = [GENERATED_BANNER, ''];
+  for (let index = 0; index < emitted.length; index += 1) {
+    const suffix = suffixes[index];
+    if (suffix === undefined) {
+      continue;
+    }
+    const chosen = emitted[index]!;
+    lines.push(`declare module '${escapeSingleQuoted(`*/${suffix}`)}' {`);
     lines.push(`\tconst document: typeof import('${chosen.modulePath}')['default']`);
     lines.push(`\texport { document as ${chosen.name} }`);
     lines.push('\texport default document');

@@ -77,28 +77,6 @@
   ]
  },
  {
-  "code": "FLM1010",
-  "severity": "error",
-  "message": "Ambiguous document filename \"Info.gql\": src/a/Info.gql and src/b/Info.gql cannot both be imported as './Info.gql'.",
-  "location": {
-   "file": "src/b/Info.gql",
-   "line": 1,
-   "column": 1,
-   "length": 1
-  },
-  "related": [
-   {
-    "message": "the other document with this filename",
-    "location": {
-     "file": "src/a/Info.gql",
-     "line": 1,
-     "column": 1,
-     "length": 1
-    }
-   }
-  ]
- },
- {
   "code": "FLM1012",
   "severity": "error",
   "message": "List \"Bad\" is also declared on type \"Species\" at src/broken/ListConflict.gql:2:23.",

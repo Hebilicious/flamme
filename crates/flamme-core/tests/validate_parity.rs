@@ -50,7 +50,7 @@ use support::{fixture, reanchor_fixture_path};
 /// The FLM codes this corpus proves byte-identical.
 const COVERED_CODES: &[&str] = &[
     "FLM1001", "FLM1002", "FLM1003", "FLM1004", "FLM1005", "FLM1006", "FLM1007", "FLM1008",
-    "FLM1009", "FLM1010", "FLM1011", "FLM1012", "FLM1013", "FLM1014", "FLM1015", "FLM1016",
+    "FLM1009", "FLM1011", "FLM1012", "FLM1013", "FLM1014", "FLM1015", "FLM1016",
     "FLM1019", "FLM1020", "FLM1021", "FLM1023", "FLM1024", "FLM1026", "FLM1027", "FLM1031",
     "FLM1062", "FLM1071", "FLM1072", "FLM1073", "FLM2002",
 ];
@@ -538,4 +538,64 @@ fn case_insensitive_artifact_filename_collisions_report_flm1020() {
         ("src/MilestoneDetail.gql", "fragment MilestoneDetail on Milestone { title }"),
     ]);
     assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
+}
+
+#[test]
+fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_ambient() {
+    let root = std::env::temp_dir().join(format!("flamme-flm256-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let write = |rel: &str, text: &str| {
+        let full = root.join(rel);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, text).unwrap();
+    };
+    let sdl = "type Item { id: ID! name: String! }\ntype Query { item: Item }";
+    write("schema.graphql", sdl);
+    write("src/teams/Details.vue", "<template><div /></template>\n");
+    write("src/teams/Other.vue", "<template><div /></template>\n");
+    write("src/teams/Details.gql", "fragment TeamDetails on Item { id }\n");
+    write("src/users/Details.vue", "<template><div /></template>\n");
+    write("src/users/Other.vue", "<template><div /></template>\n");
+    write("src/users/Details.gql", "fragment UserDetails on Item { name }\n");
+    write("src/a/shared/get.gql", "query GetA { item { id ...TeamDetails } }\n");
+    write("src/b/shared/get.gql", "query GetB { item { id ...UserDetails } }\n");
+    write("Info.gql", "query RootInfo { item { id } }\n");
+    write("src/nested/Info.gql", "query NestedInfo { item { name } }\n");
+    let root_posix = flamme_core::offsets::to_posix(&root.to_string_lossy());
+    let response = flamme_core::compile_project(&flamme_core::request::CompileRequest {
+        route_documents: None,
+        config: flamme_core::RustConfig {
+            project_dir: root_posix.clone(),
+            runtime_dir: format!("{root_posix}/.flamme"),
+            include: vec!["Info.gql".into(), "src/**/*.{gql,graphql,vue}".into()],
+            fragment_ownership: "auto".into(),
+            ..Default::default()
+        },
+        schema: flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() },
+        files: None,
+        options: Default::default(),
+        persisted_committed: None,
+        persisted_path: None,
+        cache: None,
+        sources: None,
+    });
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+    let ambient = &response
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    for expected in [
+        "declare module '*/teams/Details.gql'",
+        "declare module '*/users/Details.gql'",
+        "declare module '*/a/shared/get.gql'",
+        "declare module '*/b/shared/get.gql'",
+        "declare module '*/nested/Info.gql'",
+    ] {
+        assert!(ambient.contains(expected), "missing {expected} in:\n{ambient}");
+    }
+    assert!(!ambient.contains("declare module '*/Details.gql'"));
+    assert!(!ambient.contains("declare module '*/Info.gql'"));
 }

@@ -1734,7 +1734,7 @@ function fillClientTree(
       ambient.push({
         client: entry.name,
         name: document.name,
-        filename,
+        filename: document.relativePath,
         modulePath: `./${entry.name}/artifacts/${document.name}`,
         imported: importedFiles.has(document.file),
       });
