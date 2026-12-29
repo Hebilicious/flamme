@@ -475,3 +475,67 @@ fn unported_rules_are_named() {
     assert_eq!(COVERED_GRAPHQL_RULES[overlap - 1], "VariablesInAllowedPositionRule");
     assert_eq!(COVERED_GRAPHQL_RULES[overlap + 1], "UniqueInputFieldNamesRule");
 }
+
+#[test]
+fn case_insensitive_artifact_filename_collisions_report_flm1020() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Milestone { id: ID! title: String! }\ntype Query { milestone: Milestone }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let compile = |sources: &[(&str, &str)]| {
+        let files: Vec<_> = sources
+            .iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: (*rel).into(),
+                absolute: format!("/project/{rel}"),
+                text: (*text).into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect();
+        support::compile_with(&files, &config, &schema, Default::default())
+    };
+    for (first, second, sources) in [
+        (
+            "src/Milestone.fragment.gql",
+            "src/milestone.query.gql",
+            &[
+                ("src/milestone.query.gql", "query milestone { milestone { id ...Milestone } }"),
+                ("src/Milestone.fragment.gql", "fragment Milestone on Milestone { title }"),
+            ][..],
+        ),
+        (
+            "src/a.gql",
+            "src/b.gql",
+            &[
+                ("src/a.gql", "query getMilestone { milestone { id } }"),
+                ("src/b.gql", "query GetMilestone { milestone { id } }"),
+            ][..],
+        ),
+        (
+            "src/a.gql",
+            "src/b.gql",
+            &[
+                ("src/q.gql", "query Q { milestone { id ...itemCard ...ItemCard } }"),
+                ("src/a.gql", "fragment itemCard on Milestone { title }"),
+                ("src/b.gql", "fragment ItemCard on Milestone { id }"),
+            ][..],
+        ),
+    ] {
+        let response = compile(sources);
+        let collisions: Vec<&Diagnostic> =
+            response.diagnostics.iter().filter(|d| d.code == "FLM1020").collect();
+        assert_eq!(collisions.len(), 1, "{:?}", response.diagnostics);
+        assert_eq!(collisions[0].location.file, second);
+        let related = collisions[0].related.as_ref().expect("related location");
+        assert_eq!(related.len(), 1);
+        assert_eq!(related[0].location.file, first);
+        assert!(response.files.is_empty());
+    }
+    let clean = compile(&[
+        ("src/milestone.query.gql", "query milestone { milestone { id ...MilestoneDetail } }"),
+        ("src/MilestoneDetail.gql", "fragment MilestoneDetail on Milestone { title }"),
+    ]);
+    assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
+}

@@ -700,6 +700,45 @@ fn index_project(
         );
     }
 
+    let mut seen_exact: HashSet<&str> = HashSet::new();
+    let mut by_lower: HashMap<String, (usize, &str)> = HashMap::new();
+    for (position, document) in documents.iter().enumerate() {
+        let Some(definition) = document.ast.definitions.first() else {
+            continue;
+        };
+        let name = match definition {
+            Definition::Fragment(node) => node.name.value.as_str(),
+            Definition::Operation(_) if !document.name.is_empty() => document.name.as_str(),
+            _ => continue,
+        };
+        if !seen_exact.insert(name) {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        let Some(&(existing_pos, existing_name)) = by_lower.get(&lower) else {
+            by_lower.insert(lower, (position, name));
+            continue;
+        };
+        let existing = &documents[existing_pos];
+        let first = location_at(&existing.source, &existing.relative_path, existing.offset, 1);
+        let second = location_at(&document.source, &document.relative_path, document.offset, 1);
+        diagnostics.push(
+            DiagnosticInput::error(
+                "FLM1020",
+                format!(
+                    "Document \"{name}\" and document \"{existing_name}\" collide onto the same case-insensitive artifact filename (\"artifacts/{name}.ts\" vs \"artifacts/{existing_name}.ts\"); rename one of them."
+                ),
+                second,
+            )
+            .with_related(vec![RelatedInformation {
+                message: "first declared here".to_string(),
+                location: first,
+            }])
+            .with_hint("artifact filenames must stay unique when lowercased so TypeScript forceConsistentCasingInFileNames and case-insensitive filesystems do not collide")
+            .build(),
+        );
+    }
+
     let mut by_basename: HashMap<String, usize> = HashMap::new();
     for (position, document) in documents.iter().enumerate() {
         if document.surface != DocumentSurface::File
