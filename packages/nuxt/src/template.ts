@@ -29,15 +29,15 @@ export interface ClientTemplateInput {
   readonly local?: boolean | NuxtLocalOptions;
 }
 
-/** Normalizes `local` for JSON serialization into `#build/flamme.mjs` using an explicit field allowlist. */
+/** Renders the `export const local = ...` expression for `#build/flamme.mjs`. */
 function serializeLocalOption(local: boolean | NuxtLocalOptions | undefined): string {
   if (local === undefined || local === false) {
     return 'false';
   }
   if (local === true) {
-    return 'true';
+    return '(name) => createLocalFirst(name === undefined ? {} : { key: `${DEFAULT_KEY}.${name}` })';
   }
-  return JSON.stringify(
+  const serialized = JSON.stringify(
     {
       key: local.key,
       retry: local.retry,
@@ -50,17 +50,22 @@ function serializeLocalOption(local: boolean | NuxtLocalOptions | undefined): st
     (_key, value: unknown) =>
       typeof value === 'number' && !Number.isFinite(value) ? undefined : value,
   );
+  const baseKey = local.key === undefined ? 'DEFAULT_KEY' : JSON.stringify(local.key);
+  return `(name) => createLocalFirst({ ...(${serialized}), ...(name === undefined ? {} : { key: \`\${${baseKey}}.\${name}\` }) })`;
 }
 
 /** Renders `#build/flamme.mjs`. */
 export function clientTemplate(input: ClientTemplateInput): string {
   const lines: string[] = [];
+  if (input.local !== undefined && input.local !== false) {
+    lines.push("import { createLocalFirst, DEFAULT_KEY } from '@flamme-graphql/local'");
+  }
   if (input.clients === undefined) {
-    lines.push("import { cacheKeys, defaultKeys, schemaHash } from '$flamme'");
+    lines.push("import { cacheKeys, cacheMerge, defaultKeys, schemaHash } from '$flamme'");
   } else {
     input.clients.forEach((name, index) => {
       lines.push(
-        `import { cacheKeys as keys${String(index)}, defaultKeys as defaults${String(index)}, schemaHash as schemaHash${String(index)} } from ${JSON.stringify(`$flamme/${name}`)}`,
+        `import { cacheKeys as keys${String(index)}, cacheMerge as mergeTypes${String(index)}, defaultKeys as defaults${String(index)}, schemaHash as schemaHash${String(index)} } from ${JSON.stringify(`$flamme/${name}`)}`,
       );
     });
   }
@@ -73,12 +78,12 @@ export function clientTemplate(input: ClientTemplateInput): string {
   lines.push(`export const local = ${serializeLocalOption(input.local)}`);
   if (input.clients === undefined) {
     lines.push(
-      'export const clients = [{ name: undefined, keys: cacheKeys, defaultKeys, schemaHash }]',
+      'export const clients = [{ name: undefined, keys: cacheKeys, mergeTypes: cacheMerge, defaultKeys, schemaHash }]',
     );
   } else {
     const entries = input.clients.map(
       (name, index) =>
-        `{ name: ${JSON.stringify(name)}, keys: keys${String(index)}, defaultKeys: defaults${String(index)}, schemaHash: schemaHash${String(index)} }`,
+        `{ name: ${JSON.stringify(name)}, keys: keys${String(index)}, mergeTypes: mergeTypes${String(index)}, defaultKeys: defaults${String(index)}, schemaHash: schemaHash${String(index)} }`,
     );
     lines.push(`export const clients = [${entries.join(', ')}]`);
   }
