@@ -34,6 +34,7 @@ import {
   isFragmentRef,
   isLoaded,
   isPending,
+  resolveRefetchArtifact,
   type Artifact,
   type ArtifactData,
   type ArtifactInput,
@@ -57,6 +58,8 @@ import { isRecord, sameVariables, stableStringify } from './keys.js';
 
 /** Options accepted by {@link useFragment}. */
 export interface UseFragmentOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /**
    * Automatically fetch missing fields via the fragment's refetch companion when cached data is
    * partial. Defaults to `client.config.fetchMissing` (`false` in both development and production;
@@ -260,7 +263,11 @@ function shouldFetchMissingFor(
   target: FragmentReference,
   options: UseFragmentOptions | undefined,
 ): boolean {
-  if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+  if (
+    document.refetchArtifact === undefined &&
+    document.loadRefetchArtifact === undefined &&
+    document.refetchTarget === undefined
+  ) {
     return false;
   }
   if (options?.fetchMissing !== undefined) {
@@ -491,7 +498,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
 ): FragmentSubscriptionCore<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, options?.client);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const result = shallowRef<QueryResult<TData> | null>(null);
@@ -645,8 +652,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
       return;
     }
     const target = slot.target;
-    const companion = document.refetchArtifact;
-    if (companion === undefined) {
+    if (document.refetchArtifact === undefined && document.loadRefetchArtifact === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -662,23 +668,29 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     slot.cancelRecovery();
     syncFromSlot();
     try {
-      const outcome = await client.refetchFragment(
-        companion,
-        target,
-        {},
-        {
-          policy: 'NetworkOnly',
-          signal: controller.signal,
-        },
-      );
-      if (!isCurrentRefetch(generation, controller)) {
+      const companion = document.refetchArtifact ?? (await resolveRefetchArtifact(document));
+      if (!isCurrentRefetch(generation, controller) || activeSlot !== slot) {
         return;
       }
-      if (outcome.errors !== null && outcome.errors.length > 0) {
-        manualRefetchErrors.value = outcome.errors;
-      }
-      if (activeSlot !== null) {
-        refreshTarget(activeSlot.target);
+      if (companion !== undefined) {
+        const outcome = await client.refetchFragment(
+          companion,
+          target,
+          {},
+          {
+            policy: 'NetworkOnly',
+            signal: controller.signal,
+          },
+        );
+        if (!isCurrentRefetch(generation, controller)) {
+          return;
+        }
+        if (outcome.errors !== null && outcome.errors.length > 0) {
+          manualRefetchErrors.value = outcome.errors;
+        }
+        if (activeSlot !== null) {
+          refreshTarget(activeSlot.target);
+        }
       }
       refetchState = { kind: 'idle' };
       manualRefetching.value = false;
@@ -829,7 +841,7 @@ export function useFragments<A extends Artifact<'fragment'>>(
 ): FragmentsHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, options?.client);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const slots = new Map<string, FragmentSlot<TData>>();
@@ -1030,7 +1042,11 @@ export function useFragments<A extends Artifact<'fragment'>>(
     if (refetchState.kind === 'disposed') {
       return;
     }
-    if (document.refetchArtifact === undefined && document.refetchTarget === undefined) {
+    if (
+      document.refetchArtifact === undefined &&
+      document.loadRefetchArtifact === undefined &&
+      document.refetchTarget === undefined
+    ) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `useFragments(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -1261,8 +1277,7 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     if (state.kind === 'disposed') {
       return;
     }
-    const companion = artifact.refetchArtifact;
-    if (companion === undefined) {
+    if (artifact.refetchArtifact === undefined && artifact.loadRefetchArtifact === undefined) {
       warnOnce(
         `fragment-refetch:${artifact.name}`,
         `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
@@ -1289,6 +1304,15 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
     };
 
     try {
+      const companion = artifact.refetchArtifact ?? (await resolveRefetchArtifact(artifact));
+      if (!isCurrentRefetch(generation, controller)) {
+        return;
+      }
+      if (companion === undefined) {
+        state = { kind: 'idle' };
+        refetching.value = false;
+        return;
+      }
       const outcome = await core.client.refetchFragment(companion, target, nextVariables, {
         ...(refetchOptions?.policy === undefined ? {} : { policy: refetchOptions.policy }),
         signal: controller.signal,
@@ -1372,6 +1396,8 @@ export interface PaginatedFragmentHandle<TData> extends FragmentHandle<TData> {
 
 /** The `usePaginatedFragment` options. */
 export interface PaginatedFragmentOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /**
    * `false` makes the page methods inert (no request, no loading flag). Default `true`. The read
    * surface (`data`, `pending`, `partial`, `pageInfo`) is unaffected.
@@ -1394,8 +1420,8 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
   artifact: A,
   options?: PaginatedFragmentOptions,
 ): PaginatedFragmentHandle<ArtifactData<A>> {
-  const client = useClientFor(artifact);
-  const fragment = useFragment(reference, artifact);
+  const client = useClientFor(artifact, options?.client);
+  const fragment = useFragment(reference, artifact, options);
   const refetch = artifact.refetch;
   const method = refetch?.method ?? 'cursor';
   const pageSize = refetch?.pageSize ?? 0;

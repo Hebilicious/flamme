@@ -42,12 +42,18 @@ export type FetchHeaders =
     ) => Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>);
 
 export interface FetchTransportOptions {
-  /** The GraphQL endpoint. */
-  readonly url: string;
+  /** The GraphQL endpoint, or a per-request URL resolver. */
+  readonly url: string | ((request: TransportRequest) => string);
   /** Defaults to `globalThis.fetch`. */
   readonly fetch?: FetchLike;
   /** Static HTTP headers or a sync/async function returning headers for each request. */
   readonly headers?: FetchHeaders;
+  /**
+   * Called on every HTTP `Response` received by the transport (including non-2xx responses and APQ
+   * miss retries) before the body is read or classified, for inspecting response headers such as
+   * rotating CSRF tokens.
+   */
+  readonly onResponse?: (response: Response, request: TransportRequest) => void | Promise<void>;
   readonly credentials?: RequestCredentials;
   /** Extra body members merged in after `query`/`variables`/`operationName` (client name, …). */
   readonly body?: Readonly<Record<string, unknown>>;
@@ -71,10 +77,16 @@ export function createFetchTransport(options: FetchTransportOptions): TransportF
   return async (request: TransportRequest, signal: AbortSignal): Promise<TransportResponse> => {
     const impl = options.fetch ?? defaultFetch();
     const first = await send(impl, options, request, signal);
+    await options.onResponse?.(first, request);
     if (retryAllowed(request)) {
       const text = await safeText(first);
       if (isPersistedQueryMissText(text)) {
-        const retry = await send(impl, options, request, signal, true);
+        const retryRequest: TransportRequest = {
+          ...request,
+          persistedQuery: { ...request.persistedQuery!, sendDocument: true },
+        };
+        const retry = await send(impl, options, retryRequest, signal, true);
+        await options.onResponse?.(retry, retryRequest);
         return classify(retry, limit, await safeText(retry));
       }
       return classify(first, limit, text);
@@ -128,14 +140,17 @@ async function send(
     request.artifact.deferred !== undefined &&
     request.artifact.deferred.some((entry) => entry.client !== true);
   const acceptHeader = hasServerIncremental ? { accept: INCREMENTAL_ACCEPT } : {};
-  const customHeaders =
+  const transportHeaders =
     typeof options.headers === 'function'
       ? await options.headers(request, signal)
       : options.headers;
+  const customHeaders = mergeHeaders(transportHeaders, request.headers);
+  const url = typeof options.url === 'function' ? options.url(request) : options.url;
 
   if (extracted.files.size > 0) {
     return sendMultipart(
       impl,
+      url,
       options,
       payload,
       extracted.files,
@@ -148,6 +163,7 @@ async function send(
   if (shouldUseGet(options.preferGetForQueries, request, includeDocument)) {
     return sendGet(
       impl,
+      url,
       options,
       request,
       extensions,
@@ -159,13 +175,9 @@ async function send(
     );
   }
 
-  return impl(options.url, {
+  return impl(url, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...acceptHeader,
-      ...customHeaders,
-    },
+    headers: mergeHeaders({ 'content-type': 'application/json', ...acceptHeader }, customHeaders),
     body: JSON.stringify(payload),
     signal,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
@@ -192,6 +204,7 @@ function shouldUseGet(
 /** Sends a GraphQL query over HTTP GET with query-string parameters per GraphQL-over-HTTP / APQ. */
 function sendGet(
   impl: FetchLike,
+  url: string,
   options: FetchTransportOptions,
   request: TransportRequest,
   extensions: Readonly<Record<string, unknown>>,
@@ -201,9 +214,9 @@ function sendGet(
   customHeaders: Readonly<Record<string, string>> | undefined,
   signal: AbortSignal,
 ): Promise<Response> {
-  const hashIndex = options.url.indexOf('#');
-  const withoutHash = hashIndex === -1 ? options.url : options.url.slice(0, hashIndex);
-  const hash = hashIndex === -1 ? '' : options.url.slice(hashIndex);
+  const hashIndex = url.indexOf('#');
+  const withoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
+  const hash = hashIndex === -1 ? '' : url.slice(hashIndex);
   const queryIndex = withoutHash.indexOf('?');
   const path = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
   const params = new URLSearchParams(queryIndex === -1 ? '' : withoutHash.slice(queryIndex + 1));
@@ -228,11 +241,12 @@ function sendGet(
 
   const queryString = params.toString();
   const targetUrl = queryString.length === 0 ? `${path}${hash}` : `${path}?${queryString}${hash}`;
-  const headers = stripContentType({
-    accept: 'application/graphql-response+json, application/json',
-    ...acceptHeader,
-    ...customHeaders,
-  });
+  const headers = stripContentType(
+    mergeHeaders(
+      { accept: 'application/graphql-response+json, application/json', ...acceptHeader },
+      customHeaders,
+    ),
+  );
 
   return impl(targetUrl, {
     method: 'GET',
@@ -245,6 +259,7 @@ function sendGet(
 /** Encodes a request containing `File`/`Blob` variables per graphql-multipart-request-spec. */
 function sendMultipart(
   impl: FetchLike,
+  url: string,
   options: FetchTransportOptions,
   operations: Readonly<Record<string, unknown>>,
   files: ReadonlyMap<Blob, readonly string[]>,
@@ -272,18 +287,41 @@ function sendMultipart(
     }
   }
 
-  const headers = stripContentType({
-    ...acceptHeader,
-    ...customHeaders,
-  });
+  const headers = stripContentType(mergeHeaders(acceptHeader, customHeaders));
 
-  return impl(options.url, {
+  return impl(url, {
     method: 'POST',
     headers,
     body: form,
     signal,
     ...(options.credentials === undefined ? {} : { credentials: options.credentials }),
   });
+}
+
+/** Merges header maps case-insensitively so later entries override earlier keys regardless of case. */
+function mergeHeaders(
+  base: Readonly<Record<string, string>> | undefined,
+  override: Readonly<Record<string, string>> | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  const seen = new Map<string, string>();
+  const apply = (source: Readonly<Record<string, string>> | undefined): void => {
+    if (source === undefined) {
+      return;
+    }
+    for (const [key, value] of Object.entries(source)) {
+      const lower = key.toLowerCase();
+      const previous = seen.get(lower);
+      if (previous !== undefined && previous !== key) {
+        delete out[previous];
+      }
+      seen.set(lower, key);
+      out[key] = value;
+    }
+  };
+  apply(base);
+  apply(override);
+  return out;
 }
 
 /** Drops any `content-type` header (case-insensitive) so GET and `FormData` stay valid. */

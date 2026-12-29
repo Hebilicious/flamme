@@ -1,11 +1,17 @@
 # @flamme-graphql/nuxt
 
-Nuxt 5 module for [Flamme](https://github.com/Hebilicious/flamme): Vite build wiring, per-request SSR client isolation, streaming SSR `@defer` hydration, payload hydration, and page loaders.
+Nuxt 5 module for [Flamme](https://github.com/Hebilicious/flamme): Vite build wiring, per-request SSR client isolation, streaming SSR `@defer` and `@stream` hydration, payload hydration, browser-only `flamme.local` persistence, `*.page.{gql,graphql,ts}` page loaders, and static `app/layouts/*.layout.{gql,graphql,ts}` query composition.
 
 ## Install
 
 ```sh
 pnpm add @flamme-graphql/nuxt
+```
+
+If you enable `flamme.local` for browser-only offline persistence, also install `@flamme-graphql/local`:
+
+```sh
+pnpm add @flamme-graphql/local
 ```
 
 ## Usage
@@ -22,7 +28,7 @@ export default defineNuxtConfig({
 });
 ```
 
-Install `vue-router`'s `DataLoaderPlugin` in your app plugin; `@flamme-graphql/nuxt` registers page loaders, auto-imports Flamme composables (`useQuery`, `useFragment`, `useFragments`, `useMutation`, `usePageQuery`, `useRouteQuery`), serializes the cache into the Nuxt SSR payload, streams pending `@defer` patches through an H3 v2 / Nitro 3 server middleware with CSP nonce forwarding and disconnect cancellation (Node `res`, Web `Request.signal`, and `ReadableStream.cancel()`), auto-attaches the browser post-hydration patch buffer on `app:mounted`, and registers the Flamme GraphQL inspector inside Vue/Nuxt DevTools in development (`devtools: false` disables it; production builds tree-shake it to 0 bytes).
+Install `vue-router`'s `DataLoaderPlugin` in your app plugin; `@flamme-graphql/nuxt` wires `cacheMerge` (`mergeTypes`), multipart `File`/`Blob` uploads, split `ssrEndpoint`/`ssrEndpoints`, the `flamme:config` runtime hook (dynamic per-request headers, `subscribe` transport, and `ClientPlugin`s), `app/pages/**/*.page.{gql,graphql,ts}` page loaders onto `.vue`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, and `.mjs` pages and static `app/layouts/**/*.layout.{gql,graphql,ts}` layout composition (ignoring `*.page.ts` and `*.layout.ts` from Nuxt's scanners), auto-imports Flamme composables (`useQuery`, `useFragment`, `useFragments`, `useMutation`, `useSyncStatus`, `usePageQuery`, `useRouteQuery`), supports opt-in browser-only local-first persistence (`flamme: { local: true | { ... } }`, never attached during SSR), serializes the cache into the Nuxt SSR payload, streams pending `@defer` and `@stream` patches through an H3 v2 / Nitro 3 server middleware with CSP nonce forwarding and disconnect cancellation (Node `res`, Web `Request.signal`, and `ReadableStream.cancel()`), auto-attaches the browser post-hydration patch buffer on `app:mounted`, and registers the Flamme GraphQL inspector inside Vue/Nuxt DevTools in development (`devtools: false` disables it; production builds tree-shake it to 0 bytes). Runtime-dynamic layouts (`setPageLayout()` or reactive `<NuxtLayout :name>`) cannot be statically composed and should use `await useAwaitedQuery()`.
 
 ## License
 

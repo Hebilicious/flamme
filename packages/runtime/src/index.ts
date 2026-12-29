@@ -17,6 +17,7 @@ export type { CompleteResultOf, PartialResult } from './complete.js';
 export type { IncrementalPatch } from './incremental.js';
 export { INCREMENTAL_ACCEPT, isMultipart, readMultipartResponse } from './network/incremental.js';
 export { createFragmentRef, fragmentKey, hasFragment, isFragmentRef } from './mask.js';
+export { resolveRefetchArtifact } from './artifact.js';
 export { isClientDeferredReference } from './missing.js';
 export { REQUIRED_MISSING_TYPENAME } from './required.js';
 export {
@@ -185,11 +186,13 @@ export {
 } from './cache.js';
 export type {
   CacheConfig,
+  CacheFieldModifier,
   CacheGcConfig,
   CacheLayer,
   CacheMessage,
   ConnectionSnapshot,
   GarbageCollectorOptions,
+  InvalidateOptions,
   ListHandle,
   ListMutationOptions,
   ListSnapshot,
@@ -223,6 +226,7 @@ export type { FragmentDeferredSnapshot, SerializedDeferredOccurrence } from './d
 export type {
   SerializedDeferredSettlement,
   SerializedSsrBootstrap,
+  SerializedStreamListPatch,
   SerializedStreamPatch,
   SsrDeferredStream,
   SsrDeferredStreamState,

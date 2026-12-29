@@ -10,8 +10,7 @@
 
 mod support;
 
-use std::collections::HashMap;
-
+use flamme_core::config::{RustConfig, ScalarConfig};
 use flamme_core::contract::{
     ArtifactKind, IrDocument, SubscriptionSelection,
 };
@@ -23,7 +22,7 @@ use flamme_core::js::JsObject;
 use flamme_core::offsets::SourceText;
 use flamme_core::persisted::persisted_manifest_diagnostic;
 use flamme_core::request::CompileOptions;
-use flamme_core::schema::SchemaIndex;
+use flamme_core::schema::{SchemaIndex, SchemaIndexOptions, build_schema_index};
 use serde::Deserialize;
 use support::{assert_frozen, compile_frozen, fixture, frozen, Frozen};
 
@@ -288,6 +287,7 @@ fn persisted_check_mode_reports_a_missing_manifest() {
         sources: None,
     });
     assert_eq!(response.diagnostics.len(), 1);
+    assert!(response.files.is_empty(), "check mode skips emitting the output tree");
     let diagnostic = &response.diagnostics[0];
     assert_eq!(diagnostic.code, "FLM1025");
     assert_eq!(diagnostic.message, frozen_run.diagnostics[0].message);
@@ -384,24 +384,12 @@ fn with_generated_banner_matches_the_frozen_implementation() {
     assert_eq!(expected[9], banner, "an already-bannered module is returned unchanged");
 }
 
-/// A [`SchemaIndex`] carrying only what `emit_schema_file` reads.
+/// A [`SchemaIndex`] built from `sdl` with `has_key_directive` overridden for `emit_schema_file` cases.
 fn schema_with_sdl(sdl: &str, has_key_directive: bool) -> SchemaIndex {
-    SchemaIndex {
-        types: Vec::new(),
-        type_positions: HashMap::new(),
-        possible_types: JsObject::new(),
-        key_fields: JsObject::new(),
-        schema_key_fields: JsObject::new(),
-        enums: JsObject::new(),
-        input_types: JsObject::new(),
-        hash: String::new(),
-        sdl: sdl.to_string(),
-        index_sdl: sdl.to_string(),
-        file: "schema.graphql".to_string(),
-        has_key_directive,
-        document: Default::default(),
-        diagnostics: Vec::new(),
-    }
+    let mut index = build_schema_index(sdl, &SchemaIndexOptions::default(), "schema.graphql")
+        .expect("schema parses");
+    index.has_key_directive = has_key_directive;
+    index
 }
 
 /// `emitSchemaFile` on schemas that declare some, none or all of the compiler's
@@ -502,7 +490,6 @@ fn schema_file_directive_merging_matches_the_frozen_implementation() {
 
 #[derive(Deserialize)]
 struct EmitterDump {
-    ambient: String,
     index: String,
 }
 
@@ -520,16 +507,339 @@ fn ambient_and_index_match_the_frozen_expectation_for_same_named_documents() {
         stub_document("Beta", ArtifactKind::Query, "", "query Beta {\n    __typename\n}\n"),
         stub_document("info", ArtifactKind::Query, "", "query info {\n    __typename\n}\n"),
     ];
-    assert_same_text(
-        "emitAmbient",
-        &dump.ambient,
-        &emit::emit_ambient(&documents, &[".gql".into(), ".graphql".into()]),
-    );
     assert_same_text("emitIndex", &dump.index, &emit::emit_index(&documents));
-    assert_eq!(
-        dump.ambient.matches("declare module").count(),
-        6,
-        "one module per query name per document extension"
-    );
     assert_eq!(dump.index.matches("DocumentMap {").count(), 1);
+}
+
+#[test]
+fn emit_inputs_imports_used_enums_and_resolves_configured_scalars() {
+    let sdl = r#"
+        scalar DateTime
+        scalar ISO8601DateTime
+        scalar Decimal
+        scalar JsonMap
+        scalar Cursor
+        scalar UnusedScalar
+        scalar UnconfiguredScalar
+        enum Role { Admin Member }
+        enum Status { Active Archived }
+        enum UnusedEnum { Hidden }
+        input FilterInput {
+            roles: [Role!]!
+            status: Status
+            backupStatus: Status
+            createdAt: DateTime!
+            updatedAt: ISO8601DateTime
+            amount: Decimal!
+            meta: JsonMap
+            after: Cursor
+            raw: UnconfiguredScalar
+        }
+        type Query { ping(filter: FilterInput): Boolean }
+    "#;
+    let mut config = RustConfig::default();
+    config.scalars.insert(
+        "DateTime",
+        ScalarConfig {
+            type_name: Some("Date".into()),
+            module: Some("./scalars".into()),
+            ..Default::default()
+        },
+    );
+    config.scalars.insert(
+        "ISO8601DateTime",
+        ScalarConfig {
+            type_name: Some("Date".into()),
+            module: Some("./scalars".into()),
+            ..Default::default()
+        },
+    );
+    config.scalars.insert(
+        "Decimal",
+        ScalarConfig {
+            type_name: Some("Decimal".into()),
+            module: Some("decimal.js".into()),
+            default: Some(true),
+            ..Default::default()
+        },
+    );
+    config.scalars.insert(
+        "JsonMap",
+        ScalarConfig {
+            type_name: Some("ReadonlyMap<string, unknown>".into()),
+            module: Some("immutable".into()),
+            ..Default::default()
+        },
+    );
+    config.scalars.insert(
+        "Cursor",
+        ScalarConfig {
+            type_name: Some("string".into()),
+            ..Default::default()
+        },
+    );
+    config.scalars.insert(
+        "UnusedScalar",
+        ScalarConfig {
+            type_name: Some("UnusedType".into()),
+            module: Some("./unused".into()),
+            ..Default::default()
+        },
+    );
+
+    let index = build_schema_index(sdl, &SchemaIndexOptions::from_config(&config), "schema.graphql")
+        .expect("schema builds");
+    assert!(index.diagnostics.is_empty(), "{:?}", index.diagnostics);
+
+    let output = emit::emit_inputs(&index, &config);
+    let expected = [
+        "/** This file is automatically generated by Flamme. Do not edit. */",
+        "",
+        "import type { Role$options, Status$options } from './enums'",
+        "import type { Date } from './scalars'",
+        "import type Decimal from 'decimal.js'",
+        "",
+        "export interface FilterInput {",
+        "  readonly after?: string | null;",
+        "  readonly amount: Decimal;",
+        "  readonly backupStatus?: Status$options | null;",
+        "  readonly createdAt: Date;",
+        "  readonly meta?: ReadonlyMap<string, unknown> | null;",
+        "  readonly raw?: unknown | null;",
+        "  readonly roles: ReadonlyArray<Role$options>;",
+        "  readonly status?: Status$options | null;",
+        "  readonly updatedAt?: Date | null;",
+        "}",
+        "",
+    ]
+    .join("\n");
+    assert_same_text("emit_inputs", &expected, &output);
+}
+
+/// `options.check` skips `emit_tree_with_types` while still returning compiled artifacts.
+#[test]
+fn check_mode_skips_emit_tree_while_returning_artifacts() {
+    let project = fixture("persisted_lists");
+    let frozen_run = Frozen::from_json(&project, &snapshots()["persisted_lists_check_persisted"]);
+    let base_request = |check| flamme_core::request::CompileRequest {
+        route_documents: None,
+        config: frozen_run.config.clone(),
+        schema: frozen_run.schema.clone(),
+        files: Some(frozen_run.inputs.clone()),
+        options: CompileOptions {
+            check,
+            persisted: false,
+            files: None,
+            include_ir: false,
+            save_cache: false,
+        },
+        persisted_committed: None,
+        persisted_path: None,
+        cache: None,
+        sources: None,
+    };
+    let checked = flamme_core::compile(&base_request(true));
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != flamme_core::diagnostics::Severity::Error)
+    );
+    assert!(checked.files.is_empty(), "check mode skips emitting the output tree");
+    assert!(!checked.artifacts.is_empty(), "check mode still produces compiled artifacts");
+    let emitted_run = flamme_core::compile(&base_request(false));
+    assert!(!emitted_run.files.is_empty(), "non-check mode emits the output tree");
+}
+
+#[test]
+fn overlapping_conditional_and_unconditional_inline_branches_stay_order_independent() {
+    let sdl = r#"
+        interface Node { id: ID! }
+        type Species implements Node { id: ID! region: String! }
+        type Trainer implements Node { id: ID! badgeCount: Int! }
+        union SearchResult = Species | Trainer
+        type Query { search: [SearchResult!]! }
+    "#;
+    let first_order = r#"
+        query Q($show: Boolean!) {
+            search {
+                ... on Node @include(if: $show) { identifier: id }
+                ... on Species { identifier: id }
+            }
+        }
+    "#;
+    let second_order = r#"
+        query Q($show: Boolean!) {
+            search {
+                ... on Species { identifier: id }
+                ... on Node @include(if: $show) { identifier: id }
+            }
+        }
+    "#;
+    let compile_one = |doc: &str| {
+        let mut config = RustConfig::default();
+        config.project_dir = "/project".into();
+        let files = vec![flamme_core::extract::SourceFile {
+            relative: "src/Q.gql".into(),
+            absolute: "/project/src/Q.gql".into(),
+            text: doc.into(),
+            size: doc.len() as u64,
+            mtime_ms: 0.0,
+        }];
+        let schema = flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+        let response = support::compile_with(
+            &files,
+            &config,
+            &schema,
+            CompileOptions { include_ir: true, ..Default::default() },
+        );
+        assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+        response.ir_documents.expect("ir").into_iter().next().expect("Q")
+    };
+    let a = compile_one(first_order);
+    let b = compile_one(second_order);
+    for doc in [&a, &b] {
+        let branches = doc
+            .selection
+            .fields
+            .get("search")
+            .and_then(|field| field.abstract_fields.as_ref())
+            .expect("abstract fields");
+        assert!(
+            branches
+                .get("Species")
+                .and_then(|branch| branch.fields.get("identifier"))
+                .and_then(|field| field.directives.as_ref())
+                .is_none(),
+            "unconditional concrete branch must win over conditional interface branch"
+        );
+        assert!(
+            branches
+                .get("Trainer")
+                .and_then(|branch| branch.fields.get("identifier"))
+                .and_then(|field| field.directives.as_ref())
+                .is_some(),
+            "conditional interface branch stays conditional on Trainer"
+        );
+    }
+}
+
+#[test]
+fn masked_wrapped_composite_and_list_fields_do_not_leak_into_parent_types() {
+    let sdl = r#"
+        type Profile { bio: String! }
+        type User {
+            id: ID!
+            name: String!
+            profile: Profile
+            friends: [User!]!
+            mentor: User
+        }
+        type Query { viewer: User }
+    "#;
+    let sources = [
+        ("src/FriendCard.gql", "fragment FriendCard on User { name }"),
+        ("src/Child.gql", "fragment Child on User { profile { bio } friends { id ...FriendCard } }"),
+        ("src/VisibleChild.gql", "fragment VisibleChild on User { mentor { id } }"),
+        (
+            "src/ParentFrag.gql",
+            "fragment ParentFrag on User { id ...Child ...VisibleChild @mask_disable }",
+        ),
+        (
+            "src/Parent.gql",
+            "query Parent { viewer { id ...Child ...VisibleChild @mask_disable ...ParentFrag } }",
+        ),
+    ];
+    let files: Vec<flamme_core::extract::SourceFile> = sources
+        .into_iter()
+        .map(|(relative, text)| flamme_core::extract::SourceFile {
+            relative: relative.into(),
+            absolute: format!("/project/{relative}"),
+            text: text.into(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        })
+        .collect();
+    let config = RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(&files, &config, &schema, CompileOptions::default());
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let artifact_text = |name: &str| {
+        response
+            .files
+            .iter()
+            .find(|file| file.path == format!("artifacts/{name}.ts"))
+            .unwrap_or_else(|| panic!("missing artifact {name}"))
+            .contents
+            .clone()
+    };
+
+    let parent = artifact_text("Parent");
+    let parent_result = &parent[parent.find("export type Parent$result").unwrap()
+        ..parent.find("export type Parent$input").unwrap()];
+    let parent_unmasked = &parent[parent.find("export type Parent$unmasked").unwrap()..];
+    for leaked in ["profile", "friends", "Record<string, never>"] {
+        assert!(!parent_result.contains(leaked), "Parent$result leaked `{leaked}`:\n{parent_result}");
+    }
+    assert!(parent_result.contains("readonly mentor:"), "unmasked spread preserved:\n{parent_result}");
+    for expected in ["readonly profile:", "readonly friends:"] {
+        assert!(parent_unmasked.contains(expected), "Parent$unmasked missing `{expected}`");
+    }
+
+    let parent_frag = artifact_text("ParentFrag");
+    let frag_data = &parent_frag[parent_frag.find("export type ParentFrag$data").unwrap()
+        ..parent_frag.find("const document:").unwrap()];
+    for leaked in ["profile", "friends", "Record<string, never>"] {
+        assert!(!frag_data.contains(leaked), "ParentFrag$data leaked `{leaked}`:\n{frag_data}");
+    }
+    assert!(frag_data.contains("readonly mentor:"), "unmasked spread preserved:\n{frag_data}");
+}
+
+#[test]
+fn emit_ambient_excludes_routing_and_non_file_surfaces_and_escapes_quotes() {
+    let sdl = "type User { id: ID! name: String! }\ntype Query { viewer: User }\ntype Mutation { ping: Boolean! }";
+    let sources = [
+        ("src/fragments/user's.gql", "fragment UserCard on User { name }"),
+        ("src/routes/[[id]]/+page.gql", "query PageInfo { viewer { id ...UserCard } }"),
+        (
+            "src/mutations/Inline.ts",
+            "import { graphql } from '$flamme'\nexport const doc = graphql`mutation InlineMut { ping }`\n",
+        ),
+    ];
+    let files: Vec<flamme_core::extract::SourceFile> = sources
+        .into_iter()
+        .map(|(relative, text)| flamme_core::extract::SourceFile {
+            relative: relative.into(),
+            absolute: format!("/project/{relative}"),
+            text: text.into(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        })
+        .collect();
+    let config = RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(&files, &config, &schema, CompileOptions::default());
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let ambient = &response
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    let expected = [
+        "/** This file is automatically generated by Flamme. Do not edit. */",
+        "",
+        "declare module '*/user\\'s.gql' {",
+        "\tconst document: typeof import('./artifacts/UserCard')['default']",
+        "\texport { document as UserCard }",
+        "\texport default document",
+        "}",
+        "",
+    ]
+    .join("\n");
+    assert_same_text("ambient.d.ts", &expected, ambient);
 }

@@ -59,12 +59,15 @@ export {
   hasErrors,
   sortDiagnostics,
   type Diagnostic,
+  type DiagnosticFix,
   type DiagnosticSeverity,
   type RelatedInformation,
   type SourceLocation,
+  type TextFixEdit,
 } from './diagnostics.js';
 export {
   INTROSPECTION_QUERY,
+  matchesSchemaPath,
   readSchemaSourceForCompiler,
   type SchemaIndex,
   type SchemaIndexOptions,
@@ -162,6 +165,14 @@ export {
   type OperationsDiffReport,
   type OperationsDiffSummary,
 } from './diff.js';
+export {
+  generateDocumentFixture,
+  type CustomScalarFixture,
+  type DocumentFixture,
+  type DocumentFixtureOptions,
+  type DocumentFixtureResult,
+  type InvalidTypeDetail,
+} from './fixture.js';
 export {
   fragmentImportViolation,
   resolveFragmentOwner,

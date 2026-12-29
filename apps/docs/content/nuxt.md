@@ -44,11 +44,11 @@ import { defineConfig } from '@flamme-graphql/core';
 
 export default defineConfig({
   schemaPath: './server/schema.graphql',
-  include: ['app/**/*.{gql,graphql,vue}'],
+  include: ['app/**/*.{gql,graphql,vue,ts,tsx,js,jsx}'],
 });
 ```
 
-The module automatically sets `routing.pagesDir` to Nuxt's pages folder and `routing.convention` to `'nuxt'`, while honoring your `routing.loaders`, `routing.compose`, and `routing.params`.
+The module automatically sets `routing.pagesDir` to Nuxt's pages folder, `routing.layoutsDir` to Nuxt's layouts folder, and `routing.convention` to `'nuxt'`, ignores `**/*.page.ts` and `**/*.layout.ts` from Nuxt's route/layout scanners, and honors your `routing.loaders`, `routing.compose`, and `routing.params`.
 
 ### 3. Register `DataLoaderPlugin`
 
@@ -75,20 +75,22 @@ export default defineNuxtPlugin({
 
 ## Pages and colocated queries
 
-Place a `.gql` (or `.graphql`) file beside any Nuxt page with the same basename:
+Place a `<name>.page.gql` (or `.page.graphql`, or programmatic `<name>.page.ts` exporting `Page`) beside any Nuxt page (`.vue`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, or `.mjs`) with the same basename. Plain `.gql` files inside `app/pages/` stay standalone queries (`useQuery`) or fragments (`useFragment`), matching Vite's `+page.gql` boundary:
 
-| Nuxt page                        | Colocated query                  | Route                      |
-| -------------------------------- | -------------------------------- | -------------------------- |
-| `app/pages/index.vue`            | `app/pages/index.gql`            | `/`                        |
-| `app/pages/species/[id].vue`     | `app/pages/species/[id].gql`     | `/species/:id`             |
-| `app/pages/generation.vue`       | `app/pages/generation.gql`       | `/generation` (parent)     |
-| `app/pages/generation/[gen].vue` | `app/pages/generation/[gen].gql` | `/generation/:gen` (child) |
+| Nuxt page                        | Page loader                           | Route                      |
+| -------------------------------- | ------------------------------------- | -------------------------- |
+| `app/pages/index.vue`            | `app/pages/index.page.gql`            | `/`                        |
+| `app/pages/species/[id].vue`     | `app/pages/species/[id].page.gql`     | `/species/:id`             |
+| `app/pages/dashboard.tsx`        | `app/pages/dashboard.page.gql`        | `/dashboard`               |
+| `app/pages/about.vue`            | `app/pages/about.page.ts` (`Page`)    | `/about`                   |
+| `app/pages/generation.vue`       | `app/pages/generation.page.gql`       | `/generation` (parent)     |
+| `app/pages/generation/[gen].vue` | `app/pages/generation/[gen].page.gql` | `/generation/:gen` (child) |
 
-Route parameters map and coerce automatically (`$id: Int!` turns `params.id` into an integer). Use `routing.params` to remap differing names. Import the `.gql` file directly and pass it to the auto-imported `usePageQuery(Doc)`:
+Route parameters map and coerce automatically (`$id: Int!` turns `params.id` into an integer). Use `routing.params` to remap differing names. Import the `.page.gql` file directly and pass it to the auto-imported `usePageQuery(Doc)`:
 
 ```vue:app/pages/species/[id].vue
 <script setup vapor lang="ts">
-import Species from './[id].gql';
+import Species from './[id].page.gql';
 
 const { data, errors } = usePageQuery(Species);
 </script>
@@ -98,26 +100,35 @@ const { data, errors } = usePageQuery(Species);
 </template>
 ```
 
-At build time, Flamme injects `export { useFlammePage }` into each page with a colocated query so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write in `<script lang="ts">`.
+At build time, Flamme injects `export { useFlammePage }` into each page with a colocated or inherited loader (into the non-setup `<script>` block for `.vue` SFCs, or appended directly to `.ts`/`.tsx`/`.js`/`.jsx`/`.mts`/`.mjs` page modules) so `DataLoaderPlugin` discovers it alongside any custom `defineBasicLoader` or `defineColadaLoader` exports you write. Inline queries inside `.vue` single-file components remain disallowed (`FLM1027`): page queries live in colocated `*.page.{gql,graphql,ts}` files.
 
-## Nested pages vs Nuxt layouts
+## Static layouts, dynamic layouts, and nested pages
 
-Nuxt's `app/layouts/` are not Vue Router records, so they cannot carry route loaders. For shared route data that composes into one request, use a parent page (`app/pages/generation.vue` rendering `<NuxtPage />` with `generation.gql`). For data inside `app/layouts/`, await a standalone `.gql` document with `useAwaitedQuery()`:
+Place `<name>.layout.gql` (or `.layout.graphql` / `.layout.ts` exporting `Page`) beside a Nuxt layout in `app/layouts/` to compose shared chrome data with every page that statically selects that layout:
 
 ```vue:app/layouts/default.vue
 <script setup vapor lang="ts">
-import DexSize from '~/documents/DexSize.gql';
+import DefaultChrome from './default.layout.gql';
 
-const { data } = await useAwaitedQuery(DexSize);
+const { data } = useQuery(DefaultChrome);
 </script>
+
+<template>
+  <header>{{ data?.site }}</header>
+  <slot />
+</template>
 ```
+
+- **Static layouts compose into 1 request:** Pages with no `definePageMeta({ layout })` compose with `app/layouts/default.layout.gql`, and pages with a static string literal (`definePageMeta({ layout: 'admin' })`) compose with `app/layouts/admin.layout.gql`. The layout reads the already-warm cache via `useQuery(LayoutDoc)` with zero extra requests.
+- **Runtime-dynamic layouts do not statically compose:** Layouts switched at runtime via `setPageLayout()` or a reactive `<NuxtLayout :name="...">` (or a non-literal `definePageMeta({ layout: expr })`) cannot be merged at build time. Read their data inside the layout with `await useAwaitedQuery(Doc)` (separate request).
+- **Multi-level nested shared data:** Nuxt allows one `app/layouts/<name>.vue` per page, and `(group)/` folders only strip URL segments without auto-attaching a layout. Use static `app/layouts/*.layout.gql` for pathless shared chrome, and use Nuxt nested parent pages (`app/pages/generation.vue` rendering `<NuxtPage />` with `generation.page.gql`) for multi-level nested composition.
 
 ## Server rendering, payload, and header forwarding
 
 The runtime plugin handles [Server rendering](/ssr) isolation automatically:
 
-- **Per-request client:** Creates one client per SSR request and disposes it when rendering ends, or keeps the client alive when `@defer` streams remain pending after `app:rendered` until all deferred patches finish or the client disconnects (Node `res` `finish`/`close` or Web `Request.signal` `abort`, `FLM4021` if a loader runs outside an app context).
-- **Streaming `@defer` SSR:** Registers an H3 v2 / Nitro 3 server middleware (`addServerHandler({ middleware: true })`) that wraps SSR HTML `Response` objects with a streaming `ReadableStream<Uint8Array>`, injects CSP nonce-aware (`event.context.nonce`) `<script>` patch chunks before `</body>`, and auto-attaches `attachDeferredStream` on `app:mounted` in the browser (0 Vapor hydration warnings, 0 duplicate GraphQL requests).
+- **Per-request client:** Creates one client per SSR request and disposes it when rendering ends, or keeps the client alive when `@defer` fragments or `@stream` lists remain pending after `app:rendered` until all incremental patches finish or the client disconnects (Node `res` `finish`/`close` or Web `Request.signal` `abort`, `FLM4021` if a loader runs outside an app context).
+- **Streaming `@defer` and `@stream` SSR:** Registers an H3 v2 / Nitro 3 server middleware (`addServerHandler({ middleware: true })`) that wraps SSR HTML `Response` objects with a streaming `ReadableStream<Uint8Array>`, flushes initial shell data (including `@stream` `initialCount` items) immediately, injects CSP nonce-aware (`event.context.nonce`) `<script>` patch chunks before `</body>`, and auto-attaches `attachDeferredStream` on `app:mounted` in the browser (0 Vapor hydration warnings, 0 duplicate GraphQL requests).
 - **Zero-refetch hydration:** Serializes `client.serialize()` into `nuxtApp.payload.flamme` on `app:rendered` and hydrates synchronously before initial client navigation (**0 client requests**).
 - **Origin-safe headers:** Forwards `cookie` and `authorization` (`forwardHeaders`) through `$fetch` only to same-origin endpoints by default; allowlist external origins explicitly with `forwardHeadersTo`.
 
@@ -126,7 +137,7 @@ The runtime plugin handles [Server rendering](/ssr) isolation automatically:
 ```vue:app/pages/species/[id].vue
 <script setup vapor lang="ts">
 import { HttpError } from '@flamme-graphql/runtime';
-import Species from './[id].gql';
+import Species from './[id].page.gql';
 
 const { data, errors, loaderError } = usePageQuery(Species);
 const event = useRequestEvent();
@@ -154,24 +165,90 @@ if (event !== undefined) {
 
 Failed reads write nothing to the serialized cache, so the client retries failed queries while keeping successful layout data cached.
 
-## Prefetching and DevTools
+## Prefetching, local-first, and DevTools
 
-`beforeEach` warms target queries in parallel with lazy page chunks via `prefetchOnNavigate`, and `NuxtLink` prefetching warms GraphQL data automatically (`prefetchLinks: false` disables it). In `nuxi dev`, the module also registers the Vue/Nuxt DevTools **Flamme GraphQL** inspector and **Flamme Operations** timeline automatically (0 bytes in production; disable via `flamme: { devtools: false }`). See [DevTools](/devtools).
+`beforeEach` warms target queries in parallel with lazy page chunks via `prefetchOnNavigate`, and `NuxtLink` prefetching warms GraphQL data automatically (`prefetchLinks: false` disables it).
+
+Enable browser-only local-first persistence and offline mutation queuing directly in `nuxt.config.ts` with `flamme.local`:
+
+```ts:nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@flamme-graphql/nuxt'],
+  flamme: {
+    endpoint: '/graphql',
+    local: {
+      key: 'my-app.local.v1',
+      maxAge: 24 * 60 * 60 * 1000,
+      maxBytes: 2 * 1024 * 1024,
+    },
+  },
+});
+```
+
+`flamme.local` is forwarded to `createFlamme({ local })` only in browser builds and runtime (`!import.meta.server`), so SSR requests stay strictly request-scoped and never touch browser storage. On hydration, the browser hydrates the fresher SSR payload first, merges only missing records and root links from persisted storage, and restores queued offline mutations on top via `useSyncStatus()` and `useMutation()`. See [Local-first](/local-first).
+
+In `nuxi dev`, the module also registers the Vue/Nuxt DevTools **Flamme GraphQL** inspector and **Flamme Operations** timeline automatically (0 bytes in production; disable via `flamme: { devtools: false }`). See [DevTools](/devtools).
+
+## Customizing the client (`flamme:config`), uploads, and split SSR endpoints
+
+### Split SSR and browser endpoints
+
+When the server reaches the GraphQL API over an internal network URL while browsers hit a public URL or proxy path, set `ssrEndpoint` (or per-client `ssrEndpoints`):
+
+```ts:nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@flamme-graphql/nuxt'],
+  flamme: {
+    endpoint: '/graphql',
+    ssrEndpoint: 'http://api-internal:4000/graphql',
+    forwardHeadersTo: ['http://api-internal:4000'],
+  },
+});
+```
+
+`ssrEndpoint` and `ssrEndpoints` live in server-private `runtimeConfig.flamme` (`NUXT_FLAMME_SSR_ENDPOINT`) and are never exposed to the browser bundle. Add any external or internal SSR origin to `forwardHeadersTo` if incoming SSR cookies/authorization headers should be forwarded there.
+
+### Dynamic headers, subscriptions, and `ClientPlugin` hooks
+
+Register a Nuxt plugin with `enforce: 'pre'` that hooks `flamme:config` to attach dynamic per-request headers (sync or async), a subscription transport (`createWebSocketTransport` / `createSseTransport`), custom `ClientPlugin`s, or a custom `fetch` transport per client:
+
+```ts:app/plugins/flamme-config.ts
+import { createWebSocketTransport } from '@flamme-graphql/runtime';
+
+export default defineNuxtPlugin({
+  enforce: 'pre',
+  setup(nuxtApp) {
+    nuxtApp.hook('flamme:config', (ctx) => {
+      ctx.headers = async () => ({
+        authorization: `Bearer ${await getAccessToken()}`,
+      });
+      if (import.meta.client) {
+        ctx.subscribe = createWebSocketTransport({ url: 'wss://api.example.com/graphql' });
+      }
+      ctx.plugins.push(myErrorReportingPlugin);
+    });
+  },
+});
+```
+
+### Embedded value-object merging and multipart uploads
+
+- **`cacheMerge` (`types.<Type>.merge: true`):** `#build/flamme.mjs` imports `cacheMerge` from `$flamme` (or each `$flamme/<client>` barrel) and passes it to `createFlamme({ mergeTypes })` automatically.
+- **Multipart `File` / `Blob` uploads:** `createNuxtTransport` detects `File` and `Blob` leaves in `variables` and encodes the request as `FormData` per the GraphQL multipart request specification (`operations`, `map`, and indexed file parts) while stripping `content-type` so `$fetch` emits the multipart boundary automatically.
 
 ## Module options and auto-imports
 
-| Option             | Default                       | Purpose                                                       |
-| ------------------ | ----------------------------- | ------------------------------------------------------------- |
-| `endpoint`         | `'/graphql'`                  | GraphQL URL (runtime override: `NUXT_PUBLIC_FLAMME_ENDPOINT`) |
-| `endpoints`        | `{}`                          | Per-client endpoints for multi-client setups                  |
-| `forwardHeaders`   | `['cookie', 'authorization']` | Headers forwarded during SSR to same-origin endpoints         |
-| `forwardHeadersTo` | `[]`                          | Additional trusted origins for forwarded headers              |
-| `prefetchLinks`    | `true`                        | Warm route queries when `NuxtLink` prefetches                 |
-| `devtools`         | `true`                        | Register Vue/Nuxt DevTools panels in dev                      |
-| `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                      |
+| Option             | Default                       | Purpose                                                                     |
+| ------------------ | ----------------------------- | --------------------------------------------------------------------------- |
+| `endpoint`         | `'/graphql'`                  | Browser (and default SSR) GraphQL URL (`NUXT_PUBLIC_FLAMME_ENDPOINT`)       |
+| `endpoints`        | `{}`                          | Per-client browser (and default SSR) endpoints for multi-client setups      |
+| `ssrEndpoint`      | `undefined`                   | Server-only SSR GraphQL URL (`NUXT_FLAMME_SSR_ENDPOINT`, never sent to CSR) |
+| `ssrEndpoints`     | `{}`                          | Per-client server-only SSR endpoints for multi-client setups                |
+| `forwardHeaders`   | `['cookie', 'authorization']` | Headers forwarded during SSR to same-origin endpoints                       |
+| `forwardHeadersTo` | `[]`                          | Additional trusted origins for forwarded headers                            |
+| `prefetchLinks`    | `true`                        | Warm route queries when `NuxtLink` prefetches                               |
+| `devtools`         | `true`                        | Register Vue/Nuxt DevTools panels in dev                                    |
+| `local`            | `false`                       | Browser-only `@flamme-graphql/local` persistence options                    |
+| `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                                    |
 
-Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.
-
-## Current limitations
-
-Page queries must live beside `.vue` pages (`FLM1027` for inline operations; `FLM3017` for `.ts`/`.tsx` pages). `@flamme-graphql/local` persistence is browser-only and configured manually, and `@stream` list chunks still await completion on SSR ([Server rendering](/ssr#defer-during-ssr)).
+Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useSyncStatus`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.

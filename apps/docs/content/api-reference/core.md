@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 174
+exports: 183
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -139,7 +139,7 @@ function runtimeDirRelative(config: ResolvedConfig): string;
 
 ```ts
 interface ClientConfig {
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: string | Readonly<Record<string, unknown>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -157,7 +157,7 @@ interface ClientConfig {
 
 ```ts
 interface FlammeConfig {
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: string | Readonly<Record<string, unknown>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -261,6 +261,7 @@ interface ResolveQueryConfig {
 ```ts
 interface RoutingConfig {
   readonly pagesDir?: string;
+  readonly layoutsDir?: string;
   readonly documentFile?: string;
   readonly layoutDocumentFile?: string;
   readonly documentExtensions?: readonly string[];
@@ -641,6 +642,18 @@ interface Diagnostic {
   readonly location: SourceLocation;
   readonly related?: readonly RelatedInformation[];
   readonly hint?: string;
+  readonly fix?: DiagnosticFix;
+}
+```
+
+### `DiagnosticFix`
+
+`interface` · `src/diagnostics.ts`
+
+```ts
+interface DiagnosticFix {
+  readonly title: string;
+  readonly edits: readonly TextFixEdit[];
 }
 ```
 
@@ -676,12 +689,42 @@ interface SourceLocation {
 }
 ```
 
+### `TextFixEdit`
+
+`interface` · `src/diagnostics.ts`
+
+```ts
+interface TextFixEdit {
+  readonly file: string;
+  readonly startLine: number;
+  readonly startColumn: number;
+  readonly endLine: number;
+  readonly endColumn: number;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly expectedText: string;
+  readonly newText: string;
+}
+```
+
 ### `INTROSPECTION_QUERY`
 
 `const` · `src/schema.ts`
 
 ```ts
 const INTROSPECTION_QUERY: unknown;
+```
+
+### `matchesSchemaPath`
+
+`function` · `src/schema.ts`
+
+```ts
+function matchesSchemaPath(
+  projectDir: string,
+  schemaPath: string | readonly string[],
+  filePath: string,
+): boolean;
 ```
 
 ### `readSchemaSourceForCompiler`
@@ -692,6 +735,7 @@ const INTROSPECTION_QUERY: unknown;
 async function readSchemaSourceForCompiler(source: SchemaSource): Promise<{
   readonly sdl: string;
   readonly file: string;
+  readonly files?: readonly string[];
 }>;
 ```
 
@@ -731,7 +775,7 @@ interface SchemaIndexOptions {
 ```ts
 interface SchemaSource {
   readonly projectDir: string;
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: unknown;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -1647,6 +1691,86 @@ interface OperationsDiffSummary {
 }
 ```
 
+### `generateDocumentFixture`
+
+`function` · `src/fixture.ts`
+
+```ts
+async function generateDocumentFixture(
+  config: ResolvedConfig,
+  name: string,
+  options?: DocumentFixtureOptions,
+): Promise<DocumentFixtureResult>;
+```
+
+### `CustomScalarFixture`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface CustomScalarFixture {
+  readonly name: string;
+  readonly tsType?: string;
+  readonly example: unknown;
+}
+```
+
+### `DocumentFixture`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface DocumentFixture {
+  readonly name: string;
+  readonly kind: ArtifactKind;
+  readonly rootType: string;
+  readonly seed: number;
+  readonly data: Record<string, unknown>;
+  readonly variables?: Record<string, unknown>;
+  readonly customScalars: readonly CustomScalarFixture[];
+  readonly selectedTypes: Readonly<Record<string, string>>;
+}
+```
+
+### `DocumentFixtureOptions`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface DocumentFixtureOptions {
+  readonly fragment?: boolean | undefined;
+  readonly type?: string | undefined;
+  readonly seed?: number | undefined;
+  readonly client?: string | undefined;
+}
+```
+
+### `DocumentFixtureResult`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface DocumentFixtureResult {
+  readonly fixture?: DocumentFixture;
+  readonly available: readonly string[];
+  readonly diagnostics: readonly Diagnostic[];
+  readonly invalidType?: InvalidTypeDetail;
+  readonly client?: string;
+}
+```
+
+### `InvalidTypeDetail`
+
+`interface` · `src/fixture.ts`
+
+```ts
+interface InvalidTypeDetail {
+  readonly requested: string;
+  readonly abstractType: string;
+  readonly possibleTypes: readonly string[];
+}
+```
+
 ### `fragmentImportViolation`
 
 `function` · `src/fragment-ownership.ts`
@@ -1738,7 +1862,7 @@ async function walkFiles(
   include: readonly string[],
   exclude: readonly string[],
   diagnostics?: Diagnostic[],
-  reportFile?,
+  reportFile?: string,
 ): Promise<readonly DiscoveredFile[]>;
 ```
 
@@ -1787,6 +1911,7 @@ interface NativeModule {
   analyzeImpact?(requestJson: string): string;
   analyzeCardinality?(requestJson: string): string;
   analyzeDiff?(requestJson: string): string;
+  generateFixture?(requestJson: string): string;
   lspCreateSession?(presetJson: string): number;
   lspHandleMessage?(sessionId: number, messageJson: string): string;
   lspCloseSession?(sessionId: number): void;

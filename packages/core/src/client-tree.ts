@@ -16,12 +16,13 @@
  */
 
 import { createDiagnostic, type Diagnostic } from './diagnostics.js';
-import { clientsOf, documentExtensionsOf, type ResolvedConfig } from './config.js';
+import { clientsOf, type ResolvedConfig } from './config.js';
 import { GENERATED_BANNER, COMPILER_VERSION, RUNTIME_VERSION } from './generated.js';
+import { compareNames } from './naming.js';
 
-/** The ambient module pattern one document declares: a star, a slash, then the file name. */
-function modulePattern(name: string, extension: string): string {
-  return `*/${name}${extension}`;
+/** Escapes a module specifier for a single-quoted TypeScript string literal. */
+function escapeSingleQuoted(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
 }
 
 /**
@@ -126,8 +127,12 @@ export interface ClientAmbientDeclaration {
   readonly client: string;
   /** The document's artifact name. */
   readonly name: string;
+  /** The actual source file basename (for example `pendingInvites.graphql`). */
+  readonly filename: string;
   /** The client-relative artifact module (`/artifacts/Info`). */
   readonly modulePath: string;
+  /** The document's artifact kind (defaults to operation when omitted). */
+  readonly kind?: 'query' | 'mutation' | 'subscription' | 'fragment';
   /** The `.gql` import that resolves to this document, when one exists. */
   readonly imported: boolean;
 }
@@ -142,8 +147,8 @@ export interface MergedAmbient {
  * Merges every client's `.gql` module declarations into one file.
  *
  * The ambient mechanism matches a module **specifier** (`./Info.gql`), not the file it resolves to,
- * so two clients that both declare a document named `Info` cannot both be expressed in one program
- * (`TS2300`). Two things are true about such a pair, and the run decides which it is:
+ * so two clients that both expose a document file with the same basename cannot both be expressed
+ * in one program (`TS2300`). Two things are true about such a pair, and the run decides which it is:
  *
  * - a `.gql` import in one of the clients actually resolves to it (the status quo cannot say which
  *   artifact the import means), so the run fails with `FLM2008` and names both files;
@@ -151,48 +156,95 @@ export interface MergedAmbient {
  *   barrel), so the declaration is emitted for the first client and no error is reported: the
  *   ambiguity has no reader whose meaning could change.
  */
-export function mergeAmbient(
-  config: ResolvedConfig,
-  declarations: readonly ClientAmbientDeclaration[],
-): MergedAmbient {
-  const extensions = documentExtensionsOf(config.routing);
-  const byPattern = new Map<string, ClientAmbientDeclaration[]>();
-  for (const declaration of declarations) {
-    for (const extension of extensions) {
-      const pattern = modulePattern(declaration.name, extension);
-      const list = byPattern.get(pattern) ?? [];
-      list.push(declaration);
-      byPattern.set(pattern, list);
+/** Shortest unique trailing POSIX path suffix, or `undefined` when a path is a strict suffix of another. */
+function shortestUniqueSuffixes(paths: readonly string[]): readonly (string | undefined)[] {
+  const segments = paths.map((path) => path.split('/'));
+  return segments.map((segs, index) => {
+    for (let len = 1; len <= segs.length; len += 1) {
+      const tail = segs.slice(segs.length - len);
+      const unique = segments.every(
+        (other, otherIndex) =>
+          otherIndex === index ||
+          other.length < len ||
+          !tail.every((part, offset) => other[other.length - len + offset] === part),
+      );
+      if (unique) {
+        return tail.join('/');
+      }
     }
+    return undefined;
+  });
+}
+
+export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]): MergedAmbient {
+  const byBasename = new Map<string, ClientAmbientDeclaration[]>();
+  for (const declaration of declarations) {
+    const basename = declaration.filename.split('/').at(-1) ?? declaration.filename;
+    const list = byBasename.get(basename) ?? [];
+    list.push(declaration);
+    byBasename.set(basename, list);
   }
-  const lines: string[] = [GENERATED_BANNER, ''];
   const diagnostics: Diagnostic[] = [];
-  const reported = new Set<string>();
-  for (const [pattern, entries] of byPattern) {
+  const emitted: ClientAmbientDeclaration[] = [];
+  for (const [basename, entries] of byBasename) {
     const clients = [...new Set(entries.map((entry) => entry.client))];
     const chosen = entries[0]!;
     if (clients.length > 1) {
       const imported = entries.filter((entry) => entry.imported);
-      if (imported.length > 0 && !reported.has(chosen.name)) {
-        reported.add(chosen.name);
+      if (imported.length > 0) {
         diagnostics.push(
           createDiagnostic({
             code: 'FLM2008',
             severity: 'error',
             message:
-              `Clients ${clients.map((name) => `"${name}"`).join(' and ')} both declare a document ` +
-              `named "${chosen.name}", and a ".gql" import cannot say which one it means. ` +
-              'Rename one of the documents, or import the artifact from its client barrel ' +
+              `Clients ${clients.map((name) => `"${name}"`).join(' and ')} both expose a document ` +
+              `file named "${basename}", and a ".gql" import cannot say which one it means. ` +
+              'Rename one of the files, or import the artifact from its client barrel ' +
               `(\`import { ${chosen.name} } from '$flamme/${chosen.client}'\`) instead of the document path.`,
             hint: 'the ambient declaration matches the import specifier, not the file it resolves to',
             location: { file: 'flamme.config.ts', line: 1, column: 1, length: 1 },
           }),
         );
       }
+      emitted.push(...entries.filter((entry) => entry.client === chosen.client));
+    } else {
+      emitted.push(...entries);
     }
-    lines.push(`declare module '${pattern}' {`);
-    lines.push(`\tconst document: typeof import('${chosen.modulePath}')['default']`);
-    lines.push('\texport default document');
+  }
+  const byFile = new Map<string, ClientAmbientDeclaration[]>();
+  for (const entry of emitted) {
+    const key = `${entry.client}\0${entry.filename}`;
+    const group = byFile.get(key) ?? [];
+    if (!group.some((existing) => existing.name === entry.name)) {
+      group.push(entry);
+    }
+    byFile.set(key, group);
+  }
+  const fileGroups = [...byFile.values()];
+  const suffixes = shortestUniqueSuffixes(fileGroups.map((group) => group[0]!.filename));
+  const lines: string[] = [GENERATED_BANNER, ''];
+  for (let index = 0; index < fileGroups.length; index += 1) {
+    const suffix = suffixes[index];
+    if (suffix === undefined) {
+      continue;
+    }
+    const group = fileGroups[index]!.toSorted((a, b) => compareNames(a.name, b.name));
+    lines.push(`declare module '${escapeSingleQuoted(`*/${suffix}`)}' {`);
+    if (group.length === 1) {
+      const chosen = group[0]!;
+      lines.push(`\tconst document: typeof import('${chosen.modulePath}')['default']`);
+      lines.push(`\texport { document as ${chosen.name} }`);
+      lines.push('\texport default document');
+    } else {
+      for (const item of group) {
+        lines.push(`\tconst ${item.name}: typeof import('${item.modulePath}')['default']`);
+      }
+      lines.push(`\texport { ${group.map((item) => item.name).join(', ')} }`);
+      const operations = group.filter((item) => item.kind !== 'fragment');
+      if (operations.length === 1) {
+        lines.push(`\texport default ${operations[0]!.name}`);
+      }
+    }
     lines.push('}');
     lines.push('');
   }

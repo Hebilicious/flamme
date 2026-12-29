@@ -116,7 +116,7 @@ pub struct Position {
 }
 
 /// Zero-based half-open range in a text document.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Range {
     /// Inclusive start position.
     pub start: Position,
@@ -125,7 +125,7 @@ pub struct Range {
 }
 
 /// A location inside a workspace resource.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Location {
     pub uri: String,
     pub range: Range,
@@ -248,6 +248,79 @@ pub struct DidChangeWatchedFilesParams {
 pub struct TextDocumentPositionParams {
     pub text_document: TextDocumentIdentifier,
     pub position: Position,
+}
+
+/// Context flags for `textDocument/references`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceContext {
+    #[serde(default)]
+    pub include_declaration: bool,
+}
+
+/// Parameters for `textDocument/references`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceParams {
+    pub text_document: TextDocumentIdentifier,
+    pub position: Position,
+    #[serde(default)]
+    pub context: ReferenceContext,
+}
+
+/// Context payload for `textDocument/codeAction`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeActionContext {
+    #[serde(default)]
+    pub diagnostics: Vec<LspDiagnostic>,
+    #[serde(default)]
+    pub only: Option<Vec<String>>,
+}
+
+/// Parameters for `textDocument/codeAction`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeActionParams {
+    pub text_document: TextDocumentIdentifier,
+    pub range: Range,
+    #[serde(default)]
+    pub context: CodeActionContext,
+}
+
+/// Text document identifier with an optional version for versioned workspace edits.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionalVersionedTextDocumentIdentifier {
+    pub uri: String,
+    pub version: Option<i64>,
+}
+
+/// One versioned text document edit inside a [`WorkspaceEdit`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextDocumentEdit {
+    pub text_document: OptionalVersionedTextDocumentIdentifier,
+    pub edits: Vec<TextEdit>,
+}
+
+/// LSP 3.17 versioned workspace edit returned by quick-fix code actions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceEdit {
+    pub document_changes: Vec<TextDocumentEdit>,
+}
+
+/// One quick-fix code action returned by `textDocument/codeAction`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeAction {
+    pub title: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<Vec<LspDiagnostic>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_preferred: Option<bool>,
+    pub edit: WorkspaceEdit,
 }
 
 /// Markdown or plain-text markup block.

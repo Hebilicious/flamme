@@ -174,6 +174,27 @@ pub fn analyze_diff(request_json: String) -> napi::Result<String> {
     })
 }
 
+/// Generates a deterministic JSON test fixture from the compiled IR of one operation or fragment.
+#[napi]
+pub fn generate_fixture(request_json: String) -> napi::Result<String> {
+    guarded_call(|| {
+        let request: flamme_core::fixture::FixtureRequest =
+            serde_json::from_str(&request_json).map_err(|error| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    format!("flamme: invalid fixture request: {error}"),
+                )
+            })?;
+        let response = flamme_core::fixture::generate_fixture(&request);
+        serde_json::to_string(&response).map_err(|error| {
+            napi::Error::new(
+                napi::Status::GenericFailure,
+                format!("flamme: cannot serialize fixture response: {error}"),
+            )
+        })
+    })
+}
+
 /// Creates a new in-process [`flamme_lsp::LspServer`] session from an optional
 /// [`flamme_lsp::WorkspacePreset`] JSON string and returns its numeric session id.
 #[napi]

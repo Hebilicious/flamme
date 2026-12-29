@@ -110,6 +110,8 @@ export interface NativeModule {
   analyzeCardinality?(requestJson: string): string;
   /** Compares current operations against base-revision operations and detects cardinality regressions. */
   analyzeDiff?(requestJson: string): string;
+  /** Generates a deterministic JSON test fixture from the compiled IR of one operation or fragment. */
+  generateFixture?(requestJson: string): string;
   /** Creates an in-process GraphQL Language Server session and returns its numeric handle. */
   lspCreateSession?(presetJson: string): number;
   /** Processes one JSON-RPC message on an LSP session and returns `{ messages, exitCode }` JSON. */

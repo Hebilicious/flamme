@@ -128,8 +128,12 @@ describe('@defer on an inline fragment', () => {
     expect(artifact.raw).toContain('@defer(label: "flavor")');
     expect(artifact.deferred).toEqual([{ label: 'flavor', path: ['species'], kind: 'fragment' }]);
     expect(
-      artifact.selection.fields?.['species']?.selection?.fields?.['flavor_text']?.defer,
+      artifact.selection.fields?.['species']?.abstractFields?.['Species']?.fields?.['flavor_text']
+        ?.defer,
     ).toEqual(artifact.deferred?.[0]);
+    expect(
+      artifact.selection.fields?.['species']?.selection?.fields?.['flavor_text'],
+    ).toBeUndefined();
     const module = result.artifact(artifact.name);
     expect(module).toContain('readonly flavor_text?: string;');
     expect(module).toContain('export function hasFlavor(');

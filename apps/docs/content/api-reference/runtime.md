@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 226
+exports: 230
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -150,6 +150,14 @@ function hasFragment(value: unknown, name: string): boolean;
 
 ```ts
 function isFragmentRef(value: unknown): value is FragmentRef;
+```
+
+### `resolveRefetchArtifact`
+
+`function` · `src/artifact.ts`
+
+```ts
+function resolveRefetchArtifact(artifact: Artifact): Promise<Artifact<"query"> | undefined>;
 ```
 
 ### `isClientDeferredReference`
@@ -383,6 +391,7 @@ interface Artifact<
   readonly refetch?: RefetchSpec;
   readonly paginationArtifact?: Artifact<"query">;
   readonly refetchArtifact?: Artifact<"query">;
+  readonly loadRefetchArtifact?: () => Promise<Artifact<"query">>;
   readonly refetchTarget?: RefetchTargetSpec;
   readonly clientDeferredArtifacts?: Readonly<Record<string, Artifact<"query">>>;
   readonly operations?: readonly ListOperation[];
@@ -874,27 +883,45 @@ class Client {
   constructor(config: ClientConfig);
   get epoch(): number;
   observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>;
-  async query<TData>(
-    artifact: Artifact<"query", TData>,
-    options?: QueryOptions,
+  query<TData, TInput = unknown>(
+    artifact: Artifact<"query", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
   ): Promise<QueryResult<TData>>;
-  async mutate<TData>(
-    artifact: Artifact<"mutation", TData>,
-    options: MutationOptions,
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<"mutation", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, "variables"> & {
+            readonly variables?: ResolvedArtifactInput<TInput>;
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>;
-  subscribe<TData>(
-    artifact: Artifact<"subscription", TData>,
-    options: QueryOptions,
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    options: TypedQueryOptions<TInput>,
     handlers: SubscriptionHandlers<TData>,
   ): () => void;
-  subscribe<TData>(artifact: Artifact<"subscription", TData>, options?: QueryOptions): () => void;
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): () => void;
   readFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
     reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData>;
+  writeFragment<TData, TKey>(
+    artifact: Artifact<"fragment", TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void;
   subscribeFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
-    reference: FragmentReference,
+    reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void;
   fragmentStatus(
@@ -1104,10 +1131,12 @@ interface GraphQLResponseError {
 `interface` · `src/client.ts`
 
 ```ts
-interface MutationOptions {
-  readonly variables: Variables;
+interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput;
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly signal?: AbortSignal;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly cause?: RequestCause;
 }
 ```
@@ -1165,12 +1194,14 @@ interface PersistedQuerySpec {
 `interface` · `src/client.ts`
 
 ```ts
-interface QueryOptions {
-  readonly variables?: Variables;
+interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput;
   readonly policy?: CachePolicy;
   readonly setup?: boolean;
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly cause?: RequestCause;
   readonly onFirstPayload?: (result: QueryResult) => void;
   readonly sendOptions?: {
@@ -1264,6 +1295,8 @@ interface TransportRequest {
   readonly artifact: Artifact;
   readonly persistedQuery?: PersistedQuerySpec;
   readonly extensions?: Readonly<Record<string, unknown>>;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 ```
 
@@ -1325,6 +1358,8 @@ interface RequestContext<TData = unknown> {
   readonly variables: Variables;
   readonly policy: CachePolicy;
   readonly signal: AbortSignal;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly requestId: number;
   readonly correlationId?: number;
   readonly cause?: RequestCause;
@@ -1491,6 +1526,7 @@ interface QueryLifecycleOptions<TData> {
   readonly onSubscriptionOpen?: () => void;
   readonly onSubscriptionClose?: () => void;
   readonly onSubscriptionPayload?: (result: QueryResult<TData>) => void;
+  readonly awaitNetwork?: boolean;
 }
 ```
 
@@ -1572,6 +1608,8 @@ interface SendOptions {
   };
   readonly optimistic?: Readonly<Record<string, unknown>>;
   readonly persistMaxAge?: number;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
   readonly cause?: RequestCause;
 }
 ```
@@ -1780,9 +1818,10 @@ type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 ```ts
 interface FetchTransportOptions {
-  readonly url: string;
+  readonly url: string | ((request: TransportRequest) => string);
   readonly fetch?: FetchLike;
   readonly headers?: FetchHeaders;
+  readonly onResponse?: (response: Response, request: TransportRequest) => void | Promise<void>;
   readonly credentials?: RequestCredentials;
   readonly body?: Readonly<Record<string, unknown>>;
   readonly bodyLimit?: number;
@@ -2121,9 +2160,24 @@ class Cache {
   write(options: WriteOptions): WriteResult;
   subscribe(spec: SubscriptionSpec): () => void;
   list(name: string): ListHandle;
-  refresh(recordId: RecordId | readonly RecordId[]): void;
+  refresh(recordId: RecordId | readonly RecordId[], options?: InvalidateOptions): void;
   markRecordStale(recordId: RecordId): void;
-  markTypeStale(type: string): void;
+  markTypeStale(type: string, options?: InvalidateOptions): void;
+  modify(
+    recordId: RecordId,
+    fields: Readonly<Record<string, CacheFieldModifier>>,
+    options?: {
+      readonly layer?: CacheLayer;
+    },
+  ): void;
+  evictField(
+    recordId: RecordId,
+    fieldName: string,
+    predicate?: (fieldKey: string) => boolean,
+    options?: {
+      readonly layer?: CacheLayer;
+    },
+  ): boolean;
   getFieldTime(recordId: RecordId, field: string): number | null;
   delete(
     recordId: RecordId,
@@ -2146,12 +2200,22 @@ class Cache {
   hasSerializedChanges(): boolean;
   hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
   hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
+  trackSsrStreamList(
+    recordId: RecordId,
+    fieldKey: string,
+    options?: {
+      readonly browserOwned?: boolean;
+    },
+  ): void;
+  releaseSsrStreamList(recordId: RecordId, fieldKey: string): void;
+  clearSsrStreamLists(): void;
   applyStreamDelta(
     delta: {
       readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
       readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
       readonly lists?: Readonly<Record<string, SerializedList>>;
       readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
+      readonly streamItems?: readonly SerializedStreamListPatch[];
       readonly fetchedAt?: number;
     },
     options?: Omit<HydrateOptions, "merge">,
@@ -2276,6 +2340,22 @@ interface CacheConfig {
 }
 ```
 
+### `CacheFieldModifier`
+
+`type` · `src/cache.ts`
+
+```ts
+type CacheFieldModifier =
+  | ((current: unknown) => unknown)
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly unknown[]
+  | object;
+```
+
 ### `CacheGcConfig`
 
 `interface` · `src/cache.ts`
@@ -2345,6 +2425,16 @@ interface GarbageCollectorOptions {
   readonly records?: () => Iterable<RecordId>;
   readonly pins?: () => Iterable<RecordId>;
   readonly onEvict?: (recordIds: readonly RecordId[]) => void;
+}
+```
+
+### `InvalidateOptions`
+
+`interface` · `src/cache.ts`
+
+```ts
+interface InvalidateOptions {
+  readonly refetch?: boolean;
 }
 ```
 
@@ -2551,7 +2641,7 @@ interface WriteResult {
 function checkSnapshotScope(
   scope: string | undefined,
   expectedScope: string,
-  requireScope?,
+  requireScope?: boolean,
 ): SnapshotScopeMismatchError | null;
 ```
 
@@ -2749,6 +2839,9 @@ interface SerializedDeferredOccurrence {
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+  readonly kind?: "fragment" | "list";
+  readonly fieldKey?: string;
+  readonly initialCount?: number;
 }
 ```
 
@@ -2763,6 +2856,7 @@ interface SerializedDeferredSettlement {
   readonly wireLabel?: string;
   readonly ownerFragment?: string;
   readonly path: readonly (string | number)[];
+  readonly fieldKey?: string;
   readonly status: "ready" | "failed";
   readonly errors?: readonly GraphQLResponseError[];
 }
@@ -2776,6 +2870,26 @@ interface SerializedDeferredSettlement {
 interface SerializedSsrBootstrap {
   readonly snapshot: SerializedCache;
   readonly pendingDeferred: readonly SerializedDeferredOccurrence[];
+}
+```
+
+### `SerializedStreamListPatch`
+
+`interface` · `src/ssr-stream.ts`
+
+```ts
+interface SerializedStreamListPatch {
+  readonly recordId: RecordId;
+  readonly fieldKey: string;
+  readonly path: readonly (string | number)[];
+  readonly label: string;
+  readonly wireLabel?: string;
+  readonly ownerFragment?: string;
+  readonly index: number;
+  readonly storage: "links" | "values";
+  readonly items: readonly unknown[];
+  readonly done: boolean;
+  readonly errors?: readonly GraphQLResponseError[];
 }
 ```
 
@@ -2793,6 +2907,8 @@ interface SerializedStreamPatch {
   readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
   readonly fetchedAt?: number;
   readonly deferred: readonly SerializedDeferredSettlement[];
+  readonly pendingDeferred?: readonly SerializedDeferredOccurrence[];
+  readonly streamItems?: readonly SerializedStreamListPatch[];
   readonly hasNext: boolean;
 }
 ```

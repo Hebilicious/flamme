@@ -63,7 +63,7 @@ For standalone `.gql` fragments, the compiler enforces 1:1 ownership:
 | Owning component required | `FLM1075`  | Every fragment `.gql` needs an owning `.vue` unless `fragmentOwnership: 'off'` |
 | Owner-only imports        | `FLM1076`  | Other components cannot import `./Sprite/SpriteInfo.gql`; reuse `<Sprite />`   |
 | Known spreads             | `FLM1001`  | Spreading an undefined fragment fails validation                               |
-| Reachable fragments       | `FLM1002`  | Every fragment must be reached by at least one operation                       |
+| Reachable fragments       | `FLM1002`  | Warns when a fragment is not reached by any operation (still emits artifacts)  |
 
 ```graphql:src/components/Sprite/SpriteInfo.gql
 fragment SpriteInfo on Species {
@@ -402,7 +402,7 @@ query Info($id: Int!) {
 
 ## Missing-field recovery and client-side `@defer`
 
-Resolvable fragments (`Node` or `resolveQuery`) receive a compiled `refetchArtifact` companion powering two features:
+Resolvable fragments (`Node` or `resolveQuery`) receive a compiled refetch companion powering two features (`@refetchable` fragments statically import `refetchArtifact`, while implicit `Node`/`resolveQuery` fragments emit a lazy `loadRefetchArtifact` dynamic import so unused `*_Refetch_Query` companions stay out of initial bundles):
 
 - **Missing-field recovery (`fetchMissing`) and `refetch()`:** When a fragment reads `partial: true` (after HMR, eviction, a partial snapshot, or a key constructed via `createFragmentRef(Artifact, key)`), `useFragment(ref, UserCard, { fetchMissing: true })` batches missing fields for mounted records into one request per tick (`nodes(ids:)` or aliased `node()`), propagates attributed GraphQL errors onto `errors`, and only defers recovery for records currently touched by an open optimistic layer. `fetchMissing` defaults to `false` in both development and production (opt in per client or per composable), supports `<Suspense>` via `await useFragment(...)`, and stops after one attempt if the server omits a field. When `persistedQueries` is enabled on the client, recovery executes the compiled `<Fragment>_Refetch_Query` companion artifact with its build-time SHA-256 hash so strict allowlisted servers work without dynamic query strings. Call the handle's `refetch()` method to retry or force a fresh `NetworkOnly` fetch of the current record.
 - **Client-side `@defer` (`defer: 'client'`) and targeted per-label retry:** Under `defer: 'client'`, `@defer` spreads are stripped transitively from the wire query (including inside fragments) and fetched via refetch companions when the owning query or fragment mounts, so `<Deferred>` (VDOM / Vapor-interop), `useDeferred` (pure Vapor and SSR), and `useFragment` work against GraphQL servers without incremental delivery. Inline `@defer` inside a fragment is rejected with `FLM1008` in client mode. In both streaming and client modes, `useDeferred` and `<Deferred #fallback="{ pending, failed, canRetry, retry }">` expose `canRetry` and `retry()` for failed keyed deferred fragment spreads so a single occurrence can be retried without refetching the parent query or clearing sibling errors.

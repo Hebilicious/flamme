@@ -34,6 +34,24 @@ export const projectCheck = capability({
   },
 });
 
+/** `project.typecheck` (`flamme typecheck`). */
+export const projectTypecheck = capability({
+  ...catalog.projectTypecheck,
+  run: async (input, { context }) => {
+    const { executeTypecheck } = await import('./commands/typecheck.js');
+    return await executeTypecheck(context.cwd, input);
+  },
+});
+
+/** `project.fix` (`flamme fix`). */
+export const projectFix = capability({
+  ...catalog.projectFix,
+  run: async (input, { context }) => {
+    const { executeFix } = await import('./commands/fix.js');
+    return await executeFix(context.cwd, input);
+  },
+});
+
 /** `project.generate` (`flamme generate`). */
 export const projectGenerate = capability({
   ...catalog.projectGenerate,
@@ -50,6 +68,15 @@ export const documentExplain = capability({
   run: async (input, { context }) => {
     const { executeExplain } = await import('./commands/explain.js');
     return await executeExplain(context.cwd, input);
+  },
+});
+
+/** `document.fixture` (`flamme fixture`). */
+export const documentFixture = capability({
+  ...catalog.documentFixture,
+  run: async (input, { context }) => {
+    const { executeFixture } = await import('./commands/fixture.js');
+    return await executeFixture(context.cwd, input);
   },
 });
 
@@ -141,13 +168,16 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
   ...catalog.application,
   capabilities: [
     documentExplain,
+    documentFixture,
     fragmentRefs,
     lspServe,
     mcpServe,
     operationsDiff,
     projectCheck,
+    projectFix,
     projectGenerate,
     projectInit,
+    projectTypecheck,
     schemaImpact,
     schemaUsage,
   ],

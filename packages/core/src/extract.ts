@@ -1262,19 +1262,30 @@ export async function extractProject(
   }
 
   const fileSet = new Set(allFiles.map((entry) => entry.relative));
+  const isNuxt = config.routing?.convention === 'nuxt';
   await timed(observe, 'extract:pages', async () => {
     for (const entry of allFiles) {
       const moduleSource = byFile.get(entry.relative)?.source;
-      if (moduleSource === undefined || !entry.relative.startsWith(pagesPrefix)) {
+      if (moduleSource === undefined) {
         continue;
       }
-      const role = pageModuleRole(entry.relative);
+      if (!isNuxt && !entry.relative.startsWith(pagesPrefix)) {
+        continue;
+      }
+      const role = pageModuleRole(entry.relative, config);
       if (role === undefined) {
         continue;
       }
-      const sibling = documentFileNames(config.routing, role)
-        .map((name) => colocatedDocument(entry.relative, name))
-        .find((candidate) => candidate !== undefined && fileSet.has(candidate));
+      const candidates = isNuxt
+        ? documentExtensionsOf(config.routing).map((extension) => {
+            const suffix = role === 'page' ? '.page.ts' : '.layout.ts';
+            const marker = role === 'page' ? '.page' : '.layout';
+            return `${entry.relative.slice(0, -suffix.length)}${marker}${extension}`;
+          })
+        : documentFileNames(config.routing, role)
+            .map((name) => colocatedDocument(entry.relative, name))
+            .filter((candidate): candidate is string => candidate !== undefined);
+      const sibling = candidates.find((candidate) => fileSet.has(candidate));
       if (sibling !== undefined && fileSet.has(sibling)) {
         diagnostics.push(
           createDiagnostic({

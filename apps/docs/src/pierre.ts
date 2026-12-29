@@ -16,10 +16,13 @@ import vueLang from '@pierre/highlights/langs/vue';
 import { pierreDark, pierreLight } from '@pierre/highlights/themes';
 
 import {
+  createSignatureRegistry,
   escapeHtml,
+  highlightSignatureHtml,
   spliceVueFragmentGraphqlTokens,
   styleAttr,
   VUE_FRAGMENT_BLOCK_RE,
+  type SignatureLang,
 } from './fragment-tokens.ts';
 
 /** Supported studio code languages. */
@@ -45,6 +48,7 @@ interface ResolvedHover {
   readonly start: number;
   readonly end: number;
   readonly type: string;
+  readonly lang: SignatureLang;
   readonly docs?: string;
   readonly severity?: 'error';
 }
@@ -113,6 +117,20 @@ const STUDIO_DIRECTIVES = new Map<string, { readonly sig: string; readonly docs:
       docs: 'Enables fragment masking on a spread even when defaultFragmentMasking is disabled.',
     },
   ],
+  [
+    'defer',
+    {
+      sig: 'directive @defer(if: Boolean = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT',
+      docs: 'Streams deferred fragment fields incrementally and generates is<Label>Ready and has<Label> type guards.',
+    },
+  ],
+  [
+    'stream',
+    {
+      sig: 'directive @stream(if: Boolean = true, label: String, initialCount: Int = 0) on FIELD',
+      docs: 'Streams list items incrementally after initialCount items arrive.',
+    },
+  ],
 ]);
 
 let instance: RegisteredHighlighter | null = null;
@@ -148,6 +166,7 @@ function collectGraphqlHovers(gqlCode: string, baseOffset: number): ResolvedHove
       start: baseOffset + match.index,
       end: baseOffset + match.index + match[0].length,
       type: entry.sig,
+      lang: 'graphql',
       docs: entry.docs,
     });
   }
@@ -162,6 +181,7 @@ function collectGraphqlHovers(gqlCode: string, baseOffset: number): ResolvedHove
       start: baseOffset + match.index + nameOffset,
       end: baseOffset + match.index + nameOffset + name.length,
       type: `fragment ${name} on ${owner} -> Artifact<'fragment', ${name}$data, never, ${name}$key>`,
+      lang: 'graphql',
       docs: `Masked fragment contract owned by its Vue component on GraphQL type ${owner}.`,
     });
   }
@@ -172,6 +192,7 @@ function collectGraphqlHovers(gqlCode: string, baseOffset: number): ResolvedHove
       start: baseOffset + match.index + 3,
       end: baseOffset + match.index + 3 + name.length,
       type: `spread ...${name} -> " $fragments": { readonly ${name}: FragmentRef }`,
+      lang: 'graphql',
       docs: `Masked fragment spread; child fields are fetched in the parent request and hidden behind ${name}$key.`,
     });
   }
@@ -186,6 +207,7 @@ function collectGraphqlHovers(gqlCode: string, baseOffset: number): ResolvedHove
       start: baseOffset + match.index + nameOffset,
       end: baseOffset + match.index + nameOffset + name.length,
       type: `${kind} ${name} -> Artifact<'${kind}', ${name}$result, ${name}$input, never>`,
+      lang: 'graphql',
       docs: `Compiled GraphQL ${kind} artifact typed directly by @flamme-graphql/content-mapper.`,
     });
   }
@@ -199,6 +221,7 @@ function resolveHovers(
   explicit: readonly StudioHover[] | undefined,
 ): ResolvedHover[] {
   const all: ResolvedHover[] = [];
+  const explicitLang: SignatureLang = lang === 'graphql' ? 'graphql' : 'typescript';
   if (explicit !== undefined) {
     for (const item of explicit) {
       if (item.start !== undefined && item.end !== undefined) {
@@ -206,6 +229,7 @@ function resolveHovers(
           start: item.start,
           end: item.end,
           type: item.type,
+          lang: explicitLang,
           ...(item.docs === undefined ? {} : { docs: item.docs }),
           ...(item.severity === undefined ? {} : { severity: item.severity }),
         });
@@ -221,6 +245,7 @@ function resolveHovers(
           start: match.index,
           end: match.index + match[0].length,
           type: item.type,
+          lang: explicitLang,
           ...(item.docs === undefined ? {} : { docs: item.docs }),
           ...(item.severity === undefined ? {} : { severity: item.severity }),
         });
@@ -275,6 +300,18 @@ export function renderPierreHtml(
       : tokenized.tokens;
 
   const resolvedHovers = resolveHovers(source, lang, hovers);
+  const registry = createSignatureRegistry((sig, sigLang) =>
+    highlightSignatureHtml(
+      sig,
+      sigLang,
+      (code, targetLang) =>
+        highlighter.codeToTokens(code, {
+          lang: targetLang,
+          themes: { light: pierreLight, dark: pierreDark },
+          defaultColor: false,
+        }).tokens,
+    ),
+  );
   let hoverIdx = 0;
   const renderedLines: string[] = [];
 
@@ -309,11 +346,12 @@ export function renderPierreHtml(
         const inside = token.content.slice(cursor - tokStart, sliceEnd - tokStart);
         const inner =
           style.length > 0 ? `<span${style}>${escapeHtml(inside)}</span>` : escapeHtml(inside);
+        const sigId = registry.register(hover.type, hover.lang);
         const docsAttr =
           hover.docs === undefined ? '' : ` data-twoslash-docs="${escapeHtml(hover.docs)}"`;
         const hoverCls =
           hover.severity === 'error' ? 'twoslash-hover twoslash-error' : 'twoslash-hover';
-        lineHtml += `<span class="${hoverCls}" tabindex="0" data-twoslash-type="${escapeHtml(hover.type)}"${docsAttr}>${inner}</span>`;
+        lineHtml += `<span class="${hoverCls}" tabindex="0" data-twoslash-type="${escapeHtml(hover.type)}" data-twoslash-sig="${sigId}"${docsAttr}>${inner}</span>`;
         cursor = sliceEnd;
         if (cursor >= hover.end) {
           scan += 1;
@@ -325,5 +363,5 @@ export function renderPierreHtml(
 
   const rootStyle = tokenized.rootStyle ? ` style="${escapeHtml(tokenized.rootStyle)}"` : '';
   const cls = resolvedHovers.length > 0 ? 'highlights pierre-twoslash' : 'highlights';
-  return `<pre class="${cls}"${rootStyle} tabindex="0"><code>${renderedLines.join('\n')}</code></pre>`;
+  return `<pre class="${cls}"${rootStyle} tabindex="0"><code>${renderedLines.join('\n')}</code></pre>${registry.renderTemplate()}`;
 }

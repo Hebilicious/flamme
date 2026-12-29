@@ -134,12 +134,17 @@ describe('one codegen pass over a Nuxt pages tree', () => {
       'schema.graphql': SCHEMA,
       'flamme.config.ts':
         "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
+      'app/layouts/default.vue': '<template><slot /></template>\n',
+      'app/layouts/default.layout.gql': 'query LayoutChrome { site }\n',
       'app/pages/index.vue': '<template><p /></template>\n',
-      'app/pages/index.gql': 'query Home { site }\n',
+      'app/pages/index.page.ts':
+        "import { graphql } from '$flamme';\nexport const Page = graphql`query Home { species(id: 1) { id } }`;\n",
       'app/pages/species/[id].vue': '<template><p /></template>\n',
-      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }\n',
+      'app/pages/species/[id].page.gql':
+        'query Species($id: Int!) { species(id: $id) { id name } }\n',
       'app/pages/moves/[id].vue': '<template><p /></template>\n',
-      'app/pages/moves/[id].gql': 'query Move($id: Int!) { species(id: $id) { id } }\n',
+      'app/pages/moves/[id].page.gql': 'query Move($id: Int!) { species(id: $id) { id } }\n',
+      'app/pages/blank.vue': '<script setup>definePageMeta({ layout: false })</script>\n',
     });
     const run = await generateProject(dir);
     expect([...run.routes.records.values()].map((record) => record.specifier).toSorted()).toEqual([
@@ -153,12 +158,16 @@ describe('one codegen pass over a Nuxt pages tree', () => {
       'moves__id_.ts',
       'species__id_.ts',
     ]);
+    expect(await readFile(join(runtime, 'pages/index.ts'), 'utf8')).toContain(
+      "['LayoutChrome', 'Home']",
+    );
     expect(await readFile(join(runtime, 'routes.ts'), 'utf8')).toContain(
       'registerFlammePages(flammePages)',
     );
     expect(await readFile(join(runtime, 'auto-routes.ts'), 'utf8')).toContain('export {}');
 
-    await rm(join(dir, 'app/pages/moves/[id].gql'));
+    await rm(join(dir, 'app/pages/moves/[id].page.gql'));
+    await rm(join(dir, 'app/layouts/default.layout.gql'));
     await generateProject(dir);
     expect((await readdir(join(runtime, 'pages'))).toSorted()).toEqual([
       'index.ts',
@@ -174,19 +183,24 @@ describe('a change-set pass', () => {
       'flamme.config.ts':
         "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
       'app/pages/index.vue': '<template><p /></template>\n',
-      'app/pages/index.gql': 'query Home { site }\n',
+      'app/pages/index.page.gql': 'query Home { site }\n',
       'app/pages/species/[id].vue': '<template><p /></template>\n',
-      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }\n',
+      'app/pages/species/[id].page.gql':
+        'query Species($id: Int!) { species(id: $id) { id name } }\n',
     });
     const config = await loadProjectConfig(dir, {});
     const cache = {};
     await runCodegen({ config, cache });
     await writeFile(
-      join(dir, 'app/pages/species/[id].gql'),
+      join(dir, 'app/pages/species/[id].page.gql'),
       'query Species($id: Int!) { species(id: $id) { id } }\n',
       'utf8',
     );
-    const changed = await runCodegen({ config, cache, files: ['app/pages/species/[id].gql'] });
+    const changed = await runCodegen({
+      config,
+      cache,
+      files: ['app/pages/species/[id].page.gql'],
+    });
     expect(changed.routes.plan.routes.map((route) => [route.name, route.loaders.length])).toEqual([
       ['index.vue', 1],
       ['species/[id].vue', 1],
@@ -206,6 +220,13 @@ describe('a change-set pass', () => {
     expect(projectDocuments(previous, extracted, undefined)).toBe(extracted);
   });
 });
+
+function expectInjectedLoader(code: string | undefined, specifier: string): void {
+  expect(code).toMatch(
+    new RegExp(`import\\s*\\{\\s*useFlammePage\\s*\\}\\s*from\\s*['"]${specifier}['"]`, 'u'),
+  );
+  expect(code).toMatch(/export\s*\{\s*useFlammePage\s*\}/u);
+}
 
 /** A plugin-context stand-in. */
 function context(): PluginContextLike {
@@ -228,10 +249,11 @@ describe('the plugin over a Nuxt pages tree', () => {
       'flamme.config.ts':
         "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
       'app/pages/species.vue': page,
-      'app/pages/species.gql': 'query Chrome { site }\n',
+      'app/pages/species.page.gql': 'query Chrome { site }\n',
       'app/pages/species/index.vue': page,
       'app/pages/species/[id].vue': page,
-      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id name } }\n',
+      'app/pages/species/[id].page.gql':
+        'query Species($id: Int!) { species(id: $id) { id name } }\n',
       'app/components/Card.vue': page,
     });
     const state = createPluginState({ virtual: false });
@@ -259,6 +281,76 @@ describe('the plugin over a Nuxt pages tree', () => {
     const component = await runTransform(state, ctx, page, join(dir, 'app/components/Card.vue'));
     expect(component).toBeNull();
   });
+
+  it('appends exported page loaders to .ts/.tsx/.js/.jsx/.mjs Nuxt pages and excludes *.page.ts / *.layout.ts', async () => {
+    const scriptPage =
+      "import { usePageQuery } from '@flamme-graphql/router/auto'\nexport default { setup() { return usePageQuery() } }\n";
+    const pageModule =
+      "import { graphql } from '$flamme'\nexport const Page = graphql`query About { site }`\n";
+    const layoutModule =
+      "import { graphql } from '$flamme'\nexport const Page = graphql`query LayoutChrome { site }`\n";
+    const dir = await project({
+      'schema.graphql': SCHEMA,
+      'flamme.config.ts':
+        "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,ts,tsx,js,jsx,mjs,gql}'], routing: { pagesDir: 'app/pages', layoutsDir: 'app/layouts', convention: 'nuxt' } }\n",
+      'app/layouts/default.vue': '<template><slot /></template>\n',
+      'app/layouts/default.layout.ts': layoutModule,
+      'app/pages/species/[id].tsx': scriptPage,
+      'app/pages/species/[id].page.gql':
+        'query Species($id: Int!) { species(id: $id) { id name } }\n',
+      'app/pages/about.ts': scriptPage,
+      'app/pages/about.page.ts': pageModule,
+      'app/pages/widget.jsx': scriptPage,
+      'app/pages/widget.page.gql': 'query Widget { site }\n',
+      'app/pages/legacy.js': scriptPage,
+      'app/pages/legacy.page.gql': 'query Legacy { site }\n',
+      'app/pages/esm.mjs': 'export default {}\n',
+    });
+    const state = createPluginState({ virtual: false });
+    await runConfig(state, { root: dir });
+    await runConfigResolved(state, {
+      root: dir,
+      command: 'build',
+      isProduction: true,
+      plugins: [],
+      logger: { info: () => undefined, warn: () => undefined },
+    });
+    const ctx = context();
+    await runBuildStart(state, ctx);
+
+    const scriptCases = [
+      ['app/pages/species/[id].tsx', 'species__id_'],
+      ['app/pages/about.ts', 'about'],
+      ['app/pages/widget.jsx', 'widget'],
+      ['app/pages/legacy.js', 'legacy'],
+    ] as const;
+    const transformed = await Promise.all(
+      scriptCases.map(async ([file, slug]) => ({
+        slug,
+        result: await runTransform(state, ctx, scriptPage, join(dir, file)),
+      })),
+    );
+    for (const { slug, result } of transformed) {
+      expect(result?.code).toMatch(
+        new RegExp(
+          `import\\s*\\{\\s*usePageQuery\\s*\\}\\s*from\\s*['"]\\$flamme/pages/${slug}['"]`,
+          'u',
+        ),
+      );
+      expectInjectedLoader(result?.code, `\\$flamme/pages/${slug}`);
+    }
+
+    const mjsCarrier = await runTransform(
+      state,
+      ctx,
+      'export default {}\n',
+      join(dir, 'app/pages/esm.mjs'),
+    );
+    expectInjectedLoader(mjsCarrier?.code, '\\$flamme/pages/esm');
+
+    expect(state.recordModules.has(join(dir, 'app/pages/about.page.ts'))).toBe(false);
+    expect(state.recordModules.has(join(dir, 'app/layouts/default.layout.ts'))).toBe(false);
+  });
 });
 
 describe('a page document edited under the dev server', () => {
@@ -268,9 +360,9 @@ describe('a page document edited under the dev server', () => {
       'flamme.config.ts':
         "export default { schemaPath: './schema.graphql', include: ['app/**/*.{vue,gql}'], routing: { pagesDir: 'app/pages', convention: 'nuxt' } }\n",
       'app/pages/index.vue': '<template><p /></template>\n',
-      'app/pages/index.gql': 'query Home { site }\n',
+      'app/pages/index.page.gql': 'query Home { site }\n',
       'app/pages/species/[id].vue': '<template><p /></template>\n',
-      'app/pages/species/[id].gql': 'query Species($id: Int!) { species(id: $id) { id } }\n',
+      'app/pages/species/[id].page.gql': 'query Species($id: Int!) { species(id: $id) { id } }\n',
     });
     const state = createPluginState({ virtual: false });
     await runConfig(state, { root: dir });
@@ -288,7 +380,7 @@ describe('a page document edited under the dev server', () => {
     };
     await runConfigureServer(state, server, context());
 
-    const document = join(dir, 'app/pages/species/[id].gql');
+    const document = join(dir, 'app/pages/species/[id].page.gql');
     await writeFile(
       document,
       'query Species($id: Int!) { site species(id: $id) { id } }\n',

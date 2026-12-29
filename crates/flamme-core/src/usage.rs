@@ -14,18 +14,19 @@ use crate::contract::ArtifactKind;
 use crate::diagnostics::{Diagnostic, DiagnosticInput, SourceLocation, create_diagnostic};
 use crate::extract::{DocumentSurface, RawDocument, extract_project};
 use crate::graphql::ast::{
-    Argument, Definition, Directive, Selection, SelectionSet, TypeDefinition, TypeNode,
-    TypeSystemDefinition, Value,
+    Argument, Definition, Directive, Document, FragmentDefinition, Loc, OperationType, Selection,
+    SelectionSet, TypeDefinition, TypeNode, TypeSystemDefinition, Value,
 };
 use crate::graphql::print_value;
 use crate::ir::root_type_of;
 use crate::naming::compare_names;
+use crate::offsets::{Offset, SourceText, location_at_indexed};
 use crate::request::SchemaInput;
 use crate::schema::{SchemaIndex, SchemaIndexOptions, SchemaTypeKind, build_schema_index, type_ref_string};
 use crate::session::load_source_files;
 use crate::validate::{
     DocumentIndex, ValidateOptions, collect_spread_names, deprecation_reason, document_location,
-    prepare_project, validate_project,
+    file_offset_of, prepare_project, validate_project,
 };
 
 /// Schema type kind as reported in usage entries.
@@ -71,11 +72,32 @@ pub struct UsageSite {
     pub line: u32,
     /// 1-based column number of the authored token.
     pub column: u32,
+    /// Host-file 1-based UTF-16 end line of the authored token (in-process callers such as `flamme-lsp`).
+    #[serde(skip)]
+    pub end_line: u32,
+    /// Host-file 1-based UTF-16 end column (exclusive) of the authored token (in-process callers such as `flamme-lsp`).
+    #[serde(skip)]
+    pub end_column: u32,
     /// Response alias when the selection aliased the schema field.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub alias: Option<String>,
     /// Sorted unique authored operations that transitively reach this site.
     pub operations: Vec<String>,
+}
+
+/// One authored token span for a fragment spread or schema type reference.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ReferenceSpan {
+    /// Project-relative POSIX file path.
+    pub file: String,
+    /// 1-based UTF-16 start line.
+    pub line: u32,
+    /// 1-based UTF-16 start column.
+    pub column: u32,
+    /// 1-based UTF-16 end line.
+    pub end_line: u32,
+    /// 1-based UTF-16 end column (exclusive).
+    pub end_column: u32,
 }
 
 /// Usage record for one schema coordinate (`Type.field`, `Enum.VALUE`, `Input.field`, `Union.Member`).
@@ -159,6 +181,10 @@ pub struct UsageIndex {
     pub available_types: Vec<String>,
     /// Number of authored documents analyzed (excluding `DocumentSurface::Composed`).
     pub documents: usize,
+    /// Authored fragment spread sites (`...FragmentName`), keyed by fragment name.
+    pub fragment_spreads: BTreeMap<String, Vec<ReferenceSpan>>,
+    /// Authored schema type references (`on Type`, `$var: Type`), keyed by type name.
+    pub type_references: BTreeMap<String, Vec<ReferenceSpan>>,
 }
 
 impl UsageIndex {
@@ -177,55 +203,47 @@ impl UsageIndex {
         let (mut entries, lookup, available_types) = seed_schema_entries(schema);
         let directive_args = collect_directive_arguments(schema);
         let fragment_ops = compute_fragment_operations(&authored_docs, index);
+        let mut fragment_spreads: BTreeMap<String, Vec<ReferenceSpan>> = BTreeMap::new();
+        let mut type_references: BTreeMap<String, Vec<ReferenceSpan>> = BTreeMap::new();
 
         let mut collector = UsageCollector {
-            schema,
             documents,
             index,
-            directive_args: &directive_args,
             entries: &mut entries,
             lookup: &lookup,
+            fragment_spreads: &mut fragment_spreads,
+            type_references: &mut type_references,
+            current_line_index: Vec::new(),
         };
 
         for doc in &authored_docs {
             let Some(definition) = doc.ast.definitions.first() else {
                 continue;
             };
-            match definition {
-                Definition::Operation(op) => {
-                    let root_type = root_type_of(doc.kind, schema);
-                    let ops = vec![doc.name.clone()];
-                    collector.walk_directives(doc, &op.directives, &ops);
-                    for var in &op.variable_definitions {
-                        collector.walk_directives(doc, &var.directives, &ops);
-                        if let Some(default) = &var.default_value {
-                            collector.walk_value(doc, default, &var.type_node, &ops);
-                        }
-                    }
-                    collector.walk_selection_set(doc, &root_type, &op.selection_set, &ops);
-                }
-                Definition::Fragment(frag) => {
-                    let ops = fragment_ops.get(&doc.name).cloned().unwrap_or_default();
-                    collector.walk_directives(doc, &frag.directives, &ops);
-                    for var in &frag.variable_definitions {
-                        collector.walk_directives(doc, &var.directives, &ops);
-                        if let Some(default) = &var.default_value {
-                            collector.walk_value(doc, default, &var.type_node, &ops);
-                        }
-                    }
-                    collector.walk_selection_set(
-                        doc,
-                        &frag.type_condition.name.value,
-                        &frag.selection_set,
-                        &ops,
-                    );
-                }
-                Definition::TypeSystem(_) => {}
-            }
+            collector.current_line_index = doc.source.build_line_index();
+            let ops = match definition {
+                Definition::Operation(_) => vec![doc.name.clone()],
+                Definition::Fragment(_) => fragment_ops.get(&doc.name).cloned().unwrap_or_default(),
+                Definition::TypeSystem(_) => continue,
+            };
+            let mut sink = ProjectUsageSink {
+                collector: &mut collector,
+                doc,
+                operations: &ops,
+            };
+            walk_definition(schema, &directive_args, definition, &mut sink);
         }
 
         for entry in &mut entries {
             finalize_entry(entry);
+        }
+        for spans in fragment_spreads.values_mut() {
+            spans.sort();
+            spans.dedup();
+        }
+        for spans in type_references.values_mut() {
+            spans.sort();
+            spans.dedup();
         }
 
         let overlaps = if include_overlaps {
@@ -239,6 +257,8 @@ impl UsageIndex {
             overlaps,
             available_types,
             documents: authored_docs.len(),
+            fragment_spreads,
+            type_references,
         }
     }
 }
@@ -400,7 +420,7 @@ fn seed_schema_entries(
     schema: &SchemaIndex,
 ) -> (Vec<UsageEntry>, HashMap<(String, String), usize>, Vec<String>) {
     let enum_deprecations = collect_enum_deprecations(schema);
-    let user_sdl_len = schema.sdl.len() as u32;
+    let user_sdl_len = SourceText::new(&schema.sdl).utf16_len();
 
     let mut entries = Vec::new();
     let mut available_types = Vec::new();
@@ -509,19 +529,63 @@ fn seed_schema_entries(
     (entries, lookup, available_types)
 }
 
-fn collect_directive_arguments(schema: &SchemaIndex) -> HashMap<(String, String), TypeNode> {
+fn collect_directive_arguments(schema: &SchemaIndex) -> HashMap<(&str, &str), &TypeNode> {
     let mut map = HashMap::new();
     for def in &schema.document.definitions {
         if let TypeSystemDefinition::Directive(dir) = def {
             for arg in &dir.arguments {
-                map.insert(
-                    (dir.name.value.clone(), arg.name.value.clone()),
-                    arg.type_node.clone(),
-                );
+                map.insert((dir.name.value.as_str(), arg.name.value.as_str()), &arg.type_node);
             }
         }
     }
     map
+}
+
+/// Reusable per-schema extractor for standalone GraphQL documents (such as persisted
+/// manifest operations) that reuses the seeded schema coordinates instead of re-seeding
+/// the full schema once per operation.
+pub(crate) struct DocumentUsageExtractor<'a> {
+    schema: &'a SchemaIndex,
+    coord_types: HashMap<(&'a str, &'a str), &'a str>,
+    directive_args: HashMap<(&'a str, &'a str), &'a TypeNode>,
+}
+
+impl<'a> DocumentUsageExtractor<'a> {
+    /// Builds an extractor from a compiled schema and its already-seeded [`UsageIndex`].
+    pub(crate) fn new(schema: &'a SchemaIndex, baseline: &'a UsageIndex) -> Self {
+        let mut coord_types = HashMap::with_capacity(baseline.entries.len());
+        for entry in &baseline.entries {
+            coord_types.insert(
+                (entry.parent_type.as_str(), entry.name.as_str()),
+                entry.type_name.as_str(),
+            );
+        }
+        Self {
+            schema,
+            coord_types,
+            directive_args: collect_directive_arguments(schema),
+        }
+    }
+
+    /// Extracts `(used_coordinates, used_types)` for one standalone GraphQL document.
+    pub(crate) fn extract(&self, document: &Document) -> (HashSet<(String, String)>, HashSet<String>) {
+        let mut fragments: HashMap<&str, &FragmentDefinition> = HashMap::new();
+        for def in &document.definitions {
+            if let Definition::Fragment(frag) = def {
+                fragments.insert(frag.name.value.as_str(), frag);
+            }
+        }
+        let mut sink = DocumentUsageSink {
+            coord_types: &self.coord_types,
+            fragments: &fragments,
+            coordinates: HashSet::new(),
+            used_types: HashSet::new(),
+        };
+        for def in &document.definitions {
+            walk_definition(self.schema, &self.directive_args, def, &mut sink);
+        }
+        (sink.coordinates, sink.used_types)
+    }
 }
 
 pub(crate) fn collect_enum_deprecations(schema: &SchemaIndex) -> HashMap<(String, String), String> {
@@ -599,32 +663,57 @@ pub(crate) fn compute_fragment_operations(
 }
 
 struct UsageCollector<'a> {
-    schema: &'a SchemaIndex,
     documents: &'a [RawDocument],
     index: &'a DocumentIndex,
-    directive_args: &'a HashMap<(String, String), TypeNode>,
     entries: &'a mut [UsageEntry],
     lookup: &'a HashMap<(String, String), usize>,
+    fragment_spreads: &'a mut BTreeMap<String, Vec<ReferenceSpan>>,
+    type_references: &'a mut BTreeMap<String, Vec<ReferenceSpan>>,
+    current_line_index: Vec<Offset>,
 }
 
 impl<'a> UsageCollector<'a> {
-    fn walk_directives(
-        &mut self,
-        doc: &RawDocument,
-        directives: &[Directive],
-        operations: &[String],
-    ) {
-        for directive in directives {
-            for arg in &directive.arguments {
-                if let Some(arg_type) = self
-                    .directive_args
-                    .get(&(directive.name.value.clone(), arg.name.value.clone()))
-                {
-                    let arg_type = arg_type.clone();
-                    self.walk_value(doc, &arg.value, &arg_type, operations);
-                }
-            }
+    fn span_of(&self, doc: &RawDocument, loc: Option<Loc>) -> (SourceLocation, u32, u32) {
+        let start_local = loc.map(|l| l.start).unwrap_or(0);
+        let end_local = loc.map(|l| l.end).unwrap_or(start_local);
+        let start_file = file_offset_of(doc, start_local);
+        let end_file = file_offset_of(doc, end_local).max(start_file);
+        let start_loc = location_at_indexed(
+            &self.current_line_index,
+            doc.source.utf16_len(),
+            &doc.relative_path,
+            start_file,
+            1,
+        );
+        let end_loc = location_at_indexed(
+            &self.current_line_index,
+            doc.source.utf16_len(),
+            &doc.relative_path,
+            end_file,
+            1,
+        );
+        (start_loc, end_loc.line, end_loc.column)
+    }
+
+    fn reference_span(&self, doc: &RawDocument, loc: Option<Loc>) -> ReferenceSpan {
+        let (start_loc, end_line, end_column) = self.span_of(doc, loc);
+        ReferenceSpan {
+            file: start_loc.file,
+            line: start_loc.line,
+            column: start_loc.column,
+            end_line,
+            end_column,
         }
+    }
+
+    fn record_fragment_spread(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
+        let span = self.reference_span(doc, loc);
+        self.fragment_spreads.entry(name.to_string()).or_default().push(span);
+    }
+
+    fn record_type_reference(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
+        let span = self.reference_span(doc, loc);
+        self.type_references.entry(name.to_string()).or_default().push(span);
     }
 
     fn record(
@@ -632,191 +721,334 @@ impl<'a> UsageCollector<'a> {
         parent_type: &str,
         member: &str,
         doc: &RawDocument,
-        loc: Option<crate::graphql::ast::Loc>,
+        loc: Option<Loc>,
         alias: Option<String>,
         operations: &[String],
     ) {
         let Some(&idx) = self.lookup.get(&(parent_type.to_string(), member.to_string())) else {
             return;
         };
-        let where_ = document_location(doc, loc);
+        let (where_, end_line, end_column) = self.span_of(doc, loc);
         self.entries[idx].sites.push(UsageSite {
             document: doc.name.clone(),
             kind: doc.kind,
             file: where_.file,
             line: where_.line,
             column: where_.column,
+            end_line,
+            end_column,
             alias,
             operations: operations.to_vec(),
         });
     }
+}
 
-    fn record_union_condition(
+trait UsageSink {
+    fn record_coordinate(
         &mut self,
-        union_type: &str,
-        condition: &str,
-        doc: &RawDocument,
-        loc: Option<crate::graphql::ast::Loc>,
-        operations: &[String],
+        parent_type: &str,
+        member: &str,
+        loc: Option<Loc>,
+        alias: Option<String>,
+    );
+    fn record_fragment_spread(&mut self, _name: &str, _loc: Option<Loc>) {}
+    fn record_type_reference(&mut self, _name: &str, _loc: Option<Loc>) {}
+    fn fragment_type_condition(&self, name: &str) -> Option<&str>;
+    fn fragment_var_type(&self, frag_name: &str, arg_name: &str) -> Option<&TypeNode>;
+}
+
+struct ProjectUsageSink<'a, 'b> {
+    collector: &'b mut UsageCollector<'a>,
+    doc: &'a RawDocument,
+    operations: &'b [String],
+}
+
+impl UsageSink for ProjectUsageSink<'_, '_> {
+    fn record_coordinate(
+        &mut self,
+        parent_type: &str,
+        member: &str,
+        loc: Option<Loc>,
+        alias: Option<String>,
     ) {
-        let Some(ty) = self.schema.named_type(union_type) else {
+        self.collector
+            .record(parent_type, member, self.doc, loc, alias, self.operations);
+    }
+
+    fn record_fragment_spread(&mut self, name: &str, loc: Option<Loc>) {
+        self.collector.record_fragment_spread(name, self.doc, loc);
+    }
+
+    fn record_type_reference(&mut self, name: &str, loc: Option<Loc>) {
+        self.collector.record_type_reference(name, self.doc, loc);
+    }
+
+    fn fragment_type_condition(&self, name: &str) -> Option<&str> {
+        self.collector
+            .index
+            .fragments
+            .get(name)
+            .map(|frag| frag.type_condition.as_str())
+    }
+
+    fn fragment_var_type(&self, frag_name: &str, arg_name: &str) -> Option<&TypeNode> {
+        let frag_node = self
+            .collector
+            .index
+            .fragment_node(self.collector.documents, frag_name)?;
+        frag_node
+            .variable_definitions
+            .iter()
+            .find(|v| v.variable.name.value == arg_name)
+            .map(|v| &v.type_node)
+    }
+}
+
+struct DocumentUsageSink<'a, 'doc> {
+    coord_types: &'a HashMap<(&'a str, &'a str), &'a str>,
+    fragments: &'a HashMap<&'doc str, &'doc FragmentDefinition>,
+    coordinates: HashSet<(String, String)>,
+    used_types: HashSet<String>,
+}
+
+impl UsageSink for DocumentUsageSink<'_, '_> {
+    fn record_coordinate(
+        &mut self,
+        parent_type: &str,
+        member: &str,
+        _loc: Option<Loc>,
+        _alias: Option<String>,
+    ) {
+        let Some(&type_name) = self.coord_types.get(&(parent_type, member)) else {
             return;
         };
-        if ty.kind != SchemaTypeKind::Union {
-            return;
+        self.coordinates
+            .insert((parent_type.to_string(), member.to_string()));
+        self.used_types.insert(parent_type.to_string());
+        let unwrapped = type_name.trim_matches(|c| c == '[' || c == ']' || c == '!');
+        self.used_types.insert(unwrapped.to_string());
+    }
+
+    fn fragment_type_condition(&self, name: &str) -> Option<&str> {
+        self.fragments
+            .get(name)
+            .map(|frag| frag.type_condition.name.value.as_str())
+    }
+
+    fn fragment_var_type(&self, frag_name: &str, arg_name: &str) -> Option<&TypeNode> {
+        let frag = self.fragments.get(frag_name)?;
+        frag.variable_definitions
+            .iter()
+            .find(|v| v.variable.name.value == arg_name)
+            .map(|v| &v.type_node)
+    }
+}
+
+fn walk_definition(
+    schema: &SchemaIndex,
+    directive_args: &HashMap<(&str, &str), &TypeNode>,
+    definition: &Definition,
+    sink: &mut dyn UsageSink,
+) {
+    match definition {
+        Definition::Operation(op) => {
+            let kind = match op.operation {
+                OperationType::Query => ArtifactKind::Query,
+                OperationType::Mutation => ArtifactKind::Mutation,
+                OperationType::Subscription => ArtifactKind::Subscription,
+            };
+            let root_type = root_type_of(kind, schema);
+            walk_directives(schema, directive_args, &op.directives, sink);
+            for var in &op.variable_definitions {
+                let named = var.type_node.named_type();
+                sink.record_type_reference(&named.name.value, named.name.loc);
+                walk_directives(schema, directive_args, &var.directives, sink);
+                if let Some(default) = &var.default_value {
+                    walk_value(schema, default, &var.type_node, sink);
+                }
+            }
+            walk_selection_set(schema, directive_args, &root_type, &op.selection_set, sink);
         }
-        if ty.union_types.iter().any(|member| member == condition) {
-            self.record(union_type, condition, doc, loc, None, operations);
-            return;
+        Definition::Fragment(frag) => {
+            sink.record_type_reference(
+                &frag.type_condition.name.value,
+                frag.type_condition.name.loc,
+            );
+            walk_directives(schema, directive_args, &frag.directives, sink);
+            for var in &frag.variable_definitions {
+                let named = var.type_node.named_type();
+                sink.record_type_reference(&named.name.value, named.name.loc);
+                walk_directives(schema, directive_args, &var.directives, sink);
+                if let Some(default) = &var.default_value {
+                    walk_value(schema, default, &var.type_node, sink);
+                }
+            }
+            walk_selection_set(
+                schema,
+                directive_args,
+                &frag.type_condition.name.value,
+                &frag.selection_set,
+                sink,
+            );
         }
-        if self.schema.type_kind(condition) == Some(SchemaTypeKind::Interface) {
-            let matching: Vec<String> = ty
-                .union_types
-                .iter()
-                .filter(|member| self.schema.interfaces_of(member).iter().any(|i| i == condition))
-                .cloned()
-                .collect();
-            for member in matching {
-                self.record(union_type, &member, doc, loc, None, operations);
+        Definition::TypeSystem(_) => {}
+    }
+}
+
+fn walk_directives(
+    schema: &SchemaIndex,
+    directive_args: &HashMap<(&str, &str), &TypeNode>,
+    directives: &[Directive],
+    sink: &mut dyn UsageSink,
+) {
+    for directive in directives {
+        for arg in &directive.arguments {
+            if let Some(&arg_type) =
+                directive_args.get(&(directive.name.value.as_str(), arg.name.value.as_str()))
+            {
+                walk_value(schema, &arg.value, arg_type, sink);
             }
         }
     }
+}
 
-    fn walk_selection_set(
-        &mut self,
-        doc: &RawDocument,
-        parent_type: &str,
-        selection_set: &SelectionSet,
-        operations: &[String],
-    ) {
-        for selection in &selection_set.selections {
-            match selection {
-                Selection::Field(field) => {
-                    self.walk_directives(doc, &field.directives, operations);
-                    let field_name = field.name.value.as_str();
-                    if field_name.starts_with("__") {
-                        continue;
-                    }
-                    let alias = field.alias.as_ref().map(|name| name.value.clone());
-                    self.record(
-                        parent_type,
-                        field_name,
-                        doc,
-                        field.name.loc.or(field.loc),
-                        alias,
-                        operations,
-                    );
-                    for arg in &field.arguments {
-                        if let Some(arg_type) =
-                            self.schema.argument_type(parent_type, field_name, &arg.name.value)
-                        {
-                            let arg_type = arg_type.clone();
-                            self.walk_value(doc, &arg.value, &arg_type, operations);
-                        }
-                    }
-                    if let Some(sub) = &field.selection_set {
-                        if let Some(field_type) = self.schema.field_type(parent_type, field_name) {
-                            let next_parent = field_type.named_type().name.value.clone();
-                            self.walk_selection_set(doc, &next_parent, sub, operations);
-                        }
+fn record_union_condition(
+    schema: &SchemaIndex,
+    union_type: &str,
+    condition: &str,
+    loc: Option<Loc>,
+    sink: &mut dyn UsageSink,
+) {
+    let Some(ty) = schema.named_type(union_type) else {
+        return;
+    };
+    if ty.kind != SchemaTypeKind::Union {
+        return;
+    }
+    if ty.union_types.iter().any(|member| member == condition) {
+        sink.record_coordinate(union_type, condition, loc, None);
+        return;
+    }
+    if schema.type_kind(condition) == Some(SchemaTypeKind::Interface) {
+        for member in &ty.union_types {
+            if schema.interfaces_of(member).iter().any(|i| i == condition) {
+                sink.record_coordinate(union_type, member, loc, None);
+            }
+        }
+    }
+}
+
+fn walk_selection_set(
+    schema: &SchemaIndex,
+    directive_args: &HashMap<(&str, &str), &TypeNode>,
+    parent_type: &str,
+    selection_set: &SelectionSet,
+    sink: &mut dyn UsageSink,
+) {
+    for selection in &selection_set.selections {
+        match selection {
+            Selection::Field(field) => {
+                walk_directives(schema, directive_args, &field.directives, sink);
+                let field_name = field.name.value.as_str();
+                if field_name.starts_with("__") {
+                    continue;
+                }
+                let alias = field.alias.as_ref().map(|name| name.value.clone());
+                sink.record_coordinate(
+                    parent_type,
+                    field_name,
+                    field.name.loc.or(field.loc),
+                    alias,
+                );
+                for arg in &field.arguments {
+                    if let Some(arg_type) =
+                        schema.argument_type(parent_type, field_name, &arg.name.value)
+                    {
+                        walk_value(schema, &arg.value, arg_type, sink);
                     }
                 }
-                Selection::InlineFragment(inline) => {
-                    self.walk_directives(doc, &inline.directives, operations);
-                    let target = match &inline.type_condition {
-                        Some(cond) => {
-                            self.record_union_condition(
-                                parent_type,
-                                &cond.name.value,
-                                doc,
-                                cond.name.loc.or(inline.loc),
-                                operations,
-                            );
-                            cond.name.value.as_str()
-                        }
-                        None => parent_type,
-                    };
-                    self.walk_selection_set(doc, target, &inline.selection_set, operations);
+                if let Some(sub) = &field.selection_set
+                    && let Some(field_type) = schema.field_type(parent_type, field_name)
+                {
+                    let next_parent = field_type.named_type().name.value.as_str();
+                    walk_selection_set(schema, directive_args, next_parent, sub, sink);
                 }
-                Selection::FragmentSpread(spread) => {
-                    self.walk_directives(doc, &spread.directives, operations);
-                    if let Some(frag_def) = self.index.fragments.get(&spread.name.value) {
-                        let condition = frag_def.type_condition.clone();
-                        self.record_union_condition(
-                            parent_type,
-                            &condition,
-                            doc,
-                            spread.name.loc.or(spread.loc),
-                            operations,
-                        );
+            }
+            Selection::InlineFragment(inline) => {
+                walk_directives(schema, directive_args, &inline.directives, sink);
+                let target = match &inline.type_condition {
+                    Some(cond) => {
+                        let cond_loc = cond.name.loc.or(inline.loc);
+                        sink.record_type_reference(&cond.name.value, cond_loc);
+                        record_union_condition(schema, parent_type, &cond.name.value, cond_loc, sink);
+                        cond.name.value.as_str()
                     }
-                    if !spread.arguments.is_empty() {
-                        if let Some(frag_node) =
-                            self.index.fragment_node(self.documents, &spread.name.value)
+                    None => parent_type,
+                };
+                walk_selection_set(schema, directive_args, target, &inline.selection_set, sink);
+            }
+            Selection::FragmentSpread(spread) => {
+                walk_directives(schema, directive_args, &spread.directives, sink);
+                let spread_loc = spread.name.loc.or(spread.loc);
+                sink.record_fragment_spread(&spread.name.value, spread_loc);
+                if let Some(condition) = sink.fragment_type_condition(&spread.name.value).map(str::to_string) {
+                    record_union_condition(schema, parent_type, &condition, spread_loc, sink);
+                }
+                if !spread.arguments.is_empty() {
+                    for arg in &spread.arguments {
+                        if let Some(var_type) =
+                            sink.fragment_var_type(&spread.name.value, &arg.name.value).cloned()
                         {
-                            for arg in &spread.arguments {
-                                if let Some(var_def) = frag_node
-                                    .variable_definitions
-                                    .iter()
-                                    .find(|v| v.variable.name.value == arg.name.value)
-                                {
-                                    let var_type = var_def.type_node.clone();
-                                    self.walk_value(doc, &arg.value, &var_type, operations);
-                                }
-                            }
+                            walk_value(schema, &arg.value, &var_type, sink);
                         }
                     }
                 }
             }
         }
     }
+}
 
-    fn walk_value(
-        &mut self,
-        doc: &RawDocument,
-        value: &Value,
-        expected_type: &TypeNode,
-        operations: &[String],
-    ) {
-        match value {
-            Value::ListValue { values, .. } => {
-                let inner = unwrap_list_element(expected_type);
-                for item in values {
-                    self.walk_value(doc, item, inner, operations);
-                }
+fn walk_value(
+    schema: &SchemaIndex,
+    value: &Value,
+    expected_type: &TypeNode,
+    sink: &mut dyn UsageSink,
+) {
+    match value {
+        Value::ListValue { values, .. } => {
+            let inner = unwrap_list_element(expected_type);
+            for item in values {
+                walk_value(schema, item, inner, sink);
             }
-            Value::ObjectValue { fields, .. } => {
-                let input_name = expected_type.named_type().name.value.clone();
-                if self.schema.type_kind(&input_name) != Some(SchemaTypeKind::InputObject) {
-                    return;
-                }
-                for obj_field in fields {
-                    self.record(
-                        &input_name,
-                        &obj_field.name.value,
-                        doc,
-                        obj_field.name.loc.or(obj_field.loc),
-                        None,
-                        operations,
-                    );
-                    let next_type = self
-                        .schema
-                        .named_type(&input_name)
-                        .and_then(|ty| ty.fields.iter().find(|f| f.name == obj_field.name.value))
-                        .map(|f| f.type_node.clone());
-                    if let Some(field_type) = next_type {
-                        self.walk_value(doc, &obj_field.value, &field_type, operations);
-                    }
-                }
-            }
-            Value::EnumValue { value: enum_val, loc } => {
-                let enum_name = expected_type.named_type().name.value.clone();
-                if self.schema.type_kind(&enum_name) == Some(SchemaTypeKind::Enum) {
-                    self.record(&enum_name, enum_val, doc, *loc, None, operations);
-                }
-            }
-            _ => {}
         }
+        Value::ObjectValue { fields, .. } => {
+            let input_name = expected_type.named_type().name.value.as_str();
+            if schema.type_kind(input_name) != Some(SchemaTypeKind::InputObject) {
+                return;
+            }
+            for obj_field in fields {
+                sink.record_coordinate(
+                    input_name,
+                    &obj_field.name.value,
+                    obj_field.name.loc.or(obj_field.loc),
+                    None,
+                );
+                if let Some(field_type) = schema
+                    .named_type(input_name)
+                    .and_then(|ty| ty.fields.iter().find(|f| f.name == obj_field.name.value))
+                    .map(|f| &f.type_node)
+                {
+                    walk_value(schema, &obj_field.value, field_type, sink);
+                }
+            }
+        }
+        Value::EnumValue { value: enum_val, loc } => {
+            let enum_name = expected_type.named_type().name.value.as_str();
+            if schema.type_kind(enum_name) == Some(SchemaTypeKind::Enum) {
+                sink.record_coordinate(enum_name, enum_val, *loc, None);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1454,5 +1686,43 @@ input SearchFilter {
             "filter with conflicting literal region KANTO vs JOHTO must not overlap despite variable query: {:?}",
             index.overlaps
         );
+    }
+
+    #[test]
+    fn document_usage_extractor_isolates_local_fragments_and_captures_union_enum_and_input_usage() {
+        let cfg = base_config();
+        let schema = build_schema_index(
+            TEST_SCHEMA,
+            &SchemaIndexOptions::from_config(&cfg),
+            "schema.graphql",
+        )
+        .expect("schema");
+        let prepared = prepare_project(&cfg, &schema, &[]);
+        let baseline = UsageIndex::build(&schema, &[], &prepared.index, false);
+        let extractor = DocumentUsageExtractor::new(&schema, &baseline);
+
+        let op_species = crate::graphql::parse_document(
+            "query OpSpecies { search(filter: { region: JOHTO, query: \"a\" }) { ...Shared } } fragment Shared on Species { id name }",
+        )
+        .expect("op_species parses");
+        let op_trainer = crate::graphql::parse_document(
+            "query OpTrainer { search(filter: { region: KANTO }) { ...Shared } } fragment Shared on Trainer { id badgeCount }",
+        )
+        .expect("op_trainer parses");
+
+        let (species_coords, species_types) = extractor.extract(&op_species);
+        let (trainer_coords, trainer_types) = extractor.extract(&op_trainer);
+
+        assert!(species_coords.contains(&("SearchResult".into(), "Species".into())));
+        assert!(!species_coords.contains(&("SearchResult".into(), "Trainer".into())));
+        assert!(species_coords.contains(&("SearchFilter".into(), "query".into())));
+        assert!(species_coords.contains(&("Region".into(), "JOHTO".into())));
+        assert!(species_types.contains("Species"));
+
+        assert!(trainer_coords.contains(&("SearchResult".into(), "Trainer".into())));
+        assert!(!trainer_coords.contains(&("SearchResult".into(), "Species".into())));
+        assert!(!trainer_coords.contains(&("SearchFilter".into(), "query".into())));
+        assert!(!trainer_coords.contains(&("Region".into(), "JOHTO".into())));
+        assert!(trainer_types.contains("Trainer"));
     }
 }

@@ -26,6 +26,12 @@ export interface RecordModuleLike {
   readonly exports?: readonly string[];
 }
 
+/** Explicit lifecycle state for lazy serve-mode preparation (e.g. Vitest). */
+export type PreparationState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'preparing'; readonly promise: Promise<void> }
+  | { readonly status: 'ready' };
+
 /** Shared plugin state, created by {@link createPluginState}. */
 export interface PluginState {
   /** The user's plugin options. */
@@ -59,8 +65,6 @@ export interface PluginState {
   contentHashes: Map<string, string>;
   /** In-memory emitted files keyed by `runtimeDir`-relative posix path (`artifacts/Info.ts`, `runtime.ts`, `routes.ts`). */
   emittedFiles: Map<string, string>;
-  /** Local schema file paths configured by the project or its clients. */
-  schemaFiles: Set<string>;
   /** Document names per source file, for the HMR ownership rule. */
   documentFiles: Map<string, Set<string>>;
   /**
@@ -78,6 +82,10 @@ export interface PluginState {
   server: DevServerLike | undefined;
   /** The HMR runner, once `configureServer` ran. */
   runner: HmrRunner | undefined;
+  /** The `runtimeDir` captured into Vite's alias entries during `config`. */
+  injectedRuntimeDir: string | undefined;
+  /** Lazy preparation lifecycle for serve hosts without `configureServer` (such as Vitest). */
+  lazyPreparation: PreparationState;
 }
 
 /** Creates the shared state for one `flamme()` call. */
@@ -97,13 +105,14 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     hashes: new Map(),
     contentHashes: new Map(),
     emittedFiles: new Map(),
-    schemaFiles: new Set(),
     documentFiles: new Map(),
     recordModules: new Map(),
     ownWrites: new Map(),
     warn: undefined,
     server: undefined,
     runner: undefined,
+    injectedRuntimeDir: undefined,
+    lazyPreparation: { status: 'idle' },
   };
 }
 

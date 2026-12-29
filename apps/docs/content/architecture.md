@@ -69,15 +69,17 @@ Components never touch raw GraphQL strings or `fetch`; they read reactive Vue re
 runtime-flow
 :::
 
-| Layer            | Package                                         | Role                                                     |
-| ---------------- | ----------------------------------------------- | -------------------------------------------------------- |
-| Document         | App source                                      | `.gql` files and `<fragment>` SFC blocks                 |
-| Artifact         | Compiled (`@flamme-graphql/runtime` types)      | `raw`, SHA-256 `hash`, `selection`, policies, directives |
-| Client           | `@flamme-graphql/runtime`                       | Plugin pipeline, request dedupe, refcounted stores       |
-| Normalized cache | `@flamme-graphql/runtime`                       | `Type:key` store with field-level dirty tracking         |
-| Composables      | `@flamme-graphql/vue`, `@flamme-graphql/router` | `useQuery`, `useFragment`, `useMutation`, `usePageQuery` |
+| Layer            | Package                                         | Role                                                                     |
+| ---------------- | ----------------------------------------------- | ------------------------------------------------------------------------ |
+| Document         | App source                                      | `.gql` files and `<fragment>` SFC blocks                                 |
+| Artifact         | Compiled (`@flamme-graphql/runtime` types)      | `raw`, SHA-256 `hash`, `selection`, policies, directives                 |
+| Client           | `@flamme-graphql/runtime`                       | Plugin pipeline, request dedupe, refcounted stores                       |
+| Normalized cache | `@flamme-graphql/runtime`                       | `Type:key` store with field-level dirty tracking                         |
+| Composables      | `@flamme-graphql/vue`, `@flamme-graphql/router` | `useQuery`, `useFragment`, `useFragments`, `useMutation`, `usePageQuery` |
 
 Every request passes through five client plugin stages (`start`, `beforeNetwork`, `network`, `afterNetwork`, `end`, plus `cleanup`) in fixed order: `cachePlugin`, `fetchPlugin`, the operation-kind plugin, custom plugins, and `throwOnError` last. Built-in transports cover HTTP + `@defer`/`@stream` (`createFetchTransport`), `graphql-transport-ws` (`createWebSocketTransport`), and `graphql-sse` (`createSseTransport`). Subscriptions write into the same normalized cache as queries and mutations.
+
+`@flamme-graphql/vue` and `@flamme-graphql/router` build on standard Vue reactivity and dependency injection with no Vapor-only runtime calls. Walkthroughs default to Vue 3.6 Vapor (`createVaporApp`, `createVaporSSRApp`, `<script setup vapor>`, `useDeferred`), while standard Vue VDOM apps (`createApp`, `createSSRApp`, `<script setup>`, standard `RouterView` from `vue-router`, and either `<Deferred>` or `useDeferred`) work out of the box.
 
 ## Routes, layouts, and composed loaders
 
@@ -113,7 +115,7 @@ Package dependencies stay strictly acyclic so compiler code never enters browser
 | -------------------------------- | ------------------------------------------------------------------------------ |
 | `@flamme-graphql/runtime`        | Zero-dependency cache, client, and transports (plus `/core` minimal SSR entry) |
 | `@flamme-graphql/core`           | Node-only wrapper around the native Rust compiler                              |
-| `@flamme-graphql/vue`, `router`  | Vue Vapor composables and `vue-router` data loaders                            |
+| `@flamme-graphql/vue`, `router`  | Vue composables (Vapor and standard VDOM) and `vue-router` data loaders        |
 | `@flamme-graphql/local`          | Local-first persistence and offline queue `ClientPlugin`                       |
 | `@flamme-graphql/content-mapper` | TypeScript content mapper and Vue `<fragment>` plugin                          |
 | `@flamme-graphql/vite`           | In-memory virtual modules and HMR integration                                  |

@@ -93,7 +93,7 @@ backend. Each of these is listed in `apps/docs/content/limitations.md` (§13.8).
 | `@flamme-graphql/core/sfc` | compiler-only | `@vue/compiler-sfc` (optional), `@vizejs/native` (optional) | `analyzeVueSfc`, `SfcScriptBlock`, `SfcCustomBlock`, `SfcAnalysis`, `SfcAnalyzer`, `createVueAnalyzer`, `createVizeAnalyzer`, `SfcAnalyzerName` |
 | `@flamme-graphql/runtime` | no | none | **All artifact and runtime types, and §5/§6 are the authoritative lists** (this row is the summary): types `Artifact`, `ArtifactKind`, `ArtifactData`, `ArtifactInput`, `ArtifactKey`, `SubscriptionSelection`, `FieldSpec`, `FragmentSpec`, `DirectiveSpec`, `GraphQLValue`, `LoadingSpec`, `ListSpec`, `ListOperation`, `PaginationSpec`, `RefetchSpec`, `InputObject`, `CachePolicy`, `DataSource`, `QueryResult`, `QueryLifecycle`, `QueryLifecycleOptions`, `DefaultQueryLifecycle`, `SerializedCache`, `StorageSnapshot`, `FragmentReference`, `FragmentRef`, `FrameKey`, `FragmentKey`, `RecordId`, `Variables`, `FragmentMarker`, `CacheConfig`, `CacheLayer`, `ReadOptions`, `ReadResult`, `WriteOptions`, `WriteResult`, `SubscriptionSpec`, `CacheMessage`, `ListHandle`, `ListSnapshot`, `PageInfo`, `ConnectionSnapshot`, `DocumentStoreOptions`, `SendOptions`, `ObserveOptions`, `QueryOptions`, `MutationOptions`, `ClientConfig`, `ResolvedClientConfig`, `TransportRequest`, `TransportResponse`, `GraphQLResponseError`, `TransportFn`, `SubscribeFn`, `PipelineStage`, `RequestContext`, `ClientPlugin`; values `Client`, `createClient`, `createQueryLifecycle`, `DocumentStore`, `Cache`, `GarbageCollector`, `Pending`, `PendingValue`, `LoadingType`, `isPending`, `isLoaded`, `fragmentKey`, `marshalInputs`, `extractPageInfo`, `cursorHandlers`, plugin factories (`cachePlugin`, `queryPlugin`, `fragmentPlugin`, `mutationPlugin`, `subscriptionPlugin`, `fetchPlugin`, `throwOnError`), and the runtime error classes (`NetworkError`, `HttpError`, `GraphQLHttpError`, `SubscriptionTransportError`, `MissingRecordError`, `MissingFragmentSpreadError`, `UnknownListError`, `UnknownPaginationError`, `SnapshotVersionMismatchError`, `ClientDisposedError`, `SnapshotScopeMismatchError`, `SnapshotLimitExceededError`). Cache internals (`InMemoryStorage`, `CacheSubscriptions`, `ListManager`, `StaleManager`, `DisposalStack`, `RequestRegistry`) are internal to `Cache` and `Client` and are not exported from the public barrel. |
 | `@flamme-graphql/vue` | yes | `vue@3.5.42` | `createFlamme`, `FlammePlugin`, `FLAMME_KEY`, `useFlamme`, `useQuery`, `useFragment`, `useFragments`, `useMutation`, `useSubscription`, `QueryHandle`, `UseQueryOptions`, `FragmentHandle`, `FragmentsHandle`, `MutationHandle`, `MutateOptions`, `SubscriptionHandle`, `FlammeOptions`, `FlammePluginOptions`, `FlammeApp`, `DeepPartial`, `ReactiveQueryLifecycle` (re-exports `isPending`, `isLoaded`, `Pending`, `LoadingType` for template use) |
-| `@flamme-graphql/vite` | yes (bundler layer) | `vite@8.3.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
+| `@flamme-graphql/vite` | yes (bundler layer) | `vite@^7.0.0 || ^8.0.0` | `flamme(options)`, `FlammePluginOptions`, `runCodegen`, `virtualIds` (`\0flamme:manifest`, `\0flamme:auto-routes`) |
 | `@flamme-graphql/cli` | no | `@acid-cat/core-ts`, `@acid-cat/spec-ts` | `flamme` (AcidCat App), `run(argv, io)`, `cliVersion`, `CliIo`, `RunOptions` (bin: `flamme`) |
 | `@flamme-graphql/router` | yes | `vue-router@5.x` (pinned exact) | `queryLoader`, `prefetch`, `QueryLoaderOptions`, `QueryLoader` |
 
@@ -142,7 +142,7 @@ The scaffold already provides the six package directories, `moon.yml` per projec
 | `packages/runtime` | **remove** the `@flamme-graphql/core` dependency; no deps at all |
 | `packages/core` | add deps `graphql@16.x` and `@flamme-graphql/runtime` (type-only imports); add optional peers `@vue/compiler-sfc`, `@vizejs/native`; add export `./sfc`; **add `"types": ["node"]` to `tsconfig.json`/`tsconfig.build.json` and `@types/node` as a devDependency** (the compiler does file I/O and hashing) |
 | `packages/vue` | peer `vue@3.5.42`; dependency `@flamme-graphql/runtime` only; keeps `"types": []` (it must stay environment-neutral) |
-| `packages/vite` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; peer `vite@8.3.0`; optional peers `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
+| `packages/vite` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; peer `vite@^7.0.0 || ^8.0.0`; optional peers `@flamme-graphql/router`, `@vizejs/native`, `@vue/compiler-sfc`; **`"types": ["node"]` + `@types/node` devDependency** |
 | `packages/cli` | deps `@flamme-graphql/core`, `@flamme-graphql/runtime` (types), `@flamme-graphql/core/sfc`; **`"types": ["node"]` + `@types/node` devDependency**; add `"bin": { "flamme": "./dist/bin/bin.js" }` with the source at `packages/cli/src/bin.ts` compiled by the package build (REQ-1.2 forbids a hand-written `.js` entry) |
 | `packages/router` | peer `vue-router@5.0.0` (exact); dependency `@flamme-graphql/runtime`; `vue-router` must be installed in the workspace (it is currently absent, `research/scaffold-verification.md` "Missing tooling") |
 | `apps/pokedex` | deps `@flamme-graphql/vue`, `@flamme-graphql/router`, `vue-router@5.0.0`; devDeps `@flamme-graphql/core` (for `defineConfig`), `@flamme-graphql/vite`, `@flamme-graphql/cli`, `vize` + `@vizejs/vite-plugin` (the second, bundler-neutrality config uses `@vitejs/plugin-vue`, D8) |
@@ -348,6 +348,11 @@ export interface Artifact<
   /** Variables that survive printing but are unused by the operation. */
   readonly stripVariables: readonly string[]
   readonly refetch?: RefetchSpec
+  /** Companion query statically attached for explicit `@refetchable(queryName:)` fragments. */
+  readonly refetchArtifact?: Artifact<'query'>
+  /** Lazy dynamic loader emitted for implicit `Node` / `resolveQuery` refetch companions. */
+  readonly loadRefetchArtifact?: () => Promise<Artifact<'query'>>
+  readonly refetchTarget?: RefetchTargetSpec
   readonly operations?: readonly ListOperation[]
   readonly pluginData: Readonly<Record<string, unknown>>
   /** Queries only. */
@@ -1343,7 +1348,7 @@ record of its own (§4.5, §6.1).
 
 | Injection | Where | Why |
 |---|---|---|
-| `__typename` | every composite selection in `raw`, and in `selection.fields` with `visible: false` | Normalization needs a concrete type to select the key fields and to resolve `abstractFields`; masked reads must not see it, and neither may `$result` `[houdini-architecture.md B.4]` |
+| `__typename` | every composite selection in `raw`, and in `selection.fields` (hidden on implicit concrete selections under default masking; `visible: true` when explicitly authored, on abstract selections with `abstractFields`, or on wire-injected composites/fragments under `defaultFragmentMasking: 'disable'`) | Normalization needs a concrete type to select key fields and resolve `abstractFields`; concrete masked reads hide implicit `__typename`, while explicit selections, abstract narrowing discriminants, and unmasked configs expose it at runtime and in `$result` `[houdini-architecture.md B.4]` |
 | key field (`id`, else `config.types[T].keys`, else `@key`) | every composite that **has** key fields and lacks them in the selection; `visible: true`, `loading` metadata like any user field | A record id must be computable from any payload fragment, including a mutation payload; `$result` must expose it so a component can key a `v-for`. Injected key fields are part of `$result` and of `$data` (§9.2). Non-`id` and composite key sets are required by D4 and covered by unit tests; the example's `SpeciesMove: { keys: ['name'] }` entry is a verified no-op (`research/verification-findings.md` §2) and no PoC behaviour depends on it |
 | nothing at all | a composite whose type has **no** key field available (embedded, §4.5) | The type is stored inline in its parent record and never gets a record id, so there is nothing to compute. Injecting a field that does not exist on the type would be a validation error, and injecting an arbitrary one would invent an identity the schema does not have |
 | ` $fragments` marker (leading space, `fragmentKey`) | runtime, on every masked read of a selection that has `fragments` | The single channel between a parent's data and a child's fragment store; each entry is `{parent, variables}` `[houdini-architecture.md B.5, OPEN QUESTIONS #4]` |
@@ -1351,7 +1356,7 @@ record of its own (§4.5, §6.1).
 | `fragmentAliases` map | every selection with an aliased spread (`@as(name:)`) | One reference per alias, read as a property of the parent shaped like the fragment's `$key`, so one record can carry two bindings of one fragment (§7.15). An alias never propagates to an enclosing selection: it is the spreading document's own property |
 | **clones** of a bound spread | `raw` only | GraphQL has no fragment variables, so each spread of a fragment that declares variables is printed as `<Name>_<hash>` with the bound values substituted (§4.6, §7.15); the parent's inlined fields carry the `keyRaw` the fragment's own read evaluates to |
 | **spread inlining** | every spread, recursively: the fragment's fields are merged into the enclosing selection at the position of the spread | The wire document (`raw`) prints the spread, but the cache must be able to *write* what the server returns, and a masked read must still hide it. Inlining makes both true: the fields are stored, and `visible` decides whether a masked read returns them. Nested spreads inline at their own depth and emit their own `fragments` entry there; a fragment spread twice at different depths inlines and masks independently at each position |
-| **`visible` flags** | every field: `true` for the parent's own selection and for the injected key field; `false`, recursively, for fields that arrived through a masked spread, for the injected `__typename`, and for injected `pageInfo`/`edges`/`cursor`; `true` for a spread carrying `@mask_disable` (or under `defaultFragmentMasking: 'disable'`), whose `fragments` entry is then omitted | `visible` is the entire runtime masking mechanism (§6.4): writes ignore it, masked reads honour it, `$result` excludes what it hides and `$unmasked` includes it. A user-selected `pageInfo` with its `hasNextPage`/`hasPreviousPage` is the user's own field and stays `visible: true`; only a `pageInfo` the compiler injected is invisible |
+| **`visible` flags** | every field: `true` for the parent's own selection (including explicitly authored `__typename`), abstract-selection `__typename`, and the injected key field; `false`, recursively, for fields that arrived through a masked spread, for implicit concrete `__typename` under default masking, and for injected `pageInfo`/`edges`/`cursor`; `true` for a spread carrying `@mask_disable` (or under `defaultFragmentMasking: 'disable'`, including wire-injected `__typename`), whose `fragments` entry is then omitted | `visible` is the entire runtime masking mechanism (§6.4): writes ignore it, masked reads honour it, `$result` excludes what it hides and `$unmasked` includes it. A user-selected `pageInfo` with its `hasNextPage`/`hasPreviousPage` is the user's own field and stays `visible: true`; only a `pageInfo` the compiler injected is invisible |
 | `pageInfo` + `cursor` + `id` + `__typename` | injects into a `@paginate` connection | Cursor bookkeeping needs `pageInfo.{startCursor,endCursor,hasNextPage,hasPreviousPage}` and each edge's `cursor` even when the user did not write them `[houdini-architecture.md B.5]` |
 | `::paginated` on `keyRaw` + `updates` | Infinite pagination only | All pages accumulate under one stable cache key; SinglePage keeps per-cursor keys so back-navigation is a cache hit (D4, `[houdini-architecture.md E.3]`) |
 | `loading` metadata | every `visible` field (and every spread) under a loading state | Drives `getSelection({loading:true})` (which fields become `Pending`) and the generated loading variant (D3) |
@@ -1378,7 +1383,7 @@ import type { CachePolicy } from '@flamme-graphql/runtime'
 
 export interface FlammeConfig {
   /** Path to an SDL file. Relative to `projectDir`. Mutually exclusive with `url`/`schema`. */
-  readonly schemaPath?: string
+  readonly schemaPath?: string | readonly string[]
   /** Introspection JSON file path, or an in-memory SDL string. */
   readonly schema?: string
   /** Endpoint to introspect when no schema file exists. `/graphql` for the PoC fixture. */
@@ -1482,18 +1487,20 @@ export interface CompilerPlugin {
   schema?(schema: SchemaIndex, projectDir: string): void
   /** After the schema, before discovery. A returned promise is awaited. */
   beforeExtract?(context: PluginContext): unknown
+  /** @deprecated Unsupported in the Rust compiler (fails with `FLM2005`); extraction runs in Rust. */
   afterExtract?(documents: RawDocument[], context: PluginContext): unknown
-  /** Observes or replaces one compiled document; `undefined` keeps it. */
+  /** @deprecated Unsupported in the Rust compiler (fails with `FLM2005`); IR lives in Rust. */
   transformDocument?(
     document: IrDocument,
     context: PluginContext,
   ): IrDocument | undefined | Promise<IrDocument | undefined>
+  /** @deprecated Unsupported in the Rust compiler (fails with `FLM2005`); validation runs in Rust. */
   validate?(document: IrDocument, diagnostics: DiagnosticSink): void
   beforeEmit?(context: PluginContext): unknown
   afterEmit?(context: PluginContext): unknown
 }
 
-/** The context every run-level hook receives. `documents` grows while `transformDocument` runs. */
+/** The context every run-level hook receives. */
 export interface PluginContext extends EmitContext {
   readonly documents: readonly IrDocument[]
   readonly rawDocuments: readonly RawDocument[]
@@ -1532,9 +1539,9 @@ Defaults (every option that has one):
 | Option | Default | Why |
 |---|---|---|
 | `schemaPath` | `./schema.graphql` if it exists, else required | Houdini's convention-based fallback `[houdini-architecture.md F]` |
-| `include` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Houdini's default is `src/**/*`; we name extensions so a stray `README.md` is never scanned `[extraction-and-vite.md B.1]` |
+| `include` | `['src/**/*.{vue,ts,tsx,graphql,gql}']` | Houdini's default is `src/**/*`; we name extensions so a stray `README.md` is never scanned `[extraction-and-vite.md B.1]`. `walkFiles` also traverses explicit `../` monorepo sibling prefixes (matched only against explicit `../` patterns). |
 | `exclude` | `['**/*.d.ts', '**/node_modules/**', '<runtimeDir>/**']` | Generated code must never be re-extracted; a feedback loop here is silent |
-| `projectDir` | config file directory | |
+| `projectDir` | config file directory | Resolved relative to `dirname(configFile)` when explicitly set; must be a non-empty string (`FLM2001`). |
 | `runtimeDir` | `.flamme` | §2.4 |
 | `scalars` | `{}` plus built-ins (`String→string`, `ID→string`, `Int/Float→number`, `Boolean→boolean`) | Houdini's mapping, with `config.scalars` taking precedence `[houdini-architecture.md G]` |
 | `types` | `{}` | |
@@ -1582,11 +1589,11 @@ cannot change the artifact shape (the emitter is closed), so the seam is the sta
 | `configResolved` | once per run, before the schema loads | observe the resolved config |
 | `schema` | after the schema index is built, before extraction | observe the index |
 | `beforeExtract` | after the schema, before discovery | observe; read the config |
-| `afterExtract` | once, after discovery and parsing | add a raw document |
-| `transformDocument` | per compiled document, after the IR exists | return a replacement document |
-| `validate` | per document, after every transform | report diagnostics through the sink |
-| `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit` |
-| `afterEmit` | once, after the tree is on disk | observe `ctx.written` |
+| `afterExtract` | mid-compile AST stage | `@deprecated` — unsupported (`FLM2005`; runs in Rust) |
+| `transformDocument` | mid-compile IR stage | `@deprecated` — unsupported (`FLM2005`; IR lives in Rust) |
+| `validate` | mid-compile validation stage | `@deprecated` — unsupported (`FLM2005`; runs in Rust) |
+| `beforeEmit` | once, before anything is written | add, replace or delete files in `ctx.emit`, or call `ctx.report()` |
+| `afterEmit` | once, after the tree is on disk (not in check mode) | observe `ctx.written` |
 
 `enforce: 'pre'` runs a plugin before the built-ins and `enforce: 'post'` after every plugin that
 declares neither; everything else keeps the order the config file gives, and inside a stage the host
@@ -1594,13 +1601,13 @@ awaits a hook that returns a promise before it starts the next one. The built-in
 `defaultPlugins({ persisted })`: `artifactsPlugin`, `propsPlugin`, `schemaPlugin`, `tsconfigPlugin` and
 `runtimePlugin`, plus `persistedPlugin` under `--persisted`.
 
-**Failure contract (FLM2005).** A plugin that throws, or whose hook rejects, fails the run with one
-`FLM2005` error diagnostic naming the plugin and the hook: `Compiler plugin "<name>" failed in <hook>:
-<message>`, located at `flamme.config.ts:1:1` for a run-level hook and at the document's own source for
-`transformDocument`/`validate`. The run continues so every remaining diagnostic is still reported, and
-the error severity stops the write: nothing is written and the previous tree stays intact. The host is
-also the only writer of the generated tree (`beforeEmit` fills `EmitBag`, one stage writes it), which is
-what makes that guarantee hold for every hook.
+**Failure contract (FLM2005).** Registering an unsupported mid-compile hook (`afterExtract`,
+`transformDocument`, `validate`) fails fast with `FLM2005` naming the plugin and hook. A plugin that
+throws, or whose hook rejects, also fails the run with one `FLM2005` error diagnostic naming the
+plugin and hook: `Compiler plugin "<name>" failed in <hook>: <message>`, located at
+`flamme.config.ts:1:1`. Pre-emit errors stop the write so nothing is written and the previous tree
+stays intact; `afterEmit` runs after the write and does not roll back already-written files. The host
+is also the only writer of the generated tree (`beforeEmit` fills `EmitBag`, one stage writes it).
 
 This seam is deliberately smaller than Houdini's Go plugin SDK, which proves the hooks are enough to
 build a framework layer `[houdini-architecture.md F]`; a Vue framework layer does not need a plugin
@@ -1613,7 +1620,7 @@ the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Four sur
 
 | Surface | Discovery | Offset basis |
 |---|---|---|
-| `.graphql` / `.gql` file | whole file is one document | `0:0` `[extraction-and-vite.md B.1]` |
+| `.graphql` / `.gql` file | one definition, multiple fragments, or one operation plus helper fragments | each definition's UTF-16 `loc.start` offset (`0:0` for a single definition) `[extraction-and-vite.md B.1]` |
 | `<fragment lang="graphql">` / `<fragment lang="gql">` SFC block in `.vue` | single GraphQL fragment per block; operations are FLM1027 | custom block inner `loc.start.offset` |
 | `graphql()` tag or call in `.ts`/`.tsx` | Babel scan of the whole file | `0`, file text is the script |
 | `graphql()` tag/call inside `<script setup>` / `<script>` | Oxc scan of the block; a **fragment** only, and queries are FLM1027 | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |
@@ -1728,7 +1735,7 @@ module beside the page:
 * The template content is taken from `quasi.quasis[0].value.raw` (escaping preserved) and `\`` unescaped
   exactly as Houdini does `[extraction-and-vite.md B.1 step, B.2]`.
 * Each string is parsed with `graphql.parse` (FLM1011 on syntax error) and must contain **exactly one**
-  definition (FLM1064), which must be an operation or a fragment (FLM1065 for type-system definitions).
+  definition (or multiple fragments / one operation plus helper fragments in a standalone `.gql`/`.graphql` file; `FLM1064` otherwise), and every definition must be an operation or a fragment (`FLM1065` for type-system definitions, checked before `FLM1064`).
 
 **Step 4 — parse, validate, name, emit.** §4.4–§4.7.
 
@@ -1787,10 +1794,7 @@ name; there is no import statement for fragments and no per-file scoping. Conseq
 * A spread with no definition anywhere is FLM1001 UnknownFragment. The message includes the spread's
   `file:line:column`, computed from the document offset plus the block offset (`loc.start.offset + n`, then
   a line/column binary search over newline offsets, as Houdini does `[extraction-and-vite.md B.1]`).
-* A fragment that no root operation can reach is FLM1002 UnusedFragment (error, not a warning). The Pokedex
-  requirement is explicit that a fragment used by a child but not reachable from a route document must fail
-  the build `[pokedex-example-spec.md H.1]`, and colocation makes dead fragments common
-  `[fragments-first-class.md F risk 8]`.
+* A fragment that no root operation can reach is FLM1002 UnusedFragment (warning, so standalone cache-only or `readFragment` fragments still emit artifacts while colocation dead fragments remain visible `[fragments-first-class.md F risk 8]`).
 * Reachability is computed over the spread graph from every operation (query, mutation, subscription) in the
   project, following spreads inside fragments. A project with **zero** operations and at least one fragment
   reports every fragment as unreachable, with a hint naming the likely cause (`include` glob mismatch).
@@ -1819,14 +1823,14 @@ mapped back to a source position. Custom rules and their codes:
 | FLM1007 | any `graphql.validate` failure (unknown field, unknown argument, unknown type, missing required argument, wrong argument type, undefined/unused variable, impossible fragment spread) | the `graphql` message, prefixed with the source position |
 | FLM1008 | a directive that is not in the supported set (§7) | `Directive "@refetchable" is not supported by flamme 0.x; it is reserved (see spec/spec.md §7.11).` |
 | FLM1009 | more than one `@paginate` field in one document | `Document "Info" paginates two fields ("moves", "pokemon"); only one paginated field per document is supported.` |
-| FLM1010 | two standalone documents share a basename | `Ambiguous document filename "Info.gql": src/routes/Info.gql and src/other/Info.gql cannot both be imported as './Info.gql'.` |
+| FLM1010 | retired (previously banned duplicate `.gql` basenames; `ambient.d.ts` now disambiguates shared basenames by shortest unique trailing path suffix) | — |
 | FLM1011 | GraphQL syntax parse error | `<path:line:col> cannot parse the document: <message>` |
 | FLM1012 | `@list` name reused for a different element type | `List "FavoriteSpecies" is also declared on type "Move" at …` |
 | FLM1013 | `@loading(count:)` on a non-list field | `@loading(count: 3) requires a list field; "name" is Species.name.` |
 | FLM1014 | both `@mask_enable` and `@mask_disable` on one spread | `Conflicting mask directives on the spread of "SpriteInfo".` |
 | FLM1015 | `@key` on a field that is not a selectable scalar, or on a non-composite field | `@key is only allowed on scalar fields of composite types; "moves" is a connection.` |
 | FLM1016 | spread of an unknown list pseudo-fragment | `Unknown list fragment "Favorites_toggle"; no @list(name: "Favorites") exists.` |
-| FLM1017 | an import of a `.gql`/`.graphql` file that resolves outside `include`, or to a file with no document | `src/other/Query.gql is imported by src/routes/Info.ts but is not matched by include; add it to flamme.config.ts.` |
+| FLM1017 | a relative or absolute value import of a `.gql`/`.graphql` file that resolves outside `include`, or to a file with no document (type-only imports such as `import type` from `schemaPath` and non-relative path aliases are skipped) | `src/other/Query.gql is imported by src/routes/Info.ts but is not matched by include; add it to flamme.config.ts.` |
 | FLM1027 | a **query** declared inline in a component (a removed surface, §4.3) | `src/components/Panel.vue:4:18 "src/components/Panel.vue" declares the query "Panel" (operation "Panel") in a component; move it to a colocated "+page.gql" document or a "+page.ts" Page export.` |
 | FLM1028 | a `+page.ts`/`+layout.ts` with no `Page` export | `src/pages/+page.ts:1:1 "src/pages/+page.ts" has no "Page" export; export the page's query as \`export const Page = graphql\`…\`\`, import it from a shared module, or delete the file.` |
 | FLM1029 | a `Page` export that does not resolve to a document | `src/pages/+page.ts:1:1 "src/pages/+page.ts" exports "Page" but it does not resolve to a document: "…" declares no document.` |
@@ -1900,9 +1904,11 @@ and each embedded element are then inlined inside that record. The rule is:
 | an explicit `@list(name:)` field | the list membership is a synthetic `List:<name>` record; the elements are records when keyed, inlined when embedded |
 
 This is also why a fragment may target an embedded type: `fragment MoveDisplay on SpeciesMove` reads its
-fields from the inlined object. A spread on the **embedded type itself** has no record id to name, so no
-` $fragments` reference is generated for it (`FLM1023`, §9.2) and its fields stay readable only through
-the unmasked read, which inlines them into the parent's selection.
+fields from the inlined object. A masked spread on a non-root **embedded type itself** has no record id
+to name, so no ` $fragments` reference is generated for it (`FLM1023`, §9.2) and its fields stay
+readable only through the unmasked read, which inlines them into the parent's selection. Root operation
+types (`Query`, `Mutation`, `Subscription`, addressed at `_ROOT_`) and unmasked spreads (`@mask_disable`
+or `defaultFragmentMasking: 'disable'`) do not emit `FLM1023`.
 
 **Inlining stops at the field value.** A **keyed** composite reached *through* an embedded ancestor is
 still a record: `node` on an embedded `SpeciesMoveEdge` is written like any other keyed composite, and
@@ -1932,7 +1938,7 @@ semantic and never sorted.
 
 ```
 .flamme/
-├── ambient.d.ts          # module declarations for .gql/.graphql imports (one per basename, FLM1010)
+├── ambient.d.ts          # module declarations for .gql/.graphql imports (by basename or shortest unique trailing path)
 ├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
 ├── runtime/index.ts      # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
 │                         #   and the compiler/runtime version stamps
@@ -1983,11 +1989,16 @@ written); the compiler emits them from the extracted `quasi.value.raw`. A string
 resolves to the second signature and yields `never`, so passing it to a hook is a type error rather than an
 `any`.
 
-`ambient.d.ts` makes `.gql` imports typeable without a wildcard-to-`any` shim:
+`ambient.d.ts` makes standalone `.gql`/`.graphql` operation and fragment imports typeable without a
+wildcard-to-`any` shim, keyed by each file's actual basename (or shortest unique trailing path
+suffix when multiple folders share a basename) with both named and default exports. Sibling relative
+imports of files that share a basename across folders are typed by `@flamme-graphql/content-mapper`
+or `flamme generate --declarations` sidecars:
 
 ```ts
 declare module '*/Info.gql' {
 	const document: typeof import('./artifacts/Info')['default']
+	export { document as Info }
 	export default document
 }
 ```
@@ -2115,7 +2126,7 @@ the app hands the runtime (the registry).
 
 ```ts
 export interface ClientConfig {
-  readonly schemaPath?: string
+  readonly schemaPath?: string | readonly string[]
   readonly schema?: string | Readonly<Record<string, unknown>>
   readonly url?: string
   readonly headers?: Readonly<Record<string, string>>
@@ -2162,11 +2173,11 @@ granularity by the same mechanism (`include: ['src/shop/**', 'src/pages/dashboar
 
 A fragment is a document like any other, so it inherits its client from its directory: a spread across
 clients is an unknown fragment in the other client's pass, which is exactly the diagnostic a reader
-needs. Two clients cannot declare documents with the same **name** when that document is reached
-through a relative `.gql` import: the ambient declaration matches the import specifier (`*/Info.gql`),
-not the file it resolves to, so the collision is `FLM2008` and names both files and both clients.
-Nothing imports it ⇒ no reader whose meaning could change ⇒ the declaration is emitted for the first
-client and no error is reported.
+needs. Two clients cannot expose standalone document files with the same **basename** when that file is
+reached through a relative `.gql`/`.graphql` import: the ambient declaration matches the import
+specifier (`*/Info.gql`), not the file it resolves to, so the collision is `FLM2008` and names both
+clients. Nothing imports it ⇒ no reader whose meaning could change ⇒ the declaration is emitted for the
+first client and no error is reported.
 
 **The compiler runs one native pass per client.** One native call compiles one schema, so
 `generate()` resolves each client's own config (`clientConfig(config, name)`: its schema, its globs,
@@ -2254,6 +2265,10 @@ export interface TransportRequest {
   readonly hash: string
   readonly variables: Readonly<Record<string, unknown>>
   readonly artifact: Artifact
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers merged over transport-level headers by `createFetchTransport`. */
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 export interface TransportResponse {
@@ -2342,18 +2357,47 @@ export class Client {
   observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>
 
   /** One-shot: observe, send, dispose. */
-  query<TData>(artifact: Artifact<'query', TData>, options?: QueryOptions): Promise<QueryResult<TData>>
-  mutate<TData>(artifact: Artifact<'mutation', TData>, options: MutationOptions): Promise<QueryResult<TData>>
-  subscribe<TData>(artifact: Artifact<'subscription', TData>, options?: QueryOptions): () => void
+  query<TData, TInput = unknown>(
+    artifact: Artifact<'query', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): Promise<QueryResult<TData>>
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<'mutation', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+            readonly variables?: ResolvedArtifactInput<TInput>
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
+  ): Promise<QueryResult<TData>>
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    options: TypedQueryOptions<TInput>,
+    handlers: SubscriptionHandlers<TData>,
+  ): () => void
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): () => void
 
-  /** Masked read plus a subscription at fragment granularity. */
+  /** Masked read, write, and subscription at fragment granularity. */
   readFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference | null | undefined,
+    reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData>
+  writeFragment<TData, TKey>(
+    artifact: Artifact<'fragment', TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void
   subscribeFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference,
+    reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void
 
@@ -2382,22 +2426,42 @@ export interface ObserveOptions<TData> {
   readonly policy?: CachePolicy
 }
 
-export interface QueryOptions {
-  readonly variables?: Variables
+type ResolvedArtifactInput<TInput> = unknown extends TInput
+  ? Variables
+  : [TInput] extends [never]
+    ? Variables
+    : TInput
+
+type OptionalArtifactInput<TInput> =
+  Record<never, never> extends ResolvedArtifactInput<TInput> ? true : false
+
+export interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput
   readonly policy?: CachePolicy
   /** Skip the forward pass: install state and subscriptions without a request. */
   readonly setup?: boolean
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal
   readonly fetch?: TransportFn
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 
-export interface MutationOptions {
-  readonly variables: Variables
+type TypedQueryOptions<TInput> =
+  OptionalArtifactInput<TInput> extends true
+    ? QueryOptions<ResolvedArtifactInput<TInput>>
+    : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+        readonly variables: ResolvedArtifactInput<TInput>
+      }
+
+export interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>
   /** Streamed into the layer when the response arrives with `hasNext`. */
   readonly stream?: boolean
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 
@@ -2419,6 +2483,10 @@ export interface RequestContext<TData = unknown> {
   readonly variables: Variables
   readonly policy: CachePolicy
   readonly signal: AbortSignal
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>
+  /** Per-operation HTTP headers forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly headers?: Readonly<Record<string, string>>
   /** Monotonic per store; a plugin that sees a different id has been superseded. */
   readonly requestId: number
   /** The request was created with `setup: true`. */
@@ -2532,6 +2600,8 @@ export interface SendOptions<TData> {
     readonly applyUpdates?: readonly ('append' | 'prepend')[]
   }
   readonly optimistic?: Readonly<Record<string, unknown>>
+  readonly context?: Readonly<Record<string, unknown>>
+  readonly headers?: Readonly<Record<string, string>>
 }
 ```
 
@@ -2579,7 +2649,7 @@ them (it is about placeholder values, not network state).
 |---|---|---|---|---|
 | `CacheOrNetwork` (default) | always | only when the read is missing fields (`partial`) or `stale` | after the network result, or immediately on a complete cache hit | `'cache'` or `'network'` |
 | `NetworkOnly` | skipped for the result, used for the write | always | after the network result; a network failure surfaces as `errors` with `data: null` | `'network'` |
-| `CacheAndNetwork` | always, delivered first | always | resolves after the **cache** value; the store keeps updating when the network lands | `'cache'` then `'network'` |
+| `CacheAndNetwork` | always, delivered first | always | subscribed stores resolve after the **cache** value and update when the network lands; imperative `Client.query` awaits network settlement | `'cache'` then `'network'` |
 | `CacheOnly` | always | never | immediately; a missing selection yields `partial: true` and `errors: [CacheMiss]` | `'cache'` |
 
 **Policy precedence, stated once.** There is exactly one resolution order and both this section and §7.8
@@ -2593,7 +2663,7 @@ send({ policy })                                      wins over everything
                           that carry no baked policy, e.g. a hand-written one)
 ```
 
-When all three are absent, mutations default to `NetworkOnly` so a completed mutation cannot satisfy the next write. Other documents default to `CacheOrNetwork`. In-flight deduplication still applies (§5.6).
+Mutations always default to `NetworkOnly` regardless of `config.cachePolicy`, so configuring a client-wide query policy such as `CacheAndNetwork` never stops or aborts mutations (an explicit `send({ policy })` or `artifact.policy` still overrides). Other documents fall back to `config.cachePolicy` and then `CacheOrNetwork`. In-flight deduplication still applies (§5.6).
 
 `@cache` and `defaultCachePolicy` deliberately occupy the *same* slot, because both are compiler inputs
 baked into `artifact.policy`; a document that carries `@cache(policy: CacheOnly)` therefore keeps it
@@ -2618,11 +2688,16 @@ interface InFlightRequest {
 }
 ```
 
-* **Dedupe key**: `` `${artifact.hash}::${stableStringify(variables)}` ``. Houdini builds the equivalent key
-  from the document and variables and aborts an in-flight request with the same `controllerKey` when
-  `@dedupe(cancelFirst: true)` is set `[houdini-architecture.md C table]`. Our default is *share, not
-  cancel*: two components asking for the same document and variables share one network request and both
-  stores receive the result. `@dedupe(cancelFirst: true)` switches to cancel-and-replace.
+* **Dedupe key**: `` `${artifact.hash}::${stableStringify(variables)}` `` (or `artifact.hash` when
+  `@dedupe(match: all)` is set). When per-operation `headers` are supplied without `context`, a
+  case-insensitive header suffix is appended so callers with identical headers share or cancel
+  together while callers with distinct headers stay isolated. Requests carrying a per-operation
+  `context` bag receive an isolated opaque key and neither share nor cancel other callers' in-flight
+  requests. Houdini builds the equivalent key from the document and variables and aborts an in-flight
+  request with the same `controllerKey` when `@dedupe(cancelFirst: true)` is set
+  `[houdini-architecture.md C table]`. Our default is *share, not cancel*: two components asking for
+  the same document and variables share one network request and both stores receive the result.
+  `@dedupe(cancelFirst: true)` switches to cancel-and-replace for requests sharing a dedupe key.
 * **Monotonic request ids**: every store increments `#requestId` before a request and drops any response
   whose id is no longer current (`if (requestId !== this.#requestId) return`). This is the concrete mechanism
   behind REQ-2.5's deduplication and the reason a superseded navigation cannot overwrite fresh data
@@ -2796,10 +2871,21 @@ export class Cache {
   write(options: WriteOptions): WriteResult
   subscribe(spec: SubscriptionSpec): () => void
   list(name: string): ListHandle
-  /** Marks the records and every key that reads them dirty, bypassing the field test. */
-  refresh(recordId: RecordId | readonly RecordId[]): void
+  /** Marks the records and every key that reads them dirty, bypassing the field test. Pass `{ refetch: true }` to emit `{ kind: 'refetch' }` to active query subscribers. */
+  refresh(recordId: RecordId | readonly RecordId[], options?: InvalidateOptions): void
   markRecordStale(recordId: RecordId): void
-  markTypeStale(type: string): void
+  markTypeStale(type: string, options?: InvalidateOptions): void
+  modify(
+    recordId: RecordId,
+    fields: Readonly<Record<string, CacheFieldModifier>>,
+    options?: { readonly layer?: CacheLayer },
+  ): void
+  evictField(
+    recordId: RecordId,
+    fieldName: string,
+    predicate?: (fieldKey: string) => boolean,
+    options?: { readonly layer?: CacheLayer },
+  ): boolean
   getFieldTime(recordId: RecordId, field: string): number | null
   delete(recordId: RecordId, options?: { layer?: CacheLayer }): void
 
@@ -2903,7 +2989,8 @@ export interface CacheConfig {
   quoted string is left alone `[houdini-architecture.md D]`.
 * `computeID(config, type, data)` joins the key field values with `__` and strips the trailing separator.
   `keyFieldsForType` resolves `config.keys[type]` → `config.defaultKeys` → `['id']` **filtered to fields
-  the type actually has**; the *merge* of schema `@key` and `config.types[T].keys` happens in the
+  the type actually has** (plus `"__typename"` for singleton keying; unknown fields in `config.types[T].keys`
+  emit `FLM1082` warning); the *merge* of schema `@key` and `config.types[T].keys` happens in the
   compiler, which emits the resulting map as `runtime/index.ts#cacheKeys` (§4.7) so the runtime needs no
   schema and no duplicate configuration `[houdini-architecture.md D]`.
   * When the filter leaves no key field at all, the type is **embedded** (§4.5.1): `computeID` is never
@@ -3061,6 +3148,8 @@ export class CacheSubscriptions {
   subscribe(spec: SubscriptionSpec): () => void
   /** Called by the writer with the exact keys whose data changed. */
   markDirty(keys: Iterable<FragmentKey>): void
+  /** Queues keys to emit `{ kind: 'refetch' }` on the next flush, superseding `'update'`. */
+  markRefetch(keys: Iterable<FragmentKey>): void
   /** Deliver pending notifications now instead of on the next microtask. */
   flush(): void
   clear(): void
@@ -3069,10 +3158,10 @@ export class CacheSubscriptions {
 ```
 
 * **Key**: `` `${parentID}::${artifact.hash}` `` for a fragment or query selection rooted at a record,
-  with `` `::${stableStringify(variables)}` `` appended for a fragment reference that carries bound
-  arguments (`fragmentSubscriptionKey`, §7.15): two bindings of one fragment on one record are two
-  keys, so each has its own field index and last snapshot, and a write under one binding never
-  notifies the other;
+  with `` `::${stableStringify(variables)}` `` appended when the query or fragment reference carries
+  non-empty variables (`fragmentSubscriptionKey`, §7.15): two bindings of one query or fragment on one
+  record are two keys, so each has its own field index and last snapshot, and an update or refetch under
+  one binding never notifies or refetches the other;
   `List:<name>::<artifact.hash>` for a list selection. Normalizing the key is mandatory; two components
   reading the same fragment from the same record must produce the same key or listeners multiply
   `[vue-reactivity-ssr.md B.3 failure 3]`.
@@ -3086,9 +3175,12 @@ export class CacheSubscriptions {
   `FragmentKey` and passes it to the next `read` as `ReadOptions.previous` (§6.5 rule 1). That slot is
   **the** owner of the structural-sharing invariant; `CacheSubscriptions` evicts it in the same step as
   the refcount-zero cleanup, so it is not a second leak surface.
-* **Coalescing**: `markDirty` adds to a pending set and schedules exactly one `queueMicrotask`, so N writes in
-  one tick produce one notification per key. `flush()` copies the listener set before iterating, because a
-  listener may unsubscribe during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
+* **Coalescing**: `markDirty` and `markRefetch` add to the pending batch and schedule exactly one
+  `queueMicrotask`, so N writes in one tick produce one notification per key. Within a batch, refetch
+  intent escalates monotonically (`update` → `refetch`) and bypasses unchanged-snapshot suppression on
+  flush; `flush()` binds each pending intent to the live entry reference captured at flush start and
+  copies the listener set before iterating, because a listener may unsubscribe or replace a subscription
+  during iteration (a `v-if` teardown) `[vue-reactivity-ssr.md E.1]`.
 * **Ordering**: the writer mutates, rebuilds snapshots, then calls `markDirty`. A `computed` re-evaluating
   during a notification therefore sees the new values `[vue-reactivity-ssr.md F risk 4]`.
 * **`flushNow()`** exists for the one case coalescing cannot serve: imperative code that writes and then
@@ -3455,7 +3547,9 @@ Rules, each of which is a concrete failure mode when broken `[vue-reactivity-ssr
    `hydrate(snapshot, options?)` defaults to `merge: 'preserve'` (field-level fill into the base
    layer without overwriting existing base values or touching optimistic layers); `merge: 'replace'`
    resets the base layer and obsolete base list registrations while still leaving live optimistic
-   layers untouched. `hydrateMissing(snapshot, options?)` keeps the record-level fill contract.
+   layers untouched. `hydrateMissing(snapshot, options?)` keeps the record-level fill contract for
+   entity records while preserving existing `_ROOT_` fields/links and filling missing root entries so
+   persisted pages stay reachable offline after SSR hydration.
 8. **The payload is JSON with data-only values, and the transport is
    `<script type="application/json" id="__FLAMME__">` read with `JSON.parse`.** There is no `devalue`
    on either side: the encoder is `JSON.stringify(snapshot)` and the decoder is `JSON.parse`. The
@@ -3666,7 +3760,7 @@ PoC usage: `favorites @list(name: "FavoriteSpecies")` in the favourites query an
 |---|---|
 | Syntax | `mutation ToggleFavorite($id: Int!) @dedupe(cancelFirst: true) { … }` |
 | Locations | `QUERY`, `MUTATION` |
-| Semantics | Controls the in-flight dedupe behaviour of §5.6. Default (`cancelFirst: false`, `match: 'variables'`) shares one request between callers with the same `(hash, variables)`. `cancelFirst: true` aborts the older request and lets the newest win. `match: 'all'` dedupes on the document alone, ignoring variables. Houdini's `@dedupe(cancelFirst:, match:)` is the same mechanism, keyed by a `controllerKey` `[houdini-architecture.md directive table]`. |
+| Semantics | Controls the in-flight dedupe behaviour of §5.6. Default (`cancelFirst: false`, `match: 'variables'`) shares one request between callers with the same dedupe key (`(hash, variables)`, plus lowercased `headers` when provided; requests carrying a per-operation `context` bag use an isolated opaque key and neither share nor cancel across callers). `cancelFirst: true` aborts an older in-flight request with the same dedupe key and lets the newest win. `match: 'all'` dedupes on the document alone, ignoring variables. Houdini's `@dedupe(cancelFirst:, match:)` is the same mechanism, keyed by a `controllerKey` `[houdini-architecture.md directive table]`. |
 | Artifact | `pluginData.dedupe: { cancelFirst: boolean, match: 'variables'|'all' }` (reserved namespace; the runtime reads it from `pluginData` so the artifact's top-level shape stays closed). |
 | Runtime | The corresponding behaviour in the dedupe table. |
 | Generated types | None. |
@@ -3790,7 +3884,7 @@ export interface FlammeClientOptions {
   readonly defaultKeys?: readonly string[]
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
   readonly hydrate?: SerializedCache
-  readonly local?: boolean | FlammeLocalOptions
+  readonly local?: false | FlammeLocalInput
 }
 
 export interface FlammeOptions {
@@ -3822,8 +3916,12 @@ export interface FlammeApp {
   dispose(): void
 }
 
-/** The client a document belongs to: its own `Artifact.client`, or the app's default client. */
-export function useClientFor(artifact?: { readonly client?: string }): Client
+/**
+ * The client a document belongs to: `explicitClient` when passed directly (for calls outside
+ * `setup()`, preserving D6 SSR isolation with no global mutable client), else the injected client
+ * matching `Artifact.client` (or the app's default client).
+ */
+export function useClientFor(artifact?: { readonly client?: string }, explicitClient?: Client): Client
 
 export function createFlamme(options: FlammeOptions): FlammeApp
 
@@ -4002,6 +4100,8 @@ export interface QueryHandle<TData> {
 }
 
 export interface UseQueryOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client
   readonly policy?: CachePolicy
   /** `false` pauses the query without unsubscribing (the data stays). */
   readonly enabled?: MaybeRefOrGetter<boolean>
@@ -4218,15 +4318,22 @@ export type DeepPartial<T> = T extends readonly (infer U)[]
     ? { readonly [K in keyof T]?: DeepPartial<T[K]> }
     : T
 
-export interface MutateOptions<TData, TInput> {
-  readonly variables: TInput
+export type MutateOptions<TData, TInput> = {
   /** Written as an optimistic layer before the request; rolled back on error. */
   readonly optimistic?: DeepPartial<TData>
   /** Reject instead of resolving with `null` data when the response carries errors. Default `true`. */
   readonly throwOnError?: boolean
-}
+} & (Record<string, never> extends TInput
+  ? { readonly variables?: TInput }
+  : { readonly variables: TInput })
+
+export type MutateArgs<TData, TInput> = Record<string, never> extends TInput
+  ? [options?: MutateOptions<TData, TInput>]
+  : [options: MutateOptions<TData, TInput>]
 
 export interface UseMutationOptions {
+  /** Explicit client instance for calls outside `setup()` (D6). Bypasses any app-injected local-first queue, even when `local: true`. */
+  readonly client?: Client
   /** Route through the installed local-first queue when available (default `true`). Set `false` to execute directly via `client.mutate`. */
   readonly local?: boolean
 }
@@ -4238,8 +4345,8 @@ export type MutationOutcome<TData> =
   | { readonly status: 'failed'; readonly errors: readonly GraphQLResponseError[] }
 
 export interface MutationHandle<TData, TInput> {
-  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>
-  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>
+  mutate(...args: MutateArgs<TData, TInput>): Promise<TData | null>
+  mutateOutcome(...args: MutateArgs<TData, TInput>): Promise<MutationOutcome<TData>>
   discard(entryId: string): Promise<void>
   readonly pending: ComputedRef<boolean>
   readonly fetching: ComputedRef<boolean>
@@ -4254,7 +4361,9 @@ export function useMutation<A extends Artifact<'mutation', unknown, unknown>>(
 ): MutationHandle<ArtifactData<A>, ArtifactInput<A>>
 ```
 
-`mutate` is never awaited by the template; `pending` drives the disabled state. The object shape
+`mutate` clears any prior `errors` at call start, populates `errors` (and clears `data`) on both GraphQL and
+network/HTTP rejections regardless of `throwOnError`, and omits `options` / `variables` when `TInput` has no
+required keys. `mutate` is never awaited by the template; `pending` drives the disabled state. The object shape
 (`{ mutate, pending, errors }`) is chosen over React's tuple because Vue has no destructuring-with-rename
 idiom and because `errors` is needed alongside `pending` for the error view (§12). The list effect requires no
 user code: `...FavoriteSpecies_toggle` in the payload produces `artifact.operations`, and the mutation plugin
@@ -4285,28 +4394,52 @@ async function toggle(id: number) {
 ### 8.6 `useSubscription`
 
 ```ts
+export interface UseSubscriptionOptions<TData = unknown> {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client
+  readonly enabled?: MaybeRefOrGetter<boolean>
+  readonly onData?: (data: TData) => void
+}
+
 export interface SubscriptionHandle<TData> {
   readonly data: ShallowRef<TData | null>
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>
   readonly connected: ShallowRef<boolean>
+  start(): void
+  restart(): void
   close(): void
 }
 
 export function useSubscription<A extends Artifact<'subscription', unknown, unknown>>(
   artifact: A,
   variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseSubscriptionOptions<ArtifactData<A>>,
 ): SubscriptionHandle<ArtifactData<A>>
 ```
 
-Requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
-warning (FLM3004). Each payload is written into the cache through the subscription's own selection, so any
-mounted fragment or query that reads the same records updates without the subscription knowing about them
-`[houdini-architecture.md D]`. Teardown closes the transport on scope dispose. The PoC does not use
-subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is unused,
+During SSR (`typeof window === 'undefined'` or inside a Vue SSR context), `useSubscription` is a clean
+no-op: it opens no transport, logs no `FLM3004` warning, commits no `SubscriptionTransportError`, and
+returns a disconnected handle whose `start()`, `restart()`, and `close()` are no-ops. In the browser, it
+requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
+warning (FLM3004). `useSubscription` routes through `Client.subscribe` (`subscriptionPlugin`) so
+`@list` operations and `ClientPlugin` hooks fire on each subscription, and deduplicates concurrent callers
+sharing `(client, artifact.hash, variables)` over one refcounted upstream stream. `enabled` toggles the
+subscription reactively (variable changes while paused do not reopen it), `onData` fires on live incoming
+payloads (not on cache seeds or `clearData()` resets), and `start()`/`restart()` provide imperative
+lifecycle control alongside `close()`. Each payload is written into the cache through the subscription's
+own selection, so any mounted fragment or query that reads the same records updates without the
+subscription knowing about them `[houdini-architecture.md D]`. Scope disposal detaches the caller and
+closes the upstream transport once the final listener detaches; account switches (`cache.clearData()`)
+clear shared snapshots and attached handles immediately while restarting live streams. The PoC does not
+use subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is unused,
 `[pokedex-example-spec.md B]`), so this is specified but exercised only by unit tests.
 
 ```ts
-const { data, connected } = useSubscription(SpeciesFavoriteToggled, () => ({ id: props.id }))
+const { data, connected, start, restart, close } = useSubscription(
+  SpeciesFavoriteToggled,
+  () => ({ id: props.id }),
+  { enabled: isLive, onData: (payload) => notify(payload) },
+)
 ```
 
 ### 8.7 `isPending`, `isLoaded` and the frame marker
@@ -4535,7 +4668,7 @@ assignable; it is the reason a frame is typed `FragmentRef` rather than `Loading
 | First render | Loader writes → `cache.read` in `setup` returns data; no `watch`, so SSR's "default-flush watches are no-ops" rule never applies `[vue-reactivity-ssr.md A.6, E.4]` | The same `setup` code path reads the hydrated cache, so the first client render produces the same values |
 | Notifications | Microtasks do not run during a synchronous render; the SSR path reads directly `[vue-reactivity-ssr.md B.3 failure 4]` | Normal coalesced notifications resume after mount |
 | Payload | After render: `toRaw(client).serialize()` into the SSR context, emitted as `<script type="application/json" id="__FLAMME__">` | Parsed before `createFlamme({ hydrate })` |
-| Streaming `@defer` | `client.createSsrStream({ signal, onAbort })` + `@flamme-graphql/vue/ssr` (`streamDeferredHtml` / `streamDeferredChunks`) flushes the initial HTML shell + `{ snapshot, pendingDeferred }` bootstrap script, then streams CSP-nonce-aware `<script>` chunks carrying normalized `SerializedStreamPatch` deltas | Pre-mount chunks buffer in `window.__FLAMME_STREAM__` without touching DOM/cache; `attachDeferredStream(client)` after `app.mount()` drains and applies deltas via `client.applyStreamPatch` (preserve-existing-field base merge) with 0 Vapor warnings and 0 duplicate requests |
+| Streaming `@defer` and `@stream` | `client.createSsrStream({ signal, onAbort })` + `@flamme-graphql/vue/ssr` (`streamDeferredHtml` / `streamDeferredChunks`) flushes the initial HTML shell (including `@stream` `initialCount` items) + `{ snapshot, pendingDeferred }` bootstrap script, then streams CSP-nonce-aware `<script>` chunks carrying normalized `SerializedStreamPatch` deltas (`records`/`links`/`streamItems`/`deferred`) | Pre-mount chunks buffer in `window.__FLAMME_STREAM__` without touching DOM/cache; `attachDeferredStream(client)` after `app.mount()` drains and applies deltas via `client.applyStreamPatch` (preserve-existing-field base merge + permanent browser-ownership handoff on committed list edits) with 0 Vapor warnings and 0 duplicate requests |
 | Multi-client (§4.10) | One payload **per client**, keyed by the generated name; every client is built, awaited and rendered with | Each client hydrates its own slice; a payload never crosses a schema, because two schemas can share a type name |
 | Freshness | `fetchedAt` is preserved so hydrated records are not immediately stale `[vue-reactivity-ssr.md D.3 rule 5]` | A hydrated read does not refetch on the first tick |
 | Teardown | Explicit `client.dispose()` after `renderToString` | `app.onUnmount` |
@@ -4657,7 +4790,7 @@ Rules:
 | Surface | Runtime resolution | Type resolution |
 |---|---|---|
 | `graphql(\`query Info…\`)` inline | the transform replaces the tag with the artifact import | the generated `DocumentMap` keyed lookup in `$flamme` (§4.7); the key is the exact source string, so the lookup is O(1) for the checker instead of an overload table `[extraction-and-vite.md F risk 11]` |
-| `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | the per-basename `declare module '*/Info.gql'` in `.flamme/ambient.d.ts`; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
+| `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | `declare module '*/Info.gql'` (or shortest unique trailing path suffix when multiple folders share a basename) in `.flamme/ambient.d.ts`, with `@flamme-graphql/content-mapper` or `flamme generate --declarations` sidecars typing sibling relative imports of shared basenames; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
 | `import { Info } from '$flamme'` | the artifact barrel | `Info` is re-exported as a **value**, which is what `useQuery(Info, …)` needs; the `$`-suffixed names (`Info$result`, `SpriteInfo$key`, …) are re-exported as types, which is what `defineProps<{ species: SpriteInfo$key }>()` needs |
 | `+page.ts` `export const Page = graphql(\`query Info…\`)` | the artefact is a normal module document; the route generator resolves `Page` to it and the route loads it (§4.3) | the same `DocumentMap` keyed lookup as an inline tag; the tag's source string is the key |
 
@@ -4711,8 +4844,8 @@ codegen/HMR plugin `[extraction-and-vite.md B.0, C.1]`:
 
 | # | Name | Order | Responsibility |
 |---|---|---|---|
-| 1 | `vite:flamme:transform` | `enforce: 'pre'` | rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; rewrite Vize's compiled module when it owns the SFC id; `this.addWatchFile` each artifact |
-| 2 | `vite:flamme` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId`/`load` (virtual modules) |
+| 1 | `vite:flamme:transform` | `enforce: 'pre'` | resolve `$flamme/*` (including remapping stale `config`-hook alias targets when `config.root` or `projectDir` changes before `configResolved`), `virtual:flamme/*`, and in-memory modules; rewrite `graphql()` tags and `.gql` imports in `.vue`/`.ts`/`.tsx`; splice the rewritten script back into the SFC with a corrected sourcemap; rewrite Vize's compiled module when it owns the SFC id; `this.addWatchFile` each artifact |
+| 2 | `vite:flamme` | normal | `config` (aliases + generated tsconfig), `buildStart` (codegen in build), `configureServer` (codegen in dev), `hotUpdate` (incremental rebuild + invalidation + `ws` push), `resolveId` (fragment ownership checks), `load` (virtual modules and `.gql` re-exports) |
 
 `enforce: 'pre'` beats `@vitejs/plugin-vue` only because plugin-vue sets no `enforce` at all; within the
 `pre` group, array order decides, so the documented usage is `plugins: [flamme(), vize()]` or
@@ -4724,13 +4857,13 @@ ignore the rest of their plugin array order.
 
 | Hook | Behaviour |
 |---|---|
-| `config(userConfig)` | inject `resolve.alias` for `$flamme` and `$flamme/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; add `server.watch.ignored: ['**/.flamme/**', '**/*.flamme_tmp']`; write `.flamme/tsconfig.json` if absent or stale |
-| `configResolved(config)` | resolve the project root, load `flamme.config.ts`, pick the SFC analyzer, warn on plugin-order mistakes, record `isProduction` |
+| `config(userConfig)` | inject `resolve.alias` for `$flamme` and `$flamme/*`, merging with both the object and the array form of `userConfig.resolve.alias` `[extraction-and-vite.md E.1]`; record the injected `runtimeDir`; add `server.watch.ignored: ['**/.flamme/**', '**/*.flamme_tmp']`; write `.flamme/tsconfig.json` if absent or stale |
+| `configResolved(config)` | resolve the project root, reload `flamme.config.ts` (invalidating prior preparation state), write `.flamme/tsconfig.json` in disk mode, pick the SFC analyzer, warn on plugin-order mistakes, record `isProduction` |
 | `configureServer(server)` | run the full pipeline once (dev), then wire our own watcher listeners and the 50 ms debounce `[extraction-and-vite.md C.1]` |
 | `buildStart()` | run the full pipeline when not serving; `skipCodegen` and a `FLAMME_SKIP_GENERATE` env escape hatch short-circuit it `[extraction-and-vite.md B.7]` |
-| `transform(code, id)` | the six-step algorithm's step 5; returns `{ code, map }` or `null` when the file has no document |
-| `resolveId(id)` | the router shim (`$flamme/auto-routes`) and the dev manifest id; other ids → `null` |
-| `load(id)` | the router shim's module (read from `<runtimeDir>/auto-routes.ts`), a `.gql` file's artifact re-export, and `virtual:flamme/manifest` (the inlined `manifest.json`, dev only) |
+| `transform(code, id)` | lazily run initial preparation once in serve hosts without `configureServer` (such as Vitest) for authored/document modules; run the six-step algorithm's step 5 and return `{ code, map }` or `null` when the file has no document |
+| `resolveId(id)` | lazily run initial preparation once for Flamme/document specifiers in serve hosts without `configureServer`; resolve `virtual:flamme/{runtime,routes,manifest}`, `$flamme/auto-routes`, in-memory generated modules, and stale `config`-hook alias targets when `runtimeDir` moved in `configResolved`; other ids → `null` |
+| `load(id)` | lazily run initial preparation once for Flamme/document ids in serve hosts without `configureServer`; serve `virtual:flamme/{runtime,routes,manifest}`, `$flamme/auto-routes`, in-memory generated modules, and `.gql` artifact re-exports |
 | `hotUpdate(options)` | §4.8, in full: ownership test, `[]` for generated paths, debounce + lock, delete handling, transitive regeneration, module invalidation, `ws` update plus the `flamme:artifact-update` custom event, own-write guard |
 | `handleHotUpdate` | not implemented; `hotUpdate` supersedes it and is the only hook that sees `create`/`delete` `[extraction-and-vite.md B.7]` |
 | `buildEnd` | not implemented; artifacts are already on disk before the bundle is written, which is why `buildStart` (not `buildEnd`) runs codegen |
@@ -4791,7 +4924,10 @@ An explicit `--config` accepts JSON as well as a module. The default config sear
 ```
 flamme generate [--config <path>] [--client <name>] [--force] [--persisted] [--declarations] [--human]
 flamme check    [--config <path>] [--client <name>] [--persisted] [--human]  # validate + report, writes nothing
+flamme typecheck [-p <tsconfig>] [--no-unread-fields] [--unread-fields-only] [--include-keys] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
+flamme fix      [--config <path>] [--client <name>] [--dry-run] [--human]    # apply proven-safe AST-span diagnostic fixes atomically
 flamme explain  <name> [--fragment] [--config <path>] [--client <name>] [--human]
+flamme fixture  <name> [--fragment] [--type <Name>] [--seed <n>] [--config <path>] [--client <name>] [--human]
 flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
 flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
 flamme impact   <next-schema> [--manifest <path>] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
@@ -4803,20 +4939,23 @@ flamme listCatalog                                                           # l
 flamme callCapability <id> [input]                                           # call a capability by ID with optional JSON input
 ```
 
-`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/impact/diff verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
+`@flamme-graphql/cli` is built on AcidCat (`@acid-cat/core-ts`) with JSON-first output by default (`--human` opts into line-oriented terminal formatting; `--json` remains accepted explicitly) and AcidCat exit codes: `0` success, `1` declared failure (`ConfigError`, `SchemaError`, `ManifestError`, `GitError`, `FixConflictError`, `TypeScriptUnavailable`, `CompileFailed`, `NotFound`, `NativeUnavailable`) or negative check/typecheck/impact/diff verdict, `2` unknown command, `3` invalid CLI flags/input, `5` internal error, `130` cancellation before dispatch, interrupted one-shot command or forced server exit. On `SIGINT`, `flamme mcp` and `flamme lsp` exit with `0` and leave stderr empty if they stop cleanly within the grace period. If `RunOptions.signal` is already aborted, `run` returns `130` without starting the server or taking ownership of stdin. A clean stop while serving returns `0` with empty stderr.
 
 | Command | Behaviour |
 |---|---|
 | `generate` | load config → load schema → `compileProject` → emit the whole tree (or `*.d.gql.ts` sidecars with `--declarations`); `--force` clears `.flamme/` and rewrites every file. Cancelling the call before it starts to write or delete exits `130` (`1` when the compile already failed) and leaves the project unchanged; after that the command finishes writing and reports its real outcome, unless a second `SIGINT` or the end of the interrupt grace period stops the process |
-| `check` | the same pipeline without writing; emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
+| `check` | the same pipeline without writing (`readOnly: true`); emits structured JSON diagnostics (negative verdict → exit `1` on errors, `0` on clean/warnings) |
+| `typecheck` | loads optional-peer TypeScript 7.1+ (`typescript/async`) lazily and runs `--noEmit` diagnostics across configured/referenced tsconfigs alongside default-on `FLM1079` unread-fragment-field warnings (optional `--include-keys` `FLM1080`, `# flamme-ignore-next-line` + `FLM1081`, `--fail-on warning`, `--no-unread-fields`, `--unread-fields-only`) |
+| `fix` | applies proven-safe, AST-span-backed diagnostic fixes atomically (`project.fix`, `destructive: true`, `idempotent: true`) with `--dry-run`, overlap/stale rejection (`FixConflictError`), and rollback |
 | `explain` | inspect one compiled operation or fragment (`--fragment`) with hash, variables, keys, static list cardinality, types, and printed wire GraphQL |
+| `fixture` | generate a deterministic JSON test fixture (`document.fixture`, `readOnly: true`) from the compiled IR of an operation or fragment (`--fragment`, `--type <Name>`, `--seed <n>`) ready for `@flamme-graphql/runtime/testing` |
 | `refs` | find the definition and every spread site of a fragment |
 | `usage` | build a read-only per-client usage index over authored schema coordinates (objects, interfaces, unions, enums, inputs); `--unused` lists coordinates unselected by analyzed documents (not a global safe-to-delete proof); `--overlaps` lists non-failing same-client Query root-field overlaps |
 | `impact` | compare the current workspace schema against a proposed next schema (SDL, introspection JSON, or URL) across source documents and repeatable `--manifest` `persisted.json` files (using plain GraphQL validation, marking manifest-only operations as `deployedOnly: true`); classifies `breaking`, `risk`, `deprecated`, and `safe`, returning a negative verdict on `--fail-on` (default `breaking`) |
 | `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
-| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_generate`, `document_explain`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
+| `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), quick-fix code actions (`textDocument/codeAction`), and live `FLM` diagnostics |
+| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both
@@ -5141,6 +5280,18 @@ or the standalone document that replaces them. `usePageQuery({ document })` thro
 two replacements. Two query documents among one record's loader candidates is FLM3023, and the first
 candidate wins. The retirement of the named-document handle API is recorded in `decisions.md` D9.
 
+**Nuxt convention (`routing.convention: 'nuxt'`).** Under `@flamme-graphql/nuxt`, Nuxt owns `app/pages/`
+and `app/layouts/`. Route loaders use `<stem>.page.{gql,graphql,ts}` beside `<stem>.vue` or script pages
+(`.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.mjs`), leaving plain `*.gql` files in `app/pages/` as standalone
+queries or fragments, with `ambient.d.ts` excluding `*.page.<ext>` and `*.layout.<ext>`). Static Nuxt
+layouts (`app/layouts/<name>.layout.{gql,graphql,ts}`, defaulting to `default` and honoring static string
+literals in `definePageMeta({ layout })` across both `.vue` SFCs and script pages) compose with matched
+page loaders into one request; runtime-dynamic layouts (`setPageLayout()` or non-literal expressions) are
+not statically composed and use `await useAwaitedQuery()`. `@flamme-graphql/nuxt` adds `*.page.ts` and
+`*.layout.ts` to `nuxt.options.ignore` so Nuxt's scanners ignore them. Setting `flamme.local` in
+`nuxt.config.ts` forwards opt-in `@flamme-graphql/local` persistence to `createFlamme({ local })` only in
+browser runtime while keeping SSR clients strictly request-scoped and auto-importing `useSyncStatus`.
+
 ---
 
 ## 12. Error handling
@@ -5177,7 +5328,7 @@ export class SubscriptionTransportError extends FlammeRuntimeError { readonly co
 
 /** FLM4001: a payload had no value for any configured key field (dev only; see §6.3 for the fallback). */
 export class MissingRecordError extends FlammeRuntimeError { readonly code: 'FLM4001'; readonly type: string }
-/** FLM4002: `useFragment` was handed a reference whose ` $fragments` lacks the fragment. */
+/** FLM4002: `useFragment` or `useFragments` was handed a reference whose ` $fragments` lacks the fragment. */
 export class MissingFragmentSpreadError extends FlammeRuntimeError { readonly code: 'FLM4002'; readonly fragment: string; readonly parent: RecordId }
 /** FLM4003: a `@list` operation named a list that was never registered. */
 export class UnknownListError extends FlammeRuntimeError { readonly code: 'FLM4003'; readonly list: string }
@@ -5215,7 +5366,7 @@ Three rules make the taxonomy usable:
 | Code | Trigger | Consequence if ignored | Detection |
 |---|---|---|---|
 | FLM4001 | a payload has no value for any configured key field | the record is unkeyed, so a later read misses it | dev warning; in production a `<type>:<typename>-<hash>` fallback id is used |
-| FLM4002 | `useFragment` is given a reference whose ` $fragments` lacks the fragment | the component renders nothing | dev warning naming the fragment and the parent id; returns `null` data |
+| FLM4002 | `useFragment` or `useFragments` is given a reference whose ` $fragments` lacks the fragment | the component (or matching list slot) receives `null` data | dev warning naming the fragment and the parent id; returns `null` (or a `null` slot) |
 | FLM4003 | `@list` name with no registration (e.g. a hand-written artifact) | list operations are dropped | dev warning; the mutation still writes its payload |
 | FLM4004 | `fetchNextPage` on an artifact with no `refetch` spec | no-op | dev warning; the returned promise resolves |
 | FLM4005 | `hydrate` with an unknown snapshot version or a different compiler major | wrong data shapes | warning, the snapshot is ignored, the cache starts empty |
@@ -5504,7 +5655,7 @@ error message.
 |---|---|---|
 | **Fragment-level pagination** | `@paginate` inside a `fragment` definition is rejected at compile time with **FLM1008** and the message names the companion document it would generate (`<FragmentName>_Pagination_Query`, §7.3). Query-level pagination is fully supported, which is what the PoC uses | A paginated fragment needs a generated companion query artifact, a per-array-slot subscription, and a page store composable. The naming decision is fixed now so enabling it later changes no generated path or type name |
 | Editor language-service plugin | not shipped; `vue-tsc` and `vize check` are the type authorities | `vue-tsc` ignores `compilerOptions.plugins`, so an editor-only mechanism is invisible to CI (D7, `[extraction-and-vite.md D.2]`) |
-| `@defer` / `@stream` | `@defer` (server multipart, client-mode companion, targeted per-occurrence retry, and streaming SSR via `@flamme-graphql/vue/ssr`) and `@stream` client delivery are supported; `@stream` SSR list-chunk HTML streaming awaits completion | Streaming SSR HTML chunking for `@stream` list items can build on the `SerializedStreamPatch` protocol |
+| `@defer` / `@stream` | `@defer` (server multipart, client-mode companion, targeted per-occurrence retry, and streaming SSR via `@flamme-graphql/vue/ssr` and `@flamme-graphql/nuxt`) and `@stream` (client delivery and incremental `initialCount` + `streamItems` SSR streaming via `SerializedStreamPatch`) are supported | Complete across client, Vue SSR, and Nuxt 5 streaming SSR |
 | Persisted-query manifest | not emitted; `hash` is on every artifact and in `manifest.json` | Needs a server-side contract the PoC does not have; the enabling identifier is already in place (§4.6) |
 | Reserved directives | the set in §7.11 is rejected with **FLM1008** | Each one changes what data is fetched or written; silently ignoring it would under-fetch |
 | Second cache backend | none; `InMemoryStorage` only | The storage interface is internal so a backend can be added without touching the cache facade (§6.1) |

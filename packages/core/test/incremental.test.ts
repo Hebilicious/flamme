@@ -45,6 +45,19 @@ async function pocProject(): Promise<FixtureProject & { config: ResolvedConfig }
   return project;
 }
 
+function normalizeRoot(
+  diagnostics: CodegenResult['diagnostics'],
+  root: string,
+): CodegenResult['diagnostics'] {
+  return diagnostics.map((entry) => ({
+    ...entry,
+    location: {
+      ...entry.location,
+      file: entry.location.file.replace(root.replaceAll('\\', '/'), '<root>'),
+    },
+  }));
+}
+
 /** Every file of the generated tree, as `relative path -> content`. */
 async function readTree(
   runtimeDir: string,
@@ -289,7 +302,9 @@ describe('incremental compilation', () => {
       generate(incremental.config, { files: [], cache }),
     ]);
     expect(coldResult.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
-    expect(incrementalResult.diagnostics).toEqual(coldResult.diagnostics);
+    expect(normalizeRoot(incrementalResult.diagnostics, incremental.root)).toEqual(
+      normalizeRoot(coldResult.diagnostics, cold.root),
+    );
     const relative = coldResult.artifacts.map((artifact) => artifact.artifactFile);
     expect(await readTree(incremental.config.runtimeDir, relative)).toEqual(
       await readTree(cold.config.runtimeDir, relative),

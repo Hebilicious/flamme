@@ -18,6 +18,7 @@ pub mod diagnostics;
 pub mod diff;
 pub mod emit;
 pub mod extract;
+pub mod fixture;
 pub mod fragment_arguments;
 pub mod generate;
 pub mod glob;

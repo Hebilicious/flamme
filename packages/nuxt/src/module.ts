@@ -55,6 +55,39 @@ import { nuxtRoutingPlugin, stampPages } from './pages.js';
 import { clientTemplate, PAYLOAD_KEY } from './template.js';
 
 export { nuxtRoutingPlugin, stampPages } from './pages.js';
+export type { FlammeClientConfigContext } from './runtime/setup.js';
+
+/** Serializable retry backoff options accepted in `nuxt.config.ts` (`flamme.local.retry`). */
+export interface NuxtLocalRetryOptions {
+  /** The first retry's delay in milliseconds. Default `1000`. */
+  readonly initialDelayMs?: number;
+  /** The delay's ceiling in milliseconds. Default `30000`. */
+  readonly maxDelayMs?: number;
+  /** The multiplier between attempts. Default `2`. */
+  readonly factor?: number;
+}
+
+/**
+ * Serializable local-first persistence options accepted in `nuxt.config.ts` (`flamme.local`).
+ * Forwarded to `createFlamme({ local })` only in browser runtime; SSR requests stay request-scoped
+ * and never attach a local-first store.
+ */
+export interface NuxtLocalOptions {
+  /** The storage key of the persisted snapshot. Default `'flamme.local.v1'`. */
+  readonly key?: string;
+  /** The backoff of a retryable transport failure. */
+  readonly retry?: NuxtLocalRetryOptions;
+  /** Attempts before a retryable failure parks the entry. Default `Infinity`. */
+  readonly maxAttempts?: number;
+  /** Signed-in user id, `null` when signed out. */
+  readonly user?: string | null;
+  /** Default time-to-live for persisted query data in milliseconds, measured from the fetch. */
+  readonly maxAge?: number;
+  /** Per-query `maxAge` overrides (milliseconds) by operation name. */
+  readonly queryMaxAge?: Readonly<Record<string, number>>;
+  /** Maximum persisted snapshot size in UTF-8 bytes; drops expired then LRU, never pending mutations. */
+  readonly maxBytes?: number;
+}
 
 /** The `flamme` key of `nuxt.config.ts`. */
 export interface ModuleOptions {
@@ -70,6 +103,18 @@ export interface ModuleOptions {
    * client name. A client with no entry posts to {@link endpoint}.
    */
   readonly endpoints?: Readonly<Record<string, string>>;
+  /**
+   * Optional server-only GraphQL endpoint used during SSR (for example, an internal cluster URL
+   * while browsers use {@link endpoint}). Stored in server-private `runtimeConfig.flamme.ssrEndpoint`
+   * (`NUXT_FLAMME_SSR_ENDPOINT`) and never exposed to the browser bundle. Add its origin to
+   * {@link forwardHeadersTo} if SSR requests should forward cookies/authorization headers to it.
+   */
+  readonly ssrEndpoint?: string;
+  /**
+   * Optional per-client server-only endpoints for multi-client projects, stored in server-private
+   * `runtimeConfig.flamme.ssrEndpoints`. Falls back to {@link ssrEndpoint}, then {@link endpoints}.
+   */
+  readonly ssrEndpoints?: Readonly<Record<string, string>>;
   /**
    * The headers of the incoming request a server request forwards to the endpoint. Default
    * `['cookie', 'authorization']`. They go only to an endpoint on the app's own origin (a relative
@@ -96,6 +141,13 @@ export interface ModuleOptions {
    * builds. Default `true`; always tree-shaken (0 bytes) in production builds.
    */
   readonly devtools?: boolean;
+  /**
+   * Opt-in local-first persistence (`@flamme-graphql/local`) in the browser. `true` enables
+   * browser defaults (`browserAdapter()`, key `'flamme.local.v1'`); an object configures storage
+   * key, TTL (`maxAge`/`queryMaxAge`), size budget (`maxBytes`), retry backoff, and user scope.
+   * Never enabled on SSR requests. Default `false`.
+   */
+  readonly local?: boolean | NuxtLocalOptions;
 }
 
 /** The composables the module auto-imports, and the package each comes from. */
@@ -107,6 +159,7 @@ const IMPORTS: readonly { readonly name: string; readonly from: string }[] = [
   { name: 'usePaginatedFragment', from: '@flamme-graphql/vue' },
   { name: 'useMutation', from: '@flamme-graphql/vue' },
   { name: 'useSubscription', from: '@flamme-graphql/vue' },
+  { name: 'useSyncStatus', from: '@flamme-graphql/vue' },
   { name: 'useAwaitedQuery', from: '@flamme-graphql/vue' },
   { name: 'useFlamme', from: '@flamme-graphql/vue' },
   { name: 'usePageQuery', from: '@flamme-graphql/router/auto' },
@@ -124,6 +177,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     forwardHeaders: ['cookie', 'authorization'],
     prefetchLinks: true,
     devtools: true,
+    local: false,
   },
   async setup(options, nuxt) {
     const logger = useLogger('flamme');
@@ -131,14 +185,22 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     const root = nuxt.options.rootDir;
     const pagesDirectory = resolve(nuxt.options.srcDir, nuxt.options.dir.pages);
     const pagesDir = toPosix(relative(root, pagesDirectory));
+    const layoutsDirectory = resolve(nuxt.options.srcDir, nuxt.options.dir.layouts);
+    const layoutsDir = toPosix(relative(root, layoutsDirectory));
+    const ignore = nuxt.options.ignore;
+    for (const pattern of [`${pagesDir}/**/*.page.ts`, `${layoutsDir}/**/*.layout.ts`]) {
+      if (!ignore.includes(pattern)) {
+        ignore.push(pattern);
+      }
+    }
     const pluginOptions: FlammePluginOptions = {
       config: { projectDir: root },
       ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
-      plugins: [{ name: 'flamme:nuxt', compiler: nuxtRoutingPlugin(pagesDir) }],
+      plugins: [{ name: 'flamme:nuxt', compiler: nuxtRoutingPlugin(pagesDir, layoutsDir) }],
     };
     const config: ResolvedConfig = await loadConfig(root, {
       ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
-      extraPlugins: [nuxtRoutingPlugin(pagesDir)],
+      extraPlugins: [nuxtRoutingPlugin(pagesDir, layoutsDir)],
     });
     const runtimeDir = config.runtimeDir;
 
@@ -151,6 +213,14 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       endpoint: options.endpoint ?? '/graphql',
       endpoints: { ...options.endpoints },
       ...(typeof configured === 'object' && configured !== null ? configured : {}),
+    };
+    const configuredServer: unknown = nuxt.options.runtimeConfig['flamme'];
+    nuxt.options.runtimeConfig['flamme'] = {
+      ssrEndpoint: options.ssrEndpoint ?? '',
+      ssrEndpoints: { ...options.ssrEndpoints },
+      ...(typeof configuredServer === 'object' && configuredServer !== null
+        ? configuredServer
+        : {}),
     };
 
     addVitePlugin(() => flamme(pluginOptions), { prepend: true });
@@ -170,6 +240,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
           forwardHeadersTo: options.forwardHeadersTo ?? [],
           prefetchLinks: options.prefetchLinks ?? true,
           devtools: devtoolsEnabled,
+          ...(options.local === undefined ? {} : { local: options.local }),
         }),
     });
     addPlugin({ src: resolver.resolve('./runtime/plugin'), mode: 'all' });

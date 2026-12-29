@@ -5,8 +5,8 @@
  * implementation-defined (`spec/spec.md` §4.2).
  */
 
-import { readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, readdir } from 'node:fs/promises';
+import { join, relative as relativePath, resolve } from 'node:path';
 
 import { compareNames } from './naming.js';
 import { toPosix } from './offsets.js';
@@ -101,68 +101,150 @@ export interface DiscoveredFile {
   readonly relative: string;
 }
 
+/** Returns resolved walk bases for non-negated `../` patterns that traverse outside `root`. */
+function externalWalkTargets(resolvedRoot: string, include: readonly string[]): readonly string[] {
+  const targets = new Set<string>();
+  for (const raw of include) {
+    if (raw.startsWith('!')) {
+      continue;
+    }
+    for (const expanded of expandBraces(raw)) {
+      const normalized = toPosix(expanded);
+      if (normalized !== '..' && !normalized.startsWith('../')) {
+        continue;
+      }
+      const staticSegments: string[] = [];
+      for (const segment of normalized.split('/')) {
+        if (segment.includes('*') || segment.includes('?')) {
+          break;
+        }
+        staticSegments.push(segment);
+      }
+      const candidate = resolve(resolvedRoot, staticSegments.join('/'));
+      if (candidate !== resolvedRoot) {
+        targets.add(candidate);
+      }
+    }
+  }
+  return [...targets].toSorted();
+}
+
 /**
- * Walks `root` depth-first, returning files whose project-relative posix path
- * matches `include` and not `exclude`, sorted by that relative path. Symlinked
- * directories are not followed, and unreadable directories are reported rather
- * than thrown so one broken folder cannot hide every document.
+ * Walks `root` depth-first (plus any sibling/parent bases referenced by `../` include globs),
+ * returning files whose project-relative posix path matches `include` and not `exclude`, sorted
+ * by that relative path. Symlinked directories are not followed, and unreadable directories are
+ * reported rather than thrown so one broken folder cannot hide every document.
  */
 export async function walkFiles(
   root: string,
   include: readonly string[],
   exclude: readonly string[],
   diagnostics: Diagnostic[] = [],
-  reportFile = 'flamme.config.ts',
+  reportFile: string = 'flamme.config.ts',
 ): Promise<readonly DiscoveredFile[]> {
-  const visit = async (directory: string): Promise<readonly DiscoveredFile[]> => {
+  const resolvedRoot = resolve(root);
+  const externalInclude = include.flatMap((pattern) =>
+    pattern.startsWith('!')
+      ? [pattern]
+      : expandBraces(pattern).filter((expanded) => {
+          const normalized = toPosix(expanded);
+          return normalized === '..' || normalized.startsWith('../');
+        }),
+  );
+  const visitedDirs = new Set<string>();
+  const discoveredByAbsolute = new Map<string, DiscoveredFile>();
+
+  const recordIfMatched = (absolute: string): void => {
+    if (discoveredByAbsolute.has(absolute)) {
+      return;
+    }
+    const rel = toPosix(relativePath(resolvedRoot, absolute));
+    const isExternal = rel === '..' || rel.startsWith('../');
+    const included = matchesAny(isExternal ? externalInclude : include, rel);
+    if (included && !matchesAny(exclude, rel)) {
+      discoveredByAbsolute.set(absolute, { absolute, relative: rel });
+    }
+  };
+
+  const visit = async (directory: string): Promise<void> => {
+    const normalizedDir = resolve(directory);
+    if (visitedDirs.has(normalizedDir)) {
+      return;
+    }
+    visitedDirs.add(normalizedDir);
+
     let entries: readonly string[];
     try {
-      entries = (await readdir(directory)).toSorted();
+      entries = (await readdir(normalizedDir)).toSorted();
     } catch {
       diagnostics.push({
         code: 'FLM2001',
         severity: 'error',
-        message: `Cannot read directory "${toPosix(directory)}"`,
+        message: `Cannot read directory "${toPosix(normalizedDir)}"`,
         location: { file: reportFile, line: 1, column: 1, length: 1 },
       });
-      return [];
+      return;
     }
 
     const inspected = await Promise.all(
       entries.map(
         async (
           entry,
-        ): Promise<{ entry: string; info: Awaited<ReturnType<typeof stat>> | undefined }> => ({
+        ): Promise<{ entry: string; info: Awaited<ReturnType<typeof lstat>> | undefined }> => ({
           entry,
-          info: await stat(join(directory, entry)).catch(() => undefined),
+          info: await lstat(join(normalizedDir, entry)).catch(() => undefined),
         }),
       ),
     );
 
-    const files = inspected.flatMap(({ entry, info }) => {
-      const absolute = join(directory, entry);
-      const relative = toPosix(absolute.slice(root.length + 1));
-      if (
-        info?.isFile() === true &&
-        matchesAny(include, relative) &&
-        !matchesAny(exclude, relative)
+    const directories: string[] = [];
+    for (const { entry, info } of inspected) {
+      const absolute = join(normalizedDir, entry);
+      if (info?.isFile() === true) {
+        recordIfMatched(absolute);
+      } else if (
+        info?.isDirectory() === true &&
+        entry !== 'node_modules' &&
+        !entry.startsWith('.')
       ) {
-        return [{ absolute, relative }];
+        directories.push(absolute);
       }
-      return [];
-    });
+    }
 
-    const directories = inspected.flatMap(({ entry, info }) => {
-      if (info?.isDirectory() !== true || entry === 'node_modules' || entry.startsWith('.')) {
-        return [];
-      }
-      return [join(directory, entry)];
-    });
-
-    const nested = await Promise.all(directories.map((child) => visit(child)));
-    return [...files, ...nested.flat()];
+    await Promise.all(directories.map((child) => visit(child)));
   };
 
-  const found = await visit(root);
-  return found.toSorted((a, b) => compareNames(a.relative, b.relative));
+  await visit(resolvedRoot);
+
+  const externals = externalWalkTargets(resolvedRoot, include);
+  await Promise.all(
+    externals.map(async (target) => {
+      let info: Awaited<ReturnType<typeof lstat>>;
+      try {
+        info = await lstat(target);
+      } catch (error) {
+        const code: unknown =
+          typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
+        if (code === 'ENOENT' || code === 'ENOTDIR') {
+          return;
+        }
+        diagnostics.push({
+          code: 'FLM2001',
+          severity: 'error',
+          message: `Cannot read directory "${toPosix(target)}"`,
+          location: { file: reportFile, line: 1, column: 1, length: 1 },
+        });
+        return;
+      }
+      if (info.isFile()) {
+        recordIfMatched(target);
+      } else if (info.isDirectory()) {
+        await visit(target);
+      }
+    }),
+  );
+
+  return [...discoveredByAbsolute.values()].toSorted((a, b) =>
+    compareNames(a.relative, b.relative),
+  );
 }

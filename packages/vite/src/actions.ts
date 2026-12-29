@@ -16,12 +16,13 @@ import {
   formatDiagnostic,
   fragmentImportViolation,
   hasDocumentExtension,
+  matchesSchemaPath,
   scanCode,
   toPosix,
   type Diagnostic,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
-import { transformWithOxc, type UserConfig } from 'vite';
+import type { UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
 import { formatCompileError, planRoutesFor, runCodegen, type CodegenRun } from './codegen.js';
@@ -31,6 +32,7 @@ import type {
   HotUpdateLike,
   HotUpdateReturn,
   RawSourceMapLike,
+  ResolveContextLike,
   ResolvedConfigLike,
   TransformContextLike,
   TransformOutput,
@@ -72,6 +74,7 @@ import {
   ROUTES_VIRTUAL_ID,
   RUNTIME_RESOLVED_ID,
   RUNTIME_VIRTUAL_ID,
+  flammeRuntimeSubpath,
   fromMemoryId,
   resolveMemorySpecifier,
   splitId,
@@ -124,29 +127,30 @@ async function writeTsconfig(runtimeDir: string): Promise<boolean> {
   return true;
 }
 
-/** Collects local schema file paths configured on `config` or its clients. */
-function collectSchemaFiles(config: ResolvedConfig): Set<string> {
-  const files = new Set<string>();
-  const addPath = (raw: string | undefined): void => {
+/** True when `file` matches a local schema file configured on `config` or its clients. */
+function isSchemaFile(config: ResolvedConfig | undefined, file: string): boolean {
+  if (config === undefined) {
+    return false;
+  }
+  const matches = (raw: string | readonly string[] | undefined): boolean => {
     if (raw === undefined) {
-      return;
+      return false;
     }
-    if (/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)) {
-      return;
+    if (
+      typeof raw === 'string' &&
+      /^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)
+    ) {
+      return false;
     }
-    files.add(resolve(config.projectDir, raw));
+    return matchesSchemaPath(config.projectDir, raw, file);
   };
-  addPath(config.schemaPath);
-  if (typeof config.schema === 'string') {
-    addPath(config.schema);
+  if (matches(config.schemaPath) || (typeof config.schema === 'string' && matches(config.schema))) {
+    return true;
   }
-  for (const client of clientsOf(config)) {
-    addPath(client.schemaPath);
-    if (typeof client.schema === 'string') {
-      addPath(client.schema);
-    }
-  }
-  return files;
+  return clientsOf(config).some(
+    (client) =>
+      matches(client.schemaPath) || (typeof client.schema === 'string' && matches(client.schema)),
+  );
 }
 
 /** `true` when Vite serves compiled artifacts and routes in memory (the default). */
@@ -199,9 +203,9 @@ export async function runConfig(
     state.configError = error;
     state.config = fallbackConfig(state.root, state.options);
   }
-  state.schemaFiles = collectSchemaFiles(state.config);
   const runtimeDir = state.config.runtimeDir;
-  if (!isVirtualMode(state)) {
+  state.injectedRuntimeDir = runtimeDir;
+  if (!isVirtualMode(state) && state.configError === undefined) {
     await writeTsconfig(runtimeDir);
   }
   return {
@@ -213,6 +217,7 @@ export async function runConfig(
 /** Resolves the config for on-disk paths, applying the `skipCodegen` tolerance. */
 async function resolveConfigForRoot(state: PluginState, root: string): Promise<void> {
   state.root = resolve(root);
+  state.lazyPreparation = { status: 'idle' };
   try {
     state.config = await loadProjectConfig(state.root, state.options);
     state.configError = undefined;
@@ -244,6 +249,9 @@ export async function runConfigResolved(
   ) {
     await resolveConfigForRoot(state, config.root);
   }
+  if (state.config !== undefined && !isVirtualMode(state)) {
+    await writeTsconfig(state.config.runtimeDir);
+  }
   warnOnPluginOrder(config.plugins, (message) => config.logger.warn(`flamme: ${message}`));
   const choice = await selectAnalyzer({
     ...(state.options.sfc === undefined ? {} : { sfc: state.options.sfc }),
@@ -270,7 +278,6 @@ async function ensureRoutes(state: PluginState): Promise<void> {
   if (config === undefined || state.options.skipCodegen || skipGenerateEnv()) {
     return;
   }
-  state.schemaFiles = collectSchemaFiles(config);
   try {
     const run = await planRoutesFor(config);
     if (isVirtualMode(state)) {
@@ -311,7 +318,6 @@ async function writeRouteFiles(
 /** Applies one codegen run to the shared state. */
 function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): void {
   state.index = run.index;
-  state.schemaFiles = collectSchemaFiles(config);
   if (run.result.files !== undefined) {
     for (const [file, content] of run.result.files) {
       state.emittedFiles.set(file, content);
@@ -488,6 +494,113 @@ export async function generateProject(
   });
   await writeRoutes(run.routes, config.runtimeDir);
   return run;
+}
+
+/** Returns the active `runtimeDir` plus any stale `runtimeDir` captured during `config`. */
+function knownRuntimeDirs(state: PluginState): readonly string[] {
+  const current = state.config?.runtimeDir;
+  const injected = state.injectedRuntimeDir;
+  if (current === undefined) {
+    return injected === undefined ? [] : [injected];
+  }
+  if (injected === undefined || resolve(injected) === resolve(current)) {
+    return [current];
+  }
+  return [current, injected];
+}
+
+/**
+ * Runs initial preparation once in serve hosts without `configureServer` (such as Vitest),
+ * deduplicating concurrent hooks while leaving dev-server lifecycle to `configureServer` and HMR.
+ */
+async function ensureLazyPrepared(state: PluginState): Promise<void> {
+  if (state.config === undefined || state.command !== 'serve' || state.server !== undefined) {
+    return;
+  }
+  const current = state.lazyPreparation;
+  if (current.status === 'ready') {
+    return;
+  }
+  if (current.status === 'preparing') {
+    await current.promise;
+    return;
+  }
+  const promise = (async () => {
+    try {
+      await prepare(state);
+      state.lazyPreparation = { status: 'ready' };
+    } catch (error) {
+      state.lazyPreparation = { status: 'idle' };
+      throw error;
+    }
+  })();
+  state.lazyPreparation = { status: 'preparing', promise };
+  await promise;
+}
+
+/** `true` when `id` may depend on generated artifacts or virtual Flamme modules. */
+function needsPreparedModules(state: PluginState, id: string): boolean {
+  if (
+    id === MANIFEST_VIRTUAL_ID ||
+    id === MANIFEST_RESOLVED_ID ||
+    id === RUNTIME_VIRTUAL_ID ||
+    id === RUNTIME_RESOLVED_ID ||
+    id === PUBLIC_ROUTES_VIRTUAL_ID ||
+    id === PUBLIC_ROUTES_RESOLVED_ID ||
+    id === ROUTES_VIRTUAL_ID ||
+    id === ROUTES_RESOLVED_ID ||
+    id.startsWith(MEMORY_PREFIX)
+  ) {
+    return true;
+  }
+  if (flammeRuntimeSubpath(id, knownRuntimeDirs(state)) !== undefined) {
+    return true;
+  }
+  return isDocumentImportId(state, id);
+}
+
+/** Remaps a disk-mode specifier rewritten by a stale `config`-hook alias to the final `runtimeDir`. */
+function remapInjectedRuntimeId(state: PluginState, id: string): string | null {
+  const injected = state.injectedRuntimeDir;
+  const current = state.config?.runtimeDir;
+  if (injected === undefined || current === undefined || isVirtualMode(state)) {
+    return null;
+  }
+  const normalizedCurrent = resolve(current).replaceAll('\\', '/').replace(/\/+$/u, '');
+  if (resolve(injected).replaceAll('\\', '/').replace(/\/+$/u, '') === normalizedCurrent) {
+    return null;
+  }
+  const { file, query } = splitId(id);
+  if (file === '$flamme' || file.startsWith('$flamme/')) {
+    return null;
+  }
+  const subpath = flammeRuntimeSubpath(file, [injected]);
+  if (subpath === undefined) {
+    return null;
+  }
+  const target = subpath.length === 0 ? normalizedCurrent : `${normalizedCurrent}/${subpath}`;
+  return query === undefined ? target : `${target}?${query}`;
+}
+
+/** Resolves virtual Flamme ids and remaps stale `config`-hook alias targets on disk. */
+export async function resolveFlammeId(
+  state: PluginState,
+  resolver: ResolveContextLike,
+  id: string,
+  importer?: string,
+): Promise<string | { readonly id: string } | null> {
+  if (needsPreparedModules(state, id)) {
+    await ensureLazyPrepared(state);
+  }
+  const direct = resolveVirtualOrMemoryId(state, id, importer);
+  if (direct !== null) {
+    return direct;
+  }
+  const remapped = remapInjectedRuntimeId(state, id);
+  if (remapped !== null) {
+    return resolver.resolve(remapped, importer, { skipSelf: true });
+  }
+  return null;
 }
 
 /** The `buildStart` hook: codegen in build mode, a no-op in dev. */
@@ -717,7 +830,7 @@ function serveDocumentFile(
 ): TransformOutput {
   const records = state.index.allByFile(file);
   if (records.length === 0) {
-    return state.schemaFiles.has(file) ? { code: 'export {};\n', map: null } : null;
+    return isSchemaFile(state.config, file) ? { code: 'export {};\n', map: null } : null;
   }
   if (!isVirtualMode(state)) {
     watchArtifacts(
@@ -812,6 +925,7 @@ export async function runTransform(
   }
   const compiled = vizeCompiledFile(id);
   if (compiled !== undefined) {
+    await ensureLazyPrepared(state);
     return secondaryTransform(state, context, code, id, compiled);
   }
   const { file, query } = splitId(id);
@@ -822,11 +936,13 @@ export async function runTransform(
     return null;
   }
   if (hasDocumentExtension(file, documentExtensionsOf(state.config.routing))) {
+    await ensureLazyPrepared(state);
     return serveDocumentFile(state, context, file);
   }
-  if (!/\.(vue|ts|tsx|js|jsx|mts|cts)$/.test(file)) {
+  if (!/\.(vue|ts|tsx|js|jsx|mts|mjs|cts)$/.test(file)) {
     return null;
   }
+  await ensureLazyPrepared(state);
   const relativePath = toPosix(relative(state.config.projectDir, file));
   const record = state.recordModules.get(file);
   let result: ReturnType<typeof rewriteFile>;
@@ -932,12 +1048,19 @@ export function isDocumentImportId(state: PluginState, id: string): boolean {
   return hasDocumentExtension(cleanId, documentExtensionsOf(state.config.routing));
 }
 
-/** The `resolveId` hook: virtual modules, in-memory artifacts, and routes. */
-export function runResolveId(state: PluginState, id: string, importer?: string): string | null {
+/** Resolves virtual Flamme ids and in-memory generated modules without touching disk `.gql` imports. */
+function resolveVirtualOrMemoryId(
+  state: PluginState,
+  id: string,
+  importer?: string,
+): string | null {
   if (id === MANIFEST_VIRTUAL_ID) {
     return MANIFEST_RESOLVED_ID;
   }
-  if (id === ROUTES_VIRTUAL_ID) {
+  if (
+    id === ROUTES_VIRTUAL_ID ||
+    flammeRuntimeSubpath(id, knownRuntimeDirs(state)) === 'auto-routes'
+  ) {
     return ROUTES_RESOLVED_ID;
   }
   if (id === RUNTIME_VIRTUAL_ID) {
@@ -949,6 +1072,26 @@ export function runResolveId(state: PluginState, id: string, importer?: string):
   if (id.startsWith(MEMORY_PREFIX)) {
     return id;
   }
+  if (
+    isVirtualMode(state) ||
+    importer === RUNTIME_RESOLVED_ID ||
+    importer === PUBLIC_ROUTES_RESOLVED_ID ||
+    importer === ROUTES_RESOLVED_ID ||
+    (importer !== undefined && importer.startsWith(MEMORY_PREFIX))
+  ) {
+    return resolveMemorySpecifier(
+      id,
+      importer,
+      state.config?.runtimeDir,
+      state.emittedFiles,
+      state.injectedRuntimeDir === undefined ? [] : [state.injectedRuntimeDir],
+    );
+  }
+  return null;
+}
+
+/** The `resolveId` hook: virtual modules, in-memory artifacts, routes, and fragment ownership checks. */
+export function runResolveId(state: PluginState, id: string, importer?: string): string | null {
   if (
     importer !== undefined &&
     !importer.startsWith('\0') &&
@@ -964,16 +1107,7 @@ export function runResolveId(state: PluginState, id: string, importer?: string):
       assertFragmentOwnershipImport(state, targetFile, cleanImporter);
     }
   }
-  if (
-    isVirtualMode(state) ||
-    importer === RUNTIME_RESOLVED_ID ||
-    importer === PUBLIC_ROUTES_RESOLVED_ID ||
-    importer === ROUTES_RESOLVED_ID ||
-    (importer !== undefined && importer.startsWith(MEMORY_PREFIX))
-  ) {
-    return resolveMemorySpecifier(id, importer, state.config?.runtimeDir, state.emittedFiles);
-  }
-  return null;
+  return resolveVirtualOrMemoryId(state, id, importer);
 }
 
 /** The generated `auto-routes.ts` path, or `undefined` before the config is resolved. */
@@ -1011,13 +1145,37 @@ async function loadGeneratedModule(state: PluginState, relPath: string): Promise
   return readFile(join(config.runtimeDir, relPath), 'utf8').catch(() => null);
 }
 
+type ViteTransformFn<Options> = (
+  source: string,
+  file: string,
+  options: Options,
+) => Promise<{ readonly code: string }>;
+
+function isViteTransformFn<Options>(value: unknown): value is ViteTransformFn<Options> {
+  return typeof value === 'function';
+}
+
 /** Strips TypeScript syntax from in-memory virtual modules so Vite dev and SSR can execute them directly. */
 async function compileVirtualTs(code: string | null, filename: string): Promise<string | null> {
   if (code === null || !filename.endsWith('.ts')) {
     return code;
   }
-  const transformed = await transformWithOxc(code, filename, { lang: 'ts' });
-  return transformed.code;
+  const vite: unknown = await import('vite');
+  if (typeof vite === 'object' && vite !== null) {
+    const oxc: unknown =
+      'transformWithOxc' in vite ? Reflect.get(vite, 'transformWithOxc') : undefined;
+    if (isViteTransformFn<{ readonly lang: 'ts' }>(oxc)) {
+      return (await oxc(code, filename, { lang: 'ts' })).code;
+    }
+    const esbuild: unknown =
+      'transformWithEsbuild' in vite ? Reflect.get(vite, 'transformWithEsbuild') : undefined;
+    if (isViteTransformFn<{ readonly loader: 'ts' }>(esbuild)) {
+      return (await esbuild(code, filename, { loader: 'ts' })).code;
+    }
+  }
+  throw new Error(
+    '@flamme-graphql/vite requires Vite 7 (transformWithEsbuild) or Vite 8 (transformWithOxc) to compile virtual TypeScript modules.',
+  );
 }
 
 /** The `load` hook: virtual modules, `.gql` document re-exports, and the manifest module. */
@@ -1026,6 +1184,9 @@ export async function runLoad(
   context: TransformContextLike,
   id: string,
 ): Promise<string | null> {
+  if (needsPreparedModules(state, id)) {
+    await ensureLazyPrepared(state);
+  }
   if (id === MANIFEST_RESOLVED_ID) {
     return manifestModule(state);
   }
@@ -1068,7 +1229,7 @@ export async function runLoad(
       }
       return buildDocumentModule(state, records);
     }
-    if (state.schemaFiles.has(file)) {
+    if (isSchemaFile(state.config, file)) {
       return 'export {};\n';
     }
   }

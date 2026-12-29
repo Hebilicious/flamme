@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use crate::config::RustConfig;
 use crate::contract::{ArtifactKind, GraphQLValue, ListSpec};
 use crate::diagnostics::{
-    Diagnostic, DiagnosticInput, RelatedInformation, SourceLocation,
+    Diagnostic, DiagnosticFix, DiagnosticInput, RelatedInformation, SourceLocation, TextFixEdit,
 };
 use crate::extract::{DocumentSurface, GqlImport, RawDocument};
 use crate::fragment_arguments::{self, DeclaredArgument};
@@ -251,31 +251,87 @@ fn line_column_of(document: &RawDocument, offset: Offset) -> (u32, u32) {
     (line_at(&index, safe), column_at(&index, safe))
 }
 
+/// Maps a raw GraphQL UTF-16 span `[raw_start, raw_end)` to a verified host-file [`TextFixEdit`].
+///
+/// Refuses synthetic documents (`DocumentSurface::Composed`), missing source maps,
+/// and spans whose host-file slice differs from the raw GraphQL text (such as
+/// escaped characters inside JS string literals).
+fn verified_host_fix_edit(
+    document: &RawDocument,
+    raw_start: Offset,
+    raw_end: Offset,
+    new_text: &str,
+) -> Option<TextFixEdit> {
+    if document.surface == DocumentSurface::Composed || document.source_offsets.is_empty() {
+        return None;
+    }
+    let raw_source = SourceText::new(document.raw.as_str());
+    let raw_len = raw_source.utf16_len();
+    if raw_start >= raw_end || raw_end > raw_len {
+        return None;
+    }
+    let start_offset = file_offset_of(document, raw_start);
+    let end_offset = file_offset_of(document, raw_end);
+    if start_offset >= end_offset || end_offset > document.source.utf16_len() {
+        return None;
+    }
+    let expected = raw_source.slice_utf16(raw_start, raw_end);
+    if document.source.slice_utf16(start_offset, end_offset) != expected {
+        return None;
+    }
+    let line_index = document.source.build_line_index();
+    Some(TextFixEdit {
+        file: document.relative_path.clone(),
+        start_line: line_at(&line_index, start_offset).saturating_sub(1),
+        start_column: column_at(&line_index, start_offset).saturating_sub(1),
+        end_line: line_at(&line_index, end_offset).saturating_sub(1),
+        end_column: column_at(&line_index, end_offset).saturating_sub(1),
+        start_offset,
+        end_offset,
+        expected_text: expected,
+        new_text: new_text.to_string(),
+    })
+}
+
+/// Builds a deletion fix for a directive, trimming one adjacent horizontal space when safe.
+fn directive_removal_fix(
+    document: &RawDocument,
+    directive: &Directive,
+    title: &str,
+) -> Option<DiagnosticFix> {
+    let loc = directive.loc?;
+    let raw_source = SourceText::new(document.raw.as_str());
+    let raw_len = raw_source.utf16_len();
+    if loc.start >= loc.end || loc.end > raw_len {
+        return None;
+    }
+    let mut start = loc.start;
+    let mut end = loc.end;
+    let before = raw_source.slice_utf16(0, start);
+    let line_prefix = before.rsplit(['\n', '\r']).next().unwrap_or("");
+    let has_non_space_before_on_line = line_prefix.chars().any(|ch| ch != ' ' && ch != '\t');
+    let prev_is_hspace = before.ends_with(' ') || before.ends_with('\t');
+    if has_non_space_before_on_line && prev_is_hspace {
+        start -= 1;
+    } else if end < raw_len {
+        let next = raw_source.slice_utf16(end, end + 1);
+        if next == " " || next == "\t" {
+            end += 1;
+        }
+    }
+    let edit = verified_host_fix_edit(document, start, end, "")
+        .or_else(|| verified_host_fix_edit(document, loc.start, loc.end, ""))?;
+    Some(DiagnosticFix { title: title.to_string(), edits: vec![edit] })
+}
+
 /// Builds the project-wide fragment/list index over the extracted documents.
 pub fn prepare_project(
-    config: &RustConfig,
+    _config: &RustConfig,
     schema: &SchemaIndex,
     documents: &[RawDocument],
 ) -> PreparedProject {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let exempt_documents: Vec<String> = config
-        .routing
-        .document_file_names("page")
-        .into_iter()
-        .chain(config.routing.document_file_names("layout"))
-        .collect();
-    let exempt_prefix = if config.routing.is_nuxt() {
-        Some(crate::page_module::routing_pages_prefix(config))
-    } else {
-        None
-    };
-    let mut index = index_project(
-        documents,
-        schema,
-        &mut diagnostics,
-        &exempt_documents,
-        exempt_prefix.as_deref(),
-    );
+    let mut index = index_project(documents, schema, &mut diagnostics);
     register_lists(documents, schema, &mut index, &mut diagnostics);
     PreparedProject { index, diagnostics }
 }
@@ -508,17 +564,11 @@ pub fn field_response_key(field: &Field) -> &str {
     field.response_key()
 }
 
-/// Builds the fragment/list index and reports FLM1004, FLM1010 and FLM1020.
-///
-/// FLM1010 skips the routing convention's own documents, which nothing imports by path: the
-/// colocated `+page.gql`/`+layout.gql` names, and every document under a Nuxt pages directory
-/// (`exempt_prefix`), where two pages named `[id].vue` each carry an `[id].gql`.
+/// Builds the fragment/list index and reports FLM1004 and FLM1020.
 fn index_project(
     documents: &[RawDocument],
     _schema: &SchemaIndex,
     diagnostics: &mut Vec<Diagnostic>,
-    exempt_documents: &[String],
-    exempt_prefix: Option<&str>,
 ) -> DocumentIndex {
     let mut operations: Vec<usize> = Vec::new();
     let mut fragments: HashMap<String, FragmentDefinition> = HashMap::new();
@@ -644,46 +694,43 @@ fn index_project(
         );
     }
 
-    let mut by_basename: HashMap<String, usize> = HashMap::new();
+    let mut seen_exact: HashSet<&str> = HashSet::new();
+    let mut by_lower: HashMap<String, (usize, &str)> = HashMap::new();
     for (position, document) in documents.iter().enumerate() {
-        if document.surface != DocumentSurface::File
-            || document.surface == DocumentSurface::Composed
-            || is_routing_document(document, exempt_documents)
-            || exempt_prefix.is_some_and(|prefix| document.relative_path.starts_with(prefix))
-        {
+        let Some(definition) = document.ast.definitions.first() else {
+            continue;
+        };
+        let name = match definition {
+            Definition::Fragment(node) => node.name.value.as_str(),
+            Definition::Operation(_) if !document.name.is_empty() => document.name.as_str(),
+            _ => continue,
+        };
+        if !seen_exact.insert(name) {
             continue;
         }
-        let basename = document
-            .relative_path
-            .rsplit('/')
-            .next()
-            .unwrap_or(document.relative_path.as_str())
-            .to_string();
-        if let Some(existing) = by_basename.get(&basename) {
-            let existing = &documents[*existing];
-            diagnostics.push(
-                DiagnosticInput::error(
-                    "FLM1010",
-                    format!(
-                        "Ambiguous document filename \"{basename}\": {} and {} cannot both be imported as './{basename}'.",
-                        existing.relative_path, document.relative_path
-                    ),
-                    location_at(&document.source, &document.relative_path, document.offset, 1),
-                )
-                .with_related(vec![RelatedInformation {
-                    message: "the other document with this filename".to_string(),
-                    location: location_at(
-                        &existing.source,
-                        &existing.relative_path,
-                        existing.offset,
-                        1,
-                    ),
-                }])
-                .build(),
-            );
+        let lower = name.to_ascii_lowercase();
+        let Some(&(existing_pos, existing_name)) = by_lower.get(&lower) else {
+            by_lower.insert(lower, (position, name));
             continue;
-        }
-        by_basename.insert(basename, position);
+        };
+        let existing = &documents[existing_pos];
+        let first = location_at(&existing.source, &existing.relative_path, existing.offset, 1);
+        let second = location_at(&document.source, &document.relative_path, document.offset, 1);
+        diagnostics.push(
+            DiagnosticInput::error(
+                "FLM1020",
+                format!(
+                    "Document \"{name}\" and document \"{existing_name}\" collide onto the same case-insensitive artifact filename (\"artifacts/{name}.ts\" vs \"artifacts/{existing_name}.ts\"); rename one of them."
+                ),
+                second,
+            )
+            .with_related(vec![RelatedInformation {
+                message: "first declared here".to_string(),
+                location: first,
+            }])
+            .with_hint("artifact filenames must stay unique when lowercased so TypeScript forceConsistentCasingInFileNames and case-insensitive filesystems do not collide")
+            .build(),
+        );
     }
 
     DocumentIndex {
@@ -694,13 +741,48 @@ fn index_project(
     }
 }
 
-/// `true` when a document file is one of the routing convention's own.
-fn is_routing_document(document: &RawDocument, document_files: &[String]) -> bool {
-    let basename = document
-        .relative_path
-        .rsplit('/')
-        .next()
-        .unwrap_or(document.relative_path.as_str());
+/// Precomputed matcher for colocated routing documents (`+page.*`, `+layout.*`,
+/// `+page.<handle>.*`, and Nuxt `*.page.*` / `*.layout.*`).
+pub(crate) struct RoutingPathMatcher<'a> {
+    exempt_documents: Vec<String>,
+    routing: &'a crate::config::RoutingConfig,
+    nuxt_prefixes: Option<(String, Option<String>)>,
+}
+
+impl<'a> RoutingPathMatcher<'a> {
+    pub(crate) fn new(config: &'a RustConfig) -> Self {
+        let exempt_documents = config
+            .routing
+            .document_file_names("page")
+            .into_iter()
+            .chain(config.routing.document_file_names("layout"))
+            .collect();
+        let nuxt_prefixes = config.routing.is_nuxt().then(|| {
+            (
+                crate::page_module::routing_pages_prefix(config),
+                crate::page_module::routing_layouts_prefix(config),
+            )
+        });
+        Self { exempt_documents, routing: &config.routing, nuxt_prefixes }
+    }
+
+    pub(crate) fn matches(&self, relative_path: &str) -> bool {
+        if is_routing_basename(relative_path, &self.exempt_documents) {
+            return true;
+        }
+        self.nuxt_prefixes.as_ref().is_some_and(|(pages_prefix, layouts_prefix)| {
+            self.routing.is_nuxt_routing_document(
+                relative_path,
+                pages_prefix,
+                layouts_prefix.as_deref(),
+            )
+        })
+    }
+}
+
+/// `true` when `relative_path`'s basename matches a routing document file or variant handle.
+fn is_routing_basename(relative_path: &str, document_files: &[String]) -> bool {
+    let basename = relative_path.rsplit('/').next().unwrap_or(relative_path);
     document_files.iter().any(|name| {
         if basename == name {
             return true;
@@ -1146,17 +1228,41 @@ fn validate_document(
         }
         if name == "cache" {
             if let Some(arg) = directive.argument("partial") {
+                let fix = if document.kind == ArtifactKind::Query
+                    && directive.arguments.len() == 1
+                    && matches!(arg.value, Value::BooleanValue { value: true, .. })
+                    && find_directive(definition_directives(definition), "partial").is_none()
+                    && !has_document_loading(definition)
+                    && !has_selection_loading(Some(definition_selection_set(definition)))
+                {
+                    directive.loc.and_then(|loc| {
+                        verified_host_fix_edit(document, loc.start, loc.end, "@partial").map(
+                            |edit| DiagnosticFix {
+                                title: "Replace @cache(partial: true) with @partial".to_string(),
+                                edits: vec![edit],
+                            },
+                        )
+                    })
+                } else {
+                    None
+                };
                 diagnostics.push(
                     DiagnosticInput::error(
                         "FLM1077",
                         "@cache(partial:) was removed; place @partial on the query or fragment definition instead.",
                         ctx.at(arg.loc),
                     )
+                    .with_fix(fix)
                     .build(),
                 );
             }
         }
         if name == "cache" && document.kind != ArtifactKind::Query {
+            let fix = directive_removal_fix(
+                document,
+                directive,
+                "Remove ineffective @cache directive",
+            );
             diagnostics.push(DiagnosticInput::warning(
                 "FLM1071",
                 format!(
@@ -1164,7 +1270,9 @@ fn validate_document(
                     document.kind.as_str()
                 ),
                 ctx.at(directive.loc),
-            ).build());
+            )
+            .with_fix(fix)
+            .build());
         }
         if name == "partial" {
             if !matches!(document.kind, ArtifactKind::Query | ArtifactKind::Fragment) {
@@ -1346,7 +1454,7 @@ fn validate_reachability(
         }
         let document = &documents[fragment.document];
         let where_ = document_location(document, definition_loc(document, fragment.definition));
-        let mut input = DiagnosticInput::error(
+        let mut input = DiagnosticInput::warning(
             "FLM1002",
             format!(
                 "Fragment \"{}\" ({}:{}:{}) is never spread by an operation; add it to a query or delete it.",
@@ -2222,6 +2330,13 @@ impl<'a> SchemaView<'a> {
             OperationType::Mutation => self.mutation_type.clone(),
             OperationType::Subscription => self.subscription_type.clone(),
         }
+    }
+
+    /// True when `name` is one of the schema's root operation types.
+    fn is_root_type(&self, name: &str) -> bool {
+        self.query_type.as_deref() == Some(name)
+            || self.mutation_type.as_deref() == Some(name)
+            || self.subscription_type.as_deref() == Some(name)
     }
 }
 
@@ -3534,22 +3649,35 @@ fn walk_spread(
     check_bindings(ctx, spread, &name, diagnostics);
     check_alias(ctx, spread, &name, parent_type, diagnostics);
     check_spread_condition_scope(ctx, spread, &name, diagnostics);
-    if let Some(parent) = parent_type {
-        if unaddressable_type(view, parent) {
-            diagnostics.push(
-                DiagnosticInput::warning(
-                    "FLM1023",
-                    format!(
-                        "Fragment \"{name}\" is spread on \"{parent}\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it."
-                    ),
-                    ctx.at(spread.loc),
-                )
-                .with_hint(format!(
-                    "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: [\"id\"] }} }}) to make the fragment addressable, or keep selecting its fields in the parent"
-                ))
-                .build(),
-            );
-        }
+    if spread_hands_out_reference(ctx, spread)
+        && let Some(parent) = parent_type
+        && !view.is_root_type(parent)
+        && unaddressable_type(view, parent)
+    {
+        let has_scalar_id = view.field_def(parent, "id").is_some_and(|entry| {
+            let unwrapped = match &entry.type_node {
+                TypeNode::NonNull(inner) => inner.type_node.as_ref(),
+                other => other,
+            };
+            matches!(
+                unwrapped,
+                TypeNode::Named(named) if view.kind(&named.name.value) == Some(SchemaTypeKind::Scalar)
+            )
+        });
+        let keys_hint = if has_scalar_id { "[\"id\"]" } else { "[...]" };
+        diagnostics.push(
+            DiagnosticInput::warning(
+                "FLM1023",
+                format!(
+                    "Fragment \"{name}\" is spread on \"{parent}\", which has no key fields; fragment data on an embedded type is not addressable, so its fields are inlined into the parent's read instead and no \" $fragments\" reference is generated for it."
+                ),
+                ctx.at(spread.loc),
+            )
+            .with_hint(format!(
+                "give \"{parent}\" a key field (schema @key or types: {{ {parent}: {{ keys: {keys_hint} }} }}) to make the fragment addressable, or use @mask_disable"
+            ))
+            .build(),
+        );
     }
 }
 

@@ -82,7 +82,7 @@ function proseOf(html: string): string {
     html
       .replaceAll(/<figure[\s\S]*?<\/figure>/g, ' ')
       .replaceAll(/<pre[\s\S]*?<\/pre>/g, ' ')
-      .replaceAll(/<span class="code-(?:lang|caption)">[\s\S]*?<\/span>/g, ' ')
+      .replaceAll(/<header class="code-head">[\s\S]*?<\/header>/g, ' ')
       .replaceAll(/<code[\s\S]*?<\/code>/g, ' ')
       .replaceAll(/<[^>]*>/g, ' '),
   )
@@ -131,15 +131,22 @@ function codeBlocksOf(page: PageContent): readonly CodeBlock[] {
     (match) => {
       const attributes = match[1] ?? '';
       const body = match[2] ?? '';
-      const caption = /<span class="code-caption">([\s\S]*?)<\/span>/.exec(body);
-      const rest = body.replace(
-        /^(?:<span class="(?:code-lang|code-caption)">[\s\S]*?<\/span>)+/,
-        '',
-      );
+      const head = /<header class="code-head">([\s\S]*?)<\/header>/.exec(body);
+      const headInner = head?.[1] ?? '';
+      const hasCaption = headInner.includes('class="code-path"');
+      const caption = hasCaption
+        ? decodeEntities(
+            headInner
+              .replaceAll(/<button[\s\S]*?<\/button>/g, '')
+              .replaceAll(/<svg[\s\S]*?<\/svg>/g, '')
+              .replaceAll(/<[^>]*>/g, ''),
+          ).trim()
+        : '';
+      const rest = body.replace(/^<header class="code-head">[\s\S]*?<\/header>/, '');
       return {
         page: page.slug,
         lang: decodeEntities(/data-lang="([^"]*)"/.exec(attributes)?.[1] ?? ''),
-        caption: caption === null ? '' : decodeEntities(caption[1] ?? ''),
+        caption,
         code: decodeEntities(rest.replaceAll(/<[^>]*>/g, '')),
       };
     },

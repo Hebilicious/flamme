@@ -13,6 +13,8 @@ implicitInputs:
 tasks:
   build:
     command: 'tsc'
+    deps:
+      - '^:build'
     args:
       - '--build'
       - 'tsconfig.build.json'
@@ -34,8 +36,6 @@ tasks:
       - '/tsconfig.base.json'
   test:
     command: 'vitest'
-    deps:
-      - 'core:native'
     args:
       - 'run'
       - '--root'

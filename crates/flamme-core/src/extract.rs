@@ -158,6 +158,14 @@ pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }
 
+/// True for relative module specifiers (`./...`, `../...`, `.`, `..`).
+fn is_relative_specifier(specifier: &str) -> bool {
+    specifier == "."
+        || specifier == ".."
+        || specifier.starts_with("./")
+        || specifier.starts_with("../")
+}
+
 /// `path.basename`.
 fn basename(path: &str) -> &str {
     match path.rfind('/') {
@@ -338,60 +346,6 @@ fn relative_path(from: &str, to: &str) -> String {
     }
     out.push_str(&to[to_start + last_common_sep as usize..]);
     out
-}
-
-/// Byte ↔ UTF-16 offset conversion for one text.
-///
-/// [`crate::offsets::SourceText`]'s own conversion subtracts the *number* of astral
-/// characters, but each of them costs two bytes over its two UTF-16 code units, so
-/// it lands one unit early per astral character (and `to_byte`/`slice_utf16` mirror
-/// that). Extraction needs the exact JavaScript string indices, so it converts with
-/// this map; it can go away once the shared conversion is fixed.
-pub(crate) struct Utf16Map {
-    /// Byte offsets of every astral character, ascending.
-    astral: Vec<usize>,
-}
-
-impl Utf16Map {
-    /// Builds the map for one text.
-    pub(crate) fn new(text: &str) -> Self {
-        Self {
-            astral: text
-                .char_indices()
-                .filter(|(_, character)| character.len_utf16() == 2)
-                .map(|(at, _)| at)
-                .collect(),
-        }
-    }
-
-    /// The UTF-16 offset of a byte offset.
-    pub(crate) fn to_utf16(&self, byte: usize) -> Offset {
-        (byte - 2 * self.astral.partition_point(|at| *at < byte)) as Offset
-    }
-
-    /// The byte offset of a UTF-16 offset; an offset inside a surrogate pair
-    /// rounds down to the pair's first byte.
-    pub(crate) fn to_byte(&self, text_length: usize, offset: Offset) -> usize {
-        let mut passed = 0usize;
-        for (index, at) in self.astral.iter().enumerate() {
-            let utf16_start = at - 2 * index;
-            if offset as usize <= utf16_start {
-                break;
-            }
-            if (offset as usize) < utf16_start + 2 {
-                return *at;
-            }
-            passed = index + 1;
-        }
-        (offset as usize + 2 * passed).min(text_length)
-    }
-
-    /// `text.slice(start, end)` in UTF-16 units.
-    pub(crate) fn slice(&self, text: &str, start: Offset, end: Offset) -> String {
-        let start_byte = self.to_byte(text.len(), start);
-        let end_byte = self.to_byte(text.len(), end.max(start)).max(start_byte);
-        text[start_byte..end_byte].to_string()
-    }
 }
 
 /// One string literal discovered by the scanner, before parsing.
@@ -708,7 +662,7 @@ enum Pass {
 /// The scanner state for one code block.
 struct CodeScanner<'a> {
     /// The block's byte to UTF-16 conversion.
-    code_map: Utf16Map,
+    code_map: SourceText,
     /// Absolute offset of the block's first character in the file.
     base: Offset,
     /// Absolute path of the file the block came from.
@@ -717,8 +671,6 @@ struct CodeScanner<'a> {
     relative_path: &'a str,
     /// The file's full text, for diagnostics and for the candidates' source slices.
     source: &'a SourceText,
-    /// The file's byte to UTF-16 conversion.
-    source_map: Utf16Map,
     result: ScanResult,
     bound: HashSet<String>,
     declarations: Vec<DocDeclaration>,
@@ -1056,7 +1008,13 @@ impl<'a> CodeScanner<'a> {
         let Some(specifiers) = &node.specifiers else {
             return;
         };
+        let declaration_type_only = node.import_kind.is_type();
         for entry in specifiers {
+            let specifier_type_only = declaration_type_only
+                || matches!(
+                    entry,
+                    ImportDeclarationSpecifier::ImportSpecifier(spec) if spec.import_kind.is_type()
+                );
             let (imported_name, local_name) = match entry {
                 ImportDeclarationSpecifier::ImportSpecifier(specifier) => (
                     match &specifier.imported {
@@ -1089,24 +1047,27 @@ impl<'a> CodeScanner<'a> {
                 continue;
             }
             let resolved = if is_absolute(&specifier) {
-                specifier.clone()
+                Some(specifier.clone())
+            } else if is_relative_specifier(&specifier) {
+                Some(resolve_path(&dirname(self.file), &specifier))
             } else {
-                resolve_path(&dirname(self.file), &specifier)
+                None
             };
             self.result.set_binding(
                 &local_name,
                 ScanBinding::Import {
                     specifier: specifier.clone(),
                     imported: imported_name,
-                    resolved: Some(resolved.clone()),
+                    resolved: resolved.clone(),
                 },
             );
-            if specifier_is_document(&self.document_extensions, &specifier) {
+            if !specifier_type_only && specifier_is_document(&self.document_extensions, &specifier)
+            {
                 self.result.imports.push(GqlImport {
                     file: self.file.to_string(),
                     relative_path: self.relative_path.to_string(),
                     specifier: specifier.clone(),
-                    resolved: Some(resolved),
+                    resolved,
                     offset: self.start_of(node),
                     source: self.source.clone(),
                 });
@@ -1273,10 +1234,7 @@ impl<'a> CodeScanner<'a> {
                 Argument::StringLiteral(literal) => {
                     let start = self.at(literal.span.start) + 1;
                     let end = self.at(literal.span.end) - 1;
-                    let cooked = cook_template(
-                        &self.source_map.slice(self.source.as_str(), start, end),
-                        start,
-                    );
+                    let cooked = cook_template(&self.source.slice_utf16(start, end), start);
                     let at = self.start_of(node);
                     self.candidate_at.insert(at, self.result.candidates.len());
                     self.result.candidates.push(cooked.into_candidate(start));
@@ -1308,8 +1266,7 @@ impl<'a> CodeScanner<'a> {
         }
         let start = self.at(quasi.span.start) + 1;
         let end = self.at(quasi.span.end) - 1;
-        let cooked =
-            cook_template(&self.source_map.slice(self.source.as_str(), start, end), start);
+        let cooked = cook_template(&self.source.slice_utf16(start, end), start);
         Some(cooked.into_candidate(start))
     }
 
@@ -2040,12 +1997,11 @@ pub(crate) fn scan_code_with_extensions(
     document_extensions: &[String],
 ) -> ScanResult {
     let mut scanner = CodeScanner {
-        code_map: Utf16Map::new(code),
+        code_map: SourceText::new(code),
         base: offset,
         file,
         relative_path,
         source,
-        source_map: Utf16Map::new(source.as_str()),
         result: ScanResult::new(),
         bound: HashSet::new(),
         declarations: Vec::new(),
@@ -2078,10 +2034,9 @@ pub(crate) fn scan_code_with_extensions(
     if let Some(failure) = failure {
         let message = match failure.labels.as_ref().and_then(|labels| labels.first()) {
             Some(label) => {
-                let code_map = Utf16Map::new(code);
                 let code_text = SourceText::new(code);
                 let where_ =
-                    location_at(&code_text, relative_path, code_map.to_utf16(label.offset()), 1);
+                    location_at(&code_text, relative_path, code_text.to_utf16(label.offset()), 1);
                 format!("{} ({}:{})", failure.message, where_.line, where_.column)
             }
             None => failure.message.to_string(),
@@ -2197,15 +2152,15 @@ fn absolute_at(candidate: &Candidate, index: u32) -> Offset {
     }
 }
 
-/// Parses one candidate into a `RawDocument`, reporting FLM1011 when malformed.
-fn document_from_candidate(
+/// Parses one candidate into one or more `RawDocument`s, reporting `FLM1011`, `FLM1065`, or `FLM1064`.
+fn documents_from_candidate(
     candidate: &Candidate,
     file: &str,
     relative_path: &str,
     source: &SourceText,
     surface: DocumentSurface,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Option<RawDocument> {
+) -> Vec<RawDocument> {
     let ast = match crate::graphql::parse_document_units(&candidate.units, &candidate.text) {
         Ok(ast) => ast,
         Err(error) => {
@@ -2219,10 +2174,28 @@ fn document_from_candidate(
                 ),
                 where_,
             )));
-            return None;
+            return Vec::new();
         }
     };
-    if ast.definitions.len() != 1 {
+    if ast.definitions.iter().any(|definition| kind_of(definition).is_none()) {
+        let where_ = location_at(source, relative_path, candidate.offset, 1);
+        diagnostics.push(create_diagnostic(DiagnosticInput::error(
+            "FLM1065",
+            format!(
+                "{}:{}:{} only operations and fragments can be compiled into artifacts.",
+                where_.file, where_.line, where_.column
+            ),
+            where_,
+        )));
+        return Vec::new();
+    }
+    let op_count = ast
+        .definitions
+        .iter()
+        .filter(|definition| !matches!(definition, Definition::Fragment(_)))
+        .count();
+    let allow_multi = surface == DocumentSurface::File && op_count <= 1;
+    if ast.definitions.is_empty() || (ast.definitions.len() > 1 && !allow_multi) {
         let where_ = location_at(source, relative_path, candidate.offset, 1);
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
             "FLM1064",
@@ -2235,39 +2208,68 @@ fn document_from_candidate(
             ),
             where_,
         )));
-        return None;
+        return Vec::new();
     }
-    let definition = ast.definitions.first()?;
-    let Some(kind) = kind_of(definition) else {
-        let where_ = location_at(source, relative_path, candidate.offset, 1);
-        diagnostics.push(create_diagnostic(DiagnosticInput::error(
-            "FLM1065",
-            format!(
-                "{}:{}:{} only operations and fragments can be compiled into artifacts.",
-                where_.file, where_.line, where_.column
-            ),
-            where_,
-        )));
-        return None;
-    };
-    let name = name_of(definition);
-    let text_length = SourceText::new(&candidate.text).utf16_len() as usize;
-    let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
-    let end = candidate.source_offsets.get(text_length).copied().unwrap_or(candidate.offset);
-    Some(RawDocument {
-        name,
-        kind,
-        raw: candidate.text.clone(),
-        file: file.to_string(),
-        relative_path: relative_path.to_string(),
-        surface,
-        offset: candidate.offset,
-        start,
-        end,
-        source_offsets: candidate.source_offsets.clone(),
-        ast,
-        source: source.clone(),
-    })
+    if ast.definitions.len() == 1 {
+        let Some(definition) = ast.definitions.first() else {
+            return Vec::new();
+        };
+        let Some(kind) = kind_of(definition) else {
+            return Vec::new();
+        };
+        let name = name_of(definition);
+        let text_length = SourceText::new(&candidate.text).utf16_len() as usize;
+        let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
+        let end = candidate.source_offsets.get(text_length).copied().unwrap_or(candidate.offset);
+        return vec![RawDocument {
+            name,
+            kind,
+            raw: candidate.text.clone(),
+            file: file.to_string(),
+            relative_path: relative_path.to_string(),
+            surface,
+            offset: candidate.offset,
+            start,
+            end,
+            source_offsets: candidate.source_offsets.clone(),
+            ast,
+            source: source.clone(),
+        }];
+    }
+    let mut out = Vec::with_capacity(ast.definitions.len());
+    for definition in &ast.definitions {
+        let Some(kind) = kind_of(definition) else {
+            continue;
+        };
+        let Some(loc) = definition.loc() else {
+            continue;
+        };
+        let slice = source.slice_utf16(loc.start, loc.end);
+        let sub_candidate = plain_candidate(&slice, candidate.offset + loc.start);
+        let Ok(sub_ast) =
+            crate::graphql::parse_document_units(&sub_candidate.units, &sub_candidate.text)
+        else {
+            continue;
+        };
+        let name = name_of(definition);
+        let start = sub_candidate.source_offsets.first().copied().unwrap_or(sub_candidate.offset);
+        let end = sub_candidate.source_offsets.last().copied().unwrap_or(sub_candidate.offset);
+        out.push(RawDocument {
+            name,
+            kind,
+            raw: sub_candidate.text,
+            file: file.to_string(),
+            relative_path: relative_path.to_string(),
+            surface,
+            offset: sub_candidate.offset,
+            start,
+            end,
+            source_offsets: sub_candidate.source_offsets,
+            ast: sub_ast,
+            source: source.clone(),
+        });
+    }
+    out
 }
 
 /// One file's contribution to an extraction.
@@ -2545,21 +2547,6 @@ fn group_page_diagnostic(relative: &str, group: &str, source: &SourceText) -> Di
     )
 }
 
-/// The existing sibling path of any document file name (`+page.gql`, `+page.graphql`).
-fn colocated_document_any(relative_path: &str, file_names: &[String]) -> Option<String> {
-    file_names.iter().find_map(|name| colocated_document(relative_path, name))
-}
-
-fn colocated_document(relative_path: &str, file_name: &str) -> Option<String> {
-    if file_name.is_empty() || file_name.contains('/') {
-        return None;
-    }
-    match relative_path.rfind('/') {
-        Some(at) => Some(format!("{}/{}", &relative_path[..at], file_name)),
-        None => Some(file_name.to_string()),
-    }
-}
-
 /// Resolves one `<script src="…">` target to an in-project path, or reports FLM1011.
 fn resolve_script_target(
     src: &str,
@@ -2618,21 +2605,26 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
 
     if config.routing.has_document_extension(&extension) {
         if !entry.text.trim().is_empty() {
-            let document = document_from_candidate(
+            for document in documents_from_candidate(
                 &plain_candidate(&entry.text, 0),
                 &entry.absolute,
                 &entry.relative,
                 &source,
                 DocumentSurface::File,
                 &mut residue.diagnostics,
-            );
-            push_document(&mut residue.documents, document);
+            ) {
+                push_document(&mut residue.documents, Some(document));
+            }
         }
         residue.source = Some(source);
         return residue;
     }
 
     if extension == ".vue" {
+        if entry.text.trim().is_empty() {
+            residue.source = Some(source);
+            return residue;
+        }
         let analysis = match analyze_vue_sfc(&entry.text, &entry.absolute) {
             Ok(analysis) => analysis,
             Err(error) => {
@@ -2657,14 +2649,16 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             if frag_block.content.trim().is_empty() {
                 continue;
             }
-            let document = document_from_candidate(
+            let document = documents_from_candidate(
                 &plain_candidate(&frag_block.content, frag_block.offset),
                 &entry.absolute,
                 &entry.relative,
                 &source,
                 DocumentSurface::SfcFragment,
                 &mut residue.diagnostics,
-            );
+            )
+            .into_iter()
+            .next();
             if let Some(doc) = document {
                 if doc.kind != ArtifactKind::Fragment {
                     residue.diagnostics.push(create_diagnostic(
@@ -2744,14 +2738,16 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             residue.imports.extend(scanned.imports.iter().cloned());
             residue.imported_names.extend(scanned.imported_names.iter().cloned());
             for candidate in &scanned.candidates {
-                let document = document_from_candidate(
+                let document = documents_from_candidate(
                     candidate,
                     &target_file,
                     &target_relative,
                     &target_source,
                     DocumentSurface::Script,
                     &mut residue.diagnostics,
-                );
+                )
+                .into_iter()
+                .next();
                 let Some(document) = document else {
                     continue;
                 };
@@ -2793,14 +2789,16 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
         residue.imports.extend(scanned.imports.iter().cloned());
         residue.imported_names.extend(scanned.imported_names.iter().cloned());
         for candidate in &scanned.candidates {
-            let document = document_from_candidate(
+            let document = documents_from_candidate(
                 candidate,
                 &entry.absolute,
                 &entry.relative,
                 &source,
                 DocumentSurface::Tag,
                 &mut residue.diagnostics,
-            );
+            )
+            .into_iter()
+            .next();
             push_document(&mut residue.documents, document);
         }
         for offset in &scanned.unbound {
@@ -2924,30 +2922,30 @@ pub fn extract_project_cached(
         let Some(module_source) = residues[index].source.as_ref() else {
             continue;
         };
-        if !entry.relative.starts_with(&pages_prefix) {
-            continue;
-        }
-        let Some(role) = crate::page_module::page_module_role(&entry.relative) else {
+        let Some(role) = crate::page_module::page_module_role_for(config, &entry.relative) else {
             continue;
         };
-        let sibling =
-            colocated_document_any(&entry.relative, &config.routing.document_file_names(role));
+        let sibling = crate::page_module::colocated_documents_for_module(
+            config,
+            &entry.relative,
+            role,
+        )
+        .into_iter()
+        .find(|candidate| file_set.contains(candidate.as_str()));
         if let Some(sibling) = sibling {
-            if file_set.contains(sibling.as_str()) {
-                diagnostics.push(create_diagnostic(DiagnosticInput::error(
-                    "FLM1030",
-                    format!(
-                        "{}: this directory declares both \"{}\" and \"{}\"; \"{}\" is the {}'s loader. Delete one of them.",
-                        entry.relative,
-                        basename(&sibling),
-                        basename(&entry.relative),
-                        basename(&sibling),
-                        role
-                    ),
-                    location_at(module_source, &entry.relative, 0, 1),
-                )));
-                continue;
-            }
+            diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                "FLM1030",
+                format!(
+                    "{}: this directory declares both \"{}\" and \"{}\"; \"{}\" is the {}'s loader. Delete one of them.",
+                    entry.relative,
+                    basename(&sibling),
+                    basename(&entry.relative),
+                    basename(&sibling),
+                    role
+                ),
+                location_at(module_source, &entry.relative, 0, 1),
+            )));
+            continue;
         }
         let resolution = resolve_page_module(config, entry, &documents);
         if let Some(diagnostic) = resolution.diagnostic {
@@ -2956,10 +2954,10 @@ pub fn extract_project_cached(
     }
 
     for entry in &imports {
-        let relative_target = match &entry.resolved {
-            Some(resolved) => to_posix(&relative_path(&config.project_dir, resolved)),
-            None => entry.specifier.clone(),
+        let Some(resolved) = &entry.resolved else {
+            continue;
         };
+        let relative_target = to_posix(&relative_path(&config.project_dir, resolved));
         let lexical = relative_target.starts_with("..") || is_absolute(&relative_target);
         let included = !lexical
             && crate::glob::matches_any(&config.include, &relative_target)

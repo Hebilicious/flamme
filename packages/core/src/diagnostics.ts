@@ -28,6 +28,36 @@ export interface RelatedInformation {
   readonly location: SourceLocation;
 }
 
+/** One zero-based UTF-16 text replacement inside a host source file. */
+export interface TextFixEdit {
+  /** Posix path relative to `projectDir`, or an absolute path when outside it. */
+  readonly file: string;
+  /** Inclusive 0-based UTF-16 start line. */
+  readonly startLine: number;
+  /** Inclusive 0-based UTF-16 start column. */
+  readonly startColumn: number;
+  /** Exclusive 0-based UTF-16 end line. */
+  readonly endLine: number;
+  /** Exclusive 0-based UTF-16 end column. */
+  readonly endColumn: number;
+  /** Inclusive host-file UTF-16 start offset. */
+  readonly startOffset: number;
+  /** Exclusive host-file UTF-16 end offset. */
+  readonly endOffset: number;
+  /** Exact host-file UTF-16 text verified at `[startOffset, endOffset)` when the fix was computed. */
+  readonly expectedText: string;
+  /** Replacement text (empty string deletes the span). */
+  readonly newText: string;
+}
+
+/** One deterministic, semantics-preserving fix proposal attached to a {@link Diagnostic}. */
+export interface DiagnosticFix {
+  /** Short user-facing title shown in LSP quick fixes and `flamme fix`. */
+  readonly title: string;
+  /** Non-overlapping host-file edits that apply the fix. */
+  readonly edits: readonly TextFixEdit[];
+}
+
 /** One compiler diagnostic. `code` is always `FLM` plus a number. */
 export interface Diagnostic {
   /** Stable diagnostic code, e.g. `FLM1001`. */
@@ -42,6 +72,8 @@ export interface Diagnostic {
   readonly related?: readonly RelatedInformation[];
   /** Optional actionable hint appended to the message. */
   readonly hint?: string;
+  /** Optional deterministic, AST-span-backed fix proposal in host-file UTF-16 coordinates. */
+  readonly fix?: DiagnosticFix;
 }
 
 /** Thrown by `compileProject`/`validateProject` when an error diagnostic exists. */

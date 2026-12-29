@@ -9,10 +9,10 @@ slug: "editor-setup"
 
 Flamme provides two editor layers backed by the same native Rust compiler:
 
-| Layer                  | Package                                                  | Capabilities                                                                      |
-| ---------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| **TypeScript mappers** | `@flamme-graphql/content-mapper` + `@vue/content-mapper` | In-memory types for `.gql` imports and Vue `<fragment lang="graphql">` blocks     |
-| **GraphQL LSP**        | `@flamme-graphql/cli` (`flamme lsp --stdio`)             | Schema-aware completion, hover docs, go-to-definition, and live `FLM` diagnostics |
+| Layer                  | Package                                                  | Capabilities                                                                                                               |
+| ---------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **TypeScript mappers** | `@flamme-graphql/content-mapper` + `@vue/content-mapper` | In-memory types for `.gql` imports and Vue `<fragment lang="graphql">` blocks                                              |
+| **GraphQL LSP**        | `@flamme-graphql/cli` (`flamme lsp --stdio`)             | Schema-aware completion, hover docs, go-to-definition, find references, quick-fix code actions, and live `FLM` diagnostics |
 
 ## 1. TypeScript content mappers
 
@@ -47,15 +47,15 @@ Register both mappers and Flamme's Vue `<fragment>` plugin in `tsconfig.json`:
 }
 ```
 
-In VS Code or Cursor, install **TypeScript Native Preview** (`TypeScriptTeam.native-preview`). In CI, check types with:
+In VS Code or Cursor, install **TypeScript Native Preview** (`TypeScriptTeam.native-preview`). In CI, check types and unread fragment fields in one pass with `flamme typecheck` (keep native `tsc --runExternalCode --noEmit` for `--watch` and composite `tsc -b` builds):
 
 ```bash
-pnpm exec tsc --runExternalCode --noEmit
+pnpm exec flamme typecheck
 ```
 
 ## 2. GraphQL Language Server (`flamme lsp`)
 
-`flamme lsp --stdio` reads `flamme.config.ts` (including introspection JSON or HTTP endpoints) and runs completions, hover docs, and diagnostics over `.gql` files and Vue `<fragment>` blocks:
+`flamme lsp --stdio` reads `flamme.config.ts` (including introspection JSON or HTTP endpoints) and provides completions, hover docs, go-to-definition, find-all-references (`textDocument/references` for fragments, schema fields, and schema types across `.gql`, `.vue` `<fragment>` blocks, `.ts`, and `schema.graphql`), quick-fix code actions (`textDocument/codeAction` returning versioned workspace edits), and live `FLM` diagnostics:
 
 ```bash
 pnpm exec flamme lsp --stdio

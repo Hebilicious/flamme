@@ -14,17 +14,17 @@
  * fragments, each component declares one, and neither can read a field the other selected.
  */
 import { useQuery } from '@flamme-graphql/vue';
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { RouterView } from 'virtual:docs-router-view';
 import Chrome from './+layout.gql';
 
 import AmbientBackdrop from '../components/AmbientBackdrop.vue';
+import FloatingPopovers from '../components/FloatingPopovers.vue';
 import SiteFooter from '../components/SiteFooter/SiteFooter.vue';
 import SiteHeader from '../components/SiteHeader/SiteHeader.vue';
 import { hasSidebar } from '../navigation.js';
 import SiteNav from '../components/SiteNav/SiteNav.vue';
-import { mountTwoslashPopover } from '../twoslash.js';
 
 /**
  * The layout's own read of its document.
@@ -44,19 +44,11 @@ const { data } = useQuery(Chrome);
 
 /** The site facts, or `null` while the document is still a loading frame. */
 const site = computed(() => data.value?.site ?? null);
-
-let cleanupTwoslash: (() => void) | undefined;
-onMounted(() => {
-  cleanupTwoslash = mountTwoslashPopover();
-});
-onBeforeUnmount(() => {
-  cleanupTwoslash?.();
-  cleanupTwoslash = undefined;
-});
 </script>
 
 <template>
   <AmbientBackdrop />
+  <FloatingPopovers />
   <div class="shell">
     <a class="skip-link" href="#content">Skip to content</a>
     <SiteHeader v-if="site" :site="site" />

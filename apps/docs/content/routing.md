@@ -53,8 +53,12 @@ export default defineConfig({
 
 Route documents under `routing.pagesDir` are discovered automatically; standalone `.gql` files need an `include` glob (`FLM1017` warns if missing). Both `.gql` and `.graphql` compile identically (`routing.documentExtensions`).
 
+::: note Using Nuxt?
+With `@flamme-graphql/nuxt` (`routing.convention: 'nuxt'`), Nuxt keeps ownership of `app/pages/` and `app/layouts/`. Page loaders use `<name>.page.{gql,graphql,ts}` beside `<name>.vue` (or `.ts`/`.tsx`/`.js`/`.jsx`/`.mts`/`.mjs` script pages), static layout loaders use `app/layouts/<name>.layout.{gql,graphql,ts}` (composing into 1 request for `default` and static `definePageMeta({ layout: '<name>' })`), and plain `.gql` files stay standalone queries or fragments. See [Nuxt](/nuxt#pages-and-colocated-queries).
+:::
+
 ```proof
-id: graphql-document-is-a-page-document
+id: graphql-document-is-typed
 claim: `.graphql` page documents compile identically to `.gql` documents.
 check: graphql-document-is-typed
 expected: Both extensions emit identical artifact modules, differing only in the `// source:` path comment.
@@ -72,10 +76,17 @@ For each route record, Flamme merges its query with every ancestor layout query 
 When two documents cannot safely merge, Flamme falls back to separate loaders and warns with `FLM3011` (conflicting variable types), `FLM3012` (colliding explicit `@defer` labels), `FLM3013` (conflicting field arguments on the same response key), or `FLM3015` (multiple `@paginate` fields). Conflicting `@dedupe` directives still compose (`FLM3025`) using the runtime default, and colliding user document names fail with `FLM3018`.
 
 ```proof
-id: one-composed-request-per-navigation
+id: composition-one-request
 claim: Navigating to a layout and nested page sends a single composed request for the deepest matched record.
 check: composition-one-request
 expected: Navigation issues one `Route<record>_<hash>` request without requesting individual participant documents, while keeping the page's own loader on `meta.pageLoaders`.
+```
+
+```proof
+id: one-request-per-navigation
+claim: Navigating to a page issues one request for its route document, and returning to an already-loaded page issues zero.
+check: one-request-per-navigation
+expected: A cold navigation to `/routing` sends one `DocPage` request; when `/routing` is already cached or revisited, it reads completely from cache with zero requests.
 ```
 
 ### What composition costs
@@ -273,8 +284,13 @@ Warm upcoming routes or fragments with `prefetchRoute`, `prefetch`, or `prefetch
 
 ```ts
 import { prefetchFragment } from "@flamme-graphql/router";
+import Info from "./pages/[id]/+page.gql";
+import SpeciesCard from "./components/SpeciesCard.gql";
 
-await prefetchFragment(client, SpeciesCard, { parent: species, variables: {} });
+await prefetchFragment(client, SpeciesCard, species[" $fragments"].SpeciesCard, {
+  parent: Info,
+  variables: { id },
+});
 ```
 
 ## Complete minimal setup

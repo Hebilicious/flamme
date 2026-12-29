@@ -27,7 +27,7 @@ import { matchesAny } from './glob.js';
 import { loadNativeModule, missingCompilerMessage, type NativeModule } from './native.js';
 import { toPosix } from './offsets.js';
 import { nativeConfig } from './rust-backend.js';
-import { readSchemaSourceForCompiler } from './schema.js';
+import { matchesSchemaPath, readSchemaSourceForCompiler } from './schema.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -232,26 +232,41 @@ async function readBaseSchemaSdl(
   if (candidatePath === undefined) {
     return fallbackSdl;
   }
-  const repoRel = toRepoRelative(repoRoot, config.projectDir, candidatePath);
-  if (repoRel === undefined) {
+  const treeOut = await tryGit(repoRoot, ['ls-tree', '-r', '--name-only', mergeBase]);
+  if (treeOut === undefined) {
     return fallbackSdl;
   }
-  const baseText = await tryGit(repoRoot, ['show', `${mergeBase}:${repoRel}`]);
-  if (baseText === undefined) {
+  const matchedRels = treeOut
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(
+      (repoRel) =>
+        repoRel.length > 0 &&
+        matchesSchemaPath(config.projectDir, candidatePath, resolve(repoRoot, repoRel)),
+    )
+    .toSorted();
+  if (matchedRels.length === 0) {
     return fallbackSdl;
   }
-  if (baseText.trimStart().startsWith('{')) {
+  const fetched = await Promise.all(
+    matchedRels.map((repoRel) => tryGit(repoRoot, ['show', `${mergeBase}:${repoRel}`])),
+  );
+  const baseTexts = fetched.filter((text): text is string => text !== undefined);
+  if (baseTexts.length !== matchedRels.length) {
+    return fallbackSdl;
+  }
+  if (baseTexts.length === 1 && baseTexts[0]!.trimStart().startsWith('{')) {
     try {
       const converted = await readSchemaSourceForCompiler({
         projectDir: config.projectDir,
-        schema: JSON.parse(baseText),
+        schema: JSON.parse(baseTexts[0]!),
       });
       return converted.sdl;
     } catch {
       return fallbackSdl;
     }
   }
-  return baseText;
+  return baseTexts.join('\n\n');
 }
 
 /** Compiles base-revision source files in memory using the Rust compiler without touching disk. */

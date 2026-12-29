@@ -11,16 +11,22 @@ import { toPosix, type CompilerPlugin } from '@flamme-graphql/core';
 import { PAGE_META_KEY } from '@flamme-graphql/router/codegen';
 
 /**
- * The compiler plugin that points Flamme's routing at Nuxt's pages directory, with Nuxt's file
- * conventions. It keeps every other routing option the project configured (`loaders`, `compose`,
- * `params`), which is why it is a `config` hook rather than an override of the whole `routing`.
+ * The compiler plugin that points Flamme's routing at Nuxt's pages and layouts directories, with
+ * Nuxt's file conventions (`*.page.{gql,ts}` and `*.layout.{gql,ts}`). It keeps every other
+ * routing option the project configured (`loaders`, `compose`, `params`), which is why it is a
+ * `config` hook rather than an override of the whole `routing`.
  */
-export function nuxtRoutingPlugin(pagesDir: string): CompilerPlugin {
+export function nuxtRoutingPlugin(pagesDir: string, layoutsDir?: string): CompilerPlugin {
   return {
     name: 'flamme:nuxt',
     config: (config) => ({
       ...config,
-      routing: { ...config.routing, pagesDir, convention: 'nuxt' },
+      routing: {
+        ...config.routing,
+        pagesDir,
+        ...(layoutsDir === undefined ? {} : { layoutsDir }),
+        convention: 'nuxt',
+      },
     }),
   };
 }

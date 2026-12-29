@@ -23,9 +23,9 @@ Flamme builds on nine ideas. Once you know how they connect, every composable an
 
 ## Document
 
-A **document** is a single named GraphQL definition: one query, mutation, subscription, or fragment. Putting two definitions in one file fails with `FLM1064`.
+A **document** is a named GraphQL operation or fragment. A `graphql` tag holds one definition, while a standalone `.gql`/`.graphql` file may hold multiple fragments or one operation with helper fragments; putting multiple operations in one file or tag fails with `FLM1064`.
 
-The compiler keeps the document graph clean automatically: unreachable fragments fail with `FLM1002`, and unused GraphQL variables fail with `FLM1007`.
+The compiler keeps the document graph clean automatically: unreachable fragments warn with `FLM1002`, and unused GraphQL variables fail with `FLM1007`.
 
 ### Where to place each document
 
@@ -157,12 +157,13 @@ See [Routing and route loaders](/routing) for file conventions and [Router integ
 
 Pick the primitive that matches who owns the data:
 
-| UI role              | Primitive                                     | Pattern                                                         |
-| -------------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| Child UI component   | `useFragment` + `fragmentProp`                | `<fragment lang="graphql">` or sibling `.gql`, spread in parent |
-| Persistent app shell | `+layout.vue` + `+layout.gql` with `useQuery` | Composes with nested pages; pass fragments to shell children    |
-| Independent widget   | Standalone `.gql` with `useQuery(Doc, vars)`  | Modals, search boxes, hover cards, on-mount side panels         |
-| Manual router setup  | `queryLoader` + `useRouteQuery`               | Explicit `vue-router` tables without filesystem routing         |
+| UI role                        | Primitive                                     | Pattern                                                         |
+| ------------------------------ | --------------------------------------------- | --------------------------------------------------------------- |
+| Child UI component             | `useFragment` + `fragmentProp`                | `<fragment lang="graphql">` or sibling `.gql`, spread in parent |
+| Parent reading a fragment list | `useFragments`                                | Reactive 1:1 masked array without per-item wrapper components   |
+| Persistent app shell           | `+layout.vue` + `+layout.gql` with `useQuery` | Composes with nested pages; pass fragments to shell children    |
+| Independent widget             | Standalone `.gql` with `useQuery(Doc, vars)`  | Modals, search boxes, hover cards, on-mount side panels         |
+| Manual router setup            | `queryLoader` + `useRouteQuery`               | Explicit `vue-router` tables without filesystem routing         |
 
 ```ts:src/components/LinkedFrom.vue (excerpt)
 import { useQuery } from '@flamme-graphql/vue';
@@ -182,7 +183,7 @@ The compiler resolves cache keys from `@key` schema directives, `types` in `flam
 
 ## Local-first
 
-Enable local-first mode with `createFlamme({ local: true })`. Confirmed server state and pending local edits stay cleanly separated: `local.persist()` stores the base cache layer alongside a FIFO mutation queue, while `useMutation` writes optimistic updates into a layer on top so UI updates instantly and replays in order after reload or reconnect.
+Enable local-first mode with `createFlamme({ local: createLocalFirst() })` (importing `createLocalFirst` from `@flamme-graphql/local`). Confirmed server state and pending local edits stay cleanly separated: `local.persist()` stores the base cache layer alongside a FIFO mutation queue, while `useMutation` writes optimistic updates into a layer on top so UI updates instantly and replays in order after reload or reconnect.
 
 Each `useMutation` exposes `outcome`:
 

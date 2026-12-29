@@ -47,15 +47,9 @@ import {
   type ResolvedConfig,
   type RouteDocumentResult,
 } from '@flamme-graphql/core';
-import {
-  PAGES_DIRECTORY,
-  planComposition,
-  planRoutes,
-  RECORDS_DIRECTORY,
-  type RouteComposition,
-  type RouteWarning,
-} from '@flamme-graphql/router/codegen';
+import type { RouteComposition, RouteWarning } from '@flamme-graphql/router/codegen';
 
+import { requireRouterCodegen, type RouterCodegenModule } from './router-codegen.js';
 import { routeModuleFiles } from './routes.js';
 
 /** What {@link flammeRoutesPlugin} does with the planner's findings. */
@@ -77,21 +71,23 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
   const severity: DiagnosticSeverity = onError === 'fail' ? 'error' : 'warning';
   return {
     name: 'flamme:routes',
-    routeDocuments: (input) => routeDocuments(input.config, input.documents, input.clients),
-    beforeEmit: (context: PluginContext) => {
+    routeDocuments: async (input) =>
+      routeDocuments(await requireRouterCodegen(), input.config, input.documents, input.clients),
+    beforeEmit: async (context: PluginContext) => {
       if (context.hasErrors) {
         return;
       }
+      const router = await requireRouterCodegen();
       const documents = rawDocumentsOf(context);
-      const plan = planRoutes({
+      const plan = router.planRoutes({
         config: context.config,
         projectDir: toPosix(context.config.projectDir),
         runtimeDir: toPosix(context.runtimeDir),
-        files: pageFiles(context.config),
+        files: pageFiles(context.config, router),
         documents,
         artifacts: documents.map((document) => document.name),
       });
-      const composition = planComposition({
+      const composition = router.planComposition({
         plan,
         documents,
         config: context.config,
@@ -111,10 +107,10 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
       if ((onError === 'fail' && plan.warnings.length > 0) || composition.errors.length > 0) {
         return;
       }
-      for (const [file, content] of routeModuleFiles(plan, composition)) {
+      for (const [file, content] of routeModuleFiles(router, plan, composition)) {
         context.emit.set(file, content);
       }
-      pruneRecordModules(context);
+      pruneRecordModules(context, router);
     },
   };
 }
@@ -128,8 +124,8 @@ export function flammeRoutesPlugin(options: FlammeRoutesPluginOptions = {}): Com
  * swept, and the tree stopped type-checking (`TS2307`) until something called `writeRoutes`. The
  * Vite driver's `writeRoutes` prunes the same set for its own runs.
  */
-function pruneRecordModules(context: PluginContext): void {
-  for (const owned of [RECORDS_DIRECTORY, PAGES_DIRECTORY]) {
+function pruneRecordModules(context: PluginContext, router: RouterCodegenModule): void {
+  for (const owned of [router.RECORDS_DIRECTORY, router.PAGES_DIRECTORY]) {
     const prefix = `${owned}/`;
     const keep = new Set<string>();
     for (const file of context.emit.paths()) {
@@ -159,18 +155,19 @@ function pruneRecordModules(context: PluginContext): void {
  * diagnostic list.
  */
 function routeDocuments(
+  router: RouterCodegenModule,
   config: ResolvedConfig,
   documents: readonly RawDocument[],
   clients?: readonly { readonly name: string; readonly documents: readonly RawDocument[] }[],
 ): RouteDocumentResult {
-  const plan = planRoutes({
+  const plan = router.planRoutes({
     config,
     projectDir: toPosix(config.projectDir),
     runtimeDir: toPosix(config.runtimeDir),
-    files: pageFiles(config),
+    files: pageFiles(config, router),
     documents,
   });
-  const composition: RouteComposition = planComposition({
+  const composition: RouteComposition = router.planComposition({
     plan,
     documents,
     config,
@@ -257,14 +254,16 @@ function rawDocumentOf(entry: unknown): RawDocument | undefined {
  * the async path, with the config's globs). An unreadable directory is an empty pages tree, which
  * the planner reports as no routes.
  */
-function pageFiles(config: ResolvedConfig): Readonly<Record<string, string>> {
-  const routing: unknown = config.routing;
-  const configured =
-    typeof routing === 'object' && routing !== null ? Reflect.get(routing, 'pagesDir') : undefined;
-  const pagesDir =
-    typeof configured === 'string' && configured.length > 0 ? configured : 'src/pages';
+function pageFiles(
+  config: ResolvedConfig,
+  router: RouterCodegenModule,
+): Readonly<Record<string, string>> {
+  const routing = router.resolveRoutingConfig(config);
   const files: Record<string, string> = {};
-  walk(join(config.projectDir, pagesDir), files);
+  walk(join(config.projectDir, routing.pagesDir), files);
+  if (routing.layoutsDir !== undefined && routing.layoutsDir !== '') {
+    walk(join(config.projectDir, routing.layoutsDir), files);
+  }
   return files;
 }
 

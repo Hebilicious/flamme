@@ -14,11 +14,11 @@ import { describe, expect, it } from 'vitest';
 import { emitPlanModules } from '../src/codegen.js';
 import { composedRecordsOf, planComposition } from '../src/compose-documents.js';
 import { emitNuxtPagesModule, pageKeyOf } from '../src/nuxt-module.js';
-import { nuxtPathOf, parseNuxtSegment } from '../src/nuxt-plan.js';
+import { nuxtPathOf, parseNuxtSegment, staticNuxtLayoutOf } from '../src/nuxt-plan.js';
 import { planRoutes, type RoutePlan } from '../src/routes-plan.js';
 
 const SCHEMA =
-  'type Query { site: String species(id: Int!): Species list(gen: Int!): [Species] } type Species { id: ID name: String }';
+  'type Query { site: String nav: String species(id: Int!): Species list(gen: Int!): [Species] } type Species { id: ID name: String }';
 
 /** One extracted document, the way `extractProject` reports it. */
 function document(relativePath: string, raw: string, client?: string): RawDocument {
@@ -70,14 +70,15 @@ const FILES: Readonly<Record<string, string>> = {
 };
 
 const DOCUMENTS: readonly RawDocument[] = [
-  document('app/pages/index.gql', 'query Home { site }'),
+  document('app/pages/index.page.gql', 'query Home { site }'),
   document(
-    'app/pages/species/[id].gql',
+    'app/pages/species/[id].page.gql',
     'query Species($id: Int!) { species(id: $id) { id name } }',
   ),
-  document('app/pages/generation.gql', 'query Chrome { site }'),
+  document('app/pages/species/Search.gql', 'query SpeciesSearch { site }'),
+  document('app/pages/generation.page.gql', 'query Chrome { site }'),
   document(
-    'app/pages/generation/[gen].gql',
+    'app/pages/generation/[gen].page.gql',
     'query Generation($gen: Int!) { list(gen: $gen) { id } }',
   ),
 ];
@@ -124,7 +125,7 @@ describe('Nuxt segments', () => {
 });
 
 describe('planning a Nuxt pages tree', () => {
-  it('plans one record per .vue page, nested the way Nuxt nests them', () => {
+  it('plans one record per page (.vue and script), nested the way Nuxt nests them', () => {
     const plan = planOf();
     expect(plan.convention).toBe('nuxt');
     expect(
@@ -138,6 +139,7 @@ describe('planning a Nuxt pages tree', () => {
       ['generation/[gen]/moves.vue', '/generation/:gen/moves', 'generation/[gen].vue', 'moves'],
       ['generation/index.vue', '/generation', 'generation.vue', ''],
       ['index.vue', '/', undefined, '/'],
+      ['notes.ts', '/notes', undefined, '/notes'],
       ['species/[id].vue', '/species/:id', undefined, '/species/:id'],
     ]);
     const generation = plan.routes.find((route) => route.name === 'generation.vue');
@@ -146,7 +148,7 @@ describe('planning a Nuxt pages tree', () => {
     expect(plan.warnings).toEqual([]);
   });
 
-  it('gives a page the query beside it, with its params coerced from the document', () => {
+  it('gives a page the .page.gql beside it, ignores plain .gql, and coerces params', () => {
     const plan = planOf();
     const species = plan.routes.find((route) => route.name === 'species/[id].vue');
     expect(species?.loaders).toEqual([
@@ -155,12 +157,107 @@ describe('planning a Nuxt pages tree', () => {
         variables: [expect.objectContaining({ name: 'id', type: 'Int!' })],
         params: [{ variable: 'id', param: 'id', coercion: 'int', required: true }],
         surface: 'file',
-        source: 'app/pages/species/[id].gql',
+        source: 'app/pages/species/[id].page.gql',
       },
     ]);
     const moves = plan.routes.find((route) => route.name === 'generation/[gen]/moves.vue');
     expect(moves?.loaders).toEqual([]);
     expect(moves?.params.map((param) => param.name)).toEqual(['gen']);
+    const standalone = planOf([document('app/pages/index.gql', 'query Standalone { site }')]);
+    expect(standalone.routes.find((route) => route.name === 'index.vue')?.loaders).toEqual([]);
+  });
+
+  it('resolves programmatic .page.ts and static app/layouts/*.layout.{gql,ts} composition', () => {
+    expect(staticNuxtLayoutOf('<template />')).toEqual({ kind: 'default' });
+    expect(
+      staticNuxtLayoutOf('<script setup>definePageMeta({ layout: "admin" })</script>'),
+    ).toEqual({
+      kind: 'static',
+      name: 'admin',
+    });
+    expect(staticNuxtLayoutOf('<script setup>definePageMeta({ layout: false })</script>')).toEqual({
+      kind: 'none',
+    });
+    expect(
+      staticNuxtLayoutOf('<script setup>definePageMeta({ layout: currentLayout })</script>'),
+    ).toEqual({ kind: 'dynamic' });
+    expect(staticNuxtLayoutOf('<script setup>definePageMeta({ layout })</script>')).toEqual({
+      kind: 'dynamic',
+    });
+    expect(staticNuxtLayoutOf('<script setup>definePageMeta({ ...meta })</script>')).toEqual({
+      kind: 'dynamic',
+    });
+    expect(
+      staticNuxtLayoutOf('<script setup>definePageMeta({ layout: "admin", ...meta })</script>'),
+    ).toEqual({ kind: 'dynamic' });
+    expect(
+      staticNuxtLayoutOf('<script setup>definePageMeta({ ...meta, layout: "admin" })</script>'),
+    ).toEqual({ kind: 'static', name: 'admin' });
+    expect(staticNuxtLayoutOf('<script setup>definePageMeta(meta)</script>')).toEqual({
+      kind: 'dynamic',
+    });
+    expect(
+      staticNuxtLayoutOf(
+        '<template><!-- definePageMeta({ layout: "fake" }) --><p>definePageMeta({ layout: "fake" })</p></template><script setup>definePageMeta({ layout: "admin" })</script>',
+      ),
+    ).toEqual({ kind: 'static', name: 'admin' });
+    expect(
+      staticNuxtLayoutOf(
+        '<script setup>\n// definePageMeta({ layout: "fake" })\nconst note = "definePageMeta({ layout: \'fake\' })";\ndefinePageMeta({ layout: "admin" });\n</script>',
+      ),
+    ).toEqual({ kind: 'static', name: 'admin' });
+
+    const pageModuleSource =
+      "import { graphql } from '$flamme';\nexport const Page = graphql`query AboutPage { site }`;";
+    const adminLayoutModuleSource =
+      "import { graphql } from '$flamme';\nexport const Page = graphql`query AdminChrome { nav }`;";
+    const files: Readonly<Record<string, string>> = {
+      '/app/app/layouts/default.vue': '<template><slot /></template>',
+      '/app/app/layouts/admin.vue': '<template><slot /></template>',
+      '/app/app/layouts/admin.layout.ts': adminLayoutModuleSource,
+      '/app/app/pages/index.vue': '<template />',
+      '/app/app/pages/about.vue': '<script setup>definePageMeta({ layout: "admin" })</script>',
+      '/app/app/pages/about.page.ts': pageModuleSource,
+      '/app/app/pages/blank.vue': '<script setup>definePageMeta({ layout: false })</script>',
+      '/app/app/pages/dynamic.vue': '<script setup>definePageMeta({ layout: picked })</script>',
+    };
+    const docs: readonly RawDocument[] = [
+      document('app/layouts/default.layout.gql', 'query DefaultChrome { site }'),
+      { ...document('app/layouts/admin.layout.ts', 'query AdminChrome { nav }'), surface: 'tag' },
+      document('app/pages/index.page.gql', 'query Home { nav }'),
+      { ...document('app/pages/about.page.ts', 'query AboutPage { site }'), surface: 'tag' },
+    ];
+    const plan = planRoutes({
+      config: CONFIG,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files,
+      documents: docs,
+    });
+    expect(plan.warnings).toEqual([]);
+    expect(plan.routes.find((route) => route.name === 'index.vue')?.parent).toBe('@layout/default');
+    expect(plan.routes.find((route) => route.name === 'about.vue')?.parent).toBe('@layout/admin');
+    expect(plan.routes.find((route) => route.name === 'about.vue')?.loaders[0]).toMatchObject({
+      document: 'AboutPage',
+      surface: 'page-module',
+      source: 'app/pages/about.page.ts',
+    });
+    expect(plan.routes.find((route) => route.name === 'blank.vue')?.parent).toBeUndefined();
+    expect(plan.routes.find((route) => route.name === 'dynamic.vue')?.parent).toBeUndefined();
+
+    const composition = planComposition({ plan, documents: docs, config: CONFIG });
+    expect(composedRecordsOf(composition, 'index.vue')[0]?.chain).toEqual([
+      'DefaultChrome',
+      'Home',
+    ]);
+    expect(composedRecordsOf(composition, 'about.vue')[0]?.chain).toEqual([
+      'AdminChrome',
+      'AboutPage',
+    ]);
+
+    const emitted = emitPlanModules(plan, composition);
+    expect([...emitted.files.keys()]).toEqual(['pages/about.ts', 'pages/index.ts']);
+    expect(emitted.files.get('pages/about.ts')).toContain("['AdminChrome', 'AboutPage']");
   });
 
   it('reports a second query beside a page, a variable no param drives, and a missing artifact', () => {
@@ -168,49 +265,137 @@ describe('planning a Nuxt pages tree', () => {
       [
         ...DOCUMENTS,
         document(
-          'app/pages/species/[id].graphql',
+          'app/pages/species/[id].page.graphql',
           'query SpeciesAgain($id: Int!) { species(id: $id) { id } }',
         ),
         document(
-          'app/pages/(admin)/settings.gql',
+          'app/pages/(admin)/settings.page.gql',
           'query Settings($id: Int!) { species(id: $id) { id } }',
         ),
-        document('app/pages/[...slug].gql', 'fragment Slug on Species { id }'),
+        document('app/pages/[...slug].page.gql', 'fragment Slug on Species { id }'),
       ],
       ['Home', 'Species', 'SpeciesAgain', 'Chrome', 'Settings'],
     );
     expect(plan.warnings.map((warning) => [warning.code, warning.file])).toEqual([
-      ['FLM3022', 'app/pages/(admin)/settings.gql'],
-      ['FLM3021', 'app/pages/generation/[gen].gql'],
-      ['FLM3023', 'app/pages/species/[id].gql'],
+      ['FLM3022', 'app/pages/(admin)/settings.page.gql'],
+      ['FLM3021', 'app/pages/generation/[gen].page.gql'],
+      ['FLM3023', 'app/pages/species/[id].page.gql'],
     ]);
     expect(plan.routes.find((route) => route.name === '[...slug].vue')?.loaders).toEqual([]);
     expect(plan.routes.find((route) => route.name === 'generation/[gen].vue')?.loaders).toEqual([]);
   });
 
-  it('reports the document of a page that is not a .vue component, which can export no loader', () => {
+  it('plans .ts/.tsx/.js/.jsx/.mts/.mjs pages with colocated loaders and static layout composition without FLM3017', () => {
+    expect(
+      staticNuxtLayoutOf("definePageMeta({ layout: 'admin' })\nexport default {}", 'a.tsx'),
+    ).toEqual({
+      kind: 'static',
+      name: 'admin',
+    });
+    expect(
+      staticNuxtLayoutOf('definePageMeta({ layout: false })\nexport default {}', 'a.ts'),
+    ).toEqual({
+      kind: 'none',
+    });
+    expect(
+      staticNuxtLayoutOf('definePageMeta({ layout: picked })\nexport default {}', 'a.jsx'),
+    ).toEqual({
+      kind: 'dynamic',
+    });
+    expect(
+      staticNuxtLayoutOf("// definePageMeta({ layout: 'fake' })\nexport default {}", 'a.js'),
+    ).toEqual({
+      kind: 'default',
+    });
+
+    const pageModuleSource =
+      "import { graphql } from '$flamme';\nexport const Page = graphql`query TsPageQuery { site }`;";
+    const files: Readonly<Record<string, string>> = {
+      '/app/app/layouts/default.vue': '<template><slot /></template>',
+      '/app/app/layouts/admin.tsx': 'export default {}',
+      '/app/app/pages/tsx/[id].tsx': "definePageMeta({ layout: 'admin' })\nexport default {}",
+      '/app/app/pages/plain.ts': 'export default {}',
+      '/app/app/pages/plain.page.ts': pageModuleSource,
+      '/app/app/pages/widget.jsx': 'export default {}',
+      '/app/app/pages/legacy.js': 'definePageMeta({ layout: false })\nexport default {}',
+      '/app/app/pages/esm.mjs': 'export default {}',
+      '/app/app/pages/typed.mts': 'export default {}',
+      '/app/app/pages/types.d.ts': 'export type Helper = string',
+      '/app/app/pages/ignored.layout.ts': 'export const Page = null',
+    };
+    const docs: readonly RawDocument[] = [
+      document('app/layouts/default.layout.gql', 'query DefaultChrome { nav }'),
+      document('app/layouts/admin.layout.gql', 'query AdminChrome { site }'),
+      document(
+        'app/pages/tsx/[id].page.gql',
+        'query TsxSpecies($id: Int!) { species(id: $id) { id } }',
+      ),
+      { ...document('app/pages/plain.page.ts', 'query TsPageQuery { site }'), surface: 'tag' },
+      document('app/pages/widget.page.graphql', 'query Widget { site }'),
+      document('app/pages/legacy.page.gql', 'query Legacy { site }'),
+    ];
     const plan = planRoutes({
       config: CONFIG,
       projectDir: '/app',
       runtimeDir: '/app/.flamme',
-      files: {
-        ...FILES,
-        '/app/app/pages/tsx/[id].tsx': 'export default {}',
-        '/app/app/pages/plain.ts': 'export default {}',
-      },
-      documents: [
-        ...DOCUMENTS,
-        document(
-          'app/pages/tsx/[id].gql',
-          'query TsxSpecies($id: Int!) { species(id: $id) { id } }',
-        ),
-      ],
+      files,
+      documents: docs,
     });
-    expect(plan.warnings.map((warning) => [warning.code, warning.file])).toEqual([
-      ['FLM3017', 'app/pages/tsx/[id].gql'],
+    expect(plan.warnings).toEqual([]);
+    const routeNames = plan.routes
+      .filter((route) => route.kind === 'page')
+      .map((route) => route.name);
+    expect(routeNames).toEqual([
+      'esm.mjs',
+      'legacy.js',
+      'plain.ts',
+      'tsx/[id].tsx',
+      'typed.mts',
+      'widget.jsx',
     ]);
-    expect(plan.warnings[0]?.message).toContain('app/pages/tsx/[id].tsx');
-    expect(plan.routes.some((route) => route.name.startsWith('tsx/'))).toBe(false);
+    expect(plan.routes.find((route) => route.name === 'tsx/[id].tsx')?.parent).toBe(
+      '@layout/admin',
+    );
+    expect(plan.routes.find((route) => route.name === 'tsx/[id].tsx')?.loaders[0]?.document).toBe(
+      'TsxSpecies',
+    );
+    expect(plan.routes.find((route) => route.name === 'plain.ts')?.parent).toBe('@layout/default');
+    expect(plan.routes.find((route) => route.name === 'plain.ts')?.loaders[0]).toMatchObject({
+      document: 'TsPageQuery',
+      surface: 'page-module',
+      source: 'app/pages/plain.page.ts',
+    });
+    expect(plan.routes.find((route) => route.name === 'widget.jsx')?.parent).toBe(
+      '@layout/default',
+    );
+    expect(plan.routes.find((route) => route.name === 'legacy.js')?.parent).toBeUndefined();
+
+    const composition = planComposition({ plan, documents: docs, config: CONFIG });
+    expect(composedRecordsOf(composition, 'tsx/[id].tsx')[0]?.chain).toEqual([
+      'AdminChrome',
+      'TsxSpecies',
+    ]);
+    expect(composedRecordsOf(composition, 'plain.ts')[0]?.chain).toEqual([
+      'DefaultChrome',
+      'TsPageQuery',
+    ]);
+
+    const emitted = emitPlanModules(plan, composition);
+    expect([...emitted.files.keys()]).toEqual([
+      'pages/esm.ts',
+      'pages/legacy.ts',
+      'pages/plain.ts',
+      'pages/tsx__id_.ts',
+      'pages/typed.ts',
+      'pages/widget.ts',
+    ]);
+    expect(emitted.records.get('/app/app/pages/tsx/[id].tsx')).toEqual({
+      specifier: '$flamme/pages/tsx__id_',
+      file: 'pages/tsx__id_.ts',
+      document: 'TsxSpecies',
+      exports: ['useFlammePage'],
+    });
+    expect(emitted.code).toContain("readonly 'tsx/[id].tsx': PageData<typeof DocTsxSpecies>");
   });
 
   it('composes a parent page and its child into one document, and a child with none carries the parent', () => {
@@ -282,9 +467,9 @@ describe('emitting a Nuxt plan', () => {
 
   it('emits one exported loader per client for a page whose chain spans two clients', () => {
     const plan = planOf([
-      document('app/pages/generation.gql', 'query Chrome { site }', 'cms'),
+      document('app/pages/generation.page.gql', 'query Chrome { site }', 'cms'),
       document(
-        'app/pages/generation/[gen].gql',
+        'app/pages/generation/[gen].page.gql',
         'query Generation($gen: Int!) { list(gen: $gen) { id } }',
         'shop',
       ),
@@ -296,13 +481,13 @@ describe('emitting a Nuxt plan', () => {
       clients: [
         {
           name: 'cms',
-          documents: [document('app/pages/generation.gql', 'query Chrome { site }', 'cms')],
+          documents: [document('app/pages/generation.page.gql', 'query Chrome { site }', 'cms')],
         },
         {
           name: 'shop',
           documents: [
             document(
-              'app/pages/generation/[gen].gql',
+              'app/pages/generation/[gen].page.gql',
               'query Generation($gen: Int!) { list(gen: $gen) { id } }',
               'shop',
             ),
@@ -322,6 +507,99 @@ describe('emitting a Nuxt plan', () => {
     expect(emitted.code).toContain(
       "import type DocShopGeneration from './shop/artifacts/Generation'",
     );
+  });
+
+  it('composes a static layout, parent page, and nested child page into one document', () => {
+    const files: Readonly<Record<string, string>> = {
+      '/app/app/layouts/default.vue': '<template><slot /></template>',
+      '/app/app/pages/generation.vue': '<template><NuxtPage /></template>',
+      '/app/app/pages/generation/[gen].vue': '<template />',
+    };
+    const docs: readonly RawDocument[] = [
+      document('app/layouts/default.layout.gql', 'query DefaultChrome { nav }'),
+      document('app/pages/generation.page.gql', 'query Chrome { site }'),
+      document(
+        'app/pages/generation/[gen].page.gql',
+        'query Generation($gen: Int!) { list(gen: $gen) { id } }',
+      ),
+    ];
+    const plan = planRoutes({
+      config: CONFIG,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files,
+      documents: docs,
+    });
+    expect(plan.warnings).toEqual([]);
+    expect(plan.routes.find((route) => route.name === 'generation.vue')?.parent).toBe(
+      '@layout/default',
+    );
+    expect(plan.routes.find((route) => route.name === 'generation/[gen].vue')?.parent).toBe(
+      'generation.vue',
+    );
+
+    const composition = planComposition({ plan, documents: docs, config: CONFIG });
+    expect(composedRecordsOf(composition, 'generation/[gen].vue')[0]?.chain).toEqual([
+      'DefaultChrome',
+      'Chrome',
+      'Generation',
+    ]);
+    const composed = composition.documents.find((entry) => entry.record === 'generation/[gen].vue');
+    expect(composed?.raw).toContain('nav');
+    expect(composed?.raw).toContain('site');
+    expect(composed?.raw).toContain('list(gen: $gen)');
+  });
+
+  it('inherits ancestor layout loaders when compose is document', () => {
+    const documentMode = resolveConfig(
+      {
+        schema: SCHEMA,
+        include: ['app/**/*'],
+        routing: {
+          pagesDir: 'app/pages',
+          convention: 'nuxt',
+          compose: 'document',
+        },
+      },
+      '/app',
+    );
+    const files: Readonly<Record<string, string>> = {
+      '/app/app/layouts/default.vue': '<template><slot /></template>',
+      '/app/app/pages/index.vue': '<template />',
+      '/app/app/pages/about.vue': '<template />',
+    };
+    const docs: readonly RawDocument[] = [
+      document('app/layouts/default.layout.gql', 'query DefaultChrome { nav }'),
+      document('app/pages/index.page.gql', 'query Home { site }'),
+    ];
+    const plan = planRoutes({
+      config: documentMode,
+      projectDir: '/app',
+      runtimeDir: '/app/.flamme',
+      files,
+      documents: docs,
+    });
+    const emitted = emitPlanModules(
+      plan,
+      planComposition({ plan, documents: docs, config: documentMode }),
+    );
+    expect([...emitted.files.keys()]).toEqual(['pages/about.ts', 'pages/index.ts']);
+
+    const indexModule = emitted.files.get('pages/index.ts') ?? '';
+    expect(indexModule).not.toContain('createComposedPageLoader');
+    expect(indexModule).toContain("import DocDefaultChrome from '../artifacts/DefaultChrome'");
+    expect(indexModule).toContain("import DocHome from '../artifacts/Home'");
+    expect(indexModule.indexOf('createPageLoader(client, DocDefaultChrome')).toBeLessThan(
+      indexModule.indexOf('createPageLoader(client, DocHome'),
+    );
+    expect(indexModule).toContain('export const useFlammePage = flammePage.guards[0]');
+    expect(indexModule).toContain('export const useFlammePage2 = flammePage.guards[1]');
+
+    const aboutModule = emitted.files.get('pages/about.ts') ?? '';
+    expect(aboutModule).not.toContain('createComposedPageLoader');
+    expect(aboutModule).toContain('createPageLoader(client, DocDefaultChrome');
+    expect(aboutModule).toContain('export const useFlammePage = flammePage.guards[0]');
+    expect(aboutModule).not.toContain('useFlammePage2');
   });
 
   it('writes background loaders when the project says so', () => {

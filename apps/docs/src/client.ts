@@ -16,6 +16,7 @@
 
 import {
   browserAdapter,
+  createLocalFirst,
   type LocalAdapter,
   type LocalFirst,
   type OnlineSource,
@@ -95,11 +96,11 @@ export function createDocsClient(options: DocsClientOptions = {}): DocsClient {
         }),
     ...(useLocal
       ? {
-          local: {
+          local: createLocalFirst({
             adapter: options.adapter ?? browserAdapter(),
             key: options.key ?? LOCAL_SNAPSHOT_KEY,
             ...(options.online === undefined ? {} : { online: options.online }),
-          },
+          }),
         }
       : {}),
   });

@@ -3,6 +3,8 @@
  * (`../template.ts`), as the runtime plugin sees it.
  */
 declare module '#build/flamme.mjs' {
+  import type { FlammeLocalInput } from '@flamme-graphql/vue';
+
   /** The key the cache is written under in `nuxtApp.payload`. */
   export const payloadKey: string;
   /** The request headers a server request forwards. */
@@ -13,11 +15,15 @@ declare module '#build/flamme.mjs' {
   export const prefetchLinks: boolean;
   /** Whether the Flamme Vue DevTools inspector is enabled in dev builds. */
   export const devtools: boolean;
-  /** One entry per client: its generated name (`undefined` for one schema) and its cache keys. */
+  /** Opt-in browser-only local-first persistence factory (`flamme.local`). */
+  export const local: false | FlammeLocalInput;
+  /** One entry per client: its generated name (`undefined` for one schema), cache keys, and merge types. */
   export const clients: readonly {
     readonly name: string | undefined;
     readonly keys: Readonly<Record<string, readonly string[]>>;
+    readonly mergeTypes?: readonly string[];
     readonly defaultKeys: readonly string[];
+    readonly schemaHash?: string;
   }[];
 }
 

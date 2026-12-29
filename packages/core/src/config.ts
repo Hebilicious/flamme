@@ -92,8 +92,8 @@ export interface TypeConfig {
  * and the routing convention) stays at the top level, so the config keeps one meaning per option.
  */
 export interface ClientConfig {
-  /** Path to an SDL file, relative to `projectDir`. */
-  readonly schemaPath?: string;
+  /** Path, glob pattern, or list of paths/globs to SDL files, relative to `projectDir`. */
+  readonly schemaPath?: string | readonly string[];
   /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
   readonly schema?: string | Readonly<Record<string, unknown>>;
   /** Endpoint to introspect when no schema file exists. */
@@ -149,6 +149,8 @@ export interface ResolvedClientConfig extends ClientConfig {
 export interface RoutingConfig {
   /** Directory that holds the pages, relative to `projectDir`. Default `src/pages`. */
   readonly pagesDir?: string;
+  /** Directory that holds Nuxt layouts, relative to `projectDir` (defaults beside `pagesDir`). */
+  readonly layoutsDir?: string;
   /** The colocated query document next to a page. Default `+page.gql`. */
   readonly documentFile?: string;
   /** The colocated query document next to a `+layout.vue`. Default `+layout.gql`. */
@@ -164,8 +166,9 @@ export interface RoutingConfig {
    * - the **route document names**: `documentFile`/`layoutDocumentFile` contribute their stem, and
    *   each configured extension makes a name (`+page.gql` → `+page.gql` and `+page.graphql`), so a
    *   page may write its query to whichever extension the project allows;
-   * - the **ambient declarations** `ambient.d.ts` writes, one `declare module` per document per
-   *   extension (the `<star>/<Name><ext>` spelling a default import resolves against);
+   * - the **ambient declarations** `ambient.d.ts` writes, one `declare module` per standalone
+   *   document file keyed by its actual source filename (`<star>/<basename>`, exporting both the
+   *   named and default document handles for operations and fragments);
    * - the **import rewrite**: an `import Doc from './Doc<ext>'` is an artifact import.
    *
    * An entry may be written with or without its leading dot (`'graphql'` and `'.graphql'` are the
@@ -224,8 +227,8 @@ export interface RoutingConfig {
 
 /** The user-facing config, exactly the shape `defineConfig` accepts (§4.1). */
 export interface FlammeConfig {
-  /** Path to an SDL file. Relative to `projectDir`. Takes precedence over `url`/`schema`. */
-  readonly schemaPath?: string;
+  /** Path, glob pattern, or list of paths/globs to SDL files, relative to `projectDir`. Takes precedence over `url`/`schema`. */
+  readonly schemaPath?: string | readonly string[];
   /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
   readonly schema?: string | Readonly<Record<string, unknown>>;
   /** Endpoint to introspect when no schema file exists. `/graphql` for the PoC fixture. */
@@ -437,6 +440,35 @@ function assertNonEmptyString(value: unknown, option: string): void {
   }
 }
 
+/** Validates `schemaPath`: a string or a non-empty array of strings. */
+function assertSchemaPath(value: unknown, label: string): void {
+  if (typeof value === 'string') {
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      throw new ConfigError('FLM2001', `"${label}" must be a non-empty array of strings.`);
+    }
+    for (const item of value) {
+      if (typeof item !== 'string') {
+        throw new ConfigError('FLM2001', `"${label}" must be a string or an array of strings.`);
+      }
+    }
+    return;
+  }
+  throw new ConfigError('FLM2001', `"${label}" must be a string or an array of strings.`);
+}
+
+/** Formats a single or multi-file `schemaPath` for diagnostic locations. */
+export function formatSchemaPath(
+  schemaPath: string | readonly string[] | undefined,
+): string | undefined {
+  if (schemaPath === undefined) {
+    return undefined;
+  }
+  return typeof schemaPath === 'string' ? schemaPath : schemaPath.join(', ');
+}
+
 function assertStringArray(value: unknown, option: string): void {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
     throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
@@ -512,14 +544,21 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (typeof projectDir !== 'string' || projectDir.length === 0) {
     throw new ConfigError('FLM2001', 'A project directory is required to resolve the config.');
   }
-  const root = resolve(projectDir);
+  const baseRoot = resolve(projectDir);
 
-  for (const option of ['schemaPath', 'url', 'projectDir', 'runtimeDir'] as const) {
+  if (config.schemaPath !== undefined) {
+    assertSchemaPath(config.schemaPath, 'schemaPath');
+  }
+  for (const option of ['url', 'projectDir', 'runtimeDir'] as const) {
     const value = config[option];
     if (value !== undefined && typeof value !== 'string') {
       throw new ConfigError('FLM2001', `"${option}" must be a string.`);
     }
   }
+  if (config.projectDir !== undefined && config.projectDir.trim().length === 0) {
+    throw new ConfigError('FLM2001', '"projectDir" must be a non-empty string.');
+  }
+  const root = config.projectDir !== undefined ? resolve(baseRoot, config.projectDir) : baseRoot;
   if (
     config.schema !== undefined &&
     typeof config.schema !== 'string' &&
@@ -832,11 +871,13 @@ function assertMultiClientOptions(config: FlammeConfig): void {
     if (typeof client !== 'object' || client === null || Array.isArray(client)) {
       throw new ConfigError('FLM2001', `"clients.${name}" must be an object.`);
     }
-    for (const option of ['schemaPath', 'url'] as const) {
-      const value = Reflect.get(client, option);
-      if (value !== undefined && typeof value !== 'string') {
-        throw new ConfigError('FLM2001', `"clients.${name}.${option}" must be a string.`);
-      }
+    const clientSchemaPath: unknown = Reflect.get(client, 'schemaPath');
+    if (clientSchemaPath !== undefined) {
+      assertSchemaPath(clientSchemaPath, `clients.${name}.schemaPath`);
+    }
+    const clientUrl: unknown = Reflect.get(client, 'url');
+    if (clientUrl !== undefined && typeof clientUrl !== 'string') {
+      throw new ConfigError('FLM2001', `"clients.${name}.url" must be a string.`);
     }
     const schema: unknown = Reflect.get(client, 'schema');
     if (
@@ -953,7 +994,7 @@ function assertRouting(value: unknown): void {
   if (typeof value !== 'object' || value === null) {
     throw new ConfigError('FLM2001', '"routing" must be an object.');
   }
-  for (const option of ['pagesDir', 'documentFile', 'layoutDocumentFile'] as const) {
+  for (const option of ['pagesDir', 'layoutsDir', 'documentFile', 'layoutDocumentFile'] as const) {
     const entry = Reflect.get(value, option);
     if (entry !== undefined && (typeof entry !== 'string' || entry.length === 0)) {
       throw new ConfigError('FLM2001', `"routing.${option}" must be a non-empty string.`);
@@ -1017,25 +1058,32 @@ function assertRouting(value: unknown): void {
 /** The default pages directory; mirrors `@flamme-graphql/router/codegen`'s `DEFAULT_PAGES_DIR`. */
 const DEFAULT_ROUTING_PAGES_DIR = 'src/pages';
 
-/**
- * `config.routing` with every default filled.
- *
- * The resolved object is what the compiler, the route planner and the native backend all read, so a
- * default is applied once here rather than three times: `documentExtensions` in particular decides
- * discovery, extraction, the route document names, the ambient declarations and the import rewrite,
- * and every one of them has to see the same list.
- */
+/** The default Nuxt layouts directory derived beside `pagesDir` (`app/pages` → `app/layouts`). */
+export function defaultNuxtLayoutsDir(pagesDir: string): string | undefined {
+  const normalized = relativeDirectory(pagesDir);
+  if (normalized === undefined) {
+    return undefined;
+  }
+  const slash = normalized.lastIndexOf('/');
+  return slash === -1 ? 'layouts' : `${normalized.slice(0, slash)}/layouts`;
+}
+
 function resolveRouting(routing: RoutingConfig | undefined): RoutingConfig {
   const configured = typeof routing === 'object' && routing !== null ? routing : {};
+  const pagesDir = configured.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR;
+  const convention = configured.convention ?? 'flamme';
+  const layoutsDir =
+    configured.layoutsDir ?? (convention === 'nuxt' ? defaultNuxtLayoutsDir(pagesDir) : undefined);
   return {
-    pagesDir: configured.pagesDir ?? DEFAULT_ROUTING_PAGES_DIR,
+    pagesDir,
+    ...(layoutsDir === undefined ? {} : { layoutsDir }),
     documentFile: configured.documentFile ?? DEFAULT_PAGE_DOCUMENT_FILE,
     layoutDocumentFile: configured.layoutDocumentFile ?? DEFAULT_LAYOUT_DOCUMENT_FILE,
     documentExtensions: documentExtensionsOf(configured),
     document: configured.document ?? 'auto',
     compose: configured.compose ?? 'route',
     loaders: configured.loaders ?? 'await',
-    convention: configured.convention ?? 'flamme',
+    convention,
     params: configured.params ?? {},
   };
 }
@@ -1074,8 +1122,21 @@ function withRoutingDocuments(
   }
   if (routing.convention === 'nuxt') {
     const extensions = documentExtensionsOf(routing);
+    const layoutsDir = relativeDirectory(
+      routing.layoutsDir ?? defaultNuxtLayoutsDir(pagesDir) ?? '',
+    );
     return [
-      ...new Set([...include, ...extensions.map((extension) => `${pagesDir}/**/*${extension}`)]),
+      ...new Set([
+        ...include,
+        ...extensions.map((extension) => `${pagesDir}/**/*.page${extension}`),
+        `${pagesDir}/**/*.page.ts`,
+        ...(layoutsDir === undefined
+          ? []
+          : [
+              ...extensions.map((extension) => `${layoutsDir}/**/*.layout${extension}`),
+              `${layoutsDir}/**/*.layout.ts`,
+            ]),
+      ]),
     ];
   }
   const names = [
@@ -1234,6 +1295,6 @@ export async function loadConfig(
     }
     options.diagnostics.push(...failures);
   }
-  const directory = isAbsolute(projectDir) ? resolve(projectDir) : resolve(dirname(file ?? root));
+  const directory = file !== undefined ? resolve(dirname(file)) : root;
   return resolveConfig(config, directory);
 }

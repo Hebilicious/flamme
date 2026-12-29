@@ -24,7 +24,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { defineComponent, createApp, h } from 'vue';
 
-import { DEFAULT_KEY, memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
+import {
+  DEFAULT_KEY,
+  createLocalFirst,
+  memoryAdapter,
+  type LocalAdapter,
+  type LocalFirst,
+} from '@flamme-graphql/local';
 import type {
   SubscriptionSelection,
   TransportFn,
@@ -40,7 +46,13 @@ import {
   type MutationHandle,
   type SyncStatusHandle,
 } from '../src/index.js';
-import { ToggleFavorite, type ToggleFavorite$result } from './fakes/artifacts.js';
+import {
+  Info,
+  infoPayload,
+  registerFragments,
+  ToggleFavorite,
+  type ToggleFavorite$result,
+} from './fakes/artifacts.js';
 
 /** The species fields the optimistic write touches, read the way a component reads them. */
 const speciesSelection: SubscriptionSelection = {
@@ -138,12 +150,18 @@ function mountContainer(app: FlammeApp, options: { readonly status?: boolean } =
   };
 }
 
-/** The options every container in this file takes: a memory snapshot and the injected connectivity. */
+/** Builds a local-first store with a memory snapshot and the injected connectivity. */
 function localOptions(
   network: Network,
   adapter: LocalAdapter = memoryAdapter(),
-): { adapter: LocalAdapter; online: () => boolean; events: null } {
-  return { adapter, online: () => network.online, events: null };
+  extra: { readonly user?: string | null; readonly scope?: string } = {},
+): LocalFirst {
+  return createLocalFirst({
+    adapter,
+    online: () => network.online,
+    events: null,
+    ...extra,
+  });
 }
 
 describe('createFlamme({ local })', () => {
@@ -231,7 +249,10 @@ describe('createFlamme({ local })', () => {
     const network = createNetwork();
     network.online = false;
     const mounted = mountContainer(
-      createFlamme({ fetch: network.transport, local: { ...localOptions(network), user: 'ash' } }),
+      createFlamme({
+        fetch: network.transport,
+        local: localOptions(network, memoryAdapter(), { user: 'ash' }),
+      }),
     );
     await mounted.app.ready;
     expect(mounted.probe.status?.user.value).toBe('ash');
@@ -262,6 +283,94 @@ describe('createFlamme({ local })', () => {
     host.use(app.plugin);
     expect(() => host.runWithContext(() => useSyncStatus())).toThrow(/no local-first store found/);
     app.dispose();
+  });
+
+  it('forwards local.scope to rotate persisted cache on scope change while preserving queued mutations', async () => {
+    const adapter = memoryAdapter();
+    const v1Network = createNetwork();
+    v1Network.answer = () => ({ data: infoPayload({ name: 'Build 1 Name' }) });
+
+    const v1 = mountContainer(
+      createFlamme({
+        fetch: v1Network.transport,
+        keys: { Species: ['id'] },
+        defaultKeys: ['id'],
+        local: localOptions(v1Network, adapter, { scope: 'v1' }),
+      }),
+    );
+    await v1.app.ready;
+    registerFragments(v1.app.client.cache);
+    await v1.app.client.query(Info, { variables: { id: 1 } });
+
+    v1Network.online = false;
+    await v1.probe.handle?.mutate({
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { id: 1, favorite: true } },
+    });
+    await v1.app.local?.persist();
+    expect(
+      v1.app.client.cache.storage.get('Species:1', 'name', v1.app.client.cache.storage.baseLayer()),
+    ).toBe('Build 1 Name');
+    v1.dispose();
+
+    const v2Network = createNetwork();
+    v2Network.online = false;
+    const v2 = mountContainer(
+      createFlamme({
+        fetch: v2Network.transport,
+        keys: { Species: ['id'] },
+        defaultKeys: ['id'],
+        local: localOptions(v2Network, adapter, { scope: 'v2' }),
+      }),
+    );
+    await v2.app.ready;
+
+    expect(
+      v2.app.client.cache.storage.get('Species:1', 'name', v2.app.client.cache.storage.baseLayer()),
+    ).toBeUndefined();
+    expect(v2.app.local?.queue).toHaveLength(1);
+    expect(v2.probe.status?.pending.value).toBe(1);
+    expect(v2.probe.status?.error.value).toBeNull();
+    expect(favoriteOf(v2.app)).toBe(true);
+    v2.dispose();
+  });
+
+  it('exposes durable reactively through useSyncStatus() when storage fails and recovers', async () => {
+    const backing = memoryAdapter();
+    let failWrites = false;
+    const flakyAdapter: LocalAdapter = {
+      get: (key) => backing.get(key),
+      set: async (key, value) => {
+        if (failWrites) {
+          throw new Error('storage quota exceeded');
+        }
+        await backing.set(key, value);
+      },
+      remove: (key) => backing.remove(key),
+    };
+    const network = createNetwork();
+    network.online = false;
+    const mounted = mountContainer(
+      createFlamme({ fetch: network.transport, local: localOptions(network, flakyAdapter) }),
+    );
+    await mounted.app.ready;
+
+    expect(mounted.probe.status?.durable.value).toBe(true);
+
+    failWrites = true;
+    await mounted.probe.handle?.mutate({
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { id: 1, favorite: true } },
+    });
+    await flushPromises();
+    expect(mounted.probe.status?.durable.value).toBe(false);
+    expect(mounted.probe.status?.error.value?.kind).toBe('storage');
+
+    failWrites = false;
+    await mounted.app.local?.persist();
+    await flushPromises();
+    expect(mounted.probe.status?.durable.value).toBe(true);
+    mounted.dispose();
   });
 });
 

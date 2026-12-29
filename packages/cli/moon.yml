@@ -17,7 +17,6 @@ tasks:
   build:
     command: 'node'
     args: ['build.ts']
-    deps: ['core:build']
     inputs: ['build.ts', 'src/acidcatgen/catalog.ts']
     options:
       mergeArgs: 'replace'
@@ -26,8 +25,11 @@ tasks:
   typecheck:
     inputs: ['build.ts', 'catalog.ts']
   test:
-    deps: ['~:build']
-    inputs: ['catalog.ts']
+    deps: ['~:build', 'core:native', 'content-mapper:build']
+    inputs:
+      - 'catalog.ts'
+      - '/packages/vue/src/**/*.ts'
+      - '/packages/runtime/src/**/*.ts'
     args:
       [
         '--project',

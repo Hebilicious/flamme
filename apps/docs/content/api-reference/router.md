@@ -668,6 +668,7 @@ interface PlanRoutesInput {
 ```ts
 interface ResolvedRoutingConfig {
   readonly pagesDir: string;
+  readonly layoutsDir?: string;
   readonly documentFile: string;
   readonly layoutDocumentFile: string;
   readonly documentFiles: readonly string[];
@@ -711,7 +712,6 @@ interface RouteWarning {
     | "FLM3007"
     | "FLM3010"
     | "FLM3016"
-    | "FLM3017"
     | "FLM3019"
     | "FLM3020"
     | "FLM3021"

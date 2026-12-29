@@ -12,16 +12,17 @@ Local-first mode renders from on-device storage on reload, applies mutations imm
 Flamme separates confirmed server state from local intent: the persisted cache snapshot stores only the base cache layer (`client.serialize()`), while the durable mutation queue stores unconfirmed writes and re-derives their optimistic layers on restore. Reloading never double-applies or resurrects discarded edits.
 
 ::: note Delivery semantics: at-least-once by default, exactly-once with server receipts
-Every queued write sends a stable `extensions.idempotencyKey` and recovers in-flight writes after crashes with `extensions.replayOnly: true`. For **exactly-once** execution, pair `local: true` with a receipt-backed server (`@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`, or [the server contract](/offline#the-server-contract)).
+Every queued write sends a stable `extensions.idempotencyKey` and recovers in-flight writes after crashes with `extensions.replayOnly: true`. For **exactly-once** execution, pair `createLocalFirst()` with a receipt-backed server (`@flamme-graphql/local/server`, `@flamme-graphql/local/envelop`, or [the server contract](/offline#the-server-contract)).
 :::
 
 Local-first mode is off by default (`flamme.local === null`, and `useSyncStatus()` throws).
 
 ## Quick setup
 
-Pass `local: true` (or a config object) to `createFlamme` and await `flamme.ready` before mounting Vue so route loaders and `usePageQuery(Doc)` read restored data on first paint:
+Pass `local: createLocalFirst()` (from `@flamme-graphql/local`) to `createFlamme` and await `flamme.ready` before mounting Vue so route loaders and `usePageQuery(Doc)` read restored data on first paint:
 
 ```ts:src/main.ts
+import { createLocalFirst } from '@flamme-graphql/local';
 import { createFlamme } from '@flamme-graphql/vue';
 import { createVaporApp } from 'vue';
 import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
@@ -30,7 +31,7 @@ const flamme = createFlamme({
   fetch,
   keys: cacheKeys,
   defaultKeys,
-  local: true,
+  local: createLocalFirst(),
 });
 await flamme.ready;
 
@@ -40,7 +41,23 @@ app.use(router);
 app.mount('#app');
 ```
 
-Defaults for `local: true`: `browserAdapter()` (IndexedDB -> `localStorage` -> memory), key `'flamme.local.v1'`, and `navigator.onLine`. Customize storage via `local: { adapter: indexedDBAdapter(), key: 'pokedex.local.v1' }` (available adapters: `browserAdapter`, `indexedDBAdapter`, `localStorageAdapter`, `memoryAdapter`).
+Defaults for `createLocalFirst()`: `browserAdapter()` (IndexedDB -> `localStorage` -> memory), key `'flamme.local.v1'`, and `navigator.onLine`. Customize storage via `local: createLocalFirst({ adapter: indexedDBAdapter(), key: 'pokedex.local.v1' })` (available adapters: `browserAdapter`, `indexedDBAdapter`, `localStorageAdapter`, `memoryAdapter`). Apps that omit `local` never import `@flamme-graphql/local` and bundle 0 bytes of local-first or IndexedDB code.
+
+### Nuxt setup (`flamme.local`)
+
+In Nuxt 5, enable browser-only persistence directly through `nuxt.config.ts` without a custom plugin:
+
+```ts:nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@flamme-graphql/nuxt'],
+  flamme: {
+    endpoint: '/graphql',
+    local: true,
+  },
+});
+```
+
+`@flamme-graphql/nuxt` forwards `flamme.local` (or a serializable options object with `key`, `maxAge`, `queryMaxAge`, `maxBytes`, `retry`, `maxAttempts`, `user`) only in browser runtime, keeps SSR clients strictly request-scoped, hydrates fresher SSR payload data first, merges missing cached entries on restore, and auto-imports `useSyncStatus()`. See [Nuxt](/nuxt).
 
 ### Manual setup (without `createFlamme`)
 
@@ -48,7 +65,9 @@ Defaults for `local: true`: `browserAdapter()` (IndexedDB -> `localStorage` -> m
 import { browserAdapter, createLocalFirst } from '@flamme-graphql/local';
 import { localFirstPlugin } from '@flamme-graphql/local/vue';
 import { createClient } from '@flamme-graphql/runtime';
+import { FlammePlugin } from '@flamme-graphql/vue';
 import { createVaporApp } from 'vue';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 
 const local = createLocalFirst({ adapter: browserAdapter() });
 const client = createClient({ fetch, keys: cacheKeys, defaultKeys, plugins: [local.plugin] });
@@ -56,6 +75,7 @@ local.connect(client);
 await local.restore();
 
 const app = createVaporApp(App);
+app.use(FlammePlugin, { client });
 app.use(localFirstPlugin(local));
 app.use(router);
 app.mount('#app');
@@ -124,7 +144,7 @@ With local-first enabled, `throwOnError` defaults to `false` so parked writes re
 
 ## Monitoring sync status
 
-Call `useSyncStatus()` for reactive queue refs (`online`, `pending`, `syncing`, `lastSyncedAt`, `error`, `awaitingCredentials`, `user`, `queue`, `status`) and controls (`flush`, `retry`, `resume`, `discard`, `setUser`):
+Call `useSyncStatus()` for reactive queue refs (`online`, `pending`, `syncing`, `lastSyncedAt`, `error`, `awaitingCredentials`, `durable`, `user`, `queue`, `status`) and controls (`flush`, `retry`, `resume`, `discard`, `setUser`):
 
 ```vue:src/components/SyncBanner.vue
 <script setup vapor lang="ts">
@@ -176,14 +196,17 @@ Conflicts use **last-write-wins per field**: optimistic layers sit above the bas
 Bound persisted cache freshness and storage size in `local`:
 
 ```ts:src/main.ts
+import { createLocalFirst } from '@flamme-graphql/local';
+import { createFlamme } from '@flamme-graphql/vue';
+
 const flamme = createFlamme({
   fetch,
   keys: cacheKeys,
-  local: {
+  local: createLocalFirst({
     maxAge: 24 * 60 * 60 * 1000,
     queryMaxAge: { Info: 60 * 60 * 1000 },
     maxBytes: 2 * 1024 * 1024,
-  },
+  }),
 });
 ```
 
@@ -194,10 +217,13 @@ const flamme = createFlamme({
 Pass the authenticated user's stable ID to `local.user` (or `null` when signed out) to isolate storage keys, Web Locks, and `BroadcastChannel` per account (`<key>:user:<id>`):
 
 ```ts:src/main.ts
+import { createLocalFirst } from '@flamme-graphql/local';
+import { createFlamme } from '@flamme-graphql/vue';
+
 const flamme = createFlamme({
   fetch,
   keys: cacheKeys,
-  local: { user: session.userId },
+  local: createLocalFirst({ user: session.userId }),
 });
 ```
 

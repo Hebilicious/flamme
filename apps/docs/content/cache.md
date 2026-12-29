@@ -62,7 +62,7 @@ import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 export const flamme = createFlamme({ fetch, keys: cacheKeys, defaultKeys });
 ```
 
-Key-field mistakes fail at compile time: invalid `@key` declarations (`FLM1015`), aliased key fields (`FLM1021`), `@key` on documents (`FLM1008`), or missing keys on keyed selections (`FLM1005`).
+Key-field mistakes are caught at compile time: invalid `@key` declarations (`FLM1015`), unknown fields in `types.<Type>.keys` (`FLM1082`), aliased key fields (`FLM1021`), `@key` on documents (`FLM1008`), or missing keys on keyed selections (`FLM1005`). Singleton types without an ID field can use `keys: ['__typename']`.
 
 Inside each record, fields key by name plus canonical arguments (such as `species(id: 1)`). Scalars and embedded values live in the field table; references to keyed entities live in the link table as `RecordId` links, so updating `Species:1` from a detail page updates every list linking to it.
 
@@ -169,22 +169,18 @@ expected: The hydrated client returns the same page title as the first client wh
 
 ## Subscriptions and invalidation
 
-Each subscription tracks the exact `(record, field)` pairs it read. Writes coalesce into one microtask flush with structural sharing so unchanged subtrees preserve object identity (`client.flushNow()` flushes synchronously when needed).
+Each subscription tracks the exact `(record, field)` pairs it read. Writes coalesce into one microtask flush with structural sharing so unchanged subtrees preserve object identity (`client.flushNow()` flushes synchronously when needed). See the [live fragment cache-write proof](/fragments#proof-fragment-sees-cache-write).
 
-```proof
-id: cache-write-updates-fragment
-claim: A cache write updates a mounted fragment immediately with zero requests.
-check: fragment-sees-cache-write
-expected: The mounted child displays the updated name after the cache write and the transport records 0 requests.
-```
-
-| Method                                 | Effect                                        |
-| -------------------------------------- | --------------------------------------------- |
-| `cache.refresh(recordId \| recordIds)` | Marks records stale and re-reads subscribers  |
-| `cache.markRecordStale(recordId)`      | Marks one record stale                        |
-| `cache.markTypeStale(type)`            | Marks every record of that GraphQL type stale |
-| `cache.delete(recordId, { layer? })`   | Deletes record and notifies readers           |
-| `QueryLifecycle.invalidate()`          | Marks `_ROOT_` stale and re-reads the query   |
+| Method                                                     | Effect                                                                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `cache.refresh(recordId \| recordIds, { refetch? })`       | Marks records stale and re-reads subscribers; `{ refetch: true }` refetches active subscribed queries |
+| `cache.markRecordStale(recordId)`                          | Marks one record stale                                                                                |
+| `cache.markTypeStale(type, { refetch? })`                  | Marks every record of that GraphQL type stale; `{ refetch: true }` refetches active queries           |
+| `cache.modify(recordId, fields, { layer? })`               | Updates fields on one record directly or via `(current) => next` updaters and notifies subscribers    |
+| `cache.evictField(recordId, fieldName, predicate?, opts?)` | Removes matching field keys on one record, marks them stale, and notifies subscribers                 |
+| `client.writeFragment(fragment, reference, data)`          | Writes fragment fields to a record via masked `$key`, `FragmentReference`, or `RecordId`              |
+| `cache.delete(recordId, { layer? })`                       | Deletes record and notifies readers                                                                   |
+| `QueryLifecycle.invalidate()`                              | Marks `_ROOT_` stale and re-reads the query                                                           |
 
 Staleness is invalidation-driven by default (`staleTime: 'infinite'`). Set a numeric `staleTime` (ms) on `createFlamme`, `createClient`, or `new Cache` to expire fields by age.
 
@@ -238,19 +234,26 @@ expected: Reading a wider selection after caching only part of it returns `parti
 | `CacheAndNetwork`                | Returns cached data immediately and refreshes in the background     |
 | `CacheOnly`                      | Cache only; miss returns `partial: true` and `errors: [CACHE_MISS]` |
 
-Precedence: per-call option -> `@cache(policy:)` -> `defaultCachePolicy` -> built-in default. `@cache` on a fragment fails (`FLM1008`); on mutations/subscriptions it warns (`FLM1071`).
+Precedence for queries: per-call option -> `@cache(policy:)` -> `defaultCachePolicy` / `ClientConfig.cachePolicy` -> `CacheOrNetwork`. Mutations always default to `NetworkOnly` regardless of `ClientConfig.cachePolicy` (only `store.send({ policy })` or a hand-authored `artifact.policy` overrides). Imperative `client.query()` calls await network settlement under `CacheAndNetwork` rather than returning early with the cached value. `@cache` on a fragment fails (`FLM1008`); on mutations/subscriptions it warns (`FLM1071`).
 
 ## Polling, focus refresh, and HTTP transport options
 
 Pass `pollInterval` (ms) to `useQuery` for visibility-aware polling that pauses automatically in hidden tabs. Enable `refetchOnFocus` and `refetchOnReconnect` globally on `createFlamme` / `createClient` or per query.
 
-`createFetchTransport` also supports CDN-cacheable GET queries (`preferGetForQueries: true | 'apq'`) and automatic `graphql-multipart-request-spec` file uploads whenever `variables` contain `File` or `Blob` instances:
+`createFetchTransport` also supports dynamic per-request endpoint resolution (`url: (request) => string`), an `onResponse(response, request)` hook (invoked on every HTTP response including non-2xx and APQ retries before body classification, e.g. for rotating CSRF tokens), CDN-cacheable GET queries (`preferGetForQueries: true | 'apq'`), and automatic `graphql-multipart-request-spec` file uploads whenever `variables` contain `File` or `Blob` instances. Pass per-operation `context` and `headers` in `client.query`, `client.mutate`, `client.subscribe`, or `store.send` to forward metadata to `ClientPlugin` hooks and `TransportRequest` (per-operation `headers` override transport-level `headers` case-insensitively, and automatic store refetches preserve the store's latest `context` and `headers`). In-flight deduplication never shares concurrent requests carrying `context` or different `headers`; normalized cache records remain scoped to one `Client` instance, so use a separate `Client` per tenant/session or call `cache.clearData()` when switching accounts:
 
 ```ts:src/client.ts
 import { createFetchTransport } from '@flamme-graphql/runtime';
 
+let csrfToken = '';
+
 const fetch = createFetchTransport({
-  url: '/graphql',
+  url: (request) => (request.context?.['tenant'] ? `/graphql/${String(request.context['tenant'])}` : '/graphql'),
+  headers: () => (csrfToken ? { 'x-csrf-token': csrfToken } : {}),
+  onResponse: (response) => {
+    const next = response.headers.get('x-csrf-token');
+    if (next) csrfToken = next;
+  },
   preferGetForQueries: 'apq',
 });
 ```

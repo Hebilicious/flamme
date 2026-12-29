@@ -2,12 +2,15 @@
  * The client, its configuration and the transport seam (§5.1).
  *
  * `Client` owns three things: the cache, the plugin list and the in-flight request table that makes
- * §5.6 dedupe work across stores. It never touches `window` and holds no module-level state, so one
- * client per app (or per SSR request) is the whole lifecycle contract.
+ * §5.6 dedupe work across stores. It never touches `window` and holds no shared cross-client state,
+ * so one client per app (or per SSR request) is the whole lifecycle contract.
  *
- * The mutable internals live under a symbol rather than in `#private` fields, so `Client` stays
- * **structurally** typed exactly as §5.1 declares it: a test double that implements the declared
- * surface is still assignable, which is what `packages/runtime/test/cache/fake-client.ts` relies on.
+ * Per-client mutable internals live in a `WeakMap` keyed by the `Client` instance rather than in
+ * `#private` fields, so `Client` stays **structurally** typed exactly as §5.1 declares it (a test
+ * double that implements the declared surface is still assignable, which is what
+ * `packages/runtime/test/cache/fake-client.ts` relies on) and GC reclaims internals with the
+ * client. Instances define non-enumerable `__v_skip: true` so Vue's `ref()`/`reactive()` opt out
+ * of proxying and preserve the original receiver identity.
  */
 import type {
   Artifact,
@@ -15,6 +18,7 @@ import type {
   CachePolicy,
   DeferredStatus,
   FragmentReference,
+  RecordId,
   Variables,
 } from './artifact.js';
 import { Cache, type CacheGcConfig, type ConnectionSnapshot } from './cache.js';
@@ -38,6 +42,7 @@ import {
   reportPartial,
   resolveExposedData,
   ROOT_RECORD,
+  writeDocument,
   type DocumentRead,
 } from './reader.js';
 import { FragmentStatusTracker, type FragmentStatus } from './fragment-status.js';
@@ -92,6 +97,10 @@ export interface TransportRequest {
    * both the document and the persisted-query body. `undefined` leaves the body as it was.
    */
   readonly extensions?: Readonly<Record<string, unknown>>;
+  /** Per-operation metadata bag forwarded from `QueryOptions`/`MutationOptions`/`SendOptions`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers merged over transport-level headers by `createFetchTransport`. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -324,23 +333,28 @@ export class Client {
         }
       }
     });
-    Object.defineProperty(this, INTERNALS, {
-      value: {
-        requests,
-        mutationPolicy: config.cachePolicy ?? 'NetworkOnly',
-        stack: new DisposalStack(),
-        stores,
-        cleanups,
-        storePolicies,
-        windowRefetch,
-        missingBatcher,
-        fragmentStatus,
-        deferredTracker,
-        disposed: false,
-      } satisfies ClientInternals,
+    clientInternals.set(this, {
+      requests,
+      stack: new DisposalStack(),
+      stores,
+      cleanups,
+      storePolicies,
+      windowRefetch,
+      missingBatcher,
+      fragmentStatus,
+      deferredTracker,
+      disposed: false,
+    });
+    Object.defineProperty(this, CLIENT_TARGET, {
+      get: () => this,
+      enumerable: false,
+      configurable: true,
+    });
+    Object.defineProperty(this, '__v_skip', {
+      value: true,
       enumerable: false,
       writable: false,
-      configurable: false,
+      configurable: true,
     });
     windowRefetch.sync();
   }
@@ -373,6 +387,12 @@ export class Client {
   }
 
   /** A complete one-shot cache hit needs no live subscription. Other requests use the lifecycle. */
+  query<TData, TInput = unknown>(
+    artifact: Artifact<'query', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): Promise<QueryResult<TData>>;
   async query<TData>(
     artifact: Artifact<'query', TData>,
     options: QueryOptions = {},
@@ -400,7 +420,7 @@ export class Client {
         return cachedResult(hit, variables, artifact.partial === true);
       }
     }
-    const lifecycle = lifecycleFor(this, artifact, options.variables);
+    const lifecycle = lifecycleFor(this, artifact, options.variables, { awaitNetwork: true });
     try {
       const result = await lifecycle.fetch(options.variables ?? {}, queryOptionsOf(options));
       if (options.signal?.aborted === true) {
@@ -427,30 +447,45 @@ export class Client {
    * abort instead of failing, so the post-check below turns it into the rejection a caller that
    * passed a signal expects — without it an interrupted mutation would resolve as if it succeeded.
    */
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<'mutation', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+            readonly variables?: ResolvedArtifactInput<TInput>;
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
+  ): Promise<QueryResult<TData>>;
   async mutate<TData>(
     artifact: Artifact<'mutation', TData>,
-    options: MutationOptions,
+    options: Omit<MutationOptions, 'variables'> & { readonly variables?: Variables } = {},
   ): Promise<QueryResult<TData>> {
     assertAlive(this, 'mutate');
+    const variables = options.variables ?? {};
     if (
       options.optimistic === undefined &&
       options.signal === undefined &&
+      options.context === undefined &&
+      options.headers === undefined &&
       this.config.lifecycle === createQueryLifecycle &&
       this.config.plugins.length === 0 &&
       (!DEV || (!observerPlugins.has(this) && !hasTraceObservers(this))) &&
       this.config.enabled &&
       this.config.persistedQueries === undefined &&
       artifact.deferred === undefined &&
-      (artifact.policy ?? mutationPolicy(this)) === 'NetworkOnly' &&
+      (artifact.policy ?? 'NetworkOnly') === 'NetworkOnly' &&
       clientRequests(this).size === 0
     ) {
-      return sendMutation(this, artifact, options.variables);
+      return sendMutation(this, artifact, variables);
     }
-    const lifecycle = lifecycleFor(this, artifact, options.variables);
+    const lifecycle = lifecycleFor(this, artifact, variables, { awaitNetwork: true });
     try {
       const optimistic = options.optimistic;
-      const result = await lifecycle.fetch(options.variables, {
+      const result = await lifecycle.fetch(variables, {
         ...(options.signal === undefined ? {} : { signal: options.signal }),
+        ...(options.context === undefined ? {} : { context: options.context }),
+        ...(options.headers === undefined ? {} : { headers: options.headers }),
         ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
         ...(optimistic === undefined ? {} : { sendOptions: { optimistic } }),
       });
@@ -470,12 +505,17 @@ export class Client {
    * immediately and after every payload or failure, `open` fires when the transport accepts and
    * `close` fires exactly once when it ends or the returned unsubscribe runs.
    */
-  subscribe<TData>(
-    artifact: Artifact<'subscription', TData>,
-    options: QueryOptions,
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    options: TypedQueryOptions<TInput>,
     handlers: SubscriptionHandlers<TData>,
   ): () => void;
-  subscribe<TData>(artifact: Artifact<'subscription', TData>, options?: QueryOptions): () => void;
+  subscribe<TData, TInput = unknown>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): () => void;
   subscribe<TData>(
     artifact: Artifact<'subscription', TData>,
     options: QueryOptions = {},
@@ -523,17 +563,10 @@ export class Client {
   ): QueryResult<TData> {
     assertAlive(this, 'readFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
-    const unwrapped = unwrapFragmentReference(artifact, reference);
-    if (unwrapped.ref === null) {
-      if (!unwrapped.excluded && reference !== null && reference !== undefined) {
-        devWarn(
-          `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
-          'read the fragment through the ` $fragments` entry the parent result carries',
-        );
-      }
+    const resolved = resolveFragmentReference(artifact, reference);
+    if (resolved === null) {
       return emptyResult<TData>(null);
     }
-    const resolved = unwrapped.ref;
     const read = readDocument<TData>(this.cache, artifact, resolved.variables, {
       parent: resolved.parent,
       ...(resolved.deferredOccurrence === undefined
@@ -566,26 +599,54 @@ export class Client {
     });
   }
 
-  /** The subscription form of `readFragment`: one listener per cache update of the parent. */
+  /**
+   * Writes `data` into the normalized cache through `artifact`'s selection on the record identified
+   * by `reference` (a raw `FragmentReference`, a masked `$key`, or a `RecordId` string).
+   */
+  writeFragment<TData, TKey>(
+    artifact: Artifact<'fragment', TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void {
+    assertAlive(this, 'writeFragment');
+    this.cache.registerFragment(artifact.name, artifact.selection);
+    const resolved =
+      typeof reference === 'string'
+        ? reference.length === 0
+          ? null
+          : { parent: reference, variables: {} }
+        : resolveFragmentReference(artifact, reference);
+    if (resolved === null) {
+      return;
+    }
+    writeDocument(this.cache, artifact, data, resolved.variables, { parent: resolved.parent });
+  }
+
+  /** The subscription form of `readFragment`: accepts a raw `FragmentReference` or masked `$key` and calls `listener` immediately and on every cache update of the parent. */
   subscribeFragment<TData, TKey>(
     artifact: Artifact<'fragment', TData, unknown, TKey>,
-    reference: FragmentReference,
+    reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void {
     assertAlive(this, 'subscribeFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
+    const resolved = resolveFragmentReference(artifact, reference);
+    if (resolved === null) {
+      listener(emptyResult<TData>(null));
+      return () => {};
+    }
     let retained: TData | null = null;
     let previous: TData | null = null;
     const partialOk = artifact.partial === true;
     const emit = (): void => {
-      const read = readDocument<TData>(this.cache, artifact, reference.variables, {
-        parent: reference.parent,
+      const read = readDocument<TData>(this.cache, artifact, resolved.variables, {
+        parent: resolved.parent,
         ...(previous === null ? {} : { previous }),
-        ...(reference.deferredOccurrence === undefined
+        ...(resolved.deferredOccurrence === undefined
           ? {}
           : {
-              deferredRequestId: reference.deferredOccurrence.requestId,
-              deferredBasePath: reference.deferredOccurrence.path,
+              deferredRequestId: resolved.deferredOccurrence.requestId,
+              deferredBasePath: resolved.deferredOccurrence.path,
             }),
       });
       const exposed = resolveExposedData({
@@ -606,7 +667,7 @@ export class Client {
           partial: reportPartial(read.partial, partialOk),
           stale: read.stale,
           source: 'cache',
-          variables: reference.variables,
+          variables: resolved.variables,
           extensions: null,
           hasNext: false,
           deferred: NO_DEFERRED,
@@ -620,11 +681,11 @@ export class Client {
       emit();
     });
     const stopSub = this.cache.subscribe({
-      key: fragmentSubscriptionKey(reference, artifact.hash),
+      key: fragmentSubscriptionKey(resolved, artifact.hash),
       rootType: artifact.rootType,
       selection: artifact.selection,
-      parentID: reference.parent,
-      variables: () => reference.variables,
+      parentID: resolved.parent,
+      variables: () => resolved.variables,
       onMessage: () => emit(),
       ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
     });
@@ -1069,15 +1130,29 @@ export class Client {
     return internalsOf(this, 'serializePendingDeferred').deferredTracker.serializePending();
   }
 
-  /** Hydrates SSR-pending `@defer` occurrences so the browser sees them as `'pending'` until fetched. */
+  /** Hydrates SSR-pending `@defer` and `@stream` occurrences so the browser sees them as `'pending'` until settled. */
   hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void {
     assertAlive(this, 'hydratePendingDeferred');
     internalsOf(this, 'hydratePendingDeferred').deferredTracker.hydratePending(entries);
+    if (entries !== undefined) {
+      for (const entry of entries) {
+        if (
+          typeof entry === 'object' &&
+          entry !== null &&
+          entry.kind === 'list' &&
+          typeof entry.recordId === 'string' &&
+          typeof entry.fieldKey === 'string'
+        ) {
+          this.cache.trackSsrStreamList(entry.recordId, entry.fieldKey);
+        }
+      }
+    }
   }
 
   /**
-   * Creates a request-scoped streaming SSR `@defer` controller that captures the initial shell
-   * snapshot and emits normalized {@link SerializedStreamPatch} deltas as deferred targets settle.
+   * Creates a request-scoped streaming SSR `@defer`/`@stream` controller that captures the initial
+   * shell snapshot and emits normalized {@link SerializedStreamPatch} deltas as deferred targets
+   * settle and `@stream` list chunks arrive.
    */
   createSsrStream(options?: SsrStreamOptions): SsrDeferredStream {
     assertAlive(this, 'createSsrStream');
@@ -1089,9 +1164,9 @@ export class Client {
   }
 
   /**
-   * Applies one streamed SSR `@defer` patch on the browser: validates and merges its normalized
-   * cache delta into the base layer, settles matching deferred occurrences, and notifies live
-   * query and fragment subscribers.
+   * Applies one streamed SSR `@defer`/`@stream` patch on the browser: validates and merges its
+   * normalized cache delta and incremental list chunks into the base layer without overwriting
+   * browser mutations, settles matching occurrences, and notifies live subscribers.
    */
   applyStreamPatch(patch: SerializedStreamPatch, options?: Omit<HydrateOptions, 'merge'>): void {
     assertAlive(this, 'applyStreamPatch');
@@ -1099,11 +1174,27 @@ export class Client {
       return;
     }
     const tracker = internalsOf(this, 'applyStreamPatch').deferredTracker;
+    const hasStreamItems = patch.streamItems !== undefined && patch.streamItems.length > 0;
     const hasCacheDelta =
       patch.records !== undefined ||
       patch.links !== undefined ||
       patch.lists !== undefined ||
-      patch.pages !== undefined;
+      patch.pages !== undefined ||
+      hasStreamItems;
+    const preExistingLists: (readonly [string, string])[] = [];
+    if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+      const base = this.cache.storage.baseLayer();
+      for (const entry of patch.pendingDeferred) {
+        if (
+          entry.kind === 'list' &&
+          typeof entry.recordId === 'string' &&
+          typeof entry.fieldKey === 'string' &&
+          this.cache.storage.has(entry.recordId, entry.fieldKey, base)
+        ) {
+          preExistingLists.push([entry.recordId, entry.fieldKey]);
+        }
+      }
+    }
     if (hasCacheDelta) {
       this.cache.applyStreamDelta(
         {
@@ -1111,12 +1202,27 @@ export class Client {
           ...(patch.links === undefined ? {} : { links: patch.links }),
           ...(patch.lists === undefined ? {} : { lists: patch.lists }),
           ...(patch.pages === undefined ? {} : { pages: patch.pages }),
+          ...(hasStreamItems ? { streamItems: patch.streamItems } : {}),
           ...(patch.fetchedAt === undefined ? {} : { fetchedAt: patch.fetchedAt }),
         },
         options,
       );
     }
+    if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+      for (const [recordId, fieldKey] of preExistingLists) {
+        this.cache.trackSsrStreamList(recordId, fieldKey, { browserOwned: true });
+      }
+      this.hydratePendingDeferred(patch.pendingDeferred);
+    }
     tracker.applyStreamedSettlements(patch.deferred, patch.hasNext);
+    for (const settlement of patch.deferred) {
+      if (settlement.fieldKey !== undefined) {
+        this.cache.releaseSsrStreamList(settlement.recordId, settlement.fieldKey);
+      }
+    }
+    if (!patch.hasNext) {
+      this.cache.clearSsrStreamLists();
+    }
     if (hasCacheDelta) {
       this.cache.flush();
     }
@@ -1487,14 +1593,31 @@ export interface ObserveOptions<TData> {
   readonly refetchOnReconnect?: boolean;
 }
 
-export interface QueryOptions {
-  readonly variables?: Variables;
+/** Resolved variables type for a typed artifact (`unknown`/`never` fall back to {@link Variables}). */
+export type ResolvedArtifactInput<TInput> = unknown extends TInput
+  ? Variables
+  : [TInput] extends [never]
+    ? Variables
+    : TInput extends Variables
+      ? TInput
+      : Variables;
+
+/** `true` when `TInput` has no required keys (`Record<string, never>`, all-optional, or untyped). */
+export type OptionalArtifactInput<TInput> =
+  Record<never, never> extends ResolvedArtifactInput<TInput> ? true : false;
+
+export interface QueryOptions<TInput = Variables> {
+  readonly variables?: TInput;
   readonly policy?: CachePolicy;
   /** Skip the forward pass: install state and subscriptions without a request. */
   readonly setup?: boolean;
   /** Bridged into the request's `AbortController` (used by the router adapter). */
   readonly signal?: AbortSignal;
   readonly fetch?: TransportFn;
+  /** Per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** DEV-only causal trigger tag describing why this request was sent. */
   readonly cause?: RequestCause;
   /**
@@ -1521,8 +1644,16 @@ export interface QueryOptions {
   };
 }
 
-export interface MutationOptions {
-  readonly variables: Variables;
+/** Options for a {@link Client.query} or {@link Client.subscribe} call with inferred artifact variables. */
+export type TypedQueryOptions<TInput> =
+  OptionalArtifactInput<TInput> extends true
+    ? QueryOptions<ResolvedArtifactInput<TInput>>
+    : Omit<QueryOptions<ResolvedArtifactInput<TInput>>, 'variables'> & {
+        readonly variables: ResolvedArtifactInput<TInput>;
+      };
+
+export interface MutationOptions<TInput = Variables> {
+  readonly variables: TInput;
   /** Applied as an optimistic layer before the request and rolled back on error. */
   readonly optimistic?: Readonly<Record<string, unknown>>;
   /**
@@ -1531,11 +1662,13 @@ export interface MutationOptions {
    * back (additive; existing callers are unaffected).
    */
   readonly signal?: AbortSignal;
+  /** Per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
   /** DEV-only causal trigger tag describing why this mutation was sent. */
   readonly cause?: RequestCause;
 }
-
-const INTERNALS: unique symbol = Symbol('flamme.client');
 
 interface StoreRefetchPolicy {
   readonly refetchOnFocus?: boolean;
@@ -1548,7 +1681,6 @@ interface WindowRefetchCoordinator {
 }
 
 interface ClientInternals {
-  readonly mutationPolicy: CachePolicy;
   readonly requests: RequestRegistry;
   readonly stack: DisposalStack;
   readonly stores: Set<DocumentStore>;
@@ -1561,11 +1693,17 @@ interface ClientInternals {
   disposed: boolean;
 }
 
-/** The symbol-keyed internals of a client (never part of the declared `Client` surface). */
+const CLIENT_TARGET: unique symbol = Symbol('flamme.clientTarget');
+const clientInternals = new WeakMap<Client, ClientInternals>();
+
+/** The `WeakMap`-keyed internals of a client (never part of the declared `Client` surface). */
 function internalsOf(client: Client, member: string): ClientInternals {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the symbol key is private to this module
-  const carrier = client as unknown as Record<symbol, ClientInternals | undefined>;
-  const internals = carrier[INTERNALS];
+  const direct = clientInternals.get(client);
+  if (direct !== undefined) {
+    return direct;
+  }
+  const target: unknown = Reflect.get(client, CLIENT_TARGET);
+  const internals = target instanceof Client ? clientInternals.get(target) : undefined;
   if (internals === undefined) {
     throw new Error(
       `Client.${member} needs a client built by createClient (or new Client); this object is a double.`,
@@ -1577,10 +1715,6 @@ function internalsOf(client: Client, member: string): ClientInternals {
 /** `true` when `client.dispose()` has run and every further store call must throw FLM4006. */
 export function isClientDisposed(client: Client): boolean {
   return internalsOf(client, 'disposed').disposed;
-}
-
-export function mutationPolicy(client: Client): CachePolicy {
-  return internalsOf(client, 'mutationPolicy').mutationPolicy;
 }
 
 /** The client's in-flight request table; the lifecycle dedupes through it (§5.6). */
@@ -1799,6 +1933,7 @@ function lifecycleFor<TData>(
     readonly open?: () => void;
     readonly close?: () => void;
     readonly payload?: (result: QueryResult<TData>) => void;
+    readonly awaitNetwork?: boolean;
   },
 ): QueryLifecycle<TData> {
   return client.config.lifecycle({
@@ -1820,6 +1955,7 @@ function lifecycleFor<TData>(
     ...(hooks?.open === undefined ? {} : { onSubscriptionOpen: hooks.open }),
     ...(hooks?.close === undefined ? {} : { onSubscriptionClose: hooks.close }),
     ...(hooks?.payload === undefined ? {} : { onSubscriptionPayload: hooks.payload }),
+    ...(hooks?.awaitNetwork === true ? { awaitNetwork: true } : {}),
   });
 }
 
@@ -1919,6 +2055,8 @@ function queryOptionsOf(options: QueryOptions): QueryOptions {
     ...(options.setup === true ? { setup: true } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    ...(options.context === undefined ? {} : { context: options.context }),
+    ...(options.headers === undefined ? {} : { headers: options.headers }),
     ...(DEV && options.cause !== undefined ? { cause: options.cause } : {}),
     ...(options.onFirstPayload === undefined ? {} : { onFirstPayload: options.onFirstPayload }),
     ...(options.sendOptions === undefined ? {} : { sendOptions: options.sendOptions }),
@@ -1934,6 +2072,17 @@ function abortReasonOf(signal: AbortSignal): unknown {
   const error = new Error('The operation was aborted.');
   error.name = 'AbortError';
   return error;
+}
+
+function resolveFragmentReference(artifact: Artifact, value: unknown): FragmentReference | null {
+  const unwrapped = unwrapFragmentReference(artifact, value);
+  if (unwrapped.ref === null && !unwrapped.excluded && value !== null && value !== undefined) {
+    devWarn(
+      `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
+      'read the fragment through the ` $fragments` entry the parent result carries',
+    );
+  }
+  return unwrapped.ref;
 }
 
 function unwrapFragmentReference(

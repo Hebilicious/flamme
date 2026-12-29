@@ -7,7 +7,13 @@
  */
 
 import { clientOwnershipDiagnostics, documentCandidatesOf } from './clients.js';
-import { clientConfig, clientsOf, isMultiClient, type ResolvedConfig } from './config.js';
+import {
+  clientConfig,
+  clientsOf,
+  formatSchemaPath,
+  isMultiClient,
+  type ResolvedConfig,
+} from './config.js';
 import type { ArtifactKind } from './contract.js';
 import {
   SchemaError,
@@ -140,7 +146,12 @@ async function analyzeClientUsage(
           code: 'FLM2002',
           severity: 'error',
           message: errorMessage(error),
-          location: { file: config.schemaPath ?? '<schema>', line: 1, column: 1, length: 1 },
+          location: {
+            file: formatSchemaPath(config.schemaPath) ?? '<schema>',
+            line: 1,
+            column: 1,
+            length: 1,
+          },
         }),
       ],
       typeFilterMatched: true,

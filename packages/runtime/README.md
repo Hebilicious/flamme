@@ -35,9 +35,9 @@ files show the resulting types if a check fails.
 
 ## Reading a masked fragment
 
-`client.query` takes a generated operation and its variables. `NetworkOnly` skips the cache lookup and writes the network result to the cache. `client.readQuery` reads synchronously without transport. Use the same variables for the same root field.
+`client.query` takes a generated operation and its variables. `NetworkOnly` skips the cache lookup and writes the network result to the cache; under `CacheAndNetwork`, one-shot `client.query` awaits network settlement and returns the settled network result or errors. `client.readQuery` reads synchronously without transport. Use the same variables for the same root field.
 
-A fragment spread gives the parent a masked key. Read the selected fields directly through `client.readFragment(Fragment, maskedKey)` (which accepts either a masked `$key` or a raw `FragmentReference`), or build a typed key for a cached record with `createFragmentRef(Fragment, key)`:
+A fragment spread gives the parent a masked key. Read or subscribe to the selected fields directly through `client.readFragment(Fragment, maskedKey)` and `client.subscribeFragment(Fragment, maskedKey, listener)` (both accept either a masked `$key`, a raw `FragmentReference`, or `null`/`undefined`), or build a typed key for a cached record with `createFragmentRef(Fragment, key)`:
 
 ```ts
 const { data } = client.readQuery(AuthorDetail, { id });
@@ -61,7 +61,9 @@ A direct read skips request plugins. Use `client.query` when plugins must run on
 
 ## Updating existing records
 
-`client.mutate` writes the response into the same normalized cache. The runtime does not infer server values from mutation inputs.
+`client.mutate` writes the response into the same normalized cache and always defaults to `NetworkOnly` regardless of `ClientConfig.cachePolicy`. Variable types are inferred from the artifact (`ArtifactInput<A>`), and zero-variable or all-optional mutations can omit options and `variables`. The runtime does not infer server values from mutation inputs.
+
+For direct cache updates and invalidation without a mutation payload, use `client.writeFragment(Fragment, reference, data)` (accepting a masked `$key`, raw `FragmentReference`, or `RecordId`), `client.cache.modify(recordId, fields)`, or `client.cache.evictField(recordId, fieldName, predicate?)`. Pass `{ refetch: true }` to `client.cache.refresh(recordId, { refetch: true })` or `client.cache.markTypeStale(type, { refetch: true })` to trigger active subscribed queries to refetch from the network.
 
 An optimistic response is temporary. A successful response supplies the confirmed values. A failed mutation rolls back its layer. For list membership changes, see the [list directives](../../apps/docs/content/directives.md).
 
@@ -71,7 +73,7 @@ Configure `gc: { maxRecords, onEvict }` and `staleTime` on `createClient` or `ne
 
 ## HTTP transport, custom streams, and window refresh
 
-`createFetchTransport` supports `preferGetForQueries: true | 'apq'` for CDN-cacheable HTTP GET queries and APQ hash-only reads, and automatically encodes `File`/`Blob` variables using the GraphQL multipart request specification. Enable `refetchOnFocus` and `refetchOnReconnect` on `createClient` or `client.observe()` to refresh active subscribed queries when returning to the tab or reconnecting.
+`createFetchTransport` accepts a static `url` or a per-request `(request) => string` resolver, an `onResponse(response, request)` hook (called on every HTTP response including non-2xx and APQ retries before classification), `preferGetForQueries: true | 'apq'` for CDN-cacheable HTTP GET queries and APQ hash-only reads, and automatically encodes `File`/`Blob` variables using the GraphQL multipart request specification. Pass per-operation `context` or `headers` via `client.query`, `client.mutate`, `client.subscribe`, or `store.send` to forward metadata into `ClientPlugin` hooks and `TransportRequest` (with per-operation `headers` merged case-insensitively over transport headers). Enable `refetchOnFocus` and `refetchOnReconnect` on `createClient` or `client.observe()` to refresh active subscribed queries when returning to the tab or reconnecting.
 
 For non-GraphQL WebSocket or SSE feeds, pass a custom `SubscribeFn` (or combine named feeds and a fallback `createWebSocketTransport` / `createSseTransport` with `createSubscriptionRouter`) to `ClientConfig.subscribe`. Incoming frames normalize through `subscriptionPlugin` into keyed records and `@list` operations, restart across `cache.clearData()`, and close on `client.dispose()`.
 
@@ -79,9 +81,9 @@ For non-GraphQL WebSocket or SSE feeds, pass a custom `SubscribeFn` (or combine 
 
 For keyed deferred fragment spreads (`Node` or `resolveQuery`), `client.canRetryFragmentDeferred` / `client.retryFragmentDeferred` and `client.canRetryQueryDeferred` / `client.retryQueryDeferred` retry a single failed occurrence through its refetch companion without refetching the parent query, clearing `MissingFieldBatcher` loop-prevention state for that occurrence and preserving sibling errors.
 
-## Streaming SSR `@defer`
+## Streaming SSR `@defer` and `@stream`
 
-Use `client.createSsrStream({ signal, onAbort })` during SSR to capture the initial shell snapshot (`captureInitial()`) and iterate over normalized `SerializedStreamPatch` deltas as `@defer` targets settle. On the browser, pass each received patch to `client.applyStreamPatch(patch)` after mount to merge cache deltas and settle deferred occurrences without issuing duplicate GraphQL requests.
+Use `client.createSsrStream({ signal, onAbort })` during SSR to capture the initial shell snapshot (`captureInitial()`, including `@stream` `initialCount` items) and iterate over normalized `SerializedStreamPatch` deltas (including incremental `streamItems` list-item append patches) as `@defer` targets settle and `@stream` chunks arrive. On the browser, pass each received patch to `client.applyStreamPatch(patch)` after mount to merge cache deltas and list items without overwriting committed browser mutations or issuing duplicate GraphQL requests.
 
 ## Smaller SSR payloads
 

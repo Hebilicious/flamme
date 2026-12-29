@@ -50,7 +50,11 @@ await router.isReady();
 const html = await renderToString(app);
 ```
 
-Because loaders seed the normalized cache during navigation, `usePageQuery(Doc)`, `useQuery()`, and `useFragment()` read synchronously during `setup()` with no SSR branches in your components. On the client, initial navigation hits the hydrated cache and sends **0 requests**.
+Because loaders seed the normalized cache during navigation, `usePageQuery(Doc)`, `useQuery()`, `useFragment()`, and `useFragments()` read synchronously during `setup()` with no SSR branches in your components. On the client, initial navigation hits the hydrated cache and sends **0 requests**.
+
+::: note Standard Vue (VDOM) SSR
+The examples below use `createVaporSSRApp` as the recommended default. Standard Vue VDOM apps work identically: substitute `createSSRApp` (on both server and client), `<script setup lang="ts">`, and standard `RouterView` from `vue-router`. VDOM apps can use either `<Deferred>` or `useDeferred()` for `@defer` boundaries; pure Vapor apps without `vaporInteropPlugin` use `useDeferred()` directly.
+:::
 
 ### Non-route queries with `useAwaitedQuery`
 
@@ -103,42 +107,67 @@ Pass the parsed snapshot to `createFlamme({ hydrate: snapshot })` (or `client.hy
 
 `merge: 'preserve'` (default) fills only missing entries; `merge: 'replace'` swaps the base layer without touching active optimistic layers. Always await `router.isReady()` before `app.mount('#app')` to prevent hydration mismatches.
 
-## `@defer` during SSR
+## `@defer` and `@stream` during SSR
 
-Component queries (`await client.query(...)` / `useAwaitedQuery`) wait for all `@defer` patches (`hasNext: false`) so `renderToString` HTML contains complete data.
+Component queries (`await client.query(...)` / `useAwaitedQuery`) wait for all `@defer` and `@stream` patches (`hasNext: false`) so `renderToString` HTML contains complete data.
 
-For streaming SSR with `renderToWebStream` or `renderToNodeStream`, route loaders settle on the first payload so the server can flush the initial HTML shell immediately while `@defer` patches continue arriving over the GraphQL response:
+For streaming SSR with `renderToWebStream` or `renderToNodeStream`, route loaders settle on the first payload so the server flushes the initial HTML shell (including `@stream(initialCount: n)` items) immediately while remaining `@defer` fragments and `@stream` list chunks continue arriving over the GraphQL response:
 
 1. Create a request-scoped stream controller with `const ssrStream = flamme.client.createSsrStream({ signal, onAbort })` before awaiting `router.isReady()`.
-2. Call `ssrStream.captureInitial()` after the initial payload settles, then stream the shell and incremental patches with `streamDeferredHtml` (Web `ReadableStream<Uint8Array>`) or `streamDeferredChunks` (async iterable for Node `Readable.from(...)`) from `@flamme-graphql/vue/ssr`. Every `<script>` tag accepts a CSP `nonce` and escapes `<`, `>`, `&`, `U+2028`, and `U+2029`.
-3. On the browser, hydrate `snapshot` + `pendingDeferred` from `readDeferredBootstrap()` before `app.mount('#app')`, then call `attachDeferredStream(flamme.client)` right after `app.mount('#app')`. Chunks that arrived before mount sit in an in-memory buffer and replay after mount, producing 0 Vue 3.6 Vapor hydration warnings and 0 duplicate GraphQL requests.
+2. Call `ssrStream.captureInitial()` after the initial payload settles, then stream the shell and incremental patches with `streamDeferredHtml` (Web `ReadableStream<Uint8Array>`) or `streamDeferredChunks` (async iterable for Node `Readable.from(...)`) from `@flamme-graphql/vue/ssr`. `@stream` lists serialize their `initialCount` items in the initial snapshot and emit incremental `streamItems` append patches (`recordId`, `fieldKey`, `path`, `index`, `items`, `done`) as subsequent chunks arrive. Every `<script>` tag accepts a CSP `nonce` and escapes `<`, `>`, `&`, `U+2028`, and `U+2029`.
+3. On the browser, hydrate `snapshot` + `pendingDeferred` from `readDeferredBootstrap()` before `app.mount('#app')`, then call `attachDeferredStream(flamme.client)` right after `app.mount('#app')`. Chunks that arrived before mount sit in an in-memory buffer and replay after mount without overwriting browser mutations or touching optimistic layers, producing 0 Vue 3.6 Vapor hydration warnings and 0 duplicate GraphQL requests.
 
 ```ts:server-stream.ts
 import { createVaporSSRApp } from 'vue';
 import { renderToWebStream } from 'vue/server-renderer';
+import {
+  DataLoaderPlugin,
+  createFlammeRouter,
+  createMemoryHistory,
+} from '@flamme-graphql/router/auto';
 import { createFlamme } from '@flamme-graphql/vue';
 import { streamDeferredHtml } from '@flamme-graphql/vue/ssr';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
+
+import App from './src/pages/+layout.vue';
+import { createTransport } from './src/client.js';
+
+const transport = createTransport('http://localhost:3000/graphql');
 
 export async function handleRequest(request: Request, nonce: string): Promise<Response> {
   const flamme = createFlamme({ fetch: transport, keys: cacheKeys, defaultKeys });
-  const ssrStream = flamme.client.createSsrStream({
-    signal: request.signal,
-    onAbort: () => flamme.dispose(),
-  });
-  const app = createVaporSSRApp(App);
-  app.use(flamme.plugin);
-  await router.push(new URL(request.url).pathname);
-  await router.isReady();
-  ssrStream.captureInitial();
+  try {
+    const ssrStream = flamme.client.createSsrStream({
+      signal: request.signal,
+      onAbort: () => flamme.dispose(),
+    });
+    const app = createVaporSSRApp(App);
+    app.use(flamme.plugin);
 
-  const body = streamDeferredHtml({
-    shell: renderToWebStream(app),
-    stream: ssrStream,
-    nonce,
-    signal: request.signal,
-    onCancel: () => flamme.dispose(),
-  });
-  return new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    const { router, dataLoader } = await createFlammeRouter({
+      client: flamme.client,
+      history: createMemoryHistory(),
+    });
+    app.use(DataLoaderPlugin, dataLoader());
+    app.use(router);
+
+    const url = new URL(request.url);
+    await router.push(`${url.pathname}${url.search}`);
+    await router.isReady();
+    ssrStream.captureInitial();
+
+    const body = streamDeferredHtml({
+      shell: renderToWebStream(app),
+      stream: ssrStream,
+      nonce,
+      signal: request.signal,
+      onFinally: () => flamme.dispose(),
+    });
+    return new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  } catch (error) {
+    flamme.dispose();
+    throw error;
+  }
 }
 ```
 
