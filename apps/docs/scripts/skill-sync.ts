@@ -123,7 +123,12 @@ export function hasInternalSkillMetadata(markdown: string): boolean {
   if (match === null) return false;
   const document = parseDocument(match[1] ?? '', { version: '1.2', schema: 'core' });
   if (document.errors.length > 0) return false;
-  const parsed: unknown = document.toJS();
+  let parsed: unknown;
+  try {
+    parsed = document.toJS();
+  } catch {
+    return false;
+  }
   return (
     isRecord(parsed) && isRecord(parsed['metadata']) && parsed['metadata']['internal'] === true
   );

@@ -120,6 +120,7 @@ describe('downstream skill sync and internal skill guard', () => {
     expect(
       hasInternalSkillMetadata('---\nname: a\nmetadata:\n  nested:\n    internal: true\n---\n'),
     ).toBe(false);
+    expect(hasInternalSkillMetadata('---\nname: a\nmetadata: *missing\n---\n')).toBe(false);
     expect(hasInternalSkillMetadata('---\nname: a\ndescription: b\n---\n')).toBe(false);
     expect(hasInternalSkillMetadata('# No frontmatter')).toBe(false);
   });
