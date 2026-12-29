@@ -24,10 +24,10 @@ Launch 3 independent evaluators in parallel via `delegate_task` (`role: "researc
 | Slot | Harness (`driverKind`) | Model             | Effort option             |
 | ---- | ---------------------- | ----------------- | ------------------------- |
 | 1    | `codex`                | `gpt-6.3-astra`   | `reasoningEffort: "high"` |
-| 2    | `claudeAgent`          | `claude-opus-5-5` | `effort: "high"`          |
+| 2    | `claudeAgent`          | `claude-opus-5-6` | `effort: "high"`          |
 | 3    | `antigravity`          | `gemini-4-neon`   | `thought_level: "high"`   |
 
-- **Fallback:** If a primary provider fails on quota or API availability, substitute `muse` / `muse-ember-1.1` (`reasoningEffort: "high"`) and note the substitution in the run log. Cancel any evaluator that produces no progress for 15 minutes.
+- **Fallback:** If a primary provider fails on quota or API availability, substitute `muse` / `muse-ember-1.1` (`reasoningEffort: "high"`) first and `dsh` / `["opencode-go","deepseek-v4.1-flash"]` (`reasoning_effort: "high"`) if a second primary fails, noting every substitution in the run log. Cancel any evaluator that produces no progress for 15 minutes.
 - **Staging host note:** When `<BASE_URL>` is a preview host rather than `https://flamme.hebilicious.workers.dev`, include the host-rewrite line from [`prompt.md`](prompt.md) so evaluators fetch linked pages from `<BASE_URL>`.
 - **Blindness boundary:** Send evaluators only the rendered [`prompt.md`](prompt.md). Never include local paths, git history, Quadratique issue IDs, recently merged fixes, or prior scores.
 
@@ -55,7 +55,7 @@ Compare this run against the latest entry in [`docs/evals/blind-docs-eval.md`](.
 
 ## 5. Record the run and report
 
-1. Record every completed run in [`docs/evals/blind-docs-eval.md`](../../../docs/evals/blind-docs-eval.md) on a task branch (or the active docs PR, never directly on `main`):
+1. Record every completed run in [`docs/evals/blind-docs-eval.md`](../../../docs/evals/blind-docs-eval.md) on a task branch (or the active docs PR, never directly on `main`). On a standalone eval-log PR with no dedicated Quadratique issue, omit `Refs:` trailers from commits and the PR body so squash-merge does not auto-close an open epic such as `FLM-42`:
    - Add a new top row to `## Score history` with the run number, date, commit SHA, target, panel, median score per dimension, and verdicts.
    - Add a new dated run section (newest first) recording each evaluator's per-dimension scores, median, verdict, resolved blockers, remaining blockers (with Quadratique IDs), and new findings.
 2. Present a concise summary to the user:
