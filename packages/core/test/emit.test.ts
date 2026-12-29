@@ -45,6 +45,28 @@ async function compile(
   return compileFixture({ 'schema.graphql': await readFixtureSchema(), ...files }, extra);
 }
 
+async function evaluateSelection(
+  compiled: CompiledFixture,
+  name: string,
+): Promise<SubscriptionSelection> {
+  const js = stripTypeScriptTypes(compiled.artifact(name));
+  const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
+  const mod: unknown = await import(/* @vite-ignore */ url);
+  if (
+    typeof mod === 'object' &&
+    mod !== null &&
+    'default' in mod &&
+    typeof mod.default === 'object' &&
+    mod.default !== null &&
+    'selection' in mod.default &&
+    typeof mod.default.selection === 'object' &&
+    mod.default.selection !== null
+  ) {
+    return mod.default.selection;
+  }
+  throw new Error(`emitted artifact ${name} did not export a default selection`);
+}
+
 describe('emitter', () => {
   it('emits a compiling artifact for a plain query, with only the used imports', async () => {
     const compiled = await compile({ 'src/A.gql': 'query A { species(id: 1) { id name } }' });
@@ -327,32 +349,14 @@ describe('emitter', () => {
         }
       `,
     });
-    async function evaluateSelection(name: string): Promise<SubscriptionSelection> {
-      const js = stripTypeScriptTypes(compiled.artifact(name));
-      const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
-      const mod: unknown = await import(/* @vite-ignore */ url);
-      if (
-        typeof mod === 'object' &&
-        mod !== null &&
-        'default' in mod &&
-        typeof mod.default === 'object' &&
-        mod.default !== null &&
-        'selection' in mod.default &&
-        typeof mod.default.selection === 'object' &&
-        mod.default.selection !== null
-      ) {
-        return mod.default.selection;
-      }
-      throw new Error(`emitted artifact ${name} did not export a default selection`);
-    }
     try {
       expect(compiled.diagnostics).toEqual([]);
       const [unionSel, cardSel, cardsSel, nodeSel, nestedSel] = await Promise.all([
-        evaluateSelection('SearchUnion'),
-        evaluateSelection('SearchCard'),
-        evaluateSelection('SearchCards'),
-        evaluateSelection('NodeLookup'),
-        evaluateSelection('NestedAbstract'),
+        evaluateSelection(compiled, 'SearchUnion'),
+        evaluateSelection(compiled, 'SearchCard'),
+        evaluateSelection(compiled, 'SearchCards'),
+        evaluateSelection(compiled, 'NodeLookup'),
+        evaluateSelection(compiled, 'NestedAbstract'),
       ]);
 
       expect(cardSel.abstractFields?.['Species']).toBeDefined();
@@ -393,7 +397,7 @@ describe('emitter', () => {
           parent: 'Trainer:t1',
           variables: {},
         }).data,
-      ).toEqual({ id: 't1', name: 'Ash', badgeCount: 8 });
+      ).toEqual({ __typename: 'Trainer', id: 't1', name: 'Ash', badgeCount: 8 });
 
       const nodePayload = { node: { __typename: 'Trainer', id: 't1', badgeCount: 8 } };
       expect(cache.detectPayloadOmissions(nodeSel, nodePayload, { id: 't1' }, null)).toEqual([]);
@@ -414,7 +418,7 @@ describe('emitter', () => {
           parent: '_ROOT_',
           variables: { id: 't1' },
         }).data,
-      ).toEqual({ node: { id: 't1', badgeCount: 8 } });
+      ).toEqual({ node: { __typename: 'Trainer', id: 't1', badgeCount: 8 } });
 
       expect(
         cache.detectPayloadOmissions(
@@ -446,6 +450,93 @@ describe('emitter', () => {
       ).toEqual([['search', 0, 'region']]);
     } finally {
       await compiled.dispose();
+    }
+  });
+
+  it('preserves __typename visibility when authored, on abstract selections, or with defaultFragmentMasking disabled', async () => {
+    const schema = `
+      type Species { id: ID! name: String! }
+      type Query { species(id: ID!): Species }
+    `;
+
+    const explicit = await compile({
+      'schema.graphql': schema,
+      'src/Explicit.gql': 'query Explicit { species(id: "1") { __typename id } }',
+      'src/Implicit.gql': 'query Implicit { species(id: "1") { id } }',
+      'src/Card.gql': 'fragment Card on Species { __typename name }',
+      'src/ConditionalSpread.gql':
+        'query ConditionalSpread($show: Boolean!) { species(id: "1") { id ...Card @mask_disable @include(if: $show) } }',
+    });
+    try {
+      expect(explicit.diagnostics).toEqual([]);
+      expect(explicit.artifact('Explicit')).toContain('readonly __typename: "Species";');
+      expect(explicit.artifact('ConditionalSpread')).toContain('readonly __typename?: "Species";');
+      const [explicitSel, implicitSel, conditionalSel] = await Promise.all([
+        evaluateSelection(explicit, 'Explicit'),
+        evaluateSelection(explicit, 'Implicit'),
+        evaluateSelection(explicit, 'ConditionalSpread'),
+      ]);
+      const cache = new Cache({ keys: { Species: ['id'] }, defaultKeys: ['id'] });
+      const payload = { species: { __typename: 'Species', id: '1', name: 'Pikachu' } };
+      expect(cache.detectPayloadOmissions(explicitSel, payload, {}, null)).toEqual([]);
+      cache.write({ selection: explicitSel, data: payload, variables: {} });
+      cache.write({ selection: conditionalSel, data: payload, variables: { show: true } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: explicitSel,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toEqual({ species: { __typename: 'Species', id: '1' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: implicitSel,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toEqual({ species: { id: '1' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: conditionalSel,
+          parent: '_ROOT_',
+          variables: { show: true },
+        }).data,
+      ).toEqual({ species: { __typename: 'Species', id: '1', name: 'Pikachu' } });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: conditionalSel,
+          parent: '_ROOT_',
+          variables: { show: false },
+        }).data,
+      ).toEqual({ species: { id: '1' } });
+    } finally {
+      await explicit.dispose();
+    }
+
+    const unmasked = await compile(
+      {
+        'schema.graphql': schema,
+        'src/Unmasked.gql': 'query Unmasked { species(id: "1") { id name } }',
+      },
+      { defaultFragmentMasking: 'disable' },
+    );
+    try {
+      expect(unmasked.diagnostics).toEqual([]);
+      expect(unmasked.artifact('Unmasked')).toContain('readonly __typename: "Species";');
+      const unmaskedSel = await evaluateSelection(unmasked, 'Unmasked');
+      const cache = new Cache({ keys: { Species: ['id'] }, defaultKeys: ['id'] });
+      const payload = { species: { __typename: 'Species', id: '1', name: 'Pikachu' } };
+      expect(cache.detectPayloadOmissions(unmaskedSel, payload, {}, null)).toEqual([]);
+      cache.write({ selection: unmaskedSel, data: payload, variables: {} });
+      expect(
+        cache.read<Record<string, unknown>>({
+          selection: unmaskedSel,
+          parent: '_ROOT_',
+          variables: {},
+        }).data,
+      ).toEqual({ species: { __typename: 'Species', id: '1', name: 'Pikachu' } });
+    } finally {
+      await unmasked.dispose();
     }
   });
 
