@@ -87,6 +87,14 @@ describe('downstream skill sync and internal skill guard', () => {
     expect(
       hasInternalSkillMetadata('---\nname: a\nmetadata: { owner: team, internal: true }\n---\n'),
     ).toBe(true);
+    expect(
+      hasInternalSkillMetadata("---\nname: a\nmetadata: { owner: O'Brien, internal: true }\n---\n"),
+    ).toBe(true);
+    expect(
+      hasInternalSkillMetadata(
+        "---\nname: a\nmetadata: { owner: O'Brien, nested: { name: O'Brien, internal: true, note: O'Brien }, team: O'Brien }\n---\n",
+      ),
+    ).toBe(false);
     expect(hasInternalSkillMetadata('---\nname: a\nmetadata: { not-internal: true }\n---\n')).toBe(
       false,
     );
