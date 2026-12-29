@@ -17,6 +17,7 @@ import {
   useMutation,
   useQuery,
   useSubscription,
+  type Artifact,
   type FragmentHandle,
   type LoadingType,
   type MutationHandle,
@@ -130,6 +131,44 @@ test('useMutation and useSubscription are typed by their artifacts', () => {
   expectTypeOf<
     SubscriptionHandle<SpeciesFavoriteToggled$result>['close']
   >().returns.toEqualTypeOf<void>();
+});
+
+declare const zeroMutationArtifact: Artifact<
+  'mutation',
+  { readonly ok: boolean },
+  Record<string, never>
+>;
+declare const optionalMutationArtifact: Artifact<
+  'mutation',
+  { readonly ok: boolean },
+  { readonly tag?: string }
+>;
+
+test('useMutation makes options and variables optional for zero-variable and all-optional mutations', () => {
+  const zero = useMutation(zeroMutationArtifact);
+  expectTypeOf(zero.mutate()).toEqualTypeOf<Promise<{ readonly ok: boolean } | null>>();
+  expectTypeOf(zero.mutate({ throwOnError: false })).toEqualTypeOf<
+    Promise<{ readonly ok: boolean } | null>
+  >();
+  expectTypeOf(zero.mutateOutcome()).resolves.toHaveProperty('status');
+
+  const optional = useMutation(optionalMutationArtifact);
+  expectTypeOf(optional.mutate()).toEqualTypeOf<Promise<{ readonly ok: boolean } | null>>();
+  expectTypeOf(optional.mutate({ throwOnError: false })).toEqualTypeOf<
+    Promise<{ readonly ok: boolean } | null>
+  >();
+  expectTypeOf(optional.mutate({ variables: { tag: 'a' } })).toEqualTypeOf<
+    Promise<{ readonly ok: boolean } | null>
+  >();
+  expectTypeOf(optional.mutateOutcome()).resolves.toHaveProperty('status');
+  // @ts-expect-error wrong variable type is rejected
+  void optional.mutate({ variables: { tag: 123 } });
+
+  const required = useMutation(ToggleFavorite);
+  // @ts-expect-error required variables cannot omit options
+  void required.mutate();
+  // @ts-expect-error required variables cannot omit variables property
+  void required.mutate({ throwOnError: false });
 });
 
 test('useFragment is typed by its artifact, including nested composition', () => {

@@ -3879,7 +3879,7 @@ export interface FlammeClientOptions {
   readonly defaultKeys?: readonly string[]
   readonly scalars?: Readonly<Record<string, { readonly unmarshal?: (value: unknown) => unknown }>>
   readonly hydrate?: SerializedCache
-  readonly local?: boolean | FlammeLocalOptions
+  readonly local?: false | FlammeLocalInput
 }
 
 export interface FlammeOptions {
@@ -3911,8 +3911,12 @@ export interface FlammeApp {
   dispose(): void
 }
 
-/** The client a document belongs to: its own `Artifact.client`, or the app's default client. */
-export function useClientFor(artifact?: { readonly client?: string }): Client
+/**
+ * The client a document belongs to: `explicitClient` when passed directly (for calls outside
+ * `setup()`, preserving D6 SSR isolation with no global mutable client), else the injected client
+ * matching `Artifact.client` (or the app's default client).
+ */
+export function useClientFor(artifact?: { readonly client?: string }, explicitClient?: Client): Client
 
 export function createFlamme(options: FlammeOptions): FlammeApp
 
@@ -4091,6 +4095,8 @@ export interface QueryHandle<TData> {
 }
 
 export interface UseQueryOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client
   readonly policy?: CachePolicy
   /** `false` pauses the query without unsubscribing (the data stays). */
   readonly enabled?: MaybeRefOrGetter<boolean>
@@ -4307,15 +4313,22 @@ export type DeepPartial<T> = T extends readonly (infer U)[]
     ? { readonly [K in keyof T]?: DeepPartial<T[K]> }
     : T
 
-export interface MutateOptions<TData, TInput> {
-  readonly variables: TInput
+export type MutateOptions<TData, TInput> = {
   /** Written as an optimistic layer before the request; rolled back on error. */
   readonly optimistic?: DeepPartial<TData>
   /** Reject instead of resolving with `null` data when the response carries errors. Default `true`. */
   readonly throwOnError?: boolean
-}
+} & (Record<string, never> extends TInput
+  ? { readonly variables?: TInput }
+  : { readonly variables: TInput })
+
+export type MutateArgs<TData, TInput> = Record<string, never> extends TInput
+  ? [options?: MutateOptions<TData, TInput>]
+  : [options: MutateOptions<TData, TInput>]
 
 export interface UseMutationOptions {
+  /** Explicit client instance for calls outside `setup()` (D6). Bypasses any app-injected local-first queue, even when `local: true`. */
+  readonly client?: Client
   /** Route through the installed local-first queue when available (default `true`). Set `false` to execute directly via `client.mutate`. */
   readonly local?: boolean
 }
@@ -4327,8 +4340,8 @@ export type MutationOutcome<TData> =
   | { readonly status: 'failed'; readonly errors: readonly GraphQLResponseError[] }
 
 export interface MutationHandle<TData, TInput> {
-  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>
-  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>
+  mutate(...args: MutateArgs<TData, TInput>): Promise<TData | null>
+  mutateOutcome(...args: MutateArgs<TData, TInput>): Promise<MutationOutcome<TData>>
   discard(entryId: string): Promise<void>
   readonly pending: ComputedRef<boolean>
   readonly fetching: ComputedRef<boolean>
@@ -4343,7 +4356,9 @@ export function useMutation<A extends Artifact<'mutation', unknown, unknown>>(
 ): MutationHandle<ArtifactData<A>, ArtifactInput<A>>
 ```
 
-`mutate` is never awaited by the template; `pending` drives the disabled state. The object shape
+`mutate` clears any prior `errors` at call start, populates `errors` (and clears `data`) on both GraphQL and
+network/HTTP rejections regardless of `throwOnError`, and omits `options` / `variables` when `TInput` has no
+required keys. `mutate` is never awaited by the template; `pending` drives the disabled state. The object shape
 (`{ mutate, pending, errors }`) is chosen over React's tuple because Vue has no destructuring-with-rename
 idiom and because `errors` is needed alongside `pending` for the error view (§12). The list effect requires no
 user code: `...FavoriteSpecies_toggle` in the payload produces `artifact.operations`, and the mutation plugin
@@ -4374,28 +4389,52 @@ async function toggle(id: number) {
 ### 8.6 `useSubscription`
 
 ```ts
+export interface UseSubscriptionOptions<TData = unknown> {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client
+  readonly enabled?: MaybeRefOrGetter<boolean>
+  readonly onData?: (data: TData) => void
+}
+
 export interface SubscriptionHandle<TData> {
   readonly data: ShallowRef<TData | null>
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>
   readonly connected: ShallowRef<boolean>
+  start(): void
+  restart(): void
   close(): void
 }
 
 export function useSubscription<A extends Artifact<'subscription', unknown, unknown>>(
   artifact: A,
   variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseSubscriptionOptions<ArtifactData<A>>,
 ): SubscriptionHandle<ArtifactData<A>>
 ```
 
-Requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
-warning (FLM3004). Each payload is written into the cache through the subscription's own selection, so any
-mounted fragment or query that reads the same records updates without the subscription knowing about them
-`[houdini-architecture.md D]`. Teardown closes the transport on scope dispose. The PoC does not use
-subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is unused,
+During SSR (`typeof window === 'undefined'` or inside a Vue SSR context), `useSubscription` is a clean
+no-op: it opens no transport, logs no `FLM3004` warning, commits no `SubscriptionTransportError`, and
+returns a disconnected handle whose `start()`, `restart()`, and `close()` are no-ops. In the browser, it
+requires `ClientConfig.subscribe`; without it, the handle is created with `connected: false` and a dev
+warning (FLM3004). `useSubscription` routes through `Client.subscribe` (`subscriptionPlugin`) so
+`@list` operations and `ClientPlugin` hooks fire on each subscription, and deduplicates concurrent callers
+sharing `(client, artifact.hash, variables)` over one refcounted upstream stream. `enabled` toggles the
+subscription reactively (variable changes while paused do not reopen it), `onData` fires on live incoming
+payloads (not on cache seeds or `clearData()` resets), and `start()`/`restart()` provide imperative
+lifecycle control alongside `close()`. Each payload is written into the cache through the subscription's
+own selection, so any mounted fragment or query that reads the same records updates without the
+subscription knowing about them `[houdini-architecture.md D]`. Scope disposal detaches the caller and
+closes the upstream transport once the final listener detaches; account switches (`cache.clearData()`)
+clear shared snapshots and attached handles immediately while restarting live streams. The PoC does not
+use subscriptions (`Subscription.speciesFavoriteToggled` exists in the schema and is unused,
 `[pokedex-example-spec.md B]`), so this is specified but exercised only by unit tests.
 
 ```ts
-const { data, connected } = useSubscription(SpeciesFavoriteToggled, () => ({ id: props.id }))
+const { data, connected, start, restart, close } = useSubscription(
+  SpeciesFavoriteToggled,
+  () => ({ id: props.id }),
+  { enabled: isLive, onData: (payload) => notify(payload) },
+)
 ```
 
 ### 8.7 `isPending`, `isLoaded` and the frame marker

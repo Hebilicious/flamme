@@ -55,6 +55,7 @@ import { nuxtRoutingPlugin, stampPages } from './pages.js';
 import { clientTemplate, PAYLOAD_KEY } from './template.js';
 
 export { nuxtRoutingPlugin, stampPages } from './pages.js';
+export type { FlammeClientConfigContext } from './runtime/setup.js';
 
 /** Serializable retry backoff options accepted in `nuxt.config.ts` (`flamme.local.retry`). */
 export interface NuxtLocalRetryOptions {
@@ -102,6 +103,18 @@ export interface ModuleOptions {
    * client name. A client with no entry posts to {@link endpoint}.
    */
   readonly endpoints?: Readonly<Record<string, string>>;
+  /**
+   * Optional server-only GraphQL endpoint used during SSR (for example, an internal cluster URL
+   * while browsers use {@link endpoint}). Stored in server-private `runtimeConfig.flamme.ssrEndpoint`
+   * (`NUXT_FLAMME_SSR_ENDPOINT`) and never exposed to the browser bundle. Add its origin to
+   * {@link forwardHeadersTo} if SSR requests should forward cookies/authorization headers to it.
+   */
+  readonly ssrEndpoint?: string;
+  /**
+   * Optional per-client server-only endpoints for multi-client projects, stored in server-private
+   * `runtimeConfig.flamme.ssrEndpoints`. Falls back to {@link ssrEndpoint}, then {@link endpoints}.
+   */
+  readonly ssrEndpoints?: Readonly<Record<string, string>>;
   /**
    * The headers of the incoming request a server request forwards to the endpoint. Default
    * `['cookie', 'authorization']`. They go only to an endpoint on the app's own origin (a relative
@@ -200,6 +213,14 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       endpoint: options.endpoint ?? '/graphql',
       endpoints: { ...options.endpoints },
       ...(typeof configured === 'object' && configured !== null ? configured : {}),
+    };
+    const configuredServer: unknown = nuxt.options.runtimeConfig['flamme'];
+    nuxt.options.runtimeConfig['flamme'] = {
+      ssrEndpoint: options.ssrEndpoint ?? '',
+      ssrEndpoints: { ...options.ssrEndpoints },
+      ...(typeof configuredServer === 'object' && configuredServer !== null
+        ? configuredServer
+        : {}),
     };
 
     addVitePlugin(() => flamme(pluginOptions), { prepend: true });
