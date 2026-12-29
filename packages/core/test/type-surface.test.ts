@@ -124,9 +124,11 @@ import { hasHeroExtra, hasHumanExtra, isHeroExtraReady, isHumanExtraReady } from
 
 /** The union member a Human narrows to, and the unmasked view of the same field. */
 type HumanHit = Extract<Search$result['search'][number], { readonly __typename: 'Human' }>
+type DroidHit = Extract<Search$result['search'][number], { readonly __typename: 'Droid' }>
 type HumanUnmasked = Extract<Search$unmasked['search'][number], { readonly __typename: 'Human' }>
 
 declare const hit: HumanHit
+declare const droidHit: DroidHit
 declare const unmaskedHit: HumanUnmasked
 declare const hero: NonNullable<Search$unmasked['hero']>
 declare const result: QueryResult<Search$result>
@@ -180,6 +182,10 @@ export function searchKind(value: Search$result['search'][number]): string {
 }
 
 /* --- the reads the generated types must reject --- */
+// @ts-expect-error sibling inline-fragment field must not leak onto Droid
+export const leakedOnDroid: string = droidHit.callsign
+// @ts-expect-error sibling inline-fragment field must not leak onto Human
+export const leakedOnHuman: string | null | undefined = hit.primaryFunction
 // @ts-expect-error a field contributed only by a masked spread is not on the parent's $result
 export const maskedRead: Date = hit.createdAt
 // @ts-expect-error a deferred field is optional until its patch lands

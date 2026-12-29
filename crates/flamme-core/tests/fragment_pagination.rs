@@ -392,14 +392,13 @@ fn the_companion_writes_the_fragments_cache_key() {
         .fields
         .get("node")
         .expect("the companion wraps the owner");
-    let base_key = node
-        .selection
-        .as_ref()
-        .and_then(|selection| selection.fields.get("friends"))
-        .expect("the companion selects the same field")
-        .key_raw
-        .clone();
-    assert_eq!(base_key, fragment_key, "the flattened base keeps the fragment's key");
+    assert!(
+        node.selection
+            .as_ref()
+            .and_then(|selection| selection.fields.get("friends"))
+            .is_none(),
+        "inline-fragment fields stay isolated from the abstract base selection"
+    );
 
     let branch = node
         .abstract_fields

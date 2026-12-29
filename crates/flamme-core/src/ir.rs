@@ -814,17 +814,9 @@ impl State<'_> {
         let mut fragments: JsObject<FragmentSpec> = JsObject::new();
         let mut aliases: JsObject<FragmentAliasSpec> = JsObject::new();
         let mut injections: JsObject<FieldSpec> = JsObject::new();
-        let mut common = selection_set
-            .selections
-            .iter()
-            .any(|node| matches!(node, Selection::InlineFragment(inline) if inline.type_condition.is_some()))
-            .then(JsObject::new);
         let mut branches: JsObject<SubscriptionSelection> = JsObject::new();
         if context.root || !context.path.is_empty() {
             fields.insert(TYPENAME, typename_spec());
-            if let Some(common) = &mut common {
-                common.insert(TYPENAME, typename_spec());
-            }
         }
 
         for selection in &selection_set.selections {
@@ -837,11 +829,7 @@ impl State<'_> {
                     let spec = self.build_field(node, context, &response_key);
                     if let Some(spec) = spec {
                         let merged = merge_field_spec(fields.get(&response_key), &spec);
-                        fields.insert(response_key.clone(), merged);
-                        if let Some(common) = &mut common {
-                            let merged = merge_field_spec(common.get(&response_key), &spec);
-                            common.insert(response_key.clone(), merged);
-                        }
+                        fields.insert(response_key, merged);
                     }
                 }
                 Selection::FragmentSpread(node) => {
@@ -956,7 +944,7 @@ impl State<'_> {
                         inline_fragment(
                             &mut fields,
                             nested_fragments,
-                            common.as_mut(),
+                            &mut branches,
                             &fragment,
                             self,
                             &inline_context,
@@ -1010,47 +998,46 @@ impl State<'_> {
                         None => raw,
                         Some(spec) => mark_deferred_selection(&raw, spec),
                     };
-                    for (name, spec) in nested.fields.iter() {
-                        if name == TYPENAME {
-                            continue;
-                        }
-                        let contributed = match &inline_conditions {
-                            None => spec.clone(),
-                            Some(conds) => mark_spread(spec, conds, false, None),
-                        };
-                        let merged = merge_field_spec(fields.get(name), &contributed);
-                        fields.insert(name.to_string(), merged);
-                        if let (None, Some(common)) = (&condition, &mut common) {
-                            let merged = merge_field_spec(common.get(name), &contributed);
-                            common.insert(name.to_string(), merged);
-                        }
-                    }
-                    let conditioned = |directives: &Option<Vec<DirectiveSpec>>| match &inline_conditions {
-                        None => directives.clone(),
-                        Some(outer) => {
-                            let mut all = outer.clone();
-                            all.extend(directives.clone().unwrap_or_default());
-                            Some(all)
-                        }
-                    };
-                    for (name, spec) in nested.fragments.iter() {
-                        if !fragments.contains_key(name) {
-                            let mut spec = spec.clone();
-                            spec.directives = conditioned(&spec.directives);
-                            fragments.insert(name.to_string(), spec);
-                        }
-                    }
-                    for (name, spec) in nested.fragment_aliases.iter() {
-                        if !aliases.contains_key(name) {
-                            let mut spec = spec.clone();
-                            spec.directives = conditioned(&spec.directives);
-                            aliases.insert(name.to_string(), spec);
-                        }
-                    }
+                    let conditioned_nested =
+                        apply_selection_conditions(&nested, inline_conditions.as_deref());
                     if let Some(condition) = &condition {
-                        let base = branches.get(condition).cloned().unwrap_or_default();
-                        let merged = merge_selection(&base, &without_typename(&nested));
-                        branches.insert(condition.clone(), merged);
+                        merge_branch_targets(
+                            &mut branches,
+                            &context.parent_type,
+                            condition,
+                            &conditioned_nested,
+                            self.schema,
+                        );
+                    } else {
+                        for (name, spec) in conditioned_nested.fields.iter() {
+                            if name == TYPENAME {
+                                continue;
+                            }
+                            let merged = merge_field_spec(fields.get(name), spec);
+                            fields.insert(name.to_string(), merged);
+                        }
+                        for (name, spec) in conditioned_nested.fragments.iter() {
+                            if !fragments.contains_key(name) {
+                                fragments.insert(name.to_string(), spec.clone());
+                            }
+                        }
+                        for (name, spec) in conditioned_nested.fragment_aliases.iter() {
+                            if !aliases.contains_key(name) {
+                                aliases.insert(name.to_string(), spec.clone());
+                            }
+                        }
+                        for (cond, branch) in conditioned_nested.abstract_fields.iter() {
+                            if cond == "%other" {
+                                continue;
+                            }
+                            merge_branch_targets(
+                                &mut branches,
+                                &context.parent_type,
+                                cond,
+                                branch,
+                                self.schema,
+                            );
+                        }
                     }
                 }
             }
@@ -1111,11 +1098,9 @@ impl State<'_> {
             return result;
         }
 
-        let abstract_fields = common.and_then(|fields| {
-            abstract_fields_of(&with_injections(fields, &injections), &branches)
-        });
-        let mut result =
-            SubscriptionSelection { fields: with_injections(fields, &injections), ..Default::default() };
+        let fields = with_injections(fields, &injections);
+        let abstract_fields = abstract_fields_of(&fields, &fragments, &aliases, &branches);
+        let mut result = SubscriptionSelection { fields, ..Default::default() };
         if !fragments.is_empty() {
             result.fragments = fragments;
         }
@@ -1474,7 +1459,12 @@ impl State<'_> {
         let schema = self.schema;
         let mut injections: JsObject<FieldSpec> = JsObject::new();
         for name in schema.key_fields_for_type(type_name) {
-            if selection.fields.contains_key(name) {
+            if selection.fields.contains_key(name)
+                || selection
+                    .abstract_fields
+                    .values()
+                    .any(|branch| branch.fields.contains_key(name))
+            {
                 continue;
             }
             let Some(field_type) = schema.field_type(type_name, name) else {
@@ -1655,7 +1645,7 @@ fn spread_is_masked(node: &FragmentSpread, config: &RustConfig) -> bool {
 fn inline_fragment(
     fields: &mut JsObject<FieldSpec>,
     fragments: &mut JsObject<FragmentSpec>,
-    mut common: Option<&mut JsObject<FieldSpec>>,
+    branches: &mut JsObject<SubscriptionSelection>,
     fragment: &FragmentDefinition,
     state: &mut State,
     context: &Context,
@@ -1689,10 +1679,6 @@ fn inline_fragment(
         }
         let merged = merge_field_spec(fields.get(name), &contributed);
         fields.insert(name.to_string(), merged);
-        if let Some(common) = common.as_mut() {
-            let merged = merge_field_spec(common.get(name), &contributed);
-            common.insert(name.to_string(), merged);
-        }
     }
     let spread_conds = if aliased { None } else { conditions };
     for (name, spec) in built.fragments.iter() {
@@ -1705,6 +1691,7 @@ fn inline_fragment(
         let merged = merge_fragment_spec(fragments.get(name), &contributed);
         fragments.insert(name.to_string(), merged);
     }
+    let keep_branch_aliases = aliases.is_some();
     if let Some(aliases) = aliases {
         for (name, spec) in built.fragment_aliases.iter() {
             let mut contributed = spec.clone();
@@ -1717,6 +1704,50 @@ fn inline_fragment(
                 aliases.insert(name.to_string(), contributed);
             }
         }
+    }
+    for (cond, branch) in built.abstract_fields.iter() {
+        if cond == "%other" {
+            continue;
+        }
+        let mut branch_fields: JsObject<FieldSpec> = JsObject::new();
+        for (name, spec) in branch.fields.iter() {
+            if name == TYPENAME {
+                continue;
+            }
+            let contributed = mark_spread(spec, &field_conditions, required, defer.as_ref());
+            branch_fields.insert(name.to_string(), contributed);
+        }
+        let mut branch_fragments: JsObject<FragmentSpec> = JsObject::new();
+        if !aliased {
+            for (name, spec) in branch.fragments.iter() {
+                let mut contributed = spec.clone();
+                if let Some(conditions) = spread_conds {
+                    let mut directives = conditions.clone();
+                    directives.extend(spec.directives.clone().unwrap_or_default());
+                    contributed.directives = Some(directives);
+                }
+                branch_fragments.insert(name.to_string(), contributed);
+            }
+        }
+        let mut branch_aliases: JsObject<FragmentAliasSpec> = JsObject::new();
+        if keep_branch_aliases {
+            for (name, spec) in branch.fragment_aliases.iter() {
+                let mut contributed = spec.clone();
+                if let Some(conditions) = spread_conds {
+                    let mut directives = conditions.clone();
+                    directives.extend(spec.directives.clone().unwrap_or_default());
+                    contributed.directives = Some(directives);
+                }
+                branch_aliases.insert(name.to_string(), contributed);
+            }
+        }
+        let contributed_branch = SubscriptionSelection {
+            fields: branch_fields,
+            fragments: branch_fragments,
+            abstract_fields: branch.abstract_fields.clone(),
+            fragment_aliases: branch_aliases,
+        };
+        merge_branch_targets(branches, &context.parent_type, cond, &contributed_branch, state.schema);
     }
 }
 
@@ -2048,21 +2079,32 @@ fn merge_field_spec(existing: Option<&FieldSpec>, spec: &FieldSpec) -> FieldSpec
     }
     let left = existing.selection.as_ref();
     let right = spec.selection.as_ref();
-    match (left, right) {
-        (None, None) => merged,
-        (None, Some(right)) => {
-            merged.selection = Some(right.clone());
-            merged
+    merged.selection = match (left, right) {
+        (None, None) => None,
+        (None, Some(right)) => Some(right.clone()),
+        (Some(left), None) => Some(left.clone()),
+        (Some(left), Some(right)) => Some(merge_selection(left, right)),
+    };
+    if existing.abstract_fields.is_some() || spec.abstract_fields.is_some() {
+        let base = merged.selection.clone().unwrap_or_default();
+        let mut combined: JsObject<SubscriptionSelection> = JsObject::new();
+        for side in [existing.abstract_fields.as_ref(), spec.abstract_fields.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            for (name, branch) in side.iter() {
+                if name == "%other" {
+                    continue;
+                }
+                let current = combined.get(name).cloned().unwrap_or_else(|| base.clone());
+                combined.insert(name.to_string(), merge_selection(&current, &without_typename(branch)));
+            }
         }
-        (Some(left), None) => {
-            merged.selection = Some(left.clone());
-            merged
-        }
-        (Some(left), Some(right)) => {
-            merged.selection = Some(merge_selection(left, right));
-            merged
-        }
+        combined.insert("%other", base);
+        merged.abstract_ = Some(true);
+        merged.abstract_fields = Some(combined);
     }
+    merged
 }
 
 /// A copy of `spec` marked `@required`: non-null, so no `nullable` flag.
@@ -2104,8 +2146,27 @@ fn merge_field_directives(existing: &FieldSpec, spec: &FieldSpec) -> Option<Vec<
     } else {
         &right
     };
-    let passthrough: Vec<DirectiveSpec> =
-        base.iter().filter(|directive| !is_when_directive(directive)).cloned().collect();
+    let is_condition = |directive: &DirectiveSpec| matches!(directive.name.as_str(), "include" | "skip");
+    let same_visibility = (existing.visible == Some(true)) == (spec.visible == Some(true));
+    let both_undeferred = existing.defer.is_none() && spec.defer.is_none();
+    let passthrough: Vec<DirectiveSpec> = if same_visibility && both_undeferred {
+        let left_conds: Vec<DirectiveSpec> =
+            left.iter().filter(|directive| is_condition(directive)).cloned().collect();
+        let right_conds: Vec<DirectiveSpec> =
+            right.iter().filter(|directive| is_condition(directive)).cloned().collect();
+        let kept_conds = if !left_conds.is_empty() && left_conds == right_conds {
+            left_conds
+        } else {
+            Vec::new()
+        };
+        let non_cond = base
+            .iter()
+            .filter(|directive| !is_when_directive(directive) && !is_condition(directive))
+            .cloned();
+        kept_conds.into_iter().chain(non_cond).collect()
+    } else {
+        base.iter().filter(|directive| !is_when_directive(directive)).cloned().collect()
+    };
     let left_when: Vec<&DirectiveSpec> =
         left.iter().filter(|directive| is_when_directive(directive)).collect();
     let right_when: Vec<&DirectiveSpec> =
@@ -2194,10 +2255,119 @@ fn merge_selection(
     SubscriptionSelection { fields, fragments, abstract_fields: JsObject::new(), fragment_aliases }
 }
 
+/// Applies `@include`/`@skip` conditions from an enclosing inline fragment across a selection tree.
+fn apply_selection_conditions(
+    source: &SubscriptionSelection,
+    inline_conditions: Option<&[DirectiveSpec]>,
+) -> SubscriptionSelection {
+    let Some(conds) = inline_conditions else {
+        return source.clone();
+    };
+    let append_conds = |directives: &Option<Vec<DirectiveSpec>>| {
+        let mut all = conds.to_vec();
+        all.extend(directives.clone().unwrap_or_default());
+        Some(all)
+    };
+    let mut fields: JsObject<FieldSpec> = JsObject::new();
+    for (name, spec) in source.fields.iter() {
+        let contributed = if name == TYPENAME {
+            spec.clone()
+        } else {
+            mark_spread(spec, conds, false, None)
+        };
+        fields.insert(name.to_string(), contributed);
+    }
+    let mut fragments: JsObject<FragmentSpec> = JsObject::new();
+    for (name, spec) in source.fragments.iter() {
+        let mut spec = spec.clone();
+        spec.directives = append_conds(&spec.directives);
+        fragments.insert(name.to_string(), spec);
+    }
+    let mut fragment_aliases: JsObject<FragmentAliasSpec> = JsObject::new();
+    for (name, spec) in source.fragment_aliases.iter() {
+        let mut spec = spec.clone();
+        spec.directives = append_conds(&spec.directives);
+        fragment_aliases.insert(name.to_string(), spec);
+    }
+    let mut abstract_fields: JsObject<SubscriptionSelection> = JsObject::new();
+    for (name, branch) in source.abstract_fields.iter() {
+        abstract_fields.insert(name.to_string(), apply_selection_conditions(branch, Some(conds)));
+    }
+    SubscriptionSelection { fields, fragments, abstract_fields, fragment_aliases }
+}
+
+/// The concrete object types `condition` matches within `parent_type`.
+fn applicable_concrete_types(
+    parent_type: &str,
+    condition: &str,
+    schema: &SchemaIndex,
+) -> Vec<String> {
+    let cond_types = schema.possible_types_of(condition);
+    if cond_types.is_empty() {
+        return vec![condition.to_string()];
+    }
+    let parent_types = schema.possible_types_of(parent_type);
+    if parent_types.is_empty() {
+        return cond_types.to_vec();
+    }
+    let filtered: Vec<String> = cond_types
+        .iter()
+        .filter(|name| parent_types.iter().any(|candidate| candidate == *name))
+        .cloned()
+        .collect();
+    if filtered.is_empty() { cond_types.to_vec() } else { filtered }
+}
+
+/// Records `selection` (including any nested `abstract_fields`) into `branches` keyed by
+/// applicable concrete object types.
+fn merge_branch_targets(
+    branches: &mut JsObject<SubscriptionSelection>,
+    parent_type: &str,
+    condition: &str,
+    selection: &SubscriptionSelection,
+    schema: &SchemaIndex,
+) {
+    let targets = applicable_concrete_types(parent_type, condition, schema);
+    if selection.abstract_fields.is_empty() {
+        let stripped = without_typename(selection);
+        for target in &targets {
+            let base = branches.get(target).cloned().unwrap_or_default();
+            branches.insert(target.clone(), merge_selection(&base, &stripped));
+        }
+        return;
+    }
+    let mut covered: Vec<String> = Vec::new();
+    for (inner_cond, inner_branch) in selection.abstract_fields.iter() {
+        if inner_cond == "%other" {
+            continue;
+        }
+        let inner_targets = applicable_concrete_types(condition, inner_cond, schema);
+        for target in inner_targets {
+            if !targets.iter().any(|candidate| candidate == &target) {
+                continue;
+            }
+            if !covered.iter().any(|existing| existing == &target) {
+                covered.push(target.clone());
+            }
+            merge_branch_targets(branches, condition, &target, inner_branch, schema);
+        }
+    }
+    let base_selection = without_typename(selection);
+    for target in &targets {
+        if covered.iter().any(|existing| existing == target) {
+            continue;
+        }
+        let base = branches.get(target).cloned().unwrap_or_default();
+        branches.insert(target.clone(), merge_selection(&base, &base_selection));
+    }
+}
+
 /// The §9.2 abstract union: one branch per inline-fragment condition, each the
 /// parent's own fields plus that branch's, and an explicit `%other` fallback.
 fn abstract_fields_of(
     common: &JsObject<FieldSpec>,
+    common_fragments: &JsObject<FragmentSpec>,
+    common_aliases: &JsObject<FragmentAliasSpec>,
     branches: &JsObject<SubscriptionSelection>,
 ) -> Option<JsObject<SubscriptionSelection>> {
     let conditions = branches.keys();
@@ -2205,7 +2375,12 @@ fn abstract_fields_of(
         return None;
     }
     let mut result: JsObject<SubscriptionSelection> = JsObject::new();
-    let base = SubscriptionSelection { fields: common.clone(), ..Default::default() };
+    let base = SubscriptionSelection {
+        fields: common.clone(),
+        fragments: common_fragments.clone(),
+        fragment_aliases: common_aliases.clone(),
+        ..Default::default()
+    };
     for condition in conditions {
         let branch = branches.get(condition).cloned().unwrap_or_default();
         let merged = merge_selection(&base, &without_typename(&branch));
@@ -2233,11 +2408,18 @@ fn without_typename(selection: &SubscriptionSelection) -> SubscriptionSelection 
 
 /// Hides a spread's fields from the parent's masked read.
 fn hide_selection(selection: &mut SubscriptionSelection) {
-    selection.abstract_fields = JsObject::new();
+    for branch in selection.abstract_fields.values_mut() {
+        hide_selection(branch);
+    }
     for field in selection.fields.values_mut() {
         field.visible = Some(false);
         if let Some(nested) = &mut field.selection {
             hide_selection(nested);
+        }
+        if let Some(branches) = &mut field.abstract_fields {
+            for branch in branches.values_mut() {
+                hide_selection(branch);
+            }
         }
     }
 }
@@ -2574,10 +2756,14 @@ fn mark_deferred_selection(
         let spec = if name == TYPENAME { spec.clone() } else { as_deferred(spec, metadata) };
         fields.insert(name.to_string(), spec);
     }
+    let mut abstract_fields: JsObject<SubscriptionSelection> = JsObject::new();
+    for (name, branch) in selection.abstract_fields.iter() {
+        abstract_fields.insert(name.to_string(), mark_deferred_selection(branch, metadata));
+    }
     SubscriptionSelection {
         fields,
         fragments: selection.fragments.clone(),
-        abstract_fields: selection.abstract_fields.clone(),
+        abstract_fields,
         fragment_aliases: selection.fragment_aliases.clone(),
     }
 }
