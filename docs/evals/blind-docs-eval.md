@@ -46,24 +46,24 @@ _(Run 1 predates the 1–5 numeric rubric; Run 2 establishes the numeric baselin
 
 - [ ] Real `0.1.0` npm packages not published yet — `FLM-52`.
 - [ ] Standalone VS Code / Open VSX Marketplace extension for `flamme-lsp` — `FLM-109`.
-- [ ] **Duplicate `Content-Type` header on `/errors/*.md` and `/api-reference/*.md`** (`content-type: text/markdown; charset=utf-8, text/markdown; charset=utf-8`) plus 0-byte 404 bodies on unknown `.md` paths (unfiled).
-- [ ] **Broken 3-arg `prefetchFragment()` calls** in `/routing.md:277` and `/router.md:211` vs 4-arg signature in `packages/router/src/loader.ts:793` (unfiled).
-- [ ] **`local.scope` in `/local-first.md:208`** vs `FlammeLocalOptions` in `packages/vue/src/client.ts` (top-level `FlammeOptions.scope` only; unfiled).
-- [ ] **Four untyped optional params** in `/api-reference/{core,runtime,vue}.md` (`walkFiles`, `checkSnapshotScope`, `createDevtoolsTracker`, `buildInspectorTree`; unfiled).
-- [ ] **Raw HTML in `/client-benchmarks.md` and `/proofs.md`** leaking into `/llms-full.txt` (`644 KB`), missing 10 package slugs in `/llms.txt`, and 5 proof card `id:` vs `/proofs.md` `check:` Markdown mismatches (unfiled).
+- [ ] **Duplicate `Content-Type` header on `/errors/*.md` and `/api-reference/*.md`** (`content-type: text/markdown; charset=utf-8, text/markdown; charset=utf-8`) plus 0-byte 404 bodies on unknown `.md` paths — `FLM-216`.
+- [ ] **Broken 3-arg `prefetchFragment()` calls** in `/routing.md:277` and `/router.md:211` vs 4-arg signature in `packages/router/src/loader.ts:793` — `FLM-219`.
+- [ ] **`local.scope` in `/local-first.md:208`** vs `FlammeLocalOptions` in `packages/vue/src/client.ts` (top-level `FlammeOptions.scope` only) — `FLM-220`.
+- [ ] **Four untyped optional params** in `/api-reference/{core,runtime,vue}.md` (`walkFiles`, `checkSnapshotScope`, `createDevtoolsTracker`, `buildInspectorTree`) — `FLM-218`.
+- [ ] **Raw HTML in `/client-benchmarks.md` and `/proofs.md`** leaking into `/llms-full.txt` (`644 KB`), missing 10 package slugs in `/llms.txt`, and 5 proof card `id:` vs `/proofs.md` `check:` Markdown mismatches — `FLM-217`.
 
 ### Newly surfaced findings (verified against `https://flamme.hebilicious.workers.dev` and `f3cbc4b`)
 
-**Confirmed P0 (unfiled):**
+**Confirmed P0 (filed as `FLM-221`–`FLM-229`):**
 
-1. **Prerelease-only stack & unstated Vue VDOM support (3/3):** Every walkthrough requires Vue `3.6.0-rc.20` Vapor (`vue@rc`), Vue Router `^5.7.0`, Nuxt `5x` (`pnpm add ... nuxt@5x nitro vue@rc`), and TS `7.1.2` native preview (`tsc --runExternalCode --noEmit`), with no explicit statement on whether standard Vue 3.6 VDOM apps work or are unsupported.
-2. **Factual errors & stale contradictions in `/parity.md` (3/3):** Line 57 gives **Houdini** `✓` for **"First-party Nuxt 5 module"**; line 62 still claims incremental `@defer`/`@stream` SSR HTML streaming is not streamed chunk-by-chunk (contradicting `/ssr.md` and `/nuxt.md`'s `streamDeferredHtml`); footer cites `Flamme (e0093e80)` while `/client-benchmarks.md` measures `261fa28d`.
-3. **Undocumented `$flamme` alias vs `virtual:flamme/*` (3/3):** `/index.md` advertises _"no generated barrels"_, yet `/testing.md` (all 7 snippets), `/clients.md`, and `/tutorial-pokedex.md` import from `$flamme` / `$flamme/routes` / `$flamme/<client>` without documenting how `$flamme` is configured or whether it works under default `virtual: true`.
-4. **Contradictory `@cache(partial:)` and missing `@partial` in `/directives.md` (2/3):** Line 30 quick-reference table lists `@cache` arguments `policy, partial` and omits `@partial`, directly contradicting line 148 (_"`@cache(partial:)` was removed (`FLM1077`); use `@partial` instead"_).
-5. **Broken `Manual setup` snippet in `/local-first.md:45–62` (1/3 — Neon):** Installs `localFirstPlugin(local)` without `FlammePlugin` (`app.use(FlammePlugin, { client })`), leaving `useQuery`/`useMutation` without an injected client.
-6. **`useSyncStatus().durable` mismatch in `/concepts.md:205` (2/3):** Lists `durable` as a top-level Ref returned by `useSyncStatus()`, whereas `SyncStatusHandle` only exposes `status.value.durable`.
-7. **Auth guide defects in `/auth.md:73,152` (2/3):** `createAuthTransport` passes the first caller's `AbortSignal` into shared `refreshInFlight` (cancelling request A aborts request B's token refresh), and `createRequestFlamme` omits `keys: cacheKeys, defaultKeys`.
-8. **Incomplete streaming SSR snippet in `/ssr.md:116–139` (2/3):** Calls `router.push(...)` and `router.isReady()` without creating/registering `router` or `DataLoaderPlugin`, and only calls `flamme.dispose()` in `onAbort`/`onCancel` (not on normal completion).
+1. **Prerelease-only stack & unstated Vue VDOM support (3/3):** Every walkthrough requires Vue `3.6.0-rc.20` Vapor (`vue@rc`), Vue Router `^5.7.0`, Nuxt `5x` (`pnpm add ... nuxt@5x nitro vue@rc`), and TS `7.1.2` native preview (`tsc --runExternalCode --noEmit`), with no explicit statement on whether standard Vue 3.6 VDOM apps work (verified 22/22 VDOM tests pass in `packages/vue`) — `FLM-229`.
+2. **Factual errors & stale contradictions in `/parity.md` (3/3):** Line 57 gives **Houdini** `✓` for **"First-party Nuxt 5 module"**; line 62 still claims incremental `@defer`/`@stream` SSR HTML streaming is not streamed chunk-by-chunk (contradicting `/ssr.md` and `/nuxt.md`'s `streamDeferredHtml`); footer cites `Flamme (e0093e80)` while `/client-benchmarks.md` measures `261fa28d` — `FLM-223`.
+3. **Undocumented `$flamme` alias vs `virtual:flamme/*` (3/3):** `/index.md` advertises _"no generated barrels"_, yet `/testing.md` (all 7 snippets), `/clients.md`, and `/tutorial-pokedex.md` import from `$flamme` / `$flamme/routes` / `$flamme/<client>` without documenting how `$flamme` is configured or whether it works under default `virtual: true` — `FLM-224`.
+4. **Contradictory `@cache(partial:)` and missing `@partial` in `/directives.md` (2/3):** Line 30 quick-reference table lists `@cache` arguments `policy, partial` and omits `@partial`, directly contradicting line 148 (_"`@cache(partial:)` was removed (`FLM1077`); use `@partial` instead"_) — `FLM-225` (plus deterministic CI drift-prevention gate in `FLM-226`).
+5. **Broken `Manual setup` snippet in `/local-first.md:45–62` (1/3 — Neon):** Installs `localFirstPlugin(local)` without `FlammePlugin` (`app.use(FlammePlugin, { client })`), leaving `useQuery`/`useMutation` without an injected client — `FLM-221`.
+6. **`useSyncStatus().durable` mismatch in `/concepts.md:205` (2/3):** Lists `durable` as a top-level Ref returned by `useSyncStatus()`, whereas `SyncStatusHandle` only exposes `status.value.durable` — `FLM-222`.
+7. **Auth guide defects in `/auth.md:73,152` (2/3):** `createAuthTransport` passes the first caller's `AbortSignal` into shared `refreshInFlight` (cancelling request A aborts request B's token refresh), and `createRequestFlamme` omits `keys: cacheKeys, defaultKeys` — `FLM-227`.
+8. **Incomplete streaming SSR snippet in `/ssr.md:116–139` (2/3):** Calls `router.push(...)` and `router.isReady()` without creating/registering `router` or `DataLoaderPlugin`, and only calls `flamme.dispose()` in `onAbort`/`onCancel` (not on normal completion) — `FLM-228`.
 
 **Confirmed P1 / polish:**
 
