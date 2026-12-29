@@ -697,3 +697,41 @@ type EnumId { id: TagId! label: String! }
         .expect("enum id hint");
     assert!(!enum_id_hint.contains("keys: [\"id\"]"), "unexpected enum id hint: {enum_id_hint}");
 }
+
+#[test]
+fn empty_vue_files_skip_flm1069_and_unused_fragments_warn_while_emitting_artifacts() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Species { id: ID! name: String! }\ntype Query { species: Species }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let files: Vec<_> = [
+        ("src/Empty.vue", ""),
+        ("src/Blank.vue", "   \n\t\n"),
+        ("src/CacheCard.gql", "fragment CacheCard on Species { id name }"),
+    ]
+    .into_iter()
+    .map(|(rel, text)| flamme_core::extract::SourceFile {
+        relative: rel.into(),
+        absolute: format!("/project/{rel}"),
+        text: text.into(),
+        size: text.len() as u64,
+        mtime_ms: 0.0,
+    })
+    .collect();
+    let response = support::compile_with(&files, &config, &schema, Default::default());
+    assert!(
+        response.diagnostics.iter().all(|d| d.code != "FLM1069"),
+        "unexpected FLM1069: {:?}",
+        response.diagnostics
+    );
+    let unused: Vec<&Diagnostic> =
+        response.diagnostics.iter().filter(|d| d.code == "FLM1002").collect();
+    assert_eq!(unused.len(), 1, "{:?}", response.diagnostics);
+    assert_eq!(unused[0].severity, flamme_core::diagnostics::Severity::Warning);
+    assert!(
+        response.files.iter().any(|file| file.path == "artifacts/CacheCard.ts"),
+        "standalone fragment artifact missing: {:?}",
+        response.files.iter().map(|file| &file.path).collect::<Vec<_>>()
+    );
+}

@@ -63,7 +63,7 @@ For standalone `.gql` fragments, the compiler enforces 1:1 ownership:
 | Owning component required | `FLM1075`  | Every fragment `.gql` needs an owning `.vue` unless `fragmentOwnership: 'off'` |
 | Owner-only imports        | `FLM1076`  | Other components cannot import `./Sprite/SpriteInfo.gql`; reuse `<Sprite />`   |
 | Known spreads             | `FLM1001`  | Spreading an undefined fragment fails validation                               |
-| Reachable fragments       | `FLM1002`  | Every fragment must be reached by at least one operation                       |
+| Reachable fragments       | `FLM1002`  | Warns when a fragment is not reached by any operation (still emits artifacts)  |
 
 ```graphql:src/components/Sprite/SpriteInfo.gql
 fragment SpriteInfo on Species {
