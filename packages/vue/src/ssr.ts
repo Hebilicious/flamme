@@ -14,7 +14,7 @@
  * `setup` has).
  */
 import type { MaybeRefOrGetter } from 'vue';
-import { inject } from 'vue';
+import { hasInjectionContext, inject } from 'vue';
 import type { Artifact, ArtifactData, ArtifactInput } from '@flamme-graphql/runtime';
 
 import { useQuery, type QueryHandle, type UseQueryOptions } from './query.js';
@@ -35,7 +35,7 @@ export async function useAwaitedQuery<A extends Artifact<'query'>>(
   options?: UseQueryOptions,
 ): Promise<QueryHandle<ArtifactData<A>>> {
   const handle = useQuery(artifact, variables, options);
-  if (inject(SSR_CONTEXT_KEY, null) === null) {
+  if (!hasInjectionContext() || inject(SSR_CONTEXT_KEY, null) === null) {
     return handle;
   }
   await handle.settled?.();

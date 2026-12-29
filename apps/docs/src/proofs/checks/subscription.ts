@@ -16,6 +16,7 @@
  */
 
 import type { SubscribeFn } from '@flamme-graphql/runtime';
+import { nextTick } from 'vue';
 
 import FrameProbe from '../FrameProbe/FrameProbe.vue';
 import { mountProbe } from '../probe.js';
@@ -51,9 +52,9 @@ function readFrame(
   return typeof sequence === 'number' && typeof title === 'string' ? { sequence, title } : null;
 }
 
-/** One reported line, parsed back out of the probe's own text. */
+/** One reported line, parsed back out of the probe's own text (latest value wins). */
 function field(lines: readonly string[], name: string): string | null {
-  const line = lines.find((entry) => entry.startsWith(`${name}=`));
+  const line = lines.findLast((entry) => entry.startsWith(`${name}=`));
   return line === undefined ? null : line.slice(name.length + 1);
 }
 
@@ -61,11 +62,16 @@ export const subscriptionReceivesFrame: ProofCheck = async (host): Promise<Proof
   /** Every frame the transport delivered, so the check can show it delivered them all. */
   const delivered: string[] = [];
   let closed = false;
+  let markDelivered!: () => void;
+  const allDelivered = new Promise<void>((resolve) => {
+    markDelivered = resolve;
+  });
   const subscribe: SubscribeFn = (_request, handlers): (() => void) => {
     for (const frame of FRAMES) {
       delivered.push(frame.title);
       handlers.next({ data: { proofFrame: { __typename: 'Frame', ...frame } } });
     }
+    markDelivered();
     return () => {
       closed = true;
     };
@@ -82,6 +88,8 @@ export const subscriptionReceivesFrame: ProofCheck = async (host): Promise<Proof
     let lines: readonly string[] = [];
     let frame: ReturnType<typeof readFrame> = null;
     try {
+      await allDelivered;
+      await nextTick();
       lines = probe.log.values;
       frame = readFrame(client);
     } finally {
