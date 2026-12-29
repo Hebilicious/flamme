@@ -67,6 +67,7 @@ export {
 } from './diagnostics.js';
 export {
   INTROSPECTION_QUERY,
+  matchesSchemaPath,
   readSchemaSourceForCompiler,
   type SchemaIndex,
   type SchemaIndexOptions,

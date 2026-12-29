@@ -1383,7 +1383,7 @@ import type { CachePolicy } from '@flamme-graphql/runtime'
 
 export interface FlammeConfig {
   /** Path to an SDL file. Relative to `projectDir`. Mutually exclusive with `url`/`schema`. */
-  readonly schemaPath?: string
+  readonly schemaPath?: string | readonly string[]
   /** Introspection JSON file path, or an in-memory SDL string. */
   readonly schema?: string
   /** Endpoint to introspect when no schema file exists. `/graphql` for the PoC fixture. */
@@ -1620,7 +1620,7 @@ the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Four sur
 
 | Surface | Discovery | Offset basis |
 |---|---|---|
-| `.graphql` / `.gql` file | whole file is one document | `0:0` `[extraction-and-vite.md B.1]` |
+| `.graphql` / `.gql` file | one definition, multiple fragments, or one operation plus helper fragments | each definition's UTF-16 `loc.start` offset (`0:0` for a single definition) `[extraction-and-vite.md B.1]` |
 | `<fragment lang="graphql">` / `<fragment lang="gql">` SFC block in `.vue` | single GraphQL fragment per block; operations are FLM1027 | custom block inner `loc.start.offset` |
 | `graphql()` tag or call in `.ts`/`.tsx` | Babel scan of the whole file | `0`, file text is the script |
 | `graphql()` tag/call inside `<script setup>` / `<script>` | Oxc scan of the block; a **fragment** only, and queries are FLM1027 | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |
@@ -1735,7 +1735,7 @@ module beside the page:
 * The template content is taken from `quasi.quasis[0].value.raw` (escaping preserved) and `\`` unescaped
   exactly as Houdini does `[extraction-and-vite.md B.1 step, B.2]`.
 * Each string is parsed with `graphql.parse` (FLM1011 on syntax error) and must contain **exactly one**
-  definition (FLM1064), which must be an operation or a fragment (FLM1065 for type-system definitions).
+  definition (or multiple fragments / one operation plus helper fragments in a standalone `.gql`/`.graphql` file; `FLM1064` otherwise), and every definition must be an operation or a fragment (`FLM1065` for type-system definitions, checked before `FLM1064`).
 
 **Step 4 — parse, validate, name, emit.** §4.4–§4.7.
 
@@ -2126,7 +2126,7 @@ the app hands the runtime (the registry).
 
 ```ts
 export interface ClientConfig {
-  readonly schemaPath?: string
+  readonly schemaPath?: string | readonly string[]
   readonly schema?: string | Readonly<Record<string, unknown>>
   readonly url?: string
   readonly headers?: Readonly<Record<string, string>>

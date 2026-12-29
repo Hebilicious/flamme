@@ -14,7 +14,7 @@
 
 import { createHash } from 'node:crypto';
 import { readFile, readdir, rm, stat } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 
 import {
   clientConfig,
@@ -74,7 +74,7 @@ import {
   type CompilerPlugin,
   type RouteDocument,
 } from './plugins/host.js';
-import { type SchemaIndex } from './schema.js';
+import { resolveSchemaFiles, type SchemaIndex } from './schema.js';
 
 /** One compiled artifact, as `manifest.json` and the drivers see it. */
 export interface CompiledArtifact {
@@ -1131,36 +1131,38 @@ function composedFingerprintOf(composed: readonly RouteDocument[]): string {
   );
 }
 
-/** Absolute path to a client's local schema file, or `undefined` for inline/URL schemas. */
-function schemaFilePathOf(client: ResolvedConfig): string | undefined {
-  const raw =
+/** Local `schemaPath` or file-backed `schema` entry on `client`, or `undefined` for inline/URL schemas. */
+function schemaSourceRawOf(client: ResolvedConfig): string | readonly string[] | undefined {
+  return (
     client.schemaPath ??
     (typeof client.schema === 'string' &&
     !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(client.schema)
       ? client.schema
-      : undefined);
+      : undefined)
+  );
+}
+
+/** Content hash of local schema file(s), or `undefined` when absent or unreadable. */
+async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | undefined> {
+  const raw = schemaSourceRawOf(client);
   if (raw === undefined) {
     return undefined;
   }
-  return resolve(client.projectDir, raw);
-}
-
-/** Content hash of a local schema file, or `undefined` when absent or unreadable. */
-async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | undefined> {
-  const path = schemaFilePathOf(client);
-  if (path === undefined) {
-    return undefined;
-  }
   try {
-    const content = await readFile(path);
-    return createHash('sha256').update(content).digest('hex');
+    const paths = await resolveSchemaFiles(client.projectDir, raw);
+    const contents = await Promise.all(paths.map((path) => readFile(path)));
+    const hash = createHash('sha256');
+    for (let index = 0; index < paths.length; index += 1) {
+      hash.update(toPosix(paths[index]!)).update('\0').update(contents[index]!).update('\0');
+    }
+    return hash.digest('hex');
   } catch {
     return undefined;
   }
 }
 
 /** Every project-relative posix path that fed one client's native compile. */
-function watchedFilesOf(run: RustRun, client: ResolvedConfig): ReadonlySet<string> {
+async function watchedFilesOf(run: RustRun, client: ResolvedConfig): Promise<ReadonlySet<string>> {
   const watched = new Set<string>();
   for (const source of run.response.sources) {
     watched.add(toPosix(source.relative));
@@ -1170,9 +1172,14 @@ function watchedFilesOf(run: RustRun, client: ResolvedConfig): ReadonlySet<strin
       watched.add(toPosix(relative(client.projectDir, entry.resolved)));
     }
   }
-  const schemaFile = schemaFilePathOf(client);
-  if (schemaFile !== undefined) {
-    watched.add(toPosix(relative(client.projectDir, schemaFile)));
+  const raw = schemaSourceRawOf(client);
+  if (raw !== undefined) {
+    const schemaFiles = await resolveSchemaFiles(client.projectDir, raw).catch(
+      () => [] as readonly string[],
+    );
+    for (const schemaFile of schemaFiles) {
+      watched.add(toPosix(relative(client.projectDir, schemaFile)));
+    }
   }
   return watched;
 }
@@ -1734,6 +1741,7 @@ function fillClientTree(
       ambient.push({
         client: entry.name,
         name: document.name,
+        kind: document.kind,
         filename: document.relativePath,
         modulePath: `./${entry.name}/artifacts/${document.name}`,
         imported: importedFiles.has(document.file),
@@ -1935,24 +1943,28 @@ async function generateClients(
       ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
     });
     if (options.cache !== undefined && Object.keys(cacheState).length > 0) {
-      const nextRuns: Record<string, CachedClientRun> = {};
       const includeIr = needsIr(plugins);
-      for (const entry of runs) {
-        if (entry.reused) {
-          nextRuns[entry.name] = entry.cached;
-          continue;
-        }
-        nextRuns[entry.name] = {
-          run: entry.run,
-          configFingerprint: entry.configFingerprint,
-          composedFingerprint: entry.composedFingerprint,
-          schemaFingerprint: entry.schemaFingerprint,
-          schemaHash: schemaHashes[entry.name],
-          watchedFiles: watchedFilesOf(entry.run, entry.config),
-          expectedDiskFiles: expectedDiskFilesOf(entry.config, entry.run),
-          includeIr,
-        };
-      }
+      const resolvedEntries = await Promise.all(
+        runs.map(async (entry): Promise<readonly [string, CachedClientRun]> => {
+          if (entry.reused) {
+            return [entry.name, entry.cached];
+          }
+          return [
+            entry.name,
+            {
+              run: entry.run,
+              configFingerprint: entry.configFingerprint,
+              composedFingerprint: entry.composedFingerprint,
+              schemaFingerprint: entry.schemaFingerprint,
+              schemaHash: schemaHashes[entry.name],
+              watchedFiles: await watchedFilesOf(entry.run, entry.config),
+              expectedDiskFiles: expectedDiskFilesOf(entry.config, entry.run),
+              includeIr,
+            },
+          ];
+        }),
+      );
+      const nextRuns: Record<string, CachedClientRun> = Object.fromEntries(resolvedEntries);
       options.cache.clients = cacheState;
       options.cache.clientRuns = nextRuns;
       delete options.cache.native;

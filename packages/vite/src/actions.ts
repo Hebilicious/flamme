@@ -16,6 +16,7 @@ import {
   formatDiagnostic,
   fragmentImportViolation,
   hasDocumentExtension,
+  matchesSchemaPath,
   scanCode,
   toPosix,
   type Diagnostic,
@@ -126,29 +127,30 @@ async function writeTsconfig(runtimeDir: string): Promise<boolean> {
   return true;
 }
 
-/** Collects local schema file paths configured on `config` or its clients. */
-function collectSchemaFiles(config: ResolvedConfig): Set<string> {
-  const files = new Set<string>();
-  const addPath = (raw: string | undefined): void => {
+/** True when `file` matches a local schema file configured on `config` or its clients. */
+function isSchemaFile(config: ResolvedConfig | undefined, file: string): boolean {
+  if (config === undefined) {
+    return false;
+  }
+  const matches = (raw: string | readonly string[] | undefined): boolean => {
     if (raw === undefined) {
-      return;
+      return false;
     }
-    if (/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)) {
-      return;
+    if (
+      typeof raw === 'string' &&
+      /^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)
+    ) {
+      return false;
     }
-    files.add(resolve(config.projectDir, raw));
+    return matchesSchemaPath(config.projectDir, raw, file);
   };
-  addPath(config.schemaPath);
-  if (typeof config.schema === 'string') {
-    addPath(config.schema);
+  if (matches(config.schemaPath) || (typeof config.schema === 'string' && matches(config.schema))) {
+    return true;
   }
-  for (const client of clientsOf(config)) {
-    addPath(client.schemaPath);
-    if (typeof client.schema === 'string') {
-      addPath(client.schema);
-    }
-  }
-  return files;
+  return clientsOf(config).some(
+    (client) =>
+      matches(client.schemaPath) || (typeof client.schema === 'string' && matches(client.schema)),
+  );
 }
 
 /** `true` when Vite serves compiled artifacts and routes in memory (the default). */
@@ -201,7 +203,6 @@ export async function runConfig(
     state.configError = error;
     state.config = fallbackConfig(state.root, state.options);
   }
-  state.schemaFiles = collectSchemaFiles(state.config);
   const runtimeDir = state.config.runtimeDir;
   state.injectedRuntimeDir = runtimeDir;
   if (!isVirtualMode(state) && state.configError === undefined) {
@@ -277,7 +278,6 @@ async function ensureRoutes(state: PluginState): Promise<void> {
   if (config === undefined || state.options.skipCodegen || skipGenerateEnv()) {
     return;
   }
-  state.schemaFiles = collectSchemaFiles(config);
   try {
     const run = await planRoutesFor(config);
     if (isVirtualMode(state)) {
@@ -318,7 +318,6 @@ async function writeRouteFiles(
 /** Applies one codegen run to the shared state. */
 function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): void {
   state.index = run.index;
-  state.schemaFiles = collectSchemaFiles(config);
   if (run.result.files !== undefined) {
     for (const [file, content] of run.result.files) {
       state.emittedFiles.set(file, content);
@@ -831,7 +830,7 @@ function serveDocumentFile(
 ): TransformOutput {
   const records = state.index.allByFile(file);
   if (records.length === 0) {
-    return state.schemaFiles.has(file) ? { code: 'export {};\n', map: null } : null;
+    return isSchemaFile(state.config, file) ? { code: 'export {};\n', map: null } : null;
   }
   if (!isVirtualMode(state)) {
     watchArtifacts(
@@ -1230,7 +1229,7 @@ export async function runLoad(
       }
       return buildDocumentModule(state, records);
     }
-    if (state.schemaFiles.has(file)) {
+    if (isSchemaFile(state.config, file)) {
       return 'export {};\n';
     }
   }
