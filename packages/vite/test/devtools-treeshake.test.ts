@@ -159,13 +159,13 @@ async function bundleApp(
 function appFixture(devtoolsLine: string): string {
   return [
     "import { createFlamme, useFragment, useMutation, useQuery, useSubscription } from '@flamme-graphql/vue';",
-    "import { memoryAdapter } from '@flamme-graphql/local';",
+    "import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';",
     "import { prefetch, prefetchRoute, queryLoader } from '@flamme-graphql/router';",
     'function boot(q: any, f: any, m: any, s: any, ref: any, router: any) {',
     '  const flamme = createFlamme({',
     '    fetch: async () => ({ data: {} }),',
     '    subscribe: () => () => undefined,',
-    '    local: { adapter: memoryAdapter(), key: "prod-tree-shake" },',
+    '    local: createLocalFirst({ adapter: memoryAdapter(), key: "prod-tree-shake" }),',
     devtoolsLine,
     '  });',
     '  const loader = queryLoader({ client: flamme.client, artifact: q });',
