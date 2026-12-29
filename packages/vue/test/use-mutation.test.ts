@@ -5,11 +5,19 @@
  * `errors` and `data` carry the outcome, and a failure rolls the layer back so the cache snapshot
  * returns to what it was before the optimistic write.
  */
+import { defineComponent, h } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { createFlamme } from '../src/index.js';
-import { createClient, type SubscriptionSelection } from '@flamme-graphql/runtime';
+import { createFlamme, useMutation } from '../src/index.js';
+import {
+  HttpError,
+  NetworkError,
+  createClient,
+  type Artifact,
+  type SubscriptionSelection,
+  type TransportResponse,
+} from '@flamme-graphql/runtime';
 
 import { Info, ToggleFavorite, registerFragments, speciesPayload } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
@@ -187,6 +195,110 @@ describe('useMutation', () => {
     });
     await pending;
     expect(handle.data.value?.toggleFavorite.id).toBe(7);
+    wrapper.unmount();
+  });
+
+  it('populates errors.value on network and HTTP rejections for both throwOnError: false and true, and clears stale errors on a new call', async () => {
+    let mode: 'ok' | 'network' | 'http' | 'hold' = 'ok';
+    let releaseHeld: ((response: TransportResponse) => void) | undefined;
+    const client = createClient({
+      fetch: () => {
+        if (mode === 'ok') {
+          return Promise.resolve({
+            data: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+          });
+        }
+        if (mode === 'network') {
+          return Promise.reject(new NetworkError('connection refused'));
+        }
+        if (mode === 'http') {
+          return Promise.reject(
+            new HttpError('HTTP 503 Service Unavailable', 503, 'upstream down'),
+          );
+        }
+        return new Promise<TransportResponse>((resolve) => {
+          releaseHeld = resolve;
+        });
+      },
+      keys: { Species: ['id'] },
+    });
+    const plugin = createFlamme({ client }).plugin;
+    const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
+    const handle = wrapper.vm.handle;
+
+    expect(await handle.mutate({ variables: { id: 1 } })).toEqual({
+      toggleFavorite: { id: 1, favorite: true },
+    });
+    expect(handle.data.value).toEqual({ toggleFavorite: { id: 1, favorite: true } });
+
+    mode = 'network';
+    const suppressed = await handle.mutate({ variables: { id: 1 }, throwOnError: false });
+    expect(suppressed).toBeNull();
+    expect(handle.data.value).toBeNull();
+    expect(handle.errors.value).toEqual([
+      { message: expect.stringContaining('connection refused') },
+    ]);
+    expect(handle.fetching.value).toBe(false);
+
+    mode = 'http';
+    await expect(handle.mutate({ variables: { id: 1 }, throwOnError: true })).rejects.toThrow(
+      /503/,
+    );
+    expect(handle.errors.value).toEqual([{ message: expect.stringContaining('503') }]);
+    expect(handle.fetching.value).toBe(false);
+
+    mode = 'hold';
+    const nextCall = handle.mutate({ variables: { id: 1 } });
+    expect(handle.errors.value).toBeNull();
+    expect(handle.fetching.value).toBe(true);
+    await flushPromises();
+    expect(releaseHeld).toBeDefined();
+
+    releaseHeld!({
+      data: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+    });
+    const confirmed = await nextCall;
+    expect(confirmed).toEqual({ toggleFavorite: { id: 1, favorite: true } });
+    expect(handle.errors.value).toBeNull();
+    expect(handle.fetching.value).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('supports zero-argument mutate() and mutateOutcome() on variable-free mutations', async () => {
+    const PingMutation: Artifact<'mutation', { readonly ping: boolean }, Record<string, never>> = {
+      name: 'PingMutation',
+      kind: 'mutation',
+      hash: 'ping-mutation-hash',
+      raw: 'mutation PingMutation { ping }',
+      rootType: 'Mutation',
+      selection: {
+        fields: {
+          ping: { type: 'Boolean', modifiers: 'Boolean!', keyRaw: 'ping', visible: true },
+        },
+      },
+      stripVariables: [],
+      pluginData: {},
+    };
+    const seenVariables: unknown[] = [];
+    const client = createClient({
+      fetch: async (request) => {
+        seenVariables.push(request.variables);
+        return { data: { ping: true } };
+      },
+    });
+    const plugin = createFlamme({ client }).plugin;
+    let handle!: ReturnType<typeof useMutation<typeof PingMutation>>;
+    const Host = defineComponent({
+      setup() {
+        handle = useMutation(PingMutation);
+        return () => h('div');
+      },
+    });
+    const wrapper = mount(Host, { global: { plugins: [plugin] } });
+
+    expect(await handle.mutate()).toEqual({ ping: true });
+    expect(await handle.mutateOutcome()).toEqual({ status: 'confirmed', data: { ping: true } });
+    expect(seenVariables).toEqual([{}, {}]);
     wrapper.unmount();
   });
 });

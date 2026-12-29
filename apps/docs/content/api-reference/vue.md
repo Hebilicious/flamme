@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
-exports: 144
+exports: 147
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -49,7 +49,12 @@ function createFlamme<N extends string = string>(options: FlammeOptions<N>): Fla
 `function` · `src/client.ts`
 
 ```ts
-function useClientFor(artifact?: { readonly client?: string }): Client;
+function useClientFor(
+  artifact?: {
+    readonly client?: string;
+  },
+  explicitClient?: Client,
+): Client;
 ```
 
 ### `useFlamme`
@@ -105,32 +110,16 @@ interface FlammeClientOptions {
   readonly scope?: string;
   readonly persistedQueries?: PersistedQueryConfig;
   readonly hydrate?: SerializedCache;
-  readonly local?: boolean | FlammeLocalOptions;
+  readonly local?: false | FlammeLocalInput;
 }
 ```
 
-### `FlammeLocalOptions`
+### `FlammeLocalInput`
 
-`interface` · `src/client.ts`
+`type` · `src/client.ts`
 
 ```ts
-interface FlammeLocalOptions {
-  readonly adapter?: LocalAdapter;
-  readonly key?: string;
-  readonly scope?: string;
-  readonly online?: OnlineSource;
-  readonly retry?: LocalRetryOptions;
-  readonly maxAttempts?: number;
-  readonly now?: () => number;
-  readonly schedule?: LocalScheduler;
-  readonly events?: LocalEventTarget | null;
-  readonly locks?: LocalLockManager | null;
-  readonly channel?: LocalChannelFactory | null;
-  readonly user?: string | null;
-  readonly maxAge?: number;
-  readonly queryMaxAge?: LocalQueryMaxAge;
-  readonly maxBytes?: number;
-}
+type FlammeLocalInput = LocalFirst | LocalFirstFactory;
 ```
 
 ### `FlammeOptions`
@@ -159,7 +148,7 @@ interface FlammeOptions<N extends string = string> {
   readonly scope?: string;
   readonly persistedQueries?: PersistedQueryConfig;
   readonly hydrate?: SerializedCache;
-  readonly local?: boolean | FlammeLocalOptions;
+  readonly local?: false | FlammeLocalInput;
   readonly clients?: Readonly<Record<N, FlammeClientOptions>>;
   readonly defaultClient?: string;
   readonly devtools?: boolean;
@@ -175,6 +164,14 @@ interface FlammePluginOptions {
   readonly client: Client;
   readonly devtools?: boolean;
 }
+```
+
+### `LocalFirstFactory`
+
+`type` · `src/client.ts`
+
+```ts
+type LocalFirstFactory = (clientName?: string) => LocalFirst;
 ```
 
 ### `bindClient`
@@ -280,6 +277,7 @@ interface QueryHandle<TData> {
 
 ```ts
 interface UseQueryOptions {
+  readonly client?: Client;
   readonly policy?: CachePolicy;
   readonly enabled?: MaybeRefOrGetter<boolean>;
   readonly fetchOnMount?: boolean;
@@ -449,6 +447,7 @@ interface PaginatedFragmentHandle<TData> extends FragmentHandle<TData> {
 
 ```ts
 interface PaginatedFragmentOptions {
+  readonly client?: Client;
   readonly enabled?: MaybeRefOrGetter<boolean>;
 }
 ```
@@ -499,6 +498,7 @@ type ThenableFragmentHandle<TData> = FragmentHandle<TData> & PromiseLike<Fragmen
 
 ```ts
 interface UseFragmentOptions {
+  readonly client?: Client;
   readonly fetchMissing?: boolean;
 }
 ```
@@ -578,16 +578,32 @@ type DeepPartial<T> = T extends readonly (infer U)[]
     : T;
 ```
 
-### `MutateOptions`
+### `MutateArgs`
 
-`interface` · `src/mutation.ts`
+`type` · `src/mutation.ts`
 
 ```ts
-interface MutateOptions<TData, TInput> {
-  readonly variables: TInput;
+type MutateArgs<TData, TInput> =
+  Record<string, never> extends TInput
+    ? [options?: MutateOptions<TData, TInput>]
+    : [options: MutateOptions<TData, TInput>];
+```
+
+### `MutateOptions`
+
+`type` · `src/mutation.ts`
+
+```ts
+type MutateOptions<TData, TInput> = {
   readonly optimistic?: DeepPartial<TData>;
   readonly throwOnError?: boolean;
-}
+} & (Record<string, never> extends TInput
+  ? {
+      readonly variables?: TInput;
+    }
+  : {
+      readonly variables: TInput;
+    });
 ```
 
 ### `MutationHandle`
@@ -596,8 +612,8 @@ interface MutateOptions<TData, TInput> {
 
 ```ts
 interface MutationHandle<TData, TInput> {
-  mutate(options: MutateOptions<TData, TInput>): Promise<TData | null>;
-  mutateOutcome(options: MutateOptions<TData, TInput>): Promise<MutationOutcome<TData>>;
+  mutate(...args: MutateArgs<TData, TInput>): Promise<TData | null>;
+  mutateOutcome(...args: MutateArgs<TData, TInput>): Promise<MutationOutcome<TData>>;
   discard(entryId: string): Promise<void>;
   readonly pending: ComputedRef<boolean>;
   readonly fetching: ComputedRef<boolean>;
@@ -638,6 +654,7 @@ type MutationOutcome<TData> =
 
 ```ts
 interface UseMutationOptions {
+  readonly client?: Client;
   readonly local?: boolean;
 }
 ```
@@ -650,6 +667,7 @@ interface UseMutationOptions {
 function useSubscription<A extends Artifact<"subscription">>(
   artifact: A,
   variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: UseSubscriptionOptions<ArtifactData<A>>,
 ): SubscriptionHandle<ArtifactData<A>>;
 ```
 
@@ -662,7 +680,21 @@ interface SubscriptionHandle<TData> {
   readonly data: ShallowRef<TData | null>;
   readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
   readonly connected: ShallowRef<boolean>;
+  start(): void;
+  restart(): void;
   close(): void;
+}
+```
+
+### `UseSubscriptionOptions`
+
+`interface` · `src/subscription.ts`
+
+```ts
+interface UseSubscriptionOptions<TData = unknown> {
+  readonly client?: Client;
+  readonly enabled?: MaybeRefOrGetter<boolean>;
+  readonly onData?: (data: TData) => void;
 }
 ```
 

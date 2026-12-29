@@ -13,6 +13,7 @@
  */
 import {
   browserAdapter,
+  createLocalFirst,
   type LocalAdapter,
   type LocalFirst,
   type LocalQueryMaxAge,
@@ -183,14 +184,14 @@ export function createAppClient(options: AppClientOptions = {}): AppClient {
     keys: cacheKeys,
     mergeTypes: cacheMerge,
     defaultKeys,
-    local: {
+    local: createLocalFirst({
       adapter: options.adapter ?? browserAdapter(),
       key: options.key ?? LOCAL_SNAPSHOT_KEY,
       maxAge: DEFAULT_POKEDEX_MAX_AGE,
       queryMaxAge: POKEDEX_QUERY_MAX_AGE,
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.online === undefined ? {} : { online: options.online }),
-    },
+    }),
     ...(options.hydrate === undefined ? {} : { hydrate: options.hydrate }),
   });
   attachTelemetry(flamme.client, telemetry);
