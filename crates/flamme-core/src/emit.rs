@@ -2282,7 +2282,7 @@ fn render_field(
     addressable: bool,
 ) -> Option<String> {
     let visible = field.visible == Some(true) || name == "__typename";
-    if mode != Mode::Unmasked && !visible && field.selection.is_none() {
+    if mode != Mode::Unmasked && !visible {
         return None;
     }
     if mode == Mode::Frame
@@ -2290,11 +2290,7 @@ fn render_field(
         && (field.selection.is_none()
             || field.loading.as_ref().map(|loading| loading.kind == "value").unwrap_or(false))
     {
-        return if visible || name == "__typename" {
-            Some(format!("{}readonly {}: LoadingType;", tab(depth), quote_if_needed(name)))
-        } else {
-            None
-        };
+        return Some(format!("{}readonly {}: LoadingType;", tab(depth), quote_if_needed(name)));
     }
 
     let optional = field
@@ -2308,9 +2304,6 @@ fn render_field(
         .unwrap_or(false);
     let deferred = field.defer.as_ref().map(|defer| defer.kind == "fragment").unwrap_or(false);
     let body = render_field_type(field, mode, context, depth, root_field, addressable);
-    if mode != Mode::Unmasked && !visible && body == EMPTY_OBJECT {
-        return None;
-    }
     let comment = key_comment(name, field, context);
     let prefix = match comment {
         Some(comment) => format!("{}{}\n", tab(depth), comment),
