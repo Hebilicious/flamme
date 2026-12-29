@@ -189,17 +189,66 @@ export default defineNuxtConfig({
 
 In `nuxi dev`, the module also registers the Vue/Nuxt DevTools **Flamme GraphQL** inspector and **Flamme Operations** timeline automatically (0 bytes in production; disable via `flamme: { devtools: false }`). See [DevTools](/devtools).
 
+## Customizing the client (`flamme:config`), uploads, and split SSR endpoints
+
+### Split SSR and browser endpoints
+
+When the server reaches the GraphQL API over an internal network URL while browsers hit a public URL or proxy path, set `ssrEndpoint` (or per-client `ssrEndpoints`):
+
+```ts:nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@flamme-graphql/nuxt'],
+  flamme: {
+    endpoint: '/graphql',
+    ssrEndpoint: 'http://api-internal:4000/graphql',
+    forwardHeadersTo: ['http://api-internal:4000'],
+  },
+});
+```
+
+`ssrEndpoint` and `ssrEndpoints` live in server-private `runtimeConfig.flamme` (`NUXT_FLAMME_SSR_ENDPOINT`) and are never exposed to the browser bundle. Add any external or internal SSR origin to `forwardHeadersTo` if incoming SSR cookies/authorization headers should be forwarded there.
+
+### Dynamic headers, subscriptions, and `ClientPlugin` hooks
+
+Register a Nuxt plugin with `enforce: 'pre'` that hooks `flamme:config` to attach dynamic per-request headers (sync or async), a subscription transport (`createWebSocketTransport` / `createSseTransport`), custom `ClientPlugin`s, or a custom `fetch` transport per client:
+
+```ts:app/plugins/flamme-config.ts
+import { createWebSocketTransport } from '@flamme-graphql/runtime';
+
+export default defineNuxtPlugin({
+  enforce: 'pre',
+  setup(nuxtApp) {
+    nuxtApp.hook('flamme:config', (ctx) => {
+      ctx.headers = async () => ({
+        authorization: `Bearer ${await getAccessToken()}`,
+      });
+      if (import.meta.client) {
+        ctx.subscribe = createWebSocketTransport({ url: 'wss://api.example.com/graphql' });
+      }
+      ctx.plugins.push(myErrorReportingPlugin);
+    });
+  },
+});
+```
+
+### Embedded value-object merging and multipart uploads
+
+- **`cacheMerge` (`types.<Type>.merge: true`):** `#build/flamme.mjs` imports `cacheMerge` from `$flamme` (or each `$flamme/<client>` barrel) and passes it to `createFlamme({ mergeTypes })` automatically.
+- **Multipart `File` / `Blob` uploads:** `createNuxtTransport` detects `File` and `Blob` leaves in `variables` and encodes the request as `FormData` per the GraphQL multipart request specification (`operations`, `map`, and indexed file parts) while stripping `content-type` so `$fetch` emits the multipart boundary automatically.
+
 ## Module options and auto-imports
 
-| Option             | Default                       | Purpose                                                       |
-| ------------------ | ----------------------------- | ------------------------------------------------------------- |
-| `endpoint`         | `'/graphql'`                  | GraphQL URL (runtime override: `NUXT_PUBLIC_FLAMME_ENDPOINT`) |
-| `endpoints`        | `{}`                          | Per-client endpoints for multi-client setups                  |
-| `forwardHeaders`   | `['cookie', 'authorization']` | Headers forwarded during SSR to same-origin endpoints         |
-| `forwardHeadersTo` | `[]`                          | Additional trusted origins for forwarded headers              |
-| `prefetchLinks`    | `true`                        | Warm route queries when `NuxtLink` prefetches                 |
-| `devtools`         | `true`                        | Register Vue/Nuxt DevTools panels in dev                      |
-| `local`            | `false`                       | Browser-only `@flamme-graphql/local` persistence options      |
-| `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                      |
+| Option             | Default                       | Purpose                                                                     |
+| ------------------ | ----------------------------- | --------------------------------------------------------------------------- |
+| `endpoint`         | `'/graphql'`                  | Browser (and default SSR) GraphQL URL (`NUXT_PUBLIC_FLAMME_ENDPOINT`)       |
+| `endpoints`        | `{}`                          | Per-client browser (and default SSR) endpoints for multi-client setups      |
+| `ssrEndpoint`      | `undefined`                   | Server-only SSR GraphQL URL (`NUXT_FLAMME_SSR_ENDPOINT`, never sent to CSR) |
+| `ssrEndpoints`     | `{}`                          | Per-client server-only SSR endpoints for multi-client setups                |
+| `forwardHeaders`   | `['cookie', 'authorization']` | Headers forwarded during SSR to same-origin endpoints                       |
+| `forwardHeadersTo` | `[]`                          | Additional trusted origins for forwarded headers                            |
+| `prefetchLinks`    | `true`                        | Warm route queries when `NuxtLink` prefetches                               |
+| `devtools`         | `true`                        | Register Vue/Nuxt DevTools panels in dev                                    |
+| `local`            | `false`                       | Browser-only `@flamme-graphql/local` persistence options                    |
+| `configFile`       | `'flamme.config.ts'`          | Flamme config path relative to Nuxt root                                    |
 
 Auto-imported composables: `fragmentProp`, `useQuery`, `useFragment`, `useFragments`, `usePaginatedFragment`, `useMutation`, `useSubscription`, `useSyncStatus`, `useAwaitedQuery`, `useFlamme`, `usePageQuery`, and `useRouteQuery`.

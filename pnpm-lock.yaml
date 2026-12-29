@@ -622,6 +622,9 @@ importers:
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flamme-graphql/local':
+        specifier: workspace:*
+        version: link:../../packages/local
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
@@ -815,6 +818,9 @@ importers:
         specifier: ^5.0.0-alpha.0
         version: 5.0.0-alpha.0
     devDependencies:
+      '@flamme-graphql/local':
+        specifier: workspace:*
+        version: link:../local
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
@@ -895,13 +901,13 @@ importers:
 
   packages/vue:
     dependencies:
-      '@flamme-graphql/local':
-        specifier: workspace:*
-        version: link:../local
       '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
+      '@flamme-graphql/local':
+        specifier: workspace:*
+        version: link:../local
       '@vue/test-utils':
         specifier: 2.6.0
         version: 2.6.0(@vue/compiler-dom@3.6.0-rc.20)(@vue/server-renderer@3.5.44)(vue@3.6.0-rc.20(typescript@7.1.2))
