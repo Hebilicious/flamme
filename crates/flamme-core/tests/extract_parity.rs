@@ -609,3 +609,64 @@ fn offset_span(document: &serde_json::Value) -> u64 {
     let end = document["end"].as_u64().expect("end");
     end - start
 }
+
+#[test]
+fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
+    let sdl = "enum Status { ACTIVE }\ntype Query { status: Status! }\n";
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let config = flamme_core::RustConfig {
+        project_dir: "/project".into(),
+        runtime_dir: "/project/.flamme".into(),
+        include: vec!["src/**/*.{gql,graphql,ts}".into()],
+        exclude: vec!["src/other/**".into()],
+        ..Default::default()
+    };
+    let make_files = |extra: Option<(&str, &str)>| {
+        let mut sources = vec![
+            ("src/queries/Foo.gql", "query Foo { status }\n"),
+            ("src/other/Excluded.gql", "query Excluded { status }\n"),
+            (
+                "src/components/Use.ts",
+                concat!(
+                    "import type { Status } from '../../schema.graphql'\n",
+                    "import { type Status as InlineStatus } from '../../schema.graphql'\n",
+                    "import FooFromTilde from '~/queries/Foo.gql'\n",
+                    "import FooFromViteAlias from '@/queries/Foo.gql'\n",
+                    "import FooFromWorkspace from '@packages/app/queries/Foo.gql'\n",
+                    "export const refs = [FooFromTilde, FooFromViteAlias, FooFromWorkspace]\n",
+                    "export type Used = Status | InlineStatus\n",
+                ),
+            ),
+        ];
+        if let Some(pair) = extra {
+            sources.push(pair);
+        }
+        sources
+            .into_iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: rel.into(),
+                absolute: format!("/project/{rel}"),
+                text: text.into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let clean = support::compile_with(&make_files(None), &config, &schema, Default::default());
+    assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
+
+    let excluded = support::compile_with(
+        &make_files(Some((
+            "src/components/Bad.ts",
+            "import Ex from '../other/Excluded.gql'\nexport { Ex }\n",
+        ))),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    let codes: Vec<&str> = excluded.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, vec!["FLM1017"], "{:?}", excluded.diagnostics);
+    assert!(excluded.diagnostics[0].message.contains("src/other/Excluded.gql"));
+}

@@ -158,6 +158,14 @@ pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with('/')
 }
 
+/// True for relative module specifiers (`./...`, `../...`, `.`, `..`).
+fn is_relative_specifier(specifier: &str) -> bool {
+    specifier == "."
+        || specifier == ".."
+        || specifier.starts_with("./")
+        || specifier.starts_with("../")
+}
+
 /// `path.basename`.
 fn basename(path: &str) -> &str {
     match path.rfind('/') {
@@ -1000,7 +1008,13 @@ impl<'a> CodeScanner<'a> {
         let Some(specifiers) = &node.specifiers else {
             return;
         };
+        let declaration_type_only = node.import_kind.is_type();
         for entry in specifiers {
+            let specifier_type_only = declaration_type_only
+                || matches!(
+                    entry,
+                    ImportDeclarationSpecifier::ImportSpecifier(spec) if spec.import_kind.is_type()
+                );
             let (imported_name, local_name) = match entry {
                 ImportDeclarationSpecifier::ImportSpecifier(specifier) => (
                     match &specifier.imported {
@@ -1033,24 +1047,27 @@ impl<'a> CodeScanner<'a> {
                 continue;
             }
             let resolved = if is_absolute(&specifier) {
-                specifier.clone()
+                Some(specifier.clone())
+            } else if is_relative_specifier(&specifier) {
+                Some(resolve_path(&dirname(self.file), &specifier))
             } else {
-                resolve_path(&dirname(self.file), &specifier)
+                None
             };
             self.result.set_binding(
                 &local_name,
                 ScanBinding::Import {
                     specifier: specifier.clone(),
                     imported: imported_name,
-                    resolved: Some(resolved.clone()),
+                    resolved: resolved.clone(),
                 },
             );
-            if specifier_is_document(&self.document_extensions, &specifier) {
+            if !specifier_type_only && specifier_is_document(&self.document_extensions, &specifier)
+            {
                 self.result.imports.push(GqlImport {
                     file: self.file.to_string(),
                     relative_path: self.relative_path.to_string(),
                     specifier: specifier.clone(),
-                    resolved: Some(resolved),
+                    resolved,
                     offset: self.start_of(node),
                     source: self.source.clone(),
                 });
@@ -2879,10 +2896,10 @@ pub fn extract_project_cached(
     }
 
     for entry in &imports {
-        let relative_target = match &entry.resolved {
-            Some(resolved) => to_posix(&relative_path(&config.project_dir, resolved)),
-            None => entry.specifier.clone(),
+        let Some(resolved) = &entry.resolved else {
+            continue;
         };
+        let relative_target = to_posix(&relative_path(&config.project_dir, resolved));
         let lexical = relative_target.starts_with("..") || is_absolute(&relative_target);
         let included = !lexical
             && crate::glob::matches_any(&config.include, &relative_target)
