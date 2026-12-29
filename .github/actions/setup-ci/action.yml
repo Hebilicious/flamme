@@ -26,7 +26,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc
+    - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc
       env:
         PROTO_GITHUB_TOKEN: ${{ github.token }}
       with:

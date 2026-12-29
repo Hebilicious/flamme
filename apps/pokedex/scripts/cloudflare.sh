@@ -20,13 +20,14 @@ case "${1:-build}" in
 esac
 
 export PROTO_HOME="${PROTO_HOME:-$HOME/.proto}"
+export PROTO_BUILTIN_REGISTRY_NAMESPACE="${PROTO_BUILTIN_REGISTRY_NAMESPACE:-titon}"
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 export PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:$CARGO_HOME/bin:$PATH"
 
 if ! command -v proto >/dev/null 2>&1; then
   curl --fail --location --silent --show-error https://moonrepo.dev/install/proto.sh \
-    | bash -s -- 0.63.1 --no-modify-profile --no-modify-path --yes
+    | bash -s -- 0.65.3 --no-modify-profile --no-modify-path --yes
 fi
 
 if [[ "$task" == "pokedex:build" ]] && ! command -v cargo >/dev/null 2>&1; then
