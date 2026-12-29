@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
+import { createLocalFirst } from '@flamme-graphql/local';
 import { DataLoaderPlugin, QueryLoaderError } from '@flamme-graphql/router';
 import { attachDeferredStream } from '@flamme-graphql/vue/ssr';
 import type {
@@ -340,7 +341,13 @@ describe('the built Nuxt fixture', () => {
       keys: cacheKeys,
       defaultKeys,
       schemaHash,
-      local: { adapter, online: onlineSource, events: null, locks: null, channel: null },
+      local: createLocalFirst({
+        adapter,
+        online: onlineSource,
+        events: null,
+        locks: null,
+        channel: null,
+      }),
     });
     await seed.ready;
     await seed.client.query(productPage.flammePage.read!.artifact, { variables: { id: 5 } });
@@ -379,13 +386,17 @@ describe('the built Nuxt fixture', () => {
     await seed.local!.persist();
     seed.dispose();
 
-    const browser = await hydrate(ssrSnapshot, '/product/5', {
-      adapter,
-      online: onlineSource,
-      events: null,
-      locks: null,
-      channel: null,
-    });
+    const browser = await hydrate(
+      ssrSnapshot,
+      '/product/5',
+      createLocalFirst({
+        adapter,
+        online: onlineSource,
+        events: null,
+        locks: null,
+        channel: null,
+      }),
+    );
     expect(browser.calls).toEqual([]);
     expect(
       browser.flamme.client.readQuery(productPage.flammePage.read!.artifact, { id: 5 }).data,

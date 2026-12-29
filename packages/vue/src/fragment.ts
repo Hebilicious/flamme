@@ -58,6 +58,8 @@ import { isRecord, sameVariables, stableStringify } from './keys.js';
 
 /** Options accepted by {@link useFragment}. */
 export interface UseFragmentOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /**
    * Automatically fetch missing fields via the fragment's refetch companion when cached data is
    * partial. Defaults to `client.config.fetchMissing` (`false` in both development and production;
@@ -496,7 +498,7 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
 ): FragmentSubscriptionCore<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, options?.client);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const result = shallowRef<QueryResult<TData> | null>(null);
@@ -839,7 +841,7 @@ export function useFragments<A extends Artifact<'fragment'>>(
 ): FragmentsHandle<ArtifactData<A>> {
   type TData = ArtifactData<A>;
 
-  const client = useClientFor(artifact);
+  const client = useClientFor(artifact, options?.client);
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const slots = new Map<string, FragmentSlot<TData>>();
@@ -1394,6 +1396,8 @@ export interface PaginatedFragmentHandle<TData> extends FragmentHandle<TData> {
 
 /** The `usePaginatedFragment` options. */
 export interface PaginatedFragmentOptions {
+  /** Explicit client instance for calls outside a Vue `setup()` injection context (D6). */
+  readonly client?: Client;
   /**
    * `false` makes the page methods inert (no request, no loading flag). Default `true`. The read
    * surface (`data`, `pending`, `partial`, `pageInfo`) is unaffected.
@@ -1416,8 +1420,8 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
   artifact: A,
   options?: PaginatedFragmentOptions,
 ): PaginatedFragmentHandle<ArtifactData<A>> {
-  const client = useClientFor(artifact);
-  const fragment = useFragment(reference, artifact);
+  const client = useClientFor(artifact, options?.client);
+  const fragment = useFragment(reference, artifact, options);
   const refetch = artifact.refetch;
   const method = refetch?.method ?? 'cursor';
   const pageSize = refetch?.pageSize ?? 0;

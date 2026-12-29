@@ -24,7 +24,13 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { defineComponent, createApp, h } from 'vue';
 
-import { DEFAULT_KEY, memoryAdapter, type LocalAdapter } from '@flamme-graphql/local';
+import {
+  DEFAULT_KEY,
+  createLocalFirst,
+  memoryAdapter,
+  type LocalAdapter,
+  type LocalFirst,
+} from '@flamme-graphql/local';
 import type {
   SubscriptionSelection,
   TransportFn,
@@ -144,12 +150,18 @@ function mountContainer(app: FlammeApp, options: { readonly status?: boolean } =
   };
 }
 
-/** The options every container in this file takes: a memory snapshot and the injected connectivity. */
+/** Builds a local-first store with a memory snapshot and the injected connectivity. */
 function localOptions(
   network: Network,
   adapter: LocalAdapter = memoryAdapter(),
-): { adapter: LocalAdapter; online: () => boolean; events: null } {
-  return { adapter, online: () => network.online, events: null };
+  extra: { readonly user?: string | null; readonly scope?: string } = {},
+): LocalFirst {
+  return createLocalFirst({
+    adapter,
+    online: () => network.online,
+    events: null,
+    ...extra,
+  });
 }
 
 describe('createFlamme({ local })', () => {
@@ -237,7 +249,10 @@ describe('createFlamme({ local })', () => {
     const network = createNetwork();
     network.online = false;
     const mounted = mountContainer(
-      createFlamme({ fetch: network.transport, local: { ...localOptions(network), user: 'ash' } }),
+      createFlamme({
+        fetch: network.transport,
+        local: localOptions(network, memoryAdapter(), { user: 'ash' }),
+      }),
     );
     await mounted.app.ready;
     expect(mounted.probe.status?.user.value).toBe('ash');
@@ -280,7 +295,7 @@ describe('createFlamme({ local })', () => {
         fetch: v1Network.transport,
         keys: { Species: ['id'] },
         defaultKeys: ['id'],
-        local: { ...localOptions(v1Network, adapter), scope: 'v1' },
+        local: localOptions(v1Network, adapter, { scope: 'v1' }),
       }),
     );
     await v1.app.ready;
@@ -305,7 +320,7 @@ describe('createFlamme({ local })', () => {
         fetch: v2Network.transport,
         keys: { Species: ['id'] },
         defaultKeys: ['id'],
-        local: { ...localOptions(v2Network, adapter), scope: 'v2' },
+        local: localOptions(v2Network, adapter, { scope: 'v2' }),
       }),
     );
     await v2.app.ready;

@@ -8,7 +8,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoryAdapter } from '@flamme-graphql/local';
+import { createLocalFirst, memoryAdapter } from '@flamme-graphql/local';
 import type { Artifact, FragmentReference, TransportResponse } from '@flamme-graphql/runtime';
 
 import {
@@ -199,7 +199,7 @@ describe('FLM-170 Vue and local-first ergonomics', () => {
     }> = [];
     const flamme = createFlamme({
       keys: { Species: ['id'] },
-      local: { adapter: memoryAdapter(), online: () => true },
+      local: createLocalFirst({ adapter: memoryAdapter(), online: () => true }),
       fetch: (request) =>
         new Promise<TransportResponse>((resolve) => {
           pending.push({ id: Number(request.variables['id']), resolve });
@@ -253,7 +253,7 @@ describe('FLM-170 Vue and local-first ergonomics', () => {
     const sent: number[] = [];
     const flamme = createFlamme({
       keys: { Species: ['id'] },
-      local: { adapter: memoryAdapter(), online: () => false },
+      local: createLocalFirst({ adapter: memoryAdapter(), online: () => false }),
       fetch: async (request) => {
         const id = Number(request.variables['id']);
         sent.push(id);
