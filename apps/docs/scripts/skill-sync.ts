@@ -128,8 +128,15 @@ export function hasInternalSkillMetadata(markdown: string): boolean {
     if (trimmed === '' || trimmed.startsWith('#')) continue;
     const indent = line.length - line.trimStart().length;
     if (indent === 0) {
-      if (/^metadata:\s*\{[^}]*\binternal\s*:\s*true\b[^}]*\}\s*(?:#.*)?$/.test(trimmed)) {
-        return true;
+      const flowMatch = /^metadata:\s*\{([^}]*)\}\s*(?:#.*)?$/.exec(trimmed);
+      if (flowMatch !== null) {
+        return (flowMatch[1] ?? '').split(',').some((entry) => {
+          const colon = entry.indexOf(':');
+          if (colon === -1) return false;
+          return (
+            entry.slice(0, colon).trim() === 'internal' && entry.slice(colon + 1).trim() === 'true'
+          );
+        });
       }
       inMetadata = /^metadata:\s*(?:#.*)?$/.test(trimmed);
       metadataIndent = null;
@@ -305,10 +312,8 @@ function buildSkillEntryMarkdown(
     '',
     '## Workflow',
     '',
-    '1. Read the matching topic reference under `references/` before changing `flamme.config.ts`, `tsconfig.json`, `.gql` files, `<fragment lang="graphql">` blocks, or runtime calls.',
-    '2. Run `flamme check` (MCP: `project_check`) after editing GraphQL documents or config to verify syntax, schema rules, and 1:1 fragment ownership (`FLM1075`, `FLM1076`).',
-    '3. Run `flamme typecheck` (MCP: `project_typecheck`) to validate TypeScript 7.1 types and `FLM1079` unread fragment fields in one pass.',
-    '4. Use `flamme fix --dry-run` / `flamme fix` for safe automated fixes, and `explain`, `fixture`, `refs`, `usage`, `impact`, or `diff` before refactors or schema changes.',
+    '1. Read the matching topic reference under `references/` before editing configuration, GraphQL documents, Vue components, or runtime calls.',
+    '2. Verify changes with the [headless verification loop](references/agents-and-ci.md#headless-verification-loop) using the CLI or MCP tools below.',
     '',
     '## CLI and MCP commands',
     '',

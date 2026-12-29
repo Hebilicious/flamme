@@ -30,6 +30,7 @@ tasks:
       - 'catalog.ts'
       - '/packages/vue/src/**/*.ts'
       - '/packages/runtime/src/**/*.ts'
+      - '/skills/flamme/**/*'
     args:
       [
         '--project',

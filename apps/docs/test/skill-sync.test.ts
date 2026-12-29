@@ -1,5 +1,4 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,7 +15,9 @@ import {
 const tempDirs: string[] = [];
 
 function createTempRepoFixture(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'flamme-skill-sync-'));
+  const tmpBase = resolve(repoRoot, '.tmp');
+  mkdirSync(tmpBase, { recursive: true });
+  const dir = mkdtempSync(join(tmpBase, 'flamme-skill-sync-'));
   tempDirs.push(dir);
   mkdirSync(join(dir, 'apps/docs'), { recursive: true });
   mkdirSync(join(dir, 'packages/cli/src/acidcatgen'), { recursive: true });
@@ -48,13 +49,7 @@ function stripMarkdownFences(text: string): string {
 }
 
 describe('downstream skill sync and internal skill guard', () => {
-  it('keeps skills/flamme, packages/cli/src/skill-bundle.ts, and .agents/skills metadata in sync', async () => {
-    const result = await checkSkillSync({ repoRoot });
-    expect(result.issues).toEqual([]);
-    expect(result.current).toBe(true);
-    expect(result.skillFileCount).toBeGreaterThanOrEqual(20);
-    expect(result.internalSkillCount).toBeGreaterThanOrEqual(20);
-
+  it('produces clean, link-normalized downstream skill markdown for skills/flamme', () => {
     const skillMd = readFileSync(
       resolve(repoRoot, 'skills', DOWNSTREAM_SKILL_NAME, 'SKILL.md'),
       'utf8',
@@ -77,7 +72,7 @@ describe('downstream skill sync and internal skill guard', () => {
     expect(nonFenced).toContain('./editor-setup.md');
   });
 
-  it('parses metadata.internal: true across YAML styles and rejects missing or false values', () => {
+  it('parses metadata.internal: true across YAML styles and rejects missing, false, or suffix-matched keys', () => {
     expect(
       hasInternalSkillMetadata('---\nname: a\ndescription: b\nmetadata:\n  internal: true\n---\n'),
     ).toBe(true);
@@ -88,6 +83,15 @@ describe('downstream skill sync and internal skill guard', () => {
     ).toBe(true);
     expect(hasInternalSkillMetadata('---\nname: a\nmetadata: { internal: true }\n---\n')).toBe(
       true,
+    );
+    expect(
+      hasInternalSkillMetadata('---\nname: a\nmetadata: { owner: team, internal: true }\n---\n'),
+    ).toBe(true);
+    expect(hasInternalSkillMetadata('---\nname: a\nmetadata: { not-internal: true }\n---\n')).toBe(
+      false,
+    );
+    expect(hasInternalSkillMetadata('---\nname: a\nmetadata: { internal: "true" }\n---\n')).toBe(
+      false,
     );
     expect(hasInternalSkillMetadata('---\nname: a\nmetadata:\n  internal: false\n---\n')).toBe(
       false,

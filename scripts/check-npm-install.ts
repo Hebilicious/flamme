@@ -722,6 +722,25 @@ try {
       byId.set(response['id'], response);
     }
   }
+  const discoverResult = byId.get(1)?.['result'];
+  const discoverCapabilities =
+    isRecord(discoverResult) && isRecord(discoverResult['capabilities'])
+      ? discoverResult['capabilities']
+      : undefined;
+  const discoverExtensions =
+    discoverCapabilities !== undefined && isRecord(discoverCapabilities['extensions'])
+      ? discoverCapabilities['extensions']
+      : undefined;
+  if (
+    discoverCapabilities === undefined ||
+    !isRecord(discoverCapabilities['resources']) ||
+    discoverExtensions === undefined ||
+    !isRecord(discoverExtensions['io.modelcontextprotocol/skills'])
+  ) {
+    throw new Error(
+      `Packed flamme mcp server/discover did not advertise resources and io.modelcontextprotocol/skills capabilities: ${JSON.stringify(discoverResult)}`,
+    );
+  }
   const listResult = byId.get(2)?.['result'];
   const listedResources =
     isRecord(listResult) && Array.isArray(listResult['resources']) ? listResult['resources'] : [];
@@ -740,8 +759,8 @@ try {
     );
   }
   for (const [id, expectedSnippet] of [
-    [3, '# Flamme'],
-    [4, '# For agents and CI'],
+    [3, 'name: flamme'],
+    [4, 'flamme mcp'],
   ] as const) {
     const readResult = byId.get(id)?.['result'];
     const contents =

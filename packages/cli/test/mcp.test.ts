@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join, resolve as resolvePath } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -424,7 +423,9 @@ describe('flamme mcp', () => {
   });
 
   it('serves the bundled downstream flamme skill over MCP resources/list, resources/read, and skills/* offline', async () => {
-    const isolatedDir = await mkdtemp(join(tmpdir(), 'flamme-mcp-skill-'));
+    const tmpBase = resolvePath(fileURLToPath(new URL('../../../.tmp', import.meta.url)));
+    await mkdir(tmpBase, { recursive: true });
+    const isolatedDir = await mkdtemp(join(tmpBase, 'flamme-mcp-skill-'));
     const modernMeta = { [MCP_PROTOCOL_VERSION_KEY]: MCP_PROTOCOL_VERSION };
     try {
       const responses = await callMcp(isolatedDir, [
