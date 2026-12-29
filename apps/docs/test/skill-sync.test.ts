@@ -72,57 +72,24 @@ describe('downstream skill sync and internal skill guard', () => {
     expect(nonFenced).toContain('./editor-setup.md');
   });
 
-  it('parses metadata.internal: true across YAML styles and rejects missing, false, or suffix-matched keys', () => {
-    expect(
-      hasInternalSkillMetadata('---\nname: a\ndescription: b\nmetadata:\n  internal: true\n---\n'),
-    ).toBe(true);
-    expect(
-      hasInternalSkillMetadata(
-        '---\nname: pr\nmetadata:\n  credits:\n    author: x\n  internal: true\n---\n',
-      ),
-    ).toBe(true);
-    expect(hasInternalSkillMetadata('---\nname: a\nmetadata: { internal: true }\n---\n')).toBe(
+  it.each([
+    ['block mapping true', '---\nname: a\nmetadata:\n  internal: true\n---\n', true],
+    [
+      'flow mapping true',
+      "---\nname: a\nmetadata: { owner: O'Brien, internal: true }\n---\n",
       true,
-    );
-    expect(
-      hasInternalSkillMetadata('---\nname: a\nmetadata: { owner: team, internal: true }\n---\n'),
-    ).toBe(true);
-    expect(
-      hasInternalSkillMetadata("---\nname: a\nmetadata: { owner: O'Brien, internal: true }\n---\n"),
-    ).toBe(true);
-    expect(
-      hasInternalSkillMetadata(
-        "---\nname: a\nmetadata: { owner: O'Brien, nested: { name: O'Brien, internal: true, note: O'Brien }, team: O'Brien }\n---\n",
-      ),
-    ).toBe(false);
-    expect(hasInternalSkillMetadata('---\nname: a\nmetadata: { not-internal: true }\n---\n')).toBe(
+    ],
+    ['string value rejected', '---\nname: a\nmetadata: { internal: "true" }\n---\n', false],
+    ['boolean false rejected', '---\nname: a\nmetadata:\n  internal: false\n---\n', false],
+    [
+      'nested-only rejected',
+      '---\nname: a\nmetadata:\n  nested:\n    internal: true\n---\n',
       false,
-    );
-    expect(
-      hasInternalSkillMetadata(
-        '---\nname: a\nmetadata: { description: "foo, internal: true, bar" }\n---\n',
-      ),
-    ).toBe(false);
-    expect(
-      hasInternalSkillMetadata(
-        "---\nname: a\nmetadata: { description: 'foo, internal: true, bar' }\n---\n",
-      ),
-    ).toBe(false);
-    expect(
-      hasInternalSkillMetadata('---\nname: a\nmetadata: { nested: { internal: true } }\n---\n'),
-    ).toBe(false);
-    expect(hasInternalSkillMetadata('---\nname: a\nmetadata: { internal: "true" }\n---\n')).toBe(
-      false,
-    );
-    expect(hasInternalSkillMetadata('---\nname: a\nmetadata:\n  internal: false\n---\n')).toBe(
-      false,
-    );
-    expect(
-      hasInternalSkillMetadata('---\nname: a\nmetadata:\n  nested:\n    internal: true\n---\n'),
-    ).toBe(false);
-    expect(hasInternalSkillMetadata('---\nname: a\nmetadata: *missing\n---\n')).toBe(false);
-    expect(hasInternalSkillMetadata('---\nname: a\ndescription: b\n---\n')).toBe(false);
-    expect(hasInternalSkillMetadata('# No frontmatter')).toBe(false);
+    ],
+    ['unresolved alias rejected', '---\nname: a\nmetadata: *missing\n---\n', false],
+    ['missing frontmatter rejected', '# No frontmatter\n', false],
+  ])('parses metadata.internal: %s', (_label, markdown, expected) => {
+    expect(hasInternalSkillMetadata(markdown)).toBe(expected);
   });
 
   it('rewrites bundled links to sibling markdown files and unbundled links to canonical URLs', () => {

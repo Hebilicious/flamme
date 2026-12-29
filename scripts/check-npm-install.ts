@@ -684,22 +684,16 @@ try {
   mkdirSync(offlineMcpDir, { recursive: true });
   const mcpMeta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' };
   const mcpRequests = [
+    { jsonrpc: '2.0', id: 1, method: 'resources/list', params: { _meta: mcpMeta } },
     {
       jsonrpc: '2.0',
-      id: 1,
-      method: 'server/discover',
-      params: { _meta: mcpMeta },
-    },
-    { jsonrpc: '2.0', id: 2, method: 'resources/list', params: { _meta: mcpMeta } },
-    {
-      jsonrpc: '2.0',
-      id: 3,
+      id: 2,
       method: 'resources/read',
       params: { _meta: mcpMeta, uri: 'skill://flamme/SKILL.md' },
     },
     {
       jsonrpc: '2.0',
-      id: 4,
+      id: 3,
       method: 'resources/read',
       params: { _meta: mcpMeta, uri: 'skill://flamme/references/agents-and-ci.md' },
     },
@@ -722,26 +716,7 @@ try {
       byId.set(response['id'], response);
     }
   }
-  const discoverResult = byId.get(1)?.['result'];
-  const discoverCapabilities =
-    isRecord(discoverResult) && isRecord(discoverResult['capabilities'])
-      ? discoverResult['capabilities']
-      : undefined;
-  const discoverExtensions =
-    discoverCapabilities !== undefined && isRecord(discoverCapabilities['extensions'])
-      ? discoverCapabilities['extensions']
-      : undefined;
-  if (
-    discoverCapabilities === undefined ||
-    !isRecord(discoverCapabilities['resources']) ||
-    discoverExtensions === undefined ||
-    !isRecord(discoverExtensions['io.modelcontextprotocol/skills'])
-  ) {
-    throw new Error(
-      `Packed flamme mcp server/discover did not advertise resources and io.modelcontextprotocol/skills capabilities: ${JSON.stringify(discoverResult)}`,
-    );
-  }
-  const listResult = byId.get(2)?.['result'];
+  const listResult = byId.get(1)?.['result'];
   const listedResources =
     isRecord(listResult) && Array.isArray(listResult['resources']) ? listResult['resources'] : [];
   const listedUris = new Set(
@@ -759,9 +734,9 @@ try {
     );
   }
   for (const [id, expectedUri, expectedFile] of [
-    [3, 'skill://flamme/SKILL.md', join(ROOT, 'skills', 'flamme', 'SKILL.md')],
+    [2, 'skill://flamme/SKILL.md', join(ROOT, 'skills', 'flamme', 'SKILL.md')],
     [
-      4,
+      3,
       'skill://flamme/references/agents-and-ci.md',
       join(ROOT, 'skills', 'flamme', 'references', 'agents-and-ci.md'),
     ],

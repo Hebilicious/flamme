@@ -1652,8 +1652,6 @@ export interface NormalizedDocsPage {
   readonly title: string;
   readonly description: string;
   readonly group: string;
-  readonly order: number;
-  readonly file: string;
   readonly body: string;
 }
 
@@ -1668,7 +1666,7 @@ export interface NormalizedDocsCorpus {
 }
 
 /** Extracts a concise single-paragraph plain-text summary from normalized page Markdown. */
-export function extractMarkdownSummary(markdown: string): string {
+function extractMarkdownSummary(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   let inFence = false;
   let current: string[] = [];
@@ -1743,8 +1741,6 @@ export async function buildDocsMarkdown(
       title: source.title,
       description: source.description || extractMarkdownSummary(body),
       group: source.group,
-      order: source.order,
-      file: source.file,
       body,
     };
   });

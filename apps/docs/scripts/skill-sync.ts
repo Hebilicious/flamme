@@ -6,7 +6,7 @@
  * every internal repository-maintainer skill under `.agents/skills/` carries
  * `metadata.internal: true`.
  *
- * Usage:  node --experimental-strip-types apps/docs/scripts/skill-sync.ts [--check | --write] [--root <dir>]
+ * Usage:  node --experimental-strip-types apps/docs/scripts/skill-sync.ts [--check | --write]
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,12 +28,10 @@ import {
 /** Canonical skill identifier shared by `skills/flamme/` and `flamme mcp` (`skill://flamme/...`). */
 export const DOWNSTREAM_SKILL_NAME = 'flamme';
 
-/** Model-facing context pointer carried in `SKILL.md` frontmatter and AcidCat's `defineSkill`. */
-export const DOWNSTREAM_SKILL_DESCRIPTION =
+const DOWNSTREAM_SKILL_DESCRIPTION =
   'Use when building or modifying a Vue or Nuxt app with Flamme (@flamme-graphql/*): setup, .gql queries, <fragment lang="graphql"> SFC blocks, cache/directives/pagination, routing, SSR/Nuxt, local-first/Effect, testing, or flamme CLI/MCP diagnostics.';
 
-/** Docs pages intentionally excluded from the downstream agent skill references. */
-export const EXCLUDED_SKILL_SLUGS: ReadonlySet<string> = new Set([
+const EXCLUDED_SKILL_SLUGS: ReadonlySet<string> = new Set([
   'index',
   'parity',
   'client-benchmarks',
@@ -49,8 +47,7 @@ interface CliCommandSummary {
   readonly description: string;
 }
 
-/** Generated downstream skill files and bundled CLI module ready to compare or write. */
-export interface GeneratedSkillArtifacts {
+interface GeneratedSkillArtifacts {
   readonly skillFiles: Readonly<Record<string, string>>;
   readonly cliBundleSource: string;
 }
@@ -134,8 +131,7 @@ export function hasInternalSkillMetadata(markdown: string): boolean {
   );
 }
 
-/** Verifies every repository-maintainer skill under `.agents/skills/` carries `metadata.internal: true`. */
-export function checkInternalSkills(root: string): {
+function checkInternalSkills(root: string): {
   readonly count: number;
   readonly issues: readonly string[];
 } {
@@ -273,9 +269,10 @@ function buildSkillEntryMarkdown(
 ): string {
   const base = SITE_ORIGIN.replace(/\/$/, '');
   const indexPage = corpus.pages.find((page) => page.slug === 'index');
-  const intro =
-    indexPage?.description ||
-    'Flamme connects Vue, GraphQL, and TypeScript directly through native content mappers and Vite virtual modules.';
+  const intro = indexPage?.description.trim() ?? '';
+  if (intro.length === 0) {
+    throw new Error('apps/docs/content/index.md must provide a non-empty summary paragraph');
+  }
 
   const lines: string[] = [
     '---',
@@ -363,8 +360,7 @@ function buildCliSkillBundleSource(files: Readonly<Record<string, string>>): str
   ].join('\n');
 }
 
-/** Generates the formatted downstream skill files and bundled CLI TypeScript module in memory. */
-export async function generateSkillArtifacts(
+async function generateSkillArtifacts(
   options: SkillSyncOptions = {},
 ): Promise<GeneratedSkillArtifacts> {
   const root = options.repoRoot ?? defaultRepoRoot;
@@ -500,36 +496,25 @@ export async function writeSkillSync(options: SkillSyncOptions = {}): Promise<{
 }
 
 async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const rootFlagIndex = argv.indexOf('--root');
-  const root =
-    rootFlagIndex !== -1 && argv[rootFlagIndex + 1] !== undefined
-      ? resolve(argv[rootFlagIndex + 1] ?? '')
-      : defaultRepoRoot;
-  const writeMode = argv.includes('--write');
-  const checkMode = argv.includes('--check') || !writeMode;
-
-  if (writeMode) {
-    const { skillFileCount } = await writeSkillSync({ repoRoot: root });
+  if (process.argv.slice(2).includes('--write')) {
+    const { skillFileCount } = await writeSkillSync();
     console.log(
       `skill-sync: wrote ${skillFileCount} skill files to skills/${DOWNSTREAM_SKILL_NAME}/ and packages/cli/src/skill-bundle.ts`,
     );
     return;
   }
 
-  if (checkMode) {
-    const result = await checkSkillSync({ repoRoot: root });
-    if (!result.current) {
-      for (const issue of result.issues) {
-        console.error(`skill-sync: ${issue}`);
-      }
-      console.error('Run `moon run docs-app:skill-sync-write` to regenerate.');
-      process.exit(1);
+  const result = await checkSkillSync();
+  if (!result.current) {
+    for (const issue of result.issues) {
+      console.error(`skill-sync: ${issue}`);
     }
-    console.log(
-      `skill-sync: ok (${result.skillFileCount} downstream skill files, ${result.internalSkillCount} internal skills marked internal)`,
-    );
+    console.error('Run `moon run docs-app:skill-sync-write` to regenerate.');
+    process.exit(1);
   }
+  console.log(
+    `skill-sync: ok (${result.skillFileCount} downstream skill files, ${result.internalSkillCount} internal skills marked internal)`,
+  );
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
