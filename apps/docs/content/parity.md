@@ -19,7 +19,7 @@ Legend: **✓** built in · **◐** partial or companion package · **–** not 
 | Native TypeScript content mappers (no watcher) | ✓      | –          | –                 | –      | –                        | –     | –       |
 | Runtime fragment masking                       | ✓      | ◐          | ◐                 | –      | ◐                        | ✓     | ✓       |
 | Enforced 1:1 component-fragment ownership      | ✓      | –          | –                 | –      | –                        | –     | –       |
-| Unused/unreachable fragment errors             | ✓      | ◐          | ◐                 | –      | ◐                        | ◐     | –       |
+| Unused/unreachable fragment diagnostics        | ✓      | ◐          | ◐                 | –      | ◐                        | ◐     | –       |
 | Runtime custom scalar marshalling              | ✓      | –          | –                 | –      | –                        | –     | ✓       |
 | Fragment arguments & `@as` multi-binding       | ✓      | –          | –                 | –      | –                        | ✓     | ◐       |
 

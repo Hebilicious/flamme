@@ -77,28 +77,6 @@
   ]
  },
  {
-  "code": "FLM1010",
-  "severity": "error",
-  "message": "Ambiguous document filename \"Info.gql\": src/a/Info.gql and src/b/Info.gql cannot both be imported as './Info.gql'.",
-  "location": {
-   "file": "src/b/Info.gql",
-   "line": 1,
-   "column": 1,
-   "length": 1
-  },
-  "related": [
-   {
-    "message": "the other document with this filename",
-    "location": {
-     "file": "src/a/Info.gql",
-     "line": 1,
-     "column": 1,
-     "length": 1
-    }
-   }
-  ]
- },
- {
   "code": "FLM1012",
   "severity": "error",
   "message": "List \"Bad\" is also declared on type \"Species\" at src/broken/ListConflict.gql:2:23.",
@@ -381,7 +359,7 @@
    "column": 7,
    "length": 1
   },
-  "hint": "give \"PageInfo\" a key field (schema @key or types: { PageInfo: { keys: [\"id\"] } }) to make the fragment addressable, or keep selecting its fields in the parent"
+  "hint": "give \"PageInfo\" a key field (schema @key or types: { PageInfo: { keys: [...] } }) to make the fragment addressable, or use @mask_disable"
  },
  {
   "code": "FLM1007",
@@ -1015,7 +993,7 @@
  },
  {
   "code": "FLM1002",
-  "severity": "error",
+  "severity": "warning",
   "message": "Fragment \"Collide\" (src/broken/CollideFragment.gql:1:1) is never spread by an operation; add it to a query or delete it.",
   "location": {
    "file": "src/broken/CollideFragment.gql",
@@ -1026,7 +1004,7 @@
  },
  {
   "code": "FLM1002",
-  "severity": "error",
+  "severity": "warning",
   "message": "Fragment \"CycleA\" (src/broken/CycleA.gql:1:1) is never spread by an operation; add it to a query or delete it.",
   "location": {
    "file": "src/broken/CycleA.gql",
@@ -1037,7 +1015,7 @@
  },
  {
   "code": "FLM1002",
-  "severity": "error",
+  "severity": "warning",
   "message": "Fragment \"CycleB\" (src/broken/CycleB.gql:1:1) is never spread by an operation; add it to a query or delete it.",
   "location": {
    "file": "src/broken/CycleB.gql",
@@ -1048,7 +1026,7 @@
  },
  {
   "code": "FLM1002",
-  "severity": "error",
+  "severity": "warning",
   "message": "Fragment \"DeferInFragment\" (src/broken/DeferInFragment.gql:1:1) is never spread by an operation; add it to a query or delete it.",
   "location": {
    "file": "src/broken/DeferInFragment.gql",
@@ -1059,7 +1037,7 @@
  },
  {
   "code": "FLM1002",
-  "severity": "error",
+  "severity": "warning",
   "message": "Fragment \"StreamInFragment\" (src/broken/StreamInFragment.gql:1:1) is never spread by an operation; add it to a query or delete it.",
   "location": {
    "file": "src/broken/StreamInFragment.gql",
@@ -1070,7 +1048,7 @@
  },
  {
   "code": "FLM1002",
-  "severity": "error",
+  "severity": "warning",
   "message": "Fragment \"TagSpecies\" (src/components/species.ts:4:3) is never spread by an operation; add it to a query or delete it.",
   "location": {
    "file": "src/components/species.ts",

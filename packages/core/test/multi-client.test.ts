@@ -320,6 +320,8 @@ describe('the generated multi-client tree', () => {
       expect(generated('ambient.d.ts')).toContain("declare module '*/Product.gql'");
       expect(generated('ambient.d.ts')).toContain("typeof import('./shop/artifacts/Product')");
       expect(generated('ambient.d.ts')).toContain("typeof import('./cms/artifacts/Page')");
+      expect(generated('ambient.d.ts')).toContain('export { document as Product }');
+      expect(generated('ambient.d.ts')).toContain('export { document as Page }');
       expect(generated('tsconfig.json')).toContain('"shop/**/*.ts"');
       expect(generated('tsconfig.json')).toContain('"cms/**/*.ts"');
       expect(result.written).not.toContain('shop/tsconfig.json');
@@ -341,6 +343,29 @@ describe('the generated multi-client tree', () => {
       expect(shopManifest.client).toBe('shop');
       expect(cmsManifest.client).toBe('cms');
       expect(shopManifest.schemaHash).not.toBe(cmsManifest.schemaHash);
+    } finally {
+      await project.dispose();
+    }
+  });
+
+  it('declares multi-client ambient modules by actual basename and includes fragment files', async () => {
+    const project = await twoClients({
+      'src/shop/pendingInvites.graphql':
+        'query GetPendingInvites($id: ID!) { product(id: $id) { id ...ProductCard } }\n',
+      'src/shop/productCard.gql': 'fragment ProductCard on Product { name }\n',
+    });
+    try {
+      const config = clientsConfig(project.root);
+      const result = await generate(config);
+      expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      const ambient = fileReader(config.runtimeDir)('ambient.d.ts');
+      expect(ambient).toContain("declare module '*/pendingInvites.graphql'");
+      expect(ambient).toContain("typeof import('./shop/artifacts/GetPendingInvites')['default']");
+      expect(ambient).toContain('export { document as GetPendingInvites }');
+      expect(ambient).toContain("declare module '*/productCard.gql'");
+      expect(ambient).toContain("typeof import('./shop/artifacts/ProductCard')['default']");
+      expect(ambient).toContain('export { document as ProductCard }');
+      expect(ambient).not.toContain('GetPendingInvites.graphql');
     } finally {
       await project.dispose();
     }

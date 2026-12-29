@@ -92,8 +92,8 @@ export interface TypeConfig {
  * and the routing convention) stays at the top level, so the config keeps one meaning per option.
  */
 export interface ClientConfig {
-  /** Path to an SDL file, relative to `projectDir`. */
-  readonly schemaPath?: string;
+  /** Path, glob pattern, or list of paths/globs to SDL files, relative to `projectDir`. */
+  readonly schemaPath?: string | readonly string[];
   /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
   readonly schema?: string | Readonly<Record<string, unknown>>;
   /** Endpoint to introspect when no schema file exists. */
@@ -166,8 +166,9 @@ export interface RoutingConfig {
    * - the **route document names**: `documentFile`/`layoutDocumentFile` contribute their stem, and
    *   each configured extension makes a name (`+page.gql` → `+page.gql` and `+page.graphql`), so a
    *   page may write its query to whichever extension the project allows;
-   * - the **ambient declarations** `ambient.d.ts` writes, one `declare module` per document per
-   *   extension (the `<star>/<Name><ext>` spelling a default import resolves against);
+   * - the **ambient declarations** `ambient.d.ts` writes, one `declare module` per standalone
+   *   document file keyed by its actual source filename (`<star>/<basename>`, exporting both the
+   *   named and default document handles for operations and fragments);
    * - the **import rewrite**: an `import Doc from './Doc<ext>'` is an artifact import.
    *
    * An entry may be written with or without its leading dot (`'graphql'` and `'.graphql'` are the
@@ -226,8 +227,8 @@ export interface RoutingConfig {
 
 /** The user-facing config, exactly the shape `defineConfig` accepts (§4.1). */
 export interface FlammeConfig {
-  /** Path to an SDL file. Relative to `projectDir`. Takes precedence over `url`/`schema`. */
-  readonly schemaPath?: string;
+  /** Path, glob pattern, or list of paths/globs to SDL files, relative to `projectDir`. Takes precedence over `url`/`schema`. */
+  readonly schemaPath?: string | readonly string[];
   /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
   readonly schema?: string | Readonly<Record<string, unknown>>;
   /** Endpoint to introspect when no schema file exists. `/graphql` for the PoC fixture. */
@@ -439,6 +440,35 @@ function assertNonEmptyString(value: unknown, option: string): void {
   }
 }
 
+/** Validates `schemaPath`: a string or a non-empty array of strings. */
+function assertSchemaPath(value: unknown, label: string): void {
+  if (typeof value === 'string') {
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      throw new ConfigError('FLM2001', `"${label}" must be a non-empty array of strings.`);
+    }
+    for (const item of value) {
+      if (typeof item !== 'string') {
+        throw new ConfigError('FLM2001', `"${label}" must be a string or an array of strings.`);
+      }
+    }
+    return;
+  }
+  throw new ConfigError('FLM2001', `"${label}" must be a string or an array of strings.`);
+}
+
+/** Formats a single or multi-file `schemaPath` for diagnostic locations. */
+export function formatSchemaPath(
+  schemaPath: string | readonly string[] | undefined,
+): string | undefined {
+  if (schemaPath === undefined) {
+    return undefined;
+  }
+  return typeof schemaPath === 'string' ? schemaPath : schemaPath.join(', ');
+}
+
 function assertStringArray(value: unknown, option: string): void {
   if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string')) {
     throw new ConfigError('FLM2001', `"${option}" must be an array of strings.`);
@@ -516,7 +546,10 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   }
   const baseRoot = resolve(projectDir);
 
-  for (const option of ['schemaPath', 'url', 'projectDir', 'runtimeDir'] as const) {
+  if (config.schemaPath !== undefined) {
+    assertSchemaPath(config.schemaPath, 'schemaPath');
+  }
+  for (const option of ['url', 'projectDir', 'runtimeDir'] as const) {
     const value = config[option];
     if (value !== undefined && typeof value !== 'string') {
       throw new ConfigError('FLM2001', `"${option}" must be a string.`);
@@ -838,11 +871,13 @@ function assertMultiClientOptions(config: FlammeConfig): void {
     if (typeof client !== 'object' || client === null || Array.isArray(client)) {
       throw new ConfigError('FLM2001', `"clients.${name}" must be an object.`);
     }
-    for (const option of ['schemaPath', 'url'] as const) {
-      const value = Reflect.get(client, option);
-      if (value !== undefined && typeof value !== 'string') {
-        throw new ConfigError('FLM2001', `"clients.${name}.${option}" must be a string.`);
-      }
+    const clientSchemaPath: unknown = Reflect.get(client, 'schemaPath');
+    if (clientSchemaPath !== undefined) {
+      assertSchemaPath(clientSchemaPath, `clients.${name}.schemaPath`);
+    }
+    const clientUrl: unknown = Reflect.get(client, 'url');
+    if (clientUrl !== undefined && typeof clientUrl !== 'string') {
+      throw new ConfigError('FLM2001', `"clients.${name}.url" must be a string.`);
     }
     const schema: unknown = Reflect.get(client, 'schema');
     if (

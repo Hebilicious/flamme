@@ -14,16 +14,19 @@
 
 import { createHash } from 'node:crypto';
 import { readFile, readdir, rm, stat } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 
 import {
   clientConfig,
   clientsOf,
+  documentExtensionsOf,
+  documentFileNames,
   loadConfig,
   resolveConfig,
   type FlammeConfig,
   type ResolvedConfig,
 } from './config.js';
+import { routingLayoutsPrefix, routingPagesPrefix } from './page-module.js';
 import { isCancellation, stopIfCancelled } from './cancellation.js';
 import { clientOwnershipDiagnostics, documentCandidatesOf } from './clients.js';
 import { matchesAny } from './glob.js';
@@ -71,7 +74,7 @@ import {
   type CompilerPlugin,
   type RouteDocument,
 } from './plugins/host.js';
-import { type SchemaIndex } from './schema.js';
+import { resolveSchemaFiles, type SchemaIndex } from './schema.js';
 
 /** One compiled artifact, as `manifest.json` and the drivers see it. */
 export interface CompiledArtifact {
@@ -1128,36 +1131,38 @@ function composedFingerprintOf(composed: readonly RouteDocument[]): string {
   );
 }
 
-/** Absolute path to a client's local schema file, or `undefined` for inline/URL schemas. */
-function schemaFilePathOf(client: ResolvedConfig): string | undefined {
-  const raw =
+/** Local `schemaPath` or file-backed `schema` entry on `client`, or `undefined` for inline/URL schemas. */
+function schemaSourceRawOf(client: ResolvedConfig): string | readonly string[] | undefined {
+  return (
     client.schemaPath ??
     (typeof client.schema === 'string' &&
     !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(client.schema)
       ? client.schema
-      : undefined);
+      : undefined)
+  );
+}
+
+/** Content hash of local schema file(s), or `undefined` when absent or unreadable. */
+async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | undefined> {
+  const raw = schemaSourceRawOf(client);
   if (raw === undefined) {
     return undefined;
   }
-  return resolve(client.projectDir, raw);
-}
-
-/** Content hash of a local schema file, or `undefined` when absent or unreadable. */
-async function schemaFileFingerprint(client: ResolvedConfig): Promise<string | undefined> {
-  const path = schemaFilePathOf(client);
-  if (path === undefined) {
-    return undefined;
-  }
   try {
-    const content = await readFile(path);
-    return createHash('sha256').update(content).digest('hex');
+    const paths = await resolveSchemaFiles(client.projectDir, raw);
+    const contents = await Promise.all(paths.map((path) => readFile(path)));
+    const hash = createHash('sha256');
+    for (let index = 0; index < paths.length; index += 1) {
+      hash.update(toPosix(paths[index]!)).update('\0').update(contents[index]!).update('\0');
+    }
+    return hash.digest('hex');
   } catch {
     return undefined;
   }
 }
 
 /** Every project-relative posix path that fed one client's native compile. */
-function watchedFilesOf(run: RustRun, client: ResolvedConfig): ReadonlySet<string> {
+async function watchedFilesOf(run: RustRun, client: ResolvedConfig): Promise<ReadonlySet<string>> {
   const watched = new Set<string>();
   for (const source of run.response.sources) {
     watched.add(toPosix(source.relative));
@@ -1167,9 +1172,14 @@ function watchedFilesOf(run: RustRun, client: ResolvedConfig): ReadonlySet<strin
       watched.add(toPosix(relative(client.projectDir, entry.resolved)));
     }
   }
-  const schemaFile = schemaFilePathOf(client);
-  if (schemaFile !== undefined) {
-    watched.add(toPosix(relative(client.projectDir, schemaFile)));
+  const raw = schemaSourceRawOf(client);
+  if (raw !== undefined) {
+    const schemaFiles = await resolveSchemaFiles(client.projectDir, raw).catch(
+      () => [] as readonly string[],
+    );
+    for (const schemaFile of schemaFiles) {
+      watched.add(toPosix(relative(client.projectDir, schemaFile)));
+    }
   }
   return watched;
 }
@@ -1629,6 +1639,47 @@ async function runClientPassesFor(
   return runs;
 }
 
+/** True when a standalone document file is a colocated routing document (`+page.*`, `+layout.*`, or Nuxt `*.page.*`/`*.layout.*`). */
+function isRoutingDocumentPath(
+  docPath: string,
+  filename: string,
+  config: ResolvedConfig,
+  exemptFiles: readonly string[],
+  extensions: readonly string[],
+): boolean {
+  for (const name of exemptFiles) {
+    if (filename === name) {
+      return true;
+    }
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    if (filename.startsWith(`${stem}.`) && filename.endsWith(ext)) {
+      const end = ext.length > 0 ? filename.length - ext.length : filename.length;
+      const handle = filename.slice(stem.length + 1, end);
+      if (handle.length > 0 && /^[\w]+$/u.test(handle)) {
+        return true;
+      }
+    }
+  }
+  if (config.routing?.convention === 'nuxt') {
+    const lower = filename.toLowerCase();
+    const pagesPrefix = routingPagesPrefix(config);
+    const layoutsPrefix = routingLayoutsPrefix(config);
+    if (docPath.startsWith(pagesPrefix)) {
+      return extensions.some(
+        (ext) => lower.endsWith(`.page${ext}`) && lower.length > `.page${ext}`.length,
+      );
+    }
+    if (layoutsPrefix !== undefined && docPath.startsWith(layoutsPrefix)) {
+      return extensions.some(
+        (ext) => lower.endsWith(`.layout${ext}`) && lower.length > `.layout${ext}`.length,
+      );
+    }
+  }
+  return false;
+}
+
 /**
  * Fills one host's emit bag with every client's tree, prefixed by the client name, and collects what
  * the root synthesizer needs: the documents of the aggregate manifest and the `.gql` declarations of
@@ -1666,13 +1717,32 @@ function fillClientTree(
         .map((gqlImport) => gqlImport.resolved)
         .filter((resolved): resolved is string => resolved !== undefined),
     );
+    const extensions = documentExtensionsOf(entry.config.routing);
+    const exemptFiles = [
+      ...documentFileNames(entry.config.routing, 'page'),
+      ...documentFileNames(entry.config.routing, 'layout'),
+    ];
     for (const document of entry.run.extraction.documents) {
-      if (document.surface === 'composed') {
+      if (document.surface !== 'file') {
+        continue;
+      }
+      const filename = document.relativePath.split('/').at(-1) ?? document.relativePath;
+      if (
+        isRoutingDocumentPath(
+          document.relativePath,
+          filename,
+          entry.config,
+          exemptFiles,
+          extensions,
+        )
+      ) {
         continue;
       }
       ambient.push({
         client: entry.name,
         name: document.name,
+        kind: document.kind,
+        filename: document.relativePath,
         modulePath: `./${entry.name}/artifacts/${document.name}`,
         imported: importedFiles.has(document.file),
       });
@@ -1829,7 +1899,7 @@ async function generateClients(
       }
     }
   }
-  const merged = mergeAmbient(config, ambient);
+  const merged = mergeAmbient(ambient);
   diagnostics.push(...merged.diagnostics);
   host.emit.set('clients.ts', emitClientsModule(config));
   host.emit.set('index.ts', emitRootIndex());
@@ -1873,24 +1943,28 @@ async function generateClients(
       ...(options.onPhase === undefined ? {} : { onPhase: options.onPhase }),
     });
     if (options.cache !== undefined && Object.keys(cacheState).length > 0) {
-      const nextRuns: Record<string, CachedClientRun> = {};
       const includeIr = needsIr(plugins);
-      for (const entry of runs) {
-        if (entry.reused) {
-          nextRuns[entry.name] = entry.cached;
-          continue;
-        }
-        nextRuns[entry.name] = {
-          run: entry.run,
-          configFingerprint: entry.configFingerprint,
-          composedFingerprint: entry.composedFingerprint,
-          schemaFingerprint: entry.schemaFingerprint,
-          schemaHash: schemaHashes[entry.name],
-          watchedFiles: watchedFilesOf(entry.run, entry.config),
-          expectedDiskFiles: expectedDiskFilesOf(entry.config, entry.run),
-          includeIr,
-        };
-      }
+      const resolvedEntries = await Promise.all(
+        runs.map(async (entry): Promise<readonly [string, CachedClientRun]> => {
+          if (entry.reused) {
+            return [entry.name, entry.cached];
+          }
+          return [
+            entry.name,
+            {
+              run: entry.run,
+              configFingerprint: entry.configFingerprint,
+              composedFingerprint: entry.composedFingerprint,
+              schemaFingerprint: entry.schemaFingerprint,
+              schemaHash: schemaHashes[entry.name],
+              watchedFiles: await watchedFilesOf(entry.run, entry.config),
+              expectedDiskFiles: expectedDiskFilesOf(entry.config, entry.run),
+              includeIr,
+            },
+          ];
+        }),
+      );
+      const nextRuns: Record<string, CachedClientRun> = Object.fromEntries(resolvedEntries);
       options.cache.clients = cacheState;
       options.cache.clientRuns = nextRuns;
       delete options.cache.native;

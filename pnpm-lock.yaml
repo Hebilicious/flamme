@@ -622,6 +622,9 @@ importers:
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@flamme-graphql/local':
+        specifier: workspace:*
+        version: link:../../packages/local
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
@@ -639,20 +642,23 @@ importers:
     dependencies:
       '@acid-cat/core-ts':
         specifier: 0.57.2
-        version: 0.57.2(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)
+        version: 0.57.2(capnp-es@0.0.17(typescript@7.1.2))(ws@8.22.2)(yaml@2.9.1)
       '@acid-cat/spec-ts':
         specifier: 0.57.2
         version: 0.57.2
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
+      typescript:
+        specifier: '>=7.1.0'
+        version: 7.1.2
     devDependencies:
       '@acid-cat/catalog':
         specifier: 0.57.2
         version: 0.57.2
       '@acid-cat/cli':
         specifier: 0.57.2
-        version: 0.57.2(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)
+        version: 0.57.2(redis@6.4.0)(typescript@7.1.2)(yaml@2.9.1)
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
@@ -812,6 +818,9 @@ importers:
         specifier: ^5.0.0-alpha.0
         version: 5.0.0-alpha.0
     devDependencies:
+      '@flamme-graphql/local':
+        specifier: workspace:*
+        version: link:../local
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
@@ -892,13 +901,13 @@ importers:
 
   packages/vue:
     dependencies:
-      '@flamme-graphql/local':
-        specifier: workspace:*
-        version: link:../local
       '@flamme-graphql/runtime':
         specifier: workspace:*
         version: link:../runtime
     devDependencies:
+      '@flamme-graphql/local':
+        specifier: workspace:*
+        version: link:../local
       '@vue/test-utils':
         specifier: 2.6.0
         version: 2.6.0(@vue/compiler-dom@3.6.0-rc.20)(@vue/server-renderer@3.5.44)(vue@3.6.0-rc.20(typescript@7.1.2))
@@ -7305,14 +7314,14 @@ snapshots:
     dependencies:
       '@acid-cat/spec-ts': 0.57.2
 
-  '@acid-cat/cli@0.57.2(redis@6.4.0)(typescript@6.0.3)(yaml@2.9.1)':
+  '@acid-cat/cli@0.57.2(redis@6.4.0)(typescript@7.1.2)(yaml@2.9.1)':
     dependencies:
       '@acid-cat/catalog': 0.57.2
-      '@acid-cat/core-effect': 0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)
+      '@acid-cat/core-effect': 0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@7.1.2))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)
       '@acid-cat/spec-ts': 0.57.2
       '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
       '@modelcontextprotocol/client': 2.4.0
-      capnp-es: 0.0.17(typescript@6.0.3)
+      capnp-es: 0.0.17(typescript@7.1.2)
       effect: 4.2.1
       everystate: 0.4.6
       fast-check: 4.10.2
@@ -7324,7 +7333,7 @@ snapshots:
       - utf-8-validate
       - yaml
 
-  '@acid-cat/core-effect@0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@6.0.3))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)':
+  '@acid-cat/core-effect@0.57.2(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0))(capnp-es@0.0.17(typescript@7.1.2))(effect@4.2.1)(ws@8.22.2)(yaml@2.9.1)':
     dependencies:
       '@acid-cat/catalog': 0.57.2
       '@acid-cat/mcp-handshake': 0.57.2
@@ -7332,7 +7341,7 @@ snapshots:
       effect: 4.2.1
     optionalDependencies:
       '@effect/platform-node': 4.2.1(effect@4.2.1)(redis@6.4.0)
-      capnp-es: 0.0.17(typescript@6.0.3)
+      capnp-es: 0.0.17(typescript@7.1.2)
       ws: 8.22.2
       yaml: 2.9.1
 
@@ -7343,13 +7352,13 @@ snapshots:
       '@acid-cat/spec-ts': 0.26.0
       yaml: 2.9.1
 
-  '@acid-cat/core-ts@0.57.2(capnp-es@0.0.17(typescript@6.0.3))(ws@8.22.2)(yaml@2.9.1)':
+  '@acid-cat/core-ts@0.57.2(capnp-es@0.0.17(typescript@7.1.2))(ws@8.22.2)(yaml@2.9.1)':
     dependencies:
       '@acid-cat/catalog': 0.57.2
       '@acid-cat/mcp-handshake': 0.57.2
       '@acid-cat/spec-ts': 0.57.2
     optionalDependencies:
-      capnp-es: 0.0.17(typescript@6.0.3)
+      capnp-es: 0.0.17(typescript@7.1.2)
       ws: 8.22.2
       yaml: 2.9.1
 
@@ -10547,7 +10556,7 @@ snapshots:
   '@types/fs-extra@11.0.4':
     dependencies:
       '@types/jsonfile': 6.1.4
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/gensync@1.0.5': {}
 
@@ -10555,7 +10564,7 @@ snapshots:
 
   '@types/jsonfile@6.1.4':
     dependencies:
-      '@types/node': 22.20.7
+      '@types/node': 22.20.2
 
   '@types/node@22.20.2':
     dependencies:
@@ -11360,9 +11369,9 @@ snapshots:
 
   caniuse-lite@1.0.30001816: {}
 
-  capnp-es@0.0.17(typescript@6.0.3):
+  capnp-es@0.0.17(typescript@7.1.2):
     optionalDependencies:
-      typescript: 6.0.3
+      typescript: 7.1.2
 
   cf@1.2.0(@types/node@22.20.2):
     dependencies:

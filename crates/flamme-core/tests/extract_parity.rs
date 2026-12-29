@@ -609,3 +609,157 @@ fn offset_span(document: &serde_json::Value) -> u64 {
     let end = document["end"].as_u64().expect("end");
     end - start
 }
+
+#[test]
+fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
+    let sdl = "enum Status { ACTIVE }\ntype Query { status: Status! }\n";
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let config = flamme_core::RustConfig {
+        project_dir: "/project".into(),
+        runtime_dir: "/project/.flamme".into(),
+        include: vec!["src/**/*.{gql,graphql,ts}".into()],
+        exclude: vec!["src/other/**".into()],
+        ..Default::default()
+    };
+    let make_files = |extra: Option<(&str, &str)>| {
+        let mut sources = vec![
+            ("src/queries/Foo.gql", "query Foo { status }\n"),
+            ("src/other/Excluded.gql", "query Excluded { status }\n"),
+            (
+                "src/components/Use.ts",
+                concat!(
+                    "import type { Status } from '../../schema.graphql'\n",
+                    "import { type Status as InlineStatus } from '../../schema.graphql'\n",
+                    "import FooFromTilde from '~/queries/Foo.gql'\n",
+                    "import FooFromViteAlias from '@/queries/Foo.gql'\n",
+                    "import FooFromWorkspace from '@packages/app/queries/Foo.gql'\n",
+                    "export const refs = [FooFromTilde, FooFromViteAlias, FooFromWorkspace]\n",
+                    "export type Used = Status | InlineStatus\n",
+                ),
+            ),
+        ];
+        if let Some(pair) = extra {
+            sources.push(pair);
+        }
+        sources
+            .into_iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: rel.into(),
+                absolute: format!("/project/{rel}"),
+                text: text.into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let clean = support::compile_with(&make_files(None), &config, &schema, Default::default());
+    assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
+
+    let excluded = support::compile_with(
+        &make_files(Some((
+            "src/components/Bad.ts",
+            "import Ex from '../other/Excluded.gql'\nexport { Ex }\n",
+        ))),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    let codes: Vec<&str> = excluded.diagnostics.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, vec!["FLM1017"], "{:?}", excluded.diagnostics);
+    assert!(excluded.diagnostics[0].message.contains("src/other/Excluded.gql"));
+}
+
+#[test]
+fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm1065() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Issue { id: ID! title: String! author: User! }\ntype User { id: ID! name: String! }\ntype Query { issue: Issue }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig {
+        project_dir: "/project".into(),
+        include: vec!["src/**/*.{graphql,ts}".into()],
+        ..Default::default()
+    };
+    let to_sources = |pairs: &[(&str, &str)]| {
+        pairs
+            .iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: (*rel).into(),
+                absolute: format!("/project/{rel}"),
+                text: (*text).into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let compiled = support::compile_with(
+        &to_sources(&[
+            (
+                "src/history.graphql",
+                "fragment HistoryEntry on Issue { id }\nfragment HistoryAuthor on User { id name }\n",
+            ),
+            (
+                "src/issue.graphql",
+                "query GetIssue { issue { id ...IssueFields ...HistoryEntry author { ...HistoryAuthor } } }\nfragment IssueFields on Issue { title }\n",
+            ),
+            (
+                "src/routes/+page.ts",
+                "import Page from '../issue.graphql'\nexport { Page }\n",
+            ),
+        ]),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    assert!(compiled.diagnostics.is_empty(), "{:?}", compiled.diagnostics);
+    for expected in [
+        "artifacts/GetIssue.ts",
+        "artifacts/IssueFields.ts",
+        "artifacts/HistoryEntry.ts",
+        "artifacts/HistoryAuthor.ts",
+    ] {
+        assert!(compiled.files.iter().any(|file| file.path == expected), "missing {expected}");
+    }
+
+    let offset_check = support::compile_with(
+        &to_sources(&[(
+            "src/offset.graphql",
+            "fragment GoodFrag on Issue { id }\nfragment BadFrag on Issue { nonexistentField }\n",
+        )]),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    let field_err = offset_check
+        .diagnostics
+        .iter()
+        .find(|d| d.message.contains("nonexistentField"))
+        .expect("unknown field diagnostic on line 2");
+    assert_eq!(field_err.location.line, 2, "{field_err:?}");
+    assert_eq!(field_err.location.column, 29, "{field_err:?}");
+
+    let sdl_files = support::compile_with(
+        &to_sources(&[
+            ("src/typedefs.graphql", "type Extra { id: ID! }\ntype Another { name: String! }\n"),
+            ("src/two_ops.graphql", "query A { issue { id } }\nquery B { issue { title } }\n"),
+        ]),
+        &config,
+        &schema,
+        Default::default(),
+    );
+    let mut diag_codes: Vec<(&str, &str)> = sdl_files
+        .diagnostics
+        .iter()
+        .map(|d| (d.location.file.as_str(), d.code.as_str()))
+        .collect();
+    diag_codes.sort();
+    assert_eq!(
+        diag_codes,
+        vec![("src/two_ops.graphql", "FLM1064"), ("src/typedefs.graphql", "FLM1065")],
+        "{:?}",
+        sdl_files.diagnostics
+    );
+}

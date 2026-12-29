@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 182
+exports: 183
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -139,7 +139,7 @@ function runtimeDirRelative(config: ResolvedConfig): string;
 
 ```ts
 interface ClientConfig {
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: string | Readonly<Record<string, unknown>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -157,7 +157,7 @@ interface ClientConfig {
 
 ```ts
 interface FlammeConfig {
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: string | Readonly<Record<string, unknown>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
@@ -715,6 +715,18 @@ interface TextFixEdit {
 const INTROSPECTION_QUERY: unknown;
 ```
 
+### `matchesSchemaPath`
+
+`function` · `src/schema.ts`
+
+```ts
+function matchesSchemaPath(
+  projectDir: string,
+  schemaPath: string | readonly string[],
+  filePath: string,
+): boolean;
+```
+
 ### `readSchemaSourceForCompiler`
 
 `function` · `src/schema.ts`
@@ -723,6 +735,7 @@ const INTROSPECTION_QUERY: unknown;
 async function readSchemaSourceForCompiler(source: SchemaSource): Promise<{
   readonly sdl: string;
   readonly file: string;
+  readonly files?: readonly string[];
 }>;
 ```
 
@@ -762,7 +775,7 @@ interface SchemaIndexOptions {
 ```ts
 interface SchemaSource {
   readonly projectDir: string;
-  readonly schemaPath?: string;
+  readonly schemaPath?: string | readonly string[];
   readonly schema?: unknown;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;

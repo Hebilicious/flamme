@@ -65,8 +65,6 @@ export interface PluginState {
   contentHashes: Map<string, string>;
   /** In-memory emitted files keyed by `runtimeDir`-relative posix path (`artifacts/Info.ts`, `runtime.ts`, `routes.ts`). */
   emittedFiles: Map<string, string>;
-  /** Local schema file paths configured by the project or its clients. */
-  schemaFiles: Set<string>;
   /** Document names per source file, for the HMR ownership rule. */
   documentFiles: Map<string, Set<string>>;
   /**
@@ -107,7 +105,6 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     hashes: new Map(),
     contentHashes: new Map(),
     emittedFiles: new Map(),
-    schemaFiles: new Set(),
     documentFiles: new Map(),
     recordModules: new Map(),
     ownWrites: new Map(),

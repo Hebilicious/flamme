@@ -66,6 +66,7 @@ const VALUES = [
   'loadConfig',
   'loadNativeModule',
   'matchesAny',
+  'matchesSchemaPath',
   'missingCompilerMessage',
   'nativeConfig',
   'nativeModuleBuilt',

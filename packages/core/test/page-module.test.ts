@@ -282,14 +282,6 @@ describe('two pages with a colocated document file', () => {
     expect(compiled.diagnostics.map((entry) => entry.code)).toEqual([]);
   });
 
-  it('still reports FLM1010 for two documents a .gql import could not tell apart', async () => {
-    const compiled = await extract({
-      'src/one/Info.gql': 'query One { post(id: "1") { id } }',
-      'src/two/Info.gql': 'query Two { post(id: "2") { id } }',
-    });
-    expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
-  });
-
   it('does not report FLM1010 for two pages declaring the same document handle', async () => {
     const compiled = await extract({
       'src/pages/a/+page.gql': 'query A { post(id: "1") { id } }',
@@ -298,14 +290,6 @@ describe('two pages with a colocated document file', () => {
       'src/pages/b/+page.types.gql': 'query BTypes { post(id: "2") { id } }',
     });
     expect(compiled.diagnostics.map((entry) => entry.code)).toEqual([]);
-  });
-
-  it('does not exempt a name the documentFile pattern does not match', async () => {
-    const compiled = await extract({
-      'src/pages/a/+pagefoo.gql': 'query A { post(id: "1") { id } }',
-      'src/pages/b/+pagefoo.gql': 'query B { post(id: "2") { id } }',
-    });
-    expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1010']);
   });
 });
 

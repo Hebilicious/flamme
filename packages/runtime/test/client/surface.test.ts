@@ -3,6 +3,7 @@
  * failure modes, dedupe variants, `invalidate`, `set`, a custom lifecycle and the rollback a
  * teardown performs on an open optimistic layer.
  */
+import { reactive, ref } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 
 import { clientRequests } from '../../src/client.js';
@@ -11,6 +12,7 @@ import {
   Client,
   createClient,
   createFetchTransport,
+  createFragmentRef,
   createQueryLifecycle,
   defaultPlugins,
   type FragmentReference,
@@ -79,6 +81,26 @@ function subject(): { client: Client; mock: ReturnType<typeof createMockTranspor
   const mock = createMockTransport();
   const client = createClient({ fetch: mock.fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
   return { client, mock };
+}
+
+function waitForSpeciesName(
+  store: { subscribe(run: (result: QueryResult<InfoData>) => void): () => void },
+  expected: string,
+): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let stop: (() => void) | undefined;
+    let settled = false;
+    stop = store.subscribe((result) => {
+      if (!result.fetching && result.data?.species?.name === expected) {
+        settled = true;
+        stop?.();
+        resolve();
+      }
+    });
+    if (settled) {
+      stop();
+    }
+  });
 }
 
 const reference = { parent: SPECIES_1, variables: {} };
@@ -382,6 +404,297 @@ describe('the client surface', () => {
     off();
   });
 
+  it('subscribeFragment unwraps masked $key references from createFragmentRef and handles nullish references', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    await client.query<InfoData>(infoArtifact(), { variables: INFO_VARIABLES });
+
+    const sprite = spriteInfoArtifact();
+    const key = createFragmentRef(sprite, 1);
+    const seen: (string | undefined | null)[] = [];
+    const off = client.subscribeFragment(sprite, key, (result) => {
+      seen.push(result.data?.name ?? null);
+    });
+    expect(seen).toEqual(['Bulbasaur']);
+
+    client.cache.write({
+      selection: sprite.selection,
+      parent: SPECIES_1,
+      data: { __typename: 'Species', id: 1, name: 'Ivysaur', sprites: null },
+      variables: {},
+    });
+    client.flushNow();
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur']);
+    off();
+
+    const emptySeen: (SpeciesData | null)[] = [];
+    const offNull = client.subscribeFragment(sprite, null, (result) => {
+      emptySeen.push(result.data);
+    });
+    expect(emptySeen).toEqual([null]);
+    offNull();
+  });
+
+  it('writeFragment writes through masked $key, FragmentReference, or RecordId and notifies subscribers', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload() });
+    await client.query<InfoData>(infoArtifact(), { variables: INFO_VARIABLES });
+
+    const sprite = spriteInfoArtifact();
+    const key = createFragmentRef(sprite, 1);
+    const seen: (string | undefined)[] = [];
+    const off = client.subscribeFragment(sprite, key, (result) => {
+      seen.push(result.data?.name);
+    });
+    expect(seen).toEqual(['Bulbasaur']);
+
+    client.writeFragment(sprite, key, { name: 'Ivysaur' });
+    client.flushNow();
+    expect(client.readFragment(sprite, key).data?.name).toBe('Ivysaur');
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur']);
+
+    client.writeFragment(sprite, reference, { name: 'Mega Ivysaur' });
+    client.flushNow();
+    expect(client.readFragment(sprite, reference).data?.name).toBe('Mega Ivysaur');
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur', 'Mega Ivysaur']);
+
+    client.writeFragment(sprite, SPECIES_1, { name: 'Venusaur' });
+    client.flushNow();
+    expect(client.readFragment(sprite, reference).data?.name).toBe('Venusaur');
+    expect(seen).toEqual(['Bulbasaur', 'Ivysaur', 'Mega Ivysaur', 'Venusaur']);
+
+    client.writeFragment(sprite, null, { name: 'Ignored' });
+    expect(client.readFragment(sprite, key).data?.name).toBe('Venusaur');
+    off();
+  });
+
+  it('cache.refresh and cache.markTypeStale with { refetch: true } trigger active query refetch', async () => {
+    const { client, mock } = subject();
+    mock.respond('Info', { data: infoPayload({ id: 1, name: 'Bulbasaur', moveName: 'initial' }) });
+    mock.respond('Info', { data: infoPayload({ id: 2, name: 'Charmander', moveName: 'ember' }) });
+    const store1 = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: { id: 1 },
+    });
+    const store2 = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: { id: 2 },
+    });
+    const off1 = store1.subscribe(() => {});
+    const off2 = store2.subscribe(() => {});
+    await store1.send({ variables: { id: 1 } });
+    await store2.send({ variables: { id: 2 } });
+    expect(mock.requests).toHaveLength(2);
+
+    client.cache.refresh('Species:2');
+    client.flushNow();
+    expect(mock.requests).toHaveLength(2);
+
+    const refetched2 = waitForSpeciesName(store2, 'Charmeleon');
+    mock.respond('Info', { data: infoPayload({ id: 2, name: 'Charmeleon' }) });
+    client.cache.refresh('Species:2', { refetch: true });
+    client.flushNow();
+    await refetched2;
+    expect(mock.requests).toHaveLength(3);
+    expect(mock.requests.at(-1)?.variables).toEqual({ id: 2 });
+    expect(store2.state.data?.species?.name).toBe('Charmeleon');
+    expect(store1.state.data?.species?.name).toBe('Bulbasaur');
+
+    const typeRefetched1 = waitForSpeciesName(store1, 'Venusaur');
+    const typeRefetched2 = waitForSpeciesName(store2, 'Charizard');
+    mock.respond('Info', (request) => ({
+      data:
+        request.variables['id'] === 1
+          ? infoPayload({ id: 1, name: 'Venusaur' })
+          : infoPayload({ id: 2, name: 'Charizard' }),
+    }));
+    client.cache.markTypeStale('Species', { refetch: true });
+    client.flushNow();
+    await Promise.all([typeRefetched1, typeRefetched2]);
+    expect(mock.requests).toHaveLength(5);
+    expect(store1.state.data?.species?.name).toBe('Venusaur');
+    expect(store2.state.data?.species?.name).toBe('Charizard');
+
+    off2();
+    off1();
+  });
+
+  it('forwards per-operation context and headers through query, mutate, store.send, subscribe, and plugins', async () => {
+    const mock = createMockTransport();
+    const pluginSeen: {
+      readonly op: string;
+      readonly context: Readonly<Record<string, unknown>> | undefined;
+      readonly headers: Readonly<Record<string, string>> | undefined;
+    }[] = [];
+    const subRequests: {
+      readonly op: string;
+      readonly context: Readonly<Record<string, unknown>> | undefined;
+      readonly headers: Readonly<Record<string, string>> | undefined;
+    }[] = [];
+
+    let onSubOpen!: () => void;
+    const subOpened = new Promise<void>((resolve) => {
+      onSubOpen = resolve;
+    });
+    const client = createClient({
+      fetch: mock.fetch,
+      subscribe: (request) => {
+        subRequests.push({
+          op: request.operationName,
+          context: request.context,
+          headers: request.headers,
+        });
+        onSubOpen();
+        return () => {};
+      },
+      plugins: [
+        {
+          name: 'context-recorder',
+          beforeNetwork: (ctx) => {
+            pluginSeen.push({
+              op: ctx.artifact.name,
+              context: ctx.context,
+              headers: ctx.headers,
+            });
+          },
+        },
+      ],
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+    });
+
+    mock.respond('Info', { data: infoPayload() });
+    await client.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+      context: { skipAuth: true },
+      headers: { 'x-op': 'query' },
+    });
+
+    mock.respond('ToggleFavorite', { data: togglePayload(1, true) });
+    await client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      context: { csrf: 'm1' },
+      headers: { 'x-op': 'mutation' },
+    });
+
+    const store = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
+    mock.respond('Info', { data: infoPayload({ name: 'Ivysaur' }) });
+    await store.send({
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { source: 'store' },
+      headers: { 'x-op': 'send' },
+    });
+    store.cleanup();
+
+    const subArtifact = {
+      ...infoArtifact(),
+      name: 'SpeciesWatch',
+      kind: 'subscription' as const,
+      rootType: 'Subscription',
+    };
+    const closeSub = client.subscribe(subArtifact, {
+      variables: INFO_VARIABLES,
+      context: { channel: 'live' },
+      headers: { 'x-op': 'subscribe' },
+    });
+    await subOpened;
+    closeSub();
+
+    expect(pluginSeen).toEqual([
+      { op: 'Info', context: { skipAuth: true }, headers: { 'x-op': 'query' } },
+      { op: 'ToggleFavorite', context: { csrf: 'm1' }, headers: { 'x-op': 'mutation' } },
+      { op: 'Info', context: { source: 'store' }, headers: { 'x-op': 'send' } },
+      { op: 'SpeciesWatch', context: { channel: 'live' }, headers: { 'x-op': 'subscribe' } },
+    ]);
+    expect(
+      mock.requests.map((r) => ({ op: r.operationName, context: r.context, headers: r.headers })),
+    ).toEqual([
+      { op: 'Info', context: { skipAuth: true }, headers: { 'x-op': 'query' } },
+      { op: 'ToggleFavorite', context: { csrf: 'm1' }, headers: { 'x-op': 'mutation' } },
+      { op: 'Info', context: { source: 'store' }, headers: { 'x-op': 'send' } },
+    ]);
+    expect(subRequests).toEqual([
+      { op: 'SpeciesWatch', context: { channel: 'live' }, headers: { 'x-op': 'subscribe' } },
+    ]);
+
+    const plain = subject();
+    plain.mock.respond('ToggleFavorite', { data: togglePayload(1, true) });
+    await plain.client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      context: { fastPathBypass: true },
+      headers: { 'x-csrf': 'tok' },
+    });
+    expect(plain.mock.requests[0]?.context).toEqual({ fastPathBypass: true });
+    expect(plain.mock.requests[0]?.headers).toEqual({ 'x-csrf': 'tok' });
+  });
+
+  it('isolates in-flight dedupe by context/headers and preserves them on automatic cache refetch', async () => {
+    const { client, mock } = subject();
+    const cases: readonly {
+      readonly context?: Readonly<Record<string, unknown>>;
+      readonly headers?: Readonly<Record<string, string>>;
+    }[] = [
+      { context: { tenant: 'alpha' } },
+      { context: { tenant: 'alpha' } },
+      { context: { tenant: 'beta' } },
+      { headers: { Authorization: 'Bearer a' } },
+      { headers: { authorization: 'Bearer b' } },
+      { headers: { authorization: 'Bearer a' } },
+    ];
+    const pending = cases.map((extra) =>
+      client.query<InfoData>(infoArtifact(), {
+        variables: INFO_VARIABLES,
+        policy: 'NetworkOnly',
+        ...extra,
+      }),
+    );
+
+    mock.respond('Info', (request) => ({
+      data: infoPayload({
+        name:
+          typeof request.context?.['tenant'] === 'string'
+            ? request.context['tenant']
+            : (request.headers?.['Authorization'] ?? request.headers?.['authorization'] ?? 'other'),
+      }),
+    }));
+    const results = await Promise.all(pending);
+    expect(mock.requests).toHaveLength(5);
+    expect(results.map((r) => r.data?.species?.name)).toEqual([
+      'alpha',
+      'alpha',
+      'beta',
+      'Bearer a',
+      'Bearer b',
+      'Bearer a',
+    ]);
+
+    const store = client.observe<InfoData>({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+    });
+    const off = store.subscribe(() => {});
+    mock.respond('Info', { data: infoPayload({ name: 'TenantInit' }) });
+    await store.send({
+      variables: INFO_VARIABLES,
+      policy: 'NetworkOnly',
+      context: { tenant: 'sticky' },
+      headers: { 'x-tenant': 'sticky' },
+    });
+    const refetched = waitForSpeciesName(store, 'TenantRefetched');
+    mock.respond('Info', { data: infoPayload({ name: 'TenantRefetched' }) });
+    client.cache.refresh(SPECIES_1, { refetch: true });
+    client.flushNow();
+    await refetched;
+
+    expect(mock.requests.at(-1)?.context).toEqual({ tenant: 'sticky' });
+    expect(mock.requests.at(-1)?.headers).toEqual({ 'x-tenant': 'sticky' });
+    off();
+  });
+
   it('subscribeFragment preserves nested === identity, suppresses unchanged first dirty flush, and resets on clearData', async () => {
     const { client, mock } = subject();
     mock.respond('Info', { data: infoPayload() });
@@ -569,6 +882,86 @@ describe('the client surface', () => {
     other.dispose();
     expect(isClientDisposed(other)).toBe(true);
     expect(pluginsFor(other, 'query').map((plugin) => plugin.name)).toContain('cachePlugin');
+  });
+
+  it('works inside Vue ref() and reactive() without Proxy invariant or private-field errors', async () => {
+    const mock = createMockTransport();
+    let emit: (value: TransportResponse) => void = noop;
+    const raw = createClient({
+      fetch: mock.fetch,
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+      subscribe: (_request, handlers) => {
+        emit = (value) => handlers.next(value);
+        return () => {};
+      },
+    });
+    const clientRef = ref(raw);
+    const holder = reactive({ client: raw });
+    expect(clientRef.value).toBe(raw);
+    expect(holder.client).toBe(raw);
+
+    mock.respond('Info', { data: infoPayload() });
+    const queryResult = await clientRef.value.query<InfoData>(infoArtifact(), {
+      variables: INFO_VARIABLES,
+    });
+    expect(queryResult.data?.species?.name).toBe('Bulbasaur');
+
+    mock.respond('ToggleFavorite', { data: togglePayload(1, true) });
+    const mutateResult = await holder.client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+    });
+    expect(mutateResult.data?.toggleFavorite?.species?.favorite).toBe(true);
+
+    const subArtifact = {
+      ...infoArtifact(),
+      name: 'InfoStream',
+      kind: 'subscription' as const,
+      hash: 'vue-ref-sub-hash',
+      raw: 'subscription InfoStream { species { id } }',
+      rootType: 'Subscription',
+    };
+    const seen: (string | undefined)[] = [];
+    let onOpen!: () => void;
+    let onPayload!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      onOpen = resolve;
+    });
+    const delivered = new Promise<void>((resolve) => {
+      onPayload = resolve;
+    });
+    const off = clientRef.value.subscribe(
+      subArtifact,
+      { variables: INFO_VARIABLES },
+      {
+        next: (result) => seen.push(result.data?.species?.name),
+        open: () => onOpen(),
+        payload: () => onPayload(),
+      },
+    );
+    await opened;
+    emit({ data: infoPayload({ moveName: 'live' }) });
+    await delivered;
+    off();
+    expect(seen).toContain('Bulbasaur');
+
+    clientRef.value.dispose();
+    expect(isClientDisposed(raw)).toBe(true);
+  });
+
+  it('resolves internals through a forwarding JS Proxy wrapper', async () => {
+    const { client, mock } = subject();
+    const proxied = new Proxy(client, {
+      get(target, property, receiver): unknown {
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    mock.respond('Info', { data: infoPayload() });
+    const queried = await proxied.query<InfoData>(infoArtifact(), { variables: INFO_VARIABLES });
+    expect(queried.data?.species?.name).toBe('Bulbasaur');
+    expect(proxied.readQuery(infoArtifact(), INFO_VARIABLES).data?.species?.name).toBe('Bulbasaur');
+    proxied.dispose();
+    expect(isClientDisposed(proxied)).toBe(true);
   });
 
   it('marshalInputs keeps an explicitly undefined variable from shadowing the default', () => {

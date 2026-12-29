@@ -84,25 +84,33 @@ fn two_page_documents_with_the_graphql_extension_are_not_ambiguous() {
     dispose(&root);
 }
 
-/// The exemption covers the convention's own file names, not a basename collision
-/// between documents a project wrote by hand: `FLM1010` still fires for those.
+/// Two hand-written documents in different directories with the same basename compile without
+/// `FLM1010` and receive disambiguated `ambient.d.ts` module declarations.
 #[test]
-fn two_hand_written_documents_of_one_basename_are_still_ambiguous() {
+fn two_hand_written_documents_of_one_basename_disambiguate_in_ambient() {
     let root = scratch("hand-written");
     fs::create_dir_all(root.join("src/a")).expect("mkdir a");
     fs::create_dir_all(root.join("src/b")).expect("mkdir b");
     fs::write(root.join("src/a/Info.graphql"), "query HandA {\n  species(id: 3) {\n    id\n  }\n}\n")
         .expect("write a");
     fs::write(root.join("src/b/Info.graphql"), "query HandB {\n  species(id: 4) {\n    id\n  }\n}\n")
-        .expect("write b");    let response = flamme_core::compile_project(&request(&root));
-    assert_eq!(codes(&response), vec!["FLM1010"], "the ambiguity is reported");
+        .expect("write b");
+    let response = flamme_core::compile_project(&request(&root));
+    assert!(response.diagnostics.is_empty(), "no FLM1010: {:?}", codes(&response));
+    let ambient = &response
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    assert!(ambient.contains("declare module '*/a/Info.graphql'"));
+    assert!(ambient.contains("declare module '*/b/Info.graphql'"));
     dispose(&root);
 }
 
-/// Under a Nuxt pages/layouts tree (`routing.convention: "nuxt"`), only `*.page.<ext>` under
-/// `pages_dir` and `*.layout.<ext>` under `layouts_dir` are exempt from `FLM1010`; plain `.gql`
-/// documents in `app/pages/` are standalone queries/fragments and still report `FLM1010` when two
-/// share a basename.
+/// Under a Nuxt pages/layouts tree (`routing.convention: "nuxt"`), `*.page.<ext>` under
+/// `pages_dir` and `*.layout.<ext>` under `layouts_dir` are excluded from `ambient.d.ts`, while
+/// plain `.gql` documents in `app/pages/` stay standalone and disambiguate when sharing a basename.
 #[test]
 fn two_nuxt_page_documents_of_one_basename_are_not_ambiguous() {
     let root = scratch("nuxt-pages");
@@ -135,11 +143,15 @@ fn two_nuxt_page_documents_of_one_basename_are_not_ambiguous() {
     nuxt.config.routing.pages_dir = "app/pages".into();
     nuxt.config.routing.convention = "nuxt".into();
     let response = flamme_core::compile_project(&nuxt);
-    assert!(
-        response.diagnostics.is_empty(),
-        "no FLM1010 for *.page.gql or *.layout.gql: {:?}",
-        codes(&response)
-    );
+    assert!(response.diagnostics.is_empty(), "{:?}", codes(&response));
+    let nuxt_ambient = &response
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    assert!(!nuxt_ambient.contains("[id].page.gql"));
+    assert!(!nuxt_ambient.contains("index.layout.gql"));
 
     fs::write(
         root.join("app/pages/species/Card.gql"),
@@ -152,20 +164,14 @@ fn two_nuxt_page_documents_of_one_basename_are_not_ambiguous() {
     )
     .expect("write card b");
     let response = flamme_core::compile_project(&nuxt);
-    assert_eq!(
-        codes(&response),
-        vec!["FLM1010"],
-        "plain standalone .gql files in app/pages/ still report FLM1010"
-    );
-
-    let mut flamme = request(&root);
-    flamme.config.include = vec!["app/**/*.gql".into()];
-    flamme.config.routing.pages_dir = "app/pages".into();
-    let response = flamme_core::compile_project(&flamme);
-    assert_eq!(
-        codes(&response),
-        vec!["FLM1010", "FLM1010", "FLM1010"],
-        "Flamme's own convention still reports all three duplicate basenames"
-    );
+    assert!(response.diagnostics.is_empty(), "{:?}", codes(&response));
+    let card_ambient = &response
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    assert!(card_ambient.contains("declare module '*/species/Card.gql'"));
+    assert!(card_ambient.contains("declare module '*/moves/Card.gql'"));
     dispose(&root);
 }

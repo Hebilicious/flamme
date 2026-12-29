@@ -50,7 +50,7 @@ use support::{fixture, reanchor_fixture_path};
 /// The FLM codes this corpus proves byte-identical.
 const COVERED_CODES: &[&str] = &[
     "FLM1001", "FLM1002", "FLM1003", "FLM1004", "FLM1005", "FLM1006", "FLM1007", "FLM1008",
-    "FLM1009", "FLM1010", "FLM1011", "FLM1012", "FLM1013", "FLM1014", "FLM1015", "FLM1016",
+    "FLM1009", "FLM1011", "FLM1012", "FLM1013", "FLM1014", "FLM1015", "FLM1016",
     "FLM1019", "FLM1020", "FLM1021", "FLM1023", "FLM1024", "FLM1026", "FLM1027", "FLM1031",
     "FLM1062", "FLM1071", "FLM1072", "FLM1073", "FLM2002",
 ];
@@ -474,4 +474,264 @@ fn unported_rules_are_named() {
         .expect("ported");
     assert_eq!(COVERED_GRAPHQL_RULES[overlap - 1], "VariablesInAllowedPositionRule");
     assert_eq!(COVERED_GRAPHQL_RULES[overlap + 1], "UniqueInputFieldNamesRule");
+}
+
+#[test]
+fn case_insensitive_artifact_filename_collisions_report_flm1020() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Milestone { id: ID! title: String! }\ntype Query { milestone: Milestone }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let compile = |sources: &[(&str, &str)]| {
+        let files: Vec<_> = sources
+            .iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: (*rel).into(),
+                absolute: format!("/project/{rel}"),
+                text: (*text).into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect();
+        support::compile_with(&files, &config, &schema, Default::default())
+    };
+    for (first, second, sources) in [
+        (
+            "src/Milestone.fragment.gql",
+            "src/milestone.query.gql",
+            &[
+                ("src/milestone.query.gql", "query milestone { milestone { id ...Milestone } }"),
+                ("src/Milestone.fragment.gql", "fragment Milestone on Milestone { title }"),
+            ][..],
+        ),
+        (
+            "src/a.gql",
+            "src/b.gql",
+            &[
+                ("src/a.gql", "query getMilestone { milestone { id } }"),
+                ("src/b.gql", "query GetMilestone { milestone { id } }"),
+            ][..],
+        ),
+        (
+            "src/a.gql",
+            "src/b.gql",
+            &[
+                ("src/q.gql", "query Q { milestone { id ...itemCard ...ItemCard } }"),
+                ("src/a.gql", "fragment itemCard on Milestone { title }"),
+                ("src/b.gql", "fragment ItemCard on Milestone { id }"),
+            ][..],
+        ),
+    ] {
+        let response = compile(sources);
+        let collisions: Vec<&Diagnostic> =
+            response.diagnostics.iter().filter(|d| d.code == "FLM1020").collect();
+        assert_eq!(collisions.len(), 1, "{:?}", response.diagnostics);
+        assert_eq!(collisions[0].location.file, second);
+        let related = collisions[0].related.as_ref().expect("related location");
+        assert_eq!(related.len(), 1);
+        assert_eq!(related[0].location.file, first);
+        assert!(response.files.is_empty());
+    }
+    let clean = compile(&[
+        ("src/milestone.query.gql", "query milestone { milestone { id ...MilestoneDetail } }"),
+        ("src/MilestoneDetail.gql", "fragment MilestoneDetail on Milestone { title }"),
+    ]);
+    assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
+}
+
+#[test]
+fn same_basename_files_across_folders_compile_without_flm1010_and_disambiguate_ambient() {
+    let root = std::env::temp_dir().join(format!("flamme-flm256-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let write = |rel: &str, text: &str| {
+        let full = root.join(rel);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, text).unwrap();
+    };
+    let sdl = "type Item { id: ID! name: String! }\ntype Query { item: Item }";
+    write("schema.graphql", sdl);
+    write("src/teams/Details.vue", "<template><div /></template>\n");
+    write("src/teams/Other.vue", "<template><div /></template>\n");
+    write("src/teams/Details.gql", "fragment TeamDetails on Item { id }\n");
+    write("src/users/Details.vue", "<template><div /></template>\n");
+    write("src/users/Other.vue", "<template><div /></template>\n");
+    write("src/users/Details.gql", "fragment UserDetails on Item { name }\n");
+    write("src/a/shared/get.gql", "query GetA { item { id ...TeamDetails } }\n");
+    write("src/b/shared/get.gql", "query GetB { item { id ...UserDetails } }\n");
+    write("Info.gql", "query RootInfo { item { id } }\n");
+    write("src/nested/Info.gql", "query NestedInfo { item { name } }\n");
+    let root_posix = flamme_core::offsets::to_posix(&root.to_string_lossy());
+    let response = flamme_core::compile_project(&flamme_core::request::CompileRequest {
+        route_documents: None,
+        config: flamme_core::RustConfig {
+            project_dir: root_posix.clone(),
+            runtime_dir: format!("{root_posix}/.flamme"),
+            include: vec!["Info.gql".into(), "src/**/*.{gql,graphql,vue}".into()],
+            fragment_ownership: "auto".into(),
+            ..Default::default()
+        },
+        schema: flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() },
+        files: None,
+        options: Default::default(),
+        persisted_committed: None,
+        persisted_path: None,
+        cache: None,
+        sources: None,
+    });
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+    let ambient = &response
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    for expected in [
+        "declare module '*/teams/Details.gql'",
+        "declare module '*/users/Details.gql'",
+        "declare module '*/a/shared/get.gql'",
+        "declare module '*/b/shared/get.gql'",
+        "declare module '*/nested/Info.gql'",
+    ] {
+        assert!(ambient.contains(expected), "missing {expected} in:\n{ambient}");
+    }
+    assert!(!ambient.contains("declare module '*/Details.gql'"));
+    assert!(!ambient.contains("declare module '*/Info.gql'"));
+}
+
+#[test]
+fn flm1023_skips_root_types_and_unmasked_spreads_and_checks_id_field_for_hint() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "\
+schema { query: RootQuery mutation: RootMutation subscription: RootSubscription }
+enum TagId { A B }
+type RootQuery { pageInfo: PageInfo! unkeyedWithId: UnkeyedWithId! enumId: EnumId! }
+type RootMutation { ok: Boolean! }
+type RootSubscription { tick: Int! }
+type PageInfo { hasNextPage: Boolean! endCursor: String }
+type UnkeyedWithId { id: ID! label: String! }
+type EnumId { id: TagId! label: String! }
+"
+        .into(),
+        file: "schema.graphql".into(),
+    };
+    let compile = |config: flamme_core::RustConfig, sources: &[(&str, &str)]| {
+        let files: Vec<_> = sources
+            .iter()
+            .map(|(rel, text)| flamme_core::extract::SourceFile {
+                relative: (*rel).into(),
+                absolute: format!("/project/{rel}"),
+                text: (*text).into(),
+                size: text.len() as u64,
+                mtime_ms: 0.0,
+            })
+            .collect();
+        support::compile_with(&files, &config, &schema, Default::default())
+    };
+
+    let root_and_unmasked = compile(
+        flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() },
+        &[
+            ("src/Q.gql", "query Q { ...RootQ pageInfo { ...PageInfoFields @mask_disable } }"),
+            ("src/M.gql", "mutation M { ...RootM }"),
+            ("src/S.gql", "subscription S { ...RootS }"),
+            ("src/RootQ.gql", "fragment RootQ on RootQuery { pageInfo { hasNextPage } }"),
+            ("src/RootM.gql", "fragment RootM on RootMutation { ok }"),
+            ("src/RootS.gql", "fragment RootS on RootSubscription { tick }"),
+            ("src/PageInfoFields.gql", "fragment PageInfoFields on PageInfo { hasNextPage }"),
+        ],
+    );
+    let flm1023: Vec<&Diagnostic> =
+        root_and_unmasked.diagnostics.iter().filter(|d| d.code == "FLM1023").collect();
+    assert!(flm1023.is_empty(), "{:?}", flm1023);
+
+    let default_disabled = compile(
+        flamme_core::RustConfig {
+            project_dir: "/project".into(),
+            default_fragment_masking: "disable".into(),
+            ..Default::default()
+        },
+        &[
+            (
+                "src/Q.gql",
+                "query Q { pageInfo { ...PageInfoUnmasked ...PageInfoMasked @mask_enable } }",
+            ),
+            ("src/PageInfoUnmasked.gql", "fragment PageInfoUnmasked on PageInfo { hasNextPage }"),
+            ("src/PageInfoMasked.gql", "fragment PageInfoMasked on PageInfo { endCursor }"),
+        ],
+    );
+    let disabled_warnings: Vec<&Diagnostic> =
+        default_disabled.diagnostics.iter().filter(|d| d.code == "FLM1023").collect();
+    assert_eq!(disabled_warnings.len(), 1, "{:?}", disabled_warnings);
+    assert!(disabled_warnings[0].message.contains("PageInfoMasked"));
+    let page_info_hint = disabled_warnings[0].hint.as_deref().expect("hint");
+    assert!(!page_info_hint.contains("keys: [\"id\"]"), "unexpected id hint: {page_info_hint}");
+    assert!(page_info_hint.contains("@mask_disable"), "hint missing @mask_disable: {page_info_hint}");
+
+    let custom_default_keys = compile(
+        flamme_core::RustConfig {
+            project_dir: "/project".into(),
+            default_keys: vec!["uuid".into()],
+            ..Default::default()
+        },
+        &[
+            ("src/Q.gql", "query Q { unkeyedWithId { ...WithIdFields } enumId { ...EnumIdFields } }"),
+            ("src/WithIdFields.gql", "fragment WithIdFields on UnkeyedWithId { label }"),
+            ("src/EnumIdFields.gql", "fragment EnumIdFields on EnumId { label }"),
+        ],
+    );
+    let with_id_warnings: Vec<&Diagnostic> =
+        custom_default_keys.diagnostics.iter().filter(|d| d.code == "FLM1023").collect();
+    assert_eq!(with_id_warnings.len(), 2, "{:?}", with_id_warnings);
+    let scalar_id_hint = with_id_warnings
+        .iter()
+        .find(|d| d.message.contains("UnkeyedWithId"))
+        .and_then(|d| d.hint.as_deref())
+        .expect("scalar id hint");
+    assert!(scalar_id_hint.contains("keys: [\"id\"]"), "expected id hint: {scalar_id_hint}");
+    let enum_id_hint = with_id_warnings
+        .iter()
+        .find(|d| d.message.contains("EnumId"))
+        .and_then(|d| d.hint.as_deref())
+        .expect("enum id hint");
+    assert!(!enum_id_hint.contains("keys: [\"id\"]"), "unexpected enum id hint: {enum_id_hint}");
+}
+
+#[test]
+fn empty_vue_files_skip_flm1069_and_unused_fragments_warn_while_emitting_artifacts() {
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Species { id: ID! name: String! }\ntype Query { species: Species }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let files: Vec<_> = [
+        ("src/Empty.vue", ""),
+        ("src/Blank.vue", "   \n\t\n"),
+        ("src/CacheCard.gql", "fragment CacheCard on Species { id name }"),
+    ]
+    .into_iter()
+    .map(|(rel, text)| flamme_core::extract::SourceFile {
+        relative: rel.into(),
+        absolute: format!("/project/{rel}"),
+        text: text.into(),
+        size: text.len() as u64,
+        mtime_ms: 0.0,
+    })
+    .collect();
+    let response = support::compile_with(&files, &config, &schema, Default::default());
+    assert!(
+        response.diagnostics.iter().all(|d| d.code != "FLM1069"),
+        "unexpected FLM1069: {:?}",
+        response.diagnostics
+    );
+    let unused: Vec<&Diagnostic> =
+        response.diagnostics.iter().filter(|d| d.code == "FLM1002").collect();
+    assert_eq!(unused.len(), 1, "{:?}", response.diagnostics);
+    assert_eq!(unused[0].severity, flamme_core::diagnostics::Severity::Warning);
+    assert!(
+        response.files.iter().any(|file| file.path == "artifacts/CacheCard.ts"),
+        "standalone fragment artifact missing: {:?}",
+        response.files.iter().map(|file| &file.path).collect::<Vec<_>>()
+    );
 }

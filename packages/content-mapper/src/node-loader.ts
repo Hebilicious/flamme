@@ -18,6 +18,7 @@ import {
   hasDocumentExtension,
   hasErrors,
   loadConfig,
+  matchesSchemaPath,
   type CompiledArtifact,
   type ResolvedConfig,
 } from '@flamme-graphql/core';
@@ -83,27 +84,26 @@ function readinessHelpers(moduleText: string | undefined): readonly string[] {
   return names;
 }
 
-function schemaFilesOf(config: ResolvedConfig): Set<string> {
-  const out = new Set<string>();
-  const add = (raw: string | undefined): void => {
+function isSchemaFile(config: ResolvedConfig, filePath: string): boolean {
+  const matches = (raw: string | readonly string[] | undefined): boolean => {
+    if (raw === undefined) {
+      return false;
+    }
     if (
-      raw !== undefined &&
-      !/^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)
+      typeof raw === 'string' &&
+      /^\s*(schema|type|interface|union|enum|input|scalar|directive|extend)\b/mu.test(raw)
     ) {
-      out.add(normalize(resolve(config.projectDir, raw)));
+      return false;
     }
+    return matchesSchemaPath(config.projectDir, raw, filePath);
   };
-  add(config.schemaPath);
-  if (typeof config.schema === 'string') {
-    add(config.schema);
+  if (matches(config.schemaPath) || (typeof config.schema === 'string' && matches(config.schema))) {
+    return true;
   }
-  for (const client of clientsOf(config)) {
-    add(client.schemaPath);
-    if (typeof client.schema === 'string') {
-      add(client.schema);
-    }
-  }
-  return out;
+  return clientsOf(config).some(
+    (client) =>
+      matches(client.schemaPath) || (typeof client.schema === 'string' && matches(client.schema)),
+  );
 }
 
 function artifactRelPath(artifact: CompiledArtifact): string {
@@ -157,7 +157,6 @@ export function createNodeLoaderHooks(
   files: ReadonlyMap<string, string>,
 ): FlammeNodeLoaderHooks {
   const extensions = documentExtensionsOf(config.routing);
-  const schemaFiles = schemaFilesOf(config);
   const projectAnchorUrl = pathToFileURL(join(config.projectDir, 'package.json')).href;
   const byFile = new Map<string, CompiledArtifact[]>();
   for (const artifact of artifacts) {
@@ -218,7 +217,7 @@ export function createNodeLoaderHooks(
               shortCircuit: true,
             };
           }
-          if (schemaFiles.has(filePath)) {
+          if (isSchemaFile(config, filePath)) {
             return { format: 'module', source: 'export {};\n', shortCircuit: true };
           }
         }

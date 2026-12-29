@@ -368,8 +368,7 @@ export function routingPagesPrefix(config: ResolvedConfig): string {
  * The configured colocated document file name for one role, with its default.
  *
  * These files are the routing convention's own documents: nothing imports them by
- * path, so two pages may each carry a `+page.gql` without the basename ambiguity
- * FLM1010 reports for imported `.gql` files.
+ * path, so `.flamme/ambient.d.ts` excludes them.
  */
 export function routingDocumentName(config: ResolvedConfig, role: 'page' | 'layout'): string {
   const routing = config.routing;

@@ -346,7 +346,8 @@ fn graphql_value_text(value: &GraphQLValue) -> String {
 }
 
 /// One selection, its field and fragment maps sorted by key.
-fn selection_lit(selection: &SubscriptionSelection) -> Lit {
+fn selection_lit(selection: &SubscriptionSelection, include_abstract: bool) -> Lit {
+    let emit_abstract = include_abstract && !selection.abstract_fields.is_empty();
     let mut fields: Vec<(&str, &FieldSpec)> = selection.fields.iter().collect();
     fields.sort_by(|a, b| compare_names(a.0, b.0));
     let mut fragments: Vec<(&str, &FragmentSpec)> = selection.fragments.iter().collect();
@@ -363,7 +364,8 @@ fn selection_lit(selection: &SubscriptionSelection) -> Lit {
             })
             .collect()),
     )];
-    if !fields.is_empty()
+    if !emit_abstract
+        && !fields.is_empty()
         && fields.iter().all(|(name, field)| {
             field.key_raw == *name
                 && field.selection.is_none()
@@ -391,6 +393,25 @@ fn selection_lit(selection: &SubscriptionSelection) -> Lit {
                 .map(|(index, (name, alias))| LitEntry {
                     key: (*name).to_string(),
                     value: fragment_alias_lit(alias),
+                    sep: index > 0,
+                })
+                .collect()),
+        ));
+    }
+    if emit_abstract {
+        let mut names: Vec<&str> = selection.abstract_fields.keys();
+        names.sort_by(|a, b| compare_names(a, b));
+        entries.push(sep_entry(
+            "abstractFields",
+            obj(names
+                .into_iter()
+                .enumerate()
+                .map(|(index, name)| LitEntry {
+                    key: name.to_string(),
+                    value: selection_lit(
+                        selection.abstract_fields.get(name).expect("key from keys()"),
+                        true,
+                    ),
                     sep: index > 0,
                 })
                 .collect()),
@@ -535,9 +556,11 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.abstract_has_required == Some(true) {
         entries.push(entry("abstractHasRequired", bool_lit(true)));
     }
+    let mut emitted_abstract = false;
     if spec.abstract_ == Some(true) {
         if let Some(branches) = &spec.abstract_fields {
             if !branches.is_empty() {
+                emitted_abstract = true;
                 let mut names: Vec<&str> = branches.keys();
                 names.sort_by(|a, b| compare_names(a, b));
                 entries.push(entry("abstract", bool_lit(true)));
@@ -550,6 +573,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
                             key: name.to_string(),
                             value: selection_lit(
                                 branches.get(name).expect("key from keys()"),
+                                true,
                             ),
                             sep: index > 0,
                         })
@@ -566,7 +590,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.selection.is_some() && !early_loading {
         entries.push(sep_entry(
             "selection",
-            selection_lit(spec.selection.as_ref().expect("selection present")),
+            selection_lit(spec.selection.as_ref().expect("selection present"), !emitted_abstract),
         ));
     }
     if let Some(loading) = &spec.loading {
@@ -592,7 +616,7 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.selection.is_some() && early_loading {
         entries.push(sep_entry(
             "selection",
-            selection_lit(spec.selection.as_ref().expect("selection present")),
+            selection_lit(spec.selection.as_ref().expect("selection present"), !emitted_abstract),
         ));
     }
     if let Some(list) = &spec.list {
@@ -897,7 +921,7 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
     if document.optimistic_keys == Some(true) {
         entries.push(entry("optimisticKeys", bool_lit(true)));
     }
-    entries.push(sep_entry("selection", selection_lit(&document.selection)));
+    entries.push(sep_entry("selection", selection_lit(&document.selection, true)));
     if document.kind != ArtifactKind::Fragment || !document.input.fields.is_empty() {
         entries.push(sep_entry("input", input_lit(&document.input)));
     }
@@ -1460,8 +1484,19 @@ fn deferred_target(document: &IrDocument, spec: &DeferredSpec) -> DeferredTarget
     let mut keys: Vec<String> = Vec::new();
     if let Some(selection) = selection {
         for (key, field) in selection.fields.iter() {
-            if field.defer.as_ref().map(|defer| defer.label == spec.label).unwrap_or(false) {
+            if field.defer.as_ref().map(|defer| defer.label == spec.label).unwrap_or(false)
+                && !keys.iter().any(|existing| existing == key)
+            {
                 keys.push(key.to_string());
+            }
+        }
+        for branch in selection.abstract_fields.values() {
+            for (key, field) in branch.fields.iter() {
+                if field.defer.as_ref().map(|defer| defer.label == spec.label).unwrap_or(false)
+                    && !keys.iter().any(|existing| existing == key)
+                {
+                    keys.push(key.to_string());
+                }
             }
         }
     }
@@ -1475,7 +1510,14 @@ fn selection_at_path<'a>(
 ) -> Option<&'a SubscriptionSelection> {
     let mut current: Option<&SubscriptionSelection> = Some(selection);
     for part in path {
-        let field = current.and_then(|current| current.fields.get(part));
+        let field = current.and_then(|current| {
+            current.fields.get(part).or_else(|| {
+                current
+                    .abstract_fields
+                    .values()
+                    .find_map(|branch| branch.fields.get(part))
+            })
+        });
         current = field.and_then(|field| field.selection.as_ref());
     }
     current
@@ -1499,7 +1541,14 @@ fn path_object_type(
     let mut expression = base_type.to_string();
     let mut current: Option<&SubscriptionSelection> = Some(selection);
     for part in path {
-        let field = current.and_then(|current| current.fields.get(part));
+        let field = current.and_then(|current| {
+            current.fields.get(part).or_else(|| {
+                current
+                    .abstract_fields
+                    .values()
+                    .find_map(|branch| branch.fields.get(part))
+            })
+        });
         let key = json_string(part);
         let access = if is_abstract_selection(current) {
             format!("Extract<{expression}, {{ readonly {}?: unknown }}>[{key}]", quote_if_needed(part))
@@ -1883,16 +1932,30 @@ fn render_type(
         lines.push(format!("{}readonly __id: string;", tab(depth + 1)));
     }
     for (name, field) in selection.fields.iter() {
-        let injected = is_injected_typename(field);
-        if name == "__typename" && injected && (mode != Mode::Unmasked || branch_type.is_some()) {
-            continue;
-        }
-        if name == "__typename" && injected && branch_type.is_none() && mode == Mode::Unmasked {
-            lines.push(format!(
-                "{}readonly __typename: {};",
-                tab(depth + 1),
-                typename_type(type_name, context)
-            ));
+        let is_unaliased_typename =
+            name == "__typename" && field.key_raw == "__typename" && field.selection.is_none();
+        if is_unaliased_typename {
+            if branch_type.is_some() {
+                continue;
+            }
+            if mode == Mode::Unmasked || field.visible == Some(true) {
+                let optional = field
+                    .directives
+                    .as_ref()
+                    .map(|directives| {
+                        directives.iter().any(|directive| {
+                            directive.name == "include" || directive.name == "skip"
+                        })
+                    })
+                    .unwrap_or(false)
+                    || mode == Mode::Partial;
+                lines.push(format!(
+                    "{}readonly __typename{}: {};",
+                    tab(depth + 1),
+                    if optional { "?" } else { "" },
+                    typename_type(type_name, context)
+                ));
+            }
             continue;
         }
         let rendered = render_field(
@@ -2219,7 +2282,7 @@ fn render_field(
     addressable: bool,
 ) -> Option<String> {
     let visible = field.visible == Some(true) || name == "__typename";
-    if mode != Mode::Unmasked && !visible && field.selection.is_none() {
+    if mode != Mode::Unmasked && !visible {
         return None;
     }
     if mode == Mode::Frame
@@ -2227,11 +2290,7 @@ fn render_field(
         && (field.selection.is_none()
             || field.loading.as_ref().map(|loading| loading.kind == "value").unwrap_or(false))
     {
-        return if visible || name == "__typename" {
-            Some(format!("{}readonly {}: LoadingType;", tab(depth), quote_if_needed(name)))
-        } else {
-            None
-        };
+        return Some(format!("{}readonly {}: LoadingType;", tab(depth), quote_if_needed(name)));
     }
 
     let optional = field
@@ -2245,9 +2304,6 @@ fn render_field(
         .unwrap_or(false);
     let deferred = field.defer.as_ref().map(|defer| defer.kind == "fragment").unwrap_or(false);
     let body = render_field_type(field, mode, context, depth, root_field, addressable);
-    if mode != Mode::Unmasked && !visible && body == EMPTY_OBJECT {
-        return None;
-    }
     let comment = key_comment(name, field, context);
     let prefix = match comment {
         Some(comment) => format!("{}{}\n", tab(depth), comment),
@@ -2356,7 +2412,7 @@ fn render_field_type(
                 object_list_id,
             );
         }
-        let leaf = leaf_ts_type(named, context);
+        let leaf = leaf_ts_type(named, context.schema, context.config);
         if mode == Mode::Data && field.loading.is_some() && field.selection.is_none() {
             return format!("LoadingType | {leaf}");
         }
@@ -2466,17 +2522,17 @@ fn apply_wrappers(
 }
 
 /// A named type's TypeScript rendering (§9.1).
-fn leaf_ts_type(name: &str, context: &TypeContext) -> String {
-    if let Some(configured) = context.config.scalars.get(name) {
+fn leaf_ts_type(name: &str, schema: &SchemaIndex, config: &RustConfig) -> String {
+    if let Some(configured) = config.scalars.get(name) {
         return configured.type_name.clone().unwrap_or_default();
     }
     if let Some(built_in) = built_in_scalar(name) {
         return built_in.to_string();
     }
-    if context.schema.enums.get(name).is_some() {
+    if schema.enums.get(name).is_some() {
         return format!("{name}$options");
     }
-    if context.schema.input_types.get(name).is_some() {
+    if schema.input_types.get(name).is_some() {
         return name.to_string();
     }
     "unknown".to_string()
@@ -2497,7 +2553,7 @@ fn ts_type_of_type_string(text: &str, context: Option<&TypeContext>) -> String {
     let node = safe_parse_type(text);
     let base = |named: &str| -> String {
         match context {
-            Some(context) => leaf_ts_type(named, context),
+            Some(context) => leaf_ts_type(named, context.schema, context.config),
             None => built_in_scalar(named).unwrap_or("unknown").to_string(),
         }
     };
@@ -2913,74 +2969,167 @@ pub fn emit_enums(schema: &SchemaIndex) -> String {
 }
 
 /// Input object interfaces for every input type (§9.1).
-pub fn emit_inputs(schema: &SchemaIndex) -> String {
-    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+pub fn emit_inputs(schema: &SchemaIndex, config: &RustConfig) -> String {
     let mut names: Vec<&str> = schema.input_types.keys();
     names.sort_by(|a, b| compare_names(a, b));
+    let mut enums: Vec<String> = Vec::new();
+    let mut scalar_imports: Vec<(&str, &str, bool)> = Vec::new();
+    let mut body: Vec<String> = Vec::new();
     for name in names {
-        lines.push(format!("export interface {name} {{"));
+        body.push(format!("export interface {name} {{"));
         let fields = schema.input_types.get(name).cloned().unwrap_or_default();
         let mut field_names: Vec<&str> = fields.keys();
         field_names.sort_by(|a, b| compare_names(a, b));
         for field in field_names {
             let text = fields.get(field).cloned().unwrap_or_else(|| "String".into());
             let optional = !text.ends_with('!');
-            lines.push(format!(
+            let node = safe_parse_type(&text);
+            let named = node.named_type().name.value.as_str();
+            if let Some(configured) = config.scalars.get(named) {
+                if let (Some(module), Some(type_name)) =
+                    (configured.module.as_deref(), configured.type_name.as_deref())
+                    && is_identifier(type_name)
+                {
+                    scalar_imports.push((type_name, module, configured.default == Some(true)));
+                }
+            } else if built_in_scalar(named).is_none() && schema.enums.get(named).is_some() {
+                enums.push(named.to_string());
+            }
+            body.push(format!(
                 "  readonly {field}{}: {};",
                 if optional { "?" } else { "" },
-                ts_input_type(&text, schema)
+                ts_input_type(&node, schema, config)
             ));
         }
-        lines.push("}".into());
+        body.push("}".into());
+        body.push(String::new());
+    }
+    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    let mut imports: Vec<String> = Vec::new();
+    enums.sort_by(|a, b| compare_names(a, b));
+    enums.dedup();
+    if !enums.is_empty() {
+        let imported: Vec<String> = enums.iter().map(|entry| format!("{entry}$options")).collect();
+        imports.push(format!("import type {{ {} }} from './enums'", imported.join(", ")));
+    }
+    scalar_imports.sort_by(|a, b| {
+        compare_names(a.0, b.0)
+            .then_with(|| compare_names(a.1, b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    scalar_imports.dedup();
+    for (type_name, module, is_default) in scalar_imports {
+        if is_default {
+            imports.push(format!("import type {type_name} from '{module}'"));
+        } else {
+            imports.push(format!("import type {{ {type_name} }} from '{module}'"));
+        }
+    }
+    if !imports.is_empty() {
+        lines.extend(imports);
         lines.push(String::new());
     }
+    lines.extend(body);
     format!("{}\n", lines.join("\n").trim_end())
 }
 
 /// The TS type of one input-object field's GraphQL type string.
-fn ts_input_type(text: &str, schema: &SchemaIndex) -> String {
-    let node = safe_parse_type(text);
-    let base = |named: &str| -> String {
-        if schema.input_types.get(named).is_some() {
-            return named.to_string();
-        }
-        if schema.enums.get(named).is_some() {
-            return format!("{named}$options");
-        }
-        built_in_scalar(named).unwrap_or("unknown").to_string()
-    };
-    apply_wrappers(&node, &base, Mode::Unmasked, Outermost::Schema, false, false)
+fn ts_input_type(node: &TypeNode, schema: &SchemaIndex, config: &RustConfig) -> String {
+    let base = |named: &str| leaf_ts_type(named, schema, config);
+    apply_wrappers(node, &base, Mode::Unmasked, Outermost::Schema, false, false)
 }
 
-/// Module declarations for document imports, one per basename per configured extension.
-///
-/// `declare module '*/<Name>.gql'` and `declare module '*/<Name>.graphql'` both resolve, so an
-/// `import Doc from './Doc.graphql'` is typed exactly like its `.gql` spelling. The extension list
-/// is `routing.documentExtensions`, which extraction and the import rewrite read too; the spelling
-/// is byte-identical to `emitAmbient` in `packages/core/src/emit.ts`.
-pub fn emit_ambient(documents: &[IrDocument], extensions: &[String]) -> String {
-    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
-    let mut sorted: Vec<&IrDocument> = documents
+/// Escapes a module specifier for a single-quoted TypeScript string literal.
+fn escape_ts_single_quoted(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('\'', "\\'")
+}
+
+/// Computes the shortest unique trailing POSIX path suffix for each `relative_path`, or `None`
+/// when a path is a strict suffix of another (so a `*/<path>` wildcard would hijack the longer
+/// path).
+fn shortest_unique_suffixes(paths: &[&str]) -> Vec<Option<String>> {
+    let segments: Vec<Vec<&str>> = paths.iter().map(|path| path.split('/').collect()).collect();
+    segments
         .iter()
-        .filter(|document| document.document.surface != crate::extract::DocumentSurface::Composed)
-        .collect();
-    sorted.sort_by(|a, b| compare_names(&a.name, &b.name));
-    let mut seen: Vec<&str> = Vec::new();
-    for document in sorted {
-        if document.kind == ArtifactKind::Fragment || seen.contains(&document.name.as_str()) {
+        .enumerate()
+        .map(|(index, segs)| {
+            for len in 1..=segs.len() {
+                let tail = &segs[segs.len() - len..];
+                let unique = segments.iter().enumerate().all(|(other_index, other)| {
+                    other_index == index
+                        || other.len() < len
+                        || &other[other.len() - len..] != tail
+                });
+                if unique {
+                    return Some(tail.join("/"));
+                }
+            }
+            None
+        })
+        .collect()
+}
+
+/// Module declarations for standalone `.gql`/`.graphql` document imports, keyed by actual source
+/// file basename (or shortest unique trailing path suffix when multiple folders share a basename)
+/// and covering both operations and fragments with default and named exports matching the Vite
+/// module surface (`packages/vite/src/actions.ts`).
+pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
+    let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    let routing = crate::validate::RoutingPathMatcher::new(config);
+    let mut by_file: Vec<(&str, Vec<(&str, ArtifactKind)>)> = Vec::new();
+    for document in documents {
+        if document.document.surface != crate::extract::DocumentSurface::File {
             continue;
         }
-        seen.push(&document.name);
-        let name = &document.name;
-        for extension in extensions {
-            lines.push(format!("declare module '*/{name}{extension}' {{"));
-            lines.push(format!(
-                "\tconst document: typeof import('./artifacts/{name}')['default']"
-            ));
-            lines.push("\texport default document".into());
-            lines.push("}".into());
-            lines.push(String::new());
+        let relative = document.document.relative_path.as_str();
+        let basename = relative.rsplit('/').next().unwrap_or(relative);
+        if !config.routing.has_document_extension(basename) || routing.matches(relative) {
+            continue;
         }
+        if let Some((_, entries)) = by_file.iter_mut().find(|(path, _)| *path == relative) {
+            if !entries.iter().any(|(name, _)| *name == document.name.as_str()) {
+                entries.push((document.name.as_str(), document.kind));
+            }
+        } else {
+            by_file.push((relative, vec![(document.name.as_str(), document.kind)]));
+        }
+    }
+    let paths: Vec<&str> = by_file.iter().map(|(path, _)| *path).collect();
+    let suffixes = shortest_unique_suffixes(&paths);
+    let mut modules: Vec<(String, Vec<(&str, ArtifactKind)>)> = suffixes
+        .into_iter()
+        .zip(by_file.into_iter().map(|(_, entries)| entries))
+        .filter_map(|(suffix, mut entries)| {
+            entries.sort_by(|a, b| compare_names(a.0, b.0));
+            suffix.map(|value| (value, entries))
+        })
+        .collect();
+    modules.sort_by(|a, b| compare_names(&a.0, &b.0));
+    for (suffix, entries) in modules {
+        let specifier = escape_ts_single_quoted(&format!("*/{suffix}"));
+        lines.push(format!("declare module '{specifier}' {{"));
+        if entries.len() == 1 {
+            let name = entries[0].0;
+            lines.push(format!("\tconst document: typeof import('./artifacts/{name}')['default']"));
+            lines.push(format!("\texport {{ document as {name} }}"));
+            lines.push("\texport default document".into());
+        } else {
+            for (name, _) in &entries {
+                lines.push(format!("\tconst {name}: typeof import('./artifacts/{name}')['default']"));
+            }
+            let exported: Vec<&str> = entries.iter().map(|(name, _)| *name).collect();
+            lines.push(format!("\texport {{ {} }}", exported.join(", ")));
+            let operations: Vec<&str> = entries
+                .iter()
+                .filter(|(_, kind)| *kind != ArtifactKind::Fragment)
+                .map(|(name, _)| *name)
+                .collect();
+            if operations.len() == 1 {
+                lines.push(format!("\texport default {}", operations[0]));
+            }
+        }
+        lines.push("}".into());
+        lines.push(String::new());
     }
     format!("{}\n", lines.join("\n").trim_end())
 }
@@ -3013,6 +3162,14 @@ fn collect_lists(selection: &SubscriptionSelection, out: &mut Vec<(String, ListR
         if let Some(selection) = &field.selection {
             collect_lists(selection, out);
         }
+        if let Some(branches) = &field.abstract_fields {
+            for branch in branches.values() {
+                collect_lists(branch, out);
+            }
+        }
+    }
+    for branch in selection.abstract_fields.values() {
+        collect_lists(branch, out);
     }
 }
 
@@ -3248,14 +3405,11 @@ pub(crate) fn emit_tree_with_types<'a>(
     let (mut files, aggregate) = crate::session::ordered_map_with(&artifacts, artifact, || {
         let mut files = vec![
             ("index.ts".into(), emit_index(documents)),
-            (
-                "ambient.d.ts".into(),
-                emit_ambient(documents, &config.routing.document_extensions()),
-            ),
+            ("ambient.d.ts".into(), emit_ambient(documents, config)),
             ("props.ts".into(), emit_props_file(documents)),
             ("schema.graphql".into(), emit_schema_file(schema)),
             ("graphql/enums.ts".into(), emit_enums(schema)),
-            ("graphql/inputs.ts".into(), emit_inputs(schema)),
+            ("graphql/inputs.ts".into(), emit_inputs(schema, config)),
             ("tsconfig.json".into(), emit_tsconfig()),
             ("runtime/index.ts".into(), emit_runtime_index(schema, config)),
             ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),

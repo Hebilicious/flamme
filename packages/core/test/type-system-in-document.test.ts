@@ -46,19 +46,11 @@ function notAnArtifact(file: string): Diagnostic {
   };
 }
 
-/** The `exactly one operation or fragment` diagnostic, at the top of `Mixed.gql`. */
-const MIXED: Diagnostic = {
-  code: 'FLM1064',
-  severity: 'error',
-  message: 'src/Mixed.gql:1:1 a document must contain exactly one operation or fragment, found 2.',
-  location: { file: 'src/Mixed.gql', line: 1, column: 1, length: 1 },
-};
-
 /** Every diagnostic the project is expected to report, sorted by (file, line, column, code). */
 const EXPECTED: readonly Diagnostic[] = [
   notAnArtifact('src/DirectiveDef.gql'),
   notAnArtifact('src/ExtendType.gql'),
-  MIXED,
+  notAnArtifact('src/Mixed.gql'),
   notAnArtifact('src/ScalarDate.gql'),
   notAnArtifact('src/SchemaDef.gql'),
   notAnArtifact('src/TypeExtra.gql'),

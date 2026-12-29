@@ -1,14 +1,14 @@
 import { createServer, type Server } from 'node:http';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { introspectionFromSchema, buildSchema } from 'graphql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { SchemaError } from '../src/diagnostics.js';
-import type { FlammeConfig } from '../src/config.js';
-import { readSchemaSourceForCompiler, type SchemaIndex } from '../src/schema.js';
+import { ConfigError, SchemaError } from '../src/diagnostics.js';
+import { resolveConfig, type FlammeConfig } from '../src/config.js';
+import { matchesSchemaPath, readSchemaSourceForCompiler, type SchemaIndex } from '../src/schema.js';
 import { readFixtureSchema } from './fixtures.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
 
@@ -104,7 +104,7 @@ describe('schema index', () => {
       expect(index.enums['Type']).toContain('Dark');
       expect(index.inputTypes).toEqual({});
       expect(index.hash).toHaveLength(64);
-      expect(compiled.diagnostics).toEqual([]);
+      expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1082']);
       hash = index.hash;
     } finally {
       await compiled.dispose();
@@ -242,6 +242,59 @@ describe('schema index', () => {
     await expect(readSchemaSourceForCompiler({ projectDir: root })).rejects.toThrow(SchemaError);
     await expect(
       readSchemaSourceForCompiler({ schema: { nope: true }, projectDir: root }),
+    ).rejects.toThrow(SchemaError);
+  });
+
+  it('merges modular SDL files from schemaPath globs and string arrays', async () => {
+    await mkdir(join(root, 'modular/sub'), { recursive: true });
+    await writeFile(join(root, 'modular/base.graphql'), 'type Query { ping: String! }\n', 'utf8');
+    await writeFile(
+      join(root, 'modular/sub/user.graphql'),
+      'type User { id: ID! name: String! }\nextend type Query { user(id: ID!): User }\n',
+      'utf8',
+    );
+    await writeFile(
+      join(root, 'modular/ignored.graphql'),
+      'extend type Query { shouldNotExist: String }\n',
+      'utf8',
+    );
+
+    const fromGlob = await readSchemaSourceForCompiler({
+      schemaPath: './modular/sub/*.graphql',
+      projectDir: root,
+    });
+    expect(fromGlob.sdl).toContain('type User');
+    expect(fromGlob.files).toHaveLength(1);
+
+    const fromArray = await readSchemaSourceForCompiler({
+      schemaPath: [
+        './modular/base.graphql',
+        './modular/**/*.graphql',
+        '!./modular/ignored.graphql',
+      ],
+      projectDir: root,
+    });
+    expect(fromArray.sdl).toContain('type Query');
+    expect(fromArray.sdl).toContain('type User');
+    expect(fromArray.sdl).not.toContain('shouldNotExist');
+    expect(fromArray.files).toHaveLength(2);
+    const arrayPattern = [
+      './modular/base.graphql',
+      './modular/**/*.graphql',
+      '!./modular/ignored.graphql',
+    ];
+    expect(matchesSchemaPath(root, arrayPattern, join(root, 'modular/sub/user.graphql'))).toBe(
+      true,
+    );
+    expect(matchesSchemaPath(root, arrayPattern, join(root, 'modular/ignored.graphql'))).toBe(
+      false,
+    );
+
+    const resolved = resolveConfig({ schemaPath: ['./modular/**/*.graphql'] }, root);
+    expect(resolved.schemaPath).toEqual(['./modular/**/*.graphql']);
+    expect(() => resolveConfig({ schemaPath: [] }, root)).toThrow(ConfigError);
+    await expect(
+      readSchemaSourceForCompiler({ schemaPath: './modular/nope/*.graphql', projectDir: root }),
     ).rejects.toThrow(SchemaError);
   });
 });

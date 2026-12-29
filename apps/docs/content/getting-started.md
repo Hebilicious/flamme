@@ -89,7 +89,7 @@ Flamme loads `flamme.config.ts` (or `flamme.config.json` / `graphql.config.ts`) 
 
 | Option                   | Default                              | Purpose                                                                 |
 | ------------------------ | ------------------------------------ | ----------------------------------------------------------------------- |
-| `schemaPath`             | `./schema.graphql`                   | Path to local SDL schema file                                           |
+| `schemaPath`             | `./schema.graphql`                   | Path, glob, or array of paths/globs to local SDL schema file(s)         |
 | `schema`                 | `undefined`                          | Introspection JSON path, object, or inline SDL                          |
 | `url`, `headers`         | `undefined`                          | Remote endpoint and headers for introspection                           |
 | `include`                | `['src/**/*.{gql,graphql,vue}']`     | Globs scanned for documents and `<fragment>` blocks                     |
