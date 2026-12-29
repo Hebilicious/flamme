@@ -62,7 +62,7 @@ import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
 export const flamme = createFlamme({ fetch, keys: cacheKeys, defaultKeys });
 ```
 
-Key-field mistakes fail at compile time: invalid `@key` declarations (`FLM1015`), aliased key fields (`FLM1021`), `@key` on documents (`FLM1008`), or missing keys on keyed selections (`FLM1005`).
+Key-field mistakes are caught at compile time: invalid `@key` declarations (`FLM1015`), unknown fields in `types.<Type>.keys` (`FLM1082`), aliased key fields (`FLM1021`), `@key` on documents (`FLM1008`), or missing keys on keyed selections (`FLM1005`). Singleton types without an ID field can use `keys: ['__typename']`.
 
 Inside each record, fields key by name plus canonical arguments (such as `species(id: 1)`). Scalars and embedded values live in the field table; references to keyed entities live in the link table as `RecordId` links, so updating `Species:1` from a detail page updates every list linking to it.
 

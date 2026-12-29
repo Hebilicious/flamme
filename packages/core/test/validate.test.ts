@@ -378,8 +378,8 @@ const fragment = graphql\`${FAVORITE_PREVIEW_FRAGMENT}\`
       },
     );
     try {
-      expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1023']);
-      const warning = compiled.diagnostics[0];
+      expect(compiled.diagnostics.map((entry) => entry.code)).toEqual(['FLM1082', 'FLM1023']);
+      const warning = compiled.diagnostics[1];
       expect(warning?.severity).toBe('warning');
       expect(warning?.message).toContain('Fragment "MoveDisplay" is spread on "SpeciesMove"');
       expect(warning?.message).toContain('not addressable');

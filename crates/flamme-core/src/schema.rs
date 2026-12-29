@@ -527,12 +527,42 @@ fn index_document(
             from_schema.iter().filter(|name| leaf(name.as_str())).cloned().collect();
         let configured_keys =
             options.types.get(&entry.name).and_then(|config| config.keys.as_ref());
+        let is_known_key = |name: &str| {
+            name == "__typename" || entry.fields.iter().any(|field| field.name == name)
+        };
+        if let Some(configured_keys) = configured_keys {
+            let unknown: Vec<&String> =
+                configured_keys.iter().filter(|name| !is_known_key(name.as_str())).collect();
+            if !unknown.is_empty() {
+                diagnostics.push(
+                    DiagnosticInput::warning(
+                        "FLM1082",
+                        format!(
+                            "types.{}.keys names {}, which is not a field of \"{}\".",
+                            entry.name,
+                            unknown
+                                .iter()
+                                .map(|name| format!("\"{name}\""))
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                            entry.name
+                        ),
+                        type_location(entry, &text, file),
+                    )
+                    .with_hint(format!(
+                        "use declared fields on \"{}\" or [\"__typename\"] for a singleton in flamme.config.ts",
+                        entry.name
+                    ))
+                    .build(),
+                );
+            }
+        }
         let candidate = if !schema_leaf.is_empty() {
             schema_leaf
         } else if let Some(configured_keys) = configured_keys {
             configured_keys
                 .iter()
-                .filter(|name| entry.fields.iter().any(|field| field.name == name.as_str()))
+                .filter(|name| is_known_key(name.as_str()))
                 .cloned()
                 .collect()
         } else {
@@ -1938,6 +1968,54 @@ mod tests {
         let indexed = build(&schema);
         assert!(indexed.diagnostics.is_empty(), "{:?}", indexed.diagnostics);
         assert_eq!(indexed.key_fields_for_type("Item"), ["tags"]);
+    }
+
+    #[test]
+    fn typename_singleton_keys_are_preserved_and_unknown_configured_keys_warn() {
+        let wizard =
+            object("Wizard", Vec::new(), Vec::new(), vec![field("step", non_null(named("Int")))]);
+        let settings = object(
+            "Settings",
+            Vec::new(),
+            vec![key_directive(string_values(&["theme"]))],
+            vec![field("theme", non_null(named("String")))],
+        );
+        let schema = document(vec![
+            key_definition(),
+            TypeSystemDefinition::Type(wizard),
+            TypeSystemDefinition::Type(settings),
+        ]);
+        let mut options = SchemaIndexOptions::default();
+        options.types.insert(
+            "Wizard",
+            TypeConfig {
+                keys: Some(vec!["__typename".into(), "bogus".into()]),
+                ..TypeConfig::default()
+            },
+        );
+        options.types.insert(
+            "Settings",
+            TypeConfig {
+                keys: Some(vec!["ghost".into()]),
+                ..TypeConfig::default()
+            },
+        );
+        let indexed = index(&schema, &options);
+        assert_eq!(indexed.key_fields_for_type("Wizard"), ["__typename"]);
+        assert_eq!(indexed.key_fields_for_type("Settings"), ["theme"]);
+        assert!(!indexed.is_embedded("Wizard"));
+        assert_eq!(indexed.diagnostics.len(), 2, "{:?}", indexed.diagnostics);
+        assert_eq!(indexed.diagnostics[0].code, "FLM1082");
+        assert_eq!(indexed.diagnostics[0].severity, crate::diagnostics::Severity::Warning);
+        assert_eq!(
+            indexed.diagnostics[0].message,
+            "types.Wizard.keys names \"bogus\", which is not a field of \"Wizard\"."
+        );
+        assert_eq!(indexed.diagnostics[1].code, "FLM1082");
+        assert_eq!(
+            indexed.diagnostics[1].message,
+            "types.Settings.keys names \"ghost\", which is not a field of \"Settings\"."
+        );
     }
 
     #[test]
