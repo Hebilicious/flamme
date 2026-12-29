@@ -113,6 +113,69 @@ async function formatFile(
   return result.code;
 }
 
+function parseFlowMappingHasInternalTrue(body: string): boolean {
+  const entries: string[] = [];
+  let start = 0;
+  let quote: '"' | "'" | null = null;
+  let depth = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (quote !== null) {
+      if (quote === '"' && ch === '\\') {
+        i += 1;
+      } else if (quote === "'" && ch === "'" && body[i + 1] === "'") {
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '{' || ch === '[') {
+      depth += 1;
+    } else if (ch === '}' || ch === ']') {
+      depth -= 1;
+      if (depth < 0) return false;
+    } else if (ch === ',' && depth === 0) {
+      entries.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (quote !== null || depth !== 0) return false;
+  entries.push(body.slice(start));
+  for (const entry of entries) {
+    let entryQuote: '"' | "'" | null = null;
+    let colon = -1;
+    for (let i = 0; i < entry.length; i += 1) {
+      const ch = entry[i];
+      if (entryQuote !== null) {
+        if (entryQuote === '"' && ch === '\\') {
+          i += 1;
+        } else if (entryQuote === "'" && ch === "'" && entry[i + 1] === "'") {
+          i += 1;
+        } else if (ch === entryQuote) {
+          entryQuote = null;
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        entryQuote = ch;
+      } else if (ch === ':') {
+        colon = i;
+        break;
+      }
+    }
+    if (colon === -1) continue;
+    const key = entry.slice(0, colon).trim();
+    const value = entry.slice(colon + 1).trim();
+    if (key === 'internal') {
+      return value === 'true';
+    }
+  }
+  return false;
+}
+
 /**
  * Checks whether a `SKILL.md` file declares `metadata.internal: true` in its YAML frontmatter.
  */
@@ -128,15 +191,9 @@ export function hasInternalSkillMetadata(markdown: string): boolean {
     if (trimmed === '' || trimmed.startsWith('#')) continue;
     const indent = line.length - line.trimStart().length;
     if (indent === 0) {
-      const flowMatch = /^metadata:\s*\{([^}]*)\}\s*(?:#.*)?$/.exec(trimmed);
+      const flowMatch = /^metadata:\s*\{([\s\S]*)\}\s*(?:#.*)?$/.exec(trimmed);
       if (flowMatch !== null) {
-        return (flowMatch[1] ?? '').split(',').some((entry) => {
-          const colon = entry.indexOf(':');
-          if (colon === -1) return false;
-          return (
-            entry.slice(0, colon).trim() === 'internal' && entry.slice(colon + 1).trim() === 'true'
-          );
-        });
+        return parseFlowMappingHasInternalTrue(flowMatch[1] ?? '');
       }
       inMetadata = /^metadata:\s*(?:#.*)?$/.test(trimmed);
       metadataIndent = null;

@@ -758,18 +758,24 @@ try {
       `Packed flamme mcp resources/list missing expected skill URIs: ${[...listedUris].join(', ')}`,
     );
   }
-  for (const [id, expectedSnippet] of [
-    [3, 'name: flamme'],
-    [4, 'flamme mcp'],
+  for (const [id, expectedUri, expectedFile] of [
+    [3, 'skill://flamme/SKILL.md', join(ROOT, 'skills', 'flamme', 'SKILL.md')],
+    [
+      4,
+      'skill://flamme/references/agents-and-ci.md',
+      join(ROOT, 'skills', 'flamme', 'references', 'agents-and-ci.md'),
+    ],
   ] as const) {
     const readResult = byId.get(id)?.['result'];
     const contents =
       isRecord(readResult) && Array.isArray(readResult['contents']) ? readResult['contents'] : [];
     const first = contents[0];
+    const returnedUri = isRecord(first) && typeof first['uri'] === 'string' ? first['uri'] : '';
     const text = isRecord(first) && typeof first['text'] === 'string' ? first['text'] : '';
-    if (!text.includes(expectedSnippet)) {
+    const expectedText = readFileSync(expectedFile, 'utf8');
+    if (returnedUri !== expectedUri || text !== expectedText) {
       throw new Error(
-        `Packed flamme mcp resources/read (id=${id}) did not return expected Markdown containing ${JSON.stringify(expectedSnippet)}`,
+        `Packed flamme mcp resources/read (id=${id}) returned uri=${JSON.stringify(returnedUri)} (expected ${JSON.stringify(expectedUri)}) or mismatched Markdown bytes`,
       );
     }
   }
