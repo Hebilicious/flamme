@@ -71,7 +71,7 @@ when commits land on `main` and publishes branch previews at
   `/sw.js` and `/precache-manifest.json` as `no-cache, no-store, must-revalidate`, and sets UTF-8
   `Content-Type` headers for `/*.md` (which matches root and nested `.md` routes in Cloudflare
   Assets), `/llms.txt`, `/llms-full.txt`, `/robots.txt`, and `/sitemap.xml`.
-- `scripts/cloudflare.sh` is the Workers Builds entrypoint run from the repository root (`build` and
+- `scripts/cloudflare-workers-builds.sh` is the Workers Builds entrypoint run from the repository root (`build` and
   `deploy` on `main`; `preview-build` and `preview` on non-main branches). It installs `proto`,
   `rustup` (for `core:native` during builds), workspace dependencies, and runs the corresponding Moon
   task (`docs-app:build`, `docs-app:deploy`, or `docs-app:deploy-preview`).

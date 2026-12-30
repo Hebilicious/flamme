@@ -86,6 +86,7 @@ packages {
     "patches/**"
     "research/**"
     "scripts/**"
+    "skills/**"
     "spec/**"
     "*.md"
     "LICENSE"
