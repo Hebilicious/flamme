@@ -45,7 +45,7 @@ import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 import { SITE } from '../content-source/site.mjs';
 import { AGENT_PROMPT } from '../src/agent-prompt.ts';
 import { renderFigure } from './figures.mjs';
-import { SITE_ORIGIN } from './site-origin.ts';
+import { parseFrontMatterFields, SITE_ORIGIN } from './site-origin.ts';
 import {
   createDocsSignatureRegistry,
   isTwoslashLang,
@@ -1076,26 +1076,12 @@ interface AppPageMeta {
   readonly slug: string;
 }
 
-function unquoteFrontMatterValue(raw: string): string {
-  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-    return raw.slice(1, -1);
-  }
-  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-    return raw.slice(1, -1).replaceAll("''", "'");
-  }
-  return raw;
-}
-
 function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; body: string } {
-  const match = /^---\n([\s\S]*?)\n---\n?/.exec(source);
-  if (match === null) {
+  const parsed = parseFrontMatterFields(source);
+  if (parsed === null) {
     throw new Error(`content/${file}: a content page starts with front matter`);
   }
-  const fields = new Map<string, string>();
-  for (const line of (match[1] ?? '').split('\n')) {
-    const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
-    if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
-  }
+  const { fields, bodyStart } = parsed;
   const slug = fields.get('slug') ?? file.replace(/\.md$/, '');
   const order = Number(fields.get('order') ?? '99');
   return {
@@ -1106,7 +1092,7 @@ function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; bo
       order: Number.isFinite(order) ? order : 99,
       slug,
     },
-    body: source.slice(match[0].length),
+    body: source.slice(bodyStart),
   };
 }
 
@@ -1277,15 +1263,11 @@ async function readErrorCodeSources(
   const parsed = await Promise.all(
     files.map(async (file): Promise<SourceErrorCode> => {
       const raw = await readFile(resolve(dir, file), 'utf8');
-      const match = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
-      if (match === null) {
+      const frontMatter = parseFrontMatterFields(raw);
+      if (frontMatter === null) {
         throw new Error(`content/errors/${file}: error doc must start with front matter`);
       }
-      const fields = new Map<string, string>();
-      for (const line of (match[1] ?? '').split('\n')) {
-        const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
-        if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
-      }
+      const { fields, bodyStart } = frontMatter;
       const code = fields.get('code') ?? '';
       const title = fields.get('title') ?? '';
       const group = fields.get('group') ?? '';
@@ -1304,7 +1286,7 @@ async function readErrorCodeSources(
         channel,
         label,
         file: `apps/docs/content/errors/${file}`,
-        markdown: raw.slice(match[0].length).trim(),
+        markdown: raw.slice(bodyStart).trim(),
       };
     }),
   );
@@ -1359,15 +1341,11 @@ async function readApiPackageSources(
   const parsed = await Promise.all(
     files.map(async (file): Promise<SourceApiPackage> => {
       const raw = await readFile(resolve(dir, file), 'utf8');
-      const match = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
-      if (match === null) {
+      const frontMatter = parseFrontMatterFields(raw);
+      if (frontMatter === null) {
         throw new Error(`content/api-reference/${file}: API doc must start with front matter`);
       }
-      const fields = new Map<string, string>();
-      for (const line of (match[1] ?? '').split('\n')) {
-        const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
-        if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
-      }
+      const { fields, bodyStart } = frontMatter;
       const slug = fields.get('slug') ?? '';
       const packageName = fields.get('package') ?? '';
       const subpathsRaw = fields.get('subpaths') ?? '';
@@ -1389,7 +1367,7 @@ async function readApiPackageSources(
         exports: Number.isFinite(exportsCount) ? exportsCount : 0,
         summary,
         file: `apps/docs/content/api-reference/${file}`,
-        markdown: raw.slice(match[0].length).trim(),
+        markdown: raw.slice(bodyStart).trim(),
       };
     }),
   );

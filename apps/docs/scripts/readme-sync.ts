@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { SITE_ORIGIN } from './site-origin.ts';
+import { parseFrontMatterFields, SITE_ORIGIN } from './site-origin.ts';
 
 const defaultRepoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -37,28 +37,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function unquoteFrontMatterValue(raw: string): string {
-  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-    return raw.slice(1, -1);
-  }
-  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-    return raw.slice(1, -1).replaceAll("''", "'");
-  }
-  return raw;
-}
-
 function readFrontMatterSlug(filePath: string, fallback: string): string {
-  const raw = readFileSync(filePath, 'utf8').replace(/\r\n/gu, '\n');
-  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/u.exec(raw);
-  if (match === null) return fallback;
-  for (const line of (match[1] ?? '').split('\n')) {
-    const pair = /^slug:\s*(.*)$/u.exec(line.trim());
-    if (pair?.[1] !== undefined) {
-      const value = unquoteFrontMatterValue(pair[1].trim());
-      if (value.length > 0) return value;
-    }
-  }
-  return fallback;
+  const parsed = parseFrontMatterFields(readFileSync(filePath, 'utf8'));
+  const slug = parsed?.fields.get('slug');
+  return slug !== undefined && slug.length > 0 ? slug : fallback;
 }
 
 function readToolchainVersions(root: string): ReadonlyMap<string, string> {
@@ -163,7 +145,7 @@ function extractEntryPointSpecifiers(markdown: string): ReadonlySet<string> {
       break;
     }
     if (!inSection) continue;
-    const match = /^-\s+`(@flamme-graphql\/[a-z0-9-]+(?:\/[a-z0-9/_-]+)?)`/u.exec(trimmed);
+    const match = /^-\s+`([^`]+)`/u.exec(trimmed);
     if (match?.[1] !== undefined) {
       specifiers.add(match[1]);
     }

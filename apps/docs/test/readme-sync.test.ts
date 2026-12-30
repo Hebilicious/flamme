@@ -37,7 +37,7 @@ function createSyntheticRepoFixture(): string {
   writeFixtureFile(
     dir,
     'apps/docs/content/vue-guide.md',
-    '---\ntitle: "Fragments"\nslug: "fragments"\n---\n',
+    '---\ntitle: "Fragments"\nslug: "old-slug"\nslug: "fragments"\n---\n',
   );
   writeFixtureFile(dir, 'apps/docs/content/api-reference/cli.md', '---\nslug: "cli"\n---\n');
   writeFixtureFile(dir, 'apps/docs/content/api-reference/vue.md', '---\nslug: "vue"\n---\n');
@@ -161,7 +161,7 @@ describe('README factual drift check', () => {
       readFileSync(join(dir, 'packages/vue/README.md'), 'utf8')
         .replace(
           '- `@flamme-graphql/vue/ssr`: SSR entry.',
-          '- `@flamme-graphql/vue/removed`: stale.',
+          '- `@flamme-graphql/vue/Legacy.js`: stale.',
         )
         .replace(`${SITE_ORIGIN}/fragments`, `${SITE_ORIGIN}/vue-guide`),
     );
@@ -185,7 +185,7 @@ describe('README factual drift check', () => {
           'packages/vue/README.md: missing declared export entry point `@flamme-graphql/vue/ssr`',
         ),
         expect.stringContaining(
-          'packages/vue/README.md: stale export entry point `@flamme-graphql/vue/removed`',
+          'packages/vue/README.md: stale export entry point `@flamme-graphql/vue/Legacy.js`',
         ),
         expect.stringContaining(
           `packages/vue/README.md: broken documentation URL ${SITE_ORIGIN}/vue-guide`,
