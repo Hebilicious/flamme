@@ -152,7 +152,6 @@ tasks:
     args:
       - '--experimental-strip-types'
       - 'scripts/readme-sync.ts'
-      - '--check'
     inputs:
       - 'scripts/readme-sync.ts'
       - 'scripts/site-origin.ts'
@@ -225,11 +224,7 @@ tasks:
       - 'public/_headers'
       - '/crates/flamme-core/src/**/*.rs'
       - '/packages/*/package.json'
-      - '/packages/*/README.md'
       - '/packages/*/src/**/*.ts'
-      - '/README.md'
-      - '/.prototools'
-      - '/rust-toolchain.toml'
       - '/.agents/skills/*/SKILL.md'
       - '/skills/flamme/**/*'
       - '/packages/cli/src/acidcatgen/flamme.acidcat.json'

@@ -5,7 +5,7 @@
  * `packages/* /package.json`, `packages/cli/src/acidcatgen/flamme.acidcat.json`, and
  * `apps/docs/content/`.
  *
- * Usage:  node --experimental-strip-types apps/docs/scripts/readme-sync.ts --check
+ * Usage:  node --experimental-strip-types apps/docs/scripts/readme-sync.ts
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -15,6 +15,10 @@ import { fileURLToPath } from 'node:url';
 import { parseFrontMatterFields, SITE_ORIGIN } from './site-origin.ts';
 
 const defaultRepoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const DOCS_LINK_PATTERN = new RegExp(
+  `\\]\\(${SITE_ORIGIN.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}(/[^)#\\s]*)?(?:#[^)\\s]*)?\\)`,
+  'gu',
+);
 
 export interface ReadmeSyncResult {
   readonly current: boolean;
@@ -37,10 +41,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function readFrontMatterSlug(filePath: string, fallback: string): string {
-  const parsed = parseFrontMatterFields(readFileSync(filePath, 'utf8'));
-  const slug = parsed?.fields.get('slug');
-  return slug !== undefined && slug.length > 0 ? slug : fallback;
+function readSlugsInDir(dir: string): ReadonlySet<string> {
+  const slugs = new Set<string>();
+  if (!existsSync(dir)) return slugs;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+    const fallback = entry.name.slice(0, -3);
+    const slug = parseFrontMatterFields(readFileSync(join(dir, entry.name), 'utf8'))?.fields.get(
+      'slug',
+    );
+    slugs.add(slug !== undefined && slug.length > 0 ? slug : fallback);
+  }
+  return slugs;
 }
 
 function readToolchainVersions(root: string): ReadonlyMap<string, string> {
@@ -112,24 +124,10 @@ function readDocsSlugs(root: string): {
   readonly apiPackages: ReadonlySet<string>;
 } {
   const contentDir = resolve(root, 'apps/docs/content');
-  const pages = new Set<string>();
-  for (const entry of readdirSync(contentDir, { withFileTypes: true })) {
-    if (entry.isFile() && entry.name.endsWith('.md')) {
-      const fallback = entry.name.slice(0, -3);
-      pages.add(readFrontMatterSlug(join(contentDir, entry.name), fallback));
-    }
-  }
-  const apiDir = join(contentDir, 'api-reference');
-  const apiPackages = new Set<string>();
-  if (existsSync(apiDir)) {
-    for (const entry of readdirSync(apiDir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.md')) {
-        const fallback = entry.name.slice(0, -3);
-        apiPackages.add(readFrontMatterSlug(join(apiDir, entry.name), fallback));
-      }
-    }
-  }
-  return { pages, apiPackages };
+  return {
+    pages: readSlugsInDir(contentDir),
+    apiPackages: readSlugsInDir(join(contentDir, 'api-reference')),
+  };
 }
 
 function extractEntryPointSpecifiers(markdown: string): ReadonlySet<string> {
@@ -159,23 +157,20 @@ function checkDocsLinks(
   docs: { readonly pages: ReadonlySet<string>; readonly apiPackages: ReadonlySet<string> },
   issues: string[],
 ): void {
-  const base = SITE_ORIGIN.replace(/\/$/, '');
-  const escapedOrigin = base.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`\\]\\(${escapedOrigin}(/[^)#\\s]*)?(?:#[^)\\s]*)?\\)`, 'gu');
-  for (const match of markdown.matchAll(pattern)) {
+  for (const match of markdown.matchAll(DOCS_LINK_PATTERN)) {
     const rawPath = (match[1] ?? '').replace(/\/$/, '');
     if (rawPath === '') continue;
     const path = rawPath.slice(1);
     if (path.startsWith('api-reference/')) {
       const slug = path.slice('api-reference/'.length).replace(/\.md$/, '');
       if (!docs.apiPackages.has(slug)) {
-        issues.push(`${fileLabel}: broken API reference URL ${base}${rawPath}`);
+        issues.push(`${fileLabel}: broken API reference URL ${SITE_ORIGIN}${rawPath}`);
       }
       continue;
     }
     const slug = path.replace(/\.md$/, '');
     if (!docs.pages.has(slug)) {
-      issues.push(`${fileLabel}: broken documentation URL ${base}${rawPath}`);
+      issues.push(`${fileLabel}: broken documentation URL ${SITE_ORIGIN}${rawPath}`);
     }
   }
 }
@@ -245,7 +240,6 @@ function checkPackageReadmes(
   docs: { readonly pages: ReadonlySet<string>; readonly apiPackages: ReadonlySet<string> },
   issues: string[],
 ): void {
-  const base = SITE_ORIGIN.replace(/\/$/, '');
   for (const pkg of packages) {
     const rel = `packages/${pkg.dir}/README.md`;
     const full = resolve(root, rel);
@@ -272,7 +266,7 @@ function checkPackageReadmes(
         issues.push(`${rel}: stale export entry point \`${listed}\` not in package.json exports`);
       }
     }
-    const expectedApiUrl = `${base}/api-reference/${pkg.dir}`;
+    const expectedApiUrl = `${SITE_ORIGIN}/api-reference/${pkg.dir}`;
     if (docs.apiPackages.has(pkg.dir) && !raw.includes(expectedApiUrl)) {
       issues.push(`${rel}: missing canonical API reference link ${expectedApiUrl}`);
     }
