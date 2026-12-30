@@ -717,4 +717,353 @@ describe('TypeScript 7.1 real `tsc --runExternalCode` integration', () => {
     expect(broken.output).toContain('FLM1011');
     expect(broken.output).toContain('Broken.gql');
   }, 30_000);
+
+  it('honors embedded keyability, @mask_disable, @mask_enable, and defaultFragmentMasking in content-mapper and --declarations', async () => {
+    const { emitDeclarations, loadConfig } = await import('@flamme-graphql/core');
+
+    async function assertBothModesPass(
+      prefix: string,
+      files: Readonly<Record<string, string>>,
+    ): Promise<void> {
+      const dir = await mkdtemp(join(tmpdir(), prefix));
+      tempDirs.push(dir);
+      await linkWorkspaceDeps(dir);
+      const baseCompilerOptions = {
+        target: 'ES2023',
+        lib: ['ES2023', 'DOM'],
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        strict: true,
+        exactOptionalPropertyTypes: true,
+        noEmit: true,
+        skipLibCheck: true,
+      };
+      await writeFiles(dir, {
+        ...files,
+        'tsconfig.json': JSON.stringify(
+          {
+            compilerOptions: baseCompilerOptions,
+            contentMappers: [
+              { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
+            ],
+            include: ['schema.graphql', 'src/**/*.ts', 'src/**/*.gql'],
+          },
+          null,
+          2,
+        ),
+        'tsconfig.decls.json': JSON.stringify(
+          {
+            compilerOptions: {
+              ...baseCompilerOptions,
+              allowArbitraryExtensions: true,
+              skipLibCheck: false,
+            },
+            include: ['schema.d.graphql.ts', 'src/**/*.ts'],
+          },
+          null,
+          2,
+        ),
+      });
+
+      const cmCheck = await runTsc(join(dir, 'tsconfig.json'));
+      expect(cmCheck.output).toBe('');
+      expect(cmCheck.code).toBe(0);
+
+      await emitDeclarations(await loadConfig(dir));
+      const declCheck = await runTsc(join(dir, 'tsconfig.decls.json'));
+      expect(declCheck.output).toBe('');
+      expect(declCheck.code).toBe(0);
+    }
+
+    await assertBothModesPass('flamme-cm-mask-emb-', {
+      'schema.graphql': `
+        type Query {
+          species: Species
+        }
+        type Species {
+          id: ID!
+          name: String!
+          flavor: String
+          stats: Stats!
+        }
+        type Stats {
+          hp: Int!
+          attack: Int!
+        }
+      `,
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'src/SpeciesName.gql': 'fragment SpeciesName on Species { name }\n',
+      'src/SpeciesFlavor.gql': 'fragment SpeciesFlavor on Species { flavor }\n',
+      'src/SpeciesGroup.gql': `
+        fragment SpeciesGroup on Species {
+          name
+          ...SpeciesFlavor
+        }
+      `,
+      'src/SpeciesOuter.gql': `
+        fragment SpeciesOuter on Species {
+          id
+          ...SpeciesGroup @mask_disable
+        }
+      `,
+      'src/StatsAttack.gql': 'fragment StatsAttack on Stats { attack }\n',
+      'src/Info.gql': `
+        query Info {
+          species {
+            id
+            ...SpeciesName @mask_disable
+            ...SpeciesFlavor @mask_enable
+            stats {
+              hp
+              ...StatsAttack
+            }
+          }
+        }
+      `,
+      'src/ConditionalOnly.gql': `
+        query ConditionalOnly($show: Boolean!) {
+          species {
+            id
+            ...SpeciesGroup @mask_disable @include(if: $show)
+          }
+        }
+      `,
+      'src/ConditionalMasked.gql': `
+        query ConditionalMasked($show: Boolean!) {
+          species {
+            id
+            ...SpeciesGroup @include(if: $show)
+          }
+        }
+      `,
+      'src/StatsUnmasked.gql': `
+        query StatsUnmasked {
+          species {
+            id
+            stats {
+              hp
+              ...StatsAttack @mask_disable
+            }
+          }
+        }
+      `,
+      'src/check.ts': `
+        import type { ConditionalMasked$result } from './ConditionalMasked.gql';
+        import type { ConditionalOnly$result } from './ConditionalOnly.gql';
+        import type { Info$result } from './Info.gql';
+        import type { StatsUnmasked$result } from './StatsUnmasked.gql';
+        import type { SpeciesFlavor$key } from './SpeciesFlavor.gql';
+        import type { SpeciesName$key } from './SpeciesName.gql';
+        import type { SpeciesOuter$key } from './SpeciesOuter.gql';
+        import type { StatsAttack$key } from './StatsAttack.gql';
+
+        declare const info: Info$result;
+        declare const conditionalOnly: ConditionalOnly$result;
+        declare const conditionalMasked: ConditionalMasked$result;
+        declare const unmaskedStats: StatsUnmasked$result;
+        declare const outerKey: SpeciesOuter$key;
+        const transitiveFlavorKey: SpeciesFlavor$key = outerKey;
+        if (conditionalOnly.species !== null) {
+          const condFlavorKey: SpeciesFlavor$key = conditionalOnly.species;
+          void condFlavorKey;
+        }
+        if (conditionalMasked.species !== null) {
+          const maskedFlavorKey: SpeciesFlavor$key = conditionalMasked.species;
+          void maskedFlavorKey;
+        }
+        if (info.species !== null) {
+          const name: string = info.species.name;
+          const flavorKey: SpeciesFlavor$key = info.species;
+          // @ts-expect-error @mask_disable removes SpeciesName from $fragments
+          const nameKey: SpeciesName$key = info.species;
+          // @ts-expect-error embedded Stats must not carry $fragments
+          const statsKey: StatsAttack$key = info.species.stats;
+          void [name, flavorKey, nameKey, statsKey, transitiveFlavorKey];
+        }
+        if (unmaskedStats.species !== null) {
+          const atk: number = unmaskedStats.species.stats.attack;
+          void atk;
+        }
+      `,
+    });
+
+    await assertBothModesPass('flamme-cm-mask-disable-', {
+      'schema.graphql':
+        'type Query { species: Species }\ntype Species { id: ID! name: String! flavor: String }\n',
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+        defaultFragmentMasking: 'disable',
+      };\n`,
+      'src/SpeciesName.gql': 'fragment SpeciesName on Species { name }\n',
+      'src/SpeciesFlavor.gql': 'fragment SpeciesFlavor on Species { flavor }\n',
+      'src/Info.gql': `
+        query Info {
+          species {
+            id
+            ...SpeciesName
+            ...SpeciesFlavor @mask_enable
+          }
+        }
+      `,
+      'src/check.ts': `
+        import type { Info$result } from './Info.gql';
+        import type { SpeciesFlavor$key } from './SpeciesFlavor.gql';
+        import type { SpeciesName$key } from './SpeciesName.gql';
+
+        declare const info: Info$result;
+        if (info.species !== null) {
+          const name: string = info.species.name;
+          const flavorKey: SpeciesFlavor$key = info.species;
+          // @ts-expect-error defaultFragmentMasking: disable unmasks bare spreads
+          const nameKey: SpeciesName$key = info.species;
+          // @ts-expect-error @mask_enable hides flavor from parent
+          const leakedFlavor: string | null = info.species.flavor;
+          void [name, flavorKey, nameKey, leakedFlavor];
+        }
+      `,
+    });
+
+    await assertBothModesPass('flamme-cm-root-abstract-merge-', {
+      'schema.graphql': `
+        schema {
+          query: Queries
+          mutation: Mutations
+          subscription: Subscriptions
+        }
+        type Queries {
+          projectLike: ProjectLike
+          search: SearchResult
+          project: Project
+        }
+        type Mutations {
+          renameProject(id: ID!, name: String!): Project!
+        }
+        type Subscriptions {
+          projectChanged(id: ID!): Project!
+        }
+        interface ProjectLike {
+          id: ID!
+          author: Author!
+        }
+        union SearchResult = Project | Group
+        type Project implements ProjectLike {
+          id: ID!
+          name: String!
+          author: Author!
+        }
+        type Group implements ProjectLike {
+          id: ID!
+          path: String!
+          author: Author!
+        }
+        type Author {
+          id: ID!
+          name: String!
+          email: String!
+        }
+      `,
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'src/Ops.gql': `
+        query BareAndMerged($a: Boolean!, $b: Boolean!) {
+          projectLike {
+            __typename
+            id
+          }
+          narrowedLike: projectLike {
+            __typename
+            author { name }
+            ... on Project {
+              __typename
+              name
+              author { id }
+            }
+            ... on ProjectLike {
+              author { email }
+            }
+          }
+          search {
+            __typename
+            ... on Project {
+              __typename
+              name
+              author { id }
+            }
+            ... on ProjectLike {
+              author { email }
+            }
+          }
+          project {
+            id
+            author { id name }
+            author { email }
+            condAuthor: author @include(if: $a) { id name }
+            condAuthor: author @include(if: $b) { id email }
+          }
+        }
+        mutation RenameProject($id: ID!, $name: String!) {
+          renameProject(id: $id, name: $name) { id name }
+        }
+        subscription WatchProject($id: ID!) {
+          projectChanged(id: $id) { id name }
+        }
+      `,
+      'src/check.ts': `
+        import type {
+          BareAndMerged$result,
+          RenameProject$result,
+          WatchProject$result,
+        } from './Ops.gql';
+
+        declare const q: BareAndMerged$result;
+        declare const m: RenameProject$result;
+        declare const s: WatchProject$result;
+
+        const renamed: string = m.renameProject.name;
+        const watched: string = s.projectChanged.name;
+        if (q.projectLike !== null) {
+          const tn: 'Project' | 'Group' = q.projectLike.__typename;
+          // @ts-expect-error interface name must never be emitted as __typename
+          const wrong: 'ProjectLike' = q.projectLike.__typename;
+          void [tn, wrong];
+        }
+        if (q.narrowedLike !== null && q.narrowedLike.__typename === 'Project') {
+          const pName: string = q.narrowedLike.name;
+          const aId: string = q.narrowedLike.author.id;
+          const aName: string = q.narrowedLike.author.name;
+          const aEmail: string = q.narrowedLike.author.email;
+          void [pName, aId, aName, aEmail];
+        }
+        if (q.search !== null && q.search.__typename === 'Project') {
+          const sName: string = q.search.name;
+          const sId: string = q.search.author.id;
+          const sEmail: string = q.search.author.email;
+          void [sName, sId, sEmail];
+        }
+        if (q.project !== null) {
+          const merged: [string, string, string] = [
+            q.project.author.id,
+            q.project.author.name,
+            q.project.author.email,
+          ];
+          if (q.project.condAuthor !== undefined) {
+            const sharedId: string = q.project.condAuthor.id;
+            const optName: string | undefined = q.project.condAuthor.name;
+            const optEmail: string | undefined = q.project.condAuthor.email;
+            // @ts-expect-error disjoint conditional repeated composite child must stay optional
+            const reqEmail: string = q.project.condAuthor.email;
+            void [sharedId, optName, optEmail, reqEmail];
+          }
+          void merged;
+        }
+        void [renamed, watched];
+      `,
+    });
+  }, 30_000);
 });
