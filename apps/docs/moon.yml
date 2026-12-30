@@ -145,6 +145,23 @@ tasks:
       - '--write'
     options:
       cache: false
+  readme-sync:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/readme-sync.ts'
+      - '--check'
+    inputs:
+      - 'scripts/readme-sync.ts'
+      - 'scripts/build-content.ts'
+      - 'content/*.md'
+      - 'content/api-reference/*.md'
+      - '/README.md'
+      - '/.prototools'
+      - '/rust-toolchain.toml'
+      - '/packages/*/package.json'
+      - '/packages/*/README.md'
+      - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
   fixtures:
     command: 'node'
     args:
@@ -176,6 +193,7 @@ tasks:
       - '~:api-reference'
       - '~:errors-sync'
       - '~:skill-sync'
+      - '~:readme-sync'
   offline-check:
     command: 'node'
     args:
@@ -197,6 +215,7 @@ tasks:
       - '~:api-reference'
       - '~:errors-sync'
       - '~:skill-sync'
+      - '~:readme-sync'
     inputs:
       - '@group(sources)'
       - '@group(tests)'
@@ -204,7 +223,11 @@ tasks:
       - 'public/_headers'
       - '/crates/flamme-core/src/**/*.rs'
       - '/packages/*/package.json'
+      - '/packages/*/README.md'
       - '/packages/*/src/**/*.ts'
+      - '/README.md'
+      - '/.prototools'
+      - '/rust-toolchain.toml'
       - '/.agents/skills/*/SKILL.md'
       - '/skills/flamme/**/*'
       - '/packages/cli/src/acidcatgen/flamme.acidcat.json'

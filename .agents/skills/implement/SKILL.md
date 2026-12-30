@@ -110,9 +110,9 @@ projects, with no repository-wide runs. Before `Review` on code changes:
   (`moon run <project>:<task>`, [AGENTS.md](../../../AGENTS.md#toolchain)).
 - If touching a schema, capability, or persisted state, run the evidence of each
   project that reads it to verify stored data still decodes.
-- Update every owning doc (`README.md`, touched package `README.md`,
-  `spec/spec.md`, `spec/glossary.md`, `apps/docs/content/`, and `apps/docs/src/`
-  when user-facing surfaces change) and matching skill under `.agents/skills/`
+- Update every owning doc (`apps/docs/content/`, `spec/glossary.md`,
+  `README.md`, touched package `README.md`, and `apps/docs/src/` when
+  user-facing surfaces change) and matching skill under `.agents/skills/`
   whenever the change adds, removes, or alters syntax, packages, CLI
   commands/flags, diagnostics, schemas, or documented behavior (in the same PR
   or a dedicated PR in the same stack).
