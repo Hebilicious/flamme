@@ -4,8 +4,10 @@ Effect v4 bindings for [Flamme](https://github.com/Hebilicious/flamme): queries,
 
 ## Install
 
+Install `@flamme-graphql/effect` with `@flamme-graphql/runtime` and an Effect v4 release (npm's `latest` tag still resolves to Effect v3; see the [Effect guide](https://flamme.hebilicious.workers.dev/effect#installation) for the pinned v4 install command):
+
 ```sh
-pnpm add @flamme-graphql/effect @flamme-graphql/runtime effect
+pnpm add @flamme-graphql/effect @flamme-graphql/runtime
 ```
 
 ## Entry points

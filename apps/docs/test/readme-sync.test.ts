@@ -1,75 +1,135 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { repoRoot, SITE_ORIGIN } from '../scripts/build-content.ts';
 import { checkReadmeSync } from '../scripts/readme-sync.ts';
+import { SITE_ORIGIN } from '../scripts/site-origin.ts';
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const tempDirs: string[] = [];
 
-function createTempRepoFixture(): string {
+function writeFixtureFile(root: string, relPath: string, content: string): void {
+  const full = join(root, relPath);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, content, 'utf8');
+}
+
+function createSyntheticRepoFixture(): string {
   const tmpBase = resolve(repoRoot, '.tmp');
   mkdirSync(tmpBase, { recursive: true });
   const dir = mkdtempSync(join(tmpBase, 'flamme-readme-sync-'));
   tempDirs.push(dir);
-  cpSync(resolve(repoRoot, 'README.md'), join(dir, 'README.md'));
-  cpSync(resolve(repoRoot, '.prototools'), join(dir, '.prototools'));
-  cpSync(resolve(repoRoot, 'rust-toolchain.toml'), join(dir, 'rust-toolchain.toml'));
-  mkdirSync(join(dir, 'apps/docs/content/api-reference'), { recursive: true });
-  for (const file of [
-    'agents-and-ci.md',
-    'api-reference.md',
-    'architecture.md',
-    'cache.md',
-    'client-benchmarks.md',
-    'editor-setup.md',
-    'effect.md',
-    'fragments.md',
-    'getting-started.md',
-    'local-first.md',
-    'nuxt.md',
-    'offline.md',
-    'plugins.md',
-    'router.md',
-    'routing.md',
-    'ssr.md',
-    'testing.md',
-    'types.md',
-  ]) {
-    cpSync(resolve(repoRoot, 'apps/docs/content', file), join(dir, 'apps/docs/content', file));
-  }
-  cpSync(
-    resolve(repoRoot, 'apps/docs/content/api-reference'),
-    join(dir, 'apps/docs/content/api-reference'),
-    { recursive: true },
+
+  writeFixtureFile(
+    dir,
+    '.prototools',
+    'node = "26.15.1"\npnpm = "12.4.1"\nmoon = "2.5.4"\nkazix = "0.4.0"\n',
   );
-  for (const pkg of [
-    'cli',
-    'content-mapper',
-    'core',
-    'effect',
-    'local',
-    'nuxt',
-    'router',
-    'runtime',
-    'vite',
-    'vue',
-  ]) {
-    mkdirSync(join(dir, 'packages', pkg), { recursive: true });
-    cpSync(
-      resolve(repoRoot, 'packages', pkg, 'package.json'),
-      join(dir, 'packages', pkg, 'package.json'),
-    );
-    cpSync(
-      resolve(repoRoot, 'packages', pkg, 'README.md'),
-      join(dir, 'packages', pkg, 'README.md'),
-    );
-  }
-  mkdirSync(join(dir, 'packages/cli/src/acidcatgen'), { recursive: true });
-  cpSync(
-    resolve(repoRoot, 'packages/cli/src/acidcatgen/flamme.acidcat.json'),
-    join(dir, 'packages/cli/src/acidcatgen/flamme.acidcat.json'),
+  writeFixtureFile(dir, 'rust-toolchain.toml', '[toolchain]\nchannel = "1.94.1"\n');
+  writeFixtureFile(
+    dir,
+    'apps/docs/content/cli-guide.md',
+    '---\ntitle: "Agents"\nslug: "agents-and-ci"\n---\n',
+  );
+  writeFixtureFile(
+    dir,
+    'apps/docs/content/vue-guide.md',
+    '---\ntitle: "Fragments"\nslug: "fragments"\n---\n',
+  );
+  writeFixtureFile(dir, 'apps/docs/content/api-reference/cli.md', '---\nslug: "cli"\n---\n');
+  writeFixtureFile(dir, 'apps/docs/content/api-reference/vue.md', '---\nslug: "vue"\n---\n');
+  writeFixtureFile(
+    dir,
+    'packages/cli/src/acidcatgen/flamme.acidcat.json',
+    JSON.stringify({
+      targets: {
+        cli: {
+          options: {
+            cli: {
+              aliases: {
+                check: { capability: 'project.check' },
+                mcp: { capability: 'mcp.serve' },
+              },
+            },
+          },
+        },
+      },
+    }),
+  );
+  writeFixtureFile(
+    dir,
+    'packages/cli/package.json',
+    JSON.stringify({ name: '@flamme-graphql/cli', exports: { '.': './dist/index.js' } }),
+  );
+  writeFixtureFile(
+    dir,
+    'packages/vue/package.json',
+    JSON.stringify({
+      name: '@flamme-graphql/vue',
+      exports: { '.': './dist/index.js', './ssr': './dist/ssr.js' },
+    }),
+  );
+  writeFixtureFile(
+    dir,
+    'README.md',
+    [
+      '# flamme',
+      '',
+      '| Package | Path | Role |',
+      '| --- | --- | --- |',
+      '| `@flamme-graphql/cli` | `packages/cli` | CLI |',
+      '| `@flamme-graphql/vue` | `packages/vue` | Vue |',
+      '',
+      '| Tool | Version |',
+      '| --- | --- |',
+      '| node | `26.15.1` |',
+      '| pnpm | `12.4.1` |',
+      '| moon | `2.5.4` |',
+      '| rust | `1.94.1` |',
+      '| kazix | `0.4.0` |',
+      '',
+      `[Guide](${SITE_ORIGIN}/agents-and-ci)`,
+      '',
+    ].join('\n'),
+  );
+  writeFixtureFile(
+    dir,
+    'packages/cli/README.md',
+    [
+      '# @flamme-graphql/cli',
+      '',
+      '## Entry points',
+      '',
+      '- `@flamme-graphql/cli`: CLI entry.',
+      '',
+      '## Commands',
+      '',
+      '- `flamme check` — validate',
+      '- `flamme mcp` — serve MCP',
+      '',
+      `[Guide](${SITE_ORIGIN}/agents-and-ci)`,
+      `[API](${SITE_ORIGIN}/api-reference/cli)`,
+      '',
+    ].join('\n'),
+  );
+  writeFixtureFile(
+    dir,
+    'packages/vue/README.md',
+    [
+      '# @flamme-graphql/vue',
+      '',
+      '## Entry points',
+      '',
+      '- `@flamme-graphql/vue`: Vue entry.',
+      '- `@flamme-graphql/vue/ssr`: SSR entry.',
+      '',
+      `[Guide](${SITE_ORIGIN}/fragments)`,
+      `[API](${SITE_ORIGIN}/api-reference/vue)`,
+      '',
+    ].join('\n'),
   );
   return dir;
 }
@@ -81,33 +141,38 @@ afterEach(() => {
 });
 
 describe('README factual drift check', () => {
-  it('flags stale toolchain versions, missing subpaths, stale CLI commands, and broken docs URLs', () => {
-    const dir = createTempRepoFixture();
+  it('flags stale toolchains, missing/stale exports, stale CLI commands, and broken frontmatter-slug docs URLs', () => {
+    const dir = createSyntheticRepoFixture();
     expect(checkReadmeSync({ repoRoot: dir }).issues).toEqual([]);
 
-    const rootReadme = readFileSync(join(dir, 'README.md'), 'utf8')
-      .replace(/\| node\s+\| `[^`]+` \|/u, '| node | `0.0.0` |')
-      .replace(
-        /\|\s*`@flamme-graphql\/vue`\s*\|\s*`packages\/vue`\s*\|/u,
-        '| `@flamme-graphql/ghost` | `packages/ghost` |',
-      );
-    writeFileSync(join(dir, 'README.md'), rootReadme, 'utf8');
-
-    const vueReadme = readFileSync(join(dir, 'packages/vue/README.md'), 'utf8').replace(
-      '`@flamme-graphql/vue/ssr`',
-      'SSR helpers',
+    writeFixtureFile(
+      dir,
+      'README.md',
+      readFileSync(join(dir, 'README.md'), 'utf8')
+        .replace('| node | `26.15.1` |', '| node | `0.0.0` |')
+        .replace(
+          '| `@flamme-graphql/vue` | `packages/vue` |',
+          '| `@flamme-graphql/ghost` | `packages/ghost` |',
+        ),
     );
-    writeFileSync(
-      join(dir, 'packages/vue/README.md'),
-      `${vueReadme}\n- [Broken](${SITE_ORIGIN}/does-not-exist)\n`,
-      'utf8',
+    writeFixtureFile(
+      dir,
+      'packages/vue/README.md',
+      readFileSync(join(dir, 'packages/vue/README.md'), 'utf8')
+        .replace(
+          '- `@flamme-graphql/vue/ssr`: SSR entry.',
+          '- `@flamme-graphql/vue/removed`: stale.',
+        )
+        .replace(`${SITE_ORIGIN}/fragments`, `${SITE_ORIGIN}/vue-guide`),
     );
-
-    const cliReadme = readFileSync(join(dir, 'packages/cli/README.md'), 'utf8').replace(
-      '- `flamme check`',
-      '- `flamme phantom`',
+    writeFixtureFile(
+      dir,
+      'packages/cli/README.md',
+      readFileSync(join(dir, 'packages/cli/README.md'), 'utf8').replace(
+        '- `flamme check`',
+        '- `flamme phantom`',
+      ),
     );
-    writeFileSync(join(dir, 'packages/cli/README.md'), cliReadme, 'utf8');
 
     const drifted = checkReadmeSync({ repoRoot: dir });
     expect(drifted.current).toBe(false);
@@ -120,7 +185,10 @@ describe('README factual drift check', () => {
           'packages/vue/README.md: missing declared export entry point `@flamme-graphql/vue/ssr`',
         ),
         expect.stringContaining(
-          `packages/vue/README.md: broken documentation URL ${SITE_ORIGIN}/does-not-exist`,
+          'packages/vue/README.md: stale export entry point `@flamme-graphql/vue/removed`',
+        ),
+        expect.stringContaining(
+          `packages/vue/README.md: broken documentation URL ${SITE_ORIGIN}/vue-guide`,
         ),
         expect.stringContaining('packages/cli/README.md: missing CLI command `flamme check`'),
         expect.stringContaining('packages/cli/README.md: unknown CLI command `flamme phantom`'),

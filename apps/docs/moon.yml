@@ -36,6 +36,7 @@ tasks:
       - 'nuxt:build'
     inputs:
       - 'scripts/build-content.ts'
+      - 'scripts/site-origin.ts'
       - 'scripts/content-plugin.ts'
       - 'scripts/figures.mjs'
       - 'scripts/twoslash.ts'
@@ -129,6 +130,7 @@ tasks:
     inputs:
       - 'scripts/skill-sync.ts'
       - 'scripts/build-content.ts'
+      - 'scripts/site-origin.ts'
       - 'content/*.md'
       - 'content/errors/*.md'
       - 'content/api-reference/*.md'
@@ -153,7 +155,7 @@ tasks:
       - '--check'
     inputs:
       - 'scripts/readme-sync.ts'
-      - 'scripts/build-content.ts'
+      - 'scripts/site-origin.ts'
       - 'content/*.md'
       - 'content/api-reference/*.md'
       - '/README.md'

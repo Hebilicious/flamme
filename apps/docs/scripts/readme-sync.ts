@@ -9,10 +9,12 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { repoRoot as defaultRepoRoot, SITE_ORIGIN } from './build-content.ts';
+import { SITE_ORIGIN } from './site-origin.ts';
+
+const defaultRepoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export interface ReadmeSyncResult {
   readonly current: boolean;
@@ -33,6 +35,30 @@ interface PublishablePackage {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function unquoteFrontMatterValue(raw: string): string {
+  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+    return raw.slice(1, -1);
+  }
+  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1).replaceAll("''", "'");
+  }
+  return raw;
+}
+
+function readFrontMatterSlug(filePath: string, fallback: string): string {
+  const raw = readFileSync(filePath, 'utf8').replace(/\r\n/gu, '\n');
+  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/u.exec(raw);
+  if (match === null) return fallback;
+  for (const line of (match[1] ?? '').split('\n')) {
+    const pair = /^slug:\s*(.*)$/u.exec(line.trim());
+    if (pair?.[1] !== undefined) {
+      const value = unquoteFrontMatterValue(pair[1].trim());
+      if (value.length > 0) return value;
+    }
+  }
+  return fallback;
 }
 
 function readToolchainVersions(root: string): ReadonlyMap<string, string> {
@@ -107,7 +133,8 @@ function readDocsSlugs(root: string): {
   const pages = new Set<string>();
   for (const entry of readdirSync(contentDir, { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith('.md')) {
-      pages.add(entry.name.slice(0, -3));
+      const fallback = entry.name.slice(0, -3);
+      pages.add(readFrontMatterSlug(join(contentDir, entry.name), fallback));
     }
   }
   const apiDir = join(contentDir, 'api-reference');
@@ -115,11 +142,33 @@ function readDocsSlugs(root: string): {
   if (existsSync(apiDir)) {
     for (const entry of readdirSync(apiDir, { withFileTypes: true })) {
       if (entry.isFile() && entry.name.endsWith('.md')) {
-        apiPackages.add(entry.name.slice(0, -3));
+        const fallback = entry.name.slice(0, -3);
+        apiPackages.add(readFrontMatterSlug(join(apiDir, entry.name), fallback));
       }
     }
   }
   return { pages, apiPackages };
+}
+
+function extractEntryPointSpecifiers(markdown: string): ReadonlySet<string> {
+  const specifiers = new Set<string>();
+  let inSection = false;
+  for (const rawLine of markdown.replace(/\r\n/gu, '\n').split('\n')) {
+    const trimmed = rawLine.trim();
+    if (trimmed === '## Entry points') {
+      inSection = true;
+      continue;
+    }
+    if (inSection && trimmed.startsWith('## ')) {
+      break;
+    }
+    if (!inSection) continue;
+    const match = /^-\s+`(@flamme-graphql\/[a-z0-9-]+(?:\/[a-z0-9/_-]+)?)`/u.exec(trimmed);
+    if (match?.[1] !== undefined) {
+      specifiers.add(match[1]);
+    }
+  }
+  return specifiers;
 }
 
 function checkDocsLinks(
@@ -229,9 +278,16 @@ function checkPackageReadmes(
         `${rel}: first heading is ${JSON.stringify(firstLine)}, expected "# ${pkg.name}"`,
       );
     }
+    const listedSpecifiers = extractEntryPointSpecifiers(raw);
+    const declaredSpecifiers = new Set(pkg.specifiers);
     for (const specifier of pkg.specifiers) {
-      if (!raw.includes(`\`${specifier}\``)) {
+      if (!listedSpecifiers.has(specifier)) {
         issues.push(`${rel}: missing declared export entry point \`${specifier}\``);
+      }
+    }
+    for (const listed of listedSpecifiers) {
+      if (!declaredSpecifiers.has(listed)) {
+        issues.push(`${rel}: stale export entry point \`${listed}\` not in package.json exports`);
       }
     }
     const expectedApiUrl = `${base}/api-reference/${pkg.dir}`;

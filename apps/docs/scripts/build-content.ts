@@ -45,6 +45,7 @@ import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 import { SITE } from '../content-source/site.mjs';
 import { AGENT_PROMPT } from '../src/agent-prompt.ts';
 import { renderFigure } from './figures.mjs';
+import { SITE_ORIGIN } from './site-origin.ts';
 import {
   createDocsSignatureRegistry,
   isTwoslashLang,
@@ -91,8 +92,7 @@ export const sitemapXmlPublicPath = resolve(appDir, 'public/sitemap.xml');
 const publicDir = resolve(appDir, 'public');
 const errorMarkdownPublicDir = resolve(appDir, 'public/errors');
 const apiMarkdownPublicDir = resolve(appDir, 'public/api-reference');
-/** Canonical production URL of the documentation site used in `llms.txt`. */
-export const SITE_ORIGIN = 'https://flamme.hebilicious.workers.dev';
+export { SITE_ORIGIN };
 
 const ERROR_GROUP_ORDER: readonly string[] = ['Compiler', 'Config', 'Routes', 'Runtime'];
 const API_PACKAGE_ORDER: readonly string[] = [
