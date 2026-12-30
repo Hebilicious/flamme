@@ -145,13 +145,14 @@ For one-shot requests outside Vue, [the runtime core entry](packages/runtime/REA
 
 Toolchain versions are pinned in `.prototools` and `rust-toolchain.toml`, managed by [proto](https://moonrepo.dev/proto) and `rustup`:
 
-| Tool  | Version   |
-| ----- | --------- |
-| node  | `26.15.1` |
-| pnpm  | `12.4.1`  |
-| moon  | `2.5.4`   |
-| rust  | `1.94.1`  |
-| kazix | `0.4.0`   |
+| Tool  | Version         |
+| ----- | --------------- |
+| node  | `26.15.1`       |
+| pnpm  | `12.4.1`        |
+| proto | `0.65.3`        |
+| moon  | `3.0.0-alpha.4` |
+| rust  | `1.94.1`        |
+| kazix | `0.4.0`         |
 
 Install the pinned tools and workspace dependencies:
 
