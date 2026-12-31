@@ -2283,7 +2283,12 @@ function sameLeafValue(
       left.lastIndex === right.lastIndex
     );
   }
-  if (left instanceof Map || left instanceof Set || left instanceof ArrayBuffer || ArrayBuffer.isView(left)) {
+  if (
+    left instanceof Map ||
+    left instanceof Set ||
+    left instanceof ArrayBuffer ||
+    ArrayBuffer.isView(left)
+  ) {
     return false;
   }
   const leftRec = asRecord(left);
@@ -2300,7 +2305,9 @@ function sameLeafValue(
   return keys.every(
     (key) =>
       Object.prototype.hasOwnProperty.call(rightRec, key) &&
-      (plain ? sameLeafValue(leftRec[key], rightRec[key], seen) : Object.is(leftRec[key], rightRec[key])),
+      (plain
+        ? sameLeafValue(leftRec[key], rightRec[key], seen)
+        : Object.is(leftRec[key], rightRec[key])),
   );
 }
 

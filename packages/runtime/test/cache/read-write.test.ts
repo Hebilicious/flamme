@@ -363,7 +363,11 @@ describe('property 3 — structural sharing (§6.5)', () => {
     expect(Object.isFrozen(first.data)).toBe(true);
     expect(Object.isFrozen(first.data?.['nested'])).toBe(true);
 
-    const payload = first.data?.['payload'] as { top: string; deep: { count: number }; added?: boolean };
+    const payload = first.data?.['payload'] as {
+      top: string;
+      deep: { count: number };
+      added?: boolean;
+    };
     const items = first.data?.['items'] as unknown[];
     const meta = first.data?.['meta'] as TagMeta;
 
