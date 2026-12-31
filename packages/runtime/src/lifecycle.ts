@@ -99,7 +99,7 @@ export interface QueryLifecycleOptions<TData> {
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
   /** Whether automatic background refetches are allowed for this lifecycle. Default `true`. */
-  readonly enabled?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   /** The client's in-flight table, so two stores share one request (§5.6, additive). */
   readonly requests?: RequestRegistry;
@@ -140,7 +140,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
-  #enabled: boolean;
+  #enabled: boolean | (() => boolean);
   #subscriptionPolicy: CachePolicy | null = null;
   #requestContext: Readonly<Record<string, unknown>> | undefined;
   #requestHeaders: Readonly<Record<string, string>> | undefined;
@@ -661,7 +661,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   }
 
   /** Enables or disables automatic background refetches (`clearData()`, `{ refetch: true }`, partial recovery). */
-  setEnabled(enabled: boolean): void {
+  setEnabled(enabled: boolean | (() => boolean)): void {
     this.#enabled = enabled;
   }
 
@@ -817,7 +817,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       },
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
-        if (!this.#enabled) {
+        if (!this.#isAutoRefetchEnabled()) {
           return;
         }
         this.#resending = true;
@@ -830,7 +830,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         this.#resending = false;
         void pending.catch(() => {});
       },
-      canAutoRefetch: () => this.#enabled,
+      canAutoRefetch: () => this.#isAutoRefetchEnabled(),
       tryPartialRecovery: () => {
         if (this.#partialRecoveryAttempted) {
           return false;
@@ -1123,6 +1123,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   #partial(partial: boolean): boolean {
     return reportPartial(partial, this.#artifact.partial === true);
   }
+
+  #isAutoRefetchEnabled(): boolean {
+    return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
+  }
 }
 
 /**
@@ -1143,7 +1147,7 @@ export interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> {
   /** Clears retained data immediately when `cache.clearData()` runs. */
   clearData?: () => void;
   /** Enables or disables automatic background refetches on this lifecycle. */
-  setEnabled?: (enabled: boolean) => void;
+  setEnabled?: (enabled: boolean | (() => boolean)) => void;
 }
 
 /** The factory behind `ClientConfig.lifecycle`; returns the hand-rolled v1 lifecycle (D5). */

@@ -29,7 +29,7 @@ export class DocumentStore<TData = unknown> {
   readonly #policy: CachePolicy | undefined;
   readonly #kind: ArtifactKind;
   #variables: Variables;
-  #enabled: boolean;
+  #enabled: boolean | (() => boolean);
   #subscriberCount = 0;
   #started = false;
 
@@ -128,11 +128,11 @@ export class DocumentStore<TData = unknown> {
 
   /** `true` when automatic background refetches (`clearData()`, `{ refetch: true }`) are enabled. */
   get enabled(): boolean {
-    return this.#enabled;
+    return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
   }
 
   /** Enables or disables automatic background refetches without unsubscribing. */
-  setEnabled(enabled: boolean): void {
+  setEnabled(enabled: boolean | (() => boolean)): void {
     this.#enabled = enabled;
     if (isStoreLifecycle(this.#lifecycle)) {
       this.#lifecycle.setEnabled?.(enabled);
@@ -153,7 +153,7 @@ export interface DocumentStoreOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
-  readonly enabled?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   /** Resolved instance; defaults to `createQueryLifecycle(...)` (§5.8). */
   readonly lifecycle?: QueryLifecycle<TData>;

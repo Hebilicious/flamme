@@ -176,7 +176,7 @@ class FakeDocumentStore<TData> {
   #controller: AbortController | null = null;
   #inFlight: Promise<QueryResult<TData>> | null = null;
   #cleaned = true;
-  #enabled: boolean;
+  #enabled: boolean | (() => boolean);
 
   constructor(client: FakeClient, options: ObserveOptions<TData>) {
     this.#client = client;
@@ -208,10 +208,10 @@ class FakeDocumentStore<TData> {
   }
 
   get enabled(): boolean {
-    return this.#enabled;
+    return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
   }
 
-  setEnabled(enabled: boolean): void {
+  setEnabled(enabled: boolean | (() => boolean)): void {
     this.#enabled = enabled;
   }
 

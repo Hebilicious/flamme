@@ -280,6 +280,15 @@ describe('mounted query stores across clearData()', () => {
     expect(calls).toBe(0);
     expect(store.state.data).toBeNull();
 
+    client.cache.write({
+      selection: infoArtifact().selection,
+      variables: INFO_VARIABLES,
+      data: infoPayload({ name: 'post-clear-cached-user' }),
+    });
+    client.flushNow();
+    expect(calls).toBe(0);
+    expect(store.state.data?.species?.name).toBe('post-clear-cached-user');
+
     store.setEnabled(true);
     let resolveRefetch!: () => void;
     const refetched = new Promise<void>((resolve) => {
