@@ -126,6 +126,8 @@ export interface RequestState<TData = unknown> {
   readonly commitBackground: (patch: Partial<QueryResult<TData>>) => void;
   /** Re-sends this store with another policy (`kind: 'refetch'` cache messages). */
   readonly resend: (policy: CachePolicy) => void;
+  /** `true` when the store is enabled for automatic background refetches. */
+  readonly canAutoRefetch: () => boolean;
   /** Monotonic fragment-tracking id for this request when `cachePlugin` started one. */
   fragmentRequestId: number | undefined;
   /** Reads the store's last confirmed non-optimistic complete data for the current variables. */
@@ -186,6 +188,8 @@ export interface RequestContextInit<TData = unknown> {
   readonly currentResult: () => QueryResult<TData>;
   /** Re-send this store with another policy. */
   readonly resend: (policy: CachePolicy) => void;
+  /** Whether automatic background refetches are enabled for this store. */
+  readonly canAutoRefetch?: () => boolean;
   readonly tryPartialRecovery?: () => boolean;
   readonly resetPartialRecovery?: () => void;
   readonly getRetainedData?: () => TData | null;
@@ -235,6 +239,7 @@ export function createRequestContext<TData>(
     getRetainedData: init.getRetainedData ?? (() => null),
     setRetainedData: init.setRetainedData ?? (() => {}),
     resend: init.resend,
+    canAutoRefetch: init.canAutoRefetch ?? (() => true),
     tryPartialRecovery: init.tryPartialRecovery ?? (() => true),
     resetPartialRecovery: init.resetPartialRecovery ?? (() => {}),
     onSubscriptionOpen: init.onSubscriptionOpen,

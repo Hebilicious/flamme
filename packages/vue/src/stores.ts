@@ -29,6 +29,8 @@ export interface StoreEntry<TData> {
   readonly key: string;
   /** Live composables holding this entry. */
   refs: number;
+  /** Live composables currently eligible for automatic background refetches on this entry. */
+  enabledRefs: number;
   /** `true` once the initial `send` has been issued, so two mounts make one request. */
   started: boolean;
   /** `true` while a tracked network send is in flight for this entry. */
@@ -102,6 +104,7 @@ export function acquireStore<TData>(
     artifact,
     variables,
     initialValue: seed,
+    enabled: false,
     refetchOnFocus: false,
     refetchOnReconnect: false,
   });
@@ -109,6 +112,7 @@ export function acquireStore<TData>(
     store,
     key,
     refs: 1,
+    enabledRefs: 0,
     started: false,
     pendingFetch: shallowRef(false),
     pendingState: 'idle',
@@ -185,6 +189,12 @@ export function settleStoreFetching<TData>(entry: StoreEntry<TData>): void {
   entry.pendingGeneration += 1;
   entry.pendingState = 'idle';
   entry.pendingFetch.value = false;
+}
+
+/** Updates how many active consumers permit automatic background refetches on `entry`. */
+export function updateStoreEnabled(entry: StoreEntry<unknown>, delta: 1 | -1): void {
+  entry.enabledRefs = Math.max(0, entry.enabledRefs + delta);
+  entry.store.setEnabled(entry.enabledRefs > 0);
 }
 
 /** Drops one reference; the last one cleans the store up and forgets the entry (§8.10). */

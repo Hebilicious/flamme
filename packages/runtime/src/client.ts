@@ -385,7 +385,7 @@ export class Client {
       requests.abortAll();
       for (const store of Array.from(stores)) {
         store.clearRetainedData();
-        if (store.kind === 'query' && store.subscriberCount > 0) {
+        if (store.kind === 'query' && store.subscriberCount > 0 && store.enabled) {
           void store.send().catch(() => undefined);
         }
       }
@@ -420,6 +420,7 @@ export class Client {
       ...(options.variables === undefined ? {} : { variables: options.variables }),
       ...(options.initialValue === undefined ? {} : { initialValue: options.initialValue }),
       ...(options.fetching === undefined ? {} : { fetching: options.fetching }),
+      ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
       ...(options.policy === undefined ? {} : { policy: options.policy }),
       ...(options.reference === undefined ? {} : { reference: options.reference }),
     });
@@ -1683,6 +1684,8 @@ export interface ObserveOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  /** Whether automatic background refetches are allowed for this observed store. Default `true`. */
+  readonly enabled?: boolean;
   readonly policy?: CachePolicy;
   /** The fragment reference a fragment store reads through (§5.3, additive). */
   readonly reference?: FragmentReference;
@@ -1886,6 +1889,7 @@ function createWindowRefetchCoordinator(options: {
       if (
         store.kind === 'query' &&
         store.subscriberCount > 0 &&
+        store.enabled &&
         !store.state.fetching &&
         predicate(store)
       ) {

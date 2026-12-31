@@ -1,0 +1,9 @@
+{
+  "summary": "Prevent cache.clearData() and invalidation refetches ({ refetch: true }) from firing network requests on disabled (enabled: false) or deferred (fetchOnMount: false before first fetch) useQuery handles and disabled DocumentStore instances.",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "vue": "patch",
+    "tooling": "patch"
+  }
+}

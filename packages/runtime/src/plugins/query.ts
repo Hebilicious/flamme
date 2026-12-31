@@ -61,6 +61,7 @@ export function queryPlugin(): ClientPlugin {
           artifact.enableLoadingState === undefined &&
           !ctx.result.fetching &&
           ctx.client.config.enabled &&
+          state.canAutoRefetch() &&
           (state.subscriptionPolicy === 'CacheOrNetwork' ||
             state.subscriptionPolicy === 'CacheAndNetwork') &&
           state.tryPartialRecovery()
@@ -114,6 +115,10 @@ export function queryPlugin(): ClientPlugin {
         ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
         onMessage: (message: CacheMessage) => {
           if (message.kind === 'refetch') {
+            if (!state.canAutoRefetch()) {
+              syncFromCache(false);
+              return;
+            }
             state.resetPartialRecovery();
             state.resend('NetworkOnly');
             return;

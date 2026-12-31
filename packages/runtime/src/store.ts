@@ -29,6 +29,7 @@ export class DocumentStore<TData = unknown> {
   readonly #policy: CachePolicy | undefined;
   readonly #kind: ArtifactKind;
   #variables: Variables;
+  #enabled: boolean;
   #subscriberCount = 0;
   #started = false;
 
@@ -37,6 +38,7 @@ export class DocumentStore<TData = unknown> {
     this.#policy = options.policy;
     this.#kind = options.artifact.kind;
     this.#variables = options.variables ?? {};
+    this.#enabled = options.enabled ?? true;
     this.#lifecycle =
       options.lifecycle ?? options.client.config.lifecycle(buildLifecycleOptions(options));
   }
@@ -122,6 +124,19 @@ export class DocumentStore<TData = unknown> {
   /** The kind of the document the store runs. */
   get kind(): ArtifactKind {
     return this.#kind;
+  }
+
+  /** `true` when automatic background refetches (`clearData()`, `{ refetch: true }`) are enabled. */
+  get enabled(): boolean {
+    return this.#enabled;
+  }
+
+  /** Enables or disables automatic background refetches without unsubscribing. */
+  setEnabled(enabled: boolean): void {
+    this.#enabled = enabled;
+    if (isStoreLifecycle(this.#lifecycle)) {
+      this.#lifecycle.setEnabled?.(enabled);
+    }
   }
 
   /** Drops any retained complete data immediately on `cache.clearData()`. */
@@ -218,6 +233,7 @@ function buildLifecycleOptions<TData>(
     ...(options.variables === undefined ? {} : { variables: options.variables }),
     ...(options.initialValue === undefined ? {} : { initialValue: options.initialValue }),
     ...(options.fetching === undefined ? {} : { fetching: options.fetching }),
+    ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
     ...(options.reference === undefined ? {} : { reference: options.reference }),
   };
 }

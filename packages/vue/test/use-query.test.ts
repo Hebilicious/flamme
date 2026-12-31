@@ -6,12 +6,13 @@
  * pagination surface (§8.3's "pagination is part of this handle and nothing else").
  */
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, h, nextTick, watch, watchEffect } from 'vue';
+import { defineComponent, h, nextTick, ref, watch, watchEffect } from 'vue';
 import { describe, expect, it } from 'vitest';
 import {
   createClient,
   type TransportRequest,
   type TransportResponse,
+  type Variables,
 } from '@flamme-graphql/runtime';
 
 import { createFlamme, isPending, useQuery } from '../src/index.js';
@@ -21,6 +22,7 @@ import {
   infoPayload,
   movesPagePayload,
   registerFragments,
+  speciesPayload,
 } from './fakes/artifacts.js';
 import { FakeClient, asClient } from './fakes/fake-client.js';
 import MovesPanel from './fixtures/MovesPanel.vue';
@@ -591,6 +593,154 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     expect(seen).toHaveLength(3);
     expect(seen[2]?.context).toEqual({ tenant: 'alpha' });
     expect(seen[2]?.headers).toEqual({ 'x-tenant': 'alpha' });
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('never fires network requests on clearData or invalidation refetch while disabled or before fetchOnMount: false first fetch', async () => {
+    const seen: Variables[] = [];
+    const flamme = createFlamme({
+      fetch: async (request) => {
+        seen.push(request.variables);
+        const id = Number(request.variables['id'] ?? 1);
+        return { data: { species: speciesPayload({ id, name: `species-${id}-${seen.length}` }) } };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    registerFragments(flamme.client.cache);
+
+    flamme.client.cache.write({
+      selection: Info.selection,
+      variables: { id: 1 },
+      data: { species: speciesPayload({ id: 1, name: 'CachedBulbasaur' }) },
+    });
+
+    const enabled = ref(false);
+    const id = ref<number | null>(1);
+    let disabledHandle!: ReturnType<typeof useQuery<typeof Info>>;
+    let deferredHandle!: ReturnType<typeof useQuery<typeof Info>>;
+
+    const Host = defineComponent({
+      setup() {
+        disabledHandle = useQuery(
+          Info,
+          () => (id.value === null ? ({} as { id: number }) : { id: id.value }),
+          { enabled },
+        );
+        deferredHandle = useQuery(Info, () => ({ id: 2 }), { fetchOnMount: false });
+        return () => h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    expect(seen).toHaveLength(0);
+    expect(disabledHandle.data.value?.species?.name).toBe('CachedBulbasaur');
+
+    flamme.client.cache.markTypeStale('Species', { refetch: true });
+    flamme.client.flushNow();
+    await flushPromises();
+    expect(seen).toHaveLength(0);
+    expect(disabledHandle.stale.value).toBe(true);
+
+    flamme.client.cache.refresh('Species:1', { refetch: true });
+    flamme.client.flushNow();
+    await flushPromises();
+    expect(seen).toHaveLength(0);
+
+    flamme.client.cache.clearData();
+    await flushPromises();
+    expect(seen).toHaveLength(0);
+    expect(disabledHandle.data.value).toBeNull();
+    expect(deferredHandle.data.value).toBeNull();
+
+    id.value = 7;
+    await flushPromises();
+    expect(seen).toHaveLength(0);
+
+    enabled.value = true;
+    await flushPromises();
+    expect(seen).toEqual([{ id: 7 }]);
+    expect(disabledHandle.data.value?.species?.name).toBe('species-7-1');
+
+    enabled.value = false;
+    await flushPromises();
+    flamme.client.cache.clearData();
+    await flushPromises();
+    expect(seen).toHaveLength(1);
+    expect(disabledHandle.data.value).toBeNull();
+
+    enabled.value = true;
+    await flushPromises();
+    expect(seen).toEqual([{ id: 7 }, { id: 7 }]);
+    expect(disabledHandle.data.value?.species?.name).toBe('species-7-2');
+
+    await deferredHandle.refetch();
+    await flushPromises();
+    expect(seen).toEqual([{ id: 7 }, { id: 7 }, { id: 2 }]);
+    expect(deferredHandle.data.value?.species?.name).toBe('species-2-3');
+
+    flamme.client.cache.clearData();
+    await flushPromises();
+    expect(seen).toHaveLength(5);
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('tracks auto-refetch eligibility across shared disabled and enabled handles', async () => {
+    const seen: Variables[] = [];
+    const flamme = createFlamme({
+      fetch: async (request) => {
+        seen.push(request.variables);
+        return { data: { species: speciesPayload({ id: 1, name: `load-${seen.length}` }) } };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    registerFragments(flamme.client.cache);
+
+    let disabledHandle!: ReturnType<typeof useQuery<typeof Info>>;
+    const DisabledChild = defineComponent({
+      setup() {
+        disabledHandle = useQuery(Info, () => ({ id: 1 }), { enabled: false });
+        return () => h('span');
+      },
+    });
+    const EnabledChild = defineComponent({
+      setup() {
+        useQuery(Info, () => ({ id: 1 }), { enabled: true });
+        return () => h('span');
+      },
+    });
+    const showEnabled = ref(true);
+    const Host = defineComponent({
+      setup() {
+        return () => h('div', [h(DisabledChild), showEnabled.value ? h(EnabledChild) : null]);
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+    expect(seen).toHaveLength(1);
+
+    flamme.client.cache.clearData();
+    await flushPromises();
+    expect(seen).toHaveLength(2);
+
+    showEnabled.value = false;
+    await nextTick();
+    await flushPromises();
+
+    flamme.client.cache.clearData();
+    flamme.client.cache.markTypeStale('Species', { refetch: true });
+    flamme.client.flushNow();
+    await flushPromises();
+    expect(seen).toHaveLength(2);
+    expect(disabledHandle.data.value).toBeNull();
 
     wrapper.unmount();
     flamme.dispose();

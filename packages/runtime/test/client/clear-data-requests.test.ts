@@ -240,6 +240,71 @@ describe('mounted query stores across clearData()', () => {
     expect(holdsSpecies(client)).toBe(false);
     client.dispose();
   });
+
+  it('clears retained data without refetching disabled query stores on clearData, markTypeStale, or refresh', async () => {
+    let calls = 0;
+    const fetch: TransportFn = async () => {
+      calls += 1;
+      return { data: infoPayload({ name: `user-${calls}` }) };
+    };
+    const client = createClient({ fetch, keys: KEYS, defaultKeys: DEFAULT_KEYS });
+    const store = client.observe({
+      artifact: infoArtifact(),
+      variables: INFO_VARIABLES,
+      enabled: false,
+    });
+    const off = store.subscribe(() => undefined);
+    await flush();
+
+    client.cache.write({
+      selection: infoArtifact().selection,
+      variables: INFO_VARIABLES,
+      data: infoPayload({ name: 'cached-user' }),
+    });
+    client.flushNow();
+    expect(store.state.data?.species?.name).toBe('cached-user');
+
+    client.cache.markTypeStale('Species', { refetch: true });
+    client.flushNow();
+    await flush();
+    expect(calls).toBe(0);
+    expect(store.state.stale).toBe(true);
+
+    client.cache.refresh(SPECIES_1, { refetch: true });
+    client.flushNow();
+    await flush();
+    expect(calls).toBe(0);
+
+    client.cache.clearData();
+    await flush();
+    expect(calls).toBe(0);
+    expect(store.state.data).toBeNull();
+
+    store.setEnabled(true);
+    let resolveRefetch!: () => void;
+    const refetched = new Promise<void>((resolve) => {
+      resolveRefetch = resolve;
+    });
+    const offWatch = store.subscribe((next) => {
+      if (next.data?.species?.name === 'user-1') {
+        resolveRefetch();
+      }
+    });
+    client.cache.clearData();
+    await refetched;
+    offWatch();
+    expect(calls).toBe(1);
+    expect(store.state.data?.species?.name).toBe('user-1');
+
+    store.setEnabled(false);
+    client.cache.clearData();
+    await flush();
+    expect(calls).toBe(1);
+    expect(store.state.data).toBeNull();
+
+    off();
+    client.dispose();
+  });
 });
 
 describe('a subscription open across clearData()', () => {

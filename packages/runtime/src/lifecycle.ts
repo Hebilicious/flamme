@@ -103,6 +103,8 @@ export interface QueryLifecycleOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  /** Whether automatic background refetches are allowed for this lifecycle. Default `true`. */
+  readonly enabled?: boolean;
   readonly plugins: readonly ClientPlugin[];
   /** The client's in-flight table, so two stores share one request (§5.6, additive). */
   readonly requests?: RequestRegistry;
@@ -143,6 +145,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
+  #enabled: boolean;
   #subscriptionPolicy: CachePolicy | null = null;
   #requestContext: Readonly<Record<string, unknown>> | undefined;
   #requestHeaders: Readonly<Record<string, string>> | undefined;
@@ -169,6 +172,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#onSubscriptionClose = options.onSubscriptionClose;
     this.#onSubscriptionPayload = options.onSubscriptionPayload;
     this.#awaitNetwork = options.awaitNetwork === true;
+    this.#enabled = options.enabled ?? true;
     this.#variables =
       preMarshalled ??
       resolveInputVariables(
@@ -661,6 +665,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.commitResult({ data: null, errors: null, stale: false, partial: false });
   }
 
+  /** Enables or disables automatic background refetches (`clearData()`, `{ refetch: true }`, partial recovery). */
+  setEnabled(enabled: boolean): void {
+    this.#enabled = enabled;
+  }
+
   /** Aborts the request in flight, drops the cache subscription and clears the listeners. */
   dispose(): void {
     this.#generation += 1;
@@ -813,6 +822,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       },
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
+        if (!this.#enabled) {
+          return;
+        }
         this.#resending = true;
         const pending = this.fetch(this.#variables, {
           policy,
@@ -823,6 +835,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         this.#resending = false;
         void pending.catch(() => {});
       },
+      canAutoRefetch: () => this.#enabled,
       tryPartialRecovery: () => {
         if (this.#partialRecoveryAttempted) {
           return false;
@@ -1134,6 +1147,8 @@ export interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> {
   setResult(value: QueryResult<TData>): void;
   /** Clears retained data immediately when `cache.clearData()` runs. */
   clearData?: () => void;
+  /** Enables or disables automatic background refetches on this lifecycle. */
+  setEnabled?: (enabled: boolean) => void;
 }
 
 /** The factory behind `ClientConfig.lifecycle`; returns the hand-rolled v1 lifecycle (D5). */
