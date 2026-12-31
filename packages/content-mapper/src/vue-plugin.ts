@@ -373,7 +373,6 @@ function isNameContinue(ch: number): boolean {
   return isNameStart(ch) || (ch >= 48 && ch <= 57);
 }
 
-/** True when `block` is a GraphQL `<fragment>` SFC custom block. */
 function isGraphqlFragmentBlock(block: VueCustomBlockLike): boolean {
   if (block.type !== 'fragment') {
     return false;
@@ -387,7 +386,6 @@ function isConditional(directives: readonly ParsedDirective[]): boolean {
   return directives.some((d) => d.name === 'include' || d.name === 'skip');
 }
 
-/** True when a directive list includes `@loading`. */
 function hasLoading(directives: readonly ParsedDirective[]): boolean {
   return directives.some((d) => d.name === 'loading');
 }
