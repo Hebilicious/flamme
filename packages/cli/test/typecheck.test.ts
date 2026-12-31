@@ -719,14 +719,44 @@ defineProps<{ readonly row: T }>();
         null,
         2,
       ),
+      'tsconfig.base-true.json': JSON.stringify({ compilerOptions: { noEmit: true } }, null, 2),
+      'tsconfig.base-false.json': JSON.stringify({ compilerOptions: { noEmit: false } }, null, 2),
+      'tsconfig.multi-extends.json': JSON.stringify(
+        {
+          extends: ['./tsconfig.base-true.json', './tsconfig.base-false.json'],
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            allowJs: true,
+            strict: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/**/*.js', 'src/**/*.ts', 'src/**/*.vue'],
+        },
+        null,
+        2,
+      ),
       'src/util.js': 'export const count = 1;\n',
-      'src/ok.ts': 'import { count } from "./util.js";\nexport const total: number = count + 1;\n',
+      'src/ok.ts':
+        '// import App from "./App.vue"\nimport { count } from "./util.js";\nexport const total: number = count + 1;\n',
     });
 
     const allowJsRun = await runTypecheck(allowJsProject.root, ['typecheck', '--no-unread-fields']);
     expect(allowJsRun.exitCode).toBe(0);
     expect(allowJsRun.json.ok).toBe(true);
     expect(allowJsRun.json.tsDiagnostics).toEqual([]);
+
+    const multiExtendsRun = await runTypecheck(allowJsProject.root, [
+      'typecheck',
+      '-p',
+      'tsconfig.multi-extends.json',
+      '--no-unread-fields',
+    ]);
+    expect(multiExtendsRun.exitCode).toBe(0);
+    expect(multiExtendsRun.json.ok).toBe(true);
+    expect(multiExtendsRun.json.tsDiagnostics).toEqual([]);
 
     const referencedRun = await runTypecheck(allowJsProject.root, [
       'typecheck',
@@ -823,7 +853,6 @@ defineProps<{ readonly row: T }>();
 
     const noTsWorkspace = await createIsolatedWorkspace({
       'package.json': '{"type":"module"}\n',
-      'pnpm-lock.yaml': 'lockfileVersion: "9.0"\n',
       'tsconfig.json': plainTsConfig(['src/**/*.ts']),
       'src/index.ts': 'export const ok = 1;\n',
     });

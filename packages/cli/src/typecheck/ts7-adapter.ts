@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type * as TsAst from 'typescript/ast';
@@ -82,9 +82,6 @@ const VUE_SCAN_SKIP_DIRS = new Set([
   '.tmp',
   'coverage',
 ]);
-
-const VUE_IMPORT_PATTERN =
-  /\bfrom\s+['"][^'"]+\.vue['"]|\bimport\s*\(\s*['"][^'"]+\.vue['"]\s*\)|\bimport\s+['"][^'"]+\.vue['"]/u;
 
 function toPosixPath(filePath: string): string {
   return filePath.split('\\').join('/');
@@ -239,15 +236,18 @@ function configUsesVueContentMapper(
   return false;
 }
 
-function configHasNoEmit(tsconfigPath: string, visited: Set<string> = new Set()): boolean {
+function resolveConfigNoEmit(
+  tsconfigPath: string,
+  visited: Set<string> = new Set(),
+): boolean | undefined {
   const abs = resolve(tsconfigPath);
   if (visited.has(abs)) {
-    return false;
+    return undefined;
   }
   visited.add(abs);
   const parsed = readTsConfigJson(abs);
   if (parsed === undefined) {
-    return false;
+    return undefined;
   }
   if (typeof parsed.compilerOptions?.noEmit === 'boolean') {
     return parsed.compilerOptions.noEmit;
@@ -255,11 +255,18 @@ function configHasNoEmit(tsconfigPath: string, visited: Set<string> = new Set())
   const dir = dirname(abs);
   for (const ext of [...extendsEntries(parsed)].toReversed()) {
     const target = resolveExtendsPath(dir, ext);
-    if (target !== undefined && configHasNoEmit(target, visited)) {
-      return true;
+    if (target !== undefined) {
+      const inherited = resolveConfigNoEmit(target, visited);
+      if (inherited !== undefined) {
+        return inherited;
+      }
     }
   }
-  return false;
+  return undefined;
+}
+
+function configHasNoEmit(tsconfigPath: string): boolean {
+  return resolveConfigNoEmit(tsconfigPath) === true;
 }
 
 function directoryContainsVueFile(rootDir: string, depth = 0): boolean {
@@ -322,19 +329,59 @@ function configTargetsVueFiles(
   return { hasExplicitFileFilter: false, targetsVue: false };
 }
 
-function projectImportsVueFiles(project: TsAsync.Project): boolean {
-  for (const rootFile of project.program.getRootFileNames()) {
+async function projectImportsVueFiles(
+  project: TsAsync.Project,
+  modules: Ts7Modules,
+): Promise<boolean> {
+  const { ast, astIs } = modules;
+  const rootFiles = project.program.getRootFileNames().filter((rootFile) => {
     const normalized = toPosixPath(rootFile);
-    if (normalized.includes('/node_modules/') || normalized.endsWith('.d.ts')) {
+    return !normalized.includes('/node_modules/') && !normalized.endsWith('.d.ts');
+  });
+  const sourceFiles = await Promise.all(
+    rootFiles.map((rootFile) => project.program.getSourceFile(rootFile)),
+  );
+  for (const sf of sourceFiles) {
+    if (sf === undefined) {
       continue;
     }
-    try {
-      const text = readFileSync(rootFile, 'utf8');
-      if (VUE_IMPORT_PATTERN.test(text)) {
-        return true;
+    let importsVue = false;
+    const visit = (node: TsAst.Node): void => {
+      if (importsVue) {
+        return;
       }
-    } catch {
-      continue;
+      if (
+        (astIs.isImportDeclaration(node) || astIs.isExportDeclaration(node)) &&
+        node.moduleSpecifier !== undefined &&
+        astIs.isStringLiteral(node.moduleSpecifier) &&
+        node.moduleSpecifier.text.endsWith('.vue')
+      ) {
+        importsVue = true;
+        return;
+      }
+      if (
+        astIs.isCallExpression(node) &&
+        node.expression.kind === ast.SyntaxKind.ImportKeyword &&
+        node.arguments.length > 0
+      ) {
+        const firstArg = node.arguments[0];
+        if (
+          firstArg !== undefined &&
+          astIs.isStringLiteral(firstArg) &&
+          firstArg.text.endsWith('.vue')
+        ) {
+          importsVue = true;
+          return;
+        }
+      }
+      node.forEachChild((child) => {
+        visit(child);
+        return undefined;
+      });
+    };
+    visit(sf);
+    if (importsVue) {
+      return true;
     }
   }
   return false;
@@ -418,23 +465,90 @@ function isTsAstIsModule(value: unknown): value is typeof TsAstIs {
   );
 }
 
-function hasWorkspaceRootManifest(dir: string): boolean {
-  if (existsSync(join(dir, 'pnpm-workspace.yaml'))) {
-    return true;
+function readPnpmWorkspacePatterns(filePath: string): readonly string[] {
+  try {
+    const lines = readFileSync(filePath, 'utf8').split(/\r?\n/u);
+    const patterns: string[] = [];
+    let inPackages = false;
+    for (const line of lines) {
+      if (/^packages\s*:/u.test(line)) {
+        inPackages = true;
+        continue;
+      }
+      if (!inPackages) {
+        continue;
+      }
+      if (/^\S/u.test(line) && !line.trimStart().startsWith('#')) {
+        break;
+      }
+      const match = /^\s*-\s*['"]?([^'"#]+?)['"]?\s*(?:#.*)?$/u.exec(line);
+      const pattern = match?.[1]?.trim();
+      if (pattern !== undefined && pattern.length > 0) {
+        patterns.push(pattern);
+      }
+    }
+    return patterns;
+  } catch {
+    return [];
+  }
+}
+
+function readWorkspacePatterns(dir: string): readonly string[] | undefined {
+  const pnpmWorkspace = join(dir, 'pnpm-workspace.yaml');
+  if (existsSync(pnpmWorkspace)) {
+    return readPnpmWorkspacePatterns(pnpmWorkspace);
   }
   const pkgPath = join(dir, 'package.json');
   if (!existsSync(pkgPath)) {
-    return false;
+    return undefined;
   }
   try {
     const parsed: unknown = JSON.parse(readFileSync(pkgPath, 'utf8'));
     if (typeof parsed !== 'object' || parsed === null) {
-      return false;
+      return undefined;
     }
-    return Reflect.get(parsed, 'workspaces') !== undefined;
+    const workspaces: unknown = Reflect.get(parsed, 'workspaces');
+    const rawList: unknown = Array.isArray(workspaces)
+      ? workspaces
+      : typeof workspaces === 'object' && workspaces !== null
+        ? Reflect.get(workspaces, 'packages')
+        : undefined;
+    if (!Array.isArray(rawList)) {
+      return undefined;
+    }
+    return rawList.filter(
+      (entry): entry is string => typeof entry === 'string' && entry.length > 0,
+    );
   } catch {
+    return undefined;
+  }
+}
+
+function workspaceContainsDir(workspaceDir: string, targetDir: string): boolean {
+  const patterns = readWorkspacePatterns(workspaceDir);
+  if (patterns === undefined || patterns.length === 0) {
     return false;
   }
+  const rel = toPosixPath(relative(workspaceDir, targetDir));
+  if (rel.length === 0 || rel === '..' || rel.startsWith('../')) {
+    return false;
+  }
+  const segments = rel.split('/');
+  const candidates = segments.map((_, idx) => segments.slice(0, idx + 1).join('/'));
+
+  let matched = false;
+  for (const raw of patterns) {
+    const negated = raw.startsWith('!');
+    const clean = (negated ? raw.slice(1) : raw).replace(/^\.\//u, '').replace(/\/+$/u, '');
+    if (clean.length === 0) {
+      continue;
+    }
+    const hits = candidates.some((candidate) => posix.matchesGlob(candidate, clean));
+    if (hits) {
+      matched = !negated;
+    }
+  }
+  return matched;
 }
 
 function isWorkspaceBoundary(dir: string): boolean {
@@ -442,11 +556,12 @@ function isWorkspaceBoundary(dir: string): boolean {
 }
 
 function findWorkspaceTypeScriptDir(cwd: string): string | undefined {
-  let dir = resolve(cwd);
+  const startDir = resolve(cwd);
+  let dir = startDir;
   let crossedPackageJson = false;
 
   while (true) {
-    const allowAtDir = !crossedPackageJson || hasWorkspaceRootManifest(dir);
+    const allowAtDir = !crossedPackageJson || workspaceContainsDir(dir, startDir);
     if (allowAtDir) {
       const candidate = join(dir, 'node_modules', 'typescript');
       if (existsSync(join(candidate, 'package.json'))) {
@@ -655,8 +770,8 @@ export async function openTs7Session(
     if (!hasVueContentMapper) {
       const targetInfo = configTargetsVueFiles(tsconfigPath);
       const targetsVue =
-        targetInfo.targetsVue ||
-        (!targetInfo.hasExplicitFileFilter && directoryContainsVueFile(dirname(tsconfigPath)));
+        (targetInfo.targetsVue || !targetInfo.hasExplicitFileFilter) &&
+        directoryContainsVueFile(dirname(tsconfigPath));
       if (targetsVue) {
         throw new TypeScriptUnavailableError(
           `No tsconfig in this run configures @vue/content-mapper (${relativeTsconfigPath} includes Vue files).`,
@@ -717,11 +832,6 @@ export async function openTs7Session(
           `TypeScript 7.1 did not open configured project: ${plan.relativeTsconfigPath}`,
         );
       }
-      if (!plan.hasVueContentMapper && projectImportsVueFiles(project)) {
-        throw new TypeScriptUnavailableError(
-          `No tsconfig in this run configures @vue/content-mapper (${plan.relativeTsconfigPath} imports Vue files).`,
-        );
-      }
       opened.push({
         tsconfigPath: plan.tsconfigPath,
         openedPath: plan.openedPath,
@@ -729,6 +839,21 @@ export async function openTs7Session(
         project,
         hasVueContentMapper: plan.hasVueContentMapper,
       });
+    }
+
+    const vueImportChecks = await Promise.all(
+      opened.map(async (entry) => ({
+        entry,
+        importsVue: entry.hasVueContentMapper
+          ? false
+          : await projectImportsVueFiles(entry.project, modules),
+      })),
+    );
+    const missingMapperImport = vueImportChecks.find((check) => check.importsVue);
+    if (missingMapperImport !== undefined) {
+      throw new TypeScriptUnavailableError(
+        `No tsconfig in this run configures @vue/content-mapper (${missingMapperImport.entry.relativeTsconfigPath} imports Vue files).`,
+      );
     }
 
     const hasVueContentMapper = opened.some((entry) => entry.hasVueContentMapper);
