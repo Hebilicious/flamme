@@ -3163,8 +3163,23 @@ fn emit_runtime_index_with_sharing(
     runtime_scalars.sort_by(|a, b| compare_names(a.0, b.0));
 
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    let mut runtime_type_imports: Vec<&str> = Vec::new();
+    if include_selection_helper {
+        runtime_type_imports.push("FieldSpec");
+    }
     if !runtime_scalars.is_empty() {
-        lines.push("import type { ScalarCodecs } from '@flamme-graphql/runtime'".into());
+        runtime_type_imports.push("ScalarCodecs");
+    }
+    if include_selection_helper {
+        runtime_type_imports.push("SubscriptionSelection");
+    }
+    if !runtime_type_imports.is_empty() {
+        lines.push(format!(
+            "import type {{ {} }} from '@flamme-graphql/runtime'",
+            runtime_type_imports.join(", ")
+        ));
+    }
+    if !runtime_scalars.is_empty() {
         for (_, scalar) in &runtime_scalars {
             let Some(module) = scalar.module.as_deref() else {
                 continue;
@@ -3268,56 +3283,53 @@ fn emit_runtime_index_with_sharing(
 }
 
 const SHARED_SELECTION_HELPER: &str = "\
-type _SelectionFields = Readonly<Record<string, unknown>>
-type _SelectionLike = { readonly fields?: _SelectionFields }
+type _SelectionFields = Readonly<Record<string, FieldSpec>>
 const _maskedFieldsCache = new WeakMap<_SelectionFields, _SelectionFields>()
 
-function _maskField(spec: unknown): unknown {
-  if (spec === null || typeof spec !== 'object') return spec
-  const record = spec as Readonly<Record<string, unknown>>
+function _maskField(spec: FieldSpec): FieldSpec {
   const out: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(record)) {
+  for (const [key, value] of Object.entries(spec)) {
     if (key === 'visible') continue
-    if (key === 'selection' && value !== null && typeof value === 'object') {
-      out[key] = _maskSelection(value as Readonly<Record<string, unknown>>)
-    } else if (key === 'abstractFields' && value !== null && typeof value === 'object') {
-      const branches: Record<string, unknown> = {}
-      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, unknown>>)) {
-        branches[branch] = _maskSelection(branchSel as Readonly<Record<string, unknown>>)
+    if (key === 'selection' && value !== undefined) {
+      out[key] = _maskSelection(value as SubscriptionSelection)
+    } else if (key === 'abstractFields' && value !== undefined) {
+      const branches: Record<string, SubscriptionSelection> = {}
+      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, SubscriptionSelection>>)) {
+        branches[branch] = _maskSelection(branchSel)
       }
       out[key] = branches
     } else {
       out[key] = value
     }
   }
-  if (record['keyRaw'] !== '__typename' || record['selection'] !== undefined) {
+  if (spec.keyRaw !== '__typename' || spec.selection !== undefined) {
     out['visible'] = false
   }
-  return out
+  return out as unknown as FieldSpec
 }
 
-function _maskSelection(selection: Readonly<Record<string, unknown>>): Record<string, unknown> {
+function _maskSelection(selection: SubscriptionSelection): SubscriptionSelection {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(selection)) {
-    if (key === 'fields' && value !== null && typeof value === 'object') {
+    if (key === 'fields' && value !== undefined) {
       out[key] = _maskFields(value as _SelectionFields)
-    } else if (key === 'abstractFields' && value !== null && typeof value === 'object') {
-      const branches: Record<string, unknown> = {}
-      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, unknown>>)) {
-        branches[branch] = _maskSelection(branchSel as Readonly<Record<string, unknown>>)
+    } else if (key === 'abstractFields' && value !== undefined) {
+      const branches: Record<string, SubscriptionSelection> = {}
+      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, SubscriptionSelection>>)) {
+        branches[branch] = _maskSelection(branchSel)
       }
       out[key] = branches
     } else {
       out[key] = value
     }
   }
-  return out
+  return out as unknown as SubscriptionSelection
 }
 
 function _maskFields(fields: _SelectionFields): _SelectionFields {
   const cached = _maskedFieldsCache.get(fields)
   if (cached !== undefined) return cached
-  const out: Record<string, unknown> = {}
+  const out: Record<string, FieldSpec> = {}
   for (const [key, value] of Object.entries(fields)) {
     out[key] = _maskField(value)
   }
@@ -3327,10 +3339,10 @@ function _maskFields(fields: _SelectionFields): _SelectionFields {
 
 /** Composes shared fragment selection fields into an artifact without duplicating field metadata. */
 export function _sf(
-  bases: readonly (readonly [_SelectionLike, boolean])[],
+  bases: readonly (readonly [SubscriptionSelection, boolean])[],
   own: _SelectionFields,
 ): _SelectionFields {
-  const out: Record<string, unknown> = {}
+  const out: Record<string, FieldSpec> = {}
   for (const [selection, mask] of bases) {
     if (selection.fields !== undefined) {
       Object.assign(out, mask ? _maskFields(selection.fields) : selection.fields)
