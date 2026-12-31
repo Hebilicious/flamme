@@ -371,10 +371,11 @@ for (const item of unmasked.search) {
         directives: [],
       },
     };
-    const project = await createFixtureProject({
-      'schema.json': JSON.stringify(introspection, null, 2),
-      'src/Ping.gql': 'query Ping { status }\n',
-      'src/check.ts': `import schemaJson from '../schema.json';
+    await typecheckDeclarations(
+      {
+        'schema.json': JSON.stringify(introspection, null, 2),
+        'src/Ping.gql': 'query Ping { status }\n',
+        'src/check.ts': `import schemaJson from '../schema.json';
 import type { Ping$result } from './Ping.gql';
 
 const rootName: string = schemaJson.__schema.queryType.name;
@@ -383,40 +384,17 @@ const status: 'OK' | 'FAIL' = res.status;
 void rootName;
 void status;
 `,
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: {
-          strict: true,
-          noEmit: true,
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
-          target: 'ES2022',
-          resolveJsonModule: true,
-          allowArbitraryExtensions: true,
-          paths: {
-            '@flamme-graphql/runtime': [RUNTIME_TYPES],
-          },
-        },
+      },
+      {
+        schemaPath: './schema.json',
+        resolveJsonModule: true,
         include: ['src/**/*', '.flamme/**/*.d.graphql.ts', 'schema.json'],
-      }),
-    });
-    try {
-      const config = resolveConfig(
-        { schemaPath: './schema.json', include: ['src/**/*.gql'], fragmentOwnership: 'off' },
-        project.root,
-      );
-      const result = await emitDeclarations(config);
-      expect(existsSync(join(project.root, 'schema.d.json.ts'))).toBe(false);
-      expect(result.written).toContain(join(config.runtimeDir, 'schema.d.graphql.ts'));
-      expect(result.written).toContain(join(project.root, 'src/Ping.d.gql.ts'));
-
-      const { stdout, stderr } = await execFileAsync(process.execPath, [
-        TSC_BIN,
-        '-p',
-        join(project.root, 'tsconfig.json'),
-      ]);
-      expect(`${stdout}${stderr}`.trim()).toBe('');
-    } finally {
-      await project.dispose();
-    }
+        afterEmit: (root, runtimeDir, written) => {
+          expect(existsSync(join(root, 'schema.d.json.ts'))).toBe(false);
+          expect(written).toContain(join(runtimeDir, 'schema.d.graphql.ts'));
+          expect(written).toContain(join(root, 'src/Ping.d.gql.ts'));
+        },
+      },
+    );
   });
 });
