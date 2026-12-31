@@ -553,7 +553,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
     try {
       if (entry !== null && joined) {
-        const outcome = await this.#join(entry, controller, requestId, generation, resolved, before);
+        const outcome = await this.#join(
+          entry,
+          controller,
+          requestId,
+          generation,
+          resolved,
+          before,
+        );
         if (DEV) {
           emitDeduped(entry.correlationId);
         }

@@ -68,12 +68,7 @@ import {
   responseKeyFor,
 } from './keys.js';
 import { LIST_IDS_FIELD, listNameOf, listRecordId } from './list-keys.js';
-import type {
-  ConnectionInsert,
-  ConnectionRemove,
-  ConnectionSite,
-  ListManager,
-} from './lists.js';
+import type { ConnectionInsert, ConnectionRemove, ConnectionSite, ListManager } from './lists.js';
 import { fromSerializedPage, toSerializedPage } from './page-lite.js';
 import type { OffsetHandlers } from './pages.js';
 import { syncListManagerCtor, syncPagesModule } from '../sync-fallbacks.js';

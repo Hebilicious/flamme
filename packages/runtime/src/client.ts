@@ -58,11 +58,7 @@ import type {
   FragmentDeferredSnapshot,
   SerializedDeferredOccurrence,
 } from './deferred-tracker.js';
-import type {
-  SerializedStreamPatch,
-  SsrDeferredStream,
-  SsrStreamOptions,
-} from './ssr-stream.js';
+import type { SerializedStreamPatch, SsrDeferredStream, SsrStreamOptions } from './ssr-stream.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
@@ -2403,10 +2399,7 @@ export async function ensureClientDeferredTracker(
 }
 
 /** Subscribes to streamed SSR settlement updates without forcing `DeferredOccurrenceTracker` to load. */
-export function subscribeClientStreamedDeferred(
-  client: Client,
-  listener: () => void,
-): () => void {
+export function subscribeClientStreamedDeferred(client: Client, listener: () => void): () => void {
   const internals = internalsOf(client, 'subscribeStreamedDeferred');
   const tracker = internals.deferredTracker;
   if (tracker !== null) {

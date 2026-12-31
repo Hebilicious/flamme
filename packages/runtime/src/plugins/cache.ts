@@ -349,9 +349,7 @@ export function cachePlugin(): ClientPlugin {
       let incrementalTargets: IncrementalTargetIndex | undefined;
       let deferredRequestId: number | undefined;
       if (incremental) {
-        runner = !BROWSER_PROD
-          ? syncIncrementalRunner()
-          : await import('../incremental-runner.js');
+        runner = !BROWSER_PROD ? syncIncrementalRunner() : await import('../incremental-runner.js');
         const prepared = await runner.prepareIncrementalTracking(ctx, response.data, queryKey);
         incrementalTargets = prepared.targets;
         deferredRequestId = prepared.deferredRequestId;
