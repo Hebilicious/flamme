@@ -520,3 +520,25 @@ export function resolveRefetchArtifact(artifact: Artifact): Promise<Artifact<'qu
   }
   return pending;
 }
+
+/** `true` when the document marks a field with `@optimisticKey` (artifact flag or field flag). */
+export function hasOptimisticKeys(artifact: Artifact): boolean {
+  return artifact.optimisticKeys === true || selectionHasOptimisticKey(artifact.selection);
+}
+
+function selectionHasOptimisticKey(selection: SubscriptionSelection): boolean {
+  for (const spec of Object.values(selection.fields ?? {})) {
+    if (spec.optimisticKey === true) {
+      return true;
+    }
+    if (spec.selection !== undefined && selectionHasOptimisticKey(spec.selection)) {
+      return true;
+    }
+    for (const branch of Object.values(spec.abstractFields ?? {})) {
+      if (selectionHasOptimisticKey(branch)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
