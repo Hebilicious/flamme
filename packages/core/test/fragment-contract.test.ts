@@ -628,11 +628,14 @@ type Query {
 
   it('attaches fragment refs only to matching concrete implementors on unkeyed and keyed interfaces', () => {
     const dashboard = compiled.document('Dashboard');
-    const cache = new Cache({ defaultKeys: ['id'] });
-    cache.registerFragment('GlobalProjectCard', compiled.document('GlobalProjectCard').selection);
-    cache.registerFragment('ArticleCard', compiled.document('ArticleCard').selection);
+    const localCache = new Cache({ defaultKeys: ['id'] });
+    localCache.registerFragment(
+      'GlobalProjectCard',
+      compiled.document('GlobalProjectCard').selection,
+    );
+    localCache.registerFragment('ArticleCard', compiled.document('ArticleCard').selection);
 
-    cache.write({
+    localCache.write({
       selection: dashboard.selection,
       variables: {},
       data: {
@@ -647,25 +650,29 @@ type Query {
       },
     });
 
-    const read = cache.read<Record<string, unknown>>({
+    const read = localCache.read<Record<string, unknown>>({
       selection: dashboard.selection,
       variables: {},
     });
-    const projects = read.data?.['projects'] as readonly Record<string, unknown>[];
+    const rawProjects = read.data?.['projects'];
+    expect(Array.isArray(rawProjects)).toBe(true);
+    const projects = Array.isArray(rawProjects) ? rawProjects.map(asRecord) : [];
     expect(projects).toHaveLength(2);
     expect(projects[0]?.['__typename']).toBe('GlobalProject');
     const gpFragments = asRecord(projects[0]?.[' $fragments']);
     expect(isFragmentRef(gpFragments['GlobalProjectCard'])).toBe(true);
     expect(Object.hasOwn(projects[1] ?? {}, ' $fragments')).toBe(false);
 
-    const cardRead = cache.read<Record<string, unknown>>({
+    const cardRead = localCache.read<Record<string, unknown>>({
       selection: compiled.document('GlobalProjectCard').selection,
       parent: parentOf(asRecord(gpFragments['GlobalProjectCard'])),
       variables: {},
     });
     expect(cardRead.data?.['projectRoot']).toBe('/global');
 
-    const nodes = read.data?.['nodes'] as readonly Record<string, unknown>[];
+    const rawNodes = read.data?.['nodes'];
+    expect(Array.isArray(rawNodes)).toBe(true);
+    const nodes = Array.isArray(rawNodes) ? rawNodes.map(asRecord) : [];
     expect(nodes).toHaveLength(2);
     expect(nodes[0]?.['__typename']).toBe('Article');
     const articleFragments = asRecord(nodes[0]?.[' $fragments']);
