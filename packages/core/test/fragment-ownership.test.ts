@@ -168,4 +168,76 @@ describe('fragment ownership (FLM1075 / FLM1076)', () => {
       }),
     ).toBeUndefined();
   });
+
+  it('accepts <Component>_*.gql prefixes, .ts composable owners, and op-colocated helper fragments', async () => {
+    expect(
+      resolveFragmentOwner('/app/src/components/GlobalProjectCard_Details.gql', [
+        '/app/src/components/GlobalProjectCard.vue',
+        '/app/src/components/Other.vue',
+      ]),
+    ).toBe('/app/src/components/GlobalProjectCard.vue');
+
+    expect(
+      resolveFragmentOwner('/app/src/composables/useRelevantRun.gql', [
+        '/app/src/composables/useRelevantRun.ts',
+        '/app/src/composables/other.ts',
+      ]),
+    ).toBe('/app/src/composables/useRelevantRun.ts');
+
+    expect(
+      resolveFragmentOwner('/app/src/composables/useRelevantRun_Summary.gql', [
+        '/app/src/composables/useRelevantRun.ts',
+      ]),
+    ).toBe('/app/src/composables/useRelevantRun.ts');
+
+    expect(
+      resolveFragmentOwner('/app/src/fragments/Orphan.gql', [
+        '/app/src/fragments/index.ts',
+        '/app/src/fragments/Orphan.d.gql.ts',
+        '/app/src/fragments/Orphan.test.ts',
+      ]),
+    ).toBeUndefined();
+
+    const dir = await makeTempProject({
+      'schema.graphql': SCHEMA,
+      'src/components/GlobalProjectCard.vue': '<template><div /></template>\n',
+      'src/components/OtherCard.vue': '<template><div /></template>\n',
+      'src/components/GlobalProjectCard_Details.gql':
+        'fragment GlobalProjectCard_Details on Species { name }\n',
+      'src/composables/useRelevantRun.ts': 'export function useRelevantRun() { return null; }\n',
+      'src/composables/useRelevantRun.gql': 'fragment UseRelevantRun on Species { id }\n',
+      'src/composables/useRelevantRun_Summary.gql':
+        'fragment UseRelevantRunSummary on Species { name }\n',
+      'src/pages/+page.gql':
+        'query Info($id: Int!) { species(id: $id) { id ...GlobalProjectCard_Details ...UseRelevantRun ...UseRelevantRunSummary ...PageHelper } }\n' +
+        'fragment PageHelper on Species { name }\n',
+    });
+
+    const config = resolveConfig({ schemaPath: './schema.graphql' }, dir);
+    const result = await generate(config, { memory: true });
+    expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+
+    const composableFrag = join(dir, 'src/composables/useRelevantRun_Summary.gql');
+    expect(resolveFragmentOwnerFromDisk(composableFrag)).toBe(
+      join(dir, 'src/composables/useRelevantRun.ts'),
+    );
+    expect(
+      fragmentImportViolation({
+        projectDir: dir,
+        fragmentName: 'UseRelevantRunSummary',
+        fragmentFile: composableFrag,
+        importer: join(dir, 'src/composables/useRelevantRun.ts'),
+        mode: 'auto',
+      }),
+    ).toBeUndefined();
+    const crossComposableViolation = fragmentImportViolation({
+      projectDir: dir,
+      fragmentName: 'UseRelevantRunSummary',
+      fragmentFile: composableFrag,
+      importer: join(dir, 'src/components/OtherCard.vue'),
+      mode: 'auto',
+    });
+    expect(crossComposableViolation).toContain('FLM1076');
+    expect(crossComposableViolation).toContain('src/composables/useRelevantRun.ts');
+  });
 });
