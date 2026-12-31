@@ -171,10 +171,12 @@ function sourceDefinesOperation(source: string): boolean {
       continue;
     }
     if (ch === '{') {
-      if (braceDepth === 0 && parenDepth === 0 && !inFragmentHeader) {
-        return true;
+      if (braceDepth === 0 && parenDepth === 0) {
+        if (!inFragmentHeader) {
+          return true;
+        }
+        inFragmentHeader = false;
       }
-      inFragmentHeader = false;
       braceDepth += 1;
       index += 1;
       continue;

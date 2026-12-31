@@ -248,7 +248,7 @@ describe('fragment ownership (FLM1075 / FLM1076)', () => {
       'src/composables/useOnlyFrag.ts': 'export function useOnlyFrag() { return null; }\n',
       'src/composables/useOnlyFrag.gql':
         '# query comment must not exempt a standalone fragment\n' +
-        'fragment OnlyFrag($query: String = "query { a }") on Species { query }\n',
+        'fragment OnlyFrag($query: String = "query { a }") on Species @dir(arg: { query: 1 }) { query }\n',
       'src/components/OtherCard.vue': '<template><div /></template>\n',
     });
     expect(
