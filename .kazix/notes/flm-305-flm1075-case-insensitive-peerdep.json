@@ -1,6 +1,6 @@
 {
   "summary": "Match FLM1075 composable and component owner stems case-insensitively and widen @flamme-graphql/core graphql peerDependencies to include ^15.0.0.",
-  "kind": "bugfix",
+  "kind": "fix",
   "changes": {
     "core": "patch",
     "tooling": "patch"
