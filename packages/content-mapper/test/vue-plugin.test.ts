@@ -148,7 +148,81 @@ describe('@flamme-graphql/content-mapper/vue-plugin unit behavior', () => {
     expect(text).toContain('import type { __FlammeSchema } from "../../shop.graphql";');
     expect(text).toContain('"shop:ItemCard"');
     expect(text).toContain('__FlammeFragmentUnmasked<"shop", "SharedMeta">');
-    expect(text).toContain('Partial<{ readonly name: (__FlammeSchema["Species"])["name"]; }>');
+    expect(text).toContain('__typename');
+    expect(text).toContain('"%other"');
+  });
+
+  it('resolves flamme.config.ts upwards from projectDirectory and refreshes after config edits without losing clients', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vue-plugin-cfg-'));
+    tempDirs.push(dir);
+    await writeFiles(dir, {
+      'flamme.config.ts': `export default {
+  schemaPath: './graphql/api.graphql',
+  defaultFragmentMasking: 'disable',
+};
+`,
+      'graphql/api.graphql': 'type Query { ok: Boolean }\n',
+      'graphql/shop.graphql': 'type Query { shop: Boolean }\n',
+    });
+
+    const file: VueCodegenFileLike = {
+      fileName: join(dir, 'app/shop/Tile.vue'),
+      ir: {
+        customBlocks: [
+          {
+            type: 'fragment',
+            lang: 'graphql',
+            offset: 10,
+            content: 'fragment Tile on Species { id }',
+          },
+        ],
+      },
+    };
+
+    const fromNuxtDir = flattenPieces(
+      codegen(file, {
+        projectDirectory: join(dir, '.nuxt'),
+        config: {},
+      }).declarations?.() ?? [],
+    );
+    expect(fromNuxtDir).toContain(
+      'import type { __FlammeSchema } from "../../graphql/api.graphql";',
+    );
+    const dataDecl = /export type Tile\$data = ([^;]+);/u.exec(fromNuxtDir)?.[1] ?? '';
+    expect(dataDecl).toContain('readonly __typename:');
+
+    const overridden = flattenPieces(
+      codegen(file, {
+        projectDirectory: join(dir, '.nuxt'),
+        config: { schema: '../custom.graphql', defaultFragmentMasking: 'enable' },
+      }).declarations?.() ?? [],
+    );
+    expect(overridden).toContain('import type { __FlammeSchema } from "../../custom.graphql";');
+    const overriddenData = /export type Tile\$data = ([^;]+);/u.exec(overridden)?.[1] ?? '';
+    expect(overriddenData).not.toContain('readonly __typename:');
+
+    await writeFiles(dir, {
+      'flamme.config.ts': `console.log('config-noise');
+export default {
+  defaultFragmentMasking: 'enable',
+  clients: {
+    shop: { schemaPath: './graphql/shop.graphql', include: ['app/shop/**'] },
+  },
+};
+`,
+    });
+    const refreshed = flattenPieces(
+      codegen(file, {
+        projectDirectory: join(dir, '.nuxt'),
+        config: {},
+      }).declarations?.() ?? [],
+    );
+    expect(refreshed).toContain(
+      'import type { __FlammeSchema } from "../../graphql/shop.graphql";',
+    );
+    expect(refreshed).toContain('"shop:Tile"');
+    const refreshedData = /export type Tile\$data = ([^;]+);/u.exec(refreshed)?.[1] ?? '';
+    expect(refreshedData).not.toContain('readonly __typename:');
   });
 
   it('returns an empty plugin result when no valid GraphQL <fragment> block is present', () => {
@@ -462,5 +536,192 @@ void data;
     const badField = await runTsc(join(dir, 'tsconfig.json'));
     expect(badField.code).not.toBe(0);
     expect(badField.output).toContain("Property 'doesNotExistOnSchema' does not exist");
+  }, 30_000);
+
+  it('resolves flamme.config.ts (schemaPath + defaultFragmentMasking: disable) and __typename on .gql queries spreading SFC fragments including abstract inline branches without TS2741', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-sfc-unmasked-e2e-'));
+    tempDirs.push(dir);
+    await linkWorkspaceDeps(dir);
+
+    const schema = `
+type Query {
+  species(id: Int!): Species
+  search: [SearchResult!]!
+  nodes: [Node!]!
+}
+
+interface Node {
+  id: ID!
+}
+
+interface Named {
+  name: String!
+}
+
+union SearchResult = Species | Trainer
+
+type Species implements Node & Named {
+  id: ID!
+  name: String!
+  sprites: Sprites
+}
+
+type Sprites {
+  front: String
+}
+
+type Trainer implements Node & Named {
+  id: ID!
+  name: String!
+  badgeCount: Int!
+}
+`;
+
+    await writeFiles(dir, {
+      'graphql/schema.graphql': schema,
+      'flamme.config.ts': `import { defineConfig } from '@flamme-graphql/core';
+
+export default defineConfig({
+  schemaPath: './graphql/schema.graphql',
+  defaultFragmentMasking: 'disable',
+  include: ['src/**/*.{gql,graphql,vue}'],
+});
+`,
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          target: 'ES2023',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          strict: true,
+          skipLibCheck: true,
+          noEmit: true,
+        },
+        contentMappers: [
+          {
+            package: '@vue/content-mapper',
+            extensions: ['.vue'],
+            options: {
+              target: 3.6,
+              plugins: [{ name: '@flamme-graphql/content-mapper/vue-plugin' }],
+            },
+          },
+          {
+            package: '@flamme-graphql/content-mapper',
+            extensions: ['.gql', '.graphql'],
+          },
+        ],
+        include: ['src/**/*', 'graphql/schema.graphql'],
+      }),
+      'src/components/SpeciesCard.vue': `<fragment lang="graphql">
+fragment SpeciesCard on Species {
+  id
+  name
+  sprites {
+    front
+  }
+}
+</fragment>
+
+<script setup lang="ts">
+const props = defineProps<{ species: SpeciesCard$data }>();
+const typeName: 'Species' = props.species.__typename;
+const spritesType: 'Sprites' | undefined = props.species.sprites?.__typename;
+const unmaskedType: 'Species' = (null as unknown as SpeciesCard$unmasked).__typename;
+void typeName;
+void spritesType;
+void unmaskedType;
+</script>
+
+<template>
+  <div>{{ species.name }}</div>
+</template>
+`,
+      'src/components/SearchItem.vue': `<fragment lang="graphql">
+fragment SearchItem on SearchResult {
+  ... on Species {
+    name
+  }
+  ... on Trainer {
+    badgeCount
+  }
+}
+</fragment>
+
+<script setup lang="ts">
+const props = defineProps<{ item: SearchItem$data }>();
+const summary =
+  props.item.__typename === 'Species'
+    ? props.item.name
+    : props.item.__typename === 'Trainer'
+      ? String(props.item.badgeCount)
+      : 'other';
+void summary;
+</script>
+
+<template>
+  <div />
+</template>
+`,
+      'src/components/NodeItem.vue': `<fragment lang="graphql">
+fragment NodeItem on Node {
+  id
+  ... on Named {
+    name
+  }
+}
+</fragment>
+
+<script setup lang="ts">
+const props = defineProps<{ node: NodeItem$data }>();
+type SpeciesNode = Extract<NodeItem$data, { readonly __typename: 'Species' }>;
+const assertConcreteBranch = (value: SpeciesNode): string => value.name;
+const namedLabel =
+  props.node.__typename === 'Species'
+    ? assertConcreteBranch(props.node)
+    : props.node.__typename === 'Trainer'
+      ? props.node.name
+      : 'other';
+void namedLabel;
+</script>
+
+<template>
+  <div />
+</template>
+`,
+      'src/pages/Feed.gql': `query Feed($id: Int!) {
+  species(id: $id) {
+    ...SpeciesCard
+  }
+  search {
+    ...SearchItem
+  }
+  nodes {
+    ...NodeItem
+  }
+}
+`,
+      'src/pages/Feed.vue': `<script setup lang="ts">
+import { useQuery } from '@flamme-graphql/vue';
+import Feed from './Feed.gql';
+import SpeciesCard from '../components/SpeciesCard.vue';
+import SearchItem from '../components/SearchItem.vue';
+import NodeItem from '../components/NodeItem.vue';
+
+const { data } = useQuery(Feed, { id: 1 });
+</script>
+
+<template>
+  <div v-if="data">
+    <SpeciesCard v-if="data.species" :species="data.species" />
+    <SearchItem v-for="(item, idx) in data.search" :key="idx" :item="item" />
+    <NodeItem v-for="node in data.nodes" :key="node.id" :node="node" />
+  </div>
+</template>
+`,
+    });
+
+    const ok = await runTsc(join(dir, 'tsconfig.json'));
+    expect(ok.output).toBe('');
+    expect(ok.code).toBe(0);
   }, 30_000);
 });

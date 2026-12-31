@@ -1,0 +1,8 @@
+{
+  "summary": "Drop typescript >=7.1.0 peer constraint from @flamme-graphql/cli, force noEmit in typecheck sessions, isolate workspace TypeScript resolution, and report FLM2016 when Vue projects lack @vue/content-mapper.",
+  "kind": "fix",
+  "changes": {
+    "cli": "patch",
+    "tooling": "patch"
+  }
+}

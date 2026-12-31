@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DocumentExplanation, FragmentReferences } from '@flamme-graphql/core';
 
-import { formatExplanation, formatReferences } from '../src/inspect-output.js';
+import { formatExplanation, formatReferences, formatUsage } from '../src/inspect-output.js';
 
 /** A synthetic explanation that carries every renderable flag at once. */
 function richExplanation(): DocumentExplanation {
@@ -202,5 +202,68 @@ describe('formatReferences', () => {
       'definition  (none)',
       'spreads     0',
     ]);
+  });
+
+  it('keeps at least two spaces between columns when identifiers reach or exceed KEY_COLUMN', () => {
+    const len25 = 'DocumentNameTwentyFiveChr';
+    const len26 = 'DocumentNameTwentySixChars';
+    const len32 = 'VeryLongDocumentIdentifierName32';
+    const refLines = formatReferences({
+      fragment: 'Frag',
+      definition: { file: 'src/Frag.gql', line: 1, column: 1, onType: 'Item' },
+      references: [
+        { document: len25, kind: 'query', file: 'src/a.gql', line: 1, column: 1 },
+        { document: len26, kind: 'query', file: 'src/b.gql', line: 2, column: 1 },
+        { document: len32, kind: 'fragment', file: 'src/c.gql', line: 3, column: 1 },
+      ],
+    });
+    for (const id of [len25, len26, len32]) {
+      const row = refLines.find((entry) => entry.includes(id));
+      expect(row).toMatch(new RegExp(`${id} {2,}\\S`, 'u'));
+    }
+
+    const usageLines = formatUsage({
+      documents: 1,
+      unusedOnly: false,
+      diagnostics: [],
+      entries: [
+        {
+          parentType: 'VeryLongGraphQLObjectType',
+          parentKind: 'object',
+          name: 'veryLongFieldName',
+          memberKind: 'field',
+          coordinate: 'VeryLongGraphQLObjectType.veryLongFieldName',
+          type: 'String!',
+          deprecated: false,
+          used: true,
+          aliases: [],
+          operations: [len32],
+          sites: [],
+        },
+      ],
+      overlaps: [
+        {
+          field: 'species',
+          canonicalArgs: 'id: 1',
+          equality: 'exact',
+          operations: [
+            {
+              operation: len26,
+              file: 'src/op.gql',
+              line: 1,
+              column: 1,
+              args: 'id: 1',
+              hasVariables: false,
+            },
+          ],
+        },
+      ],
+    });
+    const coordRow = usageLines.find((entry) =>
+      entry.includes('VeryLongGraphQLObjectType.veryLongFieldName'),
+    );
+    expect(coordRow).toMatch(/VeryLongGraphQLObjectType\.veryLongFieldName {2,}String!/u);
+    const overlapRow = usageLines.find((entry) => entry.includes(len26));
+    expect(overlapRow).toMatch(new RegExp(`${len26} {2,}src/op\\.gql:1:1`, 'u'));
   });
 });
