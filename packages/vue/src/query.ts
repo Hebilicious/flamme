@@ -480,7 +480,12 @@ export function useQuery<A extends Artifact<'query'>>(
         if (variables !== undefined) {
           switchVariables(readVariables(variables));
         }
-        if (entry.started && (entry.store.state.stale || entry.store.state.data === null)) {
+        if (
+          entry.started &&
+          !entry.store.state.fetching &&
+          !entry.pendingFetch.value &&
+          (entry.store.state.stale || entry.store.state.data === null)
+        ) {
           entry.started = false;
         }
         startIfNeeded(DEV ? { reason: 'enabled' } : undefined);
