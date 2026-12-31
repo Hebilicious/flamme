@@ -22,7 +22,7 @@ async function typecheckDeclarations(
     readonly include?: readonly string[];
     readonly afterEmit?: (root: string, runtimeDir: string, written: readonly string[]) => void;
   } = {},
-): Promise<void> {
+): Promise<string> {
   const project = await createFixtureProject({
     ...files,
     'tsconfig.json': JSON.stringify({
@@ -57,7 +57,7 @@ async function typecheckDeclarations(
       '-p',
       join(project.root, 'tsconfig.json'),
     ]);
-    expect(`${stdout}${stderr}`.trim()).toBe('');
+    return `${stdout}${stderr}`.trim();
   } finally {
     await project.dispose();
   }
@@ -154,7 +154,7 @@ describe('declaration sidecars', () => {
   });
 
   it('typechecks cross-file concrete-subtype spreads on unkeyed and keyed interfaces', async () => {
-    await typecheckDeclarations({
+    const output = await typecheckDeclarations({
       'schema.graphql': `interface ProjectLike {
   name: String!
 }
@@ -227,10 +227,11 @@ for (const node of data.nodes) {
 }
 `,
     });
+    expect(output).toBe('');
   });
 
   it('typechecks modular extend type schemas without TS2300 and merges disjoint @mask_disable unions', async () => {
-    await typecheckDeclarations({
+    const output = await typecheckDeclarations({
       'schema.graphql': `type Query {
   _: String
   search: [SearchResult!]!
@@ -332,6 +333,7 @@ for (const item of unmasked.search) {
 }
 `,
     });
+    expect(output).toBe('');
   });
 
   it('never writes .d.json.ts beside .json introspection schemas and typechecks with resolveJsonModule', async () => {
@@ -371,7 +373,7 @@ for (const item of unmasked.search) {
         directives: [],
       },
     };
-    await typecheckDeclarations(
+    const output = await typecheckDeclarations(
       {
         'schema.json': JSON.stringify(introspection, null, 2),
         'src/Ping.gql': 'query Ping { status }\n',
@@ -396,5 +398,6 @@ void status;
         },
       },
     );
+    expect(output).toBe('');
   });
 });
