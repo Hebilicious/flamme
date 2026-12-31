@@ -1039,7 +1039,6 @@ fn external_walk_targets(resolved_root: &Path, include: &[String]) -> Vec<std::p
 /// in `packages/core/src/glob.ts`.
 fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<InputFile> {
     let resolved_root = normalize_lexical(Path::new(&config.project_dir));
-    let mut found: Vec<InputFile> = Vec::new();
     let include = crate::glob::compile_patterns(&config.include);
     let exclude = crate::glob::compile_patterns(&config.exclude);
 
@@ -1097,7 +1096,7 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
         should_enter: &should_enter,
         visited_dirs: HashSet::new(),
         discovered_abs: HashSet::new(),
-        found,
+        found: Vec::new(),
         diagnostics,
     };
 
