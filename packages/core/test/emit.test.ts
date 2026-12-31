@@ -24,6 +24,11 @@ const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
 
+function firstRow(data: Record<string, unknown> | null, key: string): unknown {
+  const list = data?.[key];
+  return Array.isArray(list) ? list[0] : undefined;
+}
+
 const SPECIES_SCHEMA = `type Query {
   species(id: Int!): Species
   search(filter: SpeciesFilter): [Species!]!
@@ -799,10 +804,6 @@ describe('emitter', () => {
         }
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- dynamically imported generated artifact module
         return artifact.selection as SubscriptionSelection;
-      };
-      const firstRow = (data: Record<string, unknown> | null, key: string): unknown => {
-        const list = data?.[key];
-        return Array.isArray(list) ? list[0] : undefined;
       };
       const op1Selection = await loadSelection('Op1');
       const op6Selection = await loadSelection('Op6');
