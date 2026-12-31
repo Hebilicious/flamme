@@ -3,17 +3,19 @@
  * `<fragment lang="gql">` SFC blocks.
  *
  * Resolves `schemaPath`, `defaultFragmentMasking`, and multi-client settings from explicit plugin
- * options (`ctx.config`), falling back to the project's `flamme.config.ts` (or `.json` / `.mjs` /
- * `.js`), and tracks schema changes through the emitted `import type { __FlammeSchema }` edge.
+ * options (`ctx.config`), falling back to the project's `flamme.config.ts` (or `graphql.config.ts`),
+ * and tracks schema changes through the emitted `import type { __FlammeSchema }` edge.
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
+import { globSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { matchesAny } from '@flamme-graphql/core';
+import { findConfigFile, matchesAny } from '@flamme-graphql/core';
+
+import { findConfigUpwards } from './project-config.js';
 
 /** Minimal structural slice of `@vue/content-mapper`'s `IRBlock` / `IRCustomBlock`. */
 export interface VueCustomBlockLike {
@@ -438,16 +440,6 @@ function relativeSpecifier(fromFile: string, targetFile: string): string {
   return rel.startsWith('.') ? rel : `./${rel}`;
 }
 
-const VUE_CONFIG_FILES = [
-  'flamme.config.ts',
-  'flamme.config.mts',
-  'flamme.config.mjs',
-  'flamme.config.js',
-  'flamme.config.json',
-  'graphql.config.ts',
-  'graphql.config.json',
-] as const;
-
 interface LoadedFlammeClient {
   readonly name: string;
   readonly schemaPath?: string | readonly string[];
@@ -554,37 +546,14 @@ function evaluateConfigFresh(
   }
 }
 
-function findFlammeConfigFile(
-  projectDirectory: string,
-  explicitConfig: unknown,
-): string | undefined {
-  if (typeof explicitConfig === 'string' && explicitConfig.length > 0) {
-    const candidate = isAbsolute(explicitConfig)
-      ? explicitConfig
-      : resolve(projectDirectory, explicitConfig);
-    return existsSync(candidate) ? candidate : undefined;
-  }
-  let current = normalize(projectDirectory);
-  while (true) {
-    for (const name of VUE_CONFIG_FILES) {
-      const candidate = join(current, name);
-      if (existsSync(candidate)) {
-        return candidate;
-      }
-    }
-    const parent = dirname(current);
-    if (parent === current) {
-      return undefined;
-    }
-    current = parent;
-  }
-}
-
 function loadFlammeConfigSync(
   projectDirectory: string,
   explicitConfig: unknown,
 ): LoadedFlammeConfig | undefined {
-  const configFile = findFlammeConfigFile(projectDirectory, explicitConfig);
+  const configFile =
+    typeof explicitConfig === 'string' && explicitConfig.length > 0
+      ? findConfigFile(projectDirectory, explicitConfig)
+      : findConfigUpwards(projectDirectory);
   if (configFile === undefined) {
     return undefined;
   }
@@ -598,17 +567,6 @@ function loadFlammeConfigSync(
   const cached = configCache.get(configFile);
   if (cached !== undefined && cached.mtimeMs === mtimeMs) {
     return cached.config;
-  }
-  if (configFile.endsWith('.json')) {
-    let config: LoadedFlammeConfig | undefined;
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(configFile, 'utf8'));
-      config = extractConfigFields(parsed, configDir);
-    } catch {
-      config = undefined;
-    }
-    configCache.set(configFile, { mtimeMs, config });
-    return config;
   }
   let config: LoadedFlammeConfig | undefined;
   if (cached === undefined) {
