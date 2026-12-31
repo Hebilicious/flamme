@@ -1,0 +1,9 @@
+{
+  "summary": "Make optional @flamme-graphql/runtime subsystems tree-shakeable in standard Vue SPA Vite production builds while keeping cold reads, hydration, and account switches safe.",
+  "kind": "improvement",
+  "changes": {
+    "runtime": "patch",
+    "vue": "patch",
+    "tooling": "patch"
+  }
+}
