@@ -665,4 +665,170 @@ defineProps<{ readonly row: T }>();
     expect(missingConfig.exitCode).toBe(1);
     expect(missingConfig.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
   }, 60_000);
+
+  it('forces noEmit for allowJs projects, isolates workspace TypeScript resolution, and fails with FLM2016 on Vue projects without @vue/content-mapper', async () => {
+    const allowJsProject = await createVueTs7Project({
+      'package.json': '{"type":"module"}\n',
+      'tsconfig.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            allowJs: true,
+            strict: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/**/*.js', 'src/**/*.ts'],
+        },
+        null,
+        2,
+      ),
+      'tsconfig.lib.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            composite: true,
+            declaration: true,
+            allowJs: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/util.js'],
+        },
+        null,
+        2,
+      ),
+      'tsconfig.app.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            allowJs: true,
+            strict: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/ok.ts'],
+          references: [{ path: './tsconfig.lib.json' }],
+        },
+        null,
+        2,
+      ),
+      'src/util.js': 'export const count = 1;\n',
+      'src/ok.ts': 'import { count } from "./util.js";\nexport const total: number = count + 1;\n',
+    });
+
+    const allowJsRun = await runTypecheck(allowJsProject.root, ['typecheck', '--no-unread-fields']);
+    expect(allowJsRun.exitCode).toBe(0);
+    expect(allowJsRun.json.ok).toBe(true);
+    expect(allowJsRun.json.tsDiagnostics).toEqual([]);
+
+    const referencedRun = await runTypecheck(allowJsProject.root, [
+      'typecheck',
+      '-p',
+      'tsconfig.lib.json',
+      '-p',
+      'tsconfig.app.json',
+      '--no-unread-fields',
+    ]);
+    expect(referencedRun.exitCode).toBe(0);
+    expect(referencedRun.json.ok).toBe(true);
+    expect(referencedRun.json.tsDiagnostics).toEqual([]);
+
+    const vueNoMapperProject = await createVueTs7Project({
+      'package.json': '{"type":"module"}\n',
+      'tsconfig.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            strict: true,
+            noEmit: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/**/*.ts', 'src/**/*.vue'],
+        },
+        null,
+        2,
+      ),
+      'tsconfig.ts-only-include.json': plainTsConfig(['src/**/*.ts']),
+      'src/App.vue':
+        '<script setup lang="ts">\nconst n: number = 1;\n</script>\n<template>{{ n }}</template>\n',
+      'src/main.ts': 'import App from "./App.vue";\nexport const root = App;\n',
+    });
+
+    const vueNoMapperDefault = await runTypecheckFailure(vueNoMapperProject.root, ['typecheck']);
+    expect(vueNoMapperDefault.exitCode).toBe(1);
+    expect(vueNoMapperDefault.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const vueNoMapperImport = await runTypecheckFailure(vueNoMapperProject.root, [
+      'typecheck',
+      '-p',
+      'tsconfig.ts-only-include.json',
+      '--no-unread-fields',
+    ]);
+    expect(vueNoMapperImport.exitCode).toBe(1);
+    expect(vueNoMapperImport.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const tmpBase = join(REPO_ROOT, '.tmp');
+    const createIsolatedWorkspace = async (
+      files: Readonly<Record<string, string>>,
+    ): Promise<TempProject> => {
+      await mkdir(tmpBase, { recursive: true });
+      const root = await mkdtemp(join(tmpBase, 'flm-typecheck-isolated-'));
+      const write = async (relPath: string, content: string): Promise<void> => {
+        const abs = join(root, relPath);
+        await mkdir(dirname(abs), { recursive: true });
+        await writeFile(abs, content, 'utf8');
+      };
+      await Promise.all(Object.entries(files).map(([rel, content]) => write(rel, content)));
+      const proj: TempProject = {
+        root,
+        write,
+        remove: (relPath) => rm(join(root, relPath), { force: true }),
+        dispose: () => rm(root, { recursive: true, force: true }),
+      };
+      tempProjects.push(proj);
+      return proj;
+    };
+
+    const ts5Workspace = await createIsolatedWorkspace({
+      'package.json': '{"type":"module","devDependencies":{"typescript":"5.8.3"}}\n',
+      'pnpm-lock.yaml': 'lockfileVersion: "9.0"\n',
+      'node_modules/typescript/package.json': '{"name":"typescript","version":"5.8.3"}\n',
+      'tsconfig.json': plainTsConfig(['src/**/*.ts']),
+      'src/index.ts': 'export const ok = 1;\n',
+    });
+    const ts5Result = await runTypecheckFailure(ts5Workspace.root, ['typecheck']);
+    expect(ts5Result.exitCode).toBe(1);
+    expect(ts5Result.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const ts6Workspace = await createIsolatedWorkspace({
+      'package.json': '{"type":"module","devDependencies":{"typescript":"6.0.3"}}\n',
+      'pnpm-lock.yaml': 'lockfileVersion: "9.0"\n',
+      'node_modules/typescript/package.json': '{"name":"typescript","version":"6.0.3"}\n',
+      'tsconfig.json': plainTsConfig(['src/**/*.ts']),
+      'src/index.ts': 'export const ok = 1;\n',
+    });
+    const ts6Result = await runTypecheckFailure(ts6Workspace.root, ['typecheck']);
+    expect(ts6Result.exitCode).toBe(1);
+    expect(ts6Result.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const noTsWorkspace = await createIsolatedWorkspace({
+      'package.json': '{"type":"module"}\n',
+      'pnpm-lock.yaml': 'lockfileVersion: "9.0"\n',
+      'tsconfig.json': plainTsConfig(['src/**/*.ts']),
+      'src/index.ts': 'export const ok = 1;\n',
+    });
+    const noTsResult = await runTypecheckFailure(noTsWorkspace.root, ['typecheck']);
+    expect(noTsResult.exitCode).toBe(1);
+    expect(noTsResult.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+  }, 60_000);
 });

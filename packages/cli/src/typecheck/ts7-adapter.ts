@@ -1,14 +1,15 @@
 /**
- * Lazy optional-peer TypeScript 7.1+ adapter for `flamme typecheck`.
+ * Lazy workspace-resolved TypeScript 7.1+ adapter for `flamme typecheck`.
  *
  * Loads `typescript/async`, `typescript/ast`, and `typescript/ast/is` on demand
- * from the target workspace so pure-Rust commands stay completely free of a
- * runtime `typescript` dependency and TS 7.x IPC churn is isolated here.
+ * strictly from the target workspace so pure-Rust commands stay free of a runtime
+ * `typescript` dependency and TS 5.x/6.x workspaces never pick up an unrelated
+ * `typescript@7.1` from an ancestor directory or the CLI's own module graph.
  */
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type * as TsAst from 'typescript/ast';
@@ -54,9 +55,36 @@ export class TypeScriptUnavailableError extends Error {
 interface ParsedTsConfigJson {
   readonly extends?: string | readonly string[];
   readonly files?: readonly string[];
+  readonly include?: readonly string[];
   readonly references?: readonly { readonly path?: string }[];
   readonly contentMappers?: readonly { readonly package?: string }[];
+  readonly compilerOptions?: { readonly noEmit?: boolean };
 }
+
+const WORKSPACE_BOUNDARY_FILES = [
+  '.git',
+  'pnpm-workspace.yaml',
+  'pnpm-lock.yaml',
+  'package-lock.json',
+  'yarn.lock',
+  'bun.lock',
+  'bun.lockb',
+] as const;
+
+const VUE_SCAN_SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  '.flamme',
+  '.nuxt',
+  '.output',
+  '.vite',
+  '.tmp',
+  'coverage',
+]);
+
+const VUE_IMPORT_PATTERN =
+  /\bfrom\s+['"][^'"]+\.vue['"]|\bimport\s*\(\s*['"][^'"]+\.vue['"]\s*\)|\bimport\s+['"][^'"]+\.vue['"]/u;
 
 function toPosixPath(filePath: string): string {
   return filePath.split('\\').join('/');
@@ -118,13 +146,21 @@ function readTsConfigJson(tsconfigPath: string): ParsedTsConfigJson | undefined 
     }
     const ext: unknown = Reflect.get(parsed, 'extends');
     const files: unknown = Reflect.get(parsed, 'files');
+    const include: unknown = Reflect.get(parsed, 'include');
     const references: unknown = Reflect.get(parsed, 'references');
     const contentMappers: unknown = Reflect.get(parsed, 'contentMappers');
+    const rawCompilerOptions: unknown = Reflect.get(parsed, 'compilerOptions');
+    const noEmit: unknown =
+      typeof rawCompilerOptions === 'object' && rawCompilerOptions !== null
+        ? Reflect.get(rawCompilerOptions, 'noEmit')
+        : undefined;
     return {
       ...(typeof ext === 'string' || Array.isArray(ext) ? { extends: ext } : {}),
       ...(Array.isArray(files) ? { files } : {}),
+      ...(Array.isArray(include) ? { include } : {}),
       ...(Array.isArray(references) ? { references } : {}),
       ...(Array.isArray(contentMappers) ? { contentMappers } : {}),
+      ...(typeof noEmit === 'boolean' ? { compilerOptions: { noEmit } } : {}),
     };
   } catch {
     return undefined;
@@ -158,6 +194,16 @@ function resolveExtendsPath(fromDir: string, specifier: string): string | undefi
   }
 }
 
+function extendsEntries(parsed: ParsedTsConfigJson): readonly string[] {
+  if (typeof parsed.extends === 'string') {
+    return [parsed.extends];
+  }
+  if (Array.isArray(parsed.extends)) {
+    return parsed.extends.filter((entry): entry is string => typeof entry === 'string');
+  }
+  return [];
+}
+
 function configUsesVueContentMapper(
   tsconfigPath: string,
   visited: Set<string> = new Set(),
@@ -183,20 +229,112 @@ function configUsesVueContentMapper(
   ) {
     return true;
   }
-  const extendsList =
-    typeof parsed.extends === 'string'
-      ? [parsed.extends]
-      : Array.isArray(parsed.extends)
-        ? parsed.extends
-        : [];
   const dir = dirname(abs);
-  for (const ext of extendsList) {
-    if (typeof ext !== 'string') {
-      continue;
-    }
+  for (const ext of extendsEntries(parsed)) {
     const target = resolveExtendsPath(dir, ext);
     if (target !== undefined && configUsesVueContentMapper(target, visited)) {
       return true;
+    }
+  }
+  return false;
+}
+
+function configHasNoEmit(tsconfigPath: string, visited: Set<string> = new Set()): boolean {
+  const abs = resolve(tsconfigPath);
+  if (visited.has(abs)) {
+    return false;
+  }
+  visited.add(abs);
+  const parsed = readTsConfigJson(abs);
+  if (parsed === undefined) {
+    return false;
+  }
+  if (typeof parsed.compilerOptions?.noEmit === 'boolean') {
+    return parsed.compilerOptions.noEmit;
+  }
+  const dir = dirname(abs);
+  for (const ext of [...extendsEntries(parsed)].toReversed()) {
+    const target = resolveExtendsPath(dir, ext);
+    if (target !== undefined && configHasNoEmit(target, visited)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function directoryContainsVueFile(rootDir: string, depth = 0): boolean {
+  if (depth > 6) {
+    return false;
+  }
+  let entries;
+  try {
+    entries = readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name.endsWith('.vue')) {
+      return true;
+    }
+    if (entry.isDirectory() && !VUE_SCAN_SKIP_DIRS.has(entry.name)) {
+      if (directoryContainsVueFile(join(rootDir, entry.name), depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function configTargetsVueFiles(
+  tsconfigPath: string,
+  visited: Set<string> = new Set(),
+): { readonly hasExplicitFileFilter: boolean; readonly targetsVue: boolean } {
+  const abs = resolve(tsconfigPath);
+  if (visited.has(abs)) {
+    return { hasExplicitFileFilter: false, targetsVue: false };
+  }
+  visited.add(abs);
+  const parsed = readTsConfigJson(abs);
+  if (parsed === undefined) {
+    return { hasExplicitFileFilter: false, targetsVue: false };
+  }
+  const fileEntries = [
+    ...(Array.isArray(parsed.include) ? parsed.include : []),
+    ...(Array.isArray(parsed.files) ? parsed.files : []),
+  ];
+  const hasExplicitHere = parsed.include !== undefined || parsed.files !== undefined;
+  if (fileEntries.some((entry) => typeof entry === 'string' && entry.includes('.vue'))) {
+    return { hasExplicitFileFilter: true, targetsVue: true };
+  }
+  if (hasExplicitHere) {
+    return { hasExplicitFileFilter: true, targetsVue: false };
+  }
+  const dir = dirname(abs);
+  for (const ext of [...extendsEntries(parsed)].toReversed()) {
+    const target = resolveExtendsPath(dir, ext);
+    if (target !== undefined) {
+      const inherited = configTargetsVueFiles(target, visited);
+      if (inherited.targetsVue || inherited.hasExplicitFileFilter) {
+        return inherited;
+      }
+    }
+  }
+  return { hasExplicitFileFilter: false, targetsVue: false };
+}
+
+function projectImportsVueFiles(project: TsAsync.Project): boolean {
+  for (const rootFile of project.program.getRootFileNames()) {
+    const normalized = toPosixPath(rootFile);
+    if (normalized.includes('/node_modules/') || normalized.endsWith('.d.ts')) {
+      continue;
+    }
+    try {
+      const text = readFileSync(rootFile, 'utf8');
+      if (VUE_IMPORT_PATTERN.test(text)) {
+        return true;
+      }
+    } catch {
+      continue;
     }
   }
   return false;
@@ -280,23 +418,133 @@ function isTsAstIsModule(value: unknown): value is typeof TsAstIs {
   );
 }
 
-async function importFromWorkspace(cwd: string, specifier: string): Promise<unknown> {
-  try {
-    const req = createRequire(join(cwd, 'package.json'));
-    const resolvedPath = req.resolve(specifier);
-    return await import(pathToFileURL(resolvedPath).href);
-  } catch {
-    return await import(specifier);
+function hasWorkspaceRootManifest(dir: string): boolean {
+  if (existsSync(join(dir, 'pnpm-workspace.yaml'))) {
+    return true;
   }
+  const pkgPath = join(dir, 'package.json');
+  if (!existsSync(pkgPath)) {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(pkgPath, 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null) {
+      return false;
+    }
+    return Reflect.get(parsed, 'workspaces') !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+function isWorkspaceBoundary(dir: string): boolean {
+  return WORKSPACE_BOUNDARY_FILES.some((marker) => existsSync(join(dir, marker)));
+}
+
+function findWorkspaceTypeScriptDir(cwd: string): string | undefined {
+  let dir = resolve(cwd);
+  let crossedPackageJson = false;
+
+  while (true) {
+    const allowAtDir = !crossedPackageJson || hasWorkspaceRootManifest(dir);
+    if (allowAtDir) {
+      const candidate = join(dir, 'node_modules', 'typescript');
+      if (existsSync(join(candidate, 'package.json'))) {
+        return candidate;
+      }
+    }
+
+    if (isWorkspaceBoundary(dir)) {
+      return undefined;
+    }
+    if (existsSync(join(dir, 'package.json'))) {
+      crossedPackageJson = true;
+    }
+
+    const parent = dirname(dir);
+    if (parent === dir) {
+      return undefined;
+    }
+    dir = parent;
+  }
+}
+
+function extractExportTarget(entry: unknown): string | undefined {
+  if (typeof entry === 'string') {
+    return entry;
+  }
+  if (typeof entry !== 'object' || entry === null) {
+    return undefined;
+  }
+  for (const condition of ['import', 'node', 'default']) {
+    const nested = extractExportTarget(Reflect.get(entry, condition));
+    if (nested !== undefined) {
+      return nested;
+    }
+  }
+  return undefined;
+}
+
+function resolveTypeScriptSubpath(
+  tsPkgDir: string,
+  pkgJson: object,
+  subpath: string,
+): string | undefined {
+  const exportsField: unknown = Reflect.get(pkgJson, 'exports');
+  if (typeof exportsField !== 'object' || exportsField === null) {
+    return undefined;
+  }
+  const target = extractExportTarget(Reflect.get(exportsField, subpath));
+  if (target === undefined) {
+    return undefined;
+  }
+  const resolved = resolve(tsPkgDir, target);
+  return existsSync(resolved) ? resolved : undefined;
 }
 
 /** Dynamically loads `typescript/async`, `typescript/ast`, and `typescript/ast/is` from `cwd`. */
 async function loadTs7Modules(cwd: string): Promise<Ts7Modules> {
+  const tsPkgDir = findWorkspaceTypeScriptDir(cwd);
+  if (tsPkgDir === undefined) {
+    throw new TypeScriptUnavailableError(
+      'TypeScript 7.1+ ("typescript/async") is required for flamme typecheck: typescript is not installed in this workspace.',
+    );
+  }
+
+  let pkgJson: unknown;
+  try {
+    pkgJson = JSON.parse(readFileSync(join(tsPkgDir, 'package.json'), 'utf8'));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new TypeScriptUnavailableError(
+      `TypeScript 7.1+ ("typescript/async") is required for flamme typecheck: failed to read workspace typescript/package.json (${detail}).`,
+    );
+  }
+
+  if (typeof pkgJson !== 'object' || pkgJson === null) {
+    throw new TypeScriptUnavailableError(
+      'TypeScript 7.1+ ("typescript/async") is required for flamme typecheck: invalid workspace typescript/package.json.',
+    );
+  }
+
+  const rawVersion: unknown = Reflect.get(pkgJson, 'version');
+  const version = typeof rawVersion === 'string' && rawVersion.length > 0 ? rawVersion : 'unknown';
+
+  const asyncEntry = resolveTypeScriptSubpath(tsPkgDir, pkgJson, './async');
+  const astEntry = resolveTypeScriptSubpath(tsPkgDir, pkgJson, './ast');
+  const astIsEntry = resolveTypeScriptSubpath(tsPkgDir, pkgJson, './ast/is');
+
+  if (asyncEntry === undefined || astEntry === undefined || astIsEntry === undefined) {
+    throw new TypeScriptUnavailableError(
+      `TypeScript 7.1+ ("typescript/async") is required for flamme typecheck: workspace has TypeScript ${version}.`,
+    );
+  }
+
   try {
     const [asyncApi, ast, astIs] = await Promise.all([
-      importFromWorkspace(cwd, 'typescript/async'),
-      importFromWorkspace(cwd, 'typescript/ast'),
-      importFromWorkspace(cwd, 'typescript/ast/is'),
+      import(pathToFileURL(asyncEntry).href),
+      import(pathToFileURL(astEntry).href),
+      import(pathToFileURL(astIsEntry).href),
     ]);
     if (!isTsAsyncModule(asyncApi) || !isTsAstModule(ast) || !isTsAstIsModule(astIs)) {
       throw new Error('typescript/async, typescript/ast, or typescript/ast/is exports are missing');
@@ -345,23 +593,45 @@ function flattenDiagnosticText(
   return lines.join('\n');
 }
 
+function replaceSyntheticConfigPath(
+  text: string,
+  openedPath: string,
+  tsconfigPath: string,
+): string {
+  if (openedPath === tsconfigPath) {
+    return text;
+  }
+  const normalizedOpened = toPosixPath(openedPath);
+  const normalizedReal = toPosixPath(tsconfigPath);
+  return text.replaceAll(openedPath, tsconfigPath).replaceAll(normalizedOpened, normalizedReal);
+}
+
 function toTsDiagnostic(
   cwd: string,
   relativeTsconfigPath: string,
+  openedPath: string,
+  tsconfigPath: string,
   raw: RawTsDiagnostic,
   diagnosticCategory: typeof TsAsync.DiagnosticCategory,
 ): TsDiagnostic {
-  const file =
+  const rawFileName =
     raw.fileName !== undefined && raw.fileName.length > 0
-      ? toPosixPath(relative(cwd, raw.fileName) || raw.fileName)
+      ? replaceSyntheticConfigPath(raw.fileName, openedPath, tsconfigPath)
       : undefined;
+  const file =
+    rawFileName !== undefined ? toPosixPath(relative(cwd, rawFileName) || rawFileName) : undefined;
   const line = raw.startPosition === undefined ? undefined : raw.startPosition.line + 1;
   const column = raw.startPosition === undefined ? undefined : raw.startPosition.character + 1;
+  const message = replaceSyntheticConfigPath(
+    flattenDiagnosticText(raw.text, raw.messageChain),
+    openedPath,
+    tsconfigPath,
+  );
   return {
     code: raw.code,
     category: mapCategory(raw.category, diagnosticCategory),
     source: raw.source !== undefined && raw.source.length > 0 ? raw.source : 'TS',
-    message: flattenDiagnosticText(raw.text, raw.messageChain),
+    message,
     ...(file === undefined ? {} : { file }),
     ...(line === undefined ? {} : { line }),
     ...(column === undefined ? {} : { column }),
@@ -376,23 +646,88 @@ export async function openTs7Session(
 ): Promise<Ts7Session> {
   const modules = await loadTs7Modules(cwd);
   const tsconfigPaths = resolveTsConfigProjects(cwd, requestedProjects);
+
+  const projectPlans = tsconfigPaths.map((tsconfigPath, index) => {
+    const parsed = readTsConfigJson(tsconfigPath);
+    const hasVueContentMapper = configUsesVueContentMapper(tsconfigPath);
+    const relativeTsconfigPath = toPosixPath(relative(cwd, tsconfigPath) || 'tsconfig.json');
+
+    if (!hasVueContentMapper) {
+      const targetInfo = configTargetsVueFiles(tsconfigPath);
+      const targetsVue =
+        targetInfo.targetsVue ||
+        (!targetInfo.hasExplicitFileFilter && directoryContainsVueFile(dirname(tsconfigPath)));
+      if (targetsVue) {
+        throw new TypeScriptUnavailableError(
+          `No tsconfig in this run configures @vue/content-mapper (${relativeTsconfigPath} includes Vue files).`,
+        );
+      }
+    }
+
+    if (parsed === undefined || configHasNoEmit(tsconfigPath)) {
+      return {
+        tsconfigPath,
+        openedPath: tsconfigPath,
+        relativeTsconfigPath,
+        hasVueContentMapper,
+        wrapperJson: undefined,
+      };
+    }
+
+    const openedPath = join(
+      dirname(tsconfigPath),
+      `.flamme.typecheck.${String(index)}.tsconfig.json`,
+    );
+    const wrapperJson = JSON.stringify({
+      extends: `./${basename(tsconfigPath)}`,
+      compilerOptions: { noEmit: true },
+      ...(parsed.references !== undefined ? { references: parsed.references } : {}),
+    });
+
+    return {
+      tsconfigPath,
+      openedPath,
+      relativeTsconfigPath,
+      hasVueContentMapper,
+      wrapperJson,
+    };
+  });
+
+  const layerFiles: Record<string, string> = {};
+  for (const plan of projectPlans) {
+    if (plan.wrapperJson !== undefined) {
+      layerFiles[plan.openedPath] = plan.wrapperJson;
+    }
+  }
+  const hasLayerFiles = Object.keys(layerFiles).length > 0;
+
   const api = new modules.asyncApi.API({ cwd, runExternalCode: true });
 
   try {
-    const snapshot = await api.createSnapshot({ openProjects: [...tsconfigPaths] });
-    const opened: OpenedTsProject[] = [];
-    for (const tsconfigPath of tsconfigPaths) {
-      const project = snapshot.getConfiguredProject(tsconfigPath);
+    const snapshot = await api.createSnapshot({
+      openProjects: projectPlans.map((plan) => plan.openedPath),
+      ...(hasLayerFiles ? { fileSystem: { kind: 'layer', files: layerFiles } } : {}),
+    });
+
+    const opened: (OpenedTsProject & { readonly openedPath: string })[] = [];
+    for (const plan of projectPlans) {
+      const project = snapshot.getConfiguredProject(plan.openedPath);
       if (project === undefined) {
         throw new TypeScriptUnavailableError(
-          `TypeScript 7.1 did not open configured project: ${toPosixPath(relative(cwd, tsconfigPath) || tsconfigPath)}`,
+          `TypeScript 7.1 did not open configured project: ${plan.relativeTsconfigPath}`,
+        );
+      }
+      if (!plan.hasVueContentMapper && projectImportsVueFiles(project)) {
+        throw new TypeScriptUnavailableError(
+          `No tsconfig in this run configures @vue/content-mapper (${plan.relativeTsconfigPath} imports Vue files).`,
         );
       }
       opened.push({
-        tsconfigPath,
-        relativeTsconfigPath: toPosixPath(relative(cwd, tsconfigPath) || 'tsconfig.json'),
+        tsconfigPath: plan.tsconfigPath,
+        openedPath: plan.openedPath,
+        relativeTsconfigPath: plan.relativeTsconfigPath,
         project,
-        hasVueContentMapper: configUsesVueContentMapper(tsconfigPath),
+        hasVueContentMapper: plan.hasVueContentMapper,
       });
     }
 
@@ -425,6 +760,8 @@ export async function openTs7Session(
               const diag = toTsDiagnostic(
                 cwd,
                 entry.relativeTsconfigPath,
+                entry.openedPath,
+                entry.tsconfigPath,
                 raw,
                 modules.asyncApi.DiagnosticCategory,
               );
