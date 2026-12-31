@@ -20,6 +20,7 @@ import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
 import { asRecord, keyFieldsForType, recordIdFor } from '../cache/keys.js';
 import { listSpecFor } from '../cache/lists.js';
+import { discardOverlay } from '../cache/storage.js';
 import { devWarn } from '../dev.js';
 import { optimisticRecordId, stampOptimisticKeys, valueAtPath } from '../optimistic.js';
 
@@ -87,7 +88,7 @@ export function mutationPlugin(): ClientPlugin {
       const partialAllowed = ctx.artifact.partial === true;
 
       if (failed(ctx, state.response)) {
-        const rollback = rollbackLayer(cache, layer);
+        const rollback = rollbackMutationLayer(cache, layer);
         state.layer = null;
         const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
           previous: ctx.result.data,
@@ -119,7 +120,7 @@ export function mutationPlugin(): ClientPlugin {
         cache.storage.baseLayer(),
       );
       state.layer = null;
-      cache.clearLayer(layer, { resolve: true });
+      resolveMutationLayer(cache, layer);
       const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
         previous: ctx.result.data,
       });
@@ -138,7 +139,7 @@ export function mutationPlugin(): ClientPlugin {
       }
       const layer = state.layer;
       state.layer = null;
-      ctx.client.cache.clearLayer(layer, { resolve: false });
+      rollbackMutationLayer(ctx.client.cache, layer);
     },
   };
 }
@@ -232,23 +233,62 @@ export function applyOperations(
   }
 }
 
+/** `true` when `layer` sits at the top of the optimistic layer stack. */
+function isTopmostLayer(cache: Cache, layer: CacheLayer): boolean {
+  return cache.storage.layers.length > 1 && cache.storage.layers.at(-1) === layer;
+}
+
 /**
- * Rolls a failed mutation's optimistic layer back, returning the rollback failure or `null`.
- *
- * A `clearLayer` that throws (a cache decorator under test, or a future invariant) must not leave
- * the layer in the stack: the optimistic values would stay visible forever and the base layer that
- * `serialize()` reads would disagree with every live read. The raw drop is the fallback, and the
- * primary failure is returned rather than thrown so the caller keeps the server's error.
+ * Resolves a confirmed mutation's layer directly into the base layer so neither out-of-order
+ * settlement nor a subsequent rollback of an older sibling optimistic layer loses confirmed writes.
  */
-function rollbackLayer(cache: Cache, layer: CacheLayer): unknown {
+export function resolveMutationLayer(cache: Cache, layer: CacheLayer): void {
+  if (cache.storage.isDetached(layer)) {
+    return;
+  }
+  if (cache.storage.layers.length === 2 && cache.storage.layers[1] === layer) {
+    cache.clearLayer(layer, { resolve: true });
+    return;
+  }
+  const touched = cache.storage.resolveLayerToBase(layer);
+  cache.refresh([...touched]);
+}
+
+/**
+ * Rolls a failed mutation's optimistic layer back, returning an unexpected `clearLayer` failure or
+ * `null`.
+ *
+ * Non-topmost overlays (out-of-order concurrent mutations) are discarded directly via
+ * `discardOverlay` without leaking `storage.layers` or logging a false FLM4007 warning. When a
+ * topmost `clearLayer` throws (for example, a cache decorator under test), the fallback also uses
+ * `discardOverlay` so the layer is guaranteed to be removed while keeping the primary failure.
+ */
+export function rollbackMutationLayer(cache: Cache, layer: CacheLayer): unknown {
+  if (cache.storage.isDetached(layer)) {
+    return null;
+  }
+  if (!isTopmostLayer(cache, layer)) {
+    for (const [recordId, fields] of layer.fields) {
+      for (const field of fields.keys()) {
+        cache.stale.markFieldStale(recordId, field);
+      }
+    }
+    for (const recordId of layer.deleted) {
+      cache.stale.markRecordStale(recordId);
+    }
+    const touched = discardOverlay(cache.storage, layer);
+    cache.stale.dropLayer(layer.id);
+    cache.refresh([...touched]);
+    return null;
+  }
   try {
     cache.clearLayer(layer, { resolve: false });
     return null;
   } catch (error) {
     try {
-      cache.storage.removeLayer(layer);
+      const touched = discardOverlay(cache.storage, layer);
       cache.stale.dropLayer(layer.id);
-      cache.refresh(recordsOfLayer(layer));
+      cache.refresh([...touched]);
     } catch {}
     return error;
   }
@@ -262,12 +302,6 @@ function describeUnknown(value: unknown): string {
   return Object.prototype.toString.call(value);
 }
 
-/** Every record a layer touched, for the dirty set a fallback drop still has to publish. */
-function recordsOfLayer(layer: CacheLayer): readonly RecordId[] {
-  return [...new Set([...layer.fields.keys(), ...layer.links.keys(), ...layer.deleted])];
-}
-
-/** The cache's key rules are what turns a payload object into a record id; nothing else is used. */
 /** Walks the selection and the payload together, collecting the operations on each payload field. */
 function collectFieldOperations(
   cache: Cache,

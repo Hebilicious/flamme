@@ -31,7 +31,11 @@ import {
   type RequestRegistry,
 } from './requests.js';
 import { isLoadingFrame } from './loading.js';
-import { applyOperations } from './plugins/mutation.js';
+import {
+  applyOperations,
+  resolveMutationLayer,
+  rollbackMutationLayer,
+} from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
 import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
 import {
@@ -294,7 +298,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
       writeDocument(cache, artifact, response.data, variables, { layer });
       cache.capturePage(artifact, variables);
-      cache.clearLayer(layer, { resolve: true });
+      resolveMutationLayer(cache, layer);
       const read = readDocument<T>(cache, artifact, variables);
       const exposed = resolveExposedData({
         read,
@@ -321,7 +325,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     } catch (error) {
       entry.failure = error;
       entry.resolve(emptyResult<T>(variables));
-      cache.clearLayer(layer, { resolve: false });
+      rollbackMutationLayer(cache, layer);
       throw error;
     } finally {
       requests.release(entry);
