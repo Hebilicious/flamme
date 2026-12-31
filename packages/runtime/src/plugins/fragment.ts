@@ -12,7 +12,7 @@ import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData } from '../reader.js';
 import type { CacheMessage } from '../cache.js';
-import { devWarn } from '../dev.js';
+import { DEV, devWarn } from '../dev.js';
 import { fragmentSubscriptionKey } from '../mask.js';
 
 /** The fragment store's cache subscription, keyed by `fragmentSubscriptionKey` (§6.6). */
@@ -26,10 +26,12 @@ export function fragmentPlugin(): ClientPlugin {
       }
       const reference = state.reference;
       if (reference === null) {
-        devWarn(
-          `A store for fragment "${ctx.artifact.name}" has no reference to read through (FLM4002).`,
-          'pass reference: { parent, variables } to client.observe, or use client.readFragment',
-        );
+        if (DEV) {
+          devWarn(
+            `A store for fragment "${ctx.artifact.name}" has no reference to read through (FLM4002).`,
+            'pass reference: { parent, variables } to client.observe, or use client.readFragment',
+          );
+        }
         return;
       }
       const cache = ctx.client.cache;

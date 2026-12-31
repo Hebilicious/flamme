@@ -308,6 +308,184 @@ describe('property 3 — structural sharing (§6.5)', () => {
       data['name'] = 'nope';
     }).toThrow(TypeError);
   });
+
+  it('returns unfrozen clones for opaque custom scalar objects/arrays without mutating cache internals while keeping GraphQL object selections frozen', () => {
+    const META_TAG = Symbol('metaTag');
+    class TagMeta {
+      readonly tag: string;
+      readonly detail: { priority: number };
+      readonly [META_TAG]: { scope: string };
+      constructor(tag: string, priority: number, scope: string) {
+        this.tag = tag;
+        this.detail = { priority };
+        this[META_TAG] = { scope };
+      }
+      label(): string {
+        return `#${this.tag}:${this.detail.priority}:${this[META_TAG].scope}`;
+      }
+    }
+
+    const customScalarSelection = {
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+        payload: { type: 'JSON', modifiers: 'JSON', keyRaw: 'payload', visible: true },
+        items: { type: 'JSON', modifiers: '[JSON!]', keyRaw: 'items', visible: true },
+        meta: { type: 'OpaqueMeta', modifiers: 'OpaqueMeta', keyRaw: 'meta', visible: true },
+        bytes: { type: 'Bytes', modifiers: 'Bytes', keyRaw: 'bytes', visible: true },
+        rawBuffer: { type: 'Buffer', modifiers: 'Buffer', keyRaw: 'rawBuffer', visible: true },
+        view: { type: 'View', modifiers: 'View', keyRaw: 'view', visible: true },
+        entries: { type: 'OpaqueMap', modifiers: 'OpaqueMap', keyRaw: 'entries', visible: true },
+        tags: { type: 'OpaqueSet', modifiers: 'OpaqueSet', keyRaw: 'tags', visible: true },
+        nested: {
+          type: 'Detail',
+          modifiers: 'Detail',
+          keyRaw: 'nested',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              title: { type: 'String', modifiers: 'String!', keyRaw: 'title', visible: true },
+            },
+          },
+        },
+      },
+    };
+
+    const jsonWithProto: unknown = JSON.parse(
+      '{"__proto__":{"polluted":true},"top":"a","deep":{"count":1}}',
+    );
+    const sourceBuffer = new Uint8Array([4, 5, 6]).buffer;
+    const sourceView = new DataView(new Uint8Array([7, 8]).buffer);
+    const scalarCache = new Cache({ keys: { Ticket: ['id'] }, defaultKeys: ['id'] });
+    scalarCache.write({
+      selection: customScalarSelection,
+      data: {
+        __typename: 'Ticket',
+        id: 1,
+        payload: jsonWithProto,
+        items: [{ key: 'x' }, 'y'],
+        meta: new TagMeta('urgent', 1, 'ops'),
+        bytes: new Uint8Array([1, 2, 3]),
+        rawBuffer: sourceBuffer,
+        view: sourceView,
+        entries: new Map([[{ k: 1 }, { v: 'ok' }]]),
+        tags: new Set(['alpha', 'beta']),
+        nested: { __typename: 'Detail', title: 'Frozen selection' },
+      },
+      parent: 'Ticket:1',
+    });
+
+    interface TicketRow {
+      readonly payload: Record<string, unknown> & {
+        top: string;
+        deep: { count: number };
+        added?: boolean;
+      };
+      readonly items: unknown[];
+      readonly meta: TagMeta;
+      readonly bytes: Uint8Array;
+      readonly rawBuffer: ArrayBuffer;
+      readonly view: DataView;
+      readonly entries: Map<{ k: number }, { v: string }>;
+      readonly tags: Set<string>;
+      readonly nested: { readonly title: string };
+    }
+
+    const first = scalarCache.read<TicketRow>({
+      selection: customScalarSelection,
+      parent: 'Ticket:1',
+    });
+    expect(Object.isFrozen(first.data)).toBe(true);
+    expect(Object.isFrozen(first.data?.nested)).toBe(true);
+    if (first.data === null) {
+      throw new Error('expected ticket data');
+    }
+
+    const { payload, items, meta, bytes, rawBuffer, view, entries, tags } = first.data;
+
+    expect(Object.isFrozen(payload)).toBe(false);
+    expect(Object.isFrozen(payload.deep)).toBe(false);
+    expect(Object.getPrototypeOf(payload)).toBe(Object.prototype);
+    expect(Object.prototype.hasOwnProperty.call(payload, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(payload, '__proto__')?.value).toEqual({
+      polluted: true,
+    });
+    expect(Object.isFrozen(items)).toBe(false);
+    expect(Object.isFrozen(meta)).toBe(false);
+    expect(meta).toBeInstanceOf(TagMeta);
+    expect(meta.label()).toBe('#urgent:1:ops');
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(Array.from(bytes)).toEqual([1, 2, 3]);
+    expect(rawBuffer).toBeInstanceOf(ArrayBuffer);
+    expect(Array.from(new Uint8Array(rawBuffer))).toEqual([4, 5, 6]);
+    expect(view).toBeInstanceOf(DataView);
+    expect(view.getUint8(0)).toBe(7);
+    expect(entries).toBeInstanceOf(Map);
+    expect(tags).toBeInstanceOf(Set);
+
+    const secondSame = scalarCache.read<TicketRow>({
+      selection: customScalarSelection,
+      parent: 'Ticket:1',
+      previous: first.data,
+    });
+    expect(secondSame.data?.payload).toBe(payload);
+    expect(secondSame.data?.items).toBe(items);
+    expect(secondSame.data?.meta).toBe(meta);
+    expect(secondSame.data?.bytes).toBe(bytes);
+    expect(secondSame.data?.rawBuffer).toBe(rawBuffer);
+    expect(secondSame.data?.view).toBe(view);
+    expect(secondSame.data?.entries).toBe(entries);
+    expect(secondSame.data?.tags).toBe(tags);
+
+    payload.top = 'mutated';
+    payload.added = true;
+    payload.deep.count = 999;
+    items.push('extra');
+    meta.detail.priority = 99;
+    meta[META_TAG].scope = 'mutated';
+    bytes[0] = 42;
+    new Uint8Array(rawBuffer)[0] = 99;
+    view.setUint8(0, 88);
+    const [[mapKey, mapVal] = []] = Array.from(entries.entries());
+    if (mapKey !== undefined && mapVal !== undefined) {
+      mapKey.k = 999;
+      mapVal.v = 'mutated';
+    }
+    tags.add('gamma');
+
+    const afterMutate = scalarCache.read<TicketRow>({
+      selection: customScalarSelection,
+      parent: 'Ticket:1',
+      previous: first.data,
+    });
+    expect(afterMutate.data?.payload).toEqual(jsonWithProto);
+    expect(afterMutate.data?.payload.added).toBeUndefined();
+    expect(Object.keys(afterMutate.data?.payload ?? {}).toSorted()).toEqual([
+      '__proto__',
+      'deep',
+      'top',
+    ]);
+    expect(afterMutate.data?.items).toEqual([{ key: 'x' }, 'y']);
+    expect(afterMutate.data?.meta.label()).toBe('#urgent:1:ops');
+    expect(Array.from(afterMutate.data?.bytes ?? [])).toEqual([1, 2, 3]);
+    expect(Array.from(new Uint8Array(afterMutate.data?.rawBuffer ?? new ArrayBuffer(0)))).toEqual([
+      4, 5, 6,
+    ]);
+    expect(afterMutate.data?.view.getUint8(0)).toBe(7);
+    expect(Array.from(afterMutate.data?.entries.entries() ?? [])).toEqual([
+      [{ k: 1 }, { v: 'ok' }],
+    ]);
+    expect(Array.from(afterMutate.data?.tags.values() ?? [])).toEqual(['alpha', 'beta']);
+    expect(afterMutate.data?.payload).not.toBe(payload);
+    expect(afterMutate.data?.items).not.toBe(items);
+    expect(afterMutate.data?.meta).not.toBe(meta);
+    expect(afterMutate.data?.bytes).not.toBe(bytes);
+    expect(afterMutate.data?.rawBuffer).not.toBe(rawBuffer);
+    expect(afterMutate.data?.view).not.toBe(view);
+    expect(afterMutate.data?.entries).not.toBe(entries);
+    expect(afterMutate.data?.tags).not.toBe(tags);
+  });
 });
 
 describe('§6.4 — partial reads, masking of a missing field, staleness', () => {
@@ -482,12 +660,10 @@ describe('the read boundary owns the values it hands out (M8)', () => {
     const first = read(cache, selection);
     const chain: unknown = first.data?.['evolution_chain'];
     expect(Array.isArray(chain)).toBe(true);
-    expect(Object.isFrozen(chain)).toBe(true);
-    expect(() => {
-      if (Array.isArray(chain)) {
-        chain.push('Fire');
-      }
-    }).toThrow(TypeError);
+    expect(Object.isFrozen(chain)).toBe(false);
+    if (Array.isArray(chain)) {
+      chain.push('Fire');
+    }
 
     const second = read(cache, selection);
     expect(second.data?.['evolution_chain']).toHaveLength(2);
@@ -511,9 +687,16 @@ describe('the read boundary owns the values it hands out (M8)', () => {
     const first = read(cache, selection);
     const sprites: unknown = first.data?.['sprites'];
     expect(typeof sprites).toBe('object');
-    expect(Object.isFrozen(sprites)).toBe(true);
+    expect(Object.isFrozen(sprites)).toBe(false);
     const second = read(cache, selection, SPECIES, { previous: first.data });
     expect(second.data?.['sprites']).toBe(sprites);
+    if (sprites !== null && typeof sprites === 'object') {
+      Reflect.set(sprites, 'front', 'mutated.png');
+    }
+    const third = read(cache, selection, SPECIES, { previous: first.data });
+    const thirdSprites = asRecord(third.data?.['sprites']);
+    expect(thirdSprites).not.toBe(sprites);
+    expect(thirdSprites['front']).not.toBe('mutated.png');
   });
 });
 

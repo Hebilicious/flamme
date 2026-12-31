@@ -57,13 +57,13 @@ if (hit.hasData && !hit.partial && !hit.stale) return hit.data;
 return (await client.query(AuthorDetail, { variables: { id } })).data;
 ```
 
-A direct read skips request plugins. Use `client.query` when plugins must run on cache hits.
+A direct read skips request plugins. Use `client.query` when plugins must run on cache hits. Standard GraphQL object selection snapshots are frozen; opaque custom scalar objects and arrays without a codec are returned as unfrozen defensive clones that preserve prototypes without exposing cache internals.
 
 ## Updating existing records
 
 `client.mutate` writes the response into the same normalized cache and always defaults to `NetworkOnly` regardless of `ClientConfig.cachePolicy`. Variable types are inferred from the artifact (`ArtifactInput<A>`), and zero-variable or all-optional mutations can omit options and `variables`. The runtime does not infer server values from mutation inputs.
 
-For direct cache updates and invalidation without a mutation payload, use `client.writeFragment(Fragment, reference, data)` (accepting a masked `$key`, raw `FragmentReference`, or `RecordId`), `client.cache.modify(recordId, fields)`, or `client.cache.evictField(recordId, fieldName, predicate?)`. Pass `{ refetch: true }` to `client.cache.refresh(recordId, { refetch: true })` or `client.cache.markTypeStale(type, { refetch: true })` to trigger active subscribed queries to refetch from the network.
+For direct cache updates and invalidation without a mutation payload, use `client.writeFragment(Fragment, reference, data)` (accepting a masked `$key`, raw `FragmentReference`, or `RecordId`), `client.cache.modify(recordId, fields)`, or `client.cache.evictField(recordId, fieldName, predicate?)`. Pass `{ refetch: true }` to `client.cache.refresh(recordId, { refetch: true })` or `client.cache.markTypeStale(type, { refetch: true })` to trigger active enabled subscribed queries to refetch from the network; disabled query stores (`enabled: false`) clear retained data on `cache.clearData()` and stay subscribed to subsequent cache writes without issuing automatic network requests.
 
 An optimistic response is temporary. A successful response supplies the confirmed values. A failed mutation rolls back its layer. For list membership changes, see the [list directives](../../apps/docs/content/directives.md).
 

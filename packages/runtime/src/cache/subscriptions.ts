@@ -9,6 +9,7 @@
  */
 import type { FragmentKey, RecordId, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheMessage, SubscriptionSpec } from '../cache.js';
+import { DEV } from '../dev.js';
 import type { FieldRef } from './internal.js';
 import { evaluateKey } from './keys.js';
 import { LIST_IDS_FIELD, listRecordId } from './list-keys.js';
@@ -106,7 +107,7 @@ export class CacheSubscriptions {
     this.#read = options.read;
     this.#lookup = options.lookup;
     this.onListenerError = options.onListenerError;
-    if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+    if (DEV) {
       devSubscriptionEntries.set(this, this.#entries);
     }
   }

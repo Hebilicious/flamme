@@ -102,7 +102,7 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
     return values.join(KEY_SEPARATOR);
   }
 
-  if (config.keys?.[type] !== undefined && DEV && !isProduction()) {
+  if (DEV && config.keys?.[type] !== undefined && !isProduction()) {
     warnMissingKeyFields(type, fields);
   }
   return payloadID(type, record);
@@ -145,7 +145,7 @@ export function recordIdFor(config: CacheConfig, type: string, data: unknown): s
   ) {
     return `${type}:${computeID(config, type, data)}`;
   }
-  if (config.keys?.[type] !== undefined && DEV && !isProduction()) {
+  if (DEV && config.keys?.[type] !== undefined && !isProduction()) {
     warnMissingKeyFields(type, fields);
   }
   return null;
