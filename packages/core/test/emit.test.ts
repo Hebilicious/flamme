@@ -1474,7 +1474,7 @@ describe('emitter', () => {
         readonly source: string;
         readonly selection: SubscriptionSelection;
         readonly variables: Record<string, unknown>;
-        readonly expected?: Record<string, unknown>;
+        readonly expected: Record<string, unknown>;
       }[] = [
         {
           source: importDoc.raw,
@@ -1492,6 +1492,12 @@ describe('emitter', () => {
           source: ticketPageDoc.raw,
           selection: ticketPageSel,
           variables: { id: 't-9' },
+          expected: {
+            ticket: {
+              id: 't-9',
+              ' $fragments': { TicketTitle: { parent: 'Ticket:t-9', variables: {} } },
+            },
+          },
         },
       ];
 
@@ -1507,16 +1513,14 @@ describe('emitter', () => {
         expect(cache.detectPayloadOmissions(entry.selection, data, entry.variables, null)).toEqual(
           [],
         );
-        if (entry.expected !== undefined) {
-          cache.write({ selection: entry.selection, data, variables: entry.variables });
-          const read = cache.read<Record<string, unknown>>({
-            selection: entry.selection,
-            parent: '_ROOT_',
-            variables: entry.variables,
-          });
-          expect(read.partial).toBe(false);
-          expect(read.data).toEqual(entry.expected);
-        }
+        cache.write({ selection: entry.selection, data, variables: entry.variables });
+        const read = cache.read<Record<string, unknown>>({
+          selection: entry.selection,
+          parent: '_ROOT_',
+          variables: entry.variables,
+        });
+        expect(read.partial).toBe(false);
+        expect(read.data).toEqual(entry.expected);
       }
     } finally {
       await compiled.dispose();
