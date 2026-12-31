@@ -86,6 +86,17 @@ export type SpriteInfo$data = {
 	readonly " $loadingFrame"?: undefined;
 };
 
+export type SpriteInfo$unmasked = {
+	readonly __typename: "Species";
+	/** Injected key field: present and visible because `Species` has an `id` (§3.5, §6.1). */
+	readonly id: number;
+	readonly name: string;
+	readonly sprites: {
+		readonly __typename: "SpeciesSprites";
+		readonly front: string;
+	};
+};
+
 export type SpriteInfo = Artifact<'fragment', SpriteInfo$data, never, SpriteInfo$key>
 
 const document: SpriteInfo = artifact as unknown as SpriteInfo

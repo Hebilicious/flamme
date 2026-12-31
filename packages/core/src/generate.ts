@@ -40,6 +40,7 @@ import {
   rootOwnedPath,
   type AggregateManifestDocument,
   type ClientAmbientDeclaration,
+  type ClientFragmentRegistryDeclaration,
 } from './client-tree.js';
 import {
   artifactNameOf,
@@ -1694,9 +1695,11 @@ function fillClientTree(
 ): {
   readonly documents: readonly AggregateManifestDocument[];
   readonly ambient: readonly ClientAmbientDeclaration[];
+  readonly fragmentRegistries: readonly ClientFragmentRegistryDeclaration[];
 } {
   const documents: AggregateManifestDocument[] = [];
   const ambient: ClientAmbientDeclaration[] = [];
+  const fragmentRegistries: ClientFragmentRegistryDeclaration[] = [];
   for (const entry of runs) {
     for (const file of entry.run.response.files) {
       if (rootOwnedPath(file.path)) {
@@ -1723,6 +1726,32 @@ function fillClientTree(
       ...documentFileNames(entry.config.routing, 'layout'),
     ];
     for (const document of entry.run.extraction.documents) {
+      if (
+        document.kind === 'fragment' &&
+        (document.surface === 'tag' || document.surface === 'script')
+      ) {
+        const firstDefinition = document.ast.definitions[0];
+        const owner =
+          firstDefinition?.kind === 'FragmentDefinition'
+            ? firstDefinition.typeCondition.name.value
+            : undefined;
+        if (owner !== undefined) {
+          const artifactFile = entry.run.response.files.find(
+            (file) => file.path === `artifacts/${document.name}.ts`,
+          );
+          const contents = artifactFile?.contents ?? '';
+          const inlineData =
+            !contents.includes('"enableLoadingState":') &&
+            !contents.includes(`export type ${document.name}$complete =`);
+          fragmentRegistries.push({
+            client: entry.name,
+            name: document.name,
+            owner,
+            modulePath: `./${entry.name}/artifacts/${document.name}`,
+            inlineData,
+          });
+        }
+      }
       if (document.surface !== 'file') {
         continue;
       }
@@ -1770,7 +1799,7 @@ function fillClientTree(
       });
     }
   }
-  return { documents, ambient };
+  return { documents, ambient, fragmentRegistries };
 }
 
 /** The union of every client's extraction, in client order. */
@@ -1893,7 +1922,7 @@ async function generateClients(
       cacheState[entry.name] = state;
     }
   }
-  const { documents: manifestDocuments, ambient } = fillClientTree(host, runs);
+  const { documents: manifestDocuments, ambient, fragmentRegistries } = fillClientTree(host, runs);
   await host.resolveConfig();
   await host.beforeExtract();
   await host.afterExtract(documents);
@@ -1906,7 +1935,7 @@ async function generateClients(
       }
     }
   }
-  const merged = mergeAmbient(ambient);
+  const merged = mergeAmbient(ambient, fragmentRegistries);
   diagnostics.push(...merged.diagnostics);
   host.emit.set('clients.ts', emitClientsModule(config));
   host.emit.set('index.ts', emitRootIndex());

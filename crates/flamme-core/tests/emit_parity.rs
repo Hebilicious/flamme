@@ -790,7 +790,7 @@ fn masked_wrapped_composite_and_list_fields_do_not_leak_into_parent_types() {
 
     let parent_frag = artifact_text("ParentFrag");
     let frag_data = &parent_frag[parent_frag.find("export type ParentFrag$data").unwrap()
-        ..parent_frag.find("const document:").unwrap()];
+        ..parent_frag.find("export type ParentFrag$unmasked").unwrap()];
     for leaked in ["profile", "friends", "Record<string, never>"] {
         assert!(!frag_data.contains(leaked), "ParentFrag$data leaked `{leaked}`:\n{frag_data}");
     }
@@ -1142,5 +1142,57 @@ type Query {
     assert!(
         composite_runtime.contains("\"OnlyIdItem\": [\"id\"],"),
         "partial match against composite defaultKeys must be emitted:\n{composite_runtime}"
+    );
+}
+
+#[test]
+fn emit_ambient_registers_ts_and_js_fragments_in_flamme_fragment_registry() {
+    let sdl = "type User { id: ID! name: String! }\ntype Query { user: User }";
+    let sources = [
+        (
+            "src/fragments/user.ts",
+            "import { graphql } from '$flamme'\nexport const TsUser = graphql`fragment TsUser on User { id name }`\n",
+        ),
+        (
+            "src/fragments/gqlUser.gql",
+            "fragment GqlUser on User { id name }",
+        ),
+        (
+            "src/queries/GetUser.gql",
+            "query GetUser { user { id ...TsUser ...GqlUser } }",
+        ),
+    ];
+    let files: Vec<flamme_core::extract::SourceFile> = sources
+        .into_iter()
+        .map(|(relative, text)| flamme_core::extract::SourceFile {
+            relative: relative.into(),
+            absolute: format!("/project/{relative}"),
+            text: text.into(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        })
+        .collect();
+    let config = RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(&files, &config, &schema, CompileOptions::default());
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let ambient = &response
+        .files
+        .iter()
+        .find(|file| file.path == "ambient.d.ts")
+        .expect("ambient.d.ts")
+        .contents;
+    assert!(ambient.contains("interface FlammeFragmentRegistry {"), "{ambient}");
+    assert!(ambient.contains("readonly \"default:TsUser\": {"), "{ambient}");
+    assert!(ambient.contains("readonly owner: \"User\";"), "{ambient}");
+    assert!(
+        ambient.contains("readonly unmasked: import('./artifacts/TsUser').TsUser$unmasked;"),
+        "{ambient}"
+    );
+    assert!(
+        !ambient.contains("\"default:GqlUser\""),
+        ".gql fragments are registered by content_mapper, not duplicated in ambient.d.ts:\n{ambient}"
     );
 }

@@ -1254,4 +1254,112 @@ describe('emitter', () => {
       await compiled.dispose();
     }
   });
+
+  it('registers .ts-defined graphql(`fragment ...`) definitions in FlammeFragmentRegistry via ambient.d.ts for content-mapper typechecking', async () => {
+    const schema = `
+      type Avatar { id: ID! url: String! }
+      type User { id: ID! name: String! email: String! avatar: Avatar! }
+      type Query { user: User }
+    `;
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': schema,
+        'src/fragments/avatar.ts':
+          "import { graphql } from '$flamme'\nexport const AvatarFields = graphql`fragment AvatarFields on Avatar { id url }`\n",
+        'src/fragments/user.ts':
+          "import { graphql } from '$flamme'\nexport const UserFields = graphql('fragment UserFields on User { id name email avatar { ...AvatarFields } }')\n",
+        'src/queries/GetUser.gql': 'query GetUser { user { id ...UserFields } }\n',
+      },
+      {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.{ts,gql}'],
+        defaultFragmentMasking: 'disable',
+      },
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const ambient = compiled.file('ambient.d.ts');
+      expect(ambient).toContain('interface FlammeFragmentRegistry {');
+      expect(ambient).toContain('readonly "default:UserFields": {');
+      expect(ambient).toContain('readonly "default:AvatarFields": {');
+      expect(ambient).toContain("import('./artifacts/UserFields').UserFields$unmasked");
+      expect(ambient).toContain("import('./artifacts/AvatarFields').AvatarFields$key");
+
+      const checkDir = join(compiled.config.projectDir, '.flamme-registry-check');
+      await mkdir(join(checkDir, 'artifacts'), { recursive: true });
+      await mkdir(join(checkDir, 'runtime'), { recursive: true });
+      await mkdir(join(checkDir, 'node_modules/@flamme-graphql'), { recursive: true });
+      await symlink(
+        join(REPO_ROOT, 'packages/runtime'),
+        join(checkDir, 'node_modules/@flamme-graphql/runtime'),
+        'dir',
+      ).catch(() => undefined);
+
+      await Promise.all([
+        writeFile(join(checkDir, 'ambient.d.ts'), ambient, 'utf8'),
+        writeFile(join(checkDir, 'runtime/index.ts'), compiled.file('runtime/index.ts'), 'utf8'),
+        writeFile(
+          join(checkDir, 'artifacts/AvatarFields.ts'),
+          compiled.file('artifacts/AvatarFields.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/UserFields.ts'),
+          compiled.file('artifacts/UserFields.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/GetUser.ts'),
+          compiled.file('artifacts/GetUser.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'mapped-query.ts'),
+          [
+            'export {}',
+            'declare global { interface FlammeFragmentRegistry {} }',
+            'type __FlammeFragmentUnmasked<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly unmasked: infer U } ? U : {}) : {};',
+            'type __FlammeFragmentSpreads<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly spreads: infer S } ? S : {}) : {};',
+            'type __FlammeFragmentOwner<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly owner: infer O } ? O : never) : never;',
+            'export type MappedUser = { readonly id: string } & __FlammeFragmentUnmasked<"default", "UserFields">',
+            'export type MappedSpreads = __FlammeFragmentSpreads<"default", "UserFields">',
+            'export type MappedOwner = __FlammeFragmentOwner<"default", "UserFields">',
+            'declare const u: MappedUser',
+            'export const userName: string = u.name',
+            'export const userEmail: string = u.email',
+            'export const avatarUrl: string = u.avatar.url',
+            'export const ownerCheck: "User" = null as unknown as MappedOwner',
+            'declare const spreads: MappedSpreads',
+            'export const hasRef = spreads.UserFields',
+            '// @ts-expect-error non-existent field on .ts fragment must still error',
+            'export const badField = u.doesNotExist',
+            '',
+          ].join('\n'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2023',
+              lib: ['ES2023'],
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              moduleDetection: 'force',
+              strict: true,
+              verbatimModuleSyntax: true,
+              isolatedModules: true,
+              noEmit: true,
+              skipLibCheck: true,
+            },
+            include: ['ambient.d.ts', 'runtime/index.ts', 'artifacts/**/*.ts', 'mapped-query.ts'],
+          }),
+          'utf8',
+        ),
+      ]);
+      await execFileAsync(process.execPath, [TSC, '-p', join(checkDir, 'tsconfig.json')]);
+    } finally {
+      await compiled.dispose();
+    }
+  });
 });

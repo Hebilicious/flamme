@@ -2033,26 +2033,22 @@ fn render_artifact(
     } else {
         format!("export type {name}$input = {};", input_type(&document.input, &type_context))
     };
-    let unmasked_block = if is_fragment {
-        String::new()
-    } else {
-        format!(
-            "export type {name}$unmasked = {};",
-            render_type(
-                &document.selection,
-                &document.root_type,
-                Mode::Unmasked,
-                &type_context,
-                0,
-                false,
-                false,
-                false,
-                None,
-                true,
-                false,
-            )
+    let unmasked_block = format!(
+        "export type {name}$unmasked = {};",
+        render_type(
+            &document.selection,
+            &document.root_type,
+            Mode::Unmasked,
+            &type_context,
+            0,
+            false,
+            false,
+            false,
+            None,
+            true,
+            false,
         )
-    };
+    );
     let optimistic_block = if !is_fragment && document.kind == ArtifactKind::Mutation {
         format!(
             "export type {name}$optimistic = {};",
@@ -2199,6 +2195,10 @@ fn render_artifact(
         }
         lines.push(data_block);
         lines.push(String::new());
+        if !unmasked_block.is_empty() {
+            lines.push(unmasked_block);
+            lines.push(String::new());
+        }
         if !input_block.is_empty() {
             lines.push(input_block);
             lines.push(String::new());
@@ -4340,6 +4340,49 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
                     "\texport type {name}$input = import('./artifacts/{name}').{name}$input"
                 ));
             }
+        }
+        lines.push("}".into());
+        lines.push(String::new());
+    }
+    let client_name = config.client.as_deref().unwrap_or("default");
+    let mut registry_fragments: Vec<&IrDocument> = documents
+        .iter()
+        .filter(|document| {
+            document.kind == ArtifactKind::Fragment
+                && matches!(
+                    document.document.surface,
+                    crate::extract::DocumentSurface::Tag | crate::extract::DocumentSurface::Script
+                )
+        })
+        .collect();
+    registry_fragments.sort_by(|a, b| compare_names(&a.name, &b.name));
+    registry_fragments.dedup_by(|a, b| a.name == b.name);
+    if !registry_fragments.is_empty() {
+        lines.push("interface FlammeFragmentRegistry {".into());
+        for document in registry_fragments {
+            let name = &document.name;
+            let entry_key = json_string(&format!("{client_name}:{name}"));
+            let owner = json_string(&document.root_type);
+            let inline_data = document.enable_loading_state.is_none() && document.partial != Some(true);
+            lines.push(format!("\treadonly {entry_key}: {{"));
+            lines.push(format!("\t\treadonly owner: {owner};"));
+            lines.push(format!("\t\treadonly key: import('./artifacts/{name}').{name}$key;"));
+            lines.push(format!(
+                "\t\treadonly spreads: import('./artifacts/{name}').{name}$key[' $fragments'];"
+            ));
+            lines.push(format!(
+                "\t\treadonly nestedSpreads: Omit<import('./artifacts/{name}').{name}$key[' $fragments'], {}>;",
+                json_string(name)
+            ));
+            if inline_data {
+                lines.push(format!(
+                    "\t\treadonly inlined: import('./artifacts/{name}').{name}$data;"
+                ));
+            }
+            lines.push(format!(
+                "\t\treadonly unmasked: import('./artifacts/{name}').{name}$unmasked;"
+            ));
+            lines.push("\t};".into());
         }
         lines.push("}".into());
         lines.push(String::new());

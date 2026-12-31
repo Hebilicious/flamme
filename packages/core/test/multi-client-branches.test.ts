@@ -373,6 +373,25 @@ describe('the synthesized root of the generated tree', () => {
     expect(asymmetric.contents).toContain("declare module '*/teams/Info.gql'");
     expect(asymmetric.contents).toContain("declare module '*/users/Info.gql'");
     expect(asymmetric.contents).not.toContain("declare module '*/Info.gql'");
+
+    const withRegistry = mergeAmbient(
+      [declaration('shop', 'Product', false)],
+      [
+        {
+          client: 'shop',
+          name: 'ProductCard',
+          owner: 'Product',
+          modulePath: './shop/artifacts/ProductCard',
+          inlineData: true,
+        },
+      ],
+    );
+    expect(withRegistry.diagnostics).toEqual([]);
+    expect(withRegistry.contents).toContain('interface FlammeFragmentRegistry {');
+    expect(withRegistry.contents).toContain('readonly "shop:ProductCard": {');
+    expect(withRegistry.contents).toContain(
+      "readonly unmasked: import('./shop/artifacts/ProductCard').ProductCard$unmasked;",
+    );
   });
 
   it('aggregates the manifest per client and per document', async () => {

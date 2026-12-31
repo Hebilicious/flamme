@@ -93,6 +93,17 @@ export type FavoritePreview$data = {
 	readonly " $loadingFrame"?: undefined;
 };
 
+export type FavoritePreview$unmasked = {
+	readonly __typename: "Species";
+	readonly id: number;
+	readonly pokedexNumber: number;
+	readonly name: string;
+	readonly sprites: {
+		readonly __typename: "SpeciesSprites";
+		readonly front: string;
+	};
+};
+
 export type FavoritePreview = Artifact<'fragment', FavoritePreview$data, never, FavoritePreview$key>
 
 const document: FavoritePreview = artifact as unknown as FavoritePreview
