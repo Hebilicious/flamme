@@ -45,7 +45,14 @@ import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './deferred.js
 import { warnOnce } from './dev.js';
 import { isVariables, sameVariables } from './keys.js';
 import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
-import { acquireStore, releaseStore, trackStoreSend, type StoreEntry } from './stores.js';
+import {
+  acquireStore,
+  markStoreFetching,
+  releaseStore,
+  settleStoreFetching,
+  trackStoreSend,
+  type StoreEntry,
+} from './stores.js';
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
@@ -254,20 +261,24 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   function apply(next: QueryResult<TData>): void {
-    result.value = next;
-    errors.value = next.errors;
-    if (
+    const keepOldData =
       keepPreviousData &&
       switchedFrom !== null &&
       (next.fetching || awaitingSwitchFetch) &&
       next.errors === null &&
-      (next.data === null || isPending(next.data))
-    ) {
-      return;
+      (next.data === null || isPending(next.data));
+    if (!keepOldData) {
+      switchedFrom = null;
+      awaitingSwitchFetch = false;
+      data.value = next.data;
     }
-    switchedFrom = null;
-    awaitingSwitchFetch = false;
-    data.value = next.data;
+    errors.value = next.errors;
+    if (next.fetching) {
+      markStoreFetching(entry);
+    } else {
+      settleStoreFetching(entry);
+    }
+    result.value = next;
   }
 
   function subscribeCurrent(): () => void {

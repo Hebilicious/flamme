@@ -414,6 +414,7 @@ export function cachePlugin(): ClientPlugin {
       });
       state.setRetainedData(exposed.nextRetained);
       state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
+      const pendingMutationLayer = ctx.artifact.kind === 'mutation' && state.layer !== null;
       ctx.commit({
         data: exposed.data,
         partial: reportPartial(read.partial, partialOk),
@@ -421,7 +422,7 @@ export function cachePlugin(): ClientPlugin {
         source: 'network',
         errors: effectiveErrors,
         extensions: response.extensions ?? null,
-        fetching: incremental || ctx.result.fetching,
+        fetching: incremental || pendingMutationLayer,
         hasNext: incremental,
         deferred: state.deferred,
         variables: state.pageRequest ? state.storeVariables : ctx.variables,

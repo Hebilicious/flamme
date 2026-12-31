@@ -6,7 +6,7 @@
  * pagination surface (§8.3's "pagination is part of this handle and nothing else").
  */
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, h, nextTick, watchEffect } from 'vue';
+import { defineComponent, h, nextTick, watch, watchEffect } from 'vue';
 import { describe, expect, it } from 'vitest';
 import { createClient, type TransportResponse } from '@flamme-graphql/runtime';
 
@@ -447,6 +447,61 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     await flushPromises();
     expect(firstHandle.fetching.value).toBe(false);
     expect(secondHandle.fetching.value).toBe(false);
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('settles { data, fetching: false } in a single watcher update without pendingFetch flicker and allows synchronous refetch', async () => {
+    const resolvers: Array<(response: TransportResponse) => void> = [];
+    const { flamme } = realClientHarness(
+      () =>
+        new Promise<TransportResponse>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+
+    const transitions: Array<{ readonly name: string | null; readonly fetching: boolean }> = [];
+    let refetchPromise: Promise<void> | null = null;
+    let handle!: ReturnType<typeof useQuery<typeof Info>>;
+
+    const Host = defineComponent({
+      setup() {
+        handle = useQuery(Info, () => ({ id: 1 }));
+        watch([handle.data, handle.fetching], ([nextData, nextFetching]) => {
+          const name = typeof nextData?.species?.name === 'string' ? nextData.species.name : null;
+          transitions.push({ name, fetching: nextFetching });
+          if (!nextFetching && name === 'Bulbasaur' && refetchPromise === null) {
+            refetchPromise = handle.refetch();
+          }
+        });
+        return () => h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+    expect(resolvers).toHaveLength(1);
+    transitions.length = 0;
+
+    resolvers[0]!({ data: infoPayload() });
+    await flushPromises();
+
+    expect(transitions.slice(0, 1)).toEqual([{ name: 'Bulbasaur', fetching: false }]);
+    expect(refetchPromise).not.toBeNull();
+    expect(resolvers).toHaveLength(2);
+
+    resolvers[1]!({ data: infoPayload({ name: 'Ivysaur' }) });
+    await refetchPromise;
+    await flushPromises();
+
+    expect(handle.data.value?.species?.name).toBe('Ivysaur');
+    expect(handle.fetching.value).toBe(false);
+    expect(transitions).toEqual([
+      { name: 'Bulbasaur', fetching: false },
+      { name: 'Bulbasaur', fetching: true },
+      { name: 'Ivysaur', fetching: false },
+    ]);
 
     wrapper.unmount();
     flamme.dispose();

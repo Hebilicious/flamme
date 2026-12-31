@@ -88,11 +88,17 @@ export function queryPlugin(): ClientPlugin {
             : !ctx.result.fetching && queryDeferred !== null && queryDeferred.errors !== null
               ? queryDeferred.errors
               : undefined;
+        const nextPartial = reportPartial(read.partial, partialAllowed);
+        const unchangedView =
+          Object.is(exposed.data, ctx.result.data) &&
+          nextPartial === ctx.result.partial &&
+          read.stale === ctx.result.stale &&
+          ctx.result.source !== null;
         state.commitBackground({
           data: exposed.data,
-          partial: reportPartial(read.partial, partialAllowed),
+          partial: nextPartial,
           stale: read.stale,
-          source: read.partial ? 'partial' : 'cache',
+          source: unchangedView ? ctx.result.source : read.partial ? 'partial' : 'cache',
           ...(nextErrors === undefined ? {} : { errors: nextErrors }),
           ...(!ctx.result.fetching && queryDeferred !== null
             ? { deferred: queryDeferred.deferred, hasNext: queryDeferred.hasNext }

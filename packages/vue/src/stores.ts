@@ -18,6 +18,9 @@ import type {
 
 import { storeKey } from './keys.js';
 
+/** State machine governing `StoreEntry.pendingFetch` across frame-0 send scheduling and store settlement. */
+export type PendingFetchState = 'idle' | 'starting' | 'active';
+
 /** One shared store: its identity, its subscribers and whether the initial request ran. */
 export interface StoreEntry<TData> {
   /** The one `DocumentStore` every composable with these variables talks to. */
@@ -30,8 +33,10 @@ export interface StoreEntry<TData> {
   started: boolean;
   /** `true` while a tracked network send is in flight for this entry. */
   readonly pendingFetch: ShallowRef<boolean>;
-  /** Number of active tracked sends holding {@link pendingFetch} open. */
-  pendingSends: number;
+  /** Current phase of the tracked fetch handoff between `useQuery` and `DocumentStore`. */
+  pendingState: PendingFetchState;
+  /** Monotonic generation preventing an earlier settled promise from clearing a newer tracked send. */
+  pendingGeneration: number;
 }
 
 /** Dev-only metadata for an active store, read by DevTools inspection. */
@@ -102,7 +107,8 @@ export function acquireStore<TData>(
     refs: 1,
     started: false,
     pendingFetch: shallowRef(false),
-    pendingSends: 0,
+    pendingState: 'idle',
+    pendingGeneration: 0,
   };
   if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
     storeMeta.set(entry, { artifactName: artifact.name, artifactKind: artifact.kind });
@@ -131,24 +137,23 @@ export function activeStoresOf(client: Client): readonly ActiveStoreSnapshot[] {
 
 /**
  * Single transition authority for `StoreEntry.pendingFetch`: marks `pendingFetch` synchronously
- * before invoking `run()` and clears it only when every tracked send on `entry` has settled.
+ * before invoking `run()`, hands off to `store.state.fetching` once active, and clears either
+ * synchronously on store settlement or when the send promise finishes without starting a fetch.
  */
 export function trackStoreSend<TData>(
   entry: StoreEntry<TData>,
   run: () => Promise<unknown>,
 ): Promise<unknown> {
-  entry.pendingSends += 1;
+  const generation = entry.pendingGeneration + 1;
+  entry.pendingGeneration = generation;
+  entry.pendingState = entry.store.state.fetching ? 'active' : 'starting';
   entry.pendingFetch.value = true;
-  let done = false;
   const finish = (): undefined => {
-    if (done) {
+    if (entry.pendingGeneration !== generation) {
       return undefined;
     }
-    done = true;
-    entry.pendingSends = Math.max(0, entry.pendingSends - 1);
-    if (entry.pendingSends === 0) {
-      entry.pendingFetch.value = false;
-    }
+    entry.pendingState = 'idle';
+    entry.pendingFetch.value = false;
     return undefined;
   };
   try {
@@ -159,6 +164,23 @@ export function trackStoreSend<TData>(
     finish();
     throw error;
   }
+}
+
+/** Transitions `entry` from `starting` to `active` once `entry.store` commits `fetching: true`. */
+export function markStoreFetching<TData>(entry: StoreEntry<TData>): void {
+  if (entry.pendingState === 'starting') {
+    entry.pendingState = 'active';
+  }
+}
+
+/** Clears `pendingFetch` synchronously when an active store transitions to `fetching: false`. */
+export function settleStoreFetching<TData>(entry: StoreEntry<TData>): void {
+  if (entry.pendingState !== 'active') {
+    return;
+  }
+  entry.pendingGeneration += 1;
+  entry.pendingState = 'idle';
+  entry.pendingFetch.value = false;
 }
 
 /** Drops one reference; the last one cleans the store up and forgets the entry (§8.10). */

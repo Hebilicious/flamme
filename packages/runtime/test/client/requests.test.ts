@@ -110,6 +110,74 @@ describe('behaviour 3 — two concurrent identical requests produce exactly one 
     expect(first.state.data?.species?.id).toBe(1);
     expect(second.state.data?.species?.id).toBe(2);
   });
+
+  it('commits non-incremental network data atomically with fetching: false', async () => {
+    const { client: runtime, mock } = client();
+    const store = runtime.observe<InfoData>({
+      artifact: infoArtifactWithoutLoading(),
+      variables: INFO_VARIABLES,
+    });
+    const observed: Array<{
+      readonly name: string | null;
+      readonly fetching: boolean;
+      readonly source: string | null;
+    }> = [];
+    store.subscribe((result) => {
+      observed.push({
+        name: result.data?.species?.name ?? null,
+        fetching: result.fetching,
+        source: result.source,
+      });
+    });
+
+    const pending = store.send({ variables: INFO_VARIABLES });
+    await flush();
+    const beforeResponse = observed.length;
+
+    mock.respond('Info', () => ({ data: infoPayload({ name: 'Bulbasaur' }) }));
+    await pending;
+
+    expect(observed.slice(beforeResponse)).toEqual([
+      { name: 'Bulbasaur', fetching: false, source: 'network' },
+    ]);
+  });
+
+  it('releases RequestRegistry and controller before notifying so a synchronous NetworkOnly refetch hits the network', async () => {
+    const { client: runtime, mock } = client();
+    const first = runtime.observe<InfoData>({
+      artifact: infoArtifactWithoutLoading(),
+      variables: INFO_VARIABLES,
+    });
+    const second = runtime.observe<InfoData>({
+      artifact: infoArtifactWithoutLoading(),
+      variables: INFO_VARIABLES,
+    });
+    let refetched: Promise<QueryResult<InfoData>> | null = null;
+    first.subscribe((result) => {
+      if (!result.fetching && result.data?.species?.name === 'Bulbasaur' && refetched === null) {
+        refetched = first.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' });
+      }
+    });
+    second.subscribe(() => {});
+
+    let responseCount = 0;
+    mock.respond('Info', () => {
+      responseCount += 1;
+      return {
+        data: infoPayload({ name: responseCount === 1 ? 'Bulbasaur' : 'Ivysaur' }),
+      };
+    });
+
+    const a = first.send({ variables: INFO_VARIABLES });
+    const b = second.send({ variables: INFO_VARIABLES });
+    await Promise.all([a, b]);
+    expect(refetched).not.toBeNull();
+    await refetched;
+
+    expect(requestsFor(mock, 'Info')).toHaveLength(2);
+    expect(first.state.data?.species?.name).toBe('Ivysaur');
+    expect(first.state.fetching).toBe(false);
+  });
 });
 
 /**
