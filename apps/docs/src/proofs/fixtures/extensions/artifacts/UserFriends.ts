@@ -6,18 +6,18 @@ import type { Artifact, FragmentRef } from '@flamme-graphql/runtime'
 
 export const _r = "fragment UserFriends on User{__typename friends(first: 2, status: \"active\"){__typename edges{__typename node{__typename id name}}}id}"
 
-export const _s = _sel({
+export const _s = /* @__PURE__ */ _sel({
     "__typename": 0,
     "friends": [
         "UserConnection!",
-        _sel({
+        /* @__PURE__ */ _sel({
             "__typename": 0,
             "edges": [
                 "[UserEdge!]!",
-                _sel({
+                /* @__PURE__ */ _sel({
                     "__typename": 0,
                     "cursor": ["String", 0],
-                    "node": ["User!", _sel({
+                    "node": ["User!", /* @__PURE__ */ _sel({
                         "__typename": 0,
                         "id": "ID!",
                         "name": "String!",
@@ -27,7 +27,7 @@ export const _s = _sel({
                     "updates": ["append"],
                 },
             ],
-            "pageInfo": ["PageInfo!", _sel({
+            "pageInfo": ["PageInfo!", /* @__PURE__ */ _sel({
                 "__typename": 0,
                 "endCursor": "String",
                 "hasNextPage": "Boolean!",

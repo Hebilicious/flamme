@@ -13,10 +13,10 @@ const artifact = {
     "rootType": "Query",
     "stripVariables": [] as Array<string>,
 
-    "selection": _sel({
+    "selection": /* @__PURE__ */ _sel({
         "favorites": [
             "[Species!]!",
-            _sf([[_f0, 1]], {
+            /* @__PURE__ */ _sf([[_f0, 1]], {
                 "id": [
                     "Int!",
                     {

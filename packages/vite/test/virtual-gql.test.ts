@@ -163,8 +163,9 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
       'src/entry.ts': `
         import Home from './Home.gql';
         import UserName from './UserName.gql';
-        import UserPosts, { MorePosts } from './UserPosts.gql';
-        export { Home, UserName, UserPosts, MorePosts };
+        import * as userNameModule from './UserName.gql';
+        import UserPosts from './UserPosts.gql';
+        export { Home, UserName, UserPosts, userNameModule };
       `,
     });
     await build({
@@ -185,7 +186,16 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     expect(named('Home')).toEqual(['query', 'Home']);
     expect(named('UserName')).toEqual(['fragment', 'UserName']);
     expect(named('UserPosts')).toEqual(['fragment', 'UserPosts']);
-    expect(named('MorePosts')).toEqual(['query', 'MorePosts']);
+    const refetchArtifact: unknown = Reflect.get(
+      Object(Reflect.get(Object(bundled), 'UserPosts')),
+      'refetchArtifact',
+    );
+    expect([
+      Reflect.get(Object(refetchArtifact), 'kind'),
+      Reflect.get(Object(refetchArtifact), 'name'),
+    ]).toEqual(['query', 'MorePosts']);
+    const userNameExports = Object.keys(Object(Reflect.get(Object(bundled), 'userNameModule')));
+    expect(userNameExports.toSorted()).toEqual(['UserName', 'default']);
   });
 
   it('exports default documents from ../ sibling .graphql files while excluding companion queries', async () => {
@@ -204,8 +214,9 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
       };\n`,
       'app/src/entry.ts': `
         import GetUser from '../../shared/GetUser.graphql';
-        import UserName, { UserName_Refetch_Query } from '../../shared/UserName.graphql';
-        export { GetUser, UserName, UserName_Refetch_Query };
+        import UserName from '../../shared/UserName.graphql';
+        import * as userNameModule from '../../shared/UserName.graphql';
+        export { GetUser, UserName, userNameModule };
       `,
     });
     const appDir = join(dir, 'app');
@@ -226,7 +237,8 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     };
     expect(named('GetUser')).toEqual(['query', 'GetUser']);
     expect(named('UserName')).toEqual(['fragment', 'UserName']);
-    expect(named('UserName_Refetch_Query')).toEqual(['query', 'UserName_Refetch_Query']);
+    const userNameExports = Object.keys(Object(Reflect.get(Object(bundled), 'userNameModule')));
+    expect(userNameExports.toSorted()).toEqual(['UserName', 'default']);
   });
 
   it('invalidates HMR on @loading metadata edits even when the wire hash stays identical', async () => {
@@ -420,4 +432,86 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     expect(() => runResolveId(state, './ItemCard.gql', ownerVue)).not.toThrow();
     expect(() => runResolveId(state, './ItemCard/ItemCard.gql', otherVue)).toThrow(/FLM1076/u);
   });
+
+  it('keeps Node fragment *_Refetch_Query companions strictly lazy with zero INEFFECTIVE_DYNAMIC_IMPORT warnings', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-lazy-refetch-'));
+    tempDirs.push(dir);
+
+    await writeFiles(dir, {
+      'package.json': '{"type":"module"}\n',
+      'schema.graphql': `
+        interface Node {
+          id: ID!
+        }
+        type Query {
+          node(id: ID!): Node
+          viewer: User
+        }
+        type User implements Node {
+          id: ID!
+          name: String!
+          bio: String
+        }
+      `,
+      'flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+      };\n`,
+      'src/UserCard.gql': 'fragment UserCard on User { id name }\n',
+      'src/UserBio.gql': 'fragment UserBio on User { id bio }\n',
+      'src/Home.gql': 'query Home { viewer { id ...UserCard ...UserBio } }\n',
+      'src/entry.ts': `
+        import Home from './Home.gql';
+        import UserCard from './UserCard.gql';
+        import { UserBio } from '$flamme';
+        globalThis.__flammeLazyCheck = [Home, UserCard, UserBio];
+      `,
+    });
+
+    const warnings: { readonly code?: string; readonly message: string }[] = [];
+    const output = await build({
+      root: dir,
+      logLevel: 'silent',
+      plugins: [flamme({ virtual: true })],
+      build: {
+        outDir: join(dir, 'dist'),
+        minify: false,
+        rollupOptions: {
+          input: join(dir, 'src/entry.ts'),
+          external: ['@flamme-graphql/runtime', '@flamme-graphql/vue', 'vue'],
+          onwarn(warning) {
+            warnings.push({
+              ...(warning.code === undefined ? {} : { code: warning.code }),
+              message: warning.message,
+            });
+          },
+        },
+      },
+    });
+
+    const ineffective = warnings.filter(
+      (warning) =>
+        warning.code === 'INEFFECTIVE_DYNAMIC_IMPORT' ||
+        warning.message.includes('INEFFECTIVE_DYNAMIC_IMPORT') ||
+        warning.message.includes('dynamically imported'),
+    );
+    expect(ineffective).toEqual([]);
+
+    const bundles = Array.isArray(output) ? output : [output];
+    const chunks = bundles.flatMap((bundle) =>
+      'output' in bundle ? bundle.output.filter((item) => item.type === 'chunk') : [],
+    );
+    const entryChunk = chunks.find((chunk) => chunk.isEntry);
+    expect(entryChunk).toBeDefined();
+    expect(entryChunk?.code).not.toContain('query UserCard_Refetch_Query');
+    expect(entryChunk?.code).not.toContain('query UserBio_Refetch_Query');
+
+    const lazyChunks = chunks.filter((chunk) => !chunk.isEntry);
+    expect(lazyChunks.some((chunk) => chunk.code.includes('query UserCard_Refetch_Query'))).toBe(
+      true,
+    );
+    expect(lazyChunks.some((chunk) => chunk.code.includes('query UserBio_Refetch_Query'))).toBe(
+      true,
+    );
+  }, 30_000);
 });

@@ -12,23 +12,23 @@ const artifact = {
     "rootType": "Query",
     "stripVariables": [] as Array<string>,
 
-    "selection": _sel({
+    "selection": /* @__PURE__ */ _sel({
         "viewer": [
             "User!",
-            _sel({
+            /* @__PURE__ */ _sel({
                 "__typename": 0,
                 "friends": [
                     "UserConnection!",
-                    _sel({
+                    /* @__PURE__ */ _sel({
                         "__typename": 0,
                         "edges": [
                             "[UserEdge!]!",
-                            _sel({
+                            /* @__PURE__ */ _sel({
                                 "__typename": 0,
                                 "cursor": ["String", 0],
                                 "node": [
                                     "User!",
-                                    _sel({
+                                    /* @__PURE__ */ _sel({
                                         "__typename": 0,
                                         "id": ["ID!", 0],
                                         "name": ["String!", 0],
@@ -45,7 +45,7 @@ const artifact = {
                         ],
                         "pageInfo": [
                             "PageInfo!",
-                            _sel({
+                            /* @__PURE__ */ _sel({
                                 "__typename": 0,
                                 "endCursor": ["String", 0],
                                 "hasNextPage": ["Boolean!", 0],

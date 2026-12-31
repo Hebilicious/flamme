@@ -16,13 +16,13 @@ const artifact = {
     "rootType": "Query",
     "stripVariables": [] as Array<string>,
 
-    "selection": _sel({
+    "selection": /* @__PURE__ */ _sel({
         "species": [
             "Species",
-            _sf([[_f0, 0]], {
+            /* @__PURE__ */ _sf([[_f0, 0]], {
                 "evolution_chain": [
                     "[Species!]!",
-                    _sf([[_f0, 1]], {
+                    /* @__PURE__ */ _sf([[_f0, 1]], {
                         "id": [
                             "Int!",
                             {
@@ -68,11 +68,11 @@ const artifact = {
                 ],
                 "moves": [
                     "SpeciesMoveConnection!",
-                    _sel({
+                    /* @__PURE__ */ _sel({
                         "__typename": 0,
                         "edges": [
                             "[SpeciesMoveEdge!]!",
-                            _sel({
+                            /* @__PURE__ */ _sel({
                                 "__typename": 0,
                                 "cursor": [
                                     "String",
@@ -85,7 +85,7 @@ const artifact = {
                                 ],
                                 "node": [
                                     "SpeciesMove",
-                                    _sf([[_f1, 1]], undefined, {
+                                    /* @__PURE__ */ _sf([[_f1, 1]], undefined, {
                                         "fragments": {
                                             "MoveDisplay": {
                                                 "arguments": {},
@@ -112,7 +112,7 @@ const artifact = {
                         ],
                         "pageInfo": [
                             "PageInfo!",
-                            _sel({
+                            /* @__PURE__ */ _sel({
                                 "__typename": 0,
                                 "endCursor": [
                                     "String",
