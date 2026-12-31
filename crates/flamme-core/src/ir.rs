@@ -2952,7 +2952,7 @@ pub fn print_raw(
                 false,
             ));
         }
-        return format!("{}\n", parts.join("\n\n"));
+        return parts.join("");
     }
     let mut parts = vec![print_definition(definition, &state, source_order)];
     for name in transitive_spreads_from_docs(definition, documents, index) {
@@ -2964,7 +2964,7 @@ pub fn print_raw(
             ));
         }
     }
-    format!("{}\n", parts.join("\n\n"))
+    parts.join("")
 }
 
 /// Transitive spreads computed directly from `documents` so stripped client-mode `@defer` spreads
@@ -3006,6 +3006,38 @@ pub fn list_fragment_names<'a>(lists: impl Iterator<Item = &'a str>) -> Vec<Stri
         }
     }
     names
+}
+
+/// Prints a fragment's canonical sorted wire definition (`fragment Name on Type{...}`),
+/// matching what operations emit when they transitively reference it.
+pub(crate) fn print_fragment_wire_sdl(
+    document: &IrDocument,
+    schema: &SchemaIndex,
+    list_fragments: &[String],
+) -> Option<String> {
+    if document.kind != ArtifactKind::Fragment || !document.input.fields.is_empty() {
+        return None;
+    }
+    let definition = document.document.ast.definitions.first()?;
+    if matches!(
+        definition,
+        Definition::Fragment(fragment)
+            if fragment
+                .directives
+                .iter()
+                .any(|directive| directive.name.value == "arguments")
+    ) {
+        return None;
+    }
+    let empty = InjectedVariables::new();
+    let state = PrintState {
+        schema,
+        paginated: &[],
+        list_fragments: list_fragments.to_vec(),
+        injected_variables: &empty,
+        keep_compiler_directives: false,
+    };
+    Some(print_definition(definition, &state, false))
 }
 
 /// Prints a paginated fragment's internal clone (§3): the fragment's own text with
@@ -3068,7 +3100,7 @@ fn print_definition(definition: &Definition, state: &PrintState, source_order: b
             fragment_definition: is_fragment,
         },
     );
-    format!("{header} {{\n{body}\n}}")
+    format!("{header}{{{body}}}")
 }
 
 /// The artifact kind of an operation type.
@@ -3212,7 +3244,6 @@ fn print_selections(
     state: &PrintState,
     options: &PrintOptions,
 ) -> String {
-    let indent = "    ".repeat(options.depth);
     let mut entries: Vec<Entry> = Vec::new();
     let mut present: Vec<String> = Vec::new();
     let paginated_here = state
@@ -3269,7 +3300,7 @@ fn print_selections(
                 );
                 entries.push(Entry {
                     name: condition.unwrap_or_default(),
-                    text: format!("{head} {{\n{inner}\n{indent}}}"),
+                    text: format!("{head}{{{inner}}}"),
                     spread: true,
                 });
             }
@@ -3297,14 +3328,10 @@ fn print_selections(
         }
     }
     if paginated_here && !present.iter().any(|name| name == "pageInfo") {
-        let inner = ["__typename", "endCursor", "hasNextPage", "hasPreviousPage", "startCursor"]
-            .iter()
-            .map(|name| format!("{}{}", "    ".repeat(options.depth + 1), name))
-            .collect::<Vec<String>>()
-            .join("\n");
         entries.push(Entry {
             name: "pageInfo".to_string(),
-            text: format!("pageInfo {{\n{inner}\n{indent}}}"),
+            text: "pageInfo{__typename endCursor hasNextPage hasPreviousPage startCursor}"
+                .to_string(),
             spread: false,
         });
     }
@@ -3318,8 +3345,6 @@ fn print_selections(
                     TypeNode::Named(_) => break,
                 }
             }
-            let one = "    ".repeat(options.depth + 1);
-            let two = "    ".repeat(options.depth + 2);
             let node_type = state.schema.field_type(named_type_of(element), "node");
             let node = match node_type {
                 None => String::new(),
@@ -3334,17 +3359,12 @@ fn print_selections(
                         .collect::<Vec<String>>();
                     let mut inner: Vec<String> = vec![TYPENAME.to_string()];
                     inner.extend(keys);
-                    let body = inner
-                        .iter()
-                        .map(|name| format!("{two}{name}"))
-                        .collect::<Vec<String>>()
-                        .join("\n");
-                    format!("\n{one}node {{\n{body}\n{one}}}")
+                    format!(" node{{{}}}", inner.join(" "))
                 }
             };
             entries.push(Entry {
                 name: "edges".to_string(),
-                text: format!("edges {{\n{one}{TYPENAME}{node}\n{indent}}}"),
+                text: format!("edges{{{TYPENAME}{node}}}"),
                 spread: false,
             });
         }
@@ -3360,7 +3380,14 @@ fn print_selections(
     }
 
     let ordered = if options.source_order { entries } else { sort_entries(entries) };
-    ordered.iter().map(|entry| format!("{indent}{}", entry.text)).collect::<Vec<String>>().join("\n")
+    let mut out = String::new();
+    for entry in &ordered {
+        if !out.is_empty() && !out.ends_with('}') && !entry.text.starts_with("...") {
+            out.push(' ');
+        }
+        out.push_str(&entry.text);
+    }
+    out
 }
 
 /// Operations print sorted with `__typename` first and spreads last (§4.6).
@@ -3428,7 +3455,7 @@ fn print_field(
             fragment_definition: false,
         },
     );
-    format!("{head} {{\n{inner}\n{}}}", "    ".repeat(options.depth))
+    format!("{head}{{{inner}}}")
 }
 
 /// A fragment spread without its compiler-only directives.

@@ -22,9 +22,9 @@
 
 import type { Artifact } from '@flamme-graphql/runtime';
 
-import ExtensionsItems from '../fixtures/extensions/Items.js';
-import ExtensionsUserFriends from '../fixtures/extensions/UserFriends.js';
-import ExtensionsUserFriendsPagination from '../fixtures/extensions/UserFriends_Pagination_Query.js';
+import ExtensionsItems from '../fixtures/extensions/artifacts/Items.js';
+import ExtensionsUserFriends from '../fixtures/extensions/artifacts/UserFriends.js';
+import ExtensionsUserFriendsPagination from '../fixtures/extensions/artifacts/UserFriends_Pagination_Query.js';
 import type { ProofCheck, ProofOutcome } from '../types.js';
 
 /** The fragment the extensions project declares, as the compiler emitted it. */

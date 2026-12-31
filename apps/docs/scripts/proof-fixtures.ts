@@ -131,9 +131,15 @@ async function compileTree(projectDir: string, config: FlammeConfig): Promise<Fi
     }
     const artifacts = join(root, '.flamme', 'artifacts');
     const names = (await readdir(artifacts)).toSorted();
-    const contents = await Promise.all(
-      names.map(async (name) => [name, await readFile(join(artifacts, name), 'utf8')] as const),
-    );
+    const contents = await Promise.all([
+      ...names.map(
+        async (name) =>
+          [`artifacts/${name}`, await readFile(join(artifacts, name), 'utf8')] as const,
+      ),
+      readFile(join(root, '.flamme', 'runtime', 'index.ts'), 'utf8').then(
+        (text) => ['runtime/index.ts', text] as const,
+      ),
+    ]);
     return { files: new Map(contents), diagnostics: [] };
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -164,7 +170,11 @@ async function writeTree(
   await rm(outputDir, { recursive: true, force: true });
   await mkdir(outputDir, { recursive: true });
   await Promise.all(
-    [...tree.files].map(([name, text]) => writeFile(join(outputDir, name), text, 'utf8')),
+    [...tree.files].map(async ([name, text]) => {
+      const target = join(outputDir, name);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, text, 'utf8');
+    }),
   );
   return [...tree.files.keys()];
 }

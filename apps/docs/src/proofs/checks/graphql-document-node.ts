@@ -27,17 +27,26 @@ export interface ExtensionFreshness {
   readonly observed: string;
 }
 
-/** Every emitted module of one tree, keyed by file name. */
+/** Every emitted module of one tree, keyed by relative path (`artifacts/...`, `runtime/...`). */
 async function shippedTree(directory: string): Promise<ReadonlyMap<string, string>> {
-  const entries = (await readdir(directory, { withFileTypes: true })).filter((entry) =>
-    entry.isFile(),
+  const dirs = ['artifacts', 'runtime'] as const;
+  const groups = await Promise.all(
+    dirs.map(async (sub) => {
+      const entries = (
+        await readdir(join(directory, sub), { withFileTypes: true }).catch(() => [])
+      ).filter((entry) => entry.isFile());
+      return Promise.all(
+        entries.map(
+          async (entry) =>
+            [
+              `${sub}/${entry.name}`,
+              await readFile(join(directory, sub, entry.name), 'utf8'),
+            ] as const,
+        ),
+      );
+    }),
   );
-  const contents = await Promise.all(
-    entries.map(
-      async (entry) => [entry.name, await readFile(join(directory, entry.name), 'utf8')] as const,
-    ),
-  );
-  return new Map(contents);
+  return new Map(groups.flat());
 }
 
 /** One tree's text without its `// source:` provenance line. */

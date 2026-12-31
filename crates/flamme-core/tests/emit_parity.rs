@@ -1038,13 +1038,19 @@ type Query {
     let runtime_index = file_of("runtime/index.ts");
 
     assert!(user_badge.contains("export const _s = "), "{user_badge}");
+    assert!(user_badge.contains("export const _r = \"fragment UserBadge on User{"), "{user_badge}");
+    assert!(user_badge.contains("\"raw\": \"\""), "{user_badge}");
     assert!(project_card.contains("import { _s as _f0 } from './UserBadge.js'"), "{project_card}");
-    assert!(project_card.contains("_sf([[_f0, true]],"), "{project_card}");
-    assert!(op_a.contains("import { _s as _f0 } from './ProjectCard.js'"), "{op_a}");
-    assert!(op_a.contains("_sf([[_f0, true]],"), "{op_a}");
+    assert!(project_card.contains("_sf([[_f0, 1]],"), "{project_card}");
+    assert!(
+        op_a.contains("import { _s as _f0, _r as _r0 } from './ProjectCard.js'"),
+        "{op_a}"
+    );
+    assert!(op_a.contains("_sf([[_f0, 1]],"), "{op_a}");
     assert!(!op_a.contains("\"height\":"), "OpA must not duplicate UserBadge fields:\n{op_a}");
-    assert!(op_d.contains("_sf([[_f0, false]],"), "unmasked spread shares unmasked base:\n{op_d}");
+    assert!(op_d.contains("_sf([[_f0, 0]]"), "unmasked spread shares unmasked base:\n{op_d}");
     assert!(!op_d.contains("\"height\":"), "OpD must not duplicate UserBadge fields:\n{op_d}");
+    assert!(runtime_index.contains("export function _sel("), "{runtime_index}");
     assert!(runtime_index.contains("export function _sf("), "{runtime_index}");
 }
 

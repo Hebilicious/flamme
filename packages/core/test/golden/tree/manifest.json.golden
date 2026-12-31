@@ -7,7 +7,7 @@
     {
       "name": "Deferred",
       "kind": "query",
-      "hash": "e5fd2f663bbcbf4e418b972ed7ad2c417b98bc787865e11726e28ad1f354d0ed",
+      "hash": "b76c7a95078fe356e7b620af94dbe7a7442f0e9118f5977de91a20d780b3a41c",
       "file": "artifacts/Deferred.ts",
       "sources": [
         "src/routes/deferred.gql"
@@ -16,7 +16,7 @@
     {
       "name": "FavoritePreview",
       "kind": "fragment",
-      "hash": "2a3df680bbc90508f14b3936e44acab364b7b4471748766ce44b68c5398c09c9",
+      "hash": "29d337a15518c1f3a17060bf140222e0eaf43483d1154af02248c4956db7f33d",
       "file": "artifacts/FavoritePreview.ts",
       "sources": [
         "src/components/FavoritePreview.vue"
@@ -25,7 +25,7 @@
     {
       "name": "Favorites",
       "kind": "query",
-      "hash": "f82cf68488ff4d1e838081cd6418923f32df976b896e755b59c35321c6c14fef",
+      "hash": "f1489b22259db6708c9f9062a262844594ec54e010cbbaab739b56ee64a7ae70",
       "file": "artifacts/Favorites.ts",
       "sources": [
         "src/routes/+layout.gql"
@@ -34,7 +34,7 @@
     {
       "name": "Info",
       "kind": "query",
-      "hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50",
+      "hash": "e7c813233d5878bf5e3e345358b0c224f3cbf9bca497cfce062509021426604c",
       "file": "artifacts/Info.ts",
       "sources": [
         "src/routes/[[id]]/+page.gql"
@@ -43,7 +43,7 @@
     {
       "name": "MoveDisplay",
       "kind": "fragment",
-      "hash": "909878fb73ae8877b56b7cfa067aa197e73b6977d1792eaeaa041c1681bc3e81",
+      "hash": "ccf09978bb546a8607ef238541cbcd54d176c8aa0515eab37078060e4ae86feb",
       "file": "artifacts/MoveDisplay.ts",
       "sources": [
         "src/components/MoveDisplay.vue"
@@ -52,7 +52,7 @@
     {
       "name": "SpeciesPreview",
       "kind": "fragment",
-      "hash": "f9b050b773c489b6b6dc65017e22fdd095f76042562f8d5d1a37eebc366551c9",
+      "hash": "ac2ddb1ce012310ddcac916503dff2615ea66c8eb5ea95bf0d72135eece606e0",
       "file": "artifacts/SpeciesPreview.ts",
       "sources": [
         "src/components/SpeciesPreview.vue"
@@ -61,7 +61,7 @@
     {
       "name": "SpriteInfo",
       "kind": "fragment",
-      "hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c",
+      "hash": "3b7c86643603b4d0b687fc8f0b90e76493af9ad4c9a49f09caca2dcd44aa7146",
       "file": "artifacts/SpriteInfo.ts",
       "sources": [
         "src/components/Sprite.vue"
@@ -70,7 +70,7 @@
     {
       "name": "ToggleFavorite",
       "kind": "mutation",
-      "hash": "d11777e5f740f2c1a4566ca389b544b86d22d32e3be5d332d5cd30662bbf1272",
+      "hash": "432010d853efbb64b8b48efa13697472d41794edfed5afa0db9c9c4cdb005df0",
       "file": "artifacts/ToggleFavorite.ts",
       "sources": [
         "src/mutations/ToggleFavorite.ts"

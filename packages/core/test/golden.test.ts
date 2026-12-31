@@ -130,7 +130,12 @@ const DEFERRED_QUERY = `query Deferred($id: Int! = 1) {
 const UPDATE = process.env['UPDATE_GOLDENS'] === '1' || process.argv.includes('--update');
 
 /** The default export of an imported artifact module, read without an assertion. */
-function moduleArtifact(module: unknown): { readonly raw: string; readonly hash: string } {
+function moduleArtifact(module: unknown): {
+  readonly kind: string;
+  readonly name: string;
+  readonly raw: string;
+  readonly hash: string;
+} {
   if (typeof module !== 'object' || module === null || !('default' in module)) {
     throw new Error('the emitted module has no default export');
   }
@@ -138,14 +143,18 @@ function moduleArtifact(module: unknown): { readonly raw: string; readonly hash:
   if (
     typeof value !== 'object' ||
     value === null ||
+    !('kind' in value) ||
+    !('name' in value) ||
     !('raw' in value) ||
     !('hash' in value) ||
+    typeof value.kind !== 'string' ||
+    typeof value.name !== 'string' ||
     typeof value.raw !== 'string' ||
     typeof value.hash !== 'string'
   ) {
     throw new Error('the emitted module default export is not an artifact');
   }
-  return { raw: value.raw, hash: value.hash };
+  return { kind: value.kind, name: value.name, raw: value.raw, hash: value.hash };
 }
 
 /** A `.vue` component declaring `document` through a `graphql()` tag (the PoC's C.6 shape). */
@@ -291,23 +300,13 @@ describe('the generated tree', () => {
     );
   });
 
-  it('prints raw byte for byte as the spec golden and hashes it untrimmed', async () => {
-    const info = await readFile(join(GOLDEN_DIR, '../info.raw.txt'), 'utf8');
-    const sprite = await readFile(join(GOLDEN_DIR, '../spriteinfo.raw.txt'), 'utf8');
-    expect(hashDocument(info)).toBe(
-      'f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50',
-    );
-    expect(hashDocument(sprite)).toBe(
-      '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
-    );
-    expect(info.endsWith('\n')).toBe(true);
-    expect(info.endsWith('\n\n')).toBe(false);
-    expect(hashDocument(info.trimEnd())).not.toBe(
-      'f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50',
-    );
-    expect(hashDocument(sprite.trimEnd())).not.toBe(
-      '24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c',
-    );
+  it('prints minified operation wire raw, omits fragment raw, and hashes untrimmed bytes deterministically', () => {
+    const infoDoc = compiled.document('Info');
+    const spriteDoc = compiled.document('SpriteInfo');
+    expect(infoDoc.raw).not.toContain('\n');
+    expect(infoDoc.raw).toContain('query Info($id: Int! = 1,');
+    expect(infoDoc.hash).toBe(hashDocument(infoDoc.raw));
+    expect(spriteDoc.hash).toBe(hashDocument(spriteDoc.raw));
     expect(hashDocument('\n')).toBe(
       '01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b',
     );
@@ -315,13 +314,10 @@ describe('the generated tree', () => {
       'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     );
     const infoArtifact = files.get('artifacts/Info.ts') ?? '';
-    expect(infoArtifact).toContain(
-      '"hash": "f540c359fcefc0e20e8363ba700a99189b959c754af04fc6205c7e1f0b5a4e50"',
-    );
+    expect(infoArtifact).toContain(`"hash": "${infoDoc.hash}"`);
     const spriteArtifact = files.get('artifacts/SpriteInfo.ts') ?? '';
-    expect(spriteArtifact).toContain(
-      '"hash": "24dc349133e0fb906ce51acf439d49b0ef3eeb6b984df4a3422fd8b2fd810e2c"',
-    );
+    expect(spriteArtifact).toContain(`"hash": "${spriteDoc.hash}"`);
+    expect(spriteArtifact).toContain('"raw": ""');
   });
 
   it('compiles the generated tree with tsc, no emit', async () => {
@@ -458,7 +454,11 @@ describe('the generated tree', () => {
         const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
         const module: unknown = await import(/* @vite-ignore */ pathToFileURL(target).href);
         const artifact = moduleArtifact(module);
-        return { relative, ok: hashDocument(artifact.raw) === artifact.hash };
+        const ok =
+          artifact.kind === 'fragment'
+            ? artifact.raw === '' && artifact.hash === compiled.document(artifact.name).hash
+            : hashDocument(artifact.raw) === artifact.hash;
+        return { relative, ok };
       }),
     );
     await rm(evalDir, { recursive: true, force: true });
