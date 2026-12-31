@@ -738,6 +738,7 @@ defineProps<{ readonly row: T }>();
         null,
         2,
       ),
+      'examples/Ignored.vue': '<template><div>outside include</div></template>\n',
       'src/util.js': 'export const count = 1;\n',
       'src/ok.ts':
         '// import App from "./App.vue"\nimport { count } from "./util.js";\nexport const total: number = count + 1;\n',
