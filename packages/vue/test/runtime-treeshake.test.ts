@@ -59,16 +59,41 @@ function generatedVirtualRuntimeSource(): string {
   ].join('\n');
 }
 
+async function withProdTempDir<T>(prefix: string, run: (dir: string) => Promise<T>): Promise<T> {
+  mkdirSync(TMP_ROOT, { recursive: true });
+  const dir = mkdtempSync(join(TMP_ROOT, prefix));
+  const previousNodeEnv = process.env['NODE_ENV'];
+  process.env['NODE_ENV'] = 'production';
+  try {
+    return await run(dir);
+  } finally {
+    if (previousNodeEnv === undefined) {
+      delete process.env['NODE_ENV'];
+    } else {
+      process.env['NODE_ENV'] = previousNodeEnv;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function callExportedProbe(mod: unknown, name: string): Promise<object> {
+  const fn: unknown = typeof mod === 'object' && mod !== null ? Reflect.get(mod, name) : null;
+  if (typeof fn !== 'function') {
+    throw new Error(`Browser-prod probe bundle did not export ${name}`);
+  }
+  const value: unknown = await Reflect.apply(fn, undefined, []);
+  if (typeof value !== 'object' || value === null) {
+    throw new Error(`${name} returned an unexpected value`);
+  }
+  return value;
+}
+
 async function buildStandardSpaBundle(): Promise<{
   readonly eagerBytes: number;
   readonly eagerModuleBytes: ReadonlyMap<string, number>;
   readonly allModuleBytes: ReadonlyMap<string, number>;
 }> {
-  mkdirSync(TMP_ROOT, { recursive: true });
-  const dir = mkdtempSync(join(TMP_ROOT, 'flamme-runtime-treeshake-'));
-  const previousNodeEnv = process.env['NODE_ENV'];
-  process.env['NODE_ENV'] = 'production';
-  try {
+  return withProdTempDir('flamme-runtime-treeshake-', async (dir) => {
     const entry = join(dir, 'entry.ts');
     writeFileSync(
       entry,
@@ -189,14 +214,7 @@ async function buildStandardSpaBundle(): Promise<{
     }
 
     return { eagerBytes, eagerModuleBytes, allModuleBytes };
-  } finally {
-    if (previousNodeEnv === undefined) {
-      delete process.env['NODE_ENV'];
-    } else {
-      process.env['NODE_ENV'] = previousNodeEnv;
-    }
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 async function runBrowserProdListProbe(): Promise<{
@@ -208,12 +226,8 @@ async function runBrowserProdListProbe(): Promise<{
   readonly afterAccountSwitchData: unknown;
   readonly loadedFromNetwork: unknown;
 }> {
-  mkdirSync(TMP_ROOT, { recursive: true });
-  const dir = mkdtempSync(join(TMP_ROOT, 'flamme-browser-prod-exec-'));
-  const outDir = join(dir, 'dist');
-  const previousNodeEnv = process.env['NODE_ENV'];
-  process.env['NODE_ENV'] = 'production';
-  try {
+  return withProdTempDir('flamme-browser-prod-exec-', async (dir) => {
+    const outDir = join(dir, 'dist');
     const entry = join(dir, 'probe.ts');
     writeFileSync(
       entry,
@@ -401,32 +415,14 @@ async function runBrowserProdListProbe(): Promise<{
       },
     });
     const baseUrl = pathToFileURL(join(outDir, 'probe.js')).href;
-    const modA: unknown = await import(`${baseUrl}?case=account-switch`);
-    const runAccountSwitch: unknown =
-      typeof modA === 'object' && modA !== null
-        ? Reflect.get(modA, 'runAccountSwitchProbe')
-        : undefined;
-    if (typeof runAccountSwitch !== 'function') {
-      throw new Error('Browser-prod probe bundle did not export runAccountSwitchProbe');
-    }
-    const switchOutcome: unknown = await Promise.resolve(runAccountSwitch());
-    if (typeof switchOutcome !== 'object' || switchOutcome === null) {
-      throw new Error('Account-switch probe returned an unexpected value');
-    }
-
-    const modB: unknown = await import(`${baseUrl}?case=hydration`);
-    const runHydration: unknown =
-      typeof modB === 'object' && modB !== null
-        ? Reflect.get(modB, 'runHydrationProbe')
-        : undefined;
-    if (typeof runHydration !== 'function') {
-      throw new Error('Browser-prod probe bundle did not export runHydrationProbe');
-    }
-    const hydrationOutcome: unknown = runHydration();
-    if (typeof hydrationOutcome !== 'object' || hydrationOutcome === null) {
-      throw new Error('Hydration probe returned an unexpected value');
-    }
-
+    const switchOutcome = await callExportedProbe(
+      await import(`${baseUrl}?case=account-switch`),
+      'runAccountSwitchProbe',
+    );
+    const hydrationOutcome = await callExportedProbe(
+      await import(`${baseUrl}?case=hydration`),
+      'runHydrationProbe',
+    );
     return {
       coldData: Reflect.get(hydrationOutcome, 'coldData'),
       coldPartial: Reflect.get(hydrationOutcome, 'coldPartial') === true,
@@ -436,14 +432,7 @@ async function runBrowserProdListProbe(): Promise<{
       afterAccountSwitchData: Reflect.get(switchOutcome, 'afterAccountSwitchData'),
       loadedFromNetwork: Reflect.get(switchOutcome, 'loadedFromNetwork'),
     };
-  } finally {
-    if (previousNodeEnv === undefined) {
-      delete process.env['NODE_ENV'];
-    } else {
-      process.env['NODE_ENV'] = previousNodeEnv;
-    }
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 describe('FLM-283: optional @flamme-graphql/runtime tree-shaking', () => {

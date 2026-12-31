@@ -14,7 +14,7 @@ import {
   getMissingBatcherSync,
   loadMissingModule,
 } from './client.js';
-import { devWarn } from './dev.js';
+import { DEV, devWarn } from './dev.js';
 import { FlammeRuntimeError, NetworkError } from './errors.js';
 import {
   advanceDeferredState,
@@ -35,12 +35,6 @@ import { isAbortError } from './plugins/fetch.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from './reader.js';
 import { requiredNullError } from './required.js';
 import { stableStringify } from './requests.js';
-
-declare const process: { readonly env?: { readonly NODE_ENV?: string } };
-
-const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 /**
  * Sets up deferred tracking announcements for an incremental response and consumes either server

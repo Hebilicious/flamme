@@ -132,33 +132,16 @@ type PagesModule = ReturnType<typeof syncPagesModule>;
 let loadedListManagerCtor: typeof ListManager | null = null;
 let loadedPagesMod: PagesModule | null = null;
 
-/** Registers a pre-loaded `ListManager` constructor so sync `cache.list()` works in browser prod. */
-export function registerListManagerCtor(ctor: typeof ListManager): void {
-  loadedListManagerCtor = ctor;
-}
-
-/** Registers a pre-loaded `pages` module so sync pagination cache methods work in browser prod. */
-export function registerPagesModule(mod: PagesModule): void {
-  loadedPagesMod = mod;
-}
-
-const cacheListEnsure = new WeakMap<Cache, () => Promise<ListManager>>();
-const cachePagesEnsure = new WeakMap<Cache, () => Promise<PagesModule>>();
-
 /** Ensures `cache`'s `ListManager` is loaded and hydrated before a `@list` write or mutation runs. */
 export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
-  const loader = cacheListEnsure.get(cache);
-  return loader === undefined ? cache.lists : loader();
+  if (loadedListManagerCtor === null) {
+    loadedListManagerCtor = (await import('./lists.js')).ListManager;
+  }
+  return cache.lists;
 }
 
 /** Ensures the pagination helpers module is loaded before capturing or reading pages. */
-export async function ensureCachePages(cache?: Cache): Promise<PagesModule> {
-  if (cache !== undefined) {
-    const loader = cachePagesEnsure.get(cache);
-    if (loader !== undefined) {
-      return loader();
-    }
-  }
+export async function ensureCachePages(_cache?: Cache): Promise<PagesModule> {
   if (loadedPagesMod === null) {
     loadedPagesMod = await import('./pages.js');
   }
@@ -348,21 +331,6 @@ export class Cache {
       onRefresh: (records) => {
         this.#markRecordsDirty(records);
       },
-    });
-    cacheListEnsure.set(this, async () => {
-      if (this.#lists !== null) {
-        return this.#lists;
-      }
-      if (loadedListManagerCtor === null) {
-        loadedListManagerCtor = (await import('./lists.js')).ListManager;
-      }
-      return this.#installListManager(loadedListManagerCtor);
-    });
-    cachePagesEnsure.set(this, async () => {
-      if (loadedPagesMod === null) {
-        loadedPagesMod = await import('./pages.js');
-      }
-      return loadedPagesMod;
     });
     this.subscriptions = subscriptionsFor(this.#readContext());
     this.gc = new GarbageCollector({
@@ -1714,24 +1682,10 @@ export class Cache {
   }
 
   #writeContext(): WriteContext {
-    const getLists = (): ListManager => this.lists;
-    const getListsIfLoaded = (): ListManager | null => this.#lists;
-    return {
-      config: this.config,
-      storage: this.storage,
-      get lists(): ListManager {
-        return getLists();
-      },
-      get listsIfLoaded(): ListManager | null {
-        return getListsIfLoaded();
-      },
-      stale: this.stale,
-      fragments: this.#fragments,
-      fragmentsVersion: this.#fragmentsVersion,
-      staleTime: this.config.staleTime ?? 'infinite',
+    return Object.assign(this.#readContext(), {
       gc: this.gc,
       mergeTypes: this.#mergeTypes,
-    };
+    });
   }
 
   #markDirty(keys: Iterable<string>): string[] {

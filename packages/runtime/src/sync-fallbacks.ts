@@ -5,86 +5,26 @@
  * lazy chunks (or 0 bytes when unused).
  */
 import { ListManager } from './cache/lists.js';
-import {
-  buildConnection,
-  cursorHandlers,
-  locateConnection,
-  offsetHandlers,
-  pageKeyFor,
-  readConnection,
-  rewriteCursorArgs,
-} from './cache/pages.js';
+import * as pages from './cache/pages.js';
 import { DeferredOccurrenceTracker } from './deferred-tracker.js';
-import {
-  consumeClientDeferred,
-  consumePatches,
-  prepareIncrementalTracking,
-} from './incremental-runner.js';
-import {
-  extractKeyValue,
-  fetchClientDeferredSpec,
-  hasNonNullFragmentField,
-  missingFieldCount,
-  MissingFieldBatcher,
-  resolveDeferredTargetRefs,
-  resolveRetryableDeferredTarget,
-} from './missing.js';
+import * as incrementalRunner from './incremental-runner.js';
+import * as missing from './missing.js';
 import { createSsrDeferredStream } from './ssr-stream.js';
 
 export function syncListManagerCtor(): typeof ListManager {
   return ListManager;
 }
 
-export function syncPagesModule(): {
-  readonly buildConnection: typeof buildConnection;
-  readonly cursorHandlers: typeof cursorHandlers;
-  readonly locateConnection: typeof locateConnection;
-  readonly offsetHandlers: typeof offsetHandlers;
-  readonly pageKeyFor: typeof pageKeyFor;
-  readonly readConnection: typeof readConnection;
-  readonly rewriteCursorArgs: typeof rewriteCursorArgs;
-} {
-  return {
-    buildConnection,
-    cursorHandlers,
-    locateConnection,
-    offsetHandlers,
-    pageKeyFor,
-    readConnection,
-    rewriteCursorArgs,
-  };
+export function syncPagesModule(): typeof pages {
+  return pages;
 }
 
-export function syncMissingModule(): {
-  readonly extractKeyValue: typeof extractKeyValue;
-  readonly fetchClientDeferredSpec: typeof fetchClientDeferredSpec;
-  readonly hasNonNullFragmentField: typeof hasNonNullFragmentField;
-  readonly missingFieldCount: typeof missingFieldCount;
-  readonly MissingFieldBatcher: typeof MissingFieldBatcher;
-  readonly resolveDeferredTargetRefs: typeof resolveDeferredTargetRefs;
-  readonly resolveRetryableDeferredTarget: typeof resolveRetryableDeferredTarget;
-} {
-  return {
-    extractKeyValue,
-    fetchClientDeferredSpec,
-    hasNonNullFragmentField,
-    missingFieldCount,
-    MissingFieldBatcher,
-    resolveDeferredTargetRefs,
-    resolveRetryableDeferredTarget,
-  };
+export function syncMissingModule(): typeof missing {
+  return missing;
 }
 
-export function syncIncrementalRunner(): {
-  readonly prepareIncrementalTracking: typeof prepareIncrementalTracking;
-  readonly consumeClientDeferred: typeof consumeClientDeferred;
-  readonly consumePatches: typeof consumePatches;
-} {
-  return {
-    prepareIncrementalTracking,
-    consumeClientDeferred,
-    consumePatches,
-  };
+export function syncIncrementalRunner(): typeof incrementalRunner {
+  return incrementalRunner;
 }
 
 export function syncDeferredTrackerCtor(): typeof DeferredOccurrenceTracker {

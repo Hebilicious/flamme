@@ -371,8 +371,7 @@ export class Client {
       missingBatcher: null,
       fragmentStatus,
       deferredTracker: null,
-      pendingDeferredListeners: new Map(),
-      pendingStreamedListeners: new Set(),
+      pendingTrackerAttachers: new Set(),
       pendingHydrateDeferred: [],
       pendingStreamPatches: [],
       disposed: false,
@@ -833,46 +832,11 @@ export class Client {
     listener: (snapshot: FragmentDeferredSnapshot) => void,
   ): () => void {
     assertAlive(this, 'subscribeFragmentDeferred');
-    const internals = internalsOf(this, 'subscribeFragmentDeferred');
-    const tracker = internals.deferredTracker;
-    if (tracker !== null) {
-      return tracker.subscribe(reference.parent, () => {
+    return subscribeWhenTrackerReady(internalsOf(this, 'subscribeFragmentDeferred'), (tracker) =>
+      tracker.subscribe(reference.parent, () => {
         listener(tracker.statusForFragment(this.cache, artifact, reference));
-      });
-    }
-    let active = true;
-    let disposeAttached: (() => void) | null = null;
-    const entry: PendingDeferredListener = {
-      recordId: reference.parent,
-      attach: (attachedTracker) => {
-        if (active) {
-          disposeAttached = attachedTracker.subscribe(reference.parent, () => {
-            listener(attachedTracker.statusForFragment(this.cache, artifact, reference));
-          });
-        }
-      },
-    };
-    let bucket = internals.pendingDeferredListeners.get(reference.parent);
-    if (bucket === undefined) {
-      bucket = new Set();
-      internals.pendingDeferredListeners.set(reference.parent, bucket);
-    }
-    bucket.add(entry);
-    return () => {
-      if (!active) {
-        return;
-      }
-      active = false;
-      disposeAttached?.();
-      disposeAttached = null;
-      const current = internals.pendingDeferredListeners.get(reference.parent);
-      if (current !== undefined) {
-        current.delete(entry);
-        if (current.size === 0) {
-          internals.pendingDeferredListeners.delete(reference.parent);
-        }
-      }
-    };
+      }),
+    );
   }
 
   /** Fetches active client-mode `@defer` spreads owned by a fragment artifact on `reference.parent`. */
@@ -1603,8 +1567,7 @@ export class Client {
     internals.windowRefetch.dispose();
     internals.fragmentStatus.clear();
     internals.deferredTracker?.clear();
-    internals.pendingDeferredListeners.clear();
-    internals.pendingStreamedListeners.clear();
+    internals.pendingTrackerAttachers.clear();
     internals.pendingHydrateDeferred.length = 0;
     internals.pendingStreamPatches.length = 0;
     for (const store of Array.from(internals.stores)) {
@@ -1816,16 +1779,6 @@ interface WindowRefetchCoordinator {
   dispose(): void;
 }
 
-interface PendingDeferredListener {
-  readonly recordId: RecordId;
-  readonly attach: (tracker: DeferredOccurrenceTracker) => void;
-}
-
-interface PendingStreamedListener {
-  readonly emit: () => void;
-  readonly attach: (tracker: DeferredOccurrenceTracker) => void;
-}
-
 interface PendingStreamPatchEntry {
   readonly patch: SerializedStreamPatch;
   readonly options: Omit<HydrateOptions, 'merge'> | undefined;
@@ -1841,8 +1794,7 @@ interface ClientInternals {
   missingBatcher: MissingFieldBatcher | null;
   readonly fragmentStatus: FragmentStatusTracker;
   deferredTracker: DeferredOccurrenceTracker | null;
-  readonly pendingDeferredListeners: Map<RecordId, Set<PendingDeferredListener>>;
-  readonly pendingStreamedListeners: Set<PendingStreamedListener>;
+  readonly pendingTrackerAttachers: Set<(tracker: DeferredOccurrenceTracker) => void>;
   readonly pendingHydrateDeferred: (readonly SerializedDeferredOccurrence[])[];
   readonly pendingStreamPatches: PendingStreamPatchEntry[];
   disposed: boolean;
@@ -2241,22 +2193,42 @@ function entityVariables(
   return out;
 }
 
+function subscribeWhenTrackerReady(
+  internals: ClientInternals,
+  subscribe: (tracker: DeferredOccurrenceTracker) => () => void,
+): () => void {
+  if (internals.deferredTracker !== null) {
+    return subscribe(internals.deferredTracker);
+  }
+  let active = true;
+  let disposeAttached: (() => void) | null = null;
+  const attach = (tracker: DeferredOccurrenceTracker): void => {
+    if (active) {
+      disposeAttached = subscribe(tracker);
+    }
+  };
+  internals.pendingTrackerAttachers.add(attach);
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    disposeAttached?.();
+    disposeAttached = null;
+    internals.pendingTrackerAttachers.delete(attach);
+  };
+}
+
 function attachDeferredTracker(
   client: Client,
   internals: ClientInternals,
   tracker: DeferredOccurrenceTracker,
 ): DeferredOccurrenceTracker {
   internals.deferredTracker = tracker;
-  for (const bucket of internals.pendingDeferredListeners.values()) {
-    for (const listener of bucket) {
-      listener.attach(tracker);
-    }
+  for (const attach of internals.pendingTrackerAttachers) {
+    attach(tracker);
   }
-  internals.pendingDeferredListeners.clear();
-  for (const listener of internals.pendingStreamedListeners) {
-    listener.attach(tracker);
-  }
-  internals.pendingStreamedListeners.clear();
+  internals.pendingTrackerAttachers.clear();
   const pendingHydrate = internals.pendingHydrateDeferred.splice(0);
   for (const entries of pendingHydrate) {
     tracker.hydratePending(entries);
@@ -2395,31 +2367,9 @@ export async function ensureClientDeferredTracker(
 
 /** Subscribes to streamed SSR settlement updates without forcing `DeferredOccurrenceTracker` to load. */
 export function subscribeClientStreamedDeferred(client: Client, listener: () => void): () => void {
-  const internals = internalsOf(client, 'subscribeStreamedDeferred');
-  const tracker = internals.deferredTracker;
-  if (tracker !== null) {
-    return tracker.subscribeStreamed(listener);
-  }
-  let active = true;
-  let disposeAttached: (() => void) | null = null;
-  const entry: PendingStreamedListener = {
-    emit: listener,
-    attach: (attachedTracker) => {
-      if (active) {
-        disposeAttached = attachedTracker.subscribeStreamed(listener);
-      }
-    },
-  };
-  internals.pendingStreamedListeners.add(entry);
-  return () => {
-    if (!active) {
-      return;
-    }
-    active = false;
-    disposeAttached?.();
-    disposeAttached = null;
-    internals.pendingStreamedListeners.delete(entry);
-  };
+  return subscribeWhenTrackerReady(internalsOf(client, 'subscribeStreamedDeferred'), (tracker) =>
+    tracker.subscribeStreamed(listener),
+  );
 }
 
 /** The `QueryOptions` a one-shot call builds from its own options. */
