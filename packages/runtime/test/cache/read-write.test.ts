@@ -312,11 +312,13 @@ describe('property 3 — structural sharing (§6.5)', () => {
   it('returns unfrozen clones for opaque custom scalar objects/arrays without mutating cache internals while keeping GraphQL object selections frozen', () => {
     class TagMeta {
       readonly tag: string;
-      constructor(tag: string) {
+      readonly detail: { priority: number };
+      constructor(tag: string, priority: number) {
         this.tag = tag;
+        this.detail = { priority };
       }
       label(): string {
-        return `#${this.tag}`;
+        return `#${this.tag}:${this.detail.priority}`;
       }
     }
 
@@ -327,6 +329,9 @@ describe('property 3 — structural sharing (§6.5)', () => {
         payload: { type: 'JSON', modifiers: 'JSON', keyRaw: 'payload', visible: true },
         items: { type: 'JSON', modifiers: '[JSON!]', keyRaw: 'items', visible: true },
         meta: { type: 'OpaqueMeta', modifiers: 'OpaqueMeta', keyRaw: 'meta', visible: true },
+        bytes: { type: 'Bytes', modifiers: 'Bytes', keyRaw: 'bytes', visible: true },
+        entries: { type: 'OpaqueMap', modifiers: 'OpaqueMap', keyRaw: 'entries', visible: true },
+        tags: { type: 'OpaqueSet', modifiers: 'OpaqueSet', keyRaw: 'tags', visible: true },
         nested: {
           type: 'Detail',
           modifiers: 'Detail',
@@ -342,24 +347,37 @@ describe('property 3 — structural sharing (§6.5)', () => {
       },
     };
 
+    const jsonWithProto: unknown = JSON.parse(
+      '{"__proto__":{"polluted":true},"top":"a","deep":{"count":1}}',
+    );
     const scalarCache = new Cache({ keys: { Ticket: ['id'] }, defaultKeys: ['id'] });
     scalarCache.write({
       selection: customScalarSelection,
       data: {
         __typename: 'Ticket',
         id: 1,
-        payload: { top: 'a', deep: { count: 1 } },
+        payload: jsonWithProto,
         items: [{ key: 'x' }, 'y'],
-        meta: new TagMeta('urgent'),
+        meta: new TagMeta('urgent', 1),
+        bytes: new Uint8Array([1, 2, 3]),
+        entries: new Map([[{ k: 1 }, { v: 'ok' }]]),
+        tags: new Set(['alpha', 'beta']),
         nested: { __typename: 'Detail', title: 'Frozen selection' },
       },
       parent: 'Ticket:1',
     });
 
     interface TicketRow {
-      readonly payload: { top: string; deep: { count: number }; added?: boolean };
+      readonly payload: Record<string, unknown> & {
+        top: string;
+        deep: { count: number };
+        added?: boolean;
+      };
       readonly items: unknown[];
       readonly meta: TagMeta;
+      readonly bytes: Uint8Array;
+      readonly entries: Map<{ k: number }, { v: string }>;
+      readonly tags: Set<string>;
       readonly nested: { readonly title: string };
     }
 
@@ -373,14 +391,23 @@ describe('property 3 — structural sharing (§6.5)', () => {
       throw new Error('expected ticket data');
     }
 
-    const { payload, items, meta } = first.data;
+    const { payload, items, meta, bytes, entries, tags } = first.data;
 
     expect(Object.isFrozen(payload)).toBe(false);
     expect(Object.isFrozen(payload.deep)).toBe(false);
+    expect(Object.getPrototypeOf(payload)).toBe(Object.prototype);
+    expect(Object.prototype.hasOwnProperty.call(payload, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(payload, '__proto__')?.value).toEqual({
+      polluted: true,
+    });
     expect(Object.isFrozen(items)).toBe(false);
     expect(Object.isFrozen(meta)).toBe(false);
     expect(meta).toBeInstanceOf(TagMeta);
-    expect(meta.label()).toBe('#urgent');
+    expect(meta.label()).toBe('#urgent:1');
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(Array.from(bytes)).toEqual([1, 2, 3]);
+    expect(entries).toBeInstanceOf(Map);
+    expect(tags).toBeInstanceOf(Set);
 
     const secondSame = scalarCache.read<TicketRow>({
       selection: customScalarSelection,
@@ -390,21 +417,43 @@ describe('property 3 — structural sharing (§6.5)', () => {
     expect(secondSame.data?.payload).toBe(payload);
     expect(secondSame.data?.items).toBe(items);
     expect(secondSame.data?.meta).toBe(meta);
+    expect(secondSame.data?.bytes).toBe(bytes);
+    expect(secondSame.data?.entries).toBe(entries);
+    expect(secondSame.data?.tags).toBe(tags);
 
     payload.top = 'mutated';
     payload.added = true;
     payload.deep.count = 999;
     items.push('extra');
+    meta.detail.priority = 99;
+    bytes[0] = 42;
+    const [[mapKey, mapVal] = []] = Array.from(entries.entries());
+    if (mapKey !== undefined && mapVal !== undefined) {
+      mapKey.k = 999;
+      mapVal.v = 'mutated';
+    }
+    tags.add('gamma');
 
     const afterMutate = scalarCache.read<TicketRow>({
       selection: customScalarSelection,
       parent: 'Ticket:1',
       previous: first.data,
     });
-    expect(afterMutate.data?.payload).toEqual({ top: 'a', deep: { count: 1 } });
+    expect(afterMutate.data?.payload.top).toBe('a');
+    expect(afterMutate.data?.payload.deep).toEqual({ count: 1 });
     expect(afterMutate.data?.items).toEqual([{ key: 'x' }, 'y']);
+    expect(afterMutate.data?.meta.detail.priority).toBe(1);
+    expect(Array.from(afterMutate.data?.bytes ?? [])).toEqual([1, 2, 3]);
+    expect(Array.from(afterMutate.data?.entries.entries() ?? [])).toEqual([
+      [{ k: 1 }, { v: 'ok' }],
+    ]);
+    expect(Array.from(afterMutate.data?.tags.values() ?? [])).toEqual(['alpha', 'beta']);
     expect(afterMutate.data?.payload).not.toBe(payload);
     expect(afterMutate.data?.items).not.toBe(items);
+    expect(afterMutate.data?.meta).not.toBe(meta);
+    expect(afterMutate.data?.bytes).not.toBe(bytes);
+    expect(afterMutate.data?.entries).not.toBe(entries);
+    expect(afterMutate.data?.tags).not.toBe(tags);
   });
 });
 

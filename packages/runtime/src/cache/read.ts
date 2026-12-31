@@ -2237,10 +2237,27 @@ function unmarshalField(
   return copyLeaf(value, previous);
 }
 
-/** `true` when `value` is a plain object (`Object.prototype` or `null` prototype). */
-function isPlainLeafObject(value: object): boolean {
-  const proto = Reflect.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+/** Defines an own enumerable writable data property without invoking inherited setters such as `__proto__`. */
+function defineOwnLeafProperty(target: object, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+/** Byte-for-byte equality for binary scalar leaves (`ArrayBuffer` and typed-array views). */
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) {
+    return false;
+  }
+  for (let index = 0; index < left.byteLength; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Structural equality for opaque custom scalar leaves, preserving identity when unchanged. */
@@ -2283,13 +2300,52 @@ function sameLeafValue(
       left.lastIndex === right.lastIndex
     );
   }
-  if (
-    left instanceof Map ||
-    left instanceof Set ||
-    left instanceof ArrayBuffer ||
-    ArrayBuffer.isView(left)
-  ) {
-    return false;
+  if (left instanceof ArrayBuffer && right instanceof ArrayBuffer) {
+    return sameBytes(new Uint8Array(left), new Uint8Array(right));
+  }
+  if (ArrayBuffer.isView(left) && ArrayBuffer.isView(right)) {
+    if (left.constructor !== right.constructor || left.byteLength !== right.byteLength) {
+      return false;
+    }
+    return sameBytes(
+      new Uint8Array(left.buffer, left.byteOffset, left.byteLength),
+      new Uint8Array(right.buffer, right.byteOffset, right.byteLength),
+    );
+  }
+  if (left instanceof Map && right instanceof Map) {
+    if (left.size !== right.size) {
+      return false;
+    }
+    seen.set(left, right);
+    const leftEntries = Array.from(left.entries());
+    const rightEntries = Array.from(right.entries());
+    for (let index = 0; index < leftEntries.length; index += 1) {
+      const leftEntry = leftEntries[index];
+      const rightEntry = rightEntries[index];
+      if (
+        leftEntry === undefined ||
+        rightEntry === undefined ||
+        !sameLeafValue(leftEntry[0], rightEntry[0], seen) ||
+        !sameLeafValue(leftEntry[1], rightEntry[1], seen)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (left instanceof Set && right instanceof Set) {
+    if (left.size !== right.size) {
+      return false;
+    }
+    seen.set(left, right);
+    const leftValues = Array.from(left.values());
+    const rightValues = Array.from(right.values());
+    for (let index = 0; index < leftValues.length; index += 1) {
+      if (!sameLeafValue(leftValues[index], rightValues[index], seen)) {
+        return false;
+      }
+    }
+    return true;
   }
   const leftRec = asRecord(left);
   const rightRec = asRecord(right);
@@ -2301,13 +2357,10 @@ function sameLeafValue(
     return false;
   }
   seen.set(left, right);
-  const plain = isPlainLeafObject(left);
   return keys.every(
     (key) =>
       Object.prototype.hasOwnProperty.call(rightRec, key) &&
-      (plain
-        ? sameLeafValue(leftRec[key], rightRec[key], seen)
-        : Object.is(leftRec[key], rightRec[key])),
+      sameLeafValue(leftRec[key], rightRec[key], seen),
   );
 }
 
@@ -2343,7 +2396,7 @@ function cloneLeafValue(value: unknown, seen = new WeakMap<object, unknown>()): 
     const out = new Map<unknown, unknown>();
     seen.set(value, out);
     for (const [k, v] of value.entries()) {
-      out.set(k, cloneLeafValue(v, seen));
+      out.set(cloneLeafValue(k, seen), cloneLeafValue(v, seen));
     }
     return out;
   }
@@ -2359,28 +2412,26 @@ function cloneLeafValue(value: unknown, seen = new WeakMap<object, unknown>()): 
     return value.slice(0);
   }
   if (ArrayBuffer.isView(value)) {
-    return value;
+    const sliced = value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
+    if (value instanceof DataView) {
+      return new DataView(sliced);
+    }
+    if (typeof value.constructor === 'function') {
+      return Reflect.construct(value.constructor, [sliced]);
+    }
+    return new Uint8Array(sliced);
   }
   const proto = Reflect.getPrototypeOf(value);
   const current = asRecord(value);
   if (current === null) {
     return value;
   }
-  if (proto === Object.prototype || proto === null) {
-    const out: Record<string, unknown> = proto === null ? Object.create(null) : {};
-    seen.set(value, out);
-    for (const key of Object.keys(current)) {
-      out[key] = cloneLeafValue(current[key], seen);
-    }
-    return out;
+  const out: object = proto === Object.prototype ? {} : Object.create(proto);
+  seen.set(value, out);
+  for (const key of Object.keys(current)) {
+    defineOwnLeafProperty(out, key, cloneLeafValue(current[key], seen));
   }
-  try {
-    const out: unknown = Object.assign(Object.create(proto), current);
-    seen.set(value, out);
-    return out;
-  } catch {
-    return value;
-  }
+  return out;
 }
 
 /**
