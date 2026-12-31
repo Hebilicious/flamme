@@ -13,7 +13,7 @@ export type RouterCodegenModule = typeof RouterCodegen;
 let cached: Promise<RouterCodegenModule | undefined> | undefined;
 
 const MISSING_ROUTER_PATTERN =
-  /(?:Cannot find (?:package|module)|Failed to resolve import)\s+['"]@flamme-graphql\/router(?:\/codegen)?['"]/u;
+  /(?:Cannot find (?:package|module)|Failed to resolve import)\s+['"](?:[^'"]*[/\\])?@flamme-graphql[/\\]router(?:[/\\](?:dist[/\\])?codegen(?:\.[cm]?js)?)?['"]/u;
 
 function isMissingRouterModule(error: unknown): boolean {
   let current: unknown = error;

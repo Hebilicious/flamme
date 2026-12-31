@@ -29,6 +29,11 @@ function orNone(text: string): string {
   return text.length === 0 ? '(none)' : text;
 }
 
+/** Pads `value` to `width`, guaranteeing at least two trailing spaces before the next column. */
+function padColumn(value: string, width = KEY_COLUMN): string {
+  return value.length + 2 > width ? `${value}  ` : value.padEnd(width);
+}
+
 /** `label` in the label column, padded for the value column. */
 function line(label: string, value: string): string {
   return `${label.padEnd(LABEL)}${value}`;
@@ -206,7 +211,7 @@ export function formatReferences(
   }
   for (const entry of references.references) {
     lines.push(
-      `  ${entry.document.padEnd(KEY_COLUMN)}${entry.file}:${entry.line}:${entry.column}  ${entry.kind}`,
+      `  ${padColumn(entry.document)}${entry.file}:${entry.line}:${entry.column}  ${entry.kind}`,
     );
   }
   return lines;
@@ -239,9 +244,7 @@ export function formatUsage(report: SchemaUsageOutput): readonly string[] {
         tags.push(`aliases=${entry.aliases.join(',')}`);
       }
       const suffix = tags.length === 0 ? '' : `  ${tags.join(' ')}`;
-      lines.push(
-        `${prefix}${entry.coordinate.padEnd(KEY_COLUMN)}${entry.type}  ${status}${suffix}`,
-      );
+      lines.push(`${prefix}${padColumn(entry.coordinate)}${entry.type}  ${status}${suffix}`);
       for (const site of entry.sites) {
         const aliasText = site.alias === undefined ? '' : ` as ${site.alias}`;
         const opsText = site.operations.length === 0 ? '' : `  ops=[${site.operations.join(', ')}]`;
@@ -263,7 +266,7 @@ export function formatUsage(report: SchemaUsageOutput): readonly string[] {
         for (const site of overlap.operations) {
           const siteArgs = site.args === '' ? '' : `(${site.args})`;
           lines.push(
-            `    ${site.operation.padEnd(KEY_COLUMN)}${site.file}:${site.line}:${site.column}  ${overlap.field}${siteArgs}`,
+            `    ${padColumn(site.operation)}${site.file}:${site.line}:${site.column}  ${overlap.field}${siteArgs}`,
           );
         }
       }
