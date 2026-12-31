@@ -1771,13 +1771,14 @@ module beside the page:
 Three separate mechanisms share the word "injection"; they are specified separately because they fail
 differently.
 
-**(a) Transitive inclusion into `raw`.** When document `D` spreads fragment `F`, `D`'s `raw` contains the
-printed `F` definition and, transitively, every fragment `F` spreads. `raw` holds the operation plus all
-transitively referenced fragments, sorted by definition name and joined with a blank line, with a trailing
-newline; `hash` is the sha256 of `raw` exactly as stored, trailing newline included `[houdini-architecture.md B.4]`. Fragment *definitions are
-never textually injected into application source*: the parent's source keeps `...SpriteInfo` and the
-artifact carries the resolved set. This is essential for colocation, because the fragment lives in a
-component file the parent never imports.
+**(a) Transitive inclusion into `raw`.** When an operation `D` spreads fragment `F`, `D`'s `raw` contains the
+printed `F` definition and, transitively, every fragment `F` spreads. `raw` holds the minified single-line
+operation plus all transitively referenced fragments, sorted by definition name and joined with a single
+space, with no trailing newline; `hash` is the sha256 of the exact printed bytes `[houdini-architecture.md B.4]`.
+Fragment artifacts emit `raw: ""` (while keeping their deterministic `hash` and exporting a shared wire SDL
+string `_r` for operations to compose). Fragment *definitions are never textually injected into application source*:
+the parent's source keeps `...SpriteInfo` and the artifact carries the resolved set. This is essential for
+colocation, because the fragment lives in a component file the parent never imports.
 
 With `inlineLeafFragments: true`, the printer can replace a field's sole spread with the
 fragment's leaf fields when the type condition matches the declared field type. The spread and
@@ -1993,7 +1994,9 @@ resolves to the second signature and yields `never`, so passing it to a hook is 
 wildcard-to-`any` shim, keyed by each file's actual basename (or shortest unique trailing path
 suffix when multiple folders share a basename) with both named and default exports. Sibling relative
 imports of files that share a basename across folders are typed by `@flamme-graphql/content-mapper`
-or `flamme generate --declarations` sidecars:
+or `flamme generate --declarations` sidecars. It also declares a global `interface FlammeFragmentRegistry`
+mapping fragments authored in `.ts`/`.tsx`/`.js` modules to their generated `$data`, `$unmasked`, and
+`$key` artifact types so `.gql` and `.vue` `<fragment>` spreads resolve them under `tsc`:
 
 ```ts
 declare module '*/Info.gql' {
@@ -2991,8 +2994,9 @@ export interface CacheConfig {
   `keyFieldsForType` resolves `config.keys[type]` → `config.defaultKeys` → `['id']` **filtered to fields
   the type actually has** (plus `"__typename"` for singleton keying; unknown fields in `config.types[T].keys`
   emit `FLM1082` warning); the *merge* of schema `@key` and `config.types[T].keys` happens in the
-  compiler, which emits the resulting map as `runtime/index.ts#cacheKeys` (§4.7) so the runtime needs no
-  schema and no duplicate configuration `[houdini-architecture.md D]`.
+  compiler, which emits only types whose resolved keys differ from `defaultKeys` (including explicit
+  `keys: []` opt-outs, `@key` directives, or custom `config.types[T].keys`) as `runtime/index.ts#cacheKeys`
+  (§4.7) so the runtime falls back to `defaultKeys` cleanly without false missing-key warnings `[houdini-architecture.md D]`.
   * When the filter leaves no key field at all, the type is **embedded** (§4.5.1): `computeID` is never
     called for it, its payload is inlined in the parent record, and no record is created. This is the
     normal path for `SpeciesSprites`, `SpeciesMove`, `PageInfo` and the edge/connection types of the PoC.
