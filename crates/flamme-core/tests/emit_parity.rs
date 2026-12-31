@@ -1144,3 +1144,30 @@ type Query {
         "partial match against composite defaultKeys must be emitted:\n{composite_runtime}"
     );
 }
+
+#[test]
+fn standalone_emit_artifact_and_emit_runtime_index_share_sel_contract() {
+    let config = RustConfig::default();
+    let schema = build_schema_index(
+        "type Query { ping: String }",
+        &SchemaIndexOptions::default(),
+        "schema.graphql",
+    )
+    .expect("schema builds");
+    let runtime = emit::emit_runtime_index(&schema, &config);
+    assert!(
+        runtime.contains("export function _sel("),
+        "standalone emit_runtime_index must export _sel for standalone emit_artifact:\n{runtime}"
+    );
+    let doc = stub_document("Ping", ArtifactKind::Query, "abc", "query Ping{ping}");
+    let conditional = std::collections::HashSet::new();
+    let artifact = emit::emit_artifact(&doc, &schema, &config, &conditional);
+    assert!(
+        artifact.contains("import { _sel } from '../runtime/index.js'"),
+        "standalone emit_artifact imports _sel:\n{artifact}"
+    );
+    assert!(
+        !artifact.contains("_sf"),
+        "standalone emit_artifact disables cross-artifact _sf sharing:\n{artifact}"
+    );
+}

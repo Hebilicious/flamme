@@ -303,10 +303,14 @@ describe('the generated tree', () => {
   it('prints minified operation wire raw, omits fragment raw, and hashes untrimmed bytes deterministically', () => {
     const infoDoc = compiled.document('Info');
     const spriteDoc = compiled.document('SpriteInfo');
+    const expectedInfoHash = 'e7c813233d5878bf5e3e345358b0c224f3cbf9bca497cfce062509021426604c';
+    const expectedSpriteHash = '3b7c86643603b4d0b687fc8f0b90e76493af9ad4c9a49f09caca2dcd44aa7146';
     expect(infoDoc.raw).not.toContain('\n');
     expect(infoDoc.raw).toContain('query Info($id: Int! = 1,');
-    expect(infoDoc.hash).toBe(hashDocument(infoDoc.raw));
-    expect(spriteDoc.hash).toBe(hashDocument(spriteDoc.raw));
+    expect(infoDoc.hash).toBe(expectedInfoHash);
+    expect(spriteDoc.hash).toBe(expectedSpriteHash);
+    expect(hashDocument(infoDoc.raw)).toBe(expectedInfoHash);
+    expect(hashDocument(spriteDoc.raw)).toBe(expectedSpriteHash);
     expect(hashDocument('\n')).toBe(
       '01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b',
     );
@@ -314,9 +318,9 @@ describe('the generated tree', () => {
       'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     );
     const infoArtifact = files.get('artifacts/Info.ts') ?? '';
-    expect(infoArtifact).toContain(`"hash": "${infoDoc.hash}"`);
+    expect(infoArtifact).toContain(`"hash": "${expectedInfoHash}"`);
     const spriteArtifact = files.get('artifacts/SpriteInfo.ts') ?? '';
-    expect(spriteArtifact).toContain(`"hash": "${spriteDoc.hash}"`);
+    expect(spriteArtifact).toContain(`"hash": "${expectedSpriteHash}"`);
     expect(spriteArtifact).toContain('"raw": ""');
   });
 
