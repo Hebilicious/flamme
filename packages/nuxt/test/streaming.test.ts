@@ -448,6 +448,52 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(original.headers.get('content-length')).toBe('32');
   });
 
+  it('defers Node non-deferred disposal past middleware return until event.node.res finish', async () => {
+    const res = new EventEmitter();
+    const ssrEvent = { context: {}, node: { res } };
+    const serverApp = nuxtApp();
+    const serverFlamme = installFlamme(serverApp, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      ssrEvent,
+      onRequestEnd: (end) => onResponseEnd(ssrEvent, end),
+      fetch: () => {
+        const response = new Response(
+          JSON.stringify({
+            data: { species: { __typename: 'Species', id: 1, name: 'Squirtle' } },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    let siblingSpecies: string | undefined;
+    serverApp.hook('app:rendered', () => {
+      siblingSpecies = serverFlamme.client.readQuery(pageArtifact, {}).data?.species?.name;
+    });
+
+    const original = new Response('<html><body>Squirtle</body></html>', {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-length': '34' },
+    });
+    const result = await flammeStreamingMiddleware(ssrEvent, async () => {
+      await serverFlamme.client.query(pageArtifact, { variables: {} });
+      await serverApp.call('app:rendered');
+      return original;
+    });
+
+    expect(result).toBe(original);
+    expect(siblingSpecies).toBe('Squirtle');
+    expect(serverFlamme.client.readQuery(pageArtifact, {}).data?.species?.name).toBe('Squirtle');
+
+    res.emit('finish');
+    expect(() => serverFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
+  });
+
   it('keeps the client readable across sibling app:rendered hooks and disposes on pure Web/H3 middleware completion without node.res', async () => {
     const webAbort = new AbortController();
     const ssrEvent = { context: {}, req: { signal: webAbort.signal } };
@@ -522,11 +568,13 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     });
 
     await serverFlamme.client.query(pageArtifact, { variables: {} });
+    const renderGate = gate();
     const encoder = new TextEncoder();
     const wrapped = await flammeStreamingMiddleware(ssrEvent, () => {
       const shellStream = new ReadableStream<Uint8Array>({
         async start(controller) {
           controller.enqueue(encoder.encode('<html><body><div>Charmander</div>'));
+          await renderGate.promise;
           await serverApp.call('app:rendered');
           controller.enqueue(encoder.encode('</body></html>'));
           controller.close();
@@ -541,7 +589,12 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     if (!(wrapped instanceof Response)) {
       throw new Error('expected Web Response from middleware');
     }
-    const html = await wrapped.text();
+    expect(siblingSpecies).toBeUndefined();
+    expect(serverFlamme.client.readQuery(pageArtifact, {}).data?.species?.name).toBe('Charmander');
+
+    const textPromise = wrapped.text();
+    renderGate.resolve();
+    const html = await textPromise;
     expect(html).toBe('<html><body><div>Charmander</div></body></html>');
     expect(siblingSpecies).toBe('Charmander');
     expect(() => serverFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
