@@ -63,11 +63,7 @@ import type * as ListsModule from './lists.js';
 import type { ListManager } from './lists.js';
 import { fromSerializedPage, toSerializedPage } from './page-lite.js';
 import { getPagesSync } from './page-handlers.js';
-import {
-  syncApplyStreamListPatches,
-  syncListsModule,
-  syncOptimisticModule,
-} from '../sync-fallbacks.js';
+import { syncListsModule, syncOptimisticModule } from '../sync-fallbacks.js';
 import type * as OptimisticModule from '../optimistic.js';
 import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
@@ -90,6 +86,17 @@ const SNAPSHOT_VERSION = 2;
 /** The default clock: only time-based staleness and `fetchedAt` read it. */
 function systemClock(): number {
   return Date.now();
+}
+
+/** The mutable inner map for one record, created on demand (the rename of §7.14 needs it). */
+function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map<string, V> {
+  const existing = table.get(recordId);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const created = new Map<string, V>();
+  table.set(recordId, created);
+  return created;
 }
 
 /** Distinguishes absent fields, `null`, empty lists, and populated lists for SSR stream ownership. */
@@ -134,19 +141,6 @@ export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
     loadedListsMod = await import('./lists.js');
   }
   return cache.lists;
-}
-
-const streamItemsAppliers = new WeakMap<
-  Cache,
-  (validated: readonly SerializedStreamListPatch[]) => readonly RecordId[]
->();
-
-/** Applies pre-validated `@stream` list patches onto `cache`'s base layer without exposing an internal method on `Cache`. */
-export function applyValidatedStreamItems(
-  cache: Cache,
-  validated: readonly SerializedStreamListPatch[],
-): readonly RecordId[] {
-  return streamItemsAppliers.get(cache)?.(validated) ?? [];
 }
 
 /** Returns the `@optimisticKey` module synchronously when already loaded or outside browser prod. */
@@ -276,7 +270,6 @@ export class Cache {
         config.gc?.onEvict?.(records);
       },
     });
-    streamItemsAppliers.set(this, (items) => this.#applyValidatedStreamItems(items));
   }
 
   /** Monotonic; bumped once per notification flush (§6.6). */
@@ -538,13 +531,59 @@ export class Cache {
    * dangling generated id behind.
    */
   remapOptimistic(from: RecordId, to: RecordId, layer: CacheLayer): boolean {
-    const mod = getOptimisticSync();
-    if (mod === null) {
+    if (from === to || this.storage.isDetached(layer)) {
       return false;
     }
-    return mod.remapOptimisticRecord(this, from, to, layer, (records) => {
-      this.#markRecordsDirty(records);
-    });
+    const fields = layer.fields.get(from);
+    const links = layer.links.get(from);
+    const found = !layer.deleted.has(from) && (fields !== undefined || links !== undefined);
+
+    if (fields !== undefined) {
+      const target = recordMap(layer.fields, to);
+      for (const [field, value] of fields) {
+        if (!target.has(field)) {
+          target.set(field, value);
+        }
+      }
+      layer.fields.delete(from);
+    }
+    if (links !== undefined) {
+      const target = recordMap(layer.links, to);
+      for (const [field, value] of links) {
+        if (!target.has(field)) {
+          target.set(field, value);
+        }
+      }
+      layer.links.delete(from);
+    }
+
+    for (const linkMap of layer.links.values()) {
+      for (const [field, value] of linkMap) {
+        if (value === from) {
+          linkMap.set(field, to);
+          continue;
+        }
+        if (Array.isArray(value) && value.includes(from)) {
+          linkMap.set(
+            field,
+            value.map((id) => (id === from ? to : id)),
+          );
+        }
+      }
+    }
+    for (const fieldMap of layer.fields.values()) {
+      for (const [field, value] of fieldMap) {
+        if (value === from) {
+          fieldMap.set(field, to);
+        }
+      }
+    }
+    layer.deleted.delete(from);
+    if (layer === this.storage.baseLayer()) {
+      this.storage.markDirty([...layer.fields.keys(), ...layer.links.keys(), from, to]);
+    }
+    this.#markRecordsDirty([from, to]);
+    return found;
   }
 
   /**
@@ -956,30 +995,12 @@ export class Cache {
       pages: delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget),
       fetchedAt: fetchedAt ?? 0,
     };
+    const validatedStreamItems =
+      delta.streamItems === undefined
+        ? []
+        : validateStreamListPatches(delta.streamItems, limits, budget);
     const touched = new Set<RecordId>();
     this.#restorePreserve(validated, 'field', touched, false);
-    if (!BROWSER_PROD && delta.streamItems !== undefined) {
-      for (const id of syncApplyStreamListPatches(
-        this,
-        delta.streamItems,
-        options.limits,
-        budget,
-      )) {
-        touched.add(id);
-      }
-    }
-    if (fetchedAt !== undefined) {
-      this.stale.setSnapshotTime(fetchedAt);
-    }
-    if (touched.size > 0) {
-      this.#markRecordsDirty(touched);
-    }
-  }
-
-  #applyValidatedStreamItems(
-    validatedStreamItems: readonly SerializedStreamListPatch[],
-  ): readonly RecordId[] {
-    const touched = new Set<RecordId>();
     const base = this.storage.baseLayer();
     for (const listPatch of validatedStreamItems) {
       const ownershipKey = `${listPatch.recordId}\0${listPatch.fieldKey}`;
@@ -1032,10 +1053,12 @@ export class Cache {
       }
       touched.add(listPatch.recordId);
     }
+    if (fetchedAt !== undefined) {
+      this.stale.setSnapshotTime(fetchedAt);
+    }
     if (touched.size > 0) {
       this.#markRecordsDirty(touched);
     }
-    return [...touched];
   }
 
   /** Delivers pending notifications now instead of on the next microtask (§6.6). */
@@ -1630,7 +1653,7 @@ interface ValidatedSnapshot {
   readonly fetchedAt: number;
 }
 
-export interface PayloadBudget {
+interface PayloadBudget {
   bytes: number;
   readonly maxBytes: number;
 }
@@ -1940,12 +1963,6 @@ function validatePages(
   return out;
 }
 
-export function resolveSnapshotLimits(
-  limits: SnapshotLimits | undefined,
-): Readonly<Required<SnapshotLimits>> {
-  return resolveLimits(limits);
-}
-
 function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<SnapshotLimits>> {
   if (limits === undefined) {
     return DEFAULT_SNAPSHOT_LIMITS;
@@ -1975,7 +1992,93 @@ function spliceStreamItems(
   return list;
 }
 
-export function validateInlineValue(
+function validateStreamListPatches(
+  value: unknown,
+  limits: Readonly<Required<SnapshotLimits>>,
+  budget: PayloadBudget,
+): readonly SerializedStreamListPatch[] {
+  if (!Array.isArray(value)) {
+    fail(SNAPSHOT_VERSION, 'the streamItems table is not an array');
+  }
+  checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
+  chargeBytes(budget, 2);
+  const out: SerializedStreamListPatch[] = [];
+  for (const entry of value) {
+    const patch = asObject(entry);
+    if (patch === null) {
+      fail(SNAPSHOT_VERSION, 'a streamItems entry is not an object');
+    }
+    const recordId = patch['recordId'];
+    const fieldKey = patch['fieldKey'];
+    const label = patch['label'];
+    const index = patch['index'];
+    const storage = patch['storage'];
+    const items = patch['items'];
+    const done = patch['done'];
+    const path = patch['path'];
+    if (
+      typeof recordId !== 'string' ||
+      typeof fieldKey !== 'string' ||
+      typeof label !== 'string' ||
+      typeof index !== 'number' ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      (storage !== 'links' && storage !== 'values') ||
+      !Array.isArray(items) ||
+      typeof done !== 'boolean' ||
+      !Array.isArray(path)
+    ) {
+      fail(SNAPSHOT_VERSION, 'a streamItems entry has an invalid shape');
+    }
+    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
+    checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
+    checkLimit('maxStringLength', label.length, limits.maxStringLength);
+    checkLimit('maxCollectionLength', items.length, limits.maxCollectionLength);
+    chargeString(budget, recordId);
+    chargeString(budget, fieldKey);
+    chargeString(budget, label);
+    chargeBytes(budget, 2);
+    if (storage === 'links') {
+      for (const item of items) {
+        if (item === null) {
+          chargeBytes(budget, 4);
+          continue;
+        }
+        if (typeof item !== 'string') {
+          fail(
+            SNAPSHOT_VERSION,
+            `streamItems "${recordId}.${fieldKey}" links must be strings or null`,
+          );
+        }
+        checkLimit('maxStringLength', item.length, limits.maxStringLength);
+        chargeString(budget, item);
+      }
+    } else {
+      for (const item of items) {
+        validateInlineValue(item, limits, 0, budget);
+      }
+    }
+    out.push({
+      recordId,
+      fieldKey,
+      path: path.filter(
+        (step): step is string | number => typeof step === 'string' || typeof step === 'number',
+      ),
+      label,
+      ...(typeof patch['wireLabel'] === 'string' ? { wireLabel: patch['wireLabel'] } : {}),
+      ...(typeof patch['ownerFragment'] === 'string'
+        ? { ownerFragment: patch['ownerFragment'] }
+        : {}),
+      index,
+      storage,
+      items: [...items],
+      done,
+    });
+  }
+  return out;
+}
+
+function validateInlineValue(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
   depth: number,
@@ -2044,16 +2147,16 @@ function utf8ByteLength(text: string): number {
   return bytes;
 }
 
-export function chargeBytes(budget: PayloadBudget, delta: number): void {
+function chargeBytes(budget: PayloadBudget, delta: number): void {
   budget.bytes += delta;
   checkLimit('maxBytes', budget.bytes, budget.maxBytes);
 }
 
-export function chargeString(budget: PayloadBudget, text: string): void {
+function chargeString(budget: PayloadBudget, text: string): void {
   chargeBytes(budget, utf8ByteLength(text) + 2);
 }
 
-export function checkLimit(limit: SnapshotLimitKey, actual: number, max: number): void {
+function checkLimit(limit: SnapshotLimitKey, actual: number, max: number): void {
   if (actual > max) {
     throw new SnapshotLimitExceededError(
       `Cannot hydrate the cache: snapshot exceeded ${limit} (${actual} > ${max}). The cache was left untouched.`,
@@ -2072,10 +2175,6 @@ function asObject(value: unknown): Record<string, unknown> | null {
 /** The leading `major` of a semver-ish version string, or the whole string when it has none. */
 function major(version: string): string {
   return version.split('.')[0] ?? version;
-}
-
-export function failSnapshot(problem: string): never {
-  fail(SNAPSHOT_VERSION, problem);
 }
 
 /** Raises the one typed error `hydrate` has for a snapshot it cannot trust (§6.10 rule 7). */

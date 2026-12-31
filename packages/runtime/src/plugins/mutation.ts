@@ -6,7 +6,7 @@
  * cache. On confirmation, `end` remaps any `@optimisticKey` sites, applies `@list` operations onto
  * the base layer via `cache.lists`, and resolves the optimistic layer (or rolls it back on failure).
  */
-import type { Artifact, SubscriptionSelection, Variables } from '../artifact.js';
+import { hasOptimisticKeys, type Artifact, type Variables } from '../artifact.js';
 import type { Cache, CacheLayer } from '../cache.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
@@ -22,27 +22,6 @@ import { artifactHasLists } from '../cache/list-keys.js';
 import { discardOverlay } from '../cache/storage.js';
 import { DEV, devWarn } from '../dev.js';
 import type * as OptimisticModule from '../optimistic.js';
-
-function selectionHasOptimisticKey(selection: SubscriptionSelection): boolean {
-  for (const spec of Object.values(selection.fields ?? {})) {
-    if (spec.optimisticKey === true) {
-      return true;
-    }
-    if (spec.selection !== undefined && selectionHasOptimisticKey(spec.selection)) {
-      return true;
-    }
-    for (const branch of Object.values(spec.abstractFields ?? {})) {
-      if (selectionHasOptimisticKey(branch)) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-function hasOptimisticKeys(artifact: Artifact): boolean {
-  return artifact.optimisticKeys === true || selectionHasOptimisticKey(artifact.selection);
-}
 
 /** `true` when a mutation request failed: aborted, a transport error, or errors with no data. */
 function failed(

@@ -6,7 +6,7 @@
  */
 import * as lists from './cache/lists.js';
 import * as pages from './cache/pages.js';
-import { DeferredOccurrenceTracker, applyStreamListPatches } from './deferred-tracker.js';
+import { DeferredOccurrenceTracker } from './deferred-tracker.js';
 import { cacheDeferredState } from './incremental.js';
 import * as incrementalRunner from './incremental-runner.js';
 import * as missing from './missing.js';
@@ -38,7 +38,6 @@ export function syncOptimisticModule(): typeof optimistic {
 }
 
 export {
-  applyStreamListPatches as syncApplyStreamListPatches,
   cacheDeferredState as syncCacheDeferredState,
   createSsrDeferredStream as syncCreateSsrDeferredStream,
 };

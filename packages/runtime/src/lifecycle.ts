@@ -214,8 +214,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     });
   }
 
-  /** A plain one-shot leader can settle a complete payload with one masked read. Joined,
-   * incremental and failed responses resume at afterNetwork with the original layer and epoch. */
+  /** A plain non-optimistic one-shot leader writes directly to the base layer and settles with one
+   * masked read. Joined, incremental and failed responses resume at afterNetwork with the original epoch. */
   static async mutate<T>(
     this: void,
     client: Client,

@@ -16,11 +16,12 @@
  * if (isOptimisticId(String(item.id))) // the server has not answered yet
  * ```
  *
- * `stampOptimisticKeys` walks the payload without mutating the caller's object, and
- * `remapOptimisticRecord` moves stamped records to their confirmed server ids inside the layer.
+ * Nothing here reads the cache or the client: `stampOptimisticKeys` is a pure walk over the payload,
+ * so the mutation plugin stays the only place that writes a layer.
  */
-import type { Artifact, RecordId, SubscriptionSelection } from './artifact.js';
-import type { Cache, CacheLayer } from './cache.js';
+import { hasOptimisticKeys, type Artifact, type SubscriptionSelection } from './artifact.js';
+
+export { hasOptimisticKeys };
 
 /** The prefix of a generated id value: `@@optimistic:1`. */
 export const OPTIMISTIC_ID_PREFIX = '@@optimistic:';
@@ -79,11 +80,6 @@ export function stampOptimisticKeys(artifact: Artifact, data: unknown): StampedO
   return { data: stamped, sites };
 }
 
-/** `true` when the document marks a field with `@optimisticKey` (artifact flag or field flag). */
-export function hasOptimisticKeys(artifact: Artifact): boolean {
-  return artifact.optimisticKeys === true || selectionHasOptimisticKey(artifact.selection);
-}
-
 /** The record id a stamped site produces: `Species:@@optimistic:1`. */
 export function optimisticRecordId(site: OptimisticKeySite): string {
   return `${site.type}:${site.value}`;
@@ -112,24 +108,6 @@ export function valueAtPath(data: unknown, path: readonly (string | number)[]): 
 /** A field with no usable value yet: absent, `null`, or the empty string a form supplies. */
 function isUnresolved(value: unknown): boolean {
   return value === undefined || value === null || value === '';
-}
-
-/** `true` when this selection (or a branch of it) marks a field with `@optimisticKey`. */
-function selectionHasOptimisticKey(selection: SubscriptionSelection): boolean {
-  for (const spec of Object.values(selection.fields ?? {})) {
-    if (spec.optimisticKey === true) {
-      return true;
-    }
-    if (spec.selection !== undefined && selectionHasOptimisticKey(spec.selection)) {
-      return true;
-    }
-    for (const branch of Object.values(spec.abstractFields ?? {})) {
-      if (selectionHasOptimisticKey(branch)) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 /** Walks one field value: an array of records is walked element by element, path index included. */
@@ -189,81 +167,6 @@ function walkRecord(
     }
   }
   return cloned;
-}
-
-/**
- * Renames one record to another inside an open layer, rewriting every reference (§7.14).
- */
-export function remapOptimisticRecord(
-  cache: Cache,
-  from: RecordId,
-  to: RecordId,
-  layer: CacheLayer,
-  markRecordsDirty: (records: readonly RecordId[]) => void,
-): boolean {
-  if (from === to || cache.storage.isDetached(layer)) {
-    return false;
-  }
-  const fields = layer.fields.get(from);
-  const links = layer.links.get(from);
-  const found = !layer.deleted.has(from) && (fields !== undefined || links !== undefined);
-
-  if (fields !== undefined) {
-    const target = recordMap(layer.fields, to);
-    for (const [field, value] of fields) {
-      if (!target.has(field)) {
-        target.set(field, value);
-      }
-    }
-    layer.fields.delete(from);
-  }
-  if (links !== undefined) {
-    const target = recordMap(layer.links, to);
-    for (const [field, value] of links) {
-      if (!target.has(field)) {
-        target.set(field, value);
-      }
-    }
-    layer.links.delete(from);
-  }
-
-  for (const linkMap of layer.links.values()) {
-    for (const [field, value] of linkMap) {
-      if (value === from) {
-        linkMap.set(field, to);
-        continue;
-      }
-      if (Array.isArray(value) && value.includes(from)) {
-        linkMap.set(
-          field,
-          value.map((id) => (id === from ? to : id)),
-        );
-      }
-    }
-  }
-  for (const fieldMap of layer.fields.values()) {
-    for (const [field, value] of fieldMap) {
-      if (value === from) {
-        fieldMap.set(field, to);
-      }
-    }
-  }
-  layer.deleted.delete(from);
-  if (layer === cache.storage.baseLayer()) {
-    cache.storage.markDirty([...layer.fields.keys(), ...layer.links.keys(), from, to]);
-  }
-  markRecordsDirty([from, to]);
-  return found;
-}
-
-function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map<string, V> {
-  const existing = table.get(recordId);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const created = new Map<string, V>();
-  table.set(recordId, created);
-  return created;
 }
 
 /** The object view of a payload value, or `null`; the one place this module narrows `unknown`. */

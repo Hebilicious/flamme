@@ -26,23 +26,13 @@ import type {
   SubscriptionSelection,
 } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
-import {
-  applyValidatedStreamItems,
-  chargeBytes,
-  chargeString,
-  checkLimit,
-  failSnapshot,
-  resolveSnapshotLimits,
-  validateInlineValue,
-  type PayloadBudget,
-} from './cache/index.js';
-import { evaluateKey, isRecord } from './cache/keys.js';
+import { evaluateKey } from './cache/keys.js';
 import type { Client, GraphQLResponseError } from './client.js';
 import { evaluateValue } from './directives.js';
 import { NO_DEFERRED } from './deferred-lite.js';
 import { isPending } from './loading.js';
 import { readDocument } from './reader.js';
-import type { HydrateOptions, SnapshotLimits } from './serialize.js';
+import type { HydrateOptions } from './serialize.js';
 import type {
   SerializedDeferredSettlement,
   SerializedStreamListPatch,
@@ -1391,13 +1381,11 @@ export class DeferredOccurrenceTracker {
           ...(patch.links === undefined ? {} : { links: patch.links }),
           ...(patch.lists === undefined ? {} : { lists: patch.lists }),
           ...(patch.pages === undefined ? {} : { pages: patch.pages }),
+          ...(hasStreamItems ? { streamItems: patch.streamItems } : {}),
           ...(patch.fetchedAt === undefined ? {} : { fetchedAt: patch.fetchedAt }),
         },
         options,
       );
-      if (hasStreamItems && patch.streamItems !== undefined) {
-        applyStreamListPatches(client.cache, patch.streamItems, options?.limits);
-      }
     }
     if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
       for (const [recordId, fieldKey] of preExistingLists) {
@@ -1706,104 +1694,4 @@ function fragmentDeferredFieldsPresent(
     }
   }
   return false;
-}
-
-/** Validates and applies streaming SSR `@stream` list patches onto `cache`'s base layer. */
-export function applyStreamListPatches(
-  cache: Cache,
-  rawPatches: unknown,
-  limitsOption?: SnapshotLimits,
-  existingBudget?: PayloadBudget,
-): readonly RecordId[] {
-  const limits = resolveSnapshotLimits(limitsOption);
-  const budget: PayloadBudget = existingBudget ?? { bytes: 0, maxBytes: limits.maxBytes };
-  const validated = validateStreamListPatches(rawPatches, limits, budget);
-  if (validated.length === 0) {
-    return [];
-  }
-  const touched = applyValidatedStreamItems(cache, validated);
-  return touched;
-}
-
-function validateStreamListPatches(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-): readonly SerializedStreamListPatch[] {
-  if (!Array.isArray(value)) {
-    failSnapshot('the streamItems table is not an array');
-  }
-  checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
-  chargeBytes(budget, 2);
-  const out: SerializedStreamListPatch[] = [];
-  for (const entry of value) {
-    const patch = isRecord(entry) ? entry : null;
-    if (patch === null) {
-      failSnapshot('a streamItems entry is not an object');
-    }
-    const recordId = patch['recordId'];
-    const fieldKey = patch['fieldKey'];
-    const label = patch['label'];
-    const index = patch['index'];
-    const storage = patch['storage'];
-    const items = patch['items'];
-    const done = patch['done'];
-    const path = patch['path'];
-    if (
-      typeof recordId !== 'string' ||
-      typeof fieldKey !== 'string' ||
-      typeof label !== 'string' ||
-      typeof index !== 'number' ||
-      !Number.isInteger(index) ||
-      index < 0 ||
-      (storage !== 'links' && storage !== 'values') ||
-      !Array.isArray(items) ||
-      typeof done !== 'boolean' ||
-      !Array.isArray(path)
-    ) {
-      failSnapshot('a streamItems entry has an invalid shape');
-    }
-    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
-    checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
-    checkLimit('maxStringLength', label.length, limits.maxStringLength);
-    checkLimit('maxCollectionLength', items.length, limits.maxCollectionLength);
-    chargeString(budget, recordId);
-    chargeString(budget, fieldKey);
-    chargeString(budget, label);
-    chargeBytes(budget, 2);
-    if (storage === 'links') {
-      for (const item of items) {
-        if (item === null) {
-          chargeBytes(budget, 4);
-          continue;
-        }
-        if (typeof item !== 'string') {
-          failSnapshot(`streamItems "${recordId}.${fieldKey}" links must be strings or null`);
-        }
-        checkLimit('maxStringLength', item.length, limits.maxStringLength);
-        chargeString(budget, item);
-      }
-    } else {
-      for (const item of items) {
-        validateInlineValue(item, limits, 0, budget);
-      }
-    }
-    out.push({
-      recordId,
-      fieldKey,
-      path: path.filter(
-        (step): step is string | number => typeof step === 'string' || typeof step === 'number',
-      ),
-      label,
-      ...(typeof patch['wireLabel'] === 'string' ? { wireLabel: patch['wireLabel'] } : {}),
-      ...(typeof patch['ownerFragment'] === 'string'
-        ? { ownerFragment: patch['ownerFragment'] }
-        : {}),
-      index,
-      storage,
-      items: [...items],
-      done,
-    });
-  }
-  return out;
 }
