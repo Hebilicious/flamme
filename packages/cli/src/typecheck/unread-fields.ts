@@ -261,8 +261,13 @@ async function mapWithConcurrency<T, R>(
   }
   const results = Array.from<R>({ length: items.length });
   let nextIndex = 0;
+  let failed = false;
+  let firstError: unknown;
   const workerCount = Math.min(Math.max(1, limit), items.length);
   const runWorker = async (): Promise<void> => {
+    if (failed) {
+      return;
+    }
     const current = nextIndex;
     if (current >= items.length) {
       return;
@@ -270,11 +275,22 @@ async function mapWithConcurrency<T, R>(
     nextIndex += 1;
     const item = items[current];
     if (item !== undefined) {
-      results[current] = await worker(item);
+      try {
+        results[current] = await worker(item);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+        return;
+      }
     }
     return runWorker();
   };
   await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  if (failed) {
+    throw firstError;
+  }
   return results;
 }
 
@@ -1115,25 +1131,19 @@ async function buildProjectFileIndexes(
   runtimeDirPosix: string,
   client: string | undefined,
 ): Promise<readonly IndexedTsProject[]> {
+  const expectedArtifactsPrefix =
+    client === undefined
+      ? `${runtimeDirPosix}/artifacts/`
+      : `${runtimeDirPosix}/${client}/artifacts/`;
   return await Promise.all(
     projects.map(async (entry) => {
       const fileNames = await entry.project.program.getSourceFileNames();
       const sourceFileSet = new Set<string>(fileNames);
       const byFrag = new Map<string, string[]>();
-      const clientArtifactsSegment = client === undefined ? undefined : `/${client}/artifacts/`;
 
       for (const fileName of fileNames) {
         const normalized = toPosixPath(fileName);
-        const isInGeneratedDir =
-          normalized.startsWith(`${runtimeDirPosix}/`) || normalized.includes('/.flamme/');
-        if (!isInGeneratedDir) {
-          continue;
-        }
-        if (
-          clientArtifactsSegment !== undefined &&
-          !normalized.includes(clientArtifactsSegment) &&
-          !normalized.endsWith(`/artifacts/${normalized.split('/').at(-1) ?? ''}`)
-        ) {
+        if (!normalized.startsWith(expectedArtifactsPrefix)) {
           continue;
         }
         const match = ARTIFACT_FILE_PATTERN.exec(normalized);
