@@ -356,20 +356,24 @@ describe('property 3 — structural sharing (§6.5)', () => {
       parent: 'Ticket:1',
     });
 
-    const first = scalarCache.read<Record<string, unknown>>({
+    interface TicketRow {
+      readonly payload: { top: string; deep: { count: number }; added?: boolean };
+      readonly items: unknown[];
+      readonly meta: TagMeta;
+      readonly nested: { readonly title: string };
+    }
+
+    const first = scalarCache.read<TicketRow>({
       selection: customScalarSelection,
       parent: 'Ticket:1',
     });
     expect(Object.isFrozen(first.data)).toBe(true);
-    expect(Object.isFrozen(first.data?.['nested'])).toBe(true);
+    expect(Object.isFrozen(first.data?.nested)).toBe(true);
+    if (first.data === null) {
+      throw new Error('expected ticket data');
+    }
 
-    const payload = first.data?.['payload'] as {
-      top: string;
-      deep: { count: number };
-      added?: boolean;
-    };
-    const items = first.data?.['items'] as unknown[];
-    const meta = first.data?.['meta'] as TagMeta;
+    const { payload, items, meta } = first.data;
 
     expect(Object.isFrozen(payload)).toBe(false);
     expect(Object.isFrozen(payload.deep)).toBe(false);
@@ -378,29 +382,29 @@ describe('property 3 — structural sharing (§6.5)', () => {
     expect(meta).toBeInstanceOf(TagMeta);
     expect(meta.label()).toBe('#urgent');
 
-    const secondSame = scalarCache.read<Record<string, unknown>>({
+    const secondSame = scalarCache.read<TicketRow>({
       selection: customScalarSelection,
       parent: 'Ticket:1',
       previous: first.data,
     });
-    expect(secondSame.data?.['payload']).toBe(payload);
-    expect(secondSame.data?.['items']).toBe(items);
-    expect(secondSame.data?.['meta']).toBe(meta);
+    expect(secondSame.data?.payload).toBe(payload);
+    expect(secondSame.data?.items).toBe(items);
+    expect(secondSame.data?.meta).toBe(meta);
 
     payload.top = 'mutated';
     payload.added = true;
     payload.deep.count = 999;
     items.push('extra');
 
-    const afterMutate = scalarCache.read<Record<string, unknown>>({
+    const afterMutate = scalarCache.read<TicketRow>({
       selection: customScalarSelection,
       parent: 'Ticket:1',
       previous: first.data,
     });
-    expect(afterMutate.data?.['payload']).toEqual({ top: 'a', deep: { count: 1 } });
-    expect(afterMutate.data?.['items']).toEqual([{ key: 'x' }, 'y']);
-    expect(afterMutate.data?.['payload']).not.toBe(payload);
-    expect(afterMutate.data?.['items']).not.toBe(items);
+    expect(afterMutate.data?.payload).toEqual({ top: 'a', deep: { count: 1 } });
+    expect(afterMutate.data?.items).toEqual([{ key: 'x' }, 'y']);
+    expect(afterMutate.data?.payload).not.toBe(payload);
+    expect(afterMutate.data?.items).not.toBe(items);
   });
 });
 
@@ -610,8 +614,9 @@ describe('the read boundary owns the values it hands out (M8)', () => {
       Reflect.set(sprites, 'front', 'mutated.png');
     }
     const third = read(cache, selection, SPECIES, { previous: first.data });
-    expect(third.data?.['sprites']).not.toBe(sprites);
-    expect(Reflect.get(third.data?.['sprites'] as object, 'front')).not.toBe('mutated.png');
+    const thirdSprites = asRecord(third.data?.['sprites']);
+    expect(thirdSprites).not.toBe(sprites);
+    expect(thirdSprites['front']).not.toBe('mutated.png');
   });
 });
 
