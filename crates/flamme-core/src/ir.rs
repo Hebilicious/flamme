@@ -26,7 +26,7 @@ use crate::graphql::ast::{
 use crate::graphql::{print_type_node, print_value};
 use crate::js::JsObject;
 use crate::paginate::{page_argument_plan, print_key_argument, CursorArgumentPlan, CURSOR_ARGUMENTS};
-use crate::schema::{list_depth, type_ref_string, SchemaIndex};
+use crate::schema::{list_depth, type_ref_string, SchemaIndex, SchemaTypeKind};
 use crate::validate::{
     DocumentIndex, PASS_THROUGH_DIRECTIVES, directive_string_argument, find_directive,
     list_fragment_action, value_node_to_graphql_value,
@@ -922,6 +922,26 @@ impl State<'_> {
                         self.deferred.push(spec.clone());
                     }
                     let mut alias_fragments: JsObject<FragmentSpec> = JsObject::new();
+                    let narrowing = is_narrowing_type_condition(
+                        &context.parent_type,
+                        &fragment.type_condition.name.value,
+                        self.schema,
+                    );
+                    let mut branch_fields: JsObject<FieldSpec> = JsObject::new();
+                    let mut branch_fragments: JsObject<FragmentSpec> = JsObject::new();
+                    let mut branch_aliases: JsObject<FragmentAliasSpec> = JsObject::new();
+                    let mut branch_sub_branches: JsObject<SubscriptionSelection> = JsObject::new();
+                    let (target_fields, target_fragments, target_aliases, target_branches) =
+                        if narrowing {
+                            (
+                                &mut branch_fields,
+                                &mut branch_fragments,
+                                &mut branch_aliases,
+                                &mut branch_sub_branches,
+                            )
+                        } else {
+                            (&mut fields, &mut fragments, &mut aliases, &mut branches)
+                        };
                     if masked && alias.is_none() {
                         let spec = FragmentSpec {
                             arguments: arguments.clone(),
@@ -932,8 +952,8 @@ impl State<'_> {
                             unbound: unbound.clone(),
                             defaults: argument_defaults.clone(),
                         };
-                        let merged = merge_fragment_spec(fragments.get(&name), &spec);
-                        fragments.insert(name.clone(), merged);
+                        let merged = merge_fragment_spec(target_fragments.get(&name), &spec);
+                        target_fragments.insert(name.clone(), merged);
                     }
                     if !context.inlining.contains(&fragment.name.value) {
                         let mut inlining = context.inlining.clone();
@@ -949,11 +969,11 @@ impl State<'_> {
                             aliasing,
                         };
                         let nested_fragments =
-                            if alias.is_some() { &mut alias_fragments } else { &mut fragments };
+                            if alias.is_some() { &mut alias_fragments } else { target_fragments };
                         inline_fragment(
-                            &mut fields,
+                            target_fields,
                             nested_fragments,
-                            &mut branches,
+                            target_branches,
                             &fragment,
                             self,
                             &inline_context,
@@ -963,11 +983,11 @@ impl State<'_> {
                             defer.clone(),
                             conditions.as_ref(),
                             alias.is_some(),
-                            if masked { None } else { Some(&mut aliases) },
+                            if masked { None } else { Some(target_aliases) },
                         );
                     }
                     if let (Some(alias), true) = (alias, masked) {
-                        aliases.insert(
+                        target_aliases.insert(
                             alias,
                             FragmentAliasSpec {
                                 fragment: name.clone(),
@@ -978,6 +998,27 @@ impl State<'_> {
                                 defaults: argument_defaults,
                                 fragments: alias_fragments,
                             },
+                        );
+                    }
+                    if narrowing {
+                        let contributed_abstract = abstract_fields_of(
+                            &branch_fields,
+                            &branch_fragments,
+                            &branch_aliases,
+                            &branch_sub_branches,
+                        );
+                        let contributed = SubscriptionSelection {
+                            fields: branch_fields,
+                            fragments: branch_fragments,
+                            abstract_fields: contributed_abstract.unwrap_or_default(),
+                            fragment_aliases: branch_aliases,
+                        };
+                        merge_branch_targets(
+                            &mut branches,
+                            &context.parent_type,
+                            &fragment.type_condition.name.value,
+                            &contributed,
+                            self.schema,
                         );
                     }
                 }
@@ -2260,9 +2301,8 @@ fn merge_selection(
         fields.insert(name.to_string(), merged);
     }
     for (name, spec) in source.fragments.iter() {
-        if !fragments.contains_key(name) {
-            fragments.insert(name.to_string(), spec.clone());
-        }
+        let merged = merge_fragment_spec(fragments.get(name), spec);
+        fragments.insert(name.to_string(), merged);
     }
     let mut fragment_aliases = target.fragment_aliases.clone();
     for (name, spec) in source.fragment_aliases.iter() {
@@ -2312,6 +2352,25 @@ fn apply_selection_conditions(
         abstract_fields.insert(name.to_string(), apply_selection_conditions(branch, Some(conds)));
     }
     SubscriptionSelection { fields, fragments, abstract_fields, fragment_aliases }
+}
+
+/// True when `condition` narrows an abstract `parent_type` (interface or union) to a subtype,
+/// rather than matching the enclosing type or one of its super-interfaces.
+pub(crate) fn is_narrowing_type_condition(
+    parent_type: &str,
+    condition: &str,
+    schema: &SchemaIndex,
+) -> bool {
+    if condition == parent_type {
+        return false;
+    }
+    match schema.type_kind(parent_type) {
+        Some(SchemaTypeKind::Interface) => {
+            !schema.interfaces_of(parent_type).iter().any(|iface| iface == condition)
+        }
+        Some(SchemaTypeKind::Union) => true,
+        _ => false,
+    }
 }
 
 /// The concrete object types `condition` matches within `parent_type`.

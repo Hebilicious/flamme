@@ -280,7 +280,9 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const user = fieldOf(artifact.selection, 'user');
     expect(user.selection?.fragments?.['UserBits']).toBeUndefined();
     const friend = user.selection?.fields?.['bestFriend'];
-    expect(friend?.selection?.fragments?.['UserBits']).toEqual({ arguments: {} });
+    expect(friend?.selection?.fragments?.['UserBits']).toBeUndefined();
+    expect(friend?.abstractFields?.['User']?.fragments?.['UserBits']).toEqual({ arguments: {} });
+    expect(friend?.abstractFields?.['%other']?.fragments?.['UserBits']).toBeUndefined();
     const source = result.artifact(artifact.name);
     const result88 = source.slice(
       source.indexOf('export type Q$result'),

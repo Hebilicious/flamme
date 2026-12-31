@@ -1965,7 +1965,6 @@ fn render_type(
             context,
             depth + 1,
             top_level && context.document.kind != ArtifactKind::Fragment,
-            addressable,
         );
         if let Some(rendered) = rendered {
             lines.push(rendered);
@@ -1988,7 +1987,6 @@ fn render_type(
                     context,
                     depth + 1,
                     top_level && context.document.kind != ArtifactKind::Fragment,
-                    addressable,
                 );
                 if let Some(rendered) = rendered {
                     lines.push(rendered);
@@ -2279,7 +2277,6 @@ fn render_field(
     context: &TypeContext,
     depth: usize,
     root_field: bool,
-    addressable: bool,
 ) -> Option<String> {
     let visible = field.visible == Some(true) || name == "__typename";
     if mode != Mode::Unmasked && !visible {
@@ -2303,7 +2300,7 @@ fn render_field(
         })
         .unwrap_or(false);
     let deferred = field.defer.as_ref().map(|defer| defer.kind == "fragment").unwrap_or(false);
-    let body = render_field_type(field, mode, context, depth, root_field, addressable);
+    let body = render_field_type(field, mode, context, depth, root_field);
     let comment = key_comment(name, field, context);
     let prefix = match comment {
         Some(comment) => format!("{}{}\n", tab(depth), comment),
@@ -2357,7 +2354,6 @@ fn render_field_type(
     context: &TypeContext,
     depth: usize,
     root_field: bool,
-    addressable: bool,
 ) -> String {
     let node = safe_parse_type(&field.modifiers);
     let include_list_id = field
@@ -2394,7 +2390,7 @@ fn render_field_type(
                     root_field,
                     frame_object,
                     false,
-                    addressable,
+                    child_addressable,
                     object_list_id,
                 );
             }

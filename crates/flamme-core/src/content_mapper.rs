@@ -743,9 +743,15 @@ fn emit_document_module(
     let mut exported_fragments: Vec<ExportedFragment> = Vec::new();
     let mut default_candidate: Option<String> = None;
 
+    let local_fragment_owners: BTreeMap<String, String> = fragments
+        .iter()
+        .map(|f| (f.name.value.clone(), f.type_condition.name.value.clone()))
+        .collect();
+
     let lower_ctx = LowerCtx {
         schema: &client.schema,
         config: &client.config,
+        local_fragment_owners: &local_fragment_owners,
     };
 
     for frag in fragments {
@@ -1226,6 +1232,18 @@ fn emit_document_module(
     if body.text.contains("__FlammeToLoading<") {
         header.push_line("type __FlammeToLoading<T> = T extends readonly (infer E)[] ? ReadonlyArray<__FlammeToLoading<E>> : T extends object ? { readonly [K in keyof T]: K extends \" $fragments\" ? T[K] : __FlammeToLoading<T[K]> } : LoadingType;");
     }
+    if body.text.contains("__FlammeIsUniversal<") {
+        header.push_line("type __FlammeIsUniversal<O, S> = [O] extends [never] ? false : [O] extends [S] ? true : false;");
+    }
+    if body.text.contains("__FlammeExpandOwner<") {
+        header.push_line("type __FlammeExpandOwner<O, M> = O extends keyof M ? M[O] : O;");
+    }
+    if body.text.contains("__FlammeMatchesConcrete<") {
+        header.push_line("type __FlammeMatchesConcrete<O, U, S> = [O] extends [never] ? false : [O] extends [S] ? true : U extends O ? true : false;");
+    }
+    if body.text.contains("__FlammeWithFragments<") {
+        header.push_line("type __FlammeWithFragments<M> = [keyof M] extends [never] ? {} : { readonly \" $fragments\": M };");
+    }
     header.push_line("");
 
     let header_u16 = header.virtual_u16;
@@ -1338,6 +1356,7 @@ fn is_forced_record(field: &Field, field_type: &TypeNode, schema: &SchemaIndex) 
 struct LowerCtx<'a> {
     schema: &'a SchemaIndex,
     config: &'a RustConfig,
+    local_fragment_owners: &'a BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy)]
@@ -1436,39 +1455,57 @@ fn lower_into(
                     directive_string_argument(find_directive(&spread.directives, "as"), "name");
                 let loc = spread.name.loc;
 
-                if let Some(alias_name) = alias {
-                    if masked {
-                        insert_alias_spread(
-                            &mut out.aliased_spreads,
-                            MappedAliasSpread {
-                                alias: alias_name,
-                                fragment: spread.name.value.clone(),
-                                loc,
+                let insert_into = |target: &mut MappedSelection, spread_loc: Option<Loc>| {
+                    if let Some(alias_name) = &alias {
+                        if masked {
+                            insert_alias_spread(
+                                &mut target.aliased_spreads,
+                                MappedAliasSpread {
+                                    alias: alias_name.clone(),
+                                    fragment: spread.name.value.clone(),
+                                    loc: spread_loc,
+                                    conditional: cond,
+                                },
+                            );
+                        }
+                    } else if masked {
+                        insert_spread(
+                            &mut target.masked_spreads,
+                            MappedSpread {
+                                name: spread.name.value.clone(),
+                                loc: spread_loc,
                                 conditional: cond,
+                                has_loading,
+                            },
+                        );
+                    } else {
+                        insert_spread(
+                            &mut target.unmasked_spreads,
+                            MappedSpread {
+                                name: spread.name.value.clone(),
+                                loc: spread_loc,
+                                conditional: cond,
+                                has_loading,
                             },
                         );
                     }
-                } else if masked {
-                    insert_spread(
-                        &mut out.masked_spreads,
-                        MappedSpread {
-                            name: spread.name.value.clone(),
-                            loc,
-                            conditional: cond,
-                            has_loading,
-                        },
-                    );
-                } else {
-                    insert_spread(
-                        &mut out.unmasked_spreads,
-                        MappedSpread {
-                            name: spread.name.value.clone(),
-                            loc,
-                            conditional: cond,
-                            has_loading,
-                        },
-                    );
+                };
+
+                if let Some(owner) = ctx.local_fragment_owners.get(&spread.name.value) {
+                    if crate::ir::is_narrowing_type_condition(scope.parent_type, owner, ctx.schema)
+                    {
+                        let targets = resolve_inline_targets(scope.parent_type, owner, ctx.schema);
+                        for (idx, concrete) in targets.into_iter().enumerate() {
+                            let mut branch =
+                                out.branches.get(&concrete).cloned().unwrap_or_default();
+                            insert_into(&mut branch, if idx == 0 { loc } else { None });
+                            out.branches.insert(concrete, branch);
+                        }
+                        continue;
+                    }
                 }
+
+                insert_into(out, loc);
             }
             Selection::InlineFragment(inline) => {
                 let cond = scope.conditional
@@ -2199,6 +2236,536 @@ fn emit_variables_type(
     writer.push_line("};");
 }
 
+fn strip_field_locs(selection: &MappedSelection) -> MappedSelection {
+    let mut fields = JsObject::new();
+    for (k, f) in selection.fields.iter() {
+        fields.insert(
+            k,
+            MappedField {
+                key_loc: None,
+                selection: f.selection.as_ref().map(strip_field_locs),
+                ..f.clone()
+            },
+        );
+    }
+    MappedSelection {
+        fields,
+        masked_spreads: JsObject::new(),
+        unmasked_spreads: JsObject::new(),
+        aliased_spreads: JsObject::new(),
+        branches: JsObject::new(),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum TypenameEmit<'a> {
+    None,
+    Literal(&'a str),
+    TypeExpr(&'a str),
+}
+
+#[derive(Clone, Copy)]
+enum SpreadFilterTarget<'a> {
+    Concrete(&'a str),
+    Other,
+}
+
+#[derive(Clone, Copy)]
+enum AddrCheck<'a> {
+    Always(bool),
+    Expr(&'a str),
+}
+
+fn expand_owner_ts(raw_owner: &str, sub_iface_map_ts: Option<&str>) -> String {
+    match sub_iface_map_ts {
+        Some(map_ts) => format!("__FlammeExpandOwner<{raw_owner}, {map_ts}>"),
+        None => raw_owner.to_string(),
+    }
+}
+
+fn unmasked_spread_term(
+    spread: &MappedSpread,
+    mode: EmitMode,
+    addressable: bool,
+    client_key: &str,
+) -> String {
+    let base = format!(
+        "__FlammeFragmentInlined<{client_key}, {}>",
+        json_string(&spread.name)
+    );
+    match mode {
+        EmitMode::LoadingFrame { cascading } => {
+            let shaped = if addressable {
+                base
+            } else {
+                format!("__FlammeStripFragments<{base}>")
+            };
+            if cascading || spread.has_loading {
+                format!("__FlammeToLoading<{shaped}>")
+            } else if spread.conditional {
+                if addressable {
+                    format!("__FlammeConditionalInlined<{shaped}>")
+                } else {
+                    format!("Partial<{shaped}>")
+                }
+            } else {
+                shaped
+            }
+        }
+        _ => {
+            if addressable {
+                if spread.conditional {
+                    format!("__FlammeConditionalInlined<{base}>")
+                } else {
+                    base
+                }
+            } else if spread.conditional {
+                format!("Partial<__FlammeStripFragments<{base}>>")
+            } else {
+                format!("__FlammeStripFragments<{base}>")
+            }
+        }
+    }
+}
+
+fn build_filtered_spread_terms(
+    selection: &MappedSelection,
+    mode: EmitMode,
+    client_key: &str,
+    target: SpreadFilterTarget<'_>,
+    addr: AddrCheck<'_>,
+    super_ts: &str,
+    sub_iface_map_ts: Option<&str>,
+) -> Vec<String> {
+    let check_for = |name: &str| -> String {
+        let raw = format!("__FlammeFragmentOwner<{client_key}, {}>", json_string(name));
+        match target {
+            SpreadFilterTarget::Concrete(expr) => {
+                let expanded = expand_owner_ts(&raw, sub_iface_map_ts);
+                format!("__FlammeMatchesConcrete<{expanded}, {expr}, {super_ts}>")
+            }
+            SpreadFilterTarget::Other => format!("__FlammeIsUniversal<{raw}, {super_ts}>"),
+        }
+    };
+
+    let mut terms: Vec<String> = Vec::new();
+    if matches!(mode, EmitMode::Unmasked) {
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        let all = selection
+            .masked_spreads
+            .values()
+            .map(|s| (s.name.as_str(), s.conditional))
+            .chain(
+                selection
+                    .unmasked_spreads
+                    .values()
+                    .map(|s| (s.name.as_str(), s.conditional)),
+            )
+            .chain(
+                selection
+                    .aliased_spreads
+                    .values()
+                    .map(|a| (a.fragment.as_str(), a.conditional)),
+            );
+        for (name, cond) in all {
+            if !seen.insert(name) {
+                continue;
+            }
+            let check = check_for(name);
+            let expr = format!(
+                "__FlammeFragmentUnmasked<{client_key}, {}>",
+                json_string(name)
+            );
+            let shaped = if cond {
+                format!("Partial<{expr}>")
+            } else {
+                expr
+            };
+            terms.push(format!("({check} extends true ? {shaped} : {{}})"));
+        }
+        return terms;
+    }
+
+    if !selection.masked_spreads.is_empty() && !matches!(addr, AddrCheck::Always(false)) {
+        let mut m_terms: Vec<String> = Vec::new();
+        for (_, spread) in selection.masked_spreads.iter() {
+            let check = check_for(&spread.name);
+            let entry = if spread.conditional {
+                format!(
+                    "{{ readonly {}: FragmentRef | undefined }} & __FlammeMaybeRefs<__FlammeFragmentSpreads<{client_key}, {}>>",
+                    quote_key(&spread.name),
+                    json_string(&spread.name)
+                )
+            } else {
+                format!(
+                    "{{ readonly {}: FragmentRef }} & __FlammeFragmentSpreads<{client_key}, {}>",
+                    quote_key(&spread.name),
+                    json_string(&spread.name)
+                )
+            };
+            m_terms.push(format!("({check} extends true ? ({entry}) : unknown)"));
+        }
+        let wrapped = format!("__FlammeWithFragments<{}>", m_terms.join(" & "));
+        match addr {
+            AddrCheck::Always(true) => terms.push(wrapped),
+            AddrCheck::Expr(expr) => terms.push(format!("({expr} ? {wrapped} : {{}})")),
+            AddrCheck::Always(false) => {}
+        }
+    }
+
+    if !selection.aliased_spreads.is_empty() && !matches!(addr, AddrCheck::Always(false)) {
+        for (_, alias) in selection.aliased_spreads.iter() {
+            let check = check_for(&alias.fragment);
+            let entry = format!(
+                "{{ readonly {}{}: {{ readonly \" $fragments\": {{ readonly {}: FragmentRef{} }} }} }}",
+                quote_key(&alias.alias),
+                if alias.conditional { "?" } else { "" },
+                quote_key(&alias.fragment),
+                if alias.conditional {
+                    " | undefined"
+                } else {
+                    ""
+                }
+            );
+            let term = format!("({check} extends true ? {entry} : {{}})");
+            match addr {
+                AddrCheck::Always(true) => terms.push(term),
+                AddrCheck::Expr(expr) => terms.push(format!("({expr} ? {term} : {{}})")),
+                AddrCheck::Always(false) => {}
+            }
+        }
+    }
+
+    for (_, spread) in selection.unmasked_spreads.iter() {
+        let check = check_for(&spread.name);
+        let shaped = match addr {
+            AddrCheck::Always(is_addr) => unmasked_spread_term(spread, mode, is_addr, client_key),
+            AddrCheck::Expr(expr) => format!(
+                "({expr} ? {} : {})",
+                unmasked_spread_term(spread, mode, true, client_key),
+                unmasked_spread_term(spread, mode, false, client_key),
+            ),
+        };
+        terms.push(format!("({check} extends true ? {shaped} : {{}})"));
+    }
+
+    terms
+}
+
+fn record_selection_spread_checks(
+    ctx: &mut EmitCtx<'_>,
+    selection: &MappedSelection,
+    parent_type: &str,
+    mode: EmitMode,
+) {
+    if !matches!(
+        mode,
+        EmitMode::OperationResult { .. } | EmitMode::FragmentData { .. }
+    ) {
+        return;
+    }
+    let compatible = compatible_owner_types(parent_type, ctx.schema);
+    for (_, spread) in selection.masked_spreads.iter() {
+        ctx.collect.spread_checks.push(SpreadCheck {
+            fragment_name: spread.name.clone(),
+            loc: spread.loc,
+            compatible_owners: compatible.clone(),
+        });
+    }
+    for (_, spread) in selection.unmasked_spreads.iter() {
+        ctx.collect.spread_checks.push(SpreadCheck {
+            fragment_name: spread.name.clone(),
+            loc: spread.loc,
+            compatible_owners: compatible.clone(),
+        });
+    }
+    for (_, alias) in selection.aliased_spreads.iter() {
+        ctx.collect.spread_checks.push(SpreadCheck {
+            fragment_name: alias.fragment.clone(),
+            loc: alias.loc,
+            compatible_owners: compatible.clone(),
+        });
+    }
+}
+
+fn emit_abstract_spread_selection(
+    writer: &mut MappedWriter,
+    ctx: &mut EmitCtx<'_>,
+    selection: &MappedSelection,
+    parent_type: &str,
+    mode: EmitMode,
+    depth: usize,
+    addressable: bool,
+) {
+    let client_key = json_string(ctx.client_name);
+    record_selection_spread_checks(ctx, selection, parent_type, mode);
+
+    let possible = ctx.schema.possible_types_of(parent_type);
+    let possible_ts = possible
+        .iter()
+        .map(|c| json_string(c))
+        .collect::<Vec<_>>()
+        .join(" | ");
+
+    let mut super_owners: Vec<String> = vec![parent_type.to_string()];
+    if ctx.schema.type_kind(parent_type) == Some(SchemaTypeKind::Interface) {
+        for iface in ctx.schema.interfaces_of(parent_type) {
+            if !super_owners.contains(iface) {
+                super_owners.push(iface.clone());
+            }
+        }
+    }
+    let super_ts = super_owners
+        .iter()
+        .map(|s| json_string(s))
+        .collect::<Vec<_>>()
+        .join(" | ");
+
+    let keyed_concrete: Vec<String> = possible
+        .iter()
+        .filter(|c| !ctx.schema.is_embedded(c))
+        .map(|c| json_string(c))
+        .collect();
+    let keyed_expr = if keyed_concrete.is_empty() {
+        None
+    } else {
+        Some(format!("__FlammeU extends {}", keyed_concrete.join(" | ")))
+    };
+
+    let mut sub_ifaces: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for concrete in possible {
+        for iface in ctx.schema.interfaces_of(concrete) {
+            if !super_owners.contains(iface) {
+                sub_ifaces
+                    .entry(iface.clone())
+                    .or_default()
+                    .push(concrete.clone());
+            }
+        }
+    }
+    let sub_iface_map_ts = if sub_ifaces.is_empty() {
+        None
+    } else {
+        let entries = sub_ifaces
+            .iter()
+            .map(|(iface, concretes)| {
+                let union = concretes
+                    .iter()
+                    .map(|c| json_string(c))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                format!("readonly {}: {union}", quote_key(iface))
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        Some(format!("{{ {entries} }}"))
+    };
+
+    let mut direct_names: Vec<&str> = Vec::new();
+    for name in selection
+        .masked_spreads
+        .values()
+        .map(|s| s.name.as_str())
+        .chain(selection.unmasked_spreads.values().map(|s| s.name.as_str()))
+        .chain(
+            selection
+                .aliased_spreads
+                .values()
+                .map(|a| a.fragment.as_str()),
+        )
+    {
+        if !direct_names.contains(&name) {
+            direct_names.push(name);
+        }
+    }
+    let all_narrowed_ts = direct_names
+        .iter()
+        .map(|name| {
+            let raw = format!("__FlammeFragmentOwner<{client_key}, {}>", json_string(name));
+            let expanded = expand_owner_ts(&raw, sub_iface_map_ts.as_deref());
+            format!("Extract<Exclude<{expanded}, {super_ts}>, {possible_ts}>")
+        })
+        .collect::<Vec<_>>()
+        .join(" | ");
+
+    let fields_only_unmapped = strip_field_locs(selection);
+    let mapped_addr = match keyed_expr.as_deref() {
+        Some(expr) => AddrCheck::Expr(expr),
+        None => AddrCheck::Always(false),
+    };
+
+    if selection.branches.is_empty() {
+        writer.push(&format!("([{all_narrowed_ts}] extends [never] ? "));
+        emit_object_selection(
+            writer,
+            ctx,
+            selection,
+            ObjectEmitTarget {
+                parent_type,
+                typename: TypenameEmit::None,
+                mode,
+                depth,
+                addressable,
+                record_spread_checks: false,
+            },
+        );
+        writer.push(&format!(" : (({{ [__FlammeU in {all_narrowed_ts}]: "));
+        emit_object_selection(
+            writer,
+            ctx,
+            &fields_only_unmapped,
+            ObjectEmitTarget {
+                parent_type,
+                typename: TypenameEmit::TypeExpr("__FlammeU"),
+                mode,
+                depth,
+                addressable: false,
+                record_spread_checks: false,
+            },
+        );
+        for term in build_filtered_spread_terms(
+            selection,
+            mode,
+            &client_key,
+            SpreadFilterTarget::Concrete("__FlammeU"),
+            mapped_addr,
+            &super_ts,
+            sub_iface_map_ts.as_deref(),
+        ) {
+            writer.push(" & ");
+            writer.push(&term);
+        }
+        writer.push(&format!(" }})[{all_narrowed_ts}] | "));
+        emit_object_selection(
+            writer,
+            ctx,
+            &fields_only_unmapped,
+            ObjectEmitTarget {
+                parent_type,
+                typename: TypenameEmit::Literal("%other"),
+                mode,
+                depth,
+                addressable,
+                record_spread_checks: false,
+            },
+        );
+        for term in build_filtered_spread_terms(
+            selection,
+            mode,
+            &client_key,
+            SpreadFilterTarget::Other,
+            AddrCheck::Always(addressable),
+            &super_ts,
+            sub_iface_map_ts.as_deref(),
+        ) {
+            writer.push(" & ");
+            writer.push(&term);
+        }
+        writer.push("))");
+        return;
+    }
+
+    writer.push("(");
+    let fields_only_mapped = MappedSelection {
+        fields: selection.fields.clone(),
+        ..Default::default()
+    };
+    let mut explicit_names: Vec<String> = Vec::new();
+    for (idx, (concrete, branch)) in selection.branches.iter().enumerate() {
+        if idx > 0 {
+            writer.push(" | ");
+        }
+        explicit_names.push(json_string(concrete));
+        let base_fields = if idx == 0 {
+            &fields_only_mapped
+        } else {
+            &fields_only_unmapped
+        };
+        let combined = combine_common_and_branch(base_fields, branch);
+        let branch_addressable = !ctx.schema.is_embedded(concrete);
+        emit_object_selection(
+            writer,
+            ctx,
+            &combined,
+            ObjectEmitTarget {
+                parent_type: concrete,
+                typename: TypenameEmit::Literal(concrete),
+                mode,
+                depth,
+                addressable: branch_addressable,
+                record_spread_checks: true,
+            },
+        );
+        let concrete_lit = json_string(concrete);
+        for term in build_filtered_spread_terms(
+            selection,
+            mode,
+            &client_key,
+            SpreadFilterTarget::Concrete(&concrete_lit),
+            AddrCheck::Always(branch_addressable),
+            &super_ts,
+            sub_iface_map_ts.as_deref(),
+        ) {
+            writer.push(" & ");
+            writer.push(&term);
+        }
+    }
+    let extra_narrowed_ts = format!("Exclude<{all_narrowed_ts}, {}>", explicit_names.join(" | "));
+    writer.push(&format!(" | ({{ [__FlammeU in {extra_narrowed_ts}]: "));
+    emit_object_selection(
+        writer,
+        ctx,
+        &fields_only_unmapped,
+        ObjectEmitTarget {
+            parent_type,
+            typename: TypenameEmit::TypeExpr("__FlammeU"),
+            mode,
+            depth,
+            addressable: false,
+            record_spread_checks: false,
+        },
+    );
+    for term in build_filtered_spread_terms(
+        selection,
+        mode,
+        &client_key,
+        SpreadFilterTarget::Concrete("__FlammeU"),
+        mapped_addr,
+        &super_ts,
+        sub_iface_map_ts.as_deref(),
+    ) {
+        writer.push(" & ");
+        writer.push(&term);
+    }
+    writer.push(&format!(" }})[{extra_narrowed_ts}] | "));
+    emit_object_selection(
+        writer,
+        ctx,
+        &fields_only_unmapped,
+        ObjectEmitTarget {
+            parent_type,
+            typename: TypenameEmit::Literal("%other"),
+            mode,
+            depth,
+            addressable,
+            record_spread_checks: false,
+        },
+    );
+    for term in build_filtered_spread_terms(
+        selection,
+        mode,
+        &client_key,
+        SpreadFilterTarget::Other,
+        AddrCheck::Always(addressable),
+        &super_ts,
+        sub_iface_map_ts.as_deref(),
+    ) {
+        writer.push(" & ");
+        writer.push(&term);
+    }
+    writer.push(")");
+}
+
 fn emit_selection_type(
     writer: &mut MappedWriter,
     ctx: &mut EmitCtx<'_>,
@@ -2208,6 +2775,30 @@ fn emit_selection_type(
     depth: usize,
     addressable: bool,
 ) {
+    let is_abstract = matches!(
+        ctx.schema.type_kind(parent_type),
+        Some(SchemaTypeKind::Interface | SchemaTypeKind::Union)
+    );
+    let has_direct_spreads = !selection.masked_spreads.is_empty()
+        || !selection.aliased_spreads.is_empty()
+        || !selection.unmasked_spreads.is_empty();
+    if is_abstract
+        && has_direct_spreads
+        && !ctx.schema.possible_types_of(parent_type).is_empty()
+        && !matches!(mode, EmitMode::Optimistic)
+    {
+        emit_abstract_spread_selection(
+            writer,
+            ctx,
+            selection,
+            parent_type,
+            mode,
+            depth,
+            addressable,
+        );
+        return;
+    }
+
     if !selection.branches.is_empty() && !matches!(mode, EmitMode::Optimistic) {
         writer.push("(");
         let mut first = true;
@@ -2224,10 +2815,11 @@ fn emit_selection_type(
                 &combined,
                 ObjectEmitTarget {
                     parent_type: concrete,
-                    typename_literal: Some(concrete),
+                    typename: TypenameEmit::Literal(concrete),
                     mode,
                     depth,
                     addressable: branch_addressable,
+                    record_spread_checks: true,
                 },
             );
         }
@@ -2247,10 +2839,11 @@ fn emit_selection_type(
             &other,
             ObjectEmitTarget {
                 parent_type,
-                typename_literal: Some("%other"),
+                typename: TypenameEmit::Literal("%other"),
                 mode,
                 depth,
                 addressable,
+                record_spread_checks: true,
             },
         );
         writer.push(")");
@@ -2263,10 +2856,11 @@ fn emit_selection_type(
         selection,
         ObjectEmitTarget {
             parent_type,
-            typename_literal: None,
+            typename: TypenameEmit::None,
             mode,
             depth,
             addressable,
+            record_spread_checks: true,
         },
     );
 }
@@ -2274,10 +2868,11 @@ fn emit_selection_type(
 #[derive(Clone, Copy)]
 struct ObjectEmitTarget<'a> {
     parent_type: &'a str,
-    typename_literal: Option<&'a str>,
+    typename: TypenameEmit<'a>,
     mode: EmitMode,
     depth: usize,
     addressable: bool,
+    record_spread_checks: bool,
 }
 
 fn emit_object_selection(
@@ -2288,44 +2883,22 @@ fn emit_object_selection(
 ) {
     let ObjectEmitTarget {
         parent_type,
-        typename_literal,
+        typename,
         mode,
         depth,
         addressable,
+        record_spread_checks,
     } = target;
     let indent = "\t".repeat(depth + 1);
     let close_indent = "\t".repeat(depth);
     let is_optimistic = matches!(mode, EmitMode::Optimistic);
     let client_key = json_string(ctx.client_name);
 
-    if matches!(
-        mode,
-        EmitMode::OperationResult { .. } | EmitMode::FragmentData { .. }
-    ) {
-        let compatible = compatible_owner_types(parent_type, ctx.schema);
-        for (_, spread) in selection.masked_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: spread.name.clone(),
-                loc: spread.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
-        for (_, spread) in selection.unmasked_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: spread.name.clone(),
-                loc: spread.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
-        for (_, alias) in selection.aliased_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: alias.fragment.clone(),
-                loc: alias.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
+    if record_spread_checks {
+        record_selection_spread_checks(ctx, selection, parent_type, mode);
     }
 
+    let has_typename = !matches!(typename, TypenameEmit::None);
     let emit_masked_refs =
         addressable && !matches!(mode, EmitMode::Unmasked | EmitMode::Optimistic);
     let has_loading_frame_prop = matches!(
@@ -2334,7 +2907,7 @@ fn emit_object_selection(
             | EmitMode::OperationResult { has_loading: true }
             | EmitMode::FragmentData { loading: true }
     );
-    let has_object_members = typename_literal.is_some()
+    let has_object_members = has_typename
         || !selection.fields.is_empty()
         || (emit_masked_refs
             && (!selection.masked_spreads.is_empty() || !selection.aliased_spreads.is_empty()))
@@ -2353,15 +2926,21 @@ fn emit_object_selection(
 
     writer.push_line("{");
 
-    if let Some(lit) = typename_literal {
-        writer.push_line(&format!(
-            "{indent}readonly __typename: {};",
-            json_string(lit)
-        ));
+    match typename {
+        TypenameEmit::None => {}
+        TypenameEmit::Literal(lit) => {
+            writer.push_line(&format!(
+                "{indent}readonly __typename: {};",
+                json_string(lit)
+            ));
+        }
+        TypenameEmit::TypeExpr(expr) => {
+            writer.push_line(&format!("{indent}readonly __typename: {expr};"));
+        }
     }
 
     for (response_key, field) in selection.fields.iter() {
-        if typename_literal.is_some() && response_key == "__typename" {
+        if has_typename && response_key == "__typename" {
             continue;
         }
         writer.push(&indent);
@@ -2377,7 +2956,11 @@ fn emit_object_selection(
         writer.push(": ");
 
         if field.field_name == "__typename" {
-            writer.push(&typename_ts_type(parent_type, typename_literal, ctx.schema));
+            let lit = match typename {
+                TypenameEmit::Literal(lit) => Some(lit),
+                TypenameEmit::None | TypenameEmit::TypeExpr(_) => None,
+            };
+            writer.push(&typename_ts_type(parent_type, lit, ctx.schema));
             writer.push_line(";");
             continue;
         }
@@ -2586,58 +3169,13 @@ fn build_spread_intersections(
                 }
             }
         }
-        EmitMode::OperationResult { .. } | EmitMode::FragmentData { .. } | EmitMode::Inlined => {
+        EmitMode::OperationResult { .. }
+        | EmitMode::FragmentData { .. }
+        | EmitMode::Inlined
+        | EmitMode::LoadingFrame { .. }
+        | EmitMode::Optimistic => {
             for (_, spread) in selection.unmasked_spreads.iter() {
-                let base = format!(
-                    "__FlammeFragmentInlined<{client_key}, {}>",
-                    json_string(&spread.name)
-                );
-                let expr = if addressable {
-                    if spread.conditional {
-                        format!("__FlammeConditionalInlined<{base}>")
-                    } else {
-                        base
-                    }
-                } else if spread.conditional {
-                    format!("Partial<__FlammeStripFragments<{base}>>")
-                } else {
-                    format!("__FlammeStripFragments<{base}>")
-                };
-                terms.push(expr);
-            }
-        }
-        EmitMode::LoadingFrame { cascading } => {
-            for (_, spread) in selection.unmasked_spreads.iter() {
-                let base = format!(
-                    "__FlammeFragmentInlined<{client_key}, {}>",
-                    json_string(&spread.name)
-                );
-                let shaped = if addressable {
-                    base
-                } else {
-                    format!("__FlammeStripFragments<{base}>")
-                };
-                let expr = if cascading || spread.has_loading {
-                    format!("__FlammeToLoading<{shaped}>")
-                } else if spread.conditional {
-                    if addressable {
-                        format!("__FlammeConditionalInlined<{shaped}>")
-                    } else {
-                        format!("Partial<{shaped}>")
-                    }
-                } else {
-                    shaped
-                };
-                terms.push(expr);
-            }
-        }
-        EmitMode::Optimistic => {
-            for (_, spread) in selection.unmasked_spreads.iter() {
-                let base = format!(
-                    "__FlammeFragmentInlined<{client_key}, {}>",
-                    json_string(&spread.name)
-                );
-                terms.push(format!("Partial<__FlammeStripFragments<{base}>>"));
+                terms.push(unmasked_spread_term(spread, mode, addressable, client_key));
             }
         }
     }
@@ -3508,6 +4046,110 @@ query ExplicitAndMerged($a: Boolean!, $b: Boolean!, $c: Boolean!) {
             nested_cond.contains("readonly ProjectA: FragmentRef | undefined;"),
             "conditional spread under doubly-conditional merge must stay optional:\n{nested_cond}"
         );
+    }
+
+    #[test]
+    fn concrete_subtype_fragment_spread_on_interface_routes_fragments_to_concrete_branch() {
+        let sdl = "\
+interface ProjectLike {
+  name: String!
+}
+type GlobalProject implements ProjectLike {
+  id: ID!
+  name: String!
+  projectRoot: String!
+}
+type LocalProject implements ProjectLike {
+  id: ID!
+  name: String!
+}
+interface KeyedNode {
+  id: ID!
+}
+type Article implements KeyedNode {
+  id: ID!
+  title: String!
+}
+type Video implements KeyedNode {
+  id: ID!
+  duration: Int!
+}
+type Query {
+  projects: [ProjectLike!]!
+  nodes: [KeyedNode!]!
+}
+";
+        let proj = test_project(sdl);
+
+        let same_file = "\
+fragment GlobalProjectCard on GlobalProject {
+  id
+  projectRoot
+}
+query LocalProjects {
+  projects {
+    __typename
+    ...GlobalProjectCard
+  }
+}
+";
+        let local_res = proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/src/LocalProjects.gql".into(),
+            content: same_file.into(),
+        });
+        assert!(local_res.diagnostics.is_empty());
+        let local_result = type_block(&local_res.text, "export type LocalProjects$result =");
+        let global_branch = object_block_containing(local_result, "\"GlobalProject\"");
+        assert!(
+            global_branch.contains("readonly \" $fragments\":"),
+            "GlobalProject branch must carry $fragments:\n{global_branch}"
+        );
+        assert!(
+            global_branch.contains("GlobalProjectCard: FragmentRef"),
+            "GlobalProject branch must include GlobalProjectCard:\n{global_branch}"
+        );
+        let other_branch = object_block_containing(local_result, "\"%other\"");
+        assert!(
+            !other_branch.contains("GlobalProjectCard"),
+            "%other branch must not carry GlobalProjectCard:\n{other_branch}"
+        );
+        assert_valid_mappings(&local_res.text, same_file, &local_res.mappings);
+
+        let cross_file = "\
+query CrossProjects {
+  projects {
+    __typename
+    ...GlobalProjectCard
+  }
+  nodes {
+    __typename
+    ...ArticleCard
+  }
+}
+";
+        let cross_res = proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/src/CrossProjects.gql".into(),
+            content: cross_file.into(),
+        });
+        assert!(cross_res.diagnostics.is_empty());
+        let cross_result = type_block(&cross_res.text, "export type CrossProjects$result =");
+        assert!(
+            cross_result.contains("__FlammeMatchesConcrete<"),
+            "cross-file abstract spreads must dispatch by concrete owner:\n{cross_result}"
+        );
+        assert!(
+            cross_result.contains("__FlammeWithFragments<"),
+            "cross-file concrete branch must attach $fragments for keyed concrete subtypes:\n{cross_result}"
+        );
+        assert!(
+            cross_res.text.contains("type __FlammeMatchesConcrete<"),
+            "header must emit __FlammeMatchesConcrete helper"
+        );
+        assert!(
+            cross_res.text.contains("type __FlammeWithFragments<"),
+            "header must emit __FlammeWithFragments helper"
+        );
+        assert_valid_mappings(&cross_res.text, cross_file, &cross_res.mappings);
     }
 
     fn object_block_containing<'a>(source: &'a str, needle: &str) -> &'a str {
