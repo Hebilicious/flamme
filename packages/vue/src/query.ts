@@ -257,10 +257,30 @@ export function useQuery<A extends Artifact<'query'>>(
   );
   const activeEntry = shallowRef<StoreEntry<TData>>(entry);
 
-  const result = shallowRef<QueryResult<TData>>(entry.store.state);
-  const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
-  data.value = seed.data;
-  const errors = shallowRef<readonly GraphQLResponseError[] | null>(seed.errors);
+  const view = shallowRef<{
+    readonly result: QueryResult<TData>;
+    readonly data: TData | null;
+    readonly errors: readonly GraphQLResponseError[] | null;
+  }>({
+    result: entry.store.state,
+    data: seed.data,
+    errors: seed.errors,
+  });
+  const result = computed(() => view.value.result);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- derived from the single atomic view ref so sync watchers never observe data and fetching torn apart
+  const data = computed<TData | null>({
+    get: () => view.value.data,
+    set: (next) => {
+      view.value = { ...view.value, data: next };
+    },
+  }) as unknown as ShallowRef<TData | null>;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- derived from the single atomic view ref so sync watchers never observe errors and fetching torn apart
+  const errors = computed<readonly GraphQLResponseError[] | null>({
+    get: () => view.value.errors,
+    set: (next) => {
+      view.value = { ...view.value, errors: next };
+    },
+  }) as unknown as ShallowRef<readonly GraphQLResponseError[] | null>;
   const variablesRef = shallowRef<Variables | null>(resolvedVariables);
   const loadingNext = shallowRef(false);
   const loadingPrevious = shallowRef(false);
@@ -284,18 +304,23 @@ export function useQuery<A extends Artifact<'query'>>(
       (next.fetching || awaitingSwitchFetch) &&
       next.errors === null &&
       (next.data === null || isPending(next.data));
+    let nextData = view.value.data;
     if (!keepOldData) {
       switchedFrom = null;
       awaitingSwitchFetch = false;
-      data.value = next.data;
+      nextData = next.data;
     }
-    errors.value = next.errors;
-    if (next.fetching) {
-      markStoreFetching(entry);
-    } else {
+    if (!next.fetching) {
       settleStoreFetching(entry);
     }
-    result.value = next;
+    view.value = {
+      result: next,
+      data: nextData,
+      errors: next.errors,
+    };
+    if (next.fetching) {
+      markStoreFetching(entry);
+    }
   }
 
   function subscribeCurrent(): () => void {

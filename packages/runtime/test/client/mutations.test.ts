@@ -2,6 +2,7 @@
  * Behaviour 8 — mutations: the payload write, `artifact.operations` through the list manager, the
  * optimistic layer and its rollback, and the `fetching`/`errors`/`data` surface (§5.2, §6.2, §7.4).
  */
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -423,5 +424,135 @@ describe('behaviour 8 — mutations', () => {
     expect(client.cache.storage.layers).toHaveLength(1);
     expect(client.cache.storage.get('Species:1', 'favorite')).toBe(true);
     expect(client.cache.storage.get('Species:2', 'favorite')).toBeUndefined();
+  });
+
+  it('preserves confirmed writes when a newer topmost mutation confirms before an older optimistic mutation rejects', async () => {
+    const parked: Array<{
+      readonly id: number;
+      readonly resolve: (value: { readonly data: Record<string, unknown> }) => void;
+      readonly reject: (error: unknown) => void;
+    }> = [];
+    const client = createClient({
+      fetch: (request) =>
+        new Promise((resolve, reject) => {
+          parked.push({ id: Number(request.variables['id']), resolve, reject });
+        }),
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+    });
+
+    const first = client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
+    });
+    const second = client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 2 },
+      optimistic: { toggleFavorite: { species: { id: 2, favorite: true } } },
+    });
+    await flush();
+
+    expect(client.cache.storage.layers).toHaveLength(3);
+
+    parked.find((entry) => entry.id === 2)?.resolve({ data: togglePayload(2, true) });
+    await second;
+    await flush();
+
+    expect(client.cache.storage.layers).toHaveLength(2);
+    expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
+
+    parked.find((entry) => entry.id === 1)?.reject(new Error('older failed'));
+    await expect(first).rejects.toBeInstanceOf(NetworkError);
+    await flush();
+
+    expect(client.cache.storage.layers).toHaveLength(1);
+    expect(client.cache.storage.get('Species:1', 'favorite')).toBeUndefined();
+    expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
+  });
+
+  it('preserves confirmed writes and never leaks layers across arbitrary concurrent optimistic settlement orders', async () => {
+    const settlementPlanArb = fc
+      .shuffledSubarray([1, 2, 3], { minLength: 2, maxLength: 3 })
+      .chain((ids) =>
+        fc.tuple(
+          fc.constant(ids),
+          fc.shuffledSubarray(ids, { minLength: ids.length, maxLength: ids.length }),
+          fc.array(fc.boolean(), { minLength: ids.length, maxLength: ids.length }),
+        ),
+      );
+
+    await fc.assert(
+      fc.asyncProperty(settlementPlanArb, async ([startOrder, settleOrder, outcomes]) => {
+        const parked = new Map<
+          number,
+          {
+            readonly resolve: (value: { readonly data: Record<string, unknown> }) => void;
+            readonly reject: (error: unknown) => void;
+          }
+        >();
+        const client = createClient({
+          fetch: (request) =>
+            new Promise((resolve, reject) => {
+              parked.set(Number(request.variables['id']), { resolve, reject });
+            }),
+          keys: KEYS,
+          defaultKeys: DEFAULT_KEYS,
+        });
+
+        const promises = new Map<number, Promise<unknown>>();
+        for (const id of startOrder) {
+          promises.set(
+            id,
+            client.mutate(toggleFavoriteArtifact(), {
+              variables: { id },
+              optimistic: { toggleFavorite: { species: { id, favorite: true } } },
+            }),
+          );
+        }
+        await flush();
+        expect(client.cache.storage.layers).toHaveLength(1 + startOrder.length);
+
+        const confirmed = new Set<number>();
+        const rejected = new Set<number>();
+        const settledOutcomes: boolean[] = [];
+        const settleNext = async (index: number): Promise<void> => {
+          if (index >= settleOrder.length) {
+            return;
+          }
+          const id = settleOrder[index]!;
+          const ok = outcomes[index]!;
+          const entry = parked.get(id)!;
+          const promise = promises.get(id)!;
+          if (ok) {
+            entry.resolve({ data: togglePayload(id, true) });
+            await promise;
+            confirmed.add(id);
+            settledOutcomes.push(true);
+          } else {
+            entry.reject(new Error(`failed-${id}`));
+            const caught = await promise.then(
+              () => null,
+              (error: unknown) => error,
+            );
+            settledOutcomes.push(caught instanceof NetworkError);
+            rejected.add(id);
+          }
+          await flush();
+          expect(client.cache.storage.layers).toHaveLength(1 + (settleOrder.length - index - 1));
+          await settleNext(index + 1);
+        };
+        await settleNext(0);
+        expect(settledOutcomes.every(Boolean)).toBe(true);
+
+        expect(client.cache.storage.layers).toHaveLength(1);
+        for (const id of confirmed) {
+          expect(client.cache.storage.get(`Species:${id}`, 'favorite')).toBe(true);
+        }
+        for (const id of rejected) {
+          expect(client.cache.storage.get(`Species:${id}`, 'favorite')).toBeUndefined();
+        }
+        client.dispose();
+      }),
+      { numRuns: 30, seed: 20261231 },
+    );
   });
 });

@@ -239,14 +239,14 @@ function isTopmostLayer(cache: Cache, layer: CacheLayer): boolean {
 }
 
 /**
- * Resolves a confirmed mutation's layer without throwing LIFO errors when another optimistic
- * mutation was opened above it.
+ * Resolves a confirmed mutation's layer directly into the base layer so neither out-of-order
+ * settlement nor a subsequent rollback of an older sibling optimistic layer loses confirmed writes.
  */
 export function resolveMutationLayer(cache: Cache, layer: CacheLayer): void {
   if (cache.storage.isDetached(layer)) {
     return;
   }
-  if (isTopmostLayer(cache, layer)) {
+  if (cache.storage.layers.length === 2 && cache.storage.layers[1] === layer) {
     cache.clearLayer(layer, { resolve: true });
     return;
   }

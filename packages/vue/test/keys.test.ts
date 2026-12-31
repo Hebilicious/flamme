@@ -32,14 +32,23 @@ describe('sameVariables', () => {
 });
 
 describe('storeKey', () => {
-  it('isolates stores by context and case-insensitive headers', () => {
+  it('isolates stores by context and case-insensitive headers without leaking header values', () => {
     expect(storeKey(Info, { id: 1 })).toBe(storeKey(Info, { id: 1 }));
-    expect(storeKey(Info, { id: 1 }, undefined, { 'X-Tenant': 'a' })).toBe(
-      storeKey(Info, { id: 1 }, undefined, { 'x-tenant': 'a' }),
-    );
-    expect(storeKey(Info, { id: 1 }, undefined, { 'x-tenant': 'a' })).not.toBe(
-      storeKey(Info, { id: 1 }, undefined, { 'x-tenant': 'b' }),
-    );
+    const authKey = storeKey(Info, { id: 1 }, undefined, {
+      Authorization: 'Bearer super-secret-token',
+    });
+    const lowerAuthKey = storeKey(Info, { id: 1 }, undefined, {
+      authorization: 'Bearer super-secret-token',
+    });
+    const otherAuthKey = storeKey(Info, { id: 1 }, undefined, {
+      authorization: 'Bearer other-token',
+    });
+    expect(authKey).toBe(lowerAuthKey);
+    expect(authKey).not.toBe(otherAuthKey);
+    expect(authKey).not.toContain('Authorization');
+    expect(authKey).not.toContain('authorization');
+    expect(authKey).not.toContain('Bearer');
+    expect(authKey).not.toContain('super-secret-token');
     expect(storeKey(Info, { id: 1 }, { tenant: 'a' })).not.toBe(
       storeKey(Info, { id: 1 }, { tenant: 'a' }),
     );
