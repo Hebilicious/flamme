@@ -34,12 +34,18 @@ import type { DeferredAnnouncement } from './deferred-tracker.js';
 import { asRecord, computeID, evaluateKey, recordIdFor } from './cache/keys.js';
 import { concreteType, selectionForWrite } from './cache/write.js';
 import { NetworkError } from './errors.js';
-import { isPending } from './loading.js';
 import { evaluateValue, isIncluded } from './directives.js';
-import { NO_DEFERRED, initialDeferredState } from './deferred-lite.js';
+import {
+  NO_DEFERRED,
+  cacheDeferredState,
+  deferKeys,
+  initialDeferredState,
+  resolvePath,
+  type ResolvedNode,
+} from './deferred-lite.js';
 import { ROOT_RECORD } from './reader.js';
 
-export { NO_DEFERRED, initialDeferredState };
+export { NO_DEFERRED, cacheDeferredState, deferKeys, initialDeferredState };
 
 /**
  * One normalized incremental payload. `path` is response keys with numeric array indices, exactly as
@@ -98,103 +104,6 @@ export function isDeferred(
 /** The labels a document declares, whether or not they are deferred under `variables`. */
 export function deferredLabels(artifact: Artifact): readonly string[] {
   return (artifact.deferred ?? []).map((spec) => spec.label);
-}
-
-/**
- * The state a store starts from, before any response: a target is `ready` when the cache already
- * holds the keys its patch would deliver, and `pending` otherwise (§7.13).
- *
- * This is what makes hydration agree with the server's HTML. A server render that awaited the whole
- * stream wrote the deferred fields into the cache, so the hydrated client's first render reads them
- * as `ready` too; a server render that did not wait left them absent, and both sides render the
- * boundary's fallback.
- */
-export function cacheDeferredState(
-  cache: Cache,
-  artifact: Artifact,
-  variables: Variables,
-): DeferredState {
-  const specs = artifact.deferred ?? [];
-  if (specs.length === 0) {
-    return NO_DEFERRED;
-  }
-  const state: Record<string, DeferredStatus> = {};
-  for (const spec of specs) {
-    if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
-      continue;
-    }
-    state[spec.label] = deferredPresent(cache, artifact, variables, spec) ? 'ready' : 'pending';
-  }
-  return Object.keys(state).length === 0 ? NO_DEFERRED : Object.freeze(state);
-}
-
-/**
- * `true` when every key the target delivers is already on the object at its path.
- *
- * A key the cache does not hold is **not** delivered, and under `@loading` that is exactly the case
- * an unmasked read hides: a read reports a missing field as `null`, which is indistinguishable from
- * a delivered `null` unless the read is asked for one field at a time (`hasData` is `false` when the
- * only field in the selection was absent). A loading frame is the other face of the same thing — a
- * `@loading(count: 3)` document answers the absent field with placeholders — so a value that is
- * pending is absent too.
- */
-function deferredPresent(
-  cache: Cache,
-  artifact: Artifact,
-  variables: Variables,
-  spec: DeferredSpec,
-): boolean {
-  const target = deferKeys(artifact.selection, spec);
-  if (target.keys.length === 0) {
-    return false;
-  }
-  const node = resolvePath(cache, artifact.selection, ROOT_RECORD, target.objectPath, variables);
-  if (node === null) {
-    return false;
-  }
-  return target.keys.every((key) => fieldPresent(cache, node, variables, key));
-}
-
-/** `true` when one field of a resolved target object holds a delivered value. */
-function fieldPresent(
-  cache: Cache,
-  node: ResolvedNode,
-  variables: Variables,
-  key: string,
-): boolean {
-  const field = node.selection.fields?.[key];
-  if (field === undefined) {
-    return false;
-  }
-  const read = cache.read<Record<string, unknown>>({
-    selection: { fields: { [key]: field } },
-    parent: node.recordId,
-    variables,
-    mask: false,
-  });
-  return read.hasData && !isPending(read.data?.[key]);
-}
-
-/** The object a target's fields live on and the response keys its patch delivers. */
-export function deferKeys(
-  selection: SubscriptionSelection,
-  spec: DeferredSpec,
-): { readonly objectPath: readonly string[]; readonly keys: readonly string[] } {
-  if (spec.kind === 'list') {
-    const field = spec.path.at(-1);
-    return { objectPath: spec.path.slice(0, -1), keys: field === undefined ? [] : [field] };
-  }
-  let current: SubscriptionSelection | undefined = selection;
-  for (const part of spec.path) {
-    current = current?.fields?.[part]?.selection;
-  }
-  const keys: string[] = [];
-  for (const [key, field] of Object.entries(current?.fields ?? {})) {
-    if (field.defer?.label === spec.label) {
-      keys.push(key);
-    }
-  }
-  return { objectPath: spec.path, keys };
 }
 
 /**
@@ -528,12 +437,6 @@ function readFieldValue(
   return read.data?.[fieldKey];
 }
 
-/** A resolved position inside the artifact's selection tree. */
-interface ResolvedNode {
-  readonly recordId: RecordId;
-  readonly selection: SubscriptionSelection;
-}
-
 /**
  * Frozen response-path bindings captured from the initial payload of an incremental response so
  * subsequent patches target the exact records announced by that response regardless of concurrent
@@ -769,48 +672,4 @@ function captureArrayItems(
       );
     }
   }
-}
-
-/**
- * Walks `path` from `parent`, resolving each step through the storage's links. A numeric step is an
- * index into a link array (a deferred fragment under a list, `@defer` inside `evolution_chain`).
- * Returns `null` as soon as a step does not resolve, which is the "path the cache no longer holds"
- * case the caller reports.
- */
-function resolvePath(
-  cache: Cache,
-  selection: SubscriptionSelection,
-  parent: RecordId,
-  path: readonly (string | number)[],
-  variables: Variables,
-): ResolvedNode | null {
-  let current: ResolvedNode = { recordId: parent, selection };
-  let index = 0;
-  while (index < path.length) {
-    const part: string | number | undefined = path[index];
-    if (part === undefined || typeof part === 'number') {
-      return null;
-    }
-    const spec: FieldSpec | undefined = current.selection.fields?.[part];
-    if (spec === undefined || spec.selection === undefined) {
-      return null;
-    }
-    const link = cache.storage.getLink(current.recordId, evaluateKey(spec.keyRaw, variables));
-    const element = path[index + 1];
-    if (typeof element === 'number') {
-      const id = Array.isArray(link) ? link[element] : undefined;
-      if (typeof id !== 'string') {
-        return null;
-      }
-      current = { recordId: id, selection: spec.selection };
-      index += 2;
-      continue;
-    }
-    if (typeof link !== 'string') {
-      return null;
-    }
-    current = { recordId: link, selection: spec.selection };
-    index += 1;
-  }
-  return current;
 }

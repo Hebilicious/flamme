@@ -70,11 +70,11 @@ import {
 import { LIST_IDS_FIELD, listNameOf, listRecordId } from './list-keys.js';
 import type { ConnectionInsert, ConnectionRemove, ConnectionSite, ListManager } from './lists.js';
 import { fromSerializedPage, toSerializedPage } from './page-lite.js';
-import type { OffsetHandlers } from './pages.js';
-import { syncListManagerCtor, syncPagesModule } from '../sync-fallbacks.js';
+import { getPagesSync, type PagesModule } from './page-handlers.js';
+import { syncListManagerCtor } from '../sync-fallbacks.js';
 import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
-import type { Client, GraphQLResponseError } from '../client.js';
+import type { GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
 import { InMemoryStorage, isLinkTarget } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
@@ -127,10 +127,7 @@ type SsrStreamListOwnership =
   | { readonly state: 'ssr-owned'; readonly serialized: string }
   | { readonly state: 'browser-owned' };
 
-type PagesModule = ReturnType<typeof syncPagesModule>;
-
 let loadedListManagerCtor: typeof ListManager | null = null;
-let loadedPagesMod: PagesModule | null = null;
 
 /** Ensures `cache`'s `ListManager` is loaded and hydrated before a `@list` write or mutation runs. */
 export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
@@ -138,101 +135,6 @@ export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
     loadedListManagerCtor = (await import('./lists.js')).ListManager;
   }
   return cache.lists;
-}
-
-/** Ensures the pagination helpers module is loaded before capturing or reading pages. */
-export async function ensureCachePages(_cache?: Cache): Promise<PagesModule> {
-  if (loadedPagesMod === null) {
-    loadedPagesMod = await import('./pages.js');
-  }
-  return loadedPagesMod;
-}
-
-function getPagesSync(): PagesModule | null {
-  if (loadedPagesMod !== null) {
-    return loadedPagesMod;
-  }
-  if (!BROWSER_PROD) {
-    loadedPagesMod = syncPagesModule();
-    return loadedPagesMod;
-  }
-  return null;
-}
-
-/**
- * The imperative page helpers the Vue layer builds its handle on. Deliberately **not reactive**:
- * `runtime` has no Vue dependency (§2.2 rule 3).
- */
-export function cursorHandlers(
-  artifact: Artifact,
-  client: Client,
-): {
-  loadNextPage(variables: Variables): Promise<void>;
-  loadPreviousPage(variables: Variables): Promise<void>;
-  nextCursor(variables: Variables): string | null;
-  previousCursor(variables: Variables): string | null;
-} {
-  return {
-    loadNextPage: (variables) => {
-      const sync = getPagesSync();
-      if (sync !== null) {
-        return sync.cursorHandlers(artifact, client).loadNextPage(variables);
-      }
-      return ensureCachePages(client.cache).then((mod) =>
-        mod.cursorHandlers(artifact, client).loadNextPage(variables),
-      );
-    },
-    loadPreviousPage: (variables) => {
-      const sync = getPagesSync();
-      if (sync !== null) {
-        return sync.cursorHandlers(artifact, client).loadPreviousPage(variables);
-      }
-      return ensureCachePages(client.cache).then((mod) =>
-        mod.cursorHandlers(artifact, client).loadPreviousPage(variables),
-      );
-    },
-    nextCursor: (variables) => {
-      const mod = getPagesSync();
-      return mod === null ? null : mod.cursorHandlers(artifact, client).nextCursor(variables);
-    },
-    previousCursor: (variables) => {
-      const mod = getPagesSync();
-      return mod === null ? null : mod.cursorHandlers(artifact, client).previousCursor(variables);
-    },
-  };
-}
-
-/**
- * The imperative offset page helper the Vue layer builds its handle on.
- *
- * Houdini's `offsetHandlers` (`runtime/pagination.ts:416-545`) has no `loadPreviousPage` and no
- * `pageInfo`: an offset list has no cursors, so there is nothing to page backwards to. `getOffset`
- * is the current window length (all pages merged in Infinite mode, the current page in
- * `SinglePage`), falling back to the artifact's `pageSize`.
- */
-export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers {
-  let delegate: OffsetHandlers | null = null;
-  return {
-    offset: (variables) => {
-      const mod = getPagesSync();
-      if (mod === null) {
-        return 0;
-      }
-      const active = delegate ?? (delegate = mod.offsetHandlers(artifact, client));
-      return active.offset(variables);
-    },
-    loadNextPage: (variables) => {
-      const sync = getPagesSync();
-      if (sync !== null) {
-        const active = delegate ?? (delegate = sync.offsetHandlers(artifact, client));
-        return active.loadNextPage(variables);
-      }
-      return ensureCachePages(client.cache).then((mod) => {
-        const active = delegate ?? (delegate = mod.offsetHandlers(artifact, client));
-        return active.loadNextPage(variables);
-      });
-    },
-  };
 }
 
 /** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
@@ -261,7 +163,7 @@ export class Cache {
     if (this.#lists !== null) {
       return this.#lists;
     }
-    if (loadedListManagerCtor === null && !BROWSER_PROD) {
+    if (!BROWSER_PROD && loadedListManagerCtor === null) {
       loadedListManagerCtor = syncListManagerCtor();
     }
     if (loadedListManagerCtor === null) {
@@ -848,7 +750,7 @@ export class Cache {
 
     const listEntries = Object.entries(validated.lists);
     if (listEntries.length > 0) {
-      if (this.#lists === null && loadedListManagerCtor === null && BROWSER_PROD) {
+      if (BROWSER_PROD && this.#lists === null && loadedListManagerCtor === null) {
         const base = this.storage.baseLayer();
         for (const [name, entry] of listEntries) {
           this.storage.setLink(listRecordId(name), LIST_IDS_FIELD, [...entry.ids], base);
@@ -942,7 +844,7 @@ export class Cache {
 
     const preserveListEntries = Object.entries(validated.lists);
     if (preserveListEntries.length > 0) {
-      if (this.#lists === null && loadedListManagerCtor === null && BROWSER_PROD) {
+      if (BROWSER_PROD && this.#lists === null && loadedListManagerCtor === null) {
         for (const [name, entry] of preserveListEntries) {
           const id = listRecordId(name);
           if (!this.storage.has(id, LIST_IDS_FIELD, base)) {

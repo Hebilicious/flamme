@@ -252,7 +252,7 @@ export { extractPageInfo } from './cache/pages.js';
  * `runtime` has no Vue dependency (§2.2 rule 3).
  */
 export { countPage } from './cache/pages.js';
-export { cursorHandlers, offsetHandlers } from './cache/index.js';
+export { cursorHandlers, offsetHandlers } from './cache/page-handlers.js';
 export type { OffsetHandlers } from './cache/pages.js';
 
 export { StaleManager } from './cache/stale.js';

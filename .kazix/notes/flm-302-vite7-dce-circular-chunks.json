@@ -1,0 +1,9 @@
+{
+  "summary": "Fix Vite 7 / Rollup DCE leaks for cache/lists.js, incremental.js, and dev warnings, and break circular chunk re-exports on cursorHandlers and offsetHandlers.",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "vue": "patch",
+    "tooling": "patch"
+  }
+}

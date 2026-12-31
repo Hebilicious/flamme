@@ -17,7 +17,7 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, ListHandle, ListSnapshot } from '../cache.js';
-import { devWarn } from '../dev.js';
+import { DEV, devWarn } from '../dev.js';
 import { evaluateValue } from '../directives.js';
 import { UnknownListError } from '../errors.js';
 import type { FieldRef } from './internal.js';
@@ -700,25 +700,31 @@ export class ListManager {
     const raw = typeof value === 'string' ? value : null;
     const parsed = raw === null ? null : parseOpaqueListID(raw);
     if (raw === null || parsed === null) {
-      devWarn(
-        `The @listID value "${raw ?? String(value)}" is not a valid opaque list id, so the operation "${operation.action}" on "${operation.list}" was skipped (FLM4003).`,
-        'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
-      );
+      if (DEV) {
+        devWarn(
+          `The @listID value "${raw ?? String(value)}" is not a valid opaque list id, so the operation "${operation.action}" on "${operation.list}" was skipped (FLM4003).`,
+          'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
+        );
+      }
       return null;
     }
     const spec = this.#lists.get(parsed.name);
     if (spec === undefined) {
-      devWarn(
-        `The @listID value "${raw}" names an unregistered list "${parsed.name}", so the operation "${operation.action}" was skipped instead of mutating "${operation.list}" (FLM4003).`,
-        'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
-      );
+      if (DEV) {
+        devWarn(
+          `The @listID value "${raw}" names an unregistered list "${parsed.name}", so the operation "${operation.action}" was skipped instead of mutating "${operation.list}" (FLM4003).`,
+          'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
+        );
+      }
       return null;
     }
     if (!this.#hasLiveParent(spec, parsed.parentId, layer)) {
-      devWarn(
-        `The @listID parent "${parsed.parentId}" has no live list instance recorded for "${parsed.name}", so the operation "${operation.action}" was skipped (FLM4003).`,
-        'pass the __id of a list field the cache currently holds, or use @allLists to target every instance',
-      );
+      if (DEV) {
+        devWarn(
+          `The @listID parent "${parsed.parentId}" has no live list instance recorded for "${parsed.name}", so the operation "${operation.action}" was skipped (FLM4003).`,
+          'pass the __id of a list field the cache currently holds, or use @allLists to target every instance',
+        );
+      }
       return null;
     }
     return parsed;

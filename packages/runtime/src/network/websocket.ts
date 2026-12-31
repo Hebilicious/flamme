@@ -22,7 +22,7 @@
  */
 import type { SubscribeFn, TransportRequest } from '../client.js';
 import { NetworkError } from '../errors.js';
-import { devWarn } from '../dev.js';
+import { DEV, devWarn } from '../dev.js';
 import { asObject, asResponse, errorPayload } from './payload.js';
 
 /** The subset of the platform `WebSocket` event this transport reads. */
@@ -296,7 +296,9 @@ export function createWebSocketTransport(
       try {
         parsed = JSON.parse(event.data);
       } catch {
-        devWarn('The subscription socket sent a frame that is not JSON; the frame was ignored.');
+        if (DEV) {
+          devWarn('The subscription socket sent a frame that is not JSON; the frame was ignored.');
+        }
         return;
       }
       const frame = asObject(parsed);

@@ -5,9 +5,14 @@
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
-const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+
+const DEV: boolean =
+  ((import.meta as EnvMeta).env !== undefined && (import.meta as EnvMeta).env!.DEV === true) ||
+  ((import.meta as EnvMeta).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 
 /** Trigger reason emitted by {@link createQueryRefreshController}. */
 export type QueryRefreshReason = 'poll' | 'focus' | 'reconnect';
