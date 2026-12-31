@@ -1470,62 +1470,54 @@ describe('emitter', () => {
         evaluateSelection(compiled, 'TicketPage'),
       ]);
 
-      const queryResponse = graphqlSync({
-        schema: executableSchema,
-        source: importDoc.raw,
-        rootValue,
-      });
-      expect(queryResponse.errors).toBeUndefined();
-      const queryData: Record<string, unknown> = { ...queryResponse.data };
-      expect(cache.detectPayloadOmissions(importSel, queryData, {}, null)).toEqual([]);
-      cache.write({ selection: importSel, data: queryData, variables: {} });
-      const queryRead = cache.read<Record<string, unknown>>({
-        selection: importSel,
-        parent: '_ROOT_',
-        variables: {},
-      });
-      expect(queryRead.partial).toBe(false);
-      expect(queryRead.data).toEqual({
-        systemImportState: { id: 'state-1', active: true },
-      });
+      const cases: readonly {
+        readonly source: string;
+        readonly selection: SubscriptionSelection;
+        readonly variables: Record<string, unknown>;
+        readonly expected?: Record<string, unknown>;
+      }[] = [
+        {
+          source: importDoc.raw,
+          selection: importSel,
+          variables: {},
+          expected: { systemImportState: { id: 'state-1', active: true } },
+        },
+        {
+          source: translateDoc.raw,
+          selection: translateSel,
+          variables: { ticketId: 't-1' },
+          expected: { ticketArticleTranslateMany: { article: { id: 'art-42', active: false } } },
+        },
+        {
+          source: ticketPageDoc.raw,
+          selection: ticketPageSel,
+          variables: { id: 't-9' },
+        },
+      ];
 
-      const mutationResponse = graphqlSync({
-        schema: executableSchema,
-        source: translateDoc.raw,
-        rootValue,
-        variableValues: { ticketId: 't-1' },
-      });
-      expect(mutationResponse.errors).toBeUndefined();
-      const mutationData: Record<string, unknown> = { ...mutationResponse.data };
-      expect(
-        cache.detectPayloadOmissions(translateSel, mutationData, { ticketId: 't-1' }, null),
-      ).toEqual([]);
-      cache.write({
-        selection: translateSel,
-        data: mutationData,
-        variables: { ticketId: 't-1' },
-      });
-      const mutationRead = cache.read<Record<string, unknown>>({
-        selection: translateSel,
-        parent: '_ROOT_',
-        variables: { ticketId: 't-1' },
-      });
-      expect(mutationRead.partial).toBe(false);
-      expect(mutationRead.data).toEqual({
-        ticketArticleTranslateMany: { article: { id: 'art-42', active: false } },
-      });
-
-      const ticketResponse = graphqlSync({
-        schema: executableSchema,
-        source: ticketPageDoc.raw,
-        rootValue,
-        variableValues: { id: 't-9' },
-      });
-      expect(ticketResponse.errors).toBeUndefined();
-      const ticketData: Record<string, unknown> = { ...ticketResponse.data };
-      expect(cache.detectPayloadOmissions(ticketPageSel, ticketData, { id: 't-9' }, null)).toEqual(
-        [],
-      );
+      for (const entry of cases) {
+        const response = graphqlSync({
+          schema: executableSchema,
+          source: entry.source,
+          rootValue,
+          variableValues: entry.variables,
+        });
+        expect(response.errors).toBeUndefined();
+        const data: Record<string, unknown> = { ...response.data };
+        expect(cache.detectPayloadOmissions(entry.selection, data, entry.variables, null)).toEqual(
+          [],
+        );
+        if (entry.expected !== undefined) {
+          cache.write({ selection: entry.selection, data, variables: entry.variables });
+          const read = cache.read<Record<string, unknown>>({
+            selection: entry.selection,
+            parent: '_ROOT_',
+            variables: entry.variables,
+          });
+          expect(read.partial).toBe(false);
+          expect(read.data).toEqual(entry.expected);
+        }
+      }
     } finally {
       await compiled.dispose();
     }
