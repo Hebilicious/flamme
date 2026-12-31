@@ -14,7 +14,6 @@ import type {
   ListSpec,
   ListWhen,
   RecordId,
-  SubscriptionSelection,
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, ListHandle, ListSnapshot } from '../cache.js';
@@ -23,21 +22,16 @@ import { evaluateValue } from '../directives.js';
 import { UnknownListError } from '../errors.js';
 import type { FieldRef } from './internal.js';
 import { asRecord, evaluateKey, responseKeyFor } from './keys.js';
+import {
+  LIST_IDS_FIELD,
+  LIST_PENDING_DROPPED_FIRST_FIELD,
+  LIST_PENDING_DROPPED_LAST_FIELD,
+  LIST_PENDING_FIRST_FIELD,
+  LIST_PENDING_LAST_FIELD,
+  listNameOf,
+  listRecordId,
+} from './list-keys.js';
 import type { InMemoryStorage } from './storage.js';
-
-/** The synthetic record prefix: `List:FavoriteSpecies` (§6.7). */
-const LIST_PREFIX = 'List:';
-
-/** The synthetic field the membership array lives under on `List:<name>`. */
-export const LIST_IDS_FIELD = 'ids';
-
-export const LIST_PENDING_FIRST_FIELD = 'pendingFirst';
-
-export const LIST_PENDING_LAST_FIELD = 'pendingLast';
-
-export const LIST_PENDING_DROPPED_FIRST_FIELD = 'pendingDroppedFirst';
-
-export const LIST_PENDING_DROPPED_LAST_FIELD = 'pendingDroppedLast';
 
 const LIST_BOUNDS_FIELD = 'bounds';
 
@@ -50,24 +44,6 @@ export interface ListPageBounds {
   readonly hasPreviousPage: boolean;
 }
 
-/** The record id of a named list. */
-export function listRecordId(name: string): RecordId {
-  return `${LIST_PREFIX}${name}`;
-}
-
-/** The list name a `List:<name>` record id holds, or `null` when the id is not a list record. */
-export function listNameOf(recordId: RecordId): string | null {
-  return recordId.startsWith(LIST_PREFIX) ? recordId.slice(LIST_PREFIX.length) : null;
-}
-
-/**
- * The opaque id `@includeListID` exposes as `__id` and `@listID(value:)` accepts: the record that
- * holds the list field plus the list name (`lists.ts:14-16`, e.g. `User:1::All_Items`).
- */
-export function opaqueListID(parentId: RecordId, name: string): string {
-  return `${parentId}::${name}`;
-}
-
 /** The `(parent, name)` an opaque list id encodes, or `null` when it is not one. */
 function parseOpaqueListID(
   value: string,
@@ -77,31 +53,6 @@ function parseOpaqueListID(
     return null;
   }
   return { parentId: value.slice(0, separator), name: value.slice(separator + 2) };
-}
-
-/**
- * The `ListSpec` a selection declares for a list name, or `null` when nothing declares it.
- *
- * The compiler emits `@list(name:)` on the field that declares the list, so a mutation whose
- * payload carries an operation for that list also carries the registration. Both `writeSelection`
- * (a query seeding membership) and `applyOperations` (a mutation operation arriving before the
- * list's own query) register through this lookup, so an early click can never be dropped for a
- * registration that only the *other* document happens to hold (`review-slice34-adversarial.md` M2).
- */
-export function listSpecFor(selection: SubscriptionSelection, name: string): ListSpec | null {
-  for (const field of Object.values(selection.fields ?? {})) {
-    if (field.list?.name === name) {
-      return field.list;
-    }
-    if (field.selection === undefined) {
-      continue;
-    }
-    const nested = listSpecFor(field.selection, name);
-    if (nested !== null) {
-      return nested;
-    }
-  }
-  return null;
 }
 
 /** Callbacks the cache supplies so a list write participates in invalidation and GC. */

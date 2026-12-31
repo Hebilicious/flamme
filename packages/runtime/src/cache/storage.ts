@@ -14,7 +14,7 @@ import {
   LIST_PENDING_DROPPED_LAST_FIELD,
   LIST_PENDING_FIRST_FIELD,
   LIST_PENDING_LAST_FIELD,
-} from './lists.js';
+} from './list-keys.js';
 
 /** The joint resolution of one field: found or not, from the link table or the field table. */
 export interface ResolvedField {

@@ -41,9 +41,13 @@ import {
 } from '@flamme-graphql/runtime';
 
 import { useClientFor } from './client.js';
-import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './deferred.js';
 import { warnOnce } from './dev.js';
-import { isVariables, sameVariables } from './keys.js';
+import {
+  DEFERRED_RETRY_CONTROL,
+  isVariables,
+  sameVariables,
+  type DeferredRetryControl,
+} from './keys.js';
 import { createQueryRefreshController, type QueryRefreshConfig } from './refresh.js';
 import {
   acquireStore,

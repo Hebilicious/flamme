@@ -15,6 +15,15 @@ export function localFirstKey(name: string): InjectionKey<LocalFirst> {
   return Symbol.for(`flamme.local.${name}`);
 }
 
+/** Internal well-known symbol linking query/fragment handles to per-label `@defer` retry control. */
+export const DEFERRED_RETRY_CONTROL: symbol = Symbol.for('flamme.deferredRetryControl');
+
+/** Internal per-label retry control attached to `useFragment` and `useQuery` handles. */
+export interface DeferredRetryControl {
+  readonly canRetry: (label: string) => boolean;
+  readonly retry: (label: string) => Promise<void>;
+}
+
 let opaqueStoreSeq = 0;
 
 /**

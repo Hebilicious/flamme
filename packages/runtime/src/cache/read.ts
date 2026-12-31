@@ -20,12 +20,12 @@ import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
 import { evaluateValue, isDeferActive, isIncluded, whenSatisfied } from '../directives.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
-import { isClientDeferredReference, markClientDeferredReference } from '../missing.js';
+import { isClientDeferredReference, markClientDeferredReference } from '../deferred-lite.js';
 import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
 import { mergeScalars, unmarshalScalarValue, type ScalarCodecs } from '../scalars.js';
 import type { FieldRef, ReadContext } from './internal.js';
 import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
-import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './lists.js';
+import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './list-keys.js';
 
 /** The mutable state of one read, including how to collect dependencies. */
 interface ReadState {

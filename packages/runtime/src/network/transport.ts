@@ -28,7 +28,7 @@ import type {
   TransportResponse,
 } from '../client.js';
 import { GraphQLHttpError, HttpError } from '../errors.js';
-import { INCREMENTAL_ACCEPT, readTransportResponse } from './incremental.js';
+import { INCREMENTAL_ACCEPT, isMultipart } from './accept.js';
 
 /** The `fetch` shape this transport needs; injected so tests never touch the network. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -91,7 +91,11 @@ export function createFetchTransport(options: FetchTransportOptions): TransportF
       }
       return classify(first, limit, text);
     }
-    return readTransportResponse(first, (response, text) => classify(response, limit, text));
+    if (isMultipart(first)) {
+      const { readTransportResponse } = await import('./incremental.js');
+      return readTransportResponse(first, (response, text) => classify(response, limit, text));
+    }
+    return classify(first, limit, await safeText(first));
   };
 }
 

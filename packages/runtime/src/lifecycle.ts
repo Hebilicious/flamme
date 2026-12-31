@@ -37,7 +37,18 @@ import {
   rollbackMutationLayer,
 } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
-import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
+import { ensureCacheLists, ensureCachePages } from './cache/index.js';
+import { artifactHasLists } from './cache/list-keys.js';
+import { NO_DEFERRED } from './deferred-lite.js';
+import { cacheDeferredState } from './incremental.js';
+
+type ViteImportMeta = ImportMeta & {
+  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+};
+
+const BROWSER_PROD =
+  (import.meta as ViteImportMeta).env?.PROD === true &&
+  (import.meta as ViteImportMeta).env?.SSR === false;
 import {
   ROOT_RECORD,
   readDocument,
@@ -52,7 +63,7 @@ import {
   emptyResult,
   clientRequests,
   clientFragmentStatus,
-  clientDeferredTracker,
+  clientDeferredTrackerIfActive,
   pluginsFor,
 } from './client.js';
 import {
@@ -166,15 +177,17 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         options.client.config.scalars,
       );
     const queryKey = `${options.artifact.hash}::${stableStringify(this.#variables)}`;
-    const trackedDeferred = clientDeferredTracker(options.client).statusForQuery(
-      options.client.cache,
-      options.artifact,
-      this.#variables,
-      queryKey,
-    );
+    const tracker = clientDeferredTrackerIfActive(options.client);
+    const trackedDeferred =
+      tracker?.statusForQuery(options.client.cache, options.artifact, this.#variables, queryKey) ??
+      null;
     const deferred =
       trackedDeferred?.deferred ??
-      cacheDeferredState(options.client.cache, options.artifact, this.#variables);
+      (options.artifact.deferred !== undefined &&
+      options.artifact.deferred.length > 0 &&
+      !BROWSER_PROD
+        ? cacheDeferredState(options.client.cache, options.artifact, this.#variables)
+        : NO_DEFERRED);
     const hasNext = trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending');
     const initial = options.initialValue ?? null;
     if (
@@ -295,9 +308,17 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       }
     }
     try {
+      if (artifactHasLists(artifact)) {
+        await ensureCacheLists(cache);
+      }
+      if (artifact.refetch !== undefined) {
+        await ensureCachePages(cache);
+      }
       applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
       writeDocument(cache, artifact, response.data, variables, { layer });
-      cache.capturePage(artifact, variables);
+      if (artifact.refetch !== undefined) {
+        cache.capturePage(artifact, variables);
+      }
       resolveMutationLayer(cache, layer);
       const read = readDocument<T>(cache, artifact, variables);
       const exposed = resolveExposedData({

@@ -39,13 +39,12 @@ import {
   speciesSelection,
   spriteInfoSelection,
 } from './fixture.js';
-import { listRecordId, LIST_IDS_FIELD } from '../../src/cache/lists.js';
+import { listRecordId, LIST_IDS_FIELD } from '../../src/cache/list-keys.js';
+import { fromSerializedPage, toSerializedPage } from '../../src/cache/page-lite.js';
 import {
   cursorHandlers,
-  fromSerializedPage,
   pageRequestVariables,
   rewriteCursorArgs,
-  toSerializedPage,
   extractPageInfo,
 } from '../../src/cache/pages.js';
 

@@ -13,7 +13,7 @@ import {
   type TransportRequest,
   type TransportResponse,
 } from '../src/index.js';
-import { clientMissingBatcher } from '../src/client.js';
+import { ensureClientMissingBatcher } from '../src/client.js';
 import { markLoadingFrame } from '../src/loading.js';
 import {
   activeClientDeferredSpecs,
@@ -396,7 +396,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     const fragment = makeUserFragment();
     const ref1 = { parent: 'User:1', variables: { includeExtra: false } };
     const ref2 = { parent: 'User:2', variables: { includeExtra: false } };
-    const batcher = clientMissingBatcher(client);
+    const batcher = await ensureClientMissingBatcher(client);
 
     const [p1a, p1b, p2] = [
       batcher.enqueue(fragment, ref1),
@@ -454,7 +454,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
     });
 
     const fragment = makeUserFragment(makeUserCompanion(ALIAS_TARGET));
-    const batcher = clientMissingBatcher(client);
+    const batcher = await ensureClientMissingBatcher(client);
     const [e1, e2] = await Promise.all([
       batcher.enqueue(fragment, {
         parent: 'User:10',
@@ -553,7 +553,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
 
     const fragment = makeUserFragment();
     const ref = { parent: 'User:1', variables: { locale: 'en', includeExtra: false } };
-    const batcher = clientMissingBatcher(client);
+    const batcher = await ensureClientMissingBatcher(client);
 
     writeFields(client, 'User:1', { __typename: 'User', id: '1', name: 'Account A' });
     const reqA = batcher.enqueue(fragment, ref);
@@ -611,7 +611,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
       },
     });
     writeFields(client, 'User:9', { __typename: 'User', id: '9', name: 'Nine' });
-    const batcher = clientMissingBatcher(client);
+    const batcher = await ensureClientMissingBatcher(client);
     const pendingRef: FragmentReference = markLoadingFrame({
       parent: 'User:9',
       variables: markLoadingFrame({ locale: PendingValue }),
@@ -706,6 +706,7 @@ describe('missing-field recovery and client-mode @defer (FLM-11)', () => {
 
     const noSpecOutcome = await fetchClientDeferredSpec(
       client,
+      await ensureClientMissingBatcher(client),
       query,
       { label: 'missing', path: ['users'], kind: 'fragment', client: true },
       {},

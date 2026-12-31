@@ -19,7 +19,8 @@ import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
 import { asRecord, keyFieldsForType, recordIdFor } from '../cache/keys.js';
-import { listSpecFor } from '../cache/lists.js';
+import { ensureCacheLists } from '../cache/index.js';
+import { artifactHasLists, listSpecFor } from '../cache/list-keys.js';
 import { discardOverlay } from '../cache/storage.js';
 import { devWarn } from '../dev.js';
 import { optimisticRecordId, stampOptimisticKeys, valueAtPath } from '../optimistic.js';
@@ -43,9 +44,9 @@ function failed(
 export function mutationPlugin(): ClientPlugin {
   return {
     name: 'mutationPlugin',
-    start: (ctx: RequestContext) => {
+    start: (ctx: RequestContext): void | Promise<void> => {
       if (ctx.artifact.kind !== 'mutation') {
-        return;
+        return undefined;
       }
       const state = requestStateOf(ctx);
       state.beforeData = ctx.result.data;
@@ -53,30 +54,41 @@ export function mutationPlugin(): ClientPlugin {
       state.layer = layer;
 
       const optimistic = state.optimistic;
+      const needsLists = artifactHasLists(ctx.artifact);
       if (optimistic === undefined) {
         ctx.commit({ fetching: true, variables: ctx.variables, errors: null });
-        return;
+        if (needsLists) {
+          return ensureCacheLists(ctx.client.cache).then(() => undefined);
+        }
+        return undefined;
       }
-      const stamped = stampOptimisticKeys(ctx.artifact, optimistic);
-      state.optimisticKeySites = stamped.sites;
-      writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, {
-        layer,
-        optimistic: true,
-      });
-      applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
-      const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
-        layer,
-        previous: ctx.result.data,
-      });
-      ctx.commit({
-        data: read.data,
-        partial: reportPartial(read.partial, ctx.artifact.partial === true),
-        stale: false,
-        source: 'optimistic',
-        variables: state.storeVariables,
-        fetching: true,
-        errors: null,
-      });
+      const applyOptimistic = (): void => {
+        const stamped = stampOptimisticKeys(ctx.artifact, optimistic);
+        state.optimisticKeySites = stamped.sites;
+        writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, {
+          layer,
+          optimistic: true,
+        });
+        applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
+        const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
+          layer,
+          previous: ctx.result.data,
+        });
+        ctx.commit({
+          data: read.data,
+          partial: reportPartial(read.partial, ctx.artifact.partial === true),
+          stale: false,
+          source: 'optimistic',
+          variables: state.storeVariables,
+          fetching: true,
+          errors: null,
+        });
+      };
+      if (needsLists) {
+        return ensureCacheLists(ctx.client.cache).then(applyOptimistic);
+      }
+      applyOptimistic();
+      return undefined;
     },
     end: (ctx: RequestContext) => {
       const state = requestStateOf(ctx);
