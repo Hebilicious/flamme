@@ -63,6 +63,9 @@ export function mutationPlugin(): ClientPlugin {
         return undefined;
       }
       const applyOptimistic = (): void => {
+        if (isStaleRequest(ctx) || ctx.signal.aborted || state.layer !== layer) {
+          return;
+        }
         const stamped = stampOptimisticKeys(ctx.artifact, optimistic);
         state.optimisticKeySites = stamped.sites;
         writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, {

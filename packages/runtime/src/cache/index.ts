@@ -881,7 +881,12 @@ export class Cache {
     const listEntries = Object.entries(validated.lists);
     if (listEntries.length > 0) {
       if (this.#lists === null && loadedListManagerCtor === null && BROWSER_PROD) {
+        const base = this.storage.baseLayer();
+        for (const [name, entry] of listEntries) {
+          this.storage.setLink(listRecordId(name), LIST_IDS_FIELD, [...entry.ids], base);
+        }
         this.#pendingHydrateLists.push({ mode: 'replace', entries: validated.lists });
+        void ensureCacheLists(this).catch(() => undefined);
       } else {
         this.#applyHydratedLists(this.lists, 'replace', validated.lists);
       }
@@ -970,7 +975,15 @@ export class Cache {
     const preserveListEntries = Object.entries(validated.lists);
     if (preserveListEntries.length > 0) {
       if (this.#lists === null && loadedListManagerCtor === null && BROWSER_PROD) {
+        for (const [name, entry] of preserveListEntries) {
+          const id = listRecordId(name);
+          if (!this.storage.has(id, LIST_IDS_FIELD, base)) {
+            this.storage.setLink(id, LIST_IDS_FIELD, [...entry.ids], base);
+            touched?.add(id);
+          }
+        }
         this.#pendingHydrateLists.push({ mode: 'preserve', entries: validated.lists });
+        void ensureCacheLists(this).catch(() => undefined);
       } else {
         this.#applyHydratedLists(this.lists, 'preserve', validated.lists, touched);
       }
@@ -1683,11 +1696,15 @@ export class Cache {
 
   #readContext(): ReadContext {
     const getLists = (): ListManager => this.lists;
+    const getListsIfLoaded = (): ListManager | null => this.#lists;
     return {
       config: this.config,
       storage: this.storage,
       get lists(): ListManager {
         return getLists();
+      },
+      get listsIfLoaded(): ListManager | null {
+        return getListsIfLoaded();
       },
       stale: this.stale,
       fragments: this.#fragments,
@@ -1698,11 +1715,15 @@ export class Cache {
 
   #writeContext(): WriteContext {
     const getLists = (): ListManager => this.lists;
+    const getListsIfLoaded = (): ListManager | null => this.#lists;
     return {
       config: this.config,
       storage: this.storage,
       get lists(): ListManager {
         return getLists();
+      },
+      get listsIfLoaded(): ListManager | null {
+        return getListsIfLoaded();
       },
       stale: this.stale,
       fragments: this.#fragments,

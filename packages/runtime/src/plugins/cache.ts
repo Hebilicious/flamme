@@ -336,6 +336,9 @@ export function cachePlugin(): ClientPlugin {
       if (ctx.artifact.refetch !== undefined && !state.pageRequest) {
         await ensureCachePages(ctx.client.cache);
       }
+      if (isStaleRequest(ctx) || ctx.signal.aborted) {
+        return;
+      }
       writeDocument(ctx.client.cache, ctx.artifact, response.data, ctx.variables, {
         ...(layer === undefined ? {} : { layer }),
         ...(state.pageUpdates.length === 0 ? {} : { applyUpdates: state.pageUpdates }),
@@ -350,7 +353,14 @@ export function cachePlugin(): ClientPlugin {
       let deferredRequestId: number | undefined;
       if (incremental) {
         runner = !BROWSER_PROD ? syncIncrementalRunner() : await import('../incremental-runner.js');
+        if (isStaleRequest(ctx) || ctx.signal.aborted) {
+          return;
+        }
         const prepared = await runner.prepareIncrementalTracking(ctx, response.data, queryKey);
+        if (isStaleRequest(ctx) || ctx.signal.aborted) {
+          clientDeferredTrackerIfActive(ctx.client)?.cancel(prepared.deferredRequestId);
+          return;
+        }
         incrementalTargets = prepared.targets;
         deferredRequestId = prepared.deferredRequestId;
       }

@@ -1,14 +1,17 @@
 // @vitest-environment node
 /**
- * Bundle/tree-shaking proof for FLM-283: a standard Vue SPA using `createFlamme`,
- * `createFetchTransport`, `useQuery`, `useMutation`, `useFragment`, and `virtual:flamme/runtime`
- * bundles 0 eager bytes of unused optional runtime subsystems (`missing`, `deferred-tracker`,
- * `incremental`, `network/incremental`, `cache/lists`, `cache/pages`, `ssr-stream`,
- * `plugins/subscription`, and `@flamme-graphql/vue`'s `deferred`).
+ * Bundle/tree-shaking and browser-production runtime proofs for FLM-283:
+ * 1. A standard Vue SPA using `createFlamme`, `createFetchTransport`, `useQuery`, `useMutation`,
+ *    `useFragment`, and `virtual:flamme/runtime` (with `export * from '@flamme-graphql/runtime'`)
+ *    bundles 0 eager bytes of unused optional runtime subsystems and 0 total bytes of SSR/dev-only
+ *    modules.
+ * 2. Executing the built Vite production browser bundle (`import.meta.env.PROD && !SSR`) handles
+ *    cold `@list` reads, hydrated `@list` snapshots, and `clearData()` during lazy list loading
+ *    without throwing or leaking stale writes across account switches.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
@@ -35,7 +38,26 @@ const FULLY_ELIMINATED_MODULES = [
   'packages/runtime/src/ssr-stream.ts',
   'packages/runtime/src/sync-fallbacks.ts',
   'packages/vue/src/deferred.ts',
+  'packages/vue/src/devtools.ts',
 ] as const;
+
+function generatedVirtualRuntimeSource(): string {
+  return [
+    "export * from '@flamme-graphql/runtime';",
+    '',
+    "export const COMPILER_VERSION = '0.0.0';",
+    "export const RUNTIME_VERSION = '0.0.0';",
+    "export const schemaHash = 'spa-schema-hash';",
+    'export const cacheKeys: Readonly<Record<string, readonly string[]>> = {',
+    "  User: ['id'],",
+    '};',
+    'export const cacheMerge: readonly string[] = [];',
+    "export const defaultKeys: readonly string[] = ['id'];",
+    "export const snapshotScope = 'spa-scope';",
+    'export const scalars = {};',
+    '',
+  ].join('\n');
+}
 
 async function buildStandardSpaBundle(): Promise<{
   readonly eagerBytes: number;
@@ -54,11 +76,12 @@ async function buildStandardSpaBundle(): Promise<{
         "import { createApp, h } from 'vue';",
         "import { createFetchTransport } from '@flamme-graphql/runtime';",
         "import { createFlamme, useFragment, useMutation, useQuery } from '@flamme-graphql/vue';",
-        "import { cacheKeys, defaultKeys, scalars, snapshotScope } from 'virtual:flamme/runtime';",
+        "import { cacheKeys, cacheMerge, defaultKeys, scalars, snapshotScope } from 'virtual:flamme/runtime';",
         'function boot(q: any, m: any, f: any, ref: any) {',
         '  const flamme = createFlamme({',
         "    fetch: createFetchTransport({ url: '/graphql' }),",
         '    keys: cacheKeys,',
+        '    mergeTypes: cacheMerge,',
         '    defaultKeys,',
         '    scalars,',
         '    scope: snapshotScope,',
@@ -85,7 +108,7 @@ async function buildStandardSpaBundle(): Promise<{
       mode: 'production',
       plugins: [
         {
-          name: 'mock-virtual-flamme-runtime',
+          name: 'flamme-virtual-runtime',
           enforce: 'pre',
           resolveId(source) {
             if (source === 'virtual:flamme/runtime') {
@@ -94,16 +117,7 @@ async function buildStandardSpaBundle(): Promise<{
             return null;
           },
           load(id) {
-            if (id === '\0flamme:runtime.ts') {
-              return [
-                "export * from '@flamme-graphql/runtime';",
-                "export const cacheKeys = { User: ['id'] };",
-                "export const defaultKeys = ['id'];",
-                'export const scalars = {};',
-                "export const snapshotScope = 'spa-scope';",
-              ].join('\n');
-            }
-            return null;
+            return id === '\0flamme:runtime.ts' ? generatedVirtualRuntimeSource() : null;
           },
         },
       ],
@@ -185,6 +199,164 @@ async function buildStandardSpaBundle(): Promise<{
   }
 }
 
+async function runBrowserProdListProbe(): Promise<{
+  readonly coldData: unknown;
+  readonly coldPartial: boolean;
+  readonly hydratedItems: unknown;
+  readonly afterAccountSwitchData: unknown;
+  readonly loadedFromNetwork: unknown;
+}> {
+  mkdirSync(TMP_ROOT, { recursive: true });
+  const dir = mkdtempSync(join(TMP_ROOT, 'flamme-browser-prod-exec-'));
+  const outDir = join(dir, 'dist');
+  const previousNodeEnv = process.env['NODE_ENV'];
+  process.env['NODE_ENV'] = 'production';
+  try {
+    const entry = join(dir, 'probe.ts');
+    writeFileSync(
+      entry,
+      [
+        "import { createClient, type Artifact } from '@flamme-graphql/runtime';",
+        "const ITEMS_QUERY: Artifact<'query', { readonly items: readonly { readonly id: string; readonly name: string }[] }> = {",
+        "  name: 'ItemsQuery',",
+        "  kind: 'query',",
+        "  hash: 'items-list-hash',",
+        "  raw: 'query ItemsQuery { items { id name } }',",
+        "  rootType: 'Query',",
+        '  selection: {',
+        '    fields: {',
+        '      items: {',
+        "        type: 'Item',",
+        "        modifiers: '[Item!]!',",
+        "        keyRaw: 'items',",
+        '        visible: true,',
+        "        list: { name: 'All_Items', connection: false },",
+        '        selection: {',
+        '          fields: {',
+        "            __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },",
+        "            id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },",
+        "            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },",
+        '          },',
+        '        },',
+        '      },',
+        '    },',
+        '  },',
+        '  stripVariables: [],',
+        '  pluginData: {},',
+        '};',
+        'export async function runProbe() {',
+        '  let resolveFirst: ((value: any) => void) | null = null;',
+        '  let markFirstStarted: (() => void) | null = null;',
+        '  const firstStarted = new Promise<void>((resolve) => {',
+        '    markFirstStarted = resolve;',
+        '  });',
+        '  let calls = 0;',
+        '  const client = createClient({',
+        "    keys: { Item: ['id'] },",
+        '    fetch: () => {',
+        '      calls += 1;',
+        '      if (calls === 1) {',
+        '        markFirstStarted?.();',
+        '        return new Promise((resolve) => {',
+        '          resolveFirst = resolve;',
+        '        });',
+        '      }',
+        '      return Promise.resolve({',
+        "        data: { items: [{ __typename: 'Item', id: '2', name: 'AccountB' }] },",
+        '      });',
+        '    },',
+        '  });',
+        '  const cold = client.readQuery(ITEMS_QUERY, {});',
+        '  const firstQuery = client.query(ITEMS_QUERY, { variables: {} });',
+        '  await firstStarted;',
+        '  resolveFirst?.({',
+        "    data: { items: [{ __typename: 'Item', id: '1', name: 'AccountA' }] },",
+        '  });',
+        '  client.cache.clearData();',
+        '  await firstQuery.catch(() => undefined);',
+        '  const afterAccountSwitch = client.readQuery(ITEMS_QUERY, {});',
+        '  const hydratedClient = createClient({',
+        "    keys: { Item: ['id'] },",
+        "    scope: 'prod-probe',",
+        '    fetch: async () => ({ data: { items: [] } }),',
+        '  });',
+        '  hydratedClient.hydrate({',
+        '    v: 2,',
+        "    compiler: '0.0.0',",
+        "    scope: 'prod-probe',",
+        '    fetchedAt: Date.now(),',
+        '    records: {',
+        "      'Item:10': { __typename: 'Item', id: '10', name: 'HydratedItem' },",
+        '    },',
+        '    links: {',
+        "      _ROOT_: { items: ['Item:10'] },",
+        "      'List:All_Items': { ids: ['Item:10'] },",
+        '    },',
+        '    lists: {',
+        "      All_Items: { type: 'Item', connection: false, ids: ['Item:10'] },",
+        '    },',
+        '    pages: {},',
+        '  });',
+        '  const hydrated = hydratedClient.readQuery(ITEMS_QUERY, {});',
+        "  const loaded = await client.query(ITEMS_QUERY, { variables: {}, policy: 'NetworkOnly' });",
+        '  client.dispose();',
+        '  hydratedClient.dispose();',
+        '  return {',
+        '    coldData: cold.data,',
+        '    coldPartial: cold.partial,',
+        '    hydratedItems: hydrated.data?.items ?? null,',
+        '    afterAccountSwitchData: afterAccountSwitch.data,',
+        '    loadedFromNetwork: loaded.data?.items ?? null,',
+        '  };',
+        '}',
+      ].join('\n'),
+      'utf8',
+    );
+    await build({
+      root: dir,
+      configFile: false,
+      logLevel: 'silent',
+      mode: 'production',
+      resolve: {
+        alias: [{ find: /^@flamme-graphql\/runtime$/, replacement: RUNTIME_PACKAGE_ENTRY }],
+      },
+      build: {
+        outDir,
+        minify: false,
+        lib: {
+          entry,
+          formats: ['es'],
+          fileName: 'probe',
+        },
+      },
+    });
+    const mod: unknown = await import(pathToFileURL(join(outDir, 'probe.js')).href);
+    const runProbe: unknown =
+      typeof mod === 'object' && mod !== null ? Reflect.get(mod, 'runProbe') : undefined;
+    if (typeof runProbe !== 'function') {
+      throw new Error('Browser-prod probe bundle did not export runProbe');
+    }
+    const outcome: unknown = await Promise.resolve(runProbe());
+    if (typeof outcome !== 'object' || outcome === null) {
+      throw new Error('Browser-prod probe returned an unexpected value');
+    }
+    return {
+      coldData: Reflect.get(outcome, 'coldData'),
+      coldPartial: Reflect.get(outcome, 'coldPartial') === true,
+      hydratedItems: Reflect.get(outcome, 'hydratedItems'),
+      afterAccountSwitchData: Reflect.get(outcome, 'afterAccountSwitchData'),
+      loadedFromNetwork: Reflect.get(outcome, 'loadedFromNetwork'),
+    };
+  } finally {
+    if (previousNodeEnv === undefined) {
+      delete process.env['NODE_ENV'];
+    } else {
+      process.env['NODE_ENV'] = previousNodeEnv;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe('FLM-283: optional @flamme-graphql/runtime tree-shaking', () => {
   it('bundles 0 eager bytes of unused optional runtime subsystems and virtual:flamme/runtime re-exports', async () => {
     const report = await buildStandardSpaBundle();
@@ -197,5 +369,14 @@ describe('FLM-283: optional @flamme-graphql/runtime tree-shaking', () => {
     for (const modulePath of FULLY_ELIMINATED_MODULES) {
       expect(report.allModuleBytes.get(modulePath) ?? 0, `${modulePath} total bytes`).toBe(0);
     }
+  });
+
+  it('handles cold @list reads, hydrated @list snapshots, and account switches during lazy loading in a Vite browser production build', async () => {
+    const outcome = await runBrowserProdListProbe();
+    expect(outcome.coldData).toBeNull();
+    expect(outcome.coldPartial).toBe(true);
+    expect(outcome.afterAccountSwitchData).toBeNull();
+    expect(outcome.hydratedItems).toEqual([{ id: '10', name: 'HydratedItem' }]);
+    expect(outcome.loadedFromNetwork).toEqual([{ id: '2', name: 'AccountB' }]);
   });
 });

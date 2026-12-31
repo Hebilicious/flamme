@@ -236,6 +236,20 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     } catch (error) {
       failure = error;
     }
+    if (
+      response !== null &&
+      response.data !== undefined &&
+      response.data !== null &&
+      !isClientDisposed(client) &&
+      epoch === cache.dataEpoch
+    ) {
+      if (artifactHasLists(artifact)) {
+        await ensureCacheLists(cache);
+      }
+      if (artifact.refetch !== undefined) {
+        await ensureCachePages(cache);
+      }
+    }
     if (isClientDisposed(client)) return rejectDisposedMutation(entry, variables, requests);
     if (
       entry.refs !== 1 ||
@@ -308,12 +322,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       }
     }
     try {
-      if (artifactHasLists(artifact)) {
-        await ensureCacheLists(cache);
-      }
-      if (artifact.refetch !== undefined) {
-        await ensureCachePages(cache);
-      }
       applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
       writeDocument(cache, artifact, response.data, variables, { layer });
       if (artifact.refetch !== undefined) {

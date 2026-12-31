@@ -278,6 +278,29 @@ function checkRecordComplete(
   return checkSpreadsComplete(context, selection, recordId, variables, top, stepsFromConnection);
 }
 
+/** Reads known `@list` member ids without forcing `ListManager` initialization in cold browser-prod reads. */
+function readKnownListIds(
+  context: ReadContext,
+  name: string,
+  top?: CacheLayer,
+): readonly RecordId[] | null {
+  const lists = context.listsIfLoaded === undefined ? context.lists : context.listsIfLoaded;
+  if (lists !== null) {
+    return lists.knownIds(name, top);
+  }
+  const resolved = context.storage.resolve(listRecordId(name), LIST_IDS_FIELD, top);
+  if (!resolved.found || !Array.isArray(resolved.value)) {
+    return null;
+  }
+  const ids: RecordId[] = [];
+  for (const entry of resolved.value) {
+    if (typeof entry === 'string') {
+      ids.push(entry);
+    }
+  }
+  return ids;
+}
+
 function checkFieldComplete(
   context: ReadContext,
   spec: FieldSpec,
@@ -288,7 +311,7 @@ function checkFieldComplete(
 ): boolean {
   const nextStep = nextSteps(stepsFromConnection, spec);
   if (spec.list !== undefined && !spec.list.connection) {
-    const ids = context.lists.knownIds(spec.list.name, top);
+    const ids = readKnownListIds(context, spec.list.name, top);
     if (ids === null) {
       return false;
     }
@@ -1361,7 +1384,7 @@ function readListField(
   ) {
     state.optimisticTouched = true;
   }
-  const ids = state.context.lists.knownIds(list.name);
+  const ids = readKnownListIds(state.context, list.name, state.top);
   if (ids === null) {
     return MISSING;
   }
@@ -1601,14 +1624,20 @@ function readInlineField(
     }
     if (Array.isArray(value) && value.some((entry) => entry === null || isRecord(entry))) {
       state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
-      const ids = state.context.lists.knownIds(spec.list.name, state.top);
+      const ids = readKnownListIds(state.context, spec.list.name, state.top);
       if (ids === null) {
         return MISSING;
       }
+      const loadedLists =
+        state.context.listsIfLoaded === undefined
+          ? state.context.lists
+          : state.context.listsIfLoaded;
       const combined =
         ids.length === 0 && !value.some((entry) => typeof entry === 'string')
           ? value
-          : reconcileMixedList(state.context.lists, spec.list.name, value, ids, state.top);
+          : loadedLists === null
+            ? ids
+            : reconcileMixedList(loadedLists, spec.list.name, value, ids, state.top);
       const inline = readElementArray(state, spec, combined, ownerRecordId, previous);
       return {
         ...inline,
