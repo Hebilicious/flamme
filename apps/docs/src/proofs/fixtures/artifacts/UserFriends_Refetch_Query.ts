@@ -6,8 +6,8 @@ import type { Artifact } from '@flamme-graphql/runtime'
 const artifact = {
     "name": "UserFriends_Refetch_Query",
     "kind": "query",
-    "hash": "add2cf9c90be6e6b42ee849fc6cd83ed1de416c46b263882689581afddbab287",
-    "raw": `query UserFriends_Refetch_Query($id: ID!){node(id: $id){__typename... on User{__typename...UserFriends_refetch}}}fragment UserFriends_refetch on User{__typename friends(first: 2, status: "active"){__typename edges{__typename node{__typename id name}}}}`,
+    "hash": "2a3f445c5a6bc2f9cd844b40d2ecd8daef65e9ea867b45a95e26b46ed9df88fa",
+    "raw": `query UserFriends_Refetch_Query($id: ID!){node(id: $id){__typename id... on User{__typename...UserFriends_refetch}}}fragment UserFriends_refetch on User{__typename friends(first: 2, status: "active"){__typename edges{__typename node{__typename id name}}}id}`,
 
     "rootType": "Query",
     "stripVariables": [] as Array<string>,

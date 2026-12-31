@@ -64,7 +64,7 @@ export const _s = _sel({
 const artifact = {
     "name": "SpeciesPreview",
     "kind": "fragment",
-    "hash": "ac2ddb1ce012310ddcac916503dff2615ea66c8eb5ea95bf0d72135eece606e0",
+    "hash": "1fa0060601aa83204286dd75613fc25c16b34df994467ab1c70649a748cd6204",
     "raw": "",
 
     "rootType": "Species",

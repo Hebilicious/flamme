@@ -2912,6 +2912,7 @@ struct PrintOptions {
     depth: usize,
     source_order: bool,
     fragment_definition: bool,
+    inline_fragment: bool,
 }
 
 /// One entry of a printed selection set.
@@ -3098,6 +3099,7 @@ fn print_definition(definition: &Definition, state: &PrintState, source_order: b
             depth: 1,
             source_order,
             fragment_definition: is_fragment,
+            inline_fragment: false,
         },
     );
     format!("{header}{{{body}}}")
@@ -3288,6 +3290,7 @@ fn print_selections(
                         depth: options.depth + 1,
                         source_order: options.source_order,
                         fragment_definition: false,
+                        inline_fragment: true,
                     },
                 );
                 let head = format!(
@@ -3350,15 +3353,8 @@ fn print_selections(
                 None => String::new(),
                 Some(node_type) => {
                     let node_name = named_type_of(node_type);
-                    let keys = state
-                        .schema
-                        .key_fields_for_type(node_name)
-                        .iter()
-                        .filter(|name| state.schema.field_type(node_name, name).is_some())
-                        .cloned()
-                        .collect::<Vec<String>>();
-                    let mut inner: Vec<String> = vec![TYPENAME.to_string()];
-                    inner.extend(keys);
+                    let mut inner: Vec<&str> = vec![TYPENAME];
+                    inner.extend(leaf_key_fields(state.schema, node_name));
                     format!(" node{{{}}}", inner.join(" "))
                 }
             };
@@ -3367,6 +3363,18 @@ fn print_selections(
                 text: format!("edges{{{TYPENAME}{node}}}"),
                 spread: false,
             });
+        }
+    }
+    if !state.keep_compiler_directives
+        && !options.inline_fragment
+        && (!options.path.is_empty() || options.fragment_definition)
+    {
+        for name in leaf_key_fields(state.schema, &options.parent_type) {
+            if present.iter().any(|existing| existing == name) {
+                continue;
+            }
+            entries.push(Entry { name: name.to_string(), text: name.to_string(), spread: false });
+            present.push(name.to_string());
         }
     }
     if !present.iter().any(|name| name == TYPENAME)
@@ -3453,9 +3461,24 @@ fn print_field(
             depth: options.depth + 1,
             source_order: options.source_order,
             fragment_definition: false,
+            inline_fragment: false,
         },
     );
     format!("{head}{{{inner}}}")
+}
+
+/// Leaf key fields declared on `type_name` that can be injected into wire selections.
+fn leaf_key_fields<'a>(schema: &'a SchemaIndex, type_name: &str) -> Vec<&'a str> {
+    schema
+        .key_fields_for_type(type_name)
+        .iter()
+        .filter(|name| {
+            schema
+                .field_type(type_name, name)
+                .is_some_and(|field_type| schema.is_leaf(named_type_of(field_type)))
+        })
+        .map(String::as_str)
+        .collect()
 }
 
 /// A fragment spread without its compiler-only directives.
@@ -3578,5 +3601,134 @@ mod tests {
             entry.0.to_string()
         });
         assert_eq!(deduped, vec![("a", 3), ("b", 2)]);
+    }
+
+    #[test]
+    fn print_selections_injects_missing_leaf_key_fields_matching_inject_keys() {
+        use crate::config::{RustConfig, TypeConfig};
+        use crate::extract::SourceFile;
+        use crate::request::{CompileOptions, CompileRequest, SchemaInput};
+
+        let mut config = RustConfig::default();
+        config.types.insert(
+            "Singleton".to_string(),
+            TypeConfig { keys: Some(vec![TYPENAME.to_string()]), ..Default::default() },
+        );
+        let schema_sdl = r#"
+            type Query {
+                id: ID!
+                systemState: SystemState!
+                article: Article!
+                composite: Composite!
+                embedded: Embedded!
+                singleton: Singleton!
+            }
+            type Mutation {
+                translateArticle(text: String!): TranslatePayload!
+            }
+            type SystemState { id: ID! status: String! }
+            type Article @key(fields: ["slug"]) { slug: String! title: String! }
+            type Composite @key(fields: ["orgId", "number"]) { orgId: ID! number: Int! label: String! }
+            type Embedded { note: String! }
+            type Singleton { version: String! }
+            type TranslatePayload { article: SystemState! }
+        "#;
+        let query_source = r#"
+            query StatusQuery {
+                systemState {
+                    status
+                    ... on SystemState {
+                        status
+                    }
+                }
+                aliased: systemState {
+                    stateId: id
+                    status
+                }
+                article { title }
+                composite { orgId label }
+                embedded { note }
+                singleton { version }
+                spreadState: systemState { ...StateStatus }
+            }
+        "#;
+        let mutation_source = r#"
+            mutation Translate($text: String!) {
+                translateArticle(text: $text) {
+                    article { status }
+                }
+            }
+        "#;
+        let fragment_source = r#"
+            fragment StateStatus on SystemState {
+                status
+            }
+        "#;
+        let make_file = |relative: &str, text: &str| SourceFile {
+            absolute: format!("/project/{relative}"),
+            relative: relative.to_string(),
+            text: text.to_string(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        };
+        let response = crate::compile(&CompileRequest {
+            route_documents: None,
+            config,
+            schema: SchemaInput {
+                sdl: schema_sdl.to_string(),
+                file: "/project/schema.graphql".to_string(),
+            },
+            files: Some(vec![
+                make_file("src/StatusQuery.gql", query_source),
+                make_file("src/Translate.gql", mutation_source),
+                make_file("src/StateStatus.gql", fragment_source),
+            ]),
+            options: CompileOptions {
+                check: false,
+                persisted: false,
+                files: None,
+                include_ir: true,
+                save_cache: false,
+            },
+            persisted_committed: None,
+            persisted_path: None,
+            cache: None,
+            sources: None,
+        });
+        assert!(
+            response.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            response.diagnostics
+        );
+        let ir = response.ir_documents.as_ref().expect("ir_documents");
+        let status_query = ir.iter().find(|doc| doc.name == "StatusQuery").expect("StatusQuery");
+        let translate = ir.iter().find(|doc| doc.name == "Translate").expect("Translate");
+        let fragment = ir.iter().find(|doc| doc.name == "StateStatus").expect("StateStatus");
+        let fragment_file = response
+            .files
+            .iter()
+            .find(|file| file.path == "artifacts/StateStatus.ts")
+            .expect("StateStatus artifact");
+
+        assert_eq!(
+            status_query.raw,
+            "query StatusQuery{aliased: systemState{__typename id stateId: id status}article{__typename slug title}composite{__typename label number orgId}embedded{__typename note}singleton{__typename version}spreadState: systemState{__typename id...StateStatus}systemState{__typename id status... on SystemState{__typename status}}}fragment StateStatus on SystemState{__typename id status}"
+        );
+        assert_eq!(
+            translate.raw,
+            "mutation Translate($text: String!){translateArticle(text: $text){__typename article{__typename id status}}}"
+        );
+        assert!(
+            fragment.raw.contains("id"),
+            "fragment raw must include injected id: {}",
+            fragment.raw
+        );
+        assert!(
+            fragment_file
+                .contents
+                .contains("export const _r = \"fragment StateStatus on SystemState{__typename id status}\""),
+            "fragment _r must include injected id: {}",
+            fragment_file.contents
+        );
     }
 }

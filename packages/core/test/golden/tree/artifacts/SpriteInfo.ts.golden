@@ -3,7 +3,7 @@
 import { _sel } from '../runtime/selection.js'
 import type { Artifact, FragmentRef, LoadingType } from '@flamme-graphql/runtime'
 
-export const _r = "fragment SpriteInfo on Species{__typename name sprites{__typename front}}"
+export const _r = "fragment SpriteInfo on Species{__typename id name sprites{__typename front}}"
 
 export const _s = _sel({
     "__typename": 0,
@@ -48,7 +48,7 @@ export const _s = _sel({
 const artifact = {
     "name": "SpriteInfo",
     "kind": "fragment",
-    "hash": "3b7c86643603b4d0b687fc8f0b90e76493af9ad4c9a49f09caca2dcd44aa7146",
+    "hash": "cdbeee28470f53d9870c2b2ef4d2359dc433fa2109f6e9c89a967b5b04b48593",
     "raw": "",
 
     "rootType": "Species",
