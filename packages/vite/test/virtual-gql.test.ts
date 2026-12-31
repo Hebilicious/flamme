@@ -512,6 +512,7 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
 
     const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
     const staticClosure = new Set<string>([entryChunk.fileName]);
+    const dynamicTargets = new Set<string>();
     const queue = [entryChunk.fileName];
     for (let i = 0; i < queue.length; i++) {
       const current = byFile.get(queue[i] ?? '');
@@ -524,38 +525,17 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
           queue.push(dep);
         }
       }
-    }
-
-    const dynamicTargets = new Set<string>();
-    for (const file of staticClosure) {
-      const current = byFile.get(file);
-      if (current === undefined) {
-        continue;
-      }
       for (const dep of current.dynamicImports) {
         dynamicTargets.add(dep);
       }
     }
 
-    const staticChunks = [...staticClosure]
-      .map((file) => byFile.get(file))
-      .filter((chunk) => chunk !== undefined);
-    expect(staticChunks.some((chunk) => chunk.code.includes('query UserCard_Refetch_Query'))).toBe(
-      false,
-    );
-    expect(staticChunks.some((chunk) => chunk.code.includes('query UserBio_Refetch_Query'))).toBe(
-      false,
-    );
-
-    const cardCompanion = chunks.find((chunk) =>
-      chunk.code.includes('query UserCard_Refetch_Query'),
-    );
-    const bioCompanion = chunks.find((chunk) => chunk.code.includes('query UserBio_Refetch_Query'));
-    expect(cardCompanion).toBeDefined();
-    expect(bioCompanion).toBeDefined();
-    expect(staticClosure.has(cardCompanion?.fileName ?? '')).toBe(false);
-    expect(staticClosure.has(bioCompanion?.fileName ?? '')).toBe(false);
-    expect(dynamicTargets.has(cardCompanion?.fileName ?? '')).toBe(true);
-    expect(dynamicTargets.has(bioCompanion?.fileName ?? '')).toBe(true);
+    for (const companionName of ['UserCard_Refetch_Query', 'UserBio_Refetch_Query']) {
+      const matches = chunks.filter((chunk) => chunk.code.includes(`query ${companionName}`));
+      expect(matches).toHaveLength(1);
+      const file = matches[0]?.fileName ?? '';
+      expect(staticClosure.has(file)).toBe(false);
+      expect(dynamicTargets.has(file)).toBe(true);
+    }
   }, 30_000);
 });
