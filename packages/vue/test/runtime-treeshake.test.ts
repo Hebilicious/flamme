@@ -88,20 +88,6 @@ async function callExportedProbe(mod: unknown, name: string): Promise<object> {
   return value;
 }
 
-const DEV_WARNING_MARKERS = [
-  'is configured with key fields',
-  'has no reference to read through',
-  'is not a { parent, variables } payload',
-  'which was never registered',
-  'which has no @paginate field',
-  'The rollback of a failed mutation threw',
-  'left the @optimisticKey field unresolved',
-  'outside a component scope',
-  'Two selections wrote different fields',
-  'omitted field',
-  'so the value the type promises is not there',
-] as const;
-
 async function buildStandardSpaBundle(): Promise<{
   readonly eagerBytes: number;
   readonly eagerCode: string;
@@ -110,6 +96,50 @@ async function buildStandardSpaBundle(): Promise<{
   readonly warnings: readonly { readonly code?: string; readonly message: string }[];
 }> {
   return withProdTempDir('flamme-runtime-treeshake-', async (dir) => {
+    const entry = join(dir, 'entry.ts');
+    writeFileSync(
+      entry,
+      [
+        "import { createApp, h } from 'vue';",
+        "import { createFetchTransport } from '@flamme-graphql/runtime';",
+        "import { createFlamme, useFragment, useMutation, useQuery } from '@flamme-graphql/vue';",
+        "import { cacheKeys, cacheMerge, defaultKeys, scalars, snapshotScope } from 'virtual:flamme/runtime';",
+        'function boot(q: any, m: any, f: any, ref: any) {',
+        '  const flamme = createFlamme({',
+        "    fetch: createFetchTransport({ url: '/graphql' }),",
+        '    keys: cacheKeys,',
+        '    mergeTypes: cacheMerge,',
+        '    defaultKeys,',
+        '    scalars,',
+        '    scope: snapshotScope,',
+        '  });',
+        '  const app = createApp({',
+        '    setup() {',
+        '      const qr = useQuery(q);',
+        '      const mr = useMutation(m);',
+        '      const fr = useFragment(f, () => ref);',
+        "      return () => h('div', [qr.data.value, mr.data.value, fr.data.value]);",
+        '    },',
+        '  });',
+        '  app.use(flamme);',
+        '  return app;',
+        '}',
+        'Reflect.set(globalThis, "__flammeSpaBoot", boot);',
+      ].join('\n'),
+      'utf8',
+    );
+    return buildAndMeasureSpa(dir, entry);
+  });
+}
+
+async function buildLazyQueryRouteBundle(): Promise<{
+  readonly eagerBytes: number;
+  readonly eagerCode: string;
+  readonly eagerModuleBytes: ReadonlyMap<string, number>;
+  readonly allModuleBytes: ReadonlyMap<string, number>;
+  readonly warnings: readonly { readonly code?: string; readonly message: string }[];
+}> {
+  return withProdTempDir('flamme-lazy-route-split-', async (dir) => {
     const entry = join(dir, 'entry.ts');
     const lazyRoute = join(dir, 'lazy-route.ts');
     writeFileSync(
@@ -129,131 +159,131 @@ async function buildStandardSpaBundle(): Promise<{
       [
         "import { createApp, h } from 'vue';",
         "import { createFetchTransport } from '@flamme-graphql/runtime';",
-        "import { createFlamme, useFragment, useMutation, useQuery } from '@flamme-graphql/vue';",
-        "import { cacheKeys, cacheMerge, defaultKeys, scalars, snapshotScope } from 'virtual:flamme/runtime';",
+        "import { createFlamme } from '@flamme-graphql/vue';",
         "const loadLazyRoute = () => import('./lazy-route.ts');",
-        'function boot(q: any, m: any, f: any, ref: any) {',
+        'function boot() {',
         '  const flamme = createFlamme({',
         "    fetch: createFetchTransport({ url: '/graphql' }),",
-        '    keys: cacheKeys,',
-        '    mergeTypes: cacheMerge,',
-        '    defaultKeys,',
-        '    scalars,',
-        '    scope: snapshotScope,',
         '  });',
-        '  const app = createApp({',
-        '    setup() {',
-        '      const qr = useQuery(q);',
-        '      const mr = useMutation(m);',
-        '      const fr = useFragment(f, () => ref);',
-        "      return () => h('div', [qr.data.value, mr.data.value, fr.data.value]);",
-        '    },',
-        '  });',
+        "  const app = createApp({ render: () => h('div') });",
         '  app.use(flamme);',
         '  return { app, loadLazyRoute };',
         '}',
-        'Reflect.set(globalThis, "__flammeSpaBoot", boot);',
+        'Reflect.set(globalThis, "__flammeLazySpaBoot", boot);',
       ].join('\n'),
       'utf8',
     );
-    const warnings: { readonly code?: string; readonly message: string }[] = [];
-    const result = await build({
-      root: dir,
-      configFile: false,
-      logLevel: 'silent',
-      mode: 'production',
-      plugins: [
-        {
-          name: 'flamme-virtual-runtime',
-          enforce: 'pre',
-          resolveId(source) {
-            if (source === 'virtual:flamme/runtime') {
-              return '\0flamme:runtime.ts';
-            }
-            return null;
-          },
-          load(id) {
-            return id === '\0flamme:runtime.ts' ? generatedVirtualRuntimeSource() : null;
-          },
-        },
-      ],
-      resolve: {
-        alias: [
-          { find: /^@flamme-graphql\/vue$/, replacement: VUE_PACKAGE_ENTRY },
-          { find: /^@flamme-graphql\/runtime$/, replacement: RUNTIME_PACKAGE_ENTRY },
-        ],
-      },
-      build: {
-        write: false,
-        minify: false,
-        rollupOptions: {
-          input: entry,
-          external: ['vue'],
-          onwarn(warning) {
-            warnings.push({
-              ...(warning.code === undefined ? {} : { code: warning.code }),
-              message: warning.message,
-            });
-          },
-        },
-      },
-    });
-    const output = Array.isArray(result) ? result[0] : result;
-    if (output === undefined || !('output' in output)) {
-      throw new Error('Vite build produced no bundle output');
-    }
-    const chunks = output.output.filter((chunk) => chunk.type === 'chunk');
-    const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
-    const entryChunk = chunks.find((chunk) => chunk.isEntry);
-    if (entryChunk === undefined) {
-      throw new Error('Vite build produced no entry chunk');
-    }
-
-    const eagerFiles = new Set<string>();
-    const visitEager = (fileName: string): void => {
-      if (eagerFiles.has(fileName)) {
-        return;
-      }
-      const chunk = byFile.get(fileName);
-      if (chunk === undefined) {
-        return;
-      }
-      eagerFiles.add(fileName);
-      for (const imported of chunk.imports) {
-        visitEager(imported);
-      }
-    };
-    visitEager(entryChunk.fileName);
-
-    const normalize = (id: string): string =>
-      id.replaceAll('\\', '/').replace(`${REPO_ROOT.replaceAll('\\', '/')}/`, '');
-
-    let eagerBytes = 0;
-    let eagerCode = '';
-    const eagerModuleBytes = new Map<string, number>();
-    for (const fileName of eagerFiles) {
-      const chunk = byFile.get(fileName);
-      if (chunk === undefined) {
-        continue;
-      }
-      eagerBytes += chunk.code.length;
-      eagerCode += chunk.code;
-      for (const [id, mod] of Object.entries(chunk.modules)) {
-        const key = normalize(id);
-        eagerModuleBytes.set(key, (eagerModuleBytes.get(key) ?? 0) + mod.renderedLength);
-      }
-    }
-
-    const allModuleBytes = new Map<string, number>();
-    for (const chunk of chunks) {
-      for (const [id, mod] of Object.entries(chunk.modules)) {
-        const key = normalize(id);
-        allModuleBytes.set(key, (allModuleBytes.get(key) ?? 0) + mod.renderedLength);
-      }
-    }
-
-    return { eagerBytes, eagerCode, eagerModuleBytes, allModuleBytes, warnings };
+    return buildAndMeasureSpa(dir, entry);
   });
+}
+
+async function buildAndMeasureSpa(
+  dir: string,
+  entry: string,
+): Promise<{
+  readonly eagerBytes: number;
+  readonly eagerCode: string;
+  readonly eagerModuleBytes: ReadonlyMap<string, number>;
+  readonly allModuleBytes: ReadonlyMap<string, number>;
+  readonly warnings: readonly { readonly code?: string; readonly message: string }[];
+}> {
+  const warnings: { readonly code?: string; readonly message: string }[] = [];
+  const result = await build({
+    root: dir,
+    configFile: false,
+    logLevel: 'silent',
+    mode: 'production',
+    plugins: [
+      {
+        name: 'flamme-virtual-runtime',
+        enforce: 'pre',
+        resolveId(source) {
+          if (source === 'virtual:flamme/runtime') {
+            return '\0flamme:runtime.ts';
+          }
+          return null;
+        },
+        load(id) {
+          return id === '\0flamme:runtime.ts' ? generatedVirtualRuntimeSource() : null;
+        },
+      },
+    ],
+    resolve: {
+      alias: [
+        { find: /^@flamme-graphql\/vue$/, replacement: VUE_PACKAGE_ENTRY },
+        { find: /^@flamme-graphql\/runtime$/, replacement: RUNTIME_PACKAGE_ENTRY },
+      ],
+    },
+    build: {
+      write: false,
+      minify: false,
+      rollupOptions: {
+        input: entry,
+        external: ['vue'],
+        onwarn(warning) {
+          warnings.push({
+            ...(warning.code === undefined ? {} : { code: warning.code }),
+            message: warning.message,
+          });
+        },
+      },
+    },
+  });
+  const output = Array.isArray(result) ? result[0] : result;
+  if (output === undefined || !('output' in output)) {
+    throw new Error('Vite build produced no bundle output');
+  }
+  const chunks = output.output.filter((chunk) => chunk.type === 'chunk');
+  const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  const entryChunk = chunks.find((chunk) => chunk.isEntry);
+  if (entryChunk === undefined) {
+    throw new Error('Vite build produced no entry chunk');
+  }
+
+  const eagerFiles = new Set<string>();
+  const visitEager = (fileName: string): void => {
+    if (eagerFiles.has(fileName)) {
+      return;
+    }
+    const chunk = byFile.get(fileName);
+    if (chunk === undefined) {
+      return;
+    }
+    eagerFiles.add(fileName);
+    for (const imported of chunk.imports) {
+      visitEager(imported);
+    }
+  };
+  visitEager(entryChunk.fileName);
+
+  const normalize = (id: string): string =>
+    id.replaceAll('\\', '/').replace(`${REPO_ROOT.replaceAll('\\', '/')}/`, '');
+
+  let eagerBytes = 0;
+  let eagerCode = '';
+  const eagerModuleBytes = new Map<string, number>();
+  for (const fileName of eagerFiles) {
+    const chunk = byFile.get(fileName);
+    if (chunk === undefined) {
+      continue;
+    }
+    eagerBytes += chunk.code.length;
+    eagerCode += chunk.code;
+    for (const [id, mod] of Object.entries(chunk.modules)) {
+      const key = normalize(id);
+      eagerModuleBytes.set(key, (eagerModuleBytes.get(key) ?? 0) + mod.renderedLength);
+    }
+  }
+
+  const allModuleBytes = new Map<string, number>();
+  for (const chunk of chunks) {
+    for (const [id, mod] of Object.entries(chunk.modules)) {
+      const key = normalize(id);
+      allModuleBytes.set(key, (allModuleBytes.get(key) ?? 0) + mod.renderedLength);
+    }
+  }
+
+  return { eagerBytes, eagerCode, eagerModuleBytes, allModuleBytes, warnings };
 }
 
 async function runBrowserProdListProbe(): Promise<{
@@ -487,9 +517,24 @@ describe('FLM-283: optional @flamme-graphql/runtime tree-shaking', () => {
       expect(report.allModuleBytes.get(modulePath) ?? 0, `${modulePath} total bytes`).toBe(0);
     }
 
-    for (const marker of DEV_WARNING_MARKERS) {
-      expect(report.eagerCode.includes(marker), `eager warning string ${marker}`).toBe(false);
+    expect(report.eagerCode).not.toContain('console.warn');
+    expect(report.eagerCode).not.toMatch(/(?<!function\s)\bdevWarn\s*\(/u);
+    expect(report.eagerCode).not.toMatch(/(?<!function\s)\bwarnOnce\s*\(/u);
+  });
+
+  it('splits a lazy-route useQuery without eager optional modules or circular chunk warnings on cursorHandlers/offsetHandlers', async () => {
+    const report = await buildLazyQueryRouteBundle();
+
+    expect(report.eagerModuleBytes.get('packages/vue/src/query.ts') ?? 0).toBe(0);
+    expect(report.allModuleBytes.get('packages/vue/src/query.ts') ?? 0).toBeGreaterThan(0);
+
+    for (const modulePath of OPTIONAL_EAGER_MODULES) {
+      expect(report.eagerModuleBytes.get(modulePath) ?? 0, `${modulePath} eager bytes`).toBe(0);
     }
+
+    expect(report.eagerCode).not.toContain('console.warn');
+    expect(report.eagerCode).not.toMatch(/(?<!function\s)\bdevWarn\s*\(/u);
+    expect(report.eagerCode).not.toMatch(/(?<!function\s)\bwarnOnce\s*\(/u);
 
     const circularChunkWarnings = report.warnings.filter(
       (warning) =>
