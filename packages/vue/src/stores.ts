@@ -174,7 +174,6 @@ export function trackStoreSend<TData>(
 export function markStoreFetching<TData>(entry: StoreEntry<TData>): void {
   if (entry.pendingState === 'starting') {
     entry.pendingState = 'active';
-    entry.pendingFetch.value = false;
   }
 }
 
