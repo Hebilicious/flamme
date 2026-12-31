@@ -448,9 +448,7 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(original.headers.get('content-length')).toBe('32');
   });
 
-  it('defers Node non-deferred disposal past middleware return until event.node.res finish', async () => {
-    const res = new EventEmitter();
-    const ssrEvent = { context: {}, node: { res } };
+  function installServerClient(ssrEvent: unknown, speciesName?: string) {
     const serverApp = nuxtApp();
     const serverFlamme = installFlamme(serverApp, {
       server: true,
@@ -460,17 +458,31 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
       headers: {},
       ssrEvent,
       onRequestEnd: (end) => onResponseEnd(ssrEvent, end),
-      fetch: () => {
-        const response = new Response(
-          JSON.stringify({
-            data: { species: { __typename: 'Species', id: 1, name: 'Squirtle' } },
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        );
-        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
-      },
+      fetch:
+        speciesName === undefined
+          ? () => Promise.reject(new Error('unused'))
+          : () => {
+              const response = new Response(
+                JSON.stringify({
+                  data: { species: { __typename: 'Species', id: 1, name: speciesName } },
+                }),
+                { headers: { 'content-type': 'application/json' } },
+              );
+              return Promise.resolve({
+                status: 200,
+                headers: response.headers,
+                _data: response.body,
+              });
+            },
       router: createRouter({ history: createMemoryHistory(), routes: [] }),
     });
+    return { serverApp, serverFlamme };
+  }
+
+  it('defers Node non-deferred disposal past middleware return until event.node.res finish', async () => {
+    const res = new EventEmitter();
+    const ssrEvent = { context: {}, node: { res } };
+    const { serverApp, serverFlamme } = installServerClient(ssrEvent, 'Squirtle');
 
     let siblingSpecies: string | undefined;
     serverApp.hook('app:rendered', () => {
@@ -495,28 +507,8 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
   });
 
   it('keeps the client readable across sibling app:rendered hooks and disposes on pure Web/H3 middleware completion without node.res', async () => {
-    const webAbort = new AbortController();
-    const ssrEvent = { context: {}, req: { signal: webAbort.signal } };
-    const serverApp = nuxtApp();
-    const serverFlamme = installFlamme(serverApp, {
-      server: true,
-      clients: SINGLE,
-      payloadKey: 'flamme',
-      config: { endpoint: '/graphql' },
-      headers: {},
-      ssrEvent,
-      onRequestEnd: (end) => onResponseEnd(ssrEvent, end),
-      fetch: () => {
-        const response = new Response(
-          JSON.stringify({
-            data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        );
-        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
-      },
-      router: createRouter({ history: createMemoryHistory(), routes: [] }),
-    });
+    const ssrEvent = { context: {}, req: { signal: new AbortController().signal } };
+    const { serverApp, serverFlamme } = installServerClient(ssrEvent, 'Bulbasaur');
 
     let siblingSpecies: string | undefined;
     serverApp.hook('app:rendered', () => {
@@ -541,26 +533,7 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
 
   it('disposes non-deferred experimental.ssrStreaming responses on pure Web/H3 when the HTML stream finishes', async () => {
     const ssrEvent = { context: {}, req: { signal: new AbortController().signal } };
-    const serverApp = nuxtApp();
-    const serverFlamme = installFlamme(serverApp, {
-      server: true,
-      clients: SINGLE,
-      payloadKey: 'flamme',
-      config: { endpoint: '/graphql' },
-      headers: {},
-      ssrEvent,
-      onRequestEnd: (end) => onResponseEnd(ssrEvent, end),
-      fetch: () => {
-        const response = new Response(
-          JSON.stringify({
-            data: { species: { __typename: 'Species', id: 1, name: 'Charmander' } },
-          }),
-          { headers: { 'content-type': 'application/json' } },
-        );
-        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
-      },
-      router: createRouter({ history: createMemoryHistory(), routes: [] }),
-    });
+    const { serverApp, serverFlamme } = installServerClient(ssrEvent, 'Charmander');
 
     let siblingSpecies: string | undefined;
     serverApp.hook('app:rendered', () => {
@@ -602,18 +575,7 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
 
   it('disposes all per-request clients on pure Web/H3 when next() throws or re-renders an inline error page', async () => {
     const failedEvent = { context: {}, req: { signal: new AbortController().signal } };
-    const failedApp = nuxtApp();
-    const failedFlamme = installFlamme(failedApp, {
-      server: true,
-      clients: SINGLE,
-      payloadKey: 'flamme',
-      config: { endpoint: '/graphql' },
-      headers: {},
-      ssrEvent: failedEvent,
-      onRequestEnd: (end) => onResponseEnd(failedEvent, end),
-      fetch: () => Promise.reject(new Error('unused')),
-      router: createRouter({ history: createMemoryHistory(), routes: [] }),
-    });
+    const { serverFlamme: failedFlamme } = installServerClient(failedEvent);
 
     await expect(
       flammeStreamingMiddleware(failedEvent, () => Promise.reject(new Error('boom'))),
@@ -621,32 +583,11 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(() => failedFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
 
     const inlineErrorEvent = { context: {}, req: { signal: new AbortController().signal } };
-    const firstApp = nuxtApp();
-    const firstFlamme = installFlamme(firstApp, {
-      server: true,
-      clients: SINGLE,
-      payloadKey: 'flamme',
-      config: { endpoint: '/graphql' },
-      headers: {},
-      ssrEvent: inlineErrorEvent,
-      onRequestEnd: (end) => onResponseEnd(inlineErrorEvent, end),
-      fetch: () => Promise.reject(new Error('unused')),
-      router: createRouter({ history: createMemoryHistory(), routes: [] }),
-    });
+    const { serverFlamme: firstFlamme } = installServerClient(inlineErrorEvent);
 
     const errorResponse = await flammeStreamingMiddleware(inlineErrorEvent, async () => {
-      const errorApp = nuxtApp();
-      const errorFlamme = installFlamme(errorApp, {
-        server: true,
-        clients: SINGLE,
-        payloadKey: 'flamme',
-        config: { endpoint: '/graphql' },
-        headers: {},
-        ssrEvent: inlineErrorEvent,
-        onRequestEnd: (end) => onResponseEnd(inlineErrorEvent, end),
-        fetch: () => Promise.reject(new Error('unused')),
-        router: createRouter({ history: createMemoryHistory(), routes: [] }),
-      });
+      const { serverApp: errorApp, serverFlamme: errorFlamme } =
+        installServerClient(inlineErrorEvent);
       await errorApp.call('app:rendered');
       expect(() => errorFlamme.client.readQuery(pageArtifact, {})).not.toThrow();
       return new Response('<html><body>401</body></html>', {

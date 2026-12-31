@@ -111,11 +111,15 @@ const REVIVERS: Record<string, (value: unknown) => unknown> = {
   NuxtError: (value) => value,
 };
 
-function payloadEntry(document: string, key: string): unknown {
+function payloadOf(document: string): unknown {
   const match =
     /<script type="application\/json"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/u.exec(document);
   expect(match).not.toBeNull();
-  const payload: unknown = parse(match?.[1] ?? '', REVIVERS);
+  return parse(match?.[1] ?? '', REVIVERS);
+}
+
+function payloadEntry(document: string, key: string): unknown {
+  const payload = payloadOf(document);
   const map: unknown =
     typeof payload === 'object' && payload !== null ? Reflect.get(payload, key) : undefined;
   return typeof map === 'object' && map !== null ? Reflect.get(map, '') : undefined;
@@ -271,10 +275,7 @@ describe('the built Nuxt fixture', () => {
     expect(textOf(product, 'catalog-size')).toBe('24 products');
     expect(textOf(product, 'description')).toBe('Ruler from the desk shelf.');
     expect(textOf(product, 'fetching')).toBe('fetching=false');
-    const match =
-      /<script type="application\/json"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/u.exec(product);
-    expect(match).not.toBeNull();
-    const payload: unknown = parse(match?.[1] ?? '', REVIVERS);
+    const payload = payloadOf(product);
     expect(
       typeof payload === 'object' && payload !== null
         ? Reflect.get(payload, 'flamme:renderedRead')
