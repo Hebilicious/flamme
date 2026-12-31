@@ -1091,19 +1091,17 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
         if is_external { external_pruner.should_enter(rel) } else { in_root_pruner.should_enter(rel) }
     };
 
-    let mut visited_dirs: HashSet<std::path::PathBuf> = HashSet::new();
-    let mut discovered_abs: HashSet<std::path::PathBuf> = HashSet::new();
-
-    visit(
-        &resolved_root,
-        &resolved_root,
-        &matches,
-        &should_enter,
-        &mut visited_dirs,
-        &mut discovered_abs,
-        &mut found,
+    let mut walker = ProjectWalker {
+        resolved_root: &resolved_root,
+        matches: &matches,
+        should_enter: &should_enter,
+        visited_dirs: HashSet::new(),
+        discovered_abs: HashSet::new(),
+        found,
         diagnostics,
-    );
+    };
+
+    walker.visit(&resolved_root);
 
     for target in external_walk_targets(&resolved_root, &config.include) {
         let metadata = match std::fs::symlink_metadata(&target) {
@@ -1115,7 +1113,7 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
                 ) {
                     continue;
                 }
-                diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                walker.diagnostics.push(create_diagnostic(DiagnosticInput::error(
                     "FLM2001",
                     format!("Cannot read directory \"{}\"", to_posix(&target.to_string_lossy())),
                     SourceLocation::config(),
@@ -1124,152 +1122,119 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
             }
         };
         if metadata.is_file() {
-            record_if_matched(
-                &resolved_root,
-                &target,
-                Some(metadata),
-                &matches,
-                &mut discovered_abs,
-                &mut found,
-            );
+            walker.record_if_matched(&target, Some(metadata));
         } else if metadata.is_dir() {
-            visit(
-                &resolved_root,
-                &target,
-                &matches,
-                &should_enter,
-                &mut visited_dirs,
-                &mut discovered_abs,
-                &mut found,
-                diagnostics,
-            );
+            walker.visit(&target);
         }
     }
 
+    let mut found = walker.found;
     found.sort_by(|a, b| compare_names(&a.relative, &b.relative));
     found
 }
 
-fn record_if_matched(
-    resolved_root: &Path,
-    absolute: &Path,
-    cached_meta: Option<std::fs::Metadata>,
-    matches: &impl Fn(&str) -> bool,
-    discovered_abs: &mut HashSet<std::path::PathBuf>,
-    found: &mut Vec<InputFile>,
-) {
-    let normalized = normalize_lexical(absolute);
-    if discovered_abs.contains(&normalized) {
-        return;
-    }
-    let relative = relative_posix(resolved_root, &normalized);
-    if matches(&relative) {
-        let metadata = match cached_meta {
-            Some(meta) => meta,
-            None => match std::fs::metadata(&normalized) {
-                Ok(meta) => meta,
-                Err(_) => return,
-            },
-        };
-        discovered_abs.insert(normalized.clone());
-        found.push(InputFile {
-            relative,
-            absolute: to_posix(&normalized.to_string_lossy()),
-            size: metadata.len(),
-            mtime_ns: mtime_ns(&metadata),
-            text: None,
-        });
-    }
+struct ProjectWalker<'a, M, E> {
+    resolved_root: &'a Path,
+    matches: &'a M,
+    should_enter: &'a E,
+    visited_dirs: HashSet<std::path::PathBuf>,
+    discovered_abs: HashSet<std::path::PathBuf>,
+    found: Vec<InputFile>,
+    diagnostics: &'a mut Vec<Diagnostic>,
 }
 
-/// One directory of the walk.
-#[allow(clippy::too_many_arguments)]
-fn visit(
-    resolved_root: &Path,
-    directory: &Path,
-    matches: &impl Fn(&str) -> bool,
-    should_enter: &impl Fn(&str) -> bool,
-    visited_dirs: &mut HashSet<std::path::PathBuf>,
-    discovered_abs: &mut HashSet<std::path::PathBuf>,
-    found: &mut Vec<InputFile>,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    let normalized_dir = normalize_lexical(directory);
-    if !visited_dirs.insert(normalized_dir.clone()) {
-        return;
-    }
-    let entries = match std::fs::read_dir(&normalized_dir) {
-        Ok(entries) => entries,
-        Err(_) => {
-            diagnostics.push(create_diagnostic(DiagnosticInput::error(
-                "FLM2001",
-                format!(
-                    "Cannot read directory \"{}\"",
-                    to_posix(&normalized_dir.to_string_lossy())
-                ),
-                SourceLocation::config(),
-            )));
+impl<M, E> ProjectWalker<'_, M, E>
+where
+    M: Fn(&str) -> bool,
+    E: Fn(&str) -> bool,
+{
+    fn record_if_matched(&mut self, absolute: &Path, cached_meta: Option<std::fs::Metadata>) {
+        let normalized = normalize_lexical(absolute);
+        if self.discovered_abs.contains(&normalized) {
             return;
         }
-    };
-    let mut items: Vec<(String, Option<std::fs::FileType>)> = entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let file_type = entry.file_type().ok();
-            (name, file_type)
-        })
-        .collect();
-    items.sort_by(|(a, _), (b, _)| a.cmp(b));
-    let mut directories: Vec<std::path::PathBuf> = Vec::new();
-    for (name, file_type) in items {
-        let is_skipped_dir = name == "node_modules" || name.starts_with('.');
-        let (is_file, is_dir, cached_meta) = match file_type {
-            Some(ft) if ft.is_file() => (true, false, None),
-            Some(ft) if ft.is_dir() => (false, true, None),
-            Some(ft) if ft.is_symlink() => {
-                let absolute = normalized_dir.join(&name);
-                let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
-                if metadata.is_dir() {
-                    continue;
-                }
-                (metadata.is_file(), false, Some(metadata))
-            }
-            _ => {
-                let absolute = normalized_dir.join(&name);
-                let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
-                (metadata.is_file(), metadata.is_dir(), Some(metadata))
-            }
-        };
-        if is_file {
-            let absolute = normalized_dir.join(&name);
-            record_if_matched(
-                resolved_root,
-                &absolute,
-                cached_meta,
-                matches,
-                discovered_abs,
-                found,
-            );
-        } else if is_dir && !is_skipped_dir {
-            let child = normalized_dir.join(&name);
-            let rel_child = relative_posix(resolved_root, &child);
-            if should_enter(&rel_child) {
-                directories.push(child);
-            }
+        let relative = relative_posix(self.resolved_root, &normalized);
+        if (self.matches)(&relative) {
+            let metadata = match cached_meta {
+                Some(meta) => meta,
+                None => match std::fs::metadata(&normalized) {
+                    Ok(meta) => meta,
+                    Err(_) => return,
+                },
+            };
+            self.discovered_abs.insert(normalized.clone());
+            self.found.push(InputFile {
+                relative,
+                absolute: to_posix(&normalized.to_string_lossy()),
+                size: metadata.len(),
+                mtime_ns: mtime_ns(&metadata),
+                text: None,
+            });
         }
     }
-    for child in directories {
-        visit(
-            resolved_root,
-            &child,
-            matches,
-            should_enter,
-            visited_dirs,
-            discovered_abs,
-            found,
-            diagnostics,
-        );
+
+    fn visit(&mut self, directory: &Path) {
+        let normalized_dir = normalize_lexical(directory);
+        if !self.visited_dirs.insert(normalized_dir.clone()) {
+            return;
+        }
+        let entries = match std::fs::read_dir(&normalized_dir) {
+            Ok(entries) => entries,
+            Err(_) => {
+                self.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                    "FLM2001",
+                    format!(
+                        "Cannot read directory \"{}\"",
+                        to_posix(&normalized_dir.to_string_lossy())
+                    ),
+                    SourceLocation::config(),
+                )));
+                return;
+            }
+        };
+        let mut items: Vec<(String, Option<std::fs::FileType>)> = entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let file_type = entry.file_type().ok();
+                (name, file_type)
+            })
+            .collect();
+        items.sort_by(|(a, _), (b, _)| a.cmp(b));
+        let mut directories: Vec<std::path::PathBuf> = Vec::new();
+        for (name, file_type) in items {
+            let is_skipped_dir = name == "node_modules" || name.starts_with('.');
+            let (is_file, is_dir, cached_meta) = match file_type {
+                Some(ft) if ft.is_file() => (true, false, None),
+                Some(ft) if ft.is_dir() => (false, true, None),
+                Some(ft) if ft.is_symlink() => {
+                    let absolute = normalized_dir.join(&name);
+                    let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
+                    if metadata.is_dir() {
+                        continue;
+                    }
+                    (metadata.is_file(), false, Some(metadata))
+                }
+                _ => {
+                    let absolute = normalized_dir.join(&name);
+                    let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
+                    (metadata.is_file(), metadata.is_dir(), Some(metadata))
+                }
+            };
+            if is_file {
+                let absolute = normalized_dir.join(&name);
+                self.record_if_matched(&absolute, cached_meta);
+            } else if is_dir && !is_skipped_dir {
+                let child = normalized_dir.join(&name);
+                let rel_child = relative_posix(self.resolved_root, &child);
+                if (self.should_enter)(&rel_child) {
+                    directories.push(child);
+                }
+            }
+        }
+        for child in directories {
+            self.visit(&child);
+        }
     }
 }
 
