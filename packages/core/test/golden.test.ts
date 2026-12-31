@@ -33,10 +33,13 @@ const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
  * `$key` carries no frame discriminant) and that every emitted import resolves.
  */
 const CHECK_FILE = `import type { PropType } from 'vue'
-import type { Artifact } from '@flamme-graphql/runtime'
-import type { Info$result } from './artifacts/Info'
+import type { Artifact, SubscriptionSelection } from '@flamme-graphql/runtime'
+import type { Info$artifact, Info$result } from './artifacts/Info'
 import type { SpriteInfo$key } from './artifacts/SpriteInfo'
 import { SpriteInfoProp, isSpriteInfoKey } from './props'
+
+declare const infoArtifact: Info$artifact
+export const sharedSelection: SubscriptionSelection = infoArtifact.selection
 
 type SpeciesObject = NonNullable<Info$result['species']>
 type LoadedSpecies = Exclude<SpeciesObject, { readonly ' $loadingFrame': true }>
