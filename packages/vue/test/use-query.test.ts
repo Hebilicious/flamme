@@ -619,12 +619,16 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
 
     const enabled = ref(false);
     const id = ref(1);
+    const cancelFirstInfo = {
+      ...Info,
+      pluginData: { ...Info.pluginData, dedupe: { cancelFirst: true } },
+    };
     let disabledHandle!: ReturnType<typeof useQuery<typeof Info>>;
     let deferredHandle!: ReturnType<typeof useQuery<typeof Info>>;
 
     const Host = defineComponent({
       setup() {
-        disabledHandle = useQuery(Info, () => ({ id: id.value }), { enabled });
+        disabledHandle = useQuery(cancelFirstInfo, () => ({ id: id.value }), { enabled });
         deferredHandle = useQuery(Info, () => ({ id: 2 }), { fetchOnMount: false });
         return () => h('div');
       },
