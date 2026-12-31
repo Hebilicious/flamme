@@ -898,6 +898,51 @@ describe('emitter', () => {
       );
       expect(compiled.artifact('Op1')).toContain('_sf([[_f0, true]]');
       expect(compiled.artifact('Op6')).toContain('_sf([[_f0, false]]');
+
+      const typecheckDir = join(compiled.config.projectDir, '.flamme-shared-tsc');
+      await Promise.all(
+        [...compiled.tree].map(async ([relative, content]) => {
+          const target = join(typecheckDir, relative);
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(target, content, 'utf8');
+        }),
+      );
+      await writeFile(
+        join(typecheckDir, 'check.ts'),
+        `import type { SubscriptionSelection } from '@flamme-graphql/runtime';
+import { Op1$artifact } from './artifacts/Op1.js';
+import { Op6$artifact } from './artifacts/Op6.js';
+
+const s1: SubscriptionSelection = Op1$artifact.selection;
+const s6: SubscriptionSelection = Op6$artifact.selection;
+void s1;
+void s6;
+`,
+        'utf8',
+      );
+      await writeFile(
+        join(typecheckDir, 'tsconfig.json'),
+        JSON.stringify({
+          compilerOptions: {
+            strict: true,
+            noEmit: true,
+            module: 'NodeNext',
+            moduleResolution: 'NodeNext',
+            target: 'ES2022',
+            paths: {
+              '@flamme-graphql/runtime': [join(REPO_ROOT, 'packages/runtime/dist/index.d.ts')],
+            },
+          },
+          include: ['artifacts/*.ts', 'runtime/*.ts', 'check.ts'],
+        }),
+        'utf8',
+      );
+      const { stdout, stderr } = await execFileAsync(process.execPath, [
+        TSC,
+        '-p',
+        join(typecheckDir, 'tsconfig.json'),
+      ]);
+      expect(`${stdout}${stderr}`.trim()).toBe('');
     } finally {
       await compiled.dispose();
     }
