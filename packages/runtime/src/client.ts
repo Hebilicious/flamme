@@ -2268,7 +2268,6 @@ function attachDeferredTracker(
   return tracker;
 }
 
-/** Returns the client's deferred occurrence tracker synchronously if available, else `null`. */
 export function getDeferredTrackerSync(client: Client): DeferredOccurrenceTracker | null {
   const internals = internalsOf(client, 'fragmentDeferredState');
   if (internals.deferredTracker !== null) {
@@ -2342,7 +2341,6 @@ function applyStreamPatchWithTracker(
   }
 }
 
-/** Returns the client's missing-field batcher synchronously if available, else `null`. */
 export function getMissingBatcherSync(client: Client): MissingFieldBatcher | null {
   const internals = internalsOf(client, 'fetchMissingFields');
   if (internals.missingBatcher !== null) {
@@ -2358,7 +2356,6 @@ export function getMissingBatcherSync(client: Client): MissingFieldBatcher | nul
   return internals.missingBatcher;
 }
 
-/** Lazily loads and returns the client's missing-field batcher. */
 export async function ensureClientMissingBatcher(client: Client): Promise<MissingFieldBatcher> {
   const existing = getMissingBatcherSync(client);
   if (existing !== null) {
@@ -2376,12 +2373,10 @@ export function clientFragmentStatus(client: Client): FragmentStatusTracker {
   return internalsOf(client, 'fragmentStatus').fragmentStatus;
 }
 
-/** Returns the client's deferred occurrence tracker if it has already been initialized, else `null`. */
 export function clientDeferredTrackerIfActive(client: Client): DeferredOccurrenceTracker | null {
   return internalsOf(client, 'fragmentDeferredState').deferredTracker;
 }
 
-/** Lazily initializes and returns the client's deferred occurrence tracker. */
 export async function ensureClientDeferredTracker(
   client: Client,
 ): Promise<DeferredOccurrenceTracker> {

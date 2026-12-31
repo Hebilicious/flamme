@@ -21,7 +21,6 @@ export const LIST_PENDING_DROPPED_FIRST_FIELD = 'pendingDroppedFirst';
 
 export const LIST_PENDING_DROPPED_LAST_FIELD = 'pendingDroppedLast';
 
-/** The record id of a named list. */
 export function listRecordId(name: string): RecordId {
   return `${LIST_PREFIX}${name}`;
 }
