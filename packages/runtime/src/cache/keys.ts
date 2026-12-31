@@ -110,9 +110,6 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
 
 /** Emits the dev-only FLM4001 diagnostic when a configured type's key field is absent or null. */
 function warnMissingKeyFields(type: string, fields: readonly string[]): void {
-  if (!DEV) {
-    return;
-  }
   devWarn(
     `Type "${type}" is configured with key fields [${fields.join(', ')}] but the payload provides no value for every one of them (FLM4001).`,
     `select ${fields.join(', ')} on every "${type}" composite, or fix types: { ${type}: { keys: [...] } } in flamme.config.ts`,

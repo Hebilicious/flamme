@@ -6,6 +6,8 @@
  */
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+
 /**
  * Compile-time foldable dev flag. Uses direct `import.meta.env.DEV` / `process.env.NODE_ENV`
  * comparisons (no optional chaining on `import.meta.env.DEV`) so Vite 7 (Rollup) and Vite 8
@@ -13,12 +15,8 @@ declare const process: { readonly env?: { readonly NODE_ENV?: string } };
  * unbundled Node.js runtimes where `import.meta.env` is undefined.
  */
 export const DEV: boolean =
-  ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env !== undefined &&
-    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env!.DEV ===
-      true) ||
-  ((import.meta as ImportMeta & { readonly env?: { readonly PROD?: boolean } }).env?.PROD !==
-    true &&
-    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env === undefined &&
+  ((import.meta as EnvMeta).env !== undefined && (import.meta as EnvMeta).env!.DEV === true) ||
+  ((import.meta as EnvMeta).env === undefined &&
     typeof process !== 'undefined' &&
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');

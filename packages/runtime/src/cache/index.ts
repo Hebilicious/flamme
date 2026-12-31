@@ -70,7 +70,7 @@ import {
 import { LIST_IDS_FIELD, listNameOf, listRecordId } from './list-keys.js';
 import type { ConnectionInsert, ConnectionRemove, ConnectionSite, ListManager } from './lists.js';
 import { fromSerializedPage, toSerializedPage } from './page-lite.js';
-import { ensureCachePages, getPagesSync, type PagesModule } from './page-handlers.js';
+import { getPagesSync, type PagesModule } from './page-handlers.js';
 import { syncListManagerCtor } from '../sync-fallbacks.js';
 import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
@@ -128,8 +128,6 @@ type SsrStreamListOwnership =
   | { readonly state: 'browser-owned' };
 
 let loadedListManagerCtor: typeof ListManager | null = null;
-
-export { ensureCachePages };
 
 /** Ensures `cache`'s `ListManager` is loaded and hydrated before a `@list` write or mutation runs. */
 export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
