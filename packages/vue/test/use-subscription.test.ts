@@ -967,10 +967,10 @@ describe('useSubscription SSR guard and lifecycle options (FLM-265)', () => {
       setup() {
         useSubscription(
           NestedSub,
-          () => {
-            void tick.value;
-            return { id: id.value, filter: { tags: [tag.value] } };
-          },
+          () =>
+            tick.value < 0
+              ? { id: -1, filter: { tags: [] } }
+              : { id: id.value, filter: { tags: [tag.value] } },
           {
             context: { channel: 'live' },
             headers: { 'x-sub-token': 'tok-1' },
