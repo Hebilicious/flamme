@@ -98,6 +98,7 @@ fn write_json(value: &Json, depth: usize, out: &mut String) {
 }
 
 /// One node of the artifact literal.
+#[derive(Clone)]
 enum Lit {
     /// Verbatim text.
     Raw(String),
@@ -111,9 +112,15 @@ enum Lit {
     Obj(Vec<LitEntry>),
     /// An array.
     Arr(Vec<Lit>),
+    /// A `_sf([[base, mask], ...], own)` call sharing fragment selection fields.
+    SharedFields {
+        bases: Vec<(String, bool)>,
+        own: Box<Lit>,
+    },
 }
 
 /// One object entry of the artifact literal.
+#[derive(Clone)]
 struct LitEntry {
     /// The key.
     key: String,
@@ -121,6 +128,29 @@ struct LitEntry {
     value: Lit,
     /// Emit a blank line before this entry (unless it is the first of its object).
     sep: bool,
+}
+
+/// Structural equality on artifact literals (ignores layout-only `sep` flags).
+fn lit_eq(left: &Lit, right: &Lit) -> bool {
+    match (left, right) {
+        (Lit::Raw(a), Lit::Raw(b)) | (Lit::Str(a), Lit::Str(b)) => a == b,
+        (Lit::Num(a), Lit::Num(b)) => a.to_bits() == b.to_bits(),
+        (Lit::Bool(a), Lit::Bool(b)) => a == b,
+        (Lit::Arr(a), Lit::Arr(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| lit_eq(x, y))
+        }
+        (Lit::Obj(a), Lit::Obj(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| x.key == y.key && lit_eq(&x.value, &y.value))
+        }
+        (
+            Lit::SharedFields { bases: ba, own: oa },
+            Lit::SharedFields { bases: bb, own: ob },
+        ) => ba == bb && lit_eq(oa, ob),
+        _ => false,
+    }
 }
 
 /// A raw literal.
@@ -211,6 +241,22 @@ fn serialize(lit: &Lit, depth: usize, out: &mut String) {
                 indent(out, depth);
             }
             out.push('}');
+        }
+        Lit::SharedFields { bases, own } => {
+            out.push_str("_sf([");
+            for (index, (binding, mask)) in bases.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                out.push('[');
+                out.push_str(binding);
+                out.push_str(", ");
+                out.push_str(if *mask { "true" } else { "false" });
+                out.push(']');
+            }
+            out.push_str("], ");
+            serialize(own, depth, out);
+            out.push(')');
         }
     }
 }
@@ -345,25 +391,209 @@ fn graphql_value_text(value: &GraphQLValue) -> String {
     }
 }
 
+/// Counts non-injected-`__typename` field specs recursively across a selection tree.
+fn selection_field_nodes(selection: &SubscriptionSelection) -> usize {
+    selection
+        .fields
+        .values()
+        .map(field_node_count)
+        .sum::<usize>()
+        + selection
+            .abstract_fields
+            .values()
+            .map(selection_field_nodes)
+            .sum::<usize>()
+}
+
+/// Counts non-injected-`__typename` field specs recursively inside one field spec.
+fn field_node_count(spec: &FieldSpec) -> usize {
+    let own = usize::from(!is_injected_typename(spec));
+    let nested = spec.selection.as_ref().map(selection_field_nodes).unwrap_or(0);
+    let branches = spec
+        .abstract_fields
+        .as_ref()
+        .map(|map| map.values().map(selection_field_nodes).sum::<usize>())
+        .unwrap_or(0);
+    own + nested + branches
+}
+
+/// Mirrors `runtime/index.ts`'s `maskField` / `ir.rs::hide_selection` for compile-time comparison.
+fn mask_field_spec(spec: &FieldSpec) -> FieldSpec {
+    let mut masked = spec.clone();
+    masked.visible = Some(false);
+    if let Some(nested) = &mut masked.selection {
+        *nested = mask_selection_spec(nested);
+    }
+    if let Some(branches) = &mut masked.abstract_fields {
+        for branch in branches.values_mut() {
+            *branch = mask_selection_spec(branch);
+        }
+    }
+    masked
+}
+
+fn mask_selection_spec(selection: &SubscriptionSelection) -> SubscriptionSelection {
+    let mut out = selection.clone();
+    for field in out.fields.values_mut() {
+        *field = mask_field_spec(field);
+    }
+    for branch in out.abstract_fields.values_mut() {
+        *branch = mask_selection_spec(branch);
+    }
+    out
+}
+
+/// True when a fragment artifact exports its `_s` selection subtree for sharing.
+fn exports_shared_selection(document: &IrDocument) -> bool {
+    document.kind == ArtifactKind::Fragment && selection_field_nodes(&document.selection) >= 2
+}
+
+struct SharedFragmentEntry {
+    field_keys: Vec<String>,
+    unmasked_fields: std::collections::HashMap<String, (Lit, usize)>,
+    masked_fields: std::collections::HashMap<String, (Lit, usize)>,
+    transitive_spreads: std::collections::HashSet<String>,
+    companions: std::collections::HashSet<String>,
+}
+
+struct SharedFragmentIndex {
+    enabled: bool,
+    fragments: std::collections::HashMap<String, SharedFragmentEntry>,
+}
+
+impl SharedFragmentIndex {
+    fn disabled() -> Self {
+        Self {
+            enabled: false,
+            fragments: std::collections::HashMap::new(),
+        }
+    }
+
+    fn reaches(&self, start: &str, target: &str) -> bool {
+        let mut stack = vec![start];
+        let mut visited = std::collections::HashSet::new();
+        while let Some(node) = stack.pop() {
+            if !visited.insert(node) {
+                continue;
+            }
+            let Some(entry) = self.fragments.get(node) else {
+                continue;
+            };
+            if entry.companions.contains(target) || entry.transitive_spreads.contains(target) {
+                return true;
+            }
+            for next in &entry.transitive_spreads {
+                stack.push(next.as_str());
+            }
+            for next in &entry.companions {
+                stack.push(next.as_str());
+            }
+        }
+        false
+    }
+
+    fn build(documents: &[IrDocument]) -> Self {
+        let mut fragments = std::collections::HashMap::new();
+        for document in documents {
+            if !exports_shared_selection(document) {
+                continue;
+            }
+            let mut field_keys: Vec<String> = Vec::new();
+            let mut unmasked_fields = std::collections::HashMap::new();
+            let mut masked_fields = std::collections::HashMap::new();
+            for (name, spec) in document.selection.fields.iter() {
+                let count = field_node_count(spec);
+                let unmasked = field_lit(spec);
+                let masked = field_lit(&mask_field_spec(spec));
+                field_keys.push(name.to_string());
+                unmasked_fields.insert(name.to_string(), (unmasked, count));
+                masked_fields.insert(name.to_string(), (masked, count));
+            }
+            let transitive_spreads = document
+                .fragment_selections
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect();
+            let mut companions = std::collections::HashSet::new();
+            if let Some(companion) = &document.pagination_companion {
+                companions.insert(companion.clone());
+            }
+            if let Some(companion) = &document.refetch_companion {
+                companions.insert(companion.clone());
+            }
+            for (_, companion) in &document.client_deferred_companions {
+                companions.insert(companion.clone());
+            }
+            fragments.insert(
+                document.name.clone(),
+                SharedFragmentEntry {
+                    field_keys,
+                    unmasked_fields,
+                    masked_fields,
+                    transitive_spreads,
+                    companions,
+                },
+            );
+        }
+        Self { enabled: true, fragments }
+    }
+}
+
+struct ShareTracker<'a> {
+    index: &'a SharedFragmentIndex,
+    candidates: Vec<String>,
+    imports: Vec<String>,
+}
+
+impl<'a> ShareTracker<'a> {
+    fn new(document: &IrDocument, index: &'a SharedFragmentIndex) -> Self {
+        let mut candidates: Vec<String> = Vec::new();
+        if index.enabled {
+            for (name, _) in &document.fragment_selections {
+                if name == &document.name || candidates.contains(name) {
+                    continue;
+                }
+                if !index.fragments.contains_key(name) {
+                    continue;
+                }
+                if index.reaches(name, &document.name) {
+                    continue;
+                }
+                candidates.push(name.clone());
+            }
+            candidates.sort_by(|a, b| compare_names(a, b));
+        }
+        Self {
+            index,
+            candidates,
+            imports: Vec::new(),
+        }
+    }
+
+    fn import_binding(&mut self, fragment_name: &str) -> String {
+        if let Some(pos) = self.imports.iter().position(|existing| existing == fragment_name) {
+            return format!("_f{pos}");
+        }
+        let pos = self.imports.len();
+        self.imports.push(fragment_name.to_string());
+        format!("_f{pos}")
+    }
+}
+
 /// One selection, its field and fragment maps sorted by key.
-fn selection_lit(selection: &SubscriptionSelection, include_abstract: bool) -> Lit {
+fn selection_lit_with_sharing(
+    selection: &SubscriptionSelection,
+    include_abstract: bool,
+    tracker: &mut ShareTracker<'_>,
+) -> Lit {
     let emit_abstract = include_abstract && !selection.abstract_fields.is_empty();
     let mut fields: Vec<(&str, &FieldSpec)> = selection.fields.iter().collect();
     fields.sort_by(|a, b| compare_names(a.0, b.0));
     let mut fragments: Vec<(&str, &FragmentSpec)> = selection.fragments.iter().collect();
     fragments.sort_by(|a, b| compare_names(a.0, b.0));
-    let mut entries: Vec<LitEntry> = vec![entry(
-        "fields",
-        obj(fields
-            .iter()
-            .enumerate()
-            .map(|(index, (name, field))| LitEntry {
-                key: (*name).to_string(),
-                value: field_lit(field),
-                sep: index > 0,
-            })
-            .collect()),
-    )];
+
+    let fields_value = build_fields_lit(&fields, selection, tracker);
+    let mut entries: Vec<LitEntry> = vec![entry("fields", fields_value)];
     if !emit_abstract
         && !fields.is_empty()
         && fields.iter().all(|(name, field)| {
@@ -408,9 +638,10 @@ fn selection_lit(selection: &SubscriptionSelection, include_abstract: bool) -> L
                 .enumerate()
                 .map(|(index, name)| LitEntry {
                     key: name.to_string(),
-                    value: selection_lit(
+                    value: selection_lit_with_sharing(
                         selection.abstract_fields.get(name).expect("key from keys()"),
                         true,
+                        tracker,
                     ),
                     sep: index > 0,
                 })
@@ -418,6 +649,121 @@ fn selection_lit(selection: &SubscriptionSelection, include_abstract: bool) -> L
         ));
     }
     obj(entries)
+}
+
+fn build_fields_lit(
+    sorted_fields: &[(&str, &FieldSpec)],
+    selection: &SubscriptionSelection,
+    tracker: &mut ShareTracker<'_>,
+) -> Lit {
+    if tracker.candidates.is_empty() || sorted_fields.is_empty() {
+        return obj(sorted_fields
+            .iter()
+            .enumerate()
+            .map(|(index, (name, field))| LitEntry {
+                key: (*name).to_string(),
+                value: field_lit_with_sharing(field, tracker),
+                sep: index > 0,
+            })
+            .collect());
+    }
+
+    let target_lits: std::collections::HashMap<&str, (Lit, usize)> = sorted_fields
+        .iter()
+        .map(|(name, field)| (*name, (field_lit(field), field_node_count(field))))
+        .collect();
+    let mut chosen: Vec<(String, bool)> = Vec::new();
+    let mut effective: std::collections::HashMap<String, Lit> = std::collections::HashMap::new();
+
+    loop {
+        let mut best: Option<(String, bool, isize)> = None;
+        for frag_name in &tracker.candidates {
+            let Some(entry) = tracker.index.fragments.get(frag_name) else {
+                continue;
+            };
+            if !entry.field_keys.iter().all(|key| selection.fields.contains_key(key)) {
+                continue;
+            }
+            for mask in [true, false] {
+                if chosen.iter().any(|(name, m)| name == frag_name && *m == mask) {
+                    continue;
+                }
+                let source = if mask { &entry.masked_fields } else { &entry.unmasked_fields };
+                let mut delta: isize = 0;
+                for key in &entry.field_keys {
+                    let Some((target_lit, count)) = target_lits.get(key.as_str()) else {
+                        continue;
+                    };
+                    let was_matched = effective
+                        .get(key)
+                        .is_some_and(|existing| lit_eq(existing, target_lit));
+                    let (incoming_lit, _) = source.get(key).expect("field key in entry");
+                    let now_matched = lit_eq(incoming_lit, target_lit);
+                    if now_matched && !was_matched {
+                        delta += *count as isize;
+                    } else if !now_matched && was_matched {
+                        delta -= *count as isize;
+                    }
+                }
+                if delta >= 2 {
+                    let replace = match &best {
+                        None => true,
+                        Some((_, _, best_delta)) => delta > *best_delta,
+                    };
+                    if replace {
+                        best = Some((frag_name.clone(), mask, delta));
+                    }
+                }
+            }
+        }
+        let Some((frag_name, mask, _)) = best else {
+            break;
+        };
+        let entry = tracker.index.fragments.get(&frag_name).expect("candidate exists");
+        let source = if mask { &entry.masked_fields } else { &entry.unmasked_fields };
+        for key in &entry.field_keys {
+            let (incoming_lit, _) = source.get(key).expect("field key in entry");
+            effective.insert(key.clone(), incoming_lit.clone());
+        }
+        chosen.push((frag_name, mask));
+    }
+
+    if chosen.is_empty() {
+        return obj(sorted_fields
+            .iter()
+            .enumerate()
+            .map(|(index, (name, field))| LitEntry {
+                key: (*name).to_string(),
+                value: field_lit_with_sharing(field, tracker),
+                sep: index > 0,
+            })
+            .collect());
+    }
+
+    let bases: Vec<(String, bool)> = chosen
+        .into_iter()
+        .map(|(frag_name, mask)| (tracker.import_binding(&frag_name), mask))
+        .collect();
+    let mut own_entries: Vec<LitEntry> = Vec::new();
+    for (name, field) in sorted_fields {
+        let (target_lit, _) = target_lits.get(name).expect("field in map");
+        if effective
+            .get(*name)
+            .is_some_and(|existing| lit_eq(existing, target_lit))
+        {
+            continue;
+        }
+        let sep = !own_entries.is_empty();
+        own_entries.push(LitEntry {
+            key: (*name).to_string(),
+            value: field_lit_with_sharing(field, tracker),
+            sep,
+        });
+    }
+    Lit::SharedFields {
+        bases,
+        own: Box::new(obj(own_entries)),
+    }
 }
 
 /// A directive list: `[{ name, arguments }]`, arguments sorted by name.
@@ -539,6 +885,16 @@ fn fragment_lit(spec: &FragmentSpec) -> Lit {
 
 /// One field.
 fn field_lit(spec: &FieldSpec) -> Lit {
+    let disabled = SharedFragmentIndex::disabled();
+    let mut tracker = ShareTracker {
+        index: &disabled,
+        candidates: Vec::new(),
+        imports: Vec::new(),
+    };
+    field_lit_with_sharing(spec, &mut tracker)
+}
+
+fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> Lit {
     let mut entries: Vec<LitEntry> = vec![
         entry("type", str_lit(spec.type_name.clone())),
         entry("modifiers", str_lit(spec.modifiers.clone())),
@@ -571,9 +927,10 @@ fn field_lit(spec: &FieldSpec) -> Lit {
                         .enumerate()
                         .map(|(index, name)| LitEntry {
                             key: name.to_string(),
-                            value: selection_lit(
+                            value: selection_lit_with_sharing(
                                 branches.get(name).expect("key from keys()"),
                                 true,
+                                tracker,
                             ),
                             sep: index > 0,
                         })
@@ -590,7 +947,11 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.selection.is_some() && !early_loading {
         entries.push(sep_entry(
             "selection",
-            selection_lit(spec.selection.as_ref().expect("selection present"), !emitted_abstract),
+            selection_lit_with_sharing(
+                spec.selection.as_ref().expect("selection present"),
+                !emitted_abstract,
+                tracker,
+            ),
         ));
     }
     if let Some(loading) = &spec.loading {
@@ -616,7 +977,11 @@ fn field_lit(spec: &FieldSpec) -> Lit {
     if spec.selection.is_some() && early_loading {
         entries.push(sep_entry(
             "selection",
-            selection_lit(spec.selection.as_ref().expect("selection present"), !emitted_abstract),
+            selection_lit_with_sharing(
+                spec.selection.as_ref().expect("selection present"),
+                !emitted_abstract,
+                tracker,
+            ),
         ));
     }
     if let Some(list) = &spec.list {
@@ -896,7 +1261,7 @@ fn has_explicit_refetchable(document: &IrDocument) -> bool {
 }
 
 /// The artifact literal itself.
-fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
+fn artifact_lit(document: &IrDocument, config: &RustConfig, selection_value: Lit) -> Lit {
     let is_query = document.kind == ArtifactKind::Query;
     let mut entries: Vec<LitEntry> = vec![
         entry("name", str_lit(document.name.clone())),
@@ -921,7 +1286,7 @@ fn artifact_lit(document: &IrDocument, config: &RustConfig) -> Lit {
     if document.optimistic_keys == Some(true) {
         entries.push(entry("optimisticKeys", bool_lit(true)));
     }
-    entries.push(sep_entry("selection", selection_lit(&document.selection, true)));
+    entries.push(sep_entry("selection", selection_value));
     if document.kind != ArtifactKind::Fragment || !document.input.fields.is_empty() {
         entries.push(sep_entry("input", input_lit(&document.input)));
     }
@@ -1058,7 +1423,8 @@ pub fn emit_artifact(
     config: &RustConfig,
     conditional: &std::collections::HashSet<String>,
 ) -> String {
-    render_artifact(document, schema, config, conditional, &document.fragment_types)
+    let disabled = SharedFragmentIndex::disabled();
+    render_artifact(document, schema, config, conditional, &document.fragment_types, &disabled)
 }
 
 fn render_artifact(
@@ -1067,6 +1433,7 @@ fn render_artifact(
     config: &RustConfig,
     conditional: &std::collections::HashSet<String>,
     fragment_types: &[(String, String)],
+    shared_index: &SharedFragmentIndex,
 ) -> String {
     let name = &document.name;
     let is_fragment = document.kind == ArtifactKind::Fragment;
@@ -1267,6 +1634,11 @@ fn render_artifact(
     );
     let imports = emitted_imports(&body, config, &input_names);
 
+    let mut tracker = ShareTracker::new(document, shared_index);
+    let built_selection = selection_lit_with_sharing(&document.selection, true, &mut tracker);
+    let export_selection = shared_index.enabled && exports_shared_selection(document);
+    let uses_shared = !tracker.imports.is_empty();
+
     let mut lines: Vec<String> = vec![
         GENERATED_BANNER.to_string(),
         format!("// source: {}", document.source),
@@ -1288,13 +1660,36 @@ fn render_artifact(
             "import clientDeferred_{index} from './{companion}.js'"
         ));
     }
-    if document_uses_runtime_scalars(document, config) {
-        lines.push("import { scalars as artifactScalars } from '../runtime/index.js'".into());
+    for (index, fragment_name) in tracker.imports.iter().enumerate() {
+        lines.push(format!("import {{ _s as _f{index} }} from './{fragment_name}.js'"));
+    }
+    let uses_scalars = document_uses_runtime_scalars(document, config);
+    match (uses_scalars, uses_shared) {
+        (true, true) => {
+            lines.push("import { scalars as artifactScalars, _sf } from '../runtime/index.js'".into());
+        }
+        (true, false) => {
+            lines.push("import { scalars as artifactScalars } from '../runtime/index.js'".into());
+        }
+        (false, true) => {
+            lines.push("import { _sf } from '../runtime/index.js'".into());
+        }
+        (false, false) => {}
     }
     lines.extend(imports);
     lines.push(String::new());
+    let selection_value = if export_selection {
+        let mut exported = String::from("export const _s = ");
+        serialize(&built_selection, 0, &mut exported);
+        exported.push_str(" as const");
+        lines.push(exported);
+        lines.push(String::new());
+        raw("_s")
+    } else {
+        built_selection
+    };
     let mut declaration = String::from("const artifact = ");
-    serialize(&artifact_lit(document, config), 0, &mut declaration);
+    serialize(&artifact_lit(document, config, selection_value), 0, &mut declaration);
     declaration.push_str(" as const");
     lines.push(declaration);
     lines.push(String::new());
@@ -2749,6 +3144,14 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
 
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
+    emit_runtime_index_with_sharing(schema, config, false)
+}
+
+fn emit_runtime_index_with_sharing(
+    schema: &SchemaIndex,
+    config: &RustConfig,
+    include_selection_helper: bool,
+) -> String {
     let mut keys: Vec<&str> = schema.key_fields.keys();
     keys.sort_by(|a, b| compare_names(a, b));
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
@@ -2857,8 +3260,85 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
         }
         lines.push("}".into());
     }
+    if include_selection_helper {
+        lines.push(String::new());
+        lines.push(SHARED_SELECTION_HELPER.into());
+    }
     format!("{}\n", lines.join("\n"))
 }
+
+const SHARED_SELECTION_HELPER: &str = "\
+type _SelectionFields = Readonly<Record<string, unknown>>
+type _SelectionLike = { readonly fields?: _SelectionFields }
+const _maskedFieldsCache = new WeakMap<_SelectionFields, _SelectionFields>()
+
+function _maskField(spec: unknown): unknown {
+  if (spec === null || typeof spec !== 'object') return spec
+  const record = spec as Readonly<Record<string, unknown>>
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'visible') continue
+    if (key === 'selection' && value !== null && typeof value === 'object') {
+      out[key] = _maskSelection(value as Readonly<Record<string, unknown>>)
+    } else if (key === 'abstractFields' && value !== null && typeof value === 'object') {
+      const branches: Record<string, unknown> = {}
+      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, unknown>>)) {
+        branches[branch] = _maskSelection(branchSel as Readonly<Record<string, unknown>>)
+      }
+      out[key] = branches
+    } else {
+      out[key] = value
+    }
+  }
+  if (record['keyRaw'] !== '__typename' || record['selection'] !== undefined) {
+    out['visible'] = false
+  }
+  return out
+}
+
+function _maskSelection(selection: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(selection)) {
+    if (key === 'fields' && value !== null && typeof value === 'object') {
+      out[key] = _maskFields(value as _SelectionFields)
+    } else if (key === 'abstractFields' && value !== null && typeof value === 'object') {
+      const branches: Record<string, unknown> = {}
+      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, unknown>>)) {
+        branches[branch] = _maskSelection(branchSel as Readonly<Record<string, unknown>>)
+      }
+      out[key] = branches
+    } else {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+function _maskFields(fields: _SelectionFields): _SelectionFields {
+  const cached = _maskedFieldsCache.get(fields)
+  if (cached !== undefined) return cached
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    out[key] = _maskField(value)
+  }
+  _maskedFieldsCache.set(fields, out)
+  return out
+}
+
+/** Composes shared fragment selection fields into an artifact without duplicating field metadata. */
+export function _sf(
+  bases: readonly (readonly [_SelectionLike, boolean])[],
+  own: _SelectionFields,
+): _SelectionFields {
+  const out: Record<string, unknown> = {}
+  for (const [selection, mask] of bases) {
+    if (selection.fields !== undefined) {
+      Object.assign(out, mask ? _maskFields(selection.fields) : selection.fields)
+    }
+  }
+  Object.assign(out, own)
+  return out
+}";
 
 fn compute_snapshot_scope(
     schema: &SchemaIndex,
@@ -3378,6 +3858,15 @@ pub fn emit_tree_filtered<F: Fn(&IrDocument) -> bool>(
     })
 }
 
+fn document_uses_shared(document: &IrDocument, shared_index: &SharedFragmentIndex) -> bool {
+    let mut tracker = ShareTracker::new(document, shared_index);
+    if tracker.candidates.is_empty() {
+        return false;
+    }
+    let _ = selection_lit_with_sharing(&document.selection, true, &mut tracker);
+    !tracker.imports.is_empty()
+}
+
 pub(crate) fn emit_tree_with_types<'a>(
     documents: &'a [IrDocument],
     schema: &SchemaIndex,
@@ -3387,6 +3876,10 @@ pub(crate) fn emit_tree_with_types<'a>(
     types: impl Fn(&'a IrDocument) -> &'a [(String, String)],
 ) -> Vec<(String, String)> {
     let conditional = conditional_fragments(documents);
+    let shared_index = SharedFragmentIndex::build(documents);
+    let any_shared = documents
+        .iter()
+        .any(|document| document_uses_shared(document, &shared_index));
     let artifacts: Vec<_> = documents
         .iter()
         .filter(|document| keep_artifact(document))
@@ -3395,7 +3888,7 @@ pub(crate) fn emit_tree_with_types<'a>(
     let artifact = |&(document, fragment_types): &(&IrDocument, &[(String, String)])| {
         (
             format!("artifacts/{}.ts", document.name),
-            render_artifact(document, schema, config, &conditional, fragment_types),
+            render_artifact(document, schema, config, &conditional, fragment_types, &shared_index),
         )
     };
     let (mut files, aggregate) = crate::session::ordered_map_with(&artifacts, artifact, || {
@@ -3407,7 +3900,10 @@ pub(crate) fn emit_tree_with_types<'a>(
             ("graphql/enums.ts".into(), emit_enums(schema)),
             ("graphql/inputs.ts".into(), emit_inputs(schema, config)),
             ("tsconfig.json".into(), emit_tsconfig()),
-            ("runtime/index.ts".into(), emit_runtime_index(schema, config)),
+            (
+                "runtime/index.ts".into(),
+                emit_runtime_index_with_sharing(schema, config, any_shared),
+            ),
             ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),
         ];
         if persisted {

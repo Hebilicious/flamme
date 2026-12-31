@@ -18,3 +18,75 @@ export const defaultKeys: readonly string[] = ["id"]
 
 /** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */
 export const snapshotScope = "s2:890902a11c45bc7b"
+
+type _SelectionFields = Readonly<Record<string, unknown>>
+type _SelectionLike = { readonly fields?: _SelectionFields }
+const _maskedFieldsCache = new WeakMap<_SelectionFields, _SelectionFields>()
+
+function _maskField(spec: unknown): unknown {
+  if (spec === null || typeof spec !== 'object') return spec
+  const record = spec as Readonly<Record<string, unknown>>
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'visible') continue
+    if (key === 'selection' && value !== null && typeof value === 'object') {
+      out[key] = _maskSelection(value as Readonly<Record<string, unknown>>)
+    } else if (key === 'abstractFields' && value !== null && typeof value === 'object') {
+      const branches: Record<string, unknown> = {}
+      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, unknown>>)) {
+        branches[branch] = _maskSelection(branchSel as Readonly<Record<string, unknown>>)
+      }
+      out[key] = branches
+    } else {
+      out[key] = value
+    }
+  }
+  if (record['keyRaw'] !== '__typename' || record['selection'] !== undefined) {
+    out['visible'] = false
+  }
+  return out
+}
+
+function _maskSelection(selection: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(selection)) {
+    if (key === 'fields' && value !== null && typeof value === 'object') {
+      out[key] = _maskFields(value as _SelectionFields)
+    } else if (key === 'abstractFields' && value !== null && typeof value === 'object') {
+      const branches: Record<string, unknown> = {}
+      for (const [branch, branchSel] of Object.entries(value as Readonly<Record<string, unknown>>)) {
+        branches[branch] = _maskSelection(branchSel as Readonly<Record<string, unknown>>)
+      }
+      out[key] = branches
+    } else {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+function _maskFields(fields: _SelectionFields): _SelectionFields {
+  const cached = _maskedFieldsCache.get(fields)
+  if (cached !== undefined) return cached
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    out[key] = _maskField(value)
+  }
+  _maskedFieldsCache.set(fields, out)
+  return out
+}
+
+/** Composes shared fragment selection fields into an artifact without duplicating field metadata. */
+export function _sf(
+  bases: readonly (readonly [_SelectionLike, boolean])[],
+  own: _SelectionFields,
+): _SelectionFields {
+  const out: Record<string, unknown> = {}
+  for (const [selection, mask] of bases) {
+    if (selection.fields !== undefined) {
+      Object.assign(out, mask ? _maskFields(selection.fields) : selection.fields)
+    }
+  }
+  Object.assign(out, own)
+  return out
+}

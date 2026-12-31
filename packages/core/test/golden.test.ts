@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -434,16 +434,28 @@ describe('the generated tree', () => {
 
   it('F1: every emitted artifact module evaluates to its own raw and hash', async () => {
     const { stripTypeScriptTypes } = await import('node:module');
+    const evalDir = join(compiled.config.runtimeDir, '../.flamme-eval');
+    await rm(evalDir, { recursive: true, force: true });
+    const runtimeEntry = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
+    for (const [relative, content] of files) {
+      if (!relative.endsWith('.ts')) continue;
+      const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+      await mkdir(dirname(target), { recursive: true });
+      const js = stripTypeScriptTypes(content)
+        .replaceAll('.js', '.mjs')
+        .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeEntry)}`);
+      await writeFile(target, js, 'utf8');
+    }
     const artifacts = [...files].filter(([relative]) => relative.startsWith('artifacts/'));
     const checked = await Promise.all(
-      artifacts.map(async ([relative, content]) => {
-        const js = stripTypeScriptTypes(content);
-        const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
-        const module: unknown = await import(/* @vite-ignore */ url);
+      artifacts.map(async ([relative]) => {
+        const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+        const module: unknown = await import(/* @vite-ignore */ pathToFileURL(target).href);
         const artifact = moduleArtifact(module);
         return { relative, ok: hashDocument(artifact.raw) === artifact.hash };
       }),
     );
+    await rm(evalDir, { recursive: true, force: true });
     expect(checked.filter((entry) => !entry.ok).map((entry) => entry.relative)).toEqual([]);
     expect(checked.length).toBeGreaterThanOrEqual(7);
   }, 60_000);

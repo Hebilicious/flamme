@@ -2,6 +2,68 @@
 // source: src/components/Sprite.vue
 import type { Artifact, FragmentRef, LoadingType } from '@flamme-graphql/runtime'
 
+export const _s = {
+    "fields": {
+        "__typename": {
+            "type": "String",
+            "modifiers": "String!",
+            "keyRaw": "__typename",
+        },
+
+        "id": {
+            "type": "ID",
+            "modifiers": "Int!",
+            "keyRaw": "id",
+            "loading": {
+                "kind": "value",
+            },
+            "visible": true,
+        },
+
+        "name": {
+            "type": "String",
+            "modifiers": "String!",
+            "keyRaw": "name",
+            "loading": {
+                "kind": "value",
+            },
+            "visible": true,
+        },
+
+        "sprites": {
+            "type": "SpeciesSprites",
+            "modifiers": "SpeciesSprites!",
+            "keyRaw": "sprites",
+
+            "selection": {
+                "fields": {
+                    "__typename": {
+                        "type": "String",
+                        "modifiers": "String!",
+                        "keyRaw": "__typename",
+                    },
+
+                    "front": {
+                        "type": "String",
+                        "modifiers": "String!",
+                        "keyRaw": "front",
+                        "loading": {
+                            "kind": "value",
+                        },
+                        "visible": true,
+                    },
+                },
+                "scalarKeys": ["__typename", "front"],
+            },
+
+            "loading": {
+                "kind": "continue",
+            },
+            "visible": true,
+        },
+    }
+} as const
+
 const artifact = {
     "name": "SpriteInfo",
     "kind": "fragment",
@@ -19,67 +81,7 @@ const artifact = {
     "rootType": "Species",
     "stripVariables": [] as Array<string>,
 
-    "selection": {
-        "fields": {
-            "__typename": {
-                "type": "String",
-                "modifiers": "String!",
-                "keyRaw": "__typename",
-            },
-
-            "id": {
-                "type": "ID",
-                "modifiers": "Int!",
-                "keyRaw": "id",
-                "loading": {
-                    "kind": "value",
-                },
-                "visible": true,
-            },
-
-            "name": {
-                "type": "String",
-                "modifiers": "String!",
-                "keyRaw": "name",
-                "loading": {
-                    "kind": "value",
-                },
-                "visible": true,
-            },
-
-            "sprites": {
-                "type": "SpeciesSprites",
-                "modifiers": "SpeciesSprites!",
-                "keyRaw": "sprites",
-
-                "selection": {
-                    "fields": {
-                        "__typename": {
-                            "type": "String",
-                            "modifiers": "String!",
-                            "keyRaw": "__typename",
-                        },
-
-                        "front": {
-                            "type": "String",
-                            "modifiers": "String!",
-                            "keyRaw": "front",
-                            "loading": {
-                                "kind": "value",
-                            },
-                            "visible": true,
-                        },
-                    },
-                    "scalarKeys": ["__typename", "front"],
-                },
-
-                "loading": {
-                    "kind": "continue",
-                },
-                "visible": true,
-            },
-        },
-    },
+    "selection": _s,
 
     "pluginData": {},
     "enableLoadingState": "global"
