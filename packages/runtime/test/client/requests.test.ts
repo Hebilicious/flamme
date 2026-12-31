@@ -152,10 +152,14 @@ describe('behaviour 3 — two concurrent identical requests produce exactly one 
       artifact: infoArtifactWithoutLoading(),
       variables: INFO_VARIABLES,
     });
-    let refetched: Promise<QueryResult<InfoData>> | null = null;
+    const refetches: Promise<QueryResult<InfoData>>[] = [];
     first.subscribe((result) => {
-      if (!result.fetching && result.data?.species?.name === 'Bulbasaur' && refetched === null) {
-        refetched = first.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' });
+      if (
+        !result.fetching &&
+        result.data?.species?.name === 'Bulbasaur' &&
+        refetches.length === 0
+      ) {
+        refetches.push(first.send({ variables: INFO_VARIABLES, policy: 'NetworkOnly' }));
       }
     });
     second.subscribe(() => {});
@@ -171,8 +175,8 @@ describe('behaviour 3 — two concurrent identical requests produce exactly one 
     const a = first.send({ variables: INFO_VARIABLES });
     const b = second.send({ variables: INFO_VARIABLES });
     await Promise.all([a, b]);
-    expect(refetched).not.toBeNull();
-    await refetched;
+    expect(refetches).toHaveLength(1);
+    await Promise.all(refetches);
 
     expect(requestsFor(mock, 'Info')).toHaveLength(2);
     expect(first.state.data?.species?.name).toBe('Ivysaur');

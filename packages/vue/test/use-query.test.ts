@@ -462,7 +462,7 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     );
 
     const transitions: Array<{ readonly name: string | null; readonly fetching: boolean }> = [];
-    let refetchPromise: Promise<void> | null = null;
+    const refetches: Promise<void>[] = [];
     let handle!: ReturnType<typeof useQuery<typeof Info>>;
 
     const Host = defineComponent({
@@ -471,8 +471,8 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
         watch([handle.data, handle.fetching], ([nextData, nextFetching]) => {
           const name = typeof nextData?.species?.name === 'string' ? nextData.species.name : null;
           transitions.push({ name, fetching: nextFetching });
-          if (!nextFetching && name === 'Bulbasaur' && refetchPromise === null) {
-            refetchPromise = handle.refetch();
+          if (!nextFetching && name === 'Bulbasaur' && refetches.length === 0) {
+            refetches.push(handle.refetch());
           }
         });
         return () => h('div');
@@ -488,11 +488,11 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     await flushPromises();
 
     expect(transitions.slice(0, 1)).toEqual([{ name: 'Bulbasaur', fetching: false }]);
-    expect(refetchPromise).not.toBeNull();
+    expect(refetches).toHaveLength(1);
     expect(resolvers).toHaveLength(2);
 
     resolvers[1]!({ data: infoPayload({ name: 'Ivysaur' }) });
-    await refetchPromise;
+    await Promise.all(refetches);
     await flushPromises();
 
     expect(handle.data.value?.species?.name).toBe('Ivysaur');
