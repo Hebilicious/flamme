@@ -6,8 +6,8 @@
  *    bundles 0 eager bytes of unused optional runtime subsystems and 0 total bytes of SSR/dev-only
  *    modules.
  * 2. Executing the built Vite production browser bundle (`import.meta.env.PROD && !SSR`) handles
- *    cold `@list` reads, hydrated `@list` snapshots, and `clearData()` during lazy list loading
- *    without throwing or leaking stale writes across account switches.
+ *    cold `@list` reads, hydrated mixed embedded `@list` snapshots, and `clearData()` during lazy
+ *    list loading without throwing or leaking stale writes across account switches.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -203,6 +203,8 @@ async function runBrowserProdListProbe(): Promise<{
   readonly coldData: unknown;
   readonly coldPartial: boolean;
   readonly hydratedItems: unknown;
+  readonly hydratedMixed: unknown;
+  readonly clearedDuringLazyImport: boolean;
   readonly afterAccountSwitchData: unknown;
   readonly loadedFromNetwork: unknown;
 }> {
@@ -216,7 +218,7 @@ async function runBrowserProdListProbe(): Promise<{
     writeFileSync(
       entry,
       [
-        "import { createClient, type Artifact } from '@flamme-graphql/runtime';",
+        "import { createClient, type Artifact, type ClientPlugin } from '@flamme-graphql/runtime';",
         "const ITEMS_QUERY: Artifact<'query', { readonly items: readonly { readonly id: string; readonly name: string }[] }> = {",
         "  name: 'ItemsQuery',",
         "  kind: 'query',",
@@ -244,42 +246,63 @@ async function runBrowserProdListProbe(): Promise<{
         '  stripVariables: [],',
         '  pluginData: {},',
         '};',
-        'export async function runProbe() {',
-        '  let resolveFirst: ((value: any) => void) | null = null;',
-        '  let markFirstStarted: (() => void) | null = null;',
-        '  const firstStarted = new Promise<void>((resolve) => {',
-        '    markFirstStarted = resolve;',
-        '  });',
-        '  let calls = 0;',
-        '  const client = createClient({',
-        "    keys: { Item: ['id'] },",
-        '    fetch: () => {',
-        '      calls += 1;',
-        '      if (calls === 1) {',
-        '        markFirstStarted?.();',
-        '        return new Promise((resolve) => {',
-        '          resolveFirst = resolve;',
-        '        });',
-        '      }',
-        '      return Promise.resolve({',
-        "        data: { items: [{ __typename: 'Item', id: '2', name: 'AccountB' }] },",
-        '      });',
+        "const MIXED_FEED_QUERY: Artifact<'query', { readonly panel: { readonly feed: readonly unknown[] } }> = {",
+        "  name: 'MixedFeedQuery',",
+        "  kind: 'query',",
+        "  hash: 'mixed-feed-hash',",
+        "  raw: 'query MixedFeedQuery { panel { feed { __typename ... on Item { id name } ... on Banner { title } } } }',",
+        "  rootType: 'Query',",
+        '  selection: {',
+        '    fields: {',
+        '      panel: {',
+        "        type: 'Panel',",
+        "        modifiers: 'Panel!',",
+        "        keyRaw: 'panel',",
+        '        visible: true,',
+        '        selection: {',
+        '          fields: {',
+        '            feed: {',
+        "              type: 'FeedEntry',",
+        "              modifiers: '[FeedEntry]!',",
+        "              keyRaw: 'feed',",
+        '              visible: true,',
+        "              list: { name: 'Mixed_Feed', connection: false },",
+        '              selection: {',
+        '                fields: {',
+        "                  __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename', visible: true },",
+        '                },',
+        '              },',
+        '              abstractFields: {',
+        '                Item: {',
+        '                  fields: {',
+        "                    __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename', visible: true },",
+        "                    id: { type: 'ID', modifiers: 'ID!', keyRaw: 'id', visible: true },",
+        "                    name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },",
+        '                  },',
+        '                },',
+        '                Banner: {',
+        '                  fields: {',
+        "                    __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename', visible: true },",
+        "                    title: { type: 'String', modifiers: 'String!', keyRaw: 'title', visible: true },",
+        '                  },',
+        '                },',
+        '              },',
+        '            },',
+        '          },',
+        '        },',
+        '      },',
         '    },',
-        '  });',
-        '  const cold = client.readQuery(ITEMS_QUERY, {});',
-        '  const firstQuery = client.query(ITEMS_QUERY, { variables: {} });',
-        '  await firstStarted;',
-        '  resolveFirst?.({',
-        "    data: { items: [{ __typename: 'Item', id: '1', name: 'AccountA' }] },",
-        '  });',
-        '  client.cache.clearData();',
-        '  await firstQuery.catch(() => undefined);',
-        '  const afterAccountSwitch = client.readQuery(ITEMS_QUERY, {});',
+        '  },',
+        '  stripVariables: [],',
+        '  pluginData: {},',
+        '};',
+        'export function runHydrationProbe() {',
         '  const hydratedClient = createClient({',
-        "    keys: { Item: ['id'] },",
+        "    keys: { Item: ['id'], Panel: [], Banner: [] },",
         "    scope: 'prod-probe',",
         '    fetch: async () => ({ data: { items: [] } }),',
         '  });',
+        '  const cold = hydratedClient.readQuery(ITEMS_QUERY, {});',
         '  hydratedClient.hydrate({',
         '    v: 2,',
         "    compiler: '0.0.0',",
@@ -287,24 +310,71 @@ async function runBrowserProdListProbe(): Promise<{
         '    fetchedAt: Date.now(),',
         '    records: {',
         "      'Item:10': { __typename: 'Item', id: '10', name: 'HydratedItem' },",
+        "      _ROOT_: { panel: { feed: ['Item:10', null, { __typename: 'Banner', title: 'Promo' }] } },",
         '    },',
         '    links: {',
         "      _ROOT_: { items: ['Item:10'] },",
         "      'List:All_Items': { ids: ['Item:10'] },",
+        "      'List:Mixed_Feed': { ids: ['Item:10'] },",
         '    },',
         '    lists: {',
         "      All_Items: { type: 'Item', connection: false, ids: ['Item:10'] },",
+        "      Mixed_Feed: { type: 'FeedEntry', connection: false, ids: ['Item:10'] },",
         '    },',
         '    pages: {},',
         '  });',
         '  const hydrated = hydratedClient.readQuery(ITEMS_QUERY, {});',
-        "  const loaded = await client.query(ITEMS_QUERY, { variables: {}, policy: 'NetworkOnly' });",
-        '  client.dispose();',
+        '  const hydratedMixed = hydratedClient.readQuery(MIXED_FEED_QUERY, {});',
         '  hydratedClient.dispose();',
         '  return {',
         '    coldData: cold.data,',
         '    coldPartial: cold.partial,',
         '    hydratedItems: hydrated.data?.items ?? null,',
+        '    hydratedMixed: hydratedMixed.data?.panel?.feed ?? null,',
+        '  };',
+        '}',
+        'export async function runAccountSwitchProbe() {',
+        '  let clearedDuringLazyImport = false;',
+        '  let calls = 0;',
+        '  const clearOnAfterNetwork: ClientPlugin = {',
+        "    name: 'clearOnAfterNetwork',",
+        '    afterNetwork(ctx) {',
+        '      if (calls === 1) {',
+        '        let ticks = 0;',
+        '        const scheduleClear = () => {',
+        '          ticks += 1;',
+        '          if (ticks < 4) {',
+        '            queueMicrotask(scheduleClear);',
+        '            return;',
+        '          }',
+        '          clearedDuringLazyImport = true;',
+        '          ctx.client.cache.clearData();',
+        '        };',
+        '        queueMicrotask(scheduleClear);',
+        '      }',
+        '    },',
+        '  };',
+        '  const client = createClient({',
+        "    keys: { Item: ['id'] },",
+        '    plugins: [clearOnAfterNetwork],',
+        '    fetch: () => {',
+        '      calls += 1;',
+        '      if (calls === 1) {',
+        '        return Promise.resolve({',
+        "          data: { items: [{ __typename: 'Item', id: '1', name: 'AccountA' }] },",
+        '        });',
+        '      }',
+        '      return Promise.resolve({',
+        "        data: { items: [{ __typename: 'Item', id: '2', name: 'AccountB' }] },",
+        '      });',
+        '    },',
+        '  });',
+        '  await client.query(ITEMS_QUERY, { variables: {} }).catch(() => undefined);',
+        '  const afterAccountSwitch = client.readQuery(ITEMS_QUERY, {});',
+        "  const loaded = await client.query(ITEMS_QUERY, { variables: {}, policy: 'NetworkOnly' });",
+        '  client.dispose();',
+        '  return {',
+        '    clearedDuringLazyImport,',
         '    afterAccountSwitchData: afterAccountSwitch.data,',
         '    loadedFromNetwork: loaded.data?.items ?? null,',
         '  };',
@@ -330,22 +400,41 @@ async function runBrowserProdListProbe(): Promise<{
         },
       },
     });
-    const mod: unknown = await import(pathToFileURL(join(outDir, 'probe.js')).href);
-    const runProbe: unknown =
-      typeof mod === 'object' && mod !== null ? Reflect.get(mod, 'runProbe') : undefined;
-    if (typeof runProbe !== 'function') {
-      throw new Error('Browser-prod probe bundle did not export runProbe');
+    const baseUrl = pathToFileURL(join(outDir, 'probe.js')).href;
+    const modA: unknown = await import(`${baseUrl}?case=account-switch`);
+    const runAccountSwitch: unknown =
+      typeof modA === 'object' && modA !== null
+        ? Reflect.get(modA, 'runAccountSwitchProbe')
+        : undefined;
+    if (typeof runAccountSwitch !== 'function') {
+      throw new Error('Browser-prod probe bundle did not export runAccountSwitchProbe');
     }
-    const outcome: unknown = await Promise.resolve(runProbe());
-    if (typeof outcome !== 'object' || outcome === null) {
-      throw new Error('Browser-prod probe returned an unexpected value');
+    const switchOutcome: unknown = await Promise.resolve(runAccountSwitch());
+    if (typeof switchOutcome !== 'object' || switchOutcome === null) {
+      throw new Error('Account-switch probe returned an unexpected value');
     }
+
+    const modB: unknown = await import(`${baseUrl}?case=hydration`);
+    const runHydration: unknown =
+      typeof modB === 'object' && modB !== null
+        ? Reflect.get(modB, 'runHydrationProbe')
+        : undefined;
+    if (typeof runHydration !== 'function') {
+      throw new Error('Browser-prod probe bundle did not export runHydrationProbe');
+    }
+    const hydrationOutcome: unknown = runHydration();
+    if (typeof hydrationOutcome !== 'object' || hydrationOutcome === null) {
+      throw new Error('Hydration probe returned an unexpected value');
+    }
+
     return {
-      coldData: Reflect.get(outcome, 'coldData'),
-      coldPartial: Reflect.get(outcome, 'coldPartial') === true,
-      hydratedItems: Reflect.get(outcome, 'hydratedItems'),
-      afterAccountSwitchData: Reflect.get(outcome, 'afterAccountSwitchData'),
-      loadedFromNetwork: Reflect.get(outcome, 'loadedFromNetwork'),
+      coldData: Reflect.get(hydrationOutcome, 'coldData'),
+      coldPartial: Reflect.get(hydrationOutcome, 'coldPartial') === true,
+      hydratedItems: Reflect.get(hydrationOutcome, 'hydratedItems'),
+      hydratedMixed: Reflect.get(hydrationOutcome, 'hydratedMixed'),
+      clearedDuringLazyImport: Reflect.get(switchOutcome, 'clearedDuringLazyImport') === true,
+      afterAccountSwitchData: Reflect.get(switchOutcome, 'afterAccountSwitchData'),
+      loadedFromNetwork: Reflect.get(switchOutcome, 'loadedFromNetwork'),
     };
   } finally {
     if (previousNodeEnv === undefined) {
@@ -371,12 +460,18 @@ describe('FLM-283: optional @flamme-graphql/runtime tree-shaking', () => {
     }
   });
 
-  it('handles cold @list reads, hydrated @list snapshots, and account switches during lazy loading in a Vite browser production build', async () => {
+  it('handles cold @list reads, hydrated mixed @list snapshots, and account switches during lazy loading in a Vite browser production build', async () => {
     const outcome = await runBrowserProdListProbe();
     expect(outcome.coldData).toBeNull();
     expect(outcome.coldPartial).toBe(true);
-    expect(outcome.afterAccountSwitchData).toBeNull();
     expect(outcome.hydratedItems).toEqual([{ id: '10', name: 'HydratedItem' }]);
+    expect(outcome.hydratedMixed).toEqual([
+      { __typename: 'Item', id: '10', name: 'HydratedItem' },
+      null,
+      { __typename: 'Banner', title: 'Promo' },
+    ]);
+    expect(outcome.clearedDuringLazyImport).toBe(true);
+    expect(outcome.afterAccountSwitchData).toBeNull();
     expect(outcome.loadedFromNetwork).toEqual([{ id: '2', name: 'AccountB' }]);
   });
 });

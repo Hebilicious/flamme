@@ -1635,9 +1635,7 @@ function readInlineField(
       const combined =
         ids.length === 0 && !value.some((entry) => typeof entry === 'string')
           ? value
-          : loadedLists === null
-            ? ids
-            : reconcileMixedList(loadedLists, spec.list.name, value, ids, state.top);
+          : reconcileMixedList(loadedLists, spec.list.name, value, ids, state.top);
       const inline = readElementArray(state, spec, combined, ownerRecordId, previous);
       return {
         ...inline,
@@ -1655,16 +1653,24 @@ function readInlineField(
   return readInline(state, spec, value, ownerRecordId, previous);
 }
 
+const EMPTY_INSERT_POSITIONS: {
+  readonly first: ReadonlySet<RecordId>;
+  readonly last: ReadonlySet<RecordId>;
+} = {
+  first: new Set<RecordId>(),
+  last: new Set<RecordId>(),
+};
+
 /** Reconciles an inline array containing keyed ids and inline/null entries against live list order. */
 function reconcileMixedList(
-  lists: ReadContext['lists'],
+  lists: ReadContext['lists'] | null,
   name: string,
   stored: readonly unknown[],
   ids: readonly RecordId[],
   top: CacheLayer | undefined,
 ): readonly unknown[] {
   const liveSet = new Set(ids);
-  const positions = lists.insertPositions(name, top);
+  const positions = lists === null ? EMPTY_INSERT_POSITIONS : lists.insertPositions(name, top);
   const anchored = new Set(
     stored.filter(
       (entry): entry is RecordId =>

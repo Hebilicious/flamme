@@ -357,6 +357,9 @@ export function cachePlugin(): ClientPlugin {
           return;
         }
         const prepared = await runner.prepareIncrementalTracking(ctx, response.data, queryKey);
+        if (prepared === null) {
+          return;
+        }
         if (isStaleRequest(ctx) || ctx.signal.aborted) {
           clientDeferredTrackerIfActive(ctx.client)?.cancel(prepared.deferredRequestId);
           return;

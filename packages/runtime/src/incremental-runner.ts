@@ -54,7 +54,7 @@ export async function prepareIncrementalTracking(
 ): Promise<{
   readonly targets: IncrementalTargetIndex | undefined;
   readonly deferredRequestId: number;
-}> {
+} | null> {
   const state = requestStateOf(ctx);
   const targets =
     responseData !== undefined && responseData !== null
@@ -62,6 +62,9 @@ export async function prepareIncrementalTracking(
       : undefined;
   const tracker =
     getDeferredTrackerSync(ctx.client) ?? (await ensureClientDeferredTracker(ctx.client));
+  if (isStaleRequest(ctx) || ctx.signal.aborted) {
+    return null;
+  }
   if (ctx.artifact.kind === 'query' && !state.pageRequest) {
     tracker.resetQueryLabels(queryKey);
   }

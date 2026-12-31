@@ -233,22 +233,22 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     try {
       const transport = client.config.fetch;
       response = await transport(buildRequest(artifact, variables), controller.signal);
+      if (
+        response.data !== undefined &&
+        response.data !== null &&
+        !isClientDisposed(client) &&
+        epoch === cache.dataEpoch
+      ) {
+        if (artifactHasLists(artifact)) {
+          await ensureCacheLists(cache);
+        }
+        if (artifact.refetch !== undefined) {
+          await ensureCachePages(cache);
+        }
+      }
     } catch (error) {
+      response = null;
       failure = error;
-    }
-    if (
-      response !== null &&
-      response.data !== undefined &&
-      response.data !== null &&
-      !isClientDisposed(client) &&
-      epoch === cache.dataEpoch
-    ) {
-      if (artifactHasLists(artifact)) {
-        await ensureCacheLists(cache);
-      }
-      if (artifact.refetch !== undefined) {
-        await ensureCachePages(cache);
-      }
     }
     if (isClientDisposed(client)) return rejectDisposedMutation(entry, variables, requests);
     if (
