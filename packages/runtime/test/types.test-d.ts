@@ -776,35 +776,35 @@ test('Client.query, mutate, and subscribe infer ArtifactInput<A> and make zero/o
   ).toBeFunction();
 });
 
+const wrapGenericQuery = <TData, TInput extends Variables>(
+  client: Client,
+  artifact: Artifact<'query', TData, TInput>,
+  variables: TInput,
+): Promise<QueryResult<TData>> => client.query(artifact, { variables });
+
+const wrapGenericMutate = <TData, TInput extends Variables>(
+  client: Client,
+  artifact: Artifact<'mutation', TData, TInput>,
+  variables: TInput,
+): Promise<QueryResult<TData>> => client.mutate(artifact, { variables });
+
+const wrapGenericSubscribe = <TData, TInput extends Variables>(
+  client: Client,
+  artifact: Artifact<'subscription', TData, TInput>,
+  variables: TInput,
+): (() => void) => client.subscribe(artifact, { variables }, { next: () => {} });
+
+const wrapGenericSubscribeNoHandlers = <TData, TInput extends Variables>(
+  client: Client,
+  artifact: Artifact<'subscription', TData, TInput>,
+  variables: TInput,
+): (() => void) => client.subscribe(artifact, { variables });
+
 test('Client.query, mutate, and subscribe accept generic Artifact<K, TData, TInput> wrappers without casts', () => {
-  const wrapQuery = <TData, TInput extends Variables>(
-    client: Client,
-    artifact: Artifact<'query', TData, TInput>,
-    variables: TInput,
-  ): Promise<QueryResult<TData>> => client.query(artifact, { variables });
-
-  const wrapMutate = <TData, TInput extends Variables>(
-    client: Client,
-    artifact: Artifact<'mutation', TData, TInput>,
-    variables: TInput,
-  ): Promise<QueryResult<TData>> => client.mutate(artifact, { variables });
-
-  const wrapSubscribe = <TData, TInput extends Variables>(
-    client: Client,
-    artifact: Artifact<'subscription', TData, TInput>,
-    variables: TInput,
-  ): (() => void) => client.subscribe(artifact, { variables }, { next: () => {} });
-
-  const wrapSubscribeNoHandlers = <TData, TInput extends Variables>(
-    client: Client,
-    artifact: Artifact<'subscription', TData, TInput>,
-    variables: TInput,
-  ): (() => void) => client.subscribe(artifact, { variables });
-
-  expectTypeOf(wrapQuery).toBeFunction();
-  expectTypeOf(wrapMutate).toBeFunction();
-  expectTypeOf(wrapSubscribe).toBeFunction();
-  expectTypeOf(wrapSubscribeNoHandlers).toBeFunction();
+  expectTypeOf(wrapGenericQuery).toBeFunction();
+  expectTypeOf(wrapGenericMutate).toBeFunction();
+  expectTypeOf(wrapGenericSubscribe).toBeFunction();
+  expectTypeOf(wrapGenericSubscribeNoHandlers).toBeFunction();
 });
 
 test('CacheFieldModifier rejects mistyped updater functions while preserving contextual typing', () => {
