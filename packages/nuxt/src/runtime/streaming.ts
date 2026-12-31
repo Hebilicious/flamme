@@ -28,9 +28,27 @@ export interface NuxtDeferredStreamHandle {
   readonly dispose: () => void;
 }
 
-interface NuxtDeferredStreamSlot {
-  pending: boolean;
-  handle: NuxtDeferredStreamHandle | undefined;
+type NuxtDeferredStreamSlot =
+  | { readonly state: 'pending'; readonly disposers: Set<() => void> }
+  | { readonly state: 'complete'; readonly disposers: Set<() => void> }
+  | {
+      readonly state: 'streaming';
+      readonly handle: NuxtDeferredStreamHandle;
+      readonly disposers: Set<() => void>;
+    }
+  | { readonly state: 'disposed' };
+
+/** `true` when `event` carries a Node `ServerResponse` (`event.node.res.once`) owning request-end lifecycle. */
+export function hasNodeResponse(event: unknown): boolean {
+  const node: unknown =
+    typeof event === 'object' && event !== null ? Reflect.get(event, 'node') : undefined;
+  const response: unknown =
+    typeof node === 'object' && node !== null ? Reflect.get(node, 'res') : undefined;
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    typeof Reflect.get(response, 'once') === 'function'
+  );
 }
 
 function contextOf(event: unknown): object | undefined {
@@ -105,48 +123,110 @@ function isNuxtDeferredStreamSlot(value: unknown): value is NuxtDeferredStreamSl
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
   }
-  const pending: unknown = Reflect.get(value, 'pending');
-  const handle: unknown = Reflect.get(value, 'handle');
-  return (
-    typeof pending === 'boolean' && (handle === undefined || isNuxtDeferredStreamHandle(handle))
-  );
+  const state: unknown = Reflect.get(value, 'state');
+  if (state === 'disposed') {
+    return true;
+  }
+  const disposers: unknown = Reflect.get(value, 'disposers');
+  if (!(disposers instanceof Set)) {
+    return false;
+  }
+  if (state === 'pending' || state === 'complete') {
+    return true;
+  }
+  return state === 'streaming' && isNuxtDeferredStreamHandle(Reflect.get(value, 'handle'));
+}
+
+function writeSlot(event: unknown, slot: NuxtDeferredStreamSlot): void {
+  const context = contextOf(event);
+  if (context !== undefined) {
+    Reflect.set(context, FLAMME_STREAM_CONTEXT_KEY, slot);
+  }
 }
 
 /**
  * Reserves a per-request deferred stream slot on `event.context` before `app:rendered` fires so
  * Nuxt 5 streaming routes (`experimental.ssrStreaming`) can splice `@defer` patches once the shell
- * stream finishes rendering.
+ * stream finishes rendering, and registers `dispose` so Nitro middleware disposes the client at
+ * request end on pure Web/H3 runtimes without `event.node.res`.
  */
-export function prepareNuxtDeferredSlot(event: unknown): void {
-  const context = contextOf(event);
-  if (context !== undefined) {
-    const slot: NuxtDeferredStreamSlot = { pending: true, handle: undefined };
-    Reflect.set(context, FLAMME_STREAM_CONTEXT_KEY, slot);
+export function prepareNuxtDeferredSlot(event: unknown, dispose?: () => void): void {
+  if (contextOf(event) === undefined) {
+    return;
   }
+  const existing = readSlot(event);
+  const disposers =
+    existing !== undefined && existing.state !== 'disposed'
+      ? existing.disposers
+      : new Set<() => void>();
+  if (dispose !== undefined) {
+    disposers.add(dispose);
+  }
+  writeSlot(event, { state: 'pending', disposers });
 }
 
 /** Marks a prepared deferred stream slot as complete when no `@defer` targets remain pending. */
 export function clearNuxtDeferredSlot(event: unknown): void {
   const slot = readSlot(event);
-  if (slot !== undefined) {
-    slot.pending = false;
+  if (slot !== undefined && slot.state === 'pending') {
+    writeSlot(event, { state: 'complete', disposers: slot.disposers });
+  }
+}
+
+/** Detaches a single per-request disposer from `event.context` once its container has been disposed. */
+export function releaseNuxtDeferredDisposer(event: unknown, dispose: () => void): void {
+  const slot = readSlot(event);
+  if (slot === undefined || slot.state === 'disposed') {
+    return;
+  }
+  slot.disposers.delete(dispose);
+  if (slot.state === 'streaming' && slot.handle.dispose === dispose) {
+    writeSlot(
+      event,
+      slot.disposers.size === 0
+        ? { state: 'disposed' }
+        : { state: 'complete', disposers: slot.disposers },
+    );
+    return;
+  }
+  if (slot.disposers.size === 0 && slot.state !== 'streaming') {
+    writeSlot(event, { state: 'disposed' });
+  }
+}
+
+/** Disposes every per-request Flamme container attached to `event.context` idempotently. */
+export function disposeNuxtRequest(event: unknown): void {
+  const slot = readSlot(event);
+  if (slot === undefined || slot.state === 'disposed') {
+    return;
+  }
+  const handle = slot.state === 'streaming' ? slot.handle : undefined;
+  const disposers = [...slot.disposers];
+  slot.disposers.clear();
+  writeSlot(event, { state: 'disposed' });
+  if (handle !== undefined) {
+    for (const stream of Object.values(handle.streams)) {
+      stream.close();
+    }
+    handle.dispose();
+  }
+  for (const dispose of disposers) {
+    dispose();
   }
 }
 
 /** Attaches `handle` to `event.context` so Nitro streaming middleware streams deferred patches. */
 export function attachNuxtDeferredStream(event: unknown, handle: NuxtDeferredStreamHandle): void {
-  const context = contextOf(event);
-  if (context === undefined) {
+  if (contextOf(event) === undefined) {
     return;
   }
   const existing = readSlot(event);
-  if (existing !== undefined) {
-    existing.pending = false;
-    existing.handle = handle;
-    return;
-  }
-  const slot: NuxtDeferredStreamSlot = { pending: false, handle };
-  Reflect.set(context, FLAMME_STREAM_CONTEXT_KEY, slot);
+  const disposers =
+    existing !== undefined && existing.state !== 'disposed'
+      ? existing.disposers
+      : new Set<() => void>();
+  disposers.add(handle.dispose);
+  writeSlot(event, { state: 'streaming', handle, disposers });
 }
 
 function readSlot(event: unknown): NuxtDeferredStreamSlot | undefined {
@@ -160,7 +240,8 @@ function readSlot(event: unknown): NuxtDeferredStreamSlot | undefined {
 
 /** Reads the active {@link NuxtDeferredStreamHandle} attached to `event.context`, if any. */
 export function readNuxtDeferredStream(event: unknown): NuxtDeferredStreamHandle | undefined {
-  return readSlot(event)?.handle;
+  const slot = readSlot(event);
+  return slot !== undefined && slot.state === 'streaming' ? slot.handle : undefined;
 }
 
 function isReadableStream(value: unknown): value is ReadableStream<Uint8Array> {
@@ -217,7 +298,7 @@ const TAIL_WINDOW = 32;
 export function createNuxtDeferredResponseStream(
   initialBody: string | Uint8Array | HtmlShellStream,
   handleOrResolve: NuxtDeferredStreamHandle | (() => NuxtDeferredStreamHandle | undefined),
-  options: { readonly signal?: AbortSignal } = {},
+  options: { readonly signal?: AbortSignal; readonly onClose?: () => void } = {},
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const cancelController = new AbortController();
@@ -252,6 +333,7 @@ export function createNuxtDeferredResponseStream(
       }
       handle.dispose();
     }
+    options.onClose?.();
   };
 
   async function* generate(): AsyncGenerator<Uint8Array> {
@@ -342,21 +424,37 @@ function isStreamableHtmlResponse(response: Response, requireHtmlContentType: bo
  * H3 v2 / Nitro 3 response wrapper: when `event.context` holds pending `@defer` streams (or a
  * streaming Nuxt SSR route whose `app:rendered` will fire before `</body>`), returns a streaming
  * Web `Response` (removing `content-length` and streaming `<script>` patch chunks before
- * `</body>`). Returns `result` unchanged when no deferred stream can be emitted.
+ * `</body>`). On pure Web/H3 runtimes without `event.node.res`, disposes non-streaming per-request
+ * containers on response completion while Node runtimes defer non-streaming disposal to
+ * `event.node.res` `finish`/`close`.
  */
 export function wrapNuxtStreamingResponse(result: unknown, event: unknown): unknown {
   const slot = readSlot(event);
-  if (slot === undefined || (!slot.pending && slot.handle === undefined)) {
+  if (slot === undefined || slot.state === 'disposed') {
+    return result;
+  }
+  if (slot.state === 'complete') {
+    if (!hasNodeResponse(event)) {
+      disposeNuxtRequest(event);
+    }
     return result;
   }
   const signal = requestSignalOf(event);
-  const streamOptions = signal === undefined ? {} : { signal };
+  const streamOptions = {
+    ...(signal === undefined ? {} : { signal }),
+    onClose: () => {
+      disposeNuxtRequest(event);
+    },
+  };
+  const attachedHandle = slot.state === 'streaming' ? slot.handle : undefined;
   const handleOrResolve: NuxtDeferredStreamHandle | (() => NuxtDeferredStreamHandle | undefined) =
-    slot.handle ?? (() => readNuxtDeferredStream(event));
+    attachedHandle ?? (() => readNuxtDeferredStream(event));
 
   if (result instanceof Response) {
-    if (!isStreamableHtmlResponse(result, slot.handle === undefined)) {
-      slot.handle?.dispose();
+    if (!isStreamableHtmlResponse(result, attachedHandle === undefined)) {
+      if (attachedHandle !== undefined || !hasNodeResponse(event)) {
+        disposeNuxtRequest(event);
+      }
       return result;
     }
     const headers = new Headers(result.headers);
@@ -373,17 +471,19 @@ export function wrapNuxtStreamingResponse(result: unknown, event: unknown): unkn
     });
   }
   if (
-    slot.handle !== undefined &&
+    attachedHandle !== undefined &&
     (typeof result === 'string' ||
       result instanceof Uint8Array ||
       isReadableStream(result) ||
       isAsyncIterable(result))
   ) {
-    const body = createNuxtDeferredResponseStream(result, slot.handle, streamOptions);
+    const body = createNuxtDeferredResponseStream(result, attachedHandle, streamOptions);
     return new Response(body, {
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
   }
-  slot.handle?.dispose();
+  if (attachedHandle !== undefined || !hasNodeResponse(event)) {
+    disposeNuxtRequest(event);
+  }
   return result;
 }
