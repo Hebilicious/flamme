@@ -5,7 +5,7 @@
  * read list keys and check whether an artifact declares `@list` metadata without pulling the full
  * `ListManager` into bundles that never use `@list`.
  */
-import type { Artifact, ListSpec, RecordId, SubscriptionSelection } from '../artifact.js';
+import type { Artifact, RecordId, SubscriptionSelection } from '../artifact.js';
 
 /** The synthetic record prefix: `List:FavoriteSpecies` (§6.7). */
 const LIST_PREFIX = 'List:';
@@ -36,23 +36,6 @@ export function listNameOf(recordId: RecordId): string | null {
  */
 export function opaqueListID(parentId: RecordId, name: string): string {
   return `${parentId}::${name}`;
-}
-
-/** The `ListSpec` a selection declares for a list name, or `null` when nothing declares it. */
-export function listSpecFor(selection: SubscriptionSelection, name: string): ListSpec | null {
-  for (const field of Object.values(selection.fields ?? {})) {
-    if (field.list?.name === name) {
-      return field.list;
-    }
-    if (field.selection === undefined) {
-      continue;
-    }
-    const nested = listSpecFor(field.selection, name);
-    if (nested !== null) {
-      return nested;
-    }
-  }
-  return null;
 }
 
 function selectionHasLists(selection: SubscriptionSelection): boolean {

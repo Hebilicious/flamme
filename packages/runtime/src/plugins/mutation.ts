@@ -1,29 +1,48 @@
 /**
  * `mutationPlugin` (§5.2, §6.2, §7.4).
  *
- * `start` opens the request's optimistic layer and writes the optimistic payload into it; `end`
- * applies the payload's `@list` operations into that layer once the network response has written
- * its records, resolves the layer into the cache on success or rolls it back on failure, and
- * re-reads so subscribers see the real values again. Every operation is applied with `cache.lists.apply`, so an optimistic toggle
- * and its rollback are one layer-scoped array write and no cache logic lives in the client.
+ * When `optimistic` is supplied, `start` opens an optimistic layer and writes the optimistic
+ * payload into it; non-optimistic mutations skip creating a layer and write directly to the base
+ * cache. On confirmation, `end` remaps any `@optimisticKey` sites, applies `@list` operations onto
+ * the base layer via `cache.lists`, and resolves the optimistic layer (or rolls it back on failure).
  */
-import type {
-  Artifact,
-  ListOperation,
-  RecordId,
-  SubscriptionSelection,
-  Variables,
-} from '../artifact.js';
+import type { Artifact, SubscriptionSelection, Variables } from '../artifact.js';
 import type { Cache, CacheLayer } from '../cache.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
 import { asRecord, keyFieldsForType, recordIdFor } from '../cache/keys.js';
-import { ensureCacheLists } from '../cache/index.js';
-import { artifactHasLists, listSpecFor } from '../cache/list-keys.js';
+import {
+  ensureCacheLists,
+  ensureOptimisticModule,
+  getListsModuleSync,
+  getOptimisticSync,
+} from '../cache/index.js';
+import { artifactHasLists } from '../cache/list-keys.js';
 import { discardOverlay } from '../cache/storage.js';
 import { DEV, devWarn } from '../dev.js';
-import { optimisticRecordId, stampOptimisticKeys, valueAtPath } from '../optimistic.js';
+import type * as OptimisticModule from '../optimistic.js';
+
+function selectionHasOptimisticKey(selection: SubscriptionSelection): boolean {
+  for (const spec of Object.values(selection.fields ?? {})) {
+    if (spec.optimisticKey === true) {
+      return true;
+    }
+    if (spec.selection !== undefined && selectionHasOptimisticKey(spec.selection)) {
+      return true;
+    }
+    for (const branch of Object.values(spec.abstractFields ?? {})) {
+      if (selectionHasOptimisticKey(branch)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasOptimisticKeys(artifact: Artifact): boolean {
+  return artifact.optimisticKeys === true || selectionHasOptimisticKey(artifact.selection);
+}
 
 /** `true` when a mutation request failed: aborted, a transport error, or errors with no data. */
 function failed(
@@ -50,8 +69,6 @@ export function mutationPlugin(): ClientPlugin {
       }
       const state = requestStateOf(ctx);
       state.beforeData = ctx.result.data;
-      const layer = ctx.client.cache.createLayer(true);
-      state.layer = layer;
 
       const optimistic = state.optimistic;
       const needsLists = artifactHasLists(ctx.artifact);
@@ -62,17 +79,25 @@ export function mutationPlugin(): ClientPlugin {
         }
         return undefined;
       }
-      const applyOptimistic = (): void => {
+      const layer = ctx.client.cache.createLayer(true);
+      state.layer = layer;
+      const needsOptimisticKeys = hasOptimisticKeys(ctx.artifact);
+      const applyOptimistic = (optimisticMod: typeof OptimisticModule | null): void => {
         if (isStaleRequest(ctx) || ctx.signal.aborted || state.layer !== layer) {
           return;
         }
-        const stamped = stampOptimisticKeys(ctx.artifact, optimistic);
+        const stamped =
+          optimisticMod === null
+            ? { data: optimistic, sites: [] }
+            : optimisticMod.stampOptimisticKeys(ctx.artifact, optimistic);
         state.optimisticKeySites = stamped.sites;
         writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, {
           layer,
           optimistic: true,
         });
-        applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
+        if (needsLists) {
+          applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
+        }
         const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
           layer,
           previous: ctx.result.data,
@@ -87,22 +112,35 @@ export function mutationPlugin(): ClientPlugin {
           errors: null,
         });
       };
-      if (needsLists) {
-        return ensureCacheLists(ctx.client.cache).then(applyOptimistic);
+      const syncOptMod = needsOptimisticKeys ? getOptimisticSync() : null;
+      const needAsyncOpt = needsOptimisticKeys && syncOptMod === null;
+      if (needsLists || needAsyncOpt) {
+        const listPromise = needsLists ? ensureCacheLists(ctx.client.cache) : Promise.resolve();
+        const optPromise = needAsyncOpt ? ensureOptimisticModule() : Promise.resolve(syncOptMod);
+        return Promise.all([listPromise, optPromise]).then(([, mod]) => {
+          applyOptimistic(mod);
+          return undefined;
+        });
       }
-      applyOptimistic();
+      applyOptimistic(syncOptMod);
       return undefined;
     },
     end: (ctx: RequestContext) => {
-      const state = requestStateOf(ctx);
-      if (ctx.artifact.kind !== 'mutation' || state.layer === null) {
+      if (ctx.artifact.kind !== 'mutation') {
         return;
       }
+      const state = requestStateOf(ctx);
       const cache = ctx.client.cache;
       const layer = state.layer;
       const partialAllowed = ctx.artifact.partial === true;
 
       if (failed(ctx, state.response)) {
+        if (layer === null) {
+          if (ctx.result.fetching) {
+            ctx.commit({ fetching: false });
+          }
+          return;
+        }
         const rollback = rollbackMutationLayer(cache, layer);
         state.layer = null;
         const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
@@ -126,14 +164,21 @@ export function mutationPlugin(): ClientPlugin {
         return;
       }
 
-      remapOptimisticKeys(ctx, layer);
-      applyOperations(
-        cache,
-        ctx.artifact,
-        state.response?.data ?? null,
-        ctx.variables,
-        cache.storage.baseLayer(),
-      );
+      if (layer !== null) {
+        remapOptimisticKeys(ctx, layer);
+      }
+      if (artifactHasLists(ctx.artifact)) {
+        applyOperations(
+          cache,
+          ctx.artifact,
+          state.response?.data ?? null,
+          ctx.variables,
+          cache.storage.baseLayer(),
+        );
+      }
+      if (layer === null) {
+        return;
+      }
       state.layer = null;
       resolveMutationLayer(cache, layer);
       const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
@@ -173,10 +218,14 @@ function remapOptimisticKeys(ctx: RequestContext, layer: CacheLayer): void {
   if (state.optimisticKeySites.length === 0) {
     return;
   }
+  const optimisticMod = getOptimisticSync();
+  if (optimisticMod === null) {
+    return;
+  }
   const data = state.response?.data ?? null;
   for (const site of state.optimisticKeySites) {
-    const temporary = optimisticRecordId(site);
-    const record = asRecord(valueAtPath(data, site.path));
+    const temporary = optimisticMod.optimisticRecordId(site);
+    const record = asRecord(optimisticMod.valueAtPath(data, site.path));
     const keys = keyFieldsForType(ctx.client.cache.config, site.type);
     const resolved =
       record !== null &&
@@ -226,32 +275,16 @@ export function applyOperations(
   variables: Variables,
   layer: CacheLayer,
 ): void {
-  const operations: { readonly operation: ListOperation; readonly target: RecordId }[] = [];
-
-  for (const operation of artifact.operations ?? []) {
-    const target = operation.path === undefined ? null : recordAt(cache, data, operation.path);
-    if (target !== null) {
-      operations.push({ operation, target });
-    }
+  if (!artifactHasLists(artifact)) {
+    return;
   }
-  collectFieldOperations(cache, artifact.selection, data, operations);
-
-  for (const { operation, target } of operations) {
-    if (!cache.lists.has(operation.list)) {
-      const spec = listSpecFor(artifact.selection, operation.list);
-      if (spec === null) {
-        if (DEV) {
-          devWarn(
-            `The operation "${operation.action}" names the list "${operation.list}", which was never registered (FLM4003).`,
-            'write the @list(name:) field first, or fix the @list name in the document',
-          );
-        }
-        continue;
-      }
-      cache.lists.register(operation.list, spec);
-    }
-    cache.lists.apply(operation, target, layer, variables);
+  const mod = getListsModuleSync();
+  if (mod === null) {
+    throw new Error(
+      'ListManager has not been loaded yet. Lists load automatically on the first @list query or mutation.',
+    );
   }
+  mod.applyArtifactOperations(cache, artifact, data, variables, layer);
 }
 
 /** `true` when `layer` sits at the top of the optimistic layer stack. */
@@ -321,63 +354,4 @@ function describeUnknown(value: unknown): string {
     return String(value);
   }
   return Object.prototype.toString.call(value);
-}
-
-/** Walks the selection and the payload together, collecting the operations on each payload field. */
-function collectFieldOperations(
-  cache: Cache,
-  selection: SubscriptionSelection,
-  data: unknown,
-  out: { readonly operation: ListOperation; readonly target: RecordId }[],
-): void {
-  const record = asRecord(data);
-  if (record === null) {
-    return;
-  }
-  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
-    if (!Object.hasOwn(record, name)) {
-      continue;
-    }
-    const value = record[name];
-    const elements = Array.isArray(value) ? value : [value];
-    for (const element of elements) {
-      const single = asRecord(element);
-      if (single === null) {
-        continue;
-      }
-      if (spec.operations !== undefined && spec.operations.length > 0) {
-        const type = typeof single['__typename'] === 'string' ? single['__typename'] : spec.type;
-        const id = recordIdFor(cache.config, type, single);
-        if (id !== null) {
-          for (const operation of spec.operations) {
-            out.push({ operation, target: id });
-          }
-        }
-      }
-      if (spec.selection !== undefined) {
-        collectFieldOperations(cache, spec.selection, single, out);
-      }
-    }
-  }
-}
-
-/** The record id of the payload value at a `ListOperation.path`, or `null`. */
-function recordAt(cache: Cache, data: unknown, path: readonly string[]): RecordId | null {
-  let current: unknown = data;
-  for (const name of path) {
-    const record = asRecord(current);
-    if (record === null) {
-      return null;
-    }
-    current = record[name];
-  }
-  const record = asRecord(current);
-  if (record === null) {
-    return null;
-  }
-  const type = typeof record['__typename'] === 'string' ? record['__typename'] : null;
-  if (type === null) {
-    return null;
-  }
-  return recordIdFor(cache.config, type, record);
 }

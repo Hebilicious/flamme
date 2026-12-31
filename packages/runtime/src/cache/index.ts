@@ -8,7 +8,6 @@
  */
 import type {
   Artifact,
-  FieldSpec,
   FragmentKey,
   ListSpec,
   RecordId,
@@ -58,20 +57,18 @@ const BROWSER_PROD =
   (import.meta as ViteImportMeta).env?.PROD === true &&
   (import.meta as ViteImportMeta).env?.SSR === false;
 import type { ReadContext, WriteContext } from './internal.js';
-import {
-  asRecord,
-  evaluateKey,
-  fieldNameOf,
-  isRecord,
-  keyFieldsForType,
-  recordIdFor,
-  responseKeyFor,
-} from './keys.js';
+import { fieldNameOf, isRecord } from './keys.js';
 import { LIST_IDS_FIELD, listNameOf, listRecordId } from './list-keys.js';
-import type { ConnectionInsert, ConnectionRemove, ConnectionSite, ListManager } from './lists.js';
+import type * as ListsModule from './lists.js';
+import type { ListManager } from './lists.js';
 import { fromSerializedPage, toSerializedPage } from './page-lite.js';
-import { getPagesSync, type PagesModule } from './page-handlers.js';
-import { syncListManagerCtor } from '../sync-fallbacks.js';
+import { getPagesSync } from './page-handlers.js';
+import {
+  syncApplyStreamListPatches,
+  syncListsModule,
+  syncOptimisticModule,
+} from '../sync-fallbacks.js';
+import type * as OptimisticModule from '../optimistic.js';
 import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
 import type { GraphQLResponseError } from '../client.js';
@@ -95,17 +92,6 @@ function systemClock(): number {
   return Date.now();
 }
 
-/** The mutable inner map for one record, created on demand (the rename of §7.14 needs it). */
-function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map<string, V> {
-  const existing = table.get(recordId);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const created = new Map<string, V>();
-  table.set(recordId, created);
-  return created;
-}
-
 /** Distinguishes absent fields, `null`, empty lists, and populated lists for SSR stream ownership. */
 function serializeSsrListField(resolved: {
   readonly found: boolean;
@@ -127,14 +113,62 @@ type SsrStreamListOwnership =
   | { readonly state: 'ssr-owned'; readonly serialized: string }
   | { readonly state: 'browser-owned' };
 
-let loadedListManagerCtor: typeof ListManager | null = null;
+let loadedListsMod: typeof ListsModule | null = null;
+let loadedOptimisticMod: typeof OptimisticModule | null = null;
+
+/** Returns the `@list` module synchronously when already loaded or outside browser prod. */
+export function getListsModuleSync(): typeof ListsModule | null {
+  if (loadedListsMod !== null) {
+    return loadedListsMod;
+  }
+  if (!BROWSER_PROD) {
+    loadedListsMod = syncListsModule();
+    return loadedListsMod;
+  }
+  return null;
+}
 
 /** Ensures `cache`'s `ListManager` is loaded and hydrated before a `@list` write or mutation runs. */
 export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
-  if (loadedListManagerCtor === null) {
-    loadedListManagerCtor = (await import('./lists.js')).ListManager;
+  if (loadedListsMod === null) {
+    loadedListsMod = await import('./lists.js');
   }
   return cache.lists;
+}
+
+const streamItemsAppliers = new WeakMap<
+  Cache,
+  (validated: readonly SerializedStreamListPatch[]) => readonly RecordId[]
+>();
+
+/** Applies pre-validated `@stream` list patches onto `cache`'s base layer without exposing an internal method on `Cache`. */
+export function applyValidatedStreamItems(
+  cache: Cache,
+  validated: readonly SerializedStreamListPatch[],
+): readonly RecordId[] {
+  return streamItemsAppliers.get(cache)?.(validated) ?? [];
+}
+
+/** Returns the `@optimisticKey` module synchronously when already loaded or outside browser prod. */
+export function getOptimisticSync(): typeof OptimisticModule | null {
+  if (loadedOptimisticMod !== null) {
+    return loadedOptimisticMod;
+  }
+  if (!BROWSER_PROD) {
+    loadedOptimisticMod = syncOptimisticModule();
+    return loadedOptimisticMod;
+  }
+  return null;
+}
+
+/** Loads `../optimistic.js` on demand before stamping `@optimisticKey` payloads in browser prod. */
+export async function ensureOptimisticModule(): Promise<typeof OptimisticModule> {
+  const existing = getOptimisticSync();
+  if (existing !== null) {
+    return existing;
+  }
+  loadedOptimisticMod = await import('../optimistic.js');
+  return loadedOptimisticMod;
 }
 
 /** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
@@ -163,15 +197,13 @@ export class Cache {
     if (this.#lists !== null) {
       return this.#lists;
     }
-    if (!BROWSER_PROD && loadedListManagerCtor === null) {
-      loadedListManagerCtor = syncListManagerCtor();
-    }
-    if (loadedListManagerCtor === null) {
+    const mod = getListsModuleSync();
+    if (mod === null) {
       throw new Error(
         'ListManager has not been loaded yet. Lists load automatically on the first @list query or mutation.',
       );
     }
-    return this.#installListManager(loadedListManagerCtor);
+    return this.#installListManager(mod);
   }
 
   /**
@@ -244,6 +276,7 @@ export class Cache {
         config.gc?.onEvict?.(records);
       },
     });
+    streamItemsAppliers.set(this, (items) => this.#applyValidatedStreamItems(items));
   }
 
   /** Monotonic; bumped once per notification flush (§6.6). */
@@ -505,59 +538,13 @@ export class Cache {
    * dangling generated id behind.
    */
   remapOptimistic(from: RecordId, to: RecordId, layer: CacheLayer): boolean {
-    if (from === to || this.storage.isDetached(layer)) {
+    const mod = getOptimisticSync();
+    if (mod === null) {
       return false;
     }
-    const fields = layer.fields.get(from);
-    const links = layer.links.get(from);
-    const found = !layer.deleted.has(from) && (fields !== undefined || links !== undefined);
-
-    if (fields !== undefined) {
-      const target = recordMap(layer.fields, to);
-      for (const [field, value] of fields) {
-        if (!target.has(field)) {
-          target.set(field, value);
-        }
-      }
-      layer.fields.delete(from);
-    }
-    if (links !== undefined) {
-      const target = recordMap(layer.links, to);
-      for (const [field, value] of links) {
-        if (!target.has(field)) {
-          target.set(field, value);
-        }
-      }
-      layer.links.delete(from);
-    }
-
-    for (const linkMap of layer.links.values()) {
-      for (const [field, value] of linkMap) {
-        if (value === from) {
-          linkMap.set(field, to);
-          continue;
-        }
-        if (Array.isArray(value) && value.includes(from)) {
-          linkMap.set(
-            field,
-            value.map((id) => (id === from ? to : id)),
-          );
-        }
-      }
-    }
-    for (const fieldMap of layer.fields.values()) {
-      for (const [field, value] of fieldMap) {
-        if (value === from) {
-          fieldMap.set(field, to);
-        }
-      }
-    }
-    layer.deleted.delete(from);
-    if (layer === this.storage.baseLayer()) {
-      this.storage.markDirty([...layer.fields.keys(), ...layer.links.keys(), from, to]);
-    }
-    this.#markRecordsDirty([from, to]);
-    return found;
+    return mod.remapOptimisticRecord(this, from, to, layer, (records) => {
+      this.#markRecordsDirty(records);
+    });
   }
 
   /**
@@ -750,7 +737,7 @@ export class Cache {
 
     const listEntries = Object.entries(validated.lists);
     if (listEntries.length > 0) {
-      if (BROWSER_PROD && this.#lists === null && loadedListManagerCtor === null) {
+      if (BROWSER_PROD && this.#lists === null && loadedListsMod === null) {
         const base = this.storage.baseLayer();
         for (const [name, entry] of listEntries) {
           this.storage.setLink(listRecordId(name), LIST_IDS_FIELD, [...entry.ids], base);
@@ -844,7 +831,7 @@ export class Cache {
 
     const preserveListEntries = Object.entries(validated.lists);
     if (preserveListEntries.length > 0) {
-      if (BROWSER_PROD && this.#lists === null && loadedListManagerCtor === null) {
+      if (BROWSER_PROD && this.#lists === null && loadedListsMod === null) {
         for (const [name, entry] of preserveListEntries) {
           const id = listRecordId(name);
           if (!this.storage.has(id, LIST_IDS_FIELD, base)) {
@@ -969,12 +956,30 @@ export class Cache {
       pages: delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget),
       fetchedAt: fetchedAt ?? 0,
     };
-    const validatedStreamItems =
-      delta.streamItems === undefined
-        ? []
-        : validateStreamListPatches(delta.streamItems, limits, budget);
     const touched = new Set<RecordId>();
     this.#restorePreserve(validated, 'field', touched, false);
+    if (!BROWSER_PROD && delta.streamItems !== undefined) {
+      for (const id of syncApplyStreamListPatches(
+        this,
+        delta.streamItems,
+        options.limits,
+        budget,
+      )) {
+        touched.add(id);
+      }
+    }
+    if (fetchedAt !== undefined) {
+      this.stale.setSnapshotTime(fetchedAt);
+    }
+    if (touched.size > 0) {
+      this.#markRecordsDirty(touched);
+    }
+  }
+
+  #applyValidatedStreamItems(
+    validatedStreamItems: readonly SerializedStreamListPatch[],
+  ): readonly RecordId[] {
+    const touched = new Set<RecordId>();
     const base = this.storage.baseLayer();
     for (const listPatch of validatedStreamItems) {
       const ownershipKey = `${listPatch.recordId}\0${listPatch.fieldKey}`;
@@ -1027,12 +1032,10 @@ export class Cache {
       }
       touched.add(listPatch.recordId);
     }
-    if (fetchedAt !== undefined) {
-      this.stale.setSnapshotTime(fetchedAt);
-    }
     if (touched.size > 0) {
       this.#markRecordsDirty(touched);
     }
+    return [...touched];
   }
 
   /** Delivers pending notifications now instead of on the next microtask (§6.6). */
@@ -1139,105 +1142,23 @@ export class Cache {
     variables: Variables,
     options: { readonly direction: 'forward' | 'backward'; readonly pageVariables?: Variables },
   ): boolean {
-    const refetch = artifact.refetch;
-    if (refetch === undefined) {
+    if (artifact.refetch === undefined) {
       return false;
     }
     const pages = getPagesSync();
     if (pages === null) {
       return false;
     }
-    const located = pages.locateConnection(this, artifact, variables);
-    const key = pages.pageKeyFor(artifact, variables);
-    if (located === null || key === null) {
-      return false;
-    }
-
-    const entry = this.#pageEntry(key, refetch.mode);
-    const live = pages.buildConnection(this, artifact, variables);
-    if (live !== null && entry.current === null) {
-      entry.current = live;
-      entry.known.set(pageSignature(entry.after, entry.before), {
-        snapshot: live,
-        after: entry.after,
-        before: entry.before,
-      });
-      this.#trackPage(key);
-    }
-    if (refetch.mode === 'Infinite') {
-      const connection = pages.buildConnection(this, artifact, variables);
-      if (connection === null) {
-        return false;
-      }
-      this.setPage(key, connection, refetch.mode, options.pageVariables ?? variables);
-      this.#markRecordsDirty([located.parentId]);
-      return true;
-    }
-
-    const target =
-      this.#pageByVariables(pages, located, entry, options.pageVariables) ??
-      (live === null ? null : neighbourPage(entry, options.direction, live));
-    if (target === null) {
-      return false;
-    }
-    if (
-      entry.current !== null &&
-      pageSignature(target.after, target.before) === pageSignature(entry.after, entry.before)
-    ) {
-      return false;
-    }
-
-    const pageId = target.snapshot.ids[0];
-    if (pageId === undefined || !this.storage.hasRecord(pageId)) {
-      return false;
-    }
-    this.storage.setLink(located.parentId, located.fieldKey, pageId, this.storage.baseLayer());
-
-    const connection = pages.buildConnection(this, artifact, variables);
-    if (connection === null) {
-      return false;
-    }
-    const installed = this.#pageEntry(key, refetch.mode);
-    installed.current = connection;
-    installed.after = target.after;
-    installed.before = target.before;
-    installed.known.set(pageSignature(target.after, target.before), target);
-    this.#trackPage(key);
-    this.#markRecordsDirty([located.parentId, pageId]);
-    return true;
-  }
-
-  /** The cached page whose record the given page variables address, or `null`. */
-  #pageByVariables(
-    pages: PagesModule,
-    located: { readonly parentId: RecordId; readonly field: FieldSpec; readonly fieldKey: string },
-    entry: PageEntry,
-    pageVariables: Variables | undefined,
-  ): KnownPage | null {
-    if (pageVariables === undefined) {
-      return null;
-    }
-    const after = typeof pageVariables['after'] === 'string' ? pageVariables['after'] : null;
-    const before = typeof pageVariables['before'] === 'string' ? pageVariables['before'] : null;
-    const remembered = entry.known.get(pageSignature(after, before));
-    if (remembered !== undefined) {
-      return remembered;
-    }
-
-    const pageFieldKey = pages.rewriteCursorArgs(located.fieldKey, pageVariables);
-    const target = this.storage.resolve(located.parentId, pageFieldKey);
-    if (!target.found || !target.link || typeof target.value !== 'string') {
-      return null;
-    }
-    const snapshot = pages.readConnection(
-      this,
-      located.parentId,
-      pageKeyName(located.field),
-      { ...located.field, keyRaw: pageFieldKey },
-      pageFieldKey,
-      pageVariables,
-    );
-    return snapshot === null || !snapshot.complete ? null : { snapshot, after, before };
+    return pages.adoptPageEntry({
+      cache: this,
+      artifact,
+      variables,
+      options,
+      pageEntry: (key, mode) => this.#pageEntry(key, mode),
+      setPage: (key, page, mode, pageVariables) => this.setPage(key, page, mode, pageVariables),
+      trackPage: (key) => this.#trackPage(key),
+      markRecordsDirty: (records) => this.#markRecordsDirty(records),
+    });
   }
   #pageEntry(key: PageKey, mode: 'SinglePage' | 'Infinite'): PageEntry {
     let entry = this.#pages.get(key);
@@ -1385,133 +1306,8 @@ export class Cache {
     this.reset();
   }
 
-  /**
-   * Writes the edge a connection insert implies (§6.7).
-   *
-   * The node's own record was written by the mutation payload; the edge is the fresh, anonymous
-   * object Houdini's `addToList` writes, `{ __typename: "<T>Edge", node }` with **no cursor**
-   * (`cache/lists.ts:310-362`). The read path suppresses the missing-cursor partial flag, so the
-   * edge is readable as data before any refetch.
-   *
-   * A connection whose edge type has key fields stores `edges` as a link array, so the synthesized
-   * edge has to be addressable: it takes the node it points at as its own key (`id`), which is the
-   * only identity a locally invented edge has. Without it the write would append an inline object to
-   * a link array and the whole array would stop hydrating (`review-f1`).
-   */
-  #synthesizeEdge(info: ConnectionInsert): void {
-    const located = connectionEdges(info.site);
-    if (located === null) {
-      return;
-    }
-    const existing = this.read<Readonly<Record<string, unknown>>>({
-      selection: { fields: { [located.edgesName]: located.edgesSpec } },
-      parent: info.site.connectionId,
-      variables: info.site.variables,
-      mask: false,
-      layer: info.layer,
-    });
-    const currentEdges = isRecord(existing.data) ? existing.data[located.edgesName] : undefined;
-    if (
-      Array.isArray(currentEdges) &&
-      currentEdges.some((entry) => {
-        const node = asRecord(asRecord(entry)?.[located.nodeName]);
-        if (node === null) {
-          return false;
-        }
-        const type =
-          typeof node['__typename'] === 'string' ? node['__typename'] : located.nodeSpec.type;
-        return recordIdFor(this.config, type, node) === info.nodeId;
-      })
-    ) {
-      return;
-    }
-    const node = this.read<Readonly<Record<string, unknown>>>({
-      selection: located.nodeSpec.selection ?? {},
-      parent: info.nodeId,
-      variables: info.site.variables,
-      mask: false,
-      layer: info.layer,
-    });
-    if (!isRecord(node.data)) {
-      return;
-    }
-    const nodeType =
-      typeof node.data['__typename'] === 'string' ? node.data['__typename'] : located.nodeSpec.type;
-    const edgeType = located.edgesSpec.type === '' ? `${nodeType}Edge` : located.edgesSpec.type;
-    const edge: Record<string, unknown> = {
-      __typename: edgeType,
-      [located.nodeName]: node.data,
-    };
-    const keyFields = keyFieldsForType(this.config, edgeType);
-    if (this.#edgesAreLinks(info.site, located) || this.config.keys?.[edgeType] !== undefined) {
-      if (keyFields.includes('id')) {
-        edge['id'] = info.nodeId;
-      }
-    }
-    this.write({
-      selection: {
-        fields: {
-          [located.edgesName]: { ...located.edgesSpec, updates: ['append', 'prepend'] },
-        },
-      },
-      parent: info.site.connectionId,
-      data: { [located.edgesName]: [edge] },
-      variables: info.site.variables,
-      layer: info.layer,
-      applyUpdates: [info.position === 'first' ? 'prepend' : 'append'],
-    });
-  }
-
-  /** `true` when the connection's stored `edges` is already a link array (§4.5.1, `review-f1`). */
-  #edgesAreLinks(
-    site: ConnectionSite,
-    located: { readonly edgesName: string; readonly edgesSpec: FieldSpec },
-  ): boolean {
-    const resolved = this.storage.resolve(
-      site.connectionId,
-      evaluateKey(located.edgesSpec.keyRaw, site.variables),
-    );
-    return resolved.found && resolved.link && Array.isArray(resolved.value);
-  }
-
-  /** Drops the edge that points at a node a connection list lost (§6.7). */
-  #dropEdge(info: ConnectionRemove): void {
-    const located = connectionEdges(info.site);
-    if (located === null) {
-      return;
-    }
-    const current = this.read<Readonly<Record<string, unknown>>>({
-      selection: { fields: { [located.edgesName]: located.edgesSpec } },
-      parent: info.site.connectionId,
-      variables: info.site.variables,
-      mask: false,
-    });
-    const data = isRecord(current.data) ? current.data : {};
-    const stored = data[located.edgesName];
-    const edges: readonly unknown[] = Array.isArray(stored) ? stored : [];
-    const next = edges.filter((entry) => {
-      const node = asRecord(asRecord(entry)?.[located.nodeName]);
-      if (node === null) {
-        return true;
-      }
-      const type =
-        typeof node['__typename'] === 'string' ? node['__typename'] : located.nodeSpec.type;
-      return recordIdFor(this.config, type, node) !== info.nodeId;
-    });
-    if (next.length === edges.length) {
-      return;
-    }
-    this.write({
-      selection: { fields: { [located.edgesName]: located.edgesSpec } },
-      parent: info.site.connectionId,
-      data: { [located.edgesName]: next },
-      variables: info.site.variables,
-      layer: info.layer,
-    });
-  }
-
-  #installListManager(Ctor: typeof ListManager): ListManager {
-    const manager = new Ctor(this.storage, {
+  #installListManager(mod: typeof ListsModule): ListManager {
+    const manager = new mod.ListManager(this.storage, {
       onChange: (refs) => {
         this.#markDirty(this.subscriptions.keysForChanges(refs));
       },
@@ -1522,10 +1318,10 @@ export class Cache {
         this.#dirtyLists.add(name);
       },
       onConnectionInsert: (info) => {
-        this.#synthesizeEdge(info);
+        mod.synthesizeConnectionEdge(this, info);
       },
       onConnectionRemove: (info) => {
-        this.#dropEdge(info);
+        mod.dropConnectionEdge(this, info);
       },
     });
     this.#lists = manager;
@@ -1683,39 +1479,6 @@ function cursorsOf(pageVariables: Variables): { after: string | null; before: st
   };
 }
 
-/**
- * The page next to the current one in the requested direction (§6.8): a page fetched with
- * `after: X` follows the page whose `endCursor` is `X`, and precedes the page whose own `after`
- * is its `endCursor`. That relation is what makes back and forward navigation cache hits with no
- * request and no navigation stack inside the cache.
- */
-function neighbourPage(
-  entry: PageEntry,
-  direction: 'forward' | 'backward',
-  current: ConnectionSnapshot,
-): KnownPage | null {
-  const wanted = direction === 'forward' ? current.pageInfo.endCursor : entry.after;
-  if (wanted === null) {
-    return null;
-  }
-  for (const page of entry.known.values()) {
-    if (page.snapshot === current) {
-      continue;
-    }
-    const matches =
-      direction === 'forward' ? page.after === wanted : page.snapshot.pageInfo.endCursor === wanted;
-    if (matches) {
-      return page;
-    }
-  }
-  return null;
-}
-
-/** The field name of a paginated field: the response key is never carried on the spec (§3.2). */
-function pageKeyName(field: FieldSpec): string {
-  return fieldNameOf(field.keyRaw);
-}
-
 /** Every record a layer wrote or deleted, for record-level invalidation. */
 function recordsOf(layer: CacheLayer): RecordId[] {
   const records = new Set<RecordId>(layer.deleted);
@@ -1867,7 +1630,7 @@ interface ValidatedSnapshot {
   readonly fetchedAt: number;
 }
 
-interface PayloadBudget {
+export interface PayloadBudget {
   bytes: number;
   readonly maxBytes: number;
 }
@@ -2177,6 +1940,12 @@ function validatePages(
   return out;
 }
 
+export function resolveSnapshotLimits(
+  limits: SnapshotLimits | undefined,
+): Readonly<Required<SnapshotLimits>> {
+  return resolveLimits(limits);
+}
+
 function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<SnapshotLimits>> {
   if (limits === undefined) {
     return DEFAULT_SNAPSHOT_LIMITS;
@@ -2206,93 +1975,7 @@ function spliceStreamItems(
   return list;
 }
 
-function validateStreamListPatches(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-): readonly SerializedStreamListPatch[] {
-  if (!Array.isArray(value)) {
-    fail(SNAPSHOT_VERSION, 'the streamItems table is not an array');
-  }
-  checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
-  chargeBytes(budget, 2);
-  const out: SerializedStreamListPatch[] = [];
-  for (const entry of value) {
-    const patch = asObject(entry);
-    if (patch === null) {
-      fail(SNAPSHOT_VERSION, 'a streamItems entry is not an object');
-    }
-    const recordId = patch['recordId'];
-    const fieldKey = patch['fieldKey'];
-    const label = patch['label'];
-    const index = patch['index'];
-    const storage = patch['storage'];
-    const items = patch['items'];
-    const done = patch['done'];
-    const path = patch['path'];
-    if (
-      typeof recordId !== 'string' ||
-      typeof fieldKey !== 'string' ||
-      typeof label !== 'string' ||
-      typeof index !== 'number' ||
-      !Number.isInteger(index) ||
-      index < 0 ||
-      (storage !== 'links' && storage !== 'values') ||
-      !Array.isArray(items) ||
-      typeof done !== 'boolean' ||
-      !Array.isArray(path)
-    ) {
-      fail(SNAPSHOT_VERSION, 'a streamItems entry has an invalid shape');
-    }
-    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
-    checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
-    checkLimit('maxStringLength', label.length, limits.maxStringLength);
-    checkLimit('maxCollectionLength', items.length, limits.maxCollectionLength);
-    chargeString(budget, recordId);
-    chargeString(budget, fieldKey);
-    chargeString(budget, label);
-    chargeBytes(budget, 2);
-    if (storage === 'links') {
-      for (const item of items) {
-        if (item === null) {
-          chargeBytes(budget, 4);
-          continue;
-        }
-        if (typeof item !== 'string') {
-          fail(
-            SNAPSHOT_VERSION,
-            `streamItems "${recordId}.${fieldKey}" links must be strings or null`,
-          );
-        }
-        checkLimit('maxStringLength', item.length, limits.maxStringLength);
-        chargeString(budget, item);
-      }
-    } else {
-      for (const item of items) {
-        validateInlineValue(item, limits, 0, budget);
-      }
-    }
-    out.push({
-      recordId,
-      fieldKey,
-      path: path.filter(
-        (step): step is string | number => typeof step === 'string' || typeof step === 'number',
-      ),
-      label,
-      ...(typeof patch['wireLabel'] === 'string' ? { wireLabel: patch['wireLabel'] } : {}),
-      ...(typeof patch['ownerFragment'] === 'string'
-        ? { ownerFragment: patch['ownerFragment'] }
-        : {}),
-      index,
-      storage,
-      items: [...items],
-      done,
-    });
-  }
-  return out;
-}
-
-function validateInlineValue(
+export function validateInlineValue(
   value: unknown,
   limits: Readonly<Required<SnapshotLimits>>,
   depth: number,
@@ -2361,16 +2044,16 @@ function utf8ByteLength(text: string): number {
   return bytes;
 }
 
-function chargeBytes(budget: PayloadBudget, delta: number): void {
+export function chargeBytes(budget: PayloadBudget, delta: number): void {
   budget.bytes += delta;
   checkLimit('maxBytes', budget.bytes, budget.maxBytes);
 }
 
-function chargeString(budget: PayloadBudget, text: string): void {
+export function chargeString(budget: PayloadBudget, text: string): void {
   chargeBytes(budget, utf8ByteLength(text) + 2);
 }
 
-function checkLimit(limit: SnapshotLimitKey, actual: number, max: number): void {
+export function checkLimit(limit: SnapshotLimitKey, actual: number, max: number): void {
   if (actual > max) {
     throw new SnapshotLimitExceededError(
       `Cannot hydrate the cache: snapshot exceeded ${limit} (${actual} > ${max}). The cache was left untouched.`,
@@ -2391,6 +2074,10 @@ function major(version: string): string {
   return version.split('.')[0] ?? version;
 }
 
+export function failSnapshot(problem: string): never {
+  fail(SNAPSHOT_VERSION, problem);
+}
+
 /** Raises the one typed error `hydrate` has for a snapshot it cannot trust (§6.10 rule 7). */
 function fail(found: number, problem: string): never {
   throw new SnapshotVersionMismatchError(
@@ -2398,27 +2085,4 @@ function fail(found: number, problem: string): never {
     found,
     { hint: 'discard the payload and start from an empty cache, or regenerate it' },
   );
-}
-
-/** The `edges`/`node` selection of a connection site, or `null` when it has no edges (§6.7). */
-function connectionEdges(site: ConnectionSite): {
-  readonly edgesName: string;
-  readonly edgesSpec: FieldSpec;
-  readonly nodeName: string;
-  readonly nodeSpec: FieldSpec;
-} | null {
-  const edgesName = responseKeyFor(site.field.selection, 'edges');
-  if (edgesName === undefined) {
-    return null;
-  }
-  const edgesSpec = site.field.selection?.fields?.[edgesName];
-  if (edgesSpec === undefined) {
-    return null;
-  }
-  const nodeName = responseKeyFor(edgesSpec.selection, 'node');
-  const nodeSpec = nodeName === undefined ? undefined : edgesSpec.selection?.fields?.[nodeName];
-  if (nodeName === undefined || nodeSpec === undefined) {
-    return null;
-  }
-  return { edgesName, edgesSpec, nodeName, nodeSpec };
 }

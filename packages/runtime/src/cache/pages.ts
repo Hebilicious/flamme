@@ -18,7 +18,14 @@ import type { Client } from '../client.js';
 import type { CacheConfig, ConnectionSnapshot, PageInfo } from '../cache.js';
 import { UnknownPaginationError } from '../errors.js';
 import type { PageKey } from '../serialize.js';
-import { asRecord, evaluateKey, isRecord, recordIdFor, responseKeyFor } from './keys.js';
+import {
+  asRecord,
+  evaluateKey,
+  fieldNameOf,
+  isRecord,
+  recordIdFor,
+  responseKeyFor,
+} from './keys.js';
 
 const NULL_PAGE_INFO: PageInfo = {
   startCursor: null,
@@ -536,4 +543,170 @@ export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandle
       currentOffset = offset + pageSize;
     },
   };
+}
+
+/** One page of a page set: the snapshot plus the cursor arguments that produced it. */
+export interface KnownPage {
+  readonly snapshot: ConnectionSnapshot;
+  readonly after: string | null;
+  readonly before: string | null;
+}
+
+/** A page set: the current page plus every page seen for it (the SinglePage navigation cache). */
+export interface PageEntry {
+  current: ConnectionSnapshot | null;
+  after: string | null;
+  before: string | null;
+  readonly mode: 'SinglePage' | 'Infinite';
+  readonly known: Map<string, KnownPage>;
+}
+
+/** Pages are identified by the cursor arguments that produced them. */
+function pageSignature(after: string | null, before: string | null): string {
+  return `${after ?? ''}|${before ?? ''}`;
+}
+
+function neighbourPage(
+  entry: PageEntry,
+  direction: 'forward' | 'backward',
+  current: ConnectionSnapshot,
+): KnownPage | null {
+  const wanted = direction === 'forward' ? current.pageInfo.endCursor : entry.after;
+  if (wanted === null) {
+    return null;
+  }
+  for (const page of entry.known.values()) {
+    if (page.snapshot === current) {
+      continue;
+    }
+    const matches =
+      direction === 'forward' ? page.after === wanted : page.snapshot.pageInfo.endCursor === wanted;
+    if (matches) {
+      return page;
+    }
+  }
+  return null;
+}
+
+/** Adopts a cached page in `SinglePage` or `Infinite` mode and marks affected records dirty (§6.8). */
+export function adoptPageEntry(params: {
+  readonly cache: PageCache & {
+    readonly storage: {
+      hasRecord(recordId: RecordId): boolean;
+      baseLayer(): unknown;
+      setLink(recordId: RecordId, field: string, value: string, layer: unknown): void;
+    };
+  };
+  readonly artifact: Artifact;
+  readonly variables: Variables;
+  readonly options: {
+    readonly direction: 'forward' | 'backward';
+    readonly pageVariables?: Variables;
+  };
+  readonly pageEntry: (key: PageKey, mode: 'SinglePage' | 'Infinite') => PageEntry;
+  readonly setPage: (
+    key: PageKey,
+    page: ConnectionSnapshot,
+    mode: 'SinglePage' | 'Infinite',
+    pageVariables?: Variables,
+  ) => void;
+  readonly trackPage: (key: PageKey) => void;
+  readonly markRecordsDirty: (records: Iterable<RecordId>) => void;
+}): boolean {
+  const { cache, artifact, variables, options, pageEntry, setPage, trackPage, markRecordsDirty } =
+    params;
+  const refetch = artifact.refetch;
+  if (refetch === undefined) {
+    return false;
+  }
+  const located = locateConnection(cache, artifact, variables);
+  const key = pageKeyFor(artifact, variables);
+  if (located === null || key === null) {
+    return false;
+  }
+
+  const entry = pageEntry(key, refetch.mode);
+  const live = buildConnection(cache, artifact, variables);
+  if (live !== null && entry.current === null) {
+    entry.current = live;
+    entry.known.set(pageSignature(entry.after, entry.before), {
+      snapshot: live,
+      after: entry.after,
+      before: entry.before,
+    });
+    trackPage(key);
+  }
+  if (refetch.mode === 'Infinite') {
+    const connection = buildConnection(cache, artifact, variables);
+    if (connection === null) {
+      return false;
+    }
+    setPage(key, connection, refetch.mode, options.pageVariables ?? variables);
+    markRecordsDirty([located.parentId]);
+    return true;
+  }
+
+  const target =
+    pageByVariables(cache, located, entry, options.pageVariables) ??
+    (live === null ? null : neighbourPage(entry, options.direction, live));
+  if (target === null) {
+    return false;
+  }
+  if (
+    entry.current !== null &&
+    pageSignature(target.after, target.before) === pageSignature(entry.after, entry.before)
+  ) {
+    return false;
+  }
+
+  const pageId = target.snapshot.ids[0];
+  if (pageId === undefined || !cache.storage.hasRecord(pageId)) {
+    return false;
+  }
+  cache.storage.setLink(located.parentId, located.fieldKey, pageId, cache.storage.baseLayer());
+
+  const connection = buildConnection(cache, artifact, variables);
+  if (connection === null) {
+    return false;
+  }
+  const installed = pageEntry(key, refetch.mode);
+  installed.current = connection;
+  installed.after = target.after;
+  installed.before = target.before;
+  installed.known.set(pageSignature(target.after, target.before), target);
+  trackPage(key);
+  markRecordsDirty([located.parentId, pageId]);
+  return true;
+}
+
+function pageByVariables(
+  cache: PageCache,
+  located: LocatedConnection,
+  entry: PageEntry,
+  pageVariables: Variables | undefined,
+): KnownPage | null {
+  if (pageVariables === undefined) {
+    return null;
+  }
+  const after = typeof pageVariables['after'] === 'string' ? pageVariables['after'] : null;
+  const before = typeof pageVariables['before'] === 'string' ? pageVariables['before'] : null;
+  const remembered = entry.known.get(pageSignature(after, before));
+  if (remembered !== undefined) {
+    return remembered;
+  }
+
+  const pageFieldKey = rewriteCursorArgs(located.fieldKey, pageVariables);
+  const target = cache.storage.resolve(located.parentId, pageFieldKey);
+  if (!target.found || !target.link || typeof target.value !== 'string') {
+    return null;
+  }
+  const snapshot = readConnection(
+    cache,
+    located.parentId,
+    fieldNameOf(located.field.keyRaw),
+    { ...located.field, keyRaw: pageFieldKey },
+    pageFieldKey,
+    pageVariables,
+  );
+  return snapshot === null || !snapshot.complete ? null : { snapshot, after, before };
 }
