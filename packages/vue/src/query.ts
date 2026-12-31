@@ -338,7 +338,13 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   function canAutoFetch(): boolean {
-    return enabled() && (fetchOnMount || hasFetched);
+    if (!enabled() || (!fetchOnMount && !hasFetched)) {
+      return false;
+    }
+    if (variables === undefined) {
+      return true;
+    }
+    return sameVariables(variablesRef.value ?? {}, readVariables(variables) ?? {});
   }
 
   entry.autoFetchGuards.add(canAutoFetch);
