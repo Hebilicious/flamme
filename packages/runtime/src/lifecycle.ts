@@ -41,11 +41,20 @@ import { ensureCacheLists } from './cache/index.js';
 import { ensureCachePages } from './cache/page-handlers.js';
 import { artifactHasLists } from './cache/list-keys.js';
 import { NO_DEFERRED, cacheDeferredState } from './deferred-lite.js';
-import { DEV } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
 type ViteImportMeta = ImportMeta & {
-  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+  readonly env?: { readonly DEV?: boolean; readonly PROD?: boolean; readonly SSR?: boolean };
 };
+
+const DEV: boolean =
+  ((import.meta as ViteImportMeta).env !== undefined &&
+    (import.meta as ViteImportMeta).env!.DEV === true) ||
+  ((import.meta as ViteImportMeta).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 
 const BROWSER_PROD =
   (import.meta as ViteImportMeta).env?.PROD === true &&

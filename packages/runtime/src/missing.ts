@@ -50,7 +50,18 @@ import {
   type RequestCause,
   type RequestOutcomeKind,
 } from './causality.js';
-import { DEV, devWarn } from './dev.js';
+import { devWarn } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+
+const DEV: boolean =
+  ((import.meta as EnvMeta).env !== undefined && (import.meta as EnvMeta).env!.DEV === true) ||
+  ((import.meta as EnvMeta).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 import {
   activeClientDeferredSpecs,
   isClientDeferredReference,
