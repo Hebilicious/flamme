@@ -289,11 +289,9 @@ function configHasNoEmit(tsconfigPath: string): boolean {
   return resolveConfigNoEmit(tsconfigPath) === true;
 }
 
-interface EffectiveConfigFiles {
+interface ConfigPatternList {
   readonly baseDir: string;
-  readonly files?: readonly string[];
-  readonly include?: readonly string[];
-  readonly exclude?: readonly string[];
+  readonly values: readonly string[];
 }
 
 function toStringList(list: readonly unknown[] | undefined): readonly string[] | undefined {
@@ -302,10 +300,11 @@ function toStringList(list: readonly unknown[] | undefined): readonly string[] |
     : list.filter((entry): entry is string => typeof entry === 'string');
 }
 
-function resolveEffectiveConfigFiles(
+function resolveInheritedPatternList(
   tsconfigPath: string,
+  field: 'files' | 'include' | 'exclude',
   visited: Set<string> = new Set(),
-): EffectiveConfigFiles | undefined {
+): ConfigPatternList | undefined {
   const abs = resolve(tsconfigPath);
   if (visited.has(abs)) {
     return undefined;
@@ -315,89 +314,103 @@ function resolveEffectiveConfigFiles(
   if (parsed === undefined) {
     return undefined;
   }
+  const own = toStringList(parsed[field]);
+  if (own !== undefined) {
+    return { baseDir: dirname(abs), values: own };
+  }
   const dir = dirname(abs);
-
-  let files = toStringList(parsed.files);
-  let include = toStringList(parsed.include);
-  let exclude = toStringList(parsed.exclude);
-  let baseDir = dir;
-
-  if (files === undefined && include === undefined) {
-    for (const ext of [...extendsEntries(parsed)].toReversed()) {
-      const target = resolveExtendsPath(dir, ext);
-      if (target !== undefined) {
-        const inherited = resolveEffectiveConfigFiles(target, visited);
-        if (
-          inherited !== undefined &&
-          (inherited.files !== undefined || inherited.include !== undefined)
-        ) {
-          files = inherited.files;
-          include = inherited.include;
-          exclude ??= inherited.exclude;
-          baseDir = inherited.baseDir;
-          break;
-        }
+  for (const ext of [...extendsEntries(parsed)].toReversed()) {
+    const target = resolveExtendsPath(dir, ext);
+    if (target !== undefined) {
+      const inherited = resolveInheritedPatternList(target, field, visited);
+      if (inherited !== undefined) {
+        return inherited;
       }
     }
   }
-  if (exclude === undefined) {
-    for (const ext of [...extendsEntries(parsed)].toReversed()) {
-      const target = resolveExtendsPath(dir, ext);
-      if (target !== undefined) {
-        const inherited = resolveEffectiveConfigFiles(target, visited);
-        if (inherited?.exclude !== undefined) {
-          exclude = inherited.exclude;
-          break;
-        }
-      }
-    }
-  }
+  return undefined;
+}
 
-  return {
-    baseDir,
-    ...(files === undefined ? {} : { files }),
-    ...(include === undefined ? {} : { include }),
-    ...(exclude === undefined ? {} : { exclude }),
-  };
+function toVueGlobPattern(entry: string): string | undefined {
+  const clean = entry.replace(/^\.\//u, '').replace(/\/+$/u, '');
+  if (clean.length === 0) {
+    return undefined;
+  }
+  const lastSegment = clean.split('/').at(-1) ?? '';
+  if (lastSegment.includes('.vue')) {
+    return clean;
+  }
+  if (/\.[a-z0-9]+$/iu.test(lastSegment) && !lastSegment.endsWith('*')) {
+    return undefined;
+  }
+  if (lastSegment === '**' || lastSegment === '*' || lastSegment.includes('*')) {
+    return clean;
+  }
+  return `${clean}/**/*.vue`;
 }
 
 function configHasMatchingVueFiles(tsconfigPath: string): boolean {
-  const effective = resolveEffectiveConfigFiles(tsconfigPath);
-  if (effective === undefined) {
-    return false;
-  }
-  if (effective.files !== undefined) {
-    for (const fileEntry of effective.files) {
-      if (fileEntry.endsWith('.vue') && existsSync(resolve(effective.baseDir, fileEntry))) {
+  const files = resolveInheritedPatternList(tsconfigPath, 'files');
+  const include = resolveInheritedPatternList(tsconfigPath, 'include');
+  const exclude = resolveInheritedPatternList(tsconfigPath, 'exclude');
+
+  if (files !== undefined) {
+    for (const fileEntry of files.values) {
+      if (fileEntry.endsWith('.vue') && existsSync(resolve(files.baseDir, fileEntry))) {
         return true;
       }
     }
   }
+
+  const searchBaseDir = include?.baseDir ?? dirname(resolve(tsconfigPath));
   const rawPatterns =
-    effective.include !== undefined
-      ? effective.include.filter((entry) => entry.includes('.vue'))
-      : effective.files === undefined
+    include !== undefined
+      ? include.values
+          .map(toVueGlobPattern)
+          .filter((pattern): pattern is string => pattern !== undefined)
+      : files === undefined
         ? ['**/*.vue']
         : [];
   if (rawPatterns.length === 0) {
     return false;
   }
-  const excludePatterns = [
-    ...DEFAULT_VUE_EXCLUDES,
-    ...(effective.exclude ?? []).map((entry) => entry.replace(/^\.\//u, '')),
-  ];
-  const normalizedPatterns = rawPatterns.map((entry) => entry.replace(/^\.\//u, ''));
+
+  const normalizedConfigExcludes = (exclude?.values ?? []).map((entry) =>
+    entry.replace(/^\.\//u, '').replace(/\/+$/u, ''),
+  );
+  const excludeBaseDir = exclude?.baseDir ?? searchBaseDir;
+
   try {
-    const matches = globSync(normalizedPatterns, {
-      cwd: effective.baseDir,
+    const matches = globSync(rawPatterns, {
+      cwd: searchBaseDir,
       exclude: (name) => {
         const rel = toPosixPath(name);
-        return excludePatterns.some(
+        return DEFAULT_VUE_EXCLUDES.some(
           (pattern) => posix.matchesGlob(rel, pattern) || posix.matchesGlob(`${rel}/`, pattern),
         );
       },
     });
-    return matches.some((match) => match.endsWith('.vue'));
+    for (const match of matches) {
+      if (!match.endsWith('.vue')) {
+        continue;
+      }
+      if (normalizedConfigExcludes.length === 0) {
+        return true;
+      }
+      const absMatch = resolve(searchBaseDir, match);
+      const relFromExclude = toPosixPath(relative(excludeBaseDir, absMatch));
+      const isExcluded =
+        !relFromExclude.startsWith('../') &&
+        normalizedConfigExcludes.some(
+          (pattern) =>
+            posix.matchesGlob(relFromExclude, pattern) ||
+            posix.matchesGlob(relFromExclude, `${pattern}/**`),
+        );
+      if (!isExcluded) {
+        return true;
+      }
+    }
+    return false;
   } catch {
     return false;
   }
@@ -930,10 +943,10 @@ export async function openTs7Session(
       collectDiagnostics: async () => {
         const seenKeys = new Set<string>();
         const collected: TsDiagnostic[] = [];
-        const perProject = await Promise.all(
+        const perProject = await settleAllOrThrow(
           opened.map(async (entry) => {
             const { program } = entry.project;
-            const batches = await Promise.all([
+            const batches = await settleAllOrThrow([
               program.getConfigFileParsingDiagnostics(),
               program.getProgramDiagnostics(),
               program.getSyntacticDiagnostics(),
