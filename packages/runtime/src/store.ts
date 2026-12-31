@@ -29,7 +29,7 @@ export class DocumentStore<TData = unknown> {
   readonly #policy: CachePolicy | undefined;
   readonly #kind: ArtifactKind;
   #variables: Variables;
-  #enabled: boolean | (() => boolean);
+  readonly #enabled: boolean | (() => boolean);
   #subscriberCount = 0;
   #started = false;
 
@@ -129,14 +129,6 @@ export class DocumentStore<TData = unknown> {
   /** `true` when automatic background refetches (`clearData()`, `{ refetch: true }`) are enabled. */
   get enabled(): boolean {
     return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
-  }
-
-  /** Enables or disables automatic background refetches without unsubscribing. */
-  setEnabled(enabled: boolean | (() => boolean)): void {
-    this.#enabled = enabled;
-    if (isStoreLifecycle(this.#lifecycle)) {
-      this.#lifecycle.setEnabled?.(enabled);
-    }
   }
 
   /** Drops any retained complete data immediately on `cache.clearData()`. */
