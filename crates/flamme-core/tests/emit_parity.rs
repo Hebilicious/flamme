@@ -837,6 +837,8 @@ fn emit_ambient_excludes_routing_and_non_file_surfaces_and_escapes_quotes() {
         "\tconst document: typeof import('./artifacts/UserCard')['default']",
         "\texport { document as UserCard }",
         "\texport default document",
+        "\texport type UserCard$data = import('./artifacts/UserCard').UserCard$data",
+        "\texport type UserCard$key = import('./artifacts/UserCard').UserCard$key",
         "}",
         "",
     ]

@@ -335,4 +335,69 @@ for (const item of unmasked.search) {
     });
     expect(output).toBe('');
   });
+
+  it('never writes .d.json.ts beside .json introspection schemas and typechecks with resolveJsonModule', async () => {
+    const introspection = {
+      __schema: {
+        queryType: { name: 'Query' },
+        mutationType: null,
+        subscriptionType: null,
+        types: [
+          {
+            kind: 'OBJECT',
+            name: 'Query',
+            fields: [
+              {
+                name: 'status',
+                args: [],
+                type: {
+                  kind: 'NON_NULL',
+                  name: null,
+                  ofType: { kind: 'ENUM', name: 'Status', ofType: null },
+                },
+                isDeprecated: false,
+                deprecationReason: null,
+              },
+            ],
+            interfaces: [],
+          },
+          {
+            kind: 'ENUM',
+            name: 'Status',
+            enumValues: [
+              { name: 'OK', isDeprecated: false, deprecationReason: null },
+              { name: 'FAIL', isDeprecated: false, deprecationReason: null },
+            ],
+          },
+        ],
+        directives: [],
+      },
+    };
+    const output = await typecheckDeclarations(
+      {
+        'schema.json': JSON.stringify(introspection, null, 2),
+        'src/Ping.gql': 'query Ping { status }\n',
+        'src/check.ts': `import schemaJson from '../schema.json';
+import type { Ping$result } from './Ping.gql';
+
+const rootName: string = schemaJson.__schema.queryType.name;
+declare const res: Ping$result;
+const status: 'OK' | 'FAIL' = res.status;
+void rootName;
+void status;
+`,
+      },
+      {
+        schemaPath: './schema.json',
+        resolveJsonModule: true,
+        include: ['src/**/*', '.flamme/**/*.d.graphql.ts', 'schema.json'],
+        afterEmit: (root, runtimeDir, written) => {
+          expect(existsSync(join(root, 'schema.d.json.ts'))).toBe(false);
+          expect(written).toContain(join(runtimeDir, 'schema.d.graphql.ts'));
+          expect(written).toContain(join(root, 'src/Ping.d.gql.ts'));
+        },
+      },
+    );
+    expect(output).toBe('');
+  });
 });

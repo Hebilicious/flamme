@@ -133,6 +133,8 @@ export interface ClientAmbientDeclaration {
   readonly modulePath: string;
   /** The document's artifact kind (defaults to operation when omitted). */
   readonly kind?: 'query' | 'mutation' | 'subscription' | 'fragment';
+  /** True when a fragment artifact exports a `$input` type (fragment arguments). */
+  readonly hasInput?: boolean;
   /** The `.gql` import that resolves to this document, when one exists. */
   readonly imported: boolean;
 }
@@ -243,6 +245,28 @@ export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]):
       const operations = group.filter((item) => item.kind !== 'fragment');
       if (operations.length === 1) {
         lines.push(`\texport default ${operations[0]!.name}`);
+      }
+    }
+    for (const item of group) {
+      if (item.kind === 'fragment') {
+        lines.push(
+          `\texport type ${item.name}$data = import('${item.modulePath}').${item.name}$data`,
+        );
+        lines.push(
+          `\texport type ${item.name}$key = import('${item.modulePath}').${item.name}$key`,
+        );
+        if (item.hasInput === true) {
+          lines.push(
+            `\texport type ${item.name}$input = import('${item.modulePath}').${item.name}$input`,
+          );
+        }
+      } else {
+        lines.push(
+          `\texport type ${item.name}$result = import('${item.modulePath}').${item.name}$result`,
+        );
+        lines.push(
+          `\texport type ${item.name}$input = import('${item.modulePath}').${item.name}$input`,
+        );
       }
     }
     lines.push('}');

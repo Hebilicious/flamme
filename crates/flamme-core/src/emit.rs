@@ -3540,7 +3540,7 @@ fn shortest_unique_suffixes(paths: &[&str]) -> Vec<Option<String>> {
 pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
     let routing = crate::validate::RoutingPathMatcher::new(config);
-    let mut by_file: Vec<(&str, Vec<(&str, ArtifactKind)>)> = Vec::new();
+    let mut by_file: Vec<(&str, Vec<(&str, ArtifactKind, bool)>)> = Vec::new();
     for document in documents {
         if document.document.surface != crate::extract::DocumentSurface::File {
             continue;
@@ -3550,17 +3550,18 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
         if !config.routing.has_document_extension(basename) || routing.matches(relative) {
             continue;
         }
+        let has_input = !document.input.fields.is_empty();
         if let Some((_, entries)) = by_file.iter_mut().find(|(path, _)| *path == relative) {
-            if !entries.iter().any(|(name, _)| *name == document.name.as_str()) {
-                entries.push((document.name.as_str(), document.kind));
+            if !entries.iter().any(|(name, _, _)| *name == document.name.as_str()) {
+                entries.push((document.name.as_str(), document.kind, has_input));
             }
         } else {
-            by_file.push((relative, vec![(document.name.as_str(), document.kind)]));
+            by_file.push((relative, vec![(document.name.as_str(), document.kind, has_input)]));
         }
     }
     let paths: Vec<&str> = by_file.iter().map(|(path, _)| *path).collect();
     let suffixes = shortest_unique_suffixes(&paths);
-    let mut modules: Vec<(String, Vec<(&str, ArtifactKind)>)> = suffixes
+    let mut modules: Vec<(String, Vec<(&str, ArtifactKind, bool)>)> = suffixes
         .into_iter()
         .zip(by_file.into_iter().map(|(_, entries)| entries))
         .filter_map(|(suffix, mut entries)| {
@@ -3578,18 +3579,36 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
             lines.push(format!("\texport {{ document as {name} }}"));
             lines.push("\texport default document".into());
         } else {
-            for (name, _) in &entries {
+            for (name, _, _) in &entries {
                 lines.push(format!("\tconst {name}: typeof import('./artifacts/{name}')['default']"));
             }
-            let exported: Vec<&str> = entries.iter().map(|(name, _)| *name).collect();
+            let exported: Vec<&str> = entries.iter().map(|(name, _, _)| *name).collect();
             lines.push(format!("\texport {{ {} }}", exported.join(", ")));
             let operations: Vec<&str> = entries
                 .iter()
-                .filter(|(_, kind)| *kind != ArtifactKind::Fragment)
-                .map(|(name, _)| *name)
+                .filter(|(_, kind, _)| *kind != ArtifactKind::Fragment)
+                .map(|(name, _, _)| *name)
                 .collect();
             if operations.len() == 1 {
                 lines.push(format!("\texport default {}", operations[0]));
+            }
+        }
+        for (name, kind, has_input) in &entries {
+            if *kind == ArtifactKind::Fragment {
+                lines.push(format!("\texport type {name}$data = import('./artifacts/{name}').{name}$data"));
+                lines.push(format!("\texport type {name}$key = import('./artifacts/{name}').{name}$key"));
+                if *has_input {
+                    lines.push(format!(
+                        "\texport type {name}$input = import('./artifacts/{name}').{name}$input"
+                    ));
+                }
+            } else {
+                lines.push(format!(
+                    "\texport type {name}$result = import('./artifacts/{name}').{name}$result"
+                ));
+                lines.push(format!(
+                    "\texport type {name}$input = import('./artifacts/{name}').{name}$input"
+                ));
             }
         }
         lines.push("}".into());
