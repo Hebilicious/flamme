@@ -7,7 +7,8 @@
  */
 
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   Kind,
@@ -109,8 +110,9 @@ function fieldOf(selection: SubscriptionSelection | undefined, name: string): Fi
 describe('P0: escaping, collisions and masking shape', () => {
   it('F1: `${` in a document round-trips through the emitted module', async () => {
     const result = await compile({
+      'src/PostTitle.gql': 'fragment PostTitle on Post { title }\n',
       'src/Tpl.gql':
-        'query Tpl { post(id: "${globalThis}") { id } search(filter: { limit: 1 }) { id } }\n',
+        'query Tpl { post(id: "${globalThis}") { id ...PostTitle } search(filter: { limit: 1 }) { id } }\n',
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const artifact = artifactOf(result, 'Tpl');
@@ -121,16 +123,15 @@ describe('P0: escaping, collisions and masking shape', () => {
       source.indexOf('"raw": `'),
       source.indexOf('`,\n', source.indexOf('"raw": `')),
     );
-    expect(rawBlock).not.toMatch(/[^\\]\$\{/);
-    const module = await importSource(source);
+    expect(rawBlock).not.toMatch(/[^\\]\$\{(?!_r\d+\})/);
+    const module = await importArtifact(result, artifact.name);
     expect(module['raw']).toBe(artifact.raw);
     expect(module['hash']).toBe(artifact.hash);
   });
 
   it('F1: an unescaped interpolation in raw would throw on import', async () => {
     const result = await compile({ 'src/Tpl.gql': 'query Tpl { post(id: "${nope}") { id } }\n' });
-    const source = result.artifact('Tpl');
-    const module = await importSource(source);
+    const module = await importArtifact(result, 'Tpl');
     expect(module['raw']).toBe(artifactOf(result, 'Tpl').raw);
   });
 
@@ -245,7 +246,12 @@ describe('P1: abstract types, inline fragments and aliases', () => {
     const element = favorites.selection;
     expect(element?.fields?.['__typename']).toMatchObject({ keyRaw: 'name', visible: true });
     const aliasSource = alias.artifact('R');
-    expect(aliasSource).toContain('"visible": true');
+    expect(aliasSource).toContain('"keyRaw": "name"');
+    expect(aliasSource).not.toContain('"__typename": 0');
+    const aliasModule = await importArtifact(alias, 'R');
+    const aliasFavorites = asRecord(asRecord(aliasModule['selection'])['fields'])['favorites'];
+    const aliasElement = asRecord(asRecord(asRecord(aliasFavorites)['selection'])['fields']);
+    expect(aliasElement['__typename']).toMatchObject({ keyRaw: 'name', visible: true });
     const aliasResult = aliasSource.slice(
       aliasSource.indexOf('export type R$result'),
       aliasSource.indexOf('export type R$input'),
@@ -617,11 +623,29 @@ function objectBlockOf(text: string, marker: string): string {
 }
 
 /** Runs an emitted artifact module and returns its default export's `raw`/`hash`. */
-async function importSource(source: string): Promise<Record<string, unknown>> {
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+async function importArtifact(
+  compiled: CompiledFixture,
+  name: string,
+): Promise<Record<string, unknown>> {
   const { stripTypeScriptTypes } = await import('node:module');
-  const js = stripTypeScriptTypes(source);
-  const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
-  const module: unknown = await import(/* @vite-ignore */ url);
+  const evalDir = join(compiled.config.projectDir, `.flamme-import-${name}`);
+  const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
+  await Promise.all(
+    [...compiled.tree]
+      .filter(([relative]) => relative.endsWith('.ts'))
+      .map(async ([relative, content]) => {
+        const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+        await mkdir(dirname(target), { recursive: true });
+        const js = stripTypeScriptTypes(content)
+          .replaceAll('.js', '.mjs')
+          .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
+        await writeFile(target, js, 'utf8');
+      }),
+  );
+  const target = join(evalDir, `artifacts/${name}.mjs`);
+  const module: unknown = await import(/* @vite-ignore */ pathToFileURL(target).href);
   return asRecord(asRecord(module)['default']);
 }
 
