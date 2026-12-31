@@ -2991,8 +2991,9 @@ export interface CacheConfig {
   `keyFieldsForType` resolves `config.keys[type]` → `config.defaultKeys` → `['id']` **filtered to fields
   the type actually has** (plus `"__typename"` for singleton keying; unknown fields in `config.types[T].keys`
   emit `FLM1082` warning); the *merge* of schema `@key` and `config.types[T].keys` happens in the
-  compiler, which emits the resulting map as `runtime/index.ts#cacheKeys` (§4.7) so the runtime needs no
-  schema and no duplicate configuration `[houdini-architecture.md D]`.
+  compiler, which emits only types whose resolved keys differ from `defaultKeys` (including explicit
+  `keys: []` opt-outs, `@key` directives, or custom `config.types[T].keys`) as `runtime/index.ts#cacheKeys`
+  (§4.7) so the runtime falls back to `defaultKeys` cleanly without false missing-key warnings `[houdini-architecture.md D]`.
   * When the filter leaves no key field at all, the type is **embedded** (§4.5.1): `computeID` is never
     called for it, its payload is inlined in the parent record, and no record is created. This is the
     normal path for `SpeciesSprites`, `SpeciesMove`, `PageInfo` and the edge/connection types of the PoC.
