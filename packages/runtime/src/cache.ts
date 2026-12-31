@@ -191,7 +191,7 @@ export type CacheFieldModifier =
   | null
   | undefined
   | readonly unknown[]
-  | object;
+  | Readonly<Record<string, unknown>>;
 
 export { CacheSubscriptions, subscriptionEntriesOf } from './cache/subscriptions.js';
 export type { SubscriptionEntrySnapshot } from './cache/subscriptions.js';

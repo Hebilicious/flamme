@@ -64,7 +64,7 @@ export class HttpError extends FlammeRuntimeError {
   }
 }
 
-/** FLM3003: 2xx with a body that is not JSON, or an `errors`-only body with no `data` key. */
+/** FLM3003: 2xx with a body that is not valid GraphQL JSON (non-JSON, non-object, or invalid `errors` with no `data` key). */
 export class GraphQLHttpError extends FlammeRuntimeError {
   readonly code = 'FLM3003';
   readonly status: number;

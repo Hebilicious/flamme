@@ -450,12 +450,18 @@ function classify(response: Response, limit: number, text: string): TransportRes
     );
   }
 
-  if (!('data' in record) && record['errors'] !== undefined) {
+  if (
+    !('data' in record) &&
+    record['errors'] !== undefined &&
+    !isValidErrorsArray(record['errors'])
+  ) {
     throw new GraphQLHttpError(
-      'The GraphQL endpoint answered 2xx with errors but no data key.',
+      'The GraphQL endpoint answered 2xx with an invalid errors member and no data key.',
       response.status,
       truncate(text, limit),
-      { hint: 'the endpoint must answer {"data":null,"errors":[…]} for an execution error' },
+      {
+        hint: 'a GraphQL response without data must include a non-empty errors array of objects with string messages',
+      },
     );
   }
 
@@ -477,6 +483,18 @@ function classify(response: Response, limit: number, text: string): TransportRes
     payload.extensions = record['extensions'] as Readonly<Record<string, unknown>>;
   }
   return payload;
+}
+
+/** `true` when `value` is a non-empty GraphQL §7.1.2 `errors` array of error objects with string messages. */
+function isValidErrorsArray(value: unknown): value is readonly GraphQLResponseError[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((entry) => {
+      const obj = asObject(entry);
+      return obj !== null && typeof obj['message'] === 'string';
+    })
+  );
 }
 
 /** `PersistedQueryNotFound`/`NotSupported`, by message or by the Apollo extension code. */

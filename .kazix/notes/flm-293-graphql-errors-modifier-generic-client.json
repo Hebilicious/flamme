@@ -1,0 +1,9 @@
+{
+  "summary": "Accept GraphQL 7.1.2 2xx errors-only responses in createFetchTransport, tighten CacheFieldModifier typing, and add non-conditional Client overloads for generic wrappers.",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "tooling": "patch",
+    "vue": "patch"
+  }
+}

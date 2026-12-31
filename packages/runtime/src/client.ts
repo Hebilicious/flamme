@@ -393,6 +393,10 @@ export class Client {
       ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
       : [options: TypedQueryOptions<TInput>]
   ): Promise<QueryResult<TData>>;
+  query<TData, TInput extends Variables>(
+    artifact: Artifact<'query', TData, TInput>,
+    options: Omit<QueryOptions<TInput>, 'variables'> & { readonly variables: TInput },
+  ): Promise<QueryResult<TData>>;
   async query<TData>(
     artifact: Artifact<'query', TData>,
     options: QueryOptions = {},
@@ -457,6 +461,10 @@ export class Client {
         ]
       : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>;
+  mutate<TData, TInput extends Variables>(
+    artifact: Artifact<'mutation', TData, TInput>,
+    options: MutationOptions<TInput>,
+  ): Promise<QueryResult<TData>>;
   async mutate<TData>(
     artifact: Artifact<'mutation', TData>,
     options: Omit<MutationOptions, 'variables'> & { readonly variables?: Variables } = {},
@@ -510,11 +518,20 @@ export class Client {
     options: TypedQueryOptions<TInput>,
     handlers: SubscriptionHandlers<TData>,
   ): () => void;
+  subscribe<TData, TInput extends Variables>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    options: Omit<QueryOptions<TInput>, 'variables'> & { readonly variables: TInput },
+    handlers: SubscriptionHandlers<TData>,
+  ): () => void;
   subscribe<TData, TInput = unknown>(
     artifact: Artifact<'subscription', TData, TInput>,
     ...args: OptionalArtifactInput<TInput> extends true
       ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
       : [options: TypedQueryOptions<TInput>]
+  ): () => void;
+  subscribe<TData, TInput extends Variables>(
+    artifact: Artifact<'subscription', TData, TInput>,
+    options: Omit<QueryOptions<TInput>, 'variables'> & { readonly variables: TInput },
   ): () => void;
   subscribe<TData>(
     artifact: Artifact<'subscription', TData>,
