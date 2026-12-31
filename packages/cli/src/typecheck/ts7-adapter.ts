@@ -256,48 +256,9 @@ function configUsesVueContentMapper(
   return false;
 }
 
-function resolveConfigNoEmit(
-  tsconfigPath: string,
-  visited: Set<string> = new Set(),
-): boolean | undefined {
-  const abs = resolve(tsconfigPath);
-  if (visited.has(abs)) {
-    return undefined;
-  }
-  visited.add(abs);
-  const parsed = readTsConfigJson(abs);
-  if (parsed === undefined) {
-    return undefined;
-  }
-  if (typeof parsed.compilerOptions?.noEmit === 'boolean') {
-    return parsed.compilerOptions.noEmit;
-  }
-  const dir = dirname(abs);
-  for (const ext of [...extendsEntries(parsed)].toReversed()) {
-    const target = resolveExtendsPath(dir, ext);
-    if (target !== undefined) {
-      const inherited = resolveConfigNoEmit(target, visited);
-      if (inherited !== undefined) {
-        return inherited;
-      }
-    }
-  }
-  return undefined;
-}
-
-function configHasNoEmit(tsconfigPath: string): boolean {
-  return resolveConfigNoEmit(tsconfigPath) === true;
-}
-
 interface ConfigPatternList {
   readonly baseDir: string;
   readonly values: readonly string[];
-}
-
-function toStringList(list: readonly unknown[] | undefined): readonly string[] | undefined {
-  return list === undefined
-    ? undefined
-    : list.filter((entry): entry is string => typeof entry === 'string');
 }
 
 function resolveInheritedPatternList(
@@ -314,9 +275,12 @@ function resolveInheritedPatternList(
   if (parsed === undefined) {
     return undefined;
   }
-  const own = toStringList(parsed[field]);
-  if (own !== undefined) {
-    return { baseDir: dirname(abs), values: own };
+  const rawList = parsed[field];
+  if (rawList !== undefined) {
+    return {
+      baseDir: dirname(abs),
+      values: rawList.filter((entry): entry is string => typeof entry === 'string'),
+    };
   }
   const dir = dirname(abs);
   for (const ext of [...extendsEntries(parsed)].toReversed()) {
@@ -343,7 +307,7 @@ function toVueGlobPattern(entry: string): string | undefined {
   if (/\.[a-z0-9]+$/iu.test(lastSegment) && !lastSegment.endsWith('*')) {
     return undefined;
   }
-  if (lastSegment === '**' || lastSegment === '*' || lastSegment.includes('*')) {
+  if (lastSegment.includes('*')) {
     return clean;
   }
   return `${clean}/**/*.vue`;
@@ -633,10 +597,6 @@ function workspaceContainsPackage(workspaceDir: string, packageDir: string): boo
   return matched;
 }
 
-function isWorkspaceBoundary(dir: string): boolean {
-  return WORKSPACE_BOUNDARY_FILES.some((marker) => existsSync(join(dir, marker)));
-}
-
 function findWorkspaceTypeScriptDir(cwd: string): string | undefined {
   let dir = resolve(cwd);
   let nearestPackageDir: string | undefined;
@@ -651,7 +611,7 @@ function findWorkspaceTypeScriptDir(cwd: string): string | undefined {
       }
     }
 
-    if (isWorkspaceBoundary(dir)) {
+    if (WORKSPACE_BOUNDARY_FILES.some((marker) => existsSync(join(dir, marker)))) {
       return undefined;
     }
     if (nearestPackageDir === undefined && existsSync(join(dir, 'package.json'))) {
@@ -855,7 +815,7 @@ export async function openTs7Session(
       );
     }
 
-    if (parsed === undefined || configHasNoEmit(tsconfigPath)) {
+    if (parsed === undefined || parsed.compilerOptions?.noEmit === true) {
       return {
         tsconfigPath,
         openedPath: tsconfigPath,
