@@ -54,6 +54,7 @@ import { flamme, generateProject, type FlammePluginOptions } from '@flamme-graph
 import { barrelImports } from './imports.js';
 import { nuxtRoutingPlugin, stampPages } from './pages.js';
 import { clientTemplate, PAYLOAD_KEY } from './template.js';
+import { configureNuxtContentMappers } from './tsconfig.js';
 
 export { nuxtRoutingPlugin, stampPages } from './pages.js';
 export type { FlammeClientConfigContext } from './runtime/setup.js';
@@ -266,21 +267,13 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       const generated = toPosix(relative(nuxt.options.buildDir, runtimeDir));
       tsConfig.include ??= [];
       tsConfig.include.push(`${generated}/**/*.ts`);
-      const mappers = Reflect.get(tsConfig, 'contentMappers');
-      const existing: unknown[] = Array.isArray(mappers) ? mappers : [];
-      const hasFlamme = existing.some(
-        (entry) =>
-          entry === '@flamme-graphql/content-mapper' ||
-          (typeof entry === 'object' &&
-            entry !== null &&
-            Reflect.get(entry, 'package') === '@flamme-graphql/content-mapper'),
-      );
-      if (!hasFlamme) {
-        Reflect.set(tsConfig, 'contentMappers', [
-          ...existing,
-          { package: '@flamme-graphql/content-mapper', extensions: ['.gql', '.graphql'] },
-        ]);
-      }
+      configureNuxtContentMappers({
+        tsConfig,
+        rootDir: root,
+        buildDir: nuxt.options.buildDir,
+        config,
+        ...(options.configFile === undefined ? {} : { configFile: options.configFile }),
+      });
     });
 
     const preparing: unknown = Reflect.get(nuxt.options, '_prepare');

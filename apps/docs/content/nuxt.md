@@ -7,7 +7,7 @@ slug: "nuxt"
 
 # Nuxt
 
-`@flamme-graphql/nuxt` integrates Flamme with Nuxt 5, Nitro 3, and Vue Vapor. It compiles your `.gql` files and `<fragment lang="graphql">` blocks, registers `@flamme-graphql/content-mapper` in Nuxt's generated `tsconfig.json`, isolates clients per SSR request, hydrates via Nuxt's payload, auto-imports composables, and wires `vue-router` data loaders onto Nuxt pages.
+`@flamme-graphql/nuxt` integrates Flamme with Nuxt 5, Nitro 3, and Vue Vapor. It compiles your `.gql` files and `<fragment lang="graphql">` blocks, registers `@flamme-graphql/content-mapper` and `@flamme-graphql/content-mapper/vue-plugin` (alongside `@vue/content-mapper` when installed) in Nuxt's generated `tsconfig.json`, isolates clients per SSR request, hydrates via Nuxt's payload, auto-imports composables, and wires `vue-router` data loaders onto Nuxt pages.
 
 Nuxt keeps ownership of `app/pages/` and your app registers `DataLoaderPlugin` in a Nuxt plugin, following Vue Router's [Nuxt data loaders guide](https://router.vuejs.org/data-loaders/nuxt.html).
 

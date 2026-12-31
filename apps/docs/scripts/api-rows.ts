@@ -392,8 +392,8 @@ export const SECTIONS: readonly SectionDefinition[] = [
     title: '@flamme-graphql/content-mapper/vue-plugin',
     entry: 'packages/content-mapper/src/vue-plugin.ts',
     blurb:
-      '**Node only.** Pure `@vue/content-mapper` codegen plugin that types `<fragment lang="graphql">` ' +
-      'and `<fragment lang="gql">` Vue SFC blocks directly from `schema.graphql`.',
+      '**Node only.** `@vue/content-mapper` codegen plugin that resolves `flamme.config.ts` and ' +
+      'types `<fragment lang="graphql">` and `<fragment lang="gql">` Vue SFC blocks against the project schema.',
   },
 ];
 
