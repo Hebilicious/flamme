@@ -735,3 +735,83 @@ fn empty_vue_files_skip_flm1069_and_unused_fragments_warn_while_emitting_artifac
         response.files.iter().map(|file| &file.path).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn flm1075_accepts_component_prefix_ts_composables_and_colocated_op_helpers() {
+    let dir = std::env::temp_dir().join(format!(
+        "flamme-flm1075-relaxed-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(dir.join("src/components")).expect("components dir");
+    std::fs::create_dir_all(dir.join("src/composables")).expect("composables dir");
+    std::fs::create_dir_all(dir.join("src/queries")).expect("queries dir");
+    std::fs::create_dir_all(dir.join("src/fragments")).expect("fragments dir");
+
+    let write = |rel: &str, content: &str| {
+        let abs = dir.join(rel);
+        std::fs::write(&abs, content).expect("write fixture");
+        flamme_core::extract::SourceFile {
+            relative: rel.into(),
+            absolute: abs.to_string_lossy().replace('\\', "/"),
+            text: content.into(),
+            size: content.len() as u64,
+            mtime_ms: 0.0,
+        }
+    };
+
+    let files = vec![
+        write("src/components/GlobalProjectCard.vue", "<template><div /></template>\n"),
+        write("src/components/OtherCard.vue", "<template><div /></template>\n"),
+        write(
+            "src/components/GlobalProjectCard_Details.gql",
+            "fragment GlobalProjectCard_Details on Species { name }\n",
+        ),
+        write("src/composables/useRelevantRun.ts", "export function useRelevantRun() {}\n"),
+        write(
+            "src/composables/useRelevantRun.gql",
+            "fragment UseRelevantRun on Species { id }\n",
+        ),
+        write(
+            "src/composables/useRelevantRun_Summary.gql",
+            "fragment UseRelevantRunSummary on Species { name }\n",
+        ),
+        write(
+            "src/queries/GetSpecies.gql",
+            "query GetSpecies {\n  species {\n    id\n    ...GlobalProjectCard_Details\n    ...UseRelevantRun\n    ...UseRelevantRunSummary\n    ...InlineHelper\n    ...OrphanWithSidecar\n  }\n}\nfragment InlineHelper on Species { name }\n",
+        ),
+        write("src/fragments/index.ts", "export {};\n"),
+        write("src/fragments/OrphanWithSidecar.d.gql.ts", "export {};\n"),
+        write("src/fragments/OrphanWithSidecar.test.ts", "export {};\n"),
+        write(
+            "src/fragments/OrphanWithSidecar.gql",
+            "fragment OrphanWithSidecar on Species { name }\n",
+        ),
+    ];
+
+    let schema = flamme_core::request::SchemaInput {
+        sdl: "type Species { id: ID! name: String! }\ntype Query { species: Species }".into(),
+        file: "schema.graphql".into(),
+    };
+    let config = flamme_core::RustConfig {
+        project_dir: dir.to_string_lossy().replace('\\', "/"),
+        ..Default::default()
+    };
+    let response = support::compile_with(&files, &config, &schema, Default::default());
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let flm1075_files: Vec<&str> = response
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "FLM1075")
+        .map(|d| d.location.file.as_str())
+        .collect();
+    assert_eq!(
+        flm1075_files,
+        vec!["src/fragments/OrphanWithSidecar.gql"],
+        "{:?}",
+        response.diagnostics
+    );
+}

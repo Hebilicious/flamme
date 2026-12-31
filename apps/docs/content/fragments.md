@@ -7,7 +7,7 @@ slug: "fragments"
 
 # Fragments
 
-A fragment declares the exact GraphQL fields one Vue component renders, either inside a `<fragment lang="graphql">` block in the `.vue` file or in a colocated `.gql` file owned by that component. Parents spread the fragment by name in their own `.gql` file and pass down an opaque `$key` reference without gaining access to the child's fields.
+A fragment declares the exact GraphQL fields one Vue component or TypeScript composable reads, either inside a `<fragment lang="graphql">` block in the `.vue` file or in a colocated `.gql` file owned by that component or composable. Parents spread the fragment by name in their own `.gql` file and pass down an opaque `$key` reference without gaining access to the child's fields.
 
 When you edit a fragment, TypeScript updates the component's types immediately in memory, and every query spreading that fragment recompiles automatically.
 
@@ -47,7 +47,7 @@ const { data } = useFragment(() => props.species, SpriteInfo);
 
 ### Option B: Separate colocated `.gql` file
 
-If you prefer keeping GraphQL in separate files, pair each component and its fragment in a component folder (or as matching flat siblings `Sprite.vue` + `Sprite.gql`):
+If you prefer keeping GraphQL in separate files, pair each component or composable with its fragment in a component folder, as matching flat siblings (`Sprite.vue` + `Sprite.gql`, `useRelevantRun.ts` + `useRelevantRun.gql`), or using a `<Component>_*.gql` prefix (`ProjectCard.vue` + `ProjectCard_Details.gql`):
 
 ```text
 src/components/
@@ -56,14 +56,14 @@ src/components/
     SpriteInfo.gql
 ```
 
-For standalone `.gql` fragments, the compiler enforces 1:1 ownership:
+For standalone `.gql` fragments, the compiler enforces 1:1 ownership (helper fragments co-located in an operation `.gql` file are exempt):
 
-| Rule                      | Diagnostic | Behavior                                                                       |
-| ------------------------- | ---------- | ------------------------------------------------------------------------------ |
-| Owning component required | `FLM1075`  | Every fragment `.gql` needs an owning `.vue` unless `fragmentOwnership: 'off'` |
-| Owner-only imports        | `FLM1076`  | Other components cannot import `./Sprite/SpriteInfo.gql`; reuse `<Sprite />`   |
-| Known spreads             | `FLM1001`  | Spreading an undefined fragment fails validation                               |
-| Reachable fragments       | `FLM1002`  | Warns when a fragment is not reached by any operation (still emits artifacts)  |
+| Rule                   | Diagnostic | Behavior                                                                                                      |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------- |
+| Owning module required | `FLM1075`  | Every standalone fragment `.gql` needs an owning `.vue` or `.ts` composable unless `fragmentOwnership: 'off'` |
+| Owner-only imports     | `FLM1076`  | Other components cannot import `./Sprite/SpriteInfo.gql`; reuse `<Sprite />`                                  |
+| Known spreads          | `FLM1001`  | Spreading an undefined fragment fails validation                                                              |
+| Reachable fragments    | `FLM1002`  | Warns when a fragment is not reached by any operation (still emits artifacts)                                 |
 
 ```graphql:src/components/Sprite/SpriteInfo.gql
 fragment SpriteInfo on Species {

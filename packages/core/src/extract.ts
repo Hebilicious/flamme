@@ -786,15 +786,15 @@ function nameOf(definition: DocumentNode['definitions'][number]): string {
   return '';
 }
 
-/** Parses one candidate into a `RawDocument`, reporting FLM1011 when malformed. */
-function documentFromCandidate(
+/** Parses one candidate into one or more `RawDocument`s, reporting FLM1011, FLM1065, or FLM1064. */
+function documentsFromCandidate(
   candidate: Candidate,
   file: string,
   relativePath: string,
   source: string,
   surface: DocumentSurface,
   diagnostics: Diagnostic[],
-): RawDocument | undefined {
+): RawDocument[] {
   let ast: DocumentNode;
   try {
     ast = parseGraphQL(candidate.text);
@@ -811,23 +811,9 @@ function documentFromCandidate(
         location: where,
       }),
     );
-    return undefined;
+    return [];
   }
-  if (ast.definitions.length !== 1) {
-    const where = locationAt(source, relativePath, candidate.offset);
-    diagnostics.push(
-      createDiagnostic({
-        code: 'FLM1064',
-        severity: 'error',
-        message: `${where.file}:${where.line}:${where.column} a document must contain exactly one operation or fragment, found ${ast.definitions.length}.`,
-        location: where,
-      }),
-    );
-    return undefined;
-  }
-  const definition = ast.definitions[0];
-  const kind = definition === undefined ? undefined : kindOf(definition);
-  if (definition === undefined || kind === undefined) {
+  if (ast.definitions.some((definition) => kindOf(definition) === undefined)) {
     const where = locationAt(source, relativePath, candidate.offset);
     diagnostics.push(
       createDiagnostic({
@@ -837,22 +823,78 @@ function documentFromCandidate(
         location: where,
       }),
     );
-    return undefined;
+    return [];
   }
-  return {
-    name: nameOf(definition),
-    kind,
-    raw: candidate.text,
-    file,
-    relativePath,
-    surface,
-    offset: candidate.offset,
-    start: candidate.sourceOffsets[0] ?? candidate.offset,
-    end: candidate.sourceOffsets[candidate.text.length] ?? candidate.offset,
-    sourceOffsets: candidate.sourceOffsets,
-    ast,
-    source,
-  };
+  const opCount = ast.definitions.filter(
+    (definition) => definition.kind !== 'FragmentDefinition',
+  ).length;
+  const allowMulti = surface === 'file' && opCount <= 1;
+  if (ast.definitions.length === 0 || (ast.definitions.length > 1 && !allowMulti)) {
+    const where = locationAt(source, relativePath, candidate.offset);
+    diagnostics.push(
+      createDiagnostic({
+        code: 'FLM1064',
+        severity: 'error',
+        message: `${where.file}:${where.line}:${where.column} a document must contain exactly one operation or fragment, found ${ast.definitions.length}.`,
+        location: where,
+      }),
+    );
+    return [];
+  }
+  if (ast.definitions.length === 1) {
+    const definition = ast.definitions[0];
+    const kind = definition === undefined ? undefined : kindOf(definition);
+    if (definition === undefined || kind === undefined) {
+      return [];
+    }
+    return [
+      {
+        name: nameOf(definition),
+        kind,
+        raw: candidate.text,
+        file,
+        relativePath,
+        surface,
+        offset: candidate.offset,
+        start: candidate.sourceOffsets[0] ?? candidate.offset,
+        end: candidate.sourceOffsets[candidate.text.length] ?? candidate.offset,
+        sourceOffsets: candidate.sourceOffsets,
+        ast,
+        source,
+      },
+    ];
+  }
+  const out: RawDocument[] = [];
+  for (const definition of ast.definitions) {
+    const kind = kindOf(definition);
+    const loc = definition.loc;
+    if (kind === undefined || loc === undefined) {
+      continue;
+    }
+    const slice = candidate.text.slice(loc.start, loc.end);
+    const subCandidate = plainCandidate(slice, candidate.offset + loc.start);
+    let subAst: DocumentNode;
+    try {
+      subAst = parseGraphQL(subCandidate.text);
+    } catch {
+      continue;
+    }
+    out.push({
+      name: nameOf(definition),
+      kind,
+      raw: subCandidate.text,
+      file,
+      relativePath,
+      surface,
+      offset: subCandidate.offset,
+      start: subCandidate.sourceOffsets[0] ?? subCandidate.offset,
+      end: subCandidate.sourceOffsets[subCandidate.text.length] ?? subCandidate.offset,
+      sourceOffsets: subCandidate.sourceOffsets,
+      ast: subAst,
+      source,
+    });
+  }
+  return out;
 }
 
 /**
@@ -980,9 +1022,8 @@ function extractFile(prepared: PreparedFile, config: ResolvedConfig): FileResidu
 
   if (hasDocumentExtension(extension, documentExtensionsOf(config.routing))) {
     if (source.trim().length > 0) {
-      pushDocument(
-        documents,
-        documentFromCandidate(
+      documents.push(
+        ...documentsFromCandidate(
           plainCandidate(source, 0),
           entry.absolute,
           entry.relative,
@@ -1035,22 +1076,20 @@ function extractFile(prepared: PreparedFile, config: ResolvedConfig): FileResidu
       imports.push(...scanned.imports);
       importedNames.push(...scanned.importedNames);
       for (const candidate of scanned.candidates) {
-        const document = documentFromCandidate(
+        for (const document of documentsFromCandidate(
           candidate,
           target.file,
           target.relativePath,
           target.source,
           'script',
           diagnostics,
-        );
-        if (document === undefined) {
-          continue;
+        )) {
+          if (document.kind === 'query') {
+            diagnostics.push(inlineQueryDiagnostic(document, config, target.source));
+            continue;
+          }
+          documents.push(document);
         }
-        if (document.kind === 'query') {
-          diagnostics.push(inlineQueryDiagnostic(document, config, target.source));
-          continue;
-        }
-        pushDocument(documents, document);
       }
       for (const offset of scanned.unbound) {
         diagnostics.push(unboundTagDiagnostic(target.relativePath, target.source, offset));
@@ -1075,9 +1114,8 @@ function extractFile(prepared: PreparedFile, config: ResolvedConfig): FileResidu
     imports.push(...scanned.imports);
     importedNames.push(...scanned.importedNames);
     for (const candidate of scanned.candidates) {
-      pushDocument(
-        documents,
-        documentFromCandidate(
+      documents.push(
+        ...documentsFromCandidate(
           candidate,
           entry.absolute,
           entry.relative,
@@ -1093,14 +1131,6 @@ function extractFile(prepared: PreparedFile, config: ResolvedConfig): FileResidu
   }
 
   return residue;
-}
-
-/** Appends a document unless it is absent, keeping declaration order. */
-function pushDocument(documents: RawDocument[], document: RawDocument | undefined): void {
-  if (document === undefined) {
-    return;
-  }
-  documents.push(document);
 }
 
 /** The last `stat` of a path, or `undefined` when it cannot be read. */

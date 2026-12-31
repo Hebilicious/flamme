@@ -154,4 +154,65 @@ describe('extraction', () => {
       expect(warning?.severity).toBe('warning');
     });
   });
+
+  describe('multi-definition .gql files and FLM1065-before-FLM1064 ordering', () => {
+    it('extracts an operation plus helper fragments and multi-fragment .gql files with accurate offsets', async () => {
+      const opWithHelpers =
+        'query GetPost($id: ID!) {\n  post(id: $id) { ...PostBody ...PostMeta }\n}\n' +
+        'fragment PostBody on Post { id }\n' +
+        'fragment PostMeta on Post { title }\n';
+      const multiFragments = 'fragment FragA on Post { id }\nfragment FragB on Post { title }\n';
+      const project = await createFixtureProject({
+        'schema.graphql':
+          'type Query { post(id: ID!): Post }\ntype Post { id: ID! title: String! }',
+        'src/GetPost.gql': opWithHelpers,
+        'src/Helpers.graphql': multiFragments,
+      });
+      openProjects.push(project);
+      const config = resolveConfig(
+        { schemaPath: './schema.graphql', include: ['src/**/*.{gql,graphql}'] },
+        project.root,
+      );
+      const result = await extractProject(config);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.documents.map((doc) => `${doc.relativePath}:${doc.kind}:${doc.name}`)).toEqual([
+        'src/GetPost.gql:query:GetPost',
+        'src/GetPost.gql:fragment:PostBody',
+        'src/GetPost.gql:fragment:PostMeta',
+        'src/Helpers.graphql:fragment:FragA',
+        'src/Helpers.graphql:fragment:FragB',
+      ]);
+      const fragB = result.documents.find((doc) => doc.name === 'FragB');
+      expect(fragB?.raw).toBe('fragment FragB on Post { title }');
+      const fragBWhere = locationAt(fragB?.source ?? '', 'src/Helpers.graphql', fragB?.offset ?? 0);
+      expect(fragBWhere.line).toBe(2);
+      expect(fragBWhere.column).toBe(1);
+    });
+
+    it('reports FLM1065 before FLM1064 for multi-definition SDL files and FLM1064 for two-operation files or inline tags', async () => {
+      const project = await createFixtureProject({
+        'schema.graphql':
+          'type Query { post(id: ID!): Post }\ntype Post { id: ID! title: String! }',
+        'src/typedefs.graphql': 'type Extra { id: ID! }\ntype Another { title: String! }\n',
+        'src/two_ops.graphql':
+          'query A { post(id: "1") { id } }\nquery B { post(id: "2") { title } }\n',
+        'src/inline.ts':
+          "import { graphql } from '$flamme';\nexport const both = graphql`fragment A on Post { id } fragment B on Post { title }`;\n",
+      });
+      openProjects.push(project);
+      const config = resolveConfig(
+        { schemaPath: './schema.graphql', include: ['src/**/*.{graphql,ts}'] },
+        project.root,
+      );
+      const result = await extractProject(config);
+      const byFile = result.diagnostics
+        .map((diag) => `${diag.location.file}:${diag.code}`)
+        .toSorted();
+      expect(byFile).toEqual([
+        'src/inline.ts:FLM1064',
+        'src/two_ops.graphql:FLM1064',
+        'src/typedefs.graphql:FLM1065',
+      ]);
+    });
+  });
 });
