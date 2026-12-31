@@ -4,4 +4,6 @@ declare module '*/deferred.gql' {
 	const document: typeof import('./artifacts/Deferred')['default']
 	export { document as Deferred }
 	export default document
+	export type Deferred$result = import('./artifacts/Deferred').Deferred$result
+	export type Deferred$input = import('./artifacts/Deferred').Deferred$input
 }

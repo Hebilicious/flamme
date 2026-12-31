@@ -339,4 +339,90 @@ for (const item of unmasked.search) {
       await project.dispose();
     }
   });
+
+  it('never writes .d.json.ts beside .json introspection schemas and typechecks with resolveJsonModule', async () => {
+    const introspection = {
+      __schema: {
+        queryType: { name: 'Query' },
+        mutationType: null,
+        subscriptionType: null,
+        types: [
+          {
+            kind: 'OBJECT',
+            name: 'Query',
+            fields: [
+              {
+                name: 'status',
+                args: [],
+                type: {
+                  kind: 'NON_NULL',
+                  name: null,
+                  ofType: { kind: 'ENUM', name: 'Status', ofType: null },
+                },
+                isDeprecated: false,
+                deprecationReason: null,
+              },
+            ],
+            interfaces: [],
+          },
+          {
+            kind: 'ENUM',
+            name: 'Status',
+            enumValues: [
+              { name: 'OK', isDeprecated: false, deprecationReason: null },
+              { name: 'FAIL', isDeprecated: false, deprecationReason: null },
+            ],
+          },
+        ],
+        directives: [],
+      },
+    };
+    const project = await createFixtureProject({
+      'schema.json': JSON.stringify(introspection, null, 2),
+      'src/Ping.gql': 'query Ping { status }\n',
+      'src/check.ts': `import schemaJson from '../schema.json';
+import type { Ping$result } from './Ping.gql';
+
+const rootName: string = schemaJson.__schema.queryType.name;
+declare const res: Ping$result;
+const status: 'OK' | 'FAIL' = res.status;
+void rootName;
+void status;
+`,
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          target: 'ES2022',
+          resolveJsonModule: true,
+          allowArbitraryExtensions: true,
+          paths: {
+            '@flamme-graphql/runtime': [RUNTIME_TYPES],
+          },
+        },
+        include: ['src/**/*', '.flamme/**/*.d.graphql.ts', 'schema.json'],
+      }),
+    });
+    try {
+      const config = resolveConfig(
+        { schemaPath: './schema.json', include: ['src/**/*.gql'], fragmentOwnership: 'off' },
+        project.root,
+      );
+      const result = await emitDeclarations(config);
+      expect(existsSync(join(project.root, 'schema.d.json.ts'))).toBe(false);
+      expect(result.written).toContain(join(config.runtimeDir, 'schema.d.graphql.ts'));
+      expect(result.written).toContain(join(project.root, 'src/Ping.d.gql.ts'));
+
+      const { stdout, stderr } = await execFileAsync(process.execPath, [
+        TSC_BIN,
+        '-p',
+        join(project.root, 'tsconfig.json'),
+      ]);
+      expect(`${stdout}${stderr}`.trim()).toBe('');
+    } finally {
+      await project.dispose();
+    }
+  });
 });
