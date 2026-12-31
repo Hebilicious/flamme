@@ -24,7 +24,7 @@ import { isClientDeferredReference, markClientDeferredReference } from '../defer
 import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
 import { mergeScalars, unmarshalScalarValue, type ScalarCodecs } from '../scalars.js';
 import type { FieldRef, ReadContext } from './internal.js';
-import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
+import { evaluateKey, isRecord, keyFieldsForType } from './keys.js';
 import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './list-keys.js';
 
 /** The mutable state of one read, including how to collect dependencies. */
@@ -2238,13 +2238,22 @@ function unmarshalField(
 }
 
 /** Defines an own enumerable writable data property without invoking inherited setters such as `__proto__`. */
-function defineOwnLeafProperty(target: object, key: string, value: unknown): void {
+function defineOwnLeafProperty(target: object, key: PropertyKey, value: unknown): void {
   Object.defineProperty(target, key, {
     value,
     enumerable: true,
     writable: true,
     configurable: true,
   });
+}
+
+/** Own enumerable string and symbol keys of an object leaf. */
+function ownEnumerableKeys(value: object): readonly PropertyKey[] {
+  const names = Object.keys(value);
+  const symbols = Object.getOwnPropertySymbols(value).filter((sym) =>
+    Object.prototype.propertyIsEnumerable.call(value, sym),
+  );
+  return symbols.length === 0 ? names : [...names, ...symbols];
 }
 
 /** Byte-for-byte equality for binary scalar leaves (`ArrayBuffer` and typed-array views). */
@@ -2347,20 +2356,15 @@ function sameLeafValue(
     }
     return true;
   }
-  const leftRec = asRecord(left);
-  const rightRec = asRecord(right);
-  if (leftRec === null || rightRec === null) {
-    return false;
-  }
-  const keys = Object.keys(leftRec);
-  if (keys.length !== Object.keys(rightRec).length) {
+  const keys = ownEnumerableKeys(left);
+  if (keys.length !== ownEnumerableKeys(right).length) {
     return false;
   }
   seen.set(left, right);
   return keys.every(
     (key) =>
-      Object.prototype.hasOwnProperty.call(rightRec, key) &&
-      sameLeafValue(leftRec[key], rightRec[key], seen),
+      Object.prototype.hasOwnProperty.call(right, key) &&
+      sameLeafValue(Reflect.get(left, key), Reflect.get(right, key), seen),
   );
 }
 
@@ -2422,14 +2426,10 @@ function cloneLeafValue(value: unknown, seen = new WeakMap<object, unknown>()): 
     return new Uint8Array(sliced);
   }
   const proto = Reflect.getPrototypeOf(value);
-  const current = asRecord(value);
-  if (current === null) {
-    return value;
-  }
   const out: object = proto === Object.prototype ? {} : Object.create(proto);
   seen.set(value, out);
-  for (const key of Object.keys(current)) {
-    defineOwnLeafProperty(out, key, cloneLeafValue(current[key], seen));
+  for (const key of ownEnumerableKeys(value)) {
+    defineOwnLeafProperty(out, key, cloneLeafValue(Reflect.get(value, key), seen));
   }
   return out;
 }
