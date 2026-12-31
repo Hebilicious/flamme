@@ -1,0 +1,8 @@
+{
+  "summary": "Share compiled fragment selection subtrees across operation artifacts via a typed _sf helper.",
+  "kind": "improvement",
+  "changes": {
+    "core": "patch",
+    "tooling": "patch"
+  }
+}
