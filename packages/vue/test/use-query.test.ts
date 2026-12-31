@@ -463,17 +463,31 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
 
     const transitions: Array<{ readonly name: string | null; readonly fetching: boolean }> = [];
     const syncTransitions: Array<{ readonly name: string | null; readonly fetching: boolean }> = [];
+    const siblingSyncTransitions: Array<{
+      readonly name: string | null;
+      readonly fetching: boolean;
+    }> = [];
     const refetches: Promise<void>[] = [];
     let handle!: ReturnType<typeof useQuery<typeof Info>>;
+    let sibling!: ReturnType<typeof useQuery<typeof Info>>;
 
     const Host = defineComponent({
       setup() {
         handle = useQuery(Info, () => ({ id: 1 }));
+        sibling = useQuery(Info, () => ({ id: 1 }));
         watch(
           [handle.data, handle.fetching],
           ([nextData, nextFetching]) => {
             const name = typeof nextData?.species?.name === 'string' ? nextData.species.name : null;
             syncTransitions.push({ name, fetching: nextFetching });
+          },
+          { flush: 'sync' },
+        );
+        watch(
+          [sibling.data, sibling.fetching],
+          ([nextData, nextFetching]) => {
+            const name = typeof nextData?.species?.name === 'string' ? nextData.species.name : null;
+            siblingSyncTransitions.push({ name, fetching: nextFetching });
           },
           { flush: 'sync' },
         );
@@ -493,12 +507,14 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     expect(resolvers).toHaveLength(1);
     transitions.length = 0;
     syncTransitions.length = 0;
+    siblingSyncTransitions.length = 0;
 
     resolvers[0]!({ data: infoPayload() });
     await flushPromises();
 
     expect(transitions.slice(0, 1)).toEqual([{ name: 'Bulbasaur', fetching: false }]);
     expect(syncTransitions.slice(0, 1)).toEqual([{ name: 'Bulbasaur', fetching: false }]);
+    expect(siblingSyncTransitions.slice(0, 1)).toEqual([{ name: 'Bulbasaur', fetching: false }]);
     expect(refetches).toHaveLength(1);
     expect(resolvers).toHaveLength(2);
 
@@ -508,12 +524,19 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
 
     expect(handle.data.value?.species?.name).toBe('Ivysaur');
     expect(handle.fetching.value).toBe(false);
+    expect(sibling.data.value?.species?.name).toBe('Ivysaur');
+    expect(sibling.fetching.value).toBe(false);
     expect(transitions).toEqual([
       { name: 'Bulbasaur', fetching: false },
       { name: 'Bulbasaur', fetching: true },
       { name: 'Ivysaur', fetching: false },
     ]);
     expect(syncTransitions).toEqual([
+      { name: 'Bulbasaur', fetching: false },
+      { name: 'Bulbasaur', fetching: true },
+      { name: 'Ivysaur', fetching: false },
+    ]);
+    expect(siblingSyncTransitions).toEqual([
       { name: 'Bulbasaur', fetching: false },
       { name: 'Bulbasaur', fetching: true },
       { name: 'Ivysaur', fetching: false },
