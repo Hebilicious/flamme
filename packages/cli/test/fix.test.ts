@@ -102,7 +102,10 @@ type Species {
 
     project.clear();
     expect(await run(['fix', '--dry-run', '--human'], project.io)).toBe(0);
-    expect(project.out.join('\n')).toContain('dry run; 3 fix(es) planned across 3 file(s)');
+    const dryHuman = project.out.join('\n');
+    expect(dryHuman).toContain('dry run; 3 fix(es) planned across 3 file(s)');
+    expect(dryHuman).toContain('src/Toggle.gql  FLM1071');
+    expect(dryHuman).not.toContain('FLM1072');
 
     project.clear();
     expect(await run(['fix'], project.io)).toBe(0);
