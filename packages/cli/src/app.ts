@@ -11,7 +11,7 @@ import type { Readable, Writable } from 'node:stream';
 import { capabilitiesFor, defineApp, ok, runMcpStdio, type App } from '@acid-cat/core-ts';
 
 import * as catalog from './acidcatgen/catalog.js';
-import { FLAMME_SKILL_NAME, flammeSkill } from './skill-bundle.js';
+import { FLAMME_SKILL_NAME, flammeSkill } from './generated/skill-bundle.js';
 import { cliVersion } from './version.js';
 
 /** Runtime context supplied to every Flamme CLI and MCP capability handler. */

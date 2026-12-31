@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Generates and checks the downstream Flamme agent skill (`skills/flamme/`) and the offline
- * `@flamme-graphql/cli` AcidCat skill bundle (`packages/cli/src/skill-bundle.ts`) directly from
- * `apps/docs/content/` and `packages/cli/src/acidcatgen/flamme.acidcat.json`, and verifies that
- * every internal repository-maintainer skill under `.agents/skills/` carries
- * `metadata.internal: true`.
+ * Generates and checks the single-file downstream Flamme agent skill (`skills/flamme/SKILL.md`)
+ * and builds the gitignored offline `@flamme-graphql/cli` AcidCat skill bundle
+ * (`packages/cli/src/generated/skill-bundle.ts`) directly from `apps/docs/content/` and
+ * `packages/cli/src/acidcatgen/flamme.acidcat.json`, and verifies that every internal
+ * repository-maintainer skill under `.agents/skills/` carries `metadata.internal: true`.
  *
- * Usage:  node --experimental-strip-types apps/docs/scripts/skill-sync.ts [--check | --write]
+ * Usage:  node --experimental-strip-types apps/docs/scripts/skill-sync.ts [--check | --write | --bundle]
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,14 +48,15 @@ interface CliCommandSummary {
 }
 
 interface GeneratedSkillArtifacts {
-  readonly skillFiles: Readonly<Record<string, string>>;
+  readonly skillEntry: string;
+  readonly bundleFiles: Readonly<Record<string, string>>;
   readonly cliBundleSource: string;
 }
 
 /** Verification result returned by `checkSkillSync`. */
 export interface SkillSyncResult {
   readonly current: boolean;
-  readonly skillFileCount: number;
+  readonly topicCount: number;
   readonly internalSkillCount: number;
   readonly issues: readonly string[];
 }
@@ -262,6 +263,25 @@ function escapeTableCell(text: string): string {
   return text.replaceAll('|', '\\|').replaceAll(/\s+/g, ' ').trim();
 }
 
+function extractMarkdownSection(markdown: string, heading: string): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const start = lines.findIndex((line) => line.trim() === heading);
+  if (start === -1) {
+    throw new Error(`Missing required section ${JSON.stringify(heading)} in agents-and-ci.md`);
+  }
+  const body: string[] = [];
+  for (let i = start + 1; i < lines.length; i += 1) {
+    const line = lines[i] ?? '';
+    if (/^##\s/.test(line)) break;
+    body.push(line);
+  }
+  const trimmed = body.join('\n').trim();
+  if (trimmed.length === 0) {
+    throw new Error(`Section ${JSON.stringify(heading)} in agents-and-ci.md must not be empty`);
+  }
+  return trimmed;
+}
+
 function buildSkillEntryMarkdown(
   corpus: NormalizedDocsCorpus,
   topics: readonly NormalizedDocsPage[],
@@ -273,6 +293,11 @@ function buildSkillEntryMarkdown(
   if (intro.length === 0) {
     throw new Error('apps/docs/content/index.md must provide a non-empty summary paragraph');
   }
+  const agentsPage = corpus.pages.find((page) => page.slug === 'agents-and-ci');
+  if (agentsPage === undefined) {
+    throw new Error('apps/docs/content/agents-and-ci.md must exist');
+  }
+  const quickReference = extractMarkdownSection(agentsPage.body, '## Quick reference');
 
   const lines: string[] = [
     '---',
@@ -286,8 +311,13 @@ function buildSkillEntryMarkdown(
     '',
     '## Workflow',
     '',
-    '1. Read the matching topic reference under `references/` before editing configuration, GraphQL documents, Vue components, or runtime calls.',
-    '2. Verify changes with the [headless verification loop](references/agents-and-ci.md#headless-verification-loop) using the CLI or MCP tools below.',
+    `1. Verify GraphQL documents, types, and unread fragment fields with \`flamme check\` and \`flamme typecheck\` ([headless verification loop](${base}/agents-and-ci.md#headless-verification-loop)).`,
+    '2. Inspect compiled wire queries, cache keys, and fragment spreads with `flamme explain <name>` and `flamme refs <fragment>`.',
+    '3. When `flamme mcp` is connected, read full offline topic docs via `resources/read` (`skill://flamme/references/<topic>.md`).',
+    '',
+    '## Quick reference',
+    '',
+    quickReference,
     '',
     '## CLI and MCP commands',
     '',
@@ -300,7 +330,7 @@ function buildSkillEntryMarkdown(
     '',
     '## Topic references',
     '',
-    'Each topic below is generated from Flamme documentation. Over `flamme mcp`, read `skill://flamme/SKILL.md` or `skill://flamme/references/<topic>.md` via `resources/list` and `resources/read`.',
+    'Read each topic offline via `flamme mcp` (`skill://flamme/references/<topic>.md`) or online as Markdown:',
   ];
 
   for (const group of GROUP_ORDER) {
@@ -309,10 +339,9 @@ function buildSkillEntryMarkdown(
     lines.push('', `### ${group}`, '');
     for (const page of groupPages) {
       const summary = page.description.trim();
+      const url = `${base}/${page.slug}.md`;
       lines.push(
-        summary.length > 0
-          ? `- [${page.title}](references/${page.slug}.md): ${summary}`
-          : `- [${page.title}](references/${page.slug}.md)`,
+        summary.length > 0 ? `- [${page.title}](${url}): ${summary}` : `- [${page.title}](${url})`,
       );
     }
   }
@@ -320,10 +349,10 @@ function buildSkillEntryMarkdown(
   const packageSlugs = corpus.apiPackages.map((pkg) => `\`${pkg.slug}\``).join(', ');
   lines.push(
     '',
-    '## Online API and error references',
+    '## API and error references',
     '',
     `- Per-package API reference Markdown (${corpus.apiPackages.length} packages: ${packageSlugs}): \`${base}/api-reference/<package>.md\``,
-    `- Per-code diagnostic Markdown (${corpus.errorCodes.length} codes): \`${base}/errors/<CODE>.md\` (index in [Errors](references/errors.md))`,
+    `- Per-code diagnostic Markdown (${corpus.errorCodes.length} codes): \`${base}/errors/<CODE>.md\` (index: [Errors](${base}/errors.md))`,
     '',
   );
 
@@ -394,19 +423,23 @@ async function generateSkillArtifacts(
       return [relPath, formatted];
     }),
   );
-  const skillFiles: Record<string, string> = {};
+  const bundleFiles: Record<string, string> = {};
   for (const [relPath, body] of formattedEntries.toSorted(([left], [right]) =>
     left.localeCompare(right),
   )) {
-    skillFiles[relPath] = body;
+    bundleFiles[relPath] = body;
   }
 
   const cliBundleSource = await formatFile(
-    'packages/cli/src/skill-bundle.ts',
-    buildCliSkillBundleSource(skillFiles),
+    'packages/cli/src/generated/skill-bundle.ts',
+    buildCliSkillBundleSource(bundleFiles),
     tsFormat,
   );
-  return { skillFiles, cliBundleSource };
+  return {
+    skillEntry: bundleFiles['SKILL.md'] ?? '',
+    bundleFiles,
+    cliBundleSource,
+  };
 }
 
 function listFilesRecursive(dir: string, prefix = ''): string[] {
@@ -424,7 +457,7 @@ function listFilesRecursive(dir: string, prefix = ''): string[] {
   return out.toSorted((left, right) => left.localeCompare(right));
 }
 
-/** Verifies internal skill flags, `skills/flamme/`, and `packages/cli/src/skill-bundle.ts` are in sync. */
+/** Verifies internal skill flags and `skills/flamme/SKILL.md` are in sync with docs sources. */
 export async function checkSkillSync(options: SkillSyncOptions = {}): Promise<SkillSyncResult> {
   const root = options.repoRoot ?? defaultRepoRoot;
   const internal = checkInternalSkills(root);
@@ -432,74 +465,69 @@ export async function checkSkillSync(options: SkillSyncOptions = {}): Promise<Sk
   const issues: string[] = [...internal.issues];
 
   const skillDir = resolve(root, 'skills', DOWNSTREAM_SKILL_NAME);
-  const expectedRelPaths = Object.keys(generated.skillFiles).toSorted((left, right) =>
-    left.localeCompare(right),
-  );
   const actualRelPaths = listFilesRecursive(skillDir);
-  const expectedSet = new Set(expectedRelPaths);
-
   for (const relPath of actualRelPaths) {
-    if (!expectedSet.has(relPath)) {
+    if (relPath !== 'SKILL.md') {
       issues.push(`skills/${DOWNSTREAM_SKILL_NAME}/${relPath}: unexpected stale skill file`);
     }
   }
-  for (const relPath of expectedRelPaths) {
-    const targetPath = resolve(skillDir, relPath);
-    const expected = generated.skillFiles[relPath] ?? '';
-    if (!existsSync(targetPath)) {
-      issues.push(`skills/${DOWNSTREAM_SKILL_NAME}/${relPath}: missing generated file`);
-      continue;
-    }
-    const actual = readFileSync(targetPath, 'utf8');
-    if (actual !== expected) {
-      issues.push(`skills/${DOWNSTREAM_SKILL_NAME}/${relPath}: drifted from apps/docs/content/`);
-    }
-  }
 
-  const cliBundlePath = resolve(root, 'packages/cli/src/skill-bundle.ts');
-  if (!existsSync(cliBundlePath)) {
-    issues.push('packages/cli/src/skill-bundle.ts: missing generated CLI skill bundle');
+  const entryPath = resolve(skillDir, 'SKILL.md');
+  if (!existsSync(entryPath)) {
+    issues.push(`skills/${DOWNSTREAM_SKILL_NAME}/SKILL.md: missing generated file`);
   } else {
-    const actualBundle = readFileSync(cliBundlePath, 'utf8');
-    if (actualBundle !== generated.cliBundleSource) {
-      issues.push(
-        'packages/cli/src/skill-bundle.ts: drifted from skills/flamme/ and apps/docs/content/',
-      );
+    const actual = readFileSync(entryPath, 'utf8');
+    if (actual !== generated.skillEntry) {
+      issues.push(`skills/${DOWNSTREAM_SKILL_NAME}/SKILL.md: drifted from apps/docs/content/`);
     }
   }
 
   return {
     current: issues.length === 0,
-    skillFileCount: expectedRelPaths.length,
+    topicCount: Object.keys(generated.bundleFiles).length - 1,
     internalSkillCount: internal.count,
     issues,
   };
 }
 
-/** Regenerates `skills/flamme/` and `packages/cli/src/skill-bundle.ts` from single-source docs. */
+/** Regenerates the committed `skills/flamme/SKILL.md` entry point from single-source docs. */
 export async function writeSkillSync(options: SkillSyncOptions = {}): Promise<{
-  readonly skillFileCount: number;
+  readonly topicCount: number;
 }> {
   const root = options.repoRoot ?? defaultRepoRoot;
   const generated = await generateSkillArtifacts({ repoRoot: root });
   const skillDir = resolve(root, 'skills', DOWNSTREAM_SKILL_NAME);
   rmSync(skillDir, { recursive: true, force: true });
-  for (const [relPath, body] of Object.entries(generated.skillFiles)) {
-    const fullPath = resolve(skillDir, relPath);
-    mkdirSync(dirname(fullPath), { recursive: true });
-    writeFileSync(fullPath, body, 'utf8');
-  }
-  const cliBundlePath = resolve(root, 'packages/cli/src/skill-bundle.ts');
+  mkdirSync(skillDir, { recursive: true });
+  writeFileSync(resolve(skillDir, 'SKILL.md'), generated.skillEntry, 'utf8');
+  return { topicCount: Object.keys(generated.bundleFiles).length - 1 };
+}
+
+/** Generates the gitignored offline CLI MCP skill bundle (`packages/cli/src/generated/skill-bundle.ts`). */
+export async function writeSkillBundle(options: SkillSyncOptions = {}): Promise<{
+  readonly resourceCount: number;
+}> {
+  const root = options.repoRoot ?? defaultRepoRoot;
+  const generated = await generateSkillArtifacts({ repoRoot: root });
+  const cliBundlePath = resolve(root, 'packages/cli/src/generated/skill-bundle.ts');
   mkdirSync(dirname(cliBundlePath), { recursive: true });
   writeFileSync(cliBundlePath, generated.cliBundleSource, 'utf8');
-  return { skillFileCount: Object.keys(generated.skillFiles).length };
+  return { resourceCount: Object.keys(generated.bundleFiles).length };
 }
 
 async function main(): Promise<void> {
-  if (process.argv.slice(2).includes('--write')) {
-    const { skillFileCount } = await writeSkillSync();
+  const args = new Set(process.argv.slice(2));
+  if (args.has('--bundle')) {
+    const { resourceCount } = await writeSkillBundle();
     console.log(
-      `skill-sync: wrote ${skillFileCount} skill files to skills/${DOWNSTREAM_SKILL_NAME}/ and packages/cli/src/skill-bundle.ts`,
+      `skill-bundle: wrote ${resourceCount} offline MCP resources to packages/cli/src/generated/skill-bundle.ts`,
+    );
+    return;
+  }
+  if (args.has('--write')) {
+    const { topicCount } = await writeSkillSync();
+    console.log(
+      `skill-sync: wrote skills/${DOWNSTREAM_SKILL_NAME}/SKILL.md (${topicCount} indexed topics)`,
     );
     return;
   }
@@ -513,7 +541,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   console.log(
-    `skill-sync: ok (${result.skillFileCount} downstream skill files, ${result.internalSkillCount} internal skills marked internal)`,
+    `skill-sync: ok (skills/${DOWNSTREAM_SKILL_NAME}/SKILL.md, ${result.topicCount} indexed topics, ${result.internalSkillCount} internal skills marked internal)`,
   );
 }
 

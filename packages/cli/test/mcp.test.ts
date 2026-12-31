@@ -10,7 +10,7 @@ import { MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_KEY } from '@acid-cat/spec-t
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/index.js';
-import { flammeSkill } from '../src/skill-bundle.js';
+import { flammeSkill } from '../src/generated/skill-bundle.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
@@ -494,10 +494,10 @@ describe('flamme mcp', () => {
       const skillDir = resolvePath(
         fileURLToPath(new URL('../../../skills/flamme', import.meta.url)),
       );
-      const [diskSkillMd, diskGettingStarted] = await Promise.all([
-        readFile(join(skillDir, 'SKILL.md'), 'utf8'),
-        readFile(join(skillDir, 'references/getting-started.md'), 'utf8'),
-      ]);
+      const diskSkillMd = await readFile(join(skillDir, 'SKILL.md'), 'utf8');
+      const bundledGettingStarted = flammeSkill.files['references/getting-started.md'];
+      expect(typeof bundledGettingStarted).toBe('string');
+      expect(bundledGettingStarted).toContain('# Getting started');
 
       const parsedDiskSkill = parseSkill({ 'SKILL.md': diskSkillMd });
       expect(parsedDiskSkill.frontmatter).toEqual(flammeSkill.frontmatter);
@@ -521,7 +521,7 @@ describe('flamme mcp', () => {
           {
             uri: 'skill://flamme/references/getting-started.md',
             mimeType: 'text/markdown',
-            text: diskGettingStarted,
+            text: bundledGettingStarted,
           },
         ],
       });

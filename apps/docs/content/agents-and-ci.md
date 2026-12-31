@@ -192,11 +192,21 @@ pnpm exec flamme mcp
 
 Every tool carries MCP hint annotations (`readOnlyHint`, `idempotentHint`) and returns typed JSON results with `isError: true` on negative check verdicts or declared failures.
 
-`flamme mcp` also serves Flamme's bundled downstream agent skill (`skill://flamme/SKILL.md` and topic references under `skill://flamme/references/<topic>.md`) offline from `@flamme-graphql/cli` under MCP revision `2026-07-28` (`server/discover`, `resources/list`, `resources/read`, and the `io.modelcontextprotocol/skills` `skills/list` and `skills/get` extension). To install the same skill directly into a coding agent without MCP, run:
+`flamme mcp` also serves Flamme's bundled downstream agent skill (`skill://flamme/SKILL.md` plus all topic references under `skill://flamme/references/<topic>.md`) offline from `@flamme-graphql/cli` under MCP revision `2026-07-28` (`server/discover`, `resources/list`, `resources/read`, and the `io.modelcontextprotocol/skills` `skills/list` and `skills/get` extension). To install the concise `SKILL.md` entry directly into a coding agent without MCP, run:
 
 ```bash
 pnpm dlx skills add Hebilicious/flamme
 ```
+
+## Quick reference
+
+- **Client setup:** Create the client with `createFlamme({ fetch, keys: cacheKeys, defaultKeys })` from `@flamme-graphql/vue` and `virtual:flamme/runtime`, and install `flamme.plugin` via `app.use(flamme.plugin)`.
+- **Queries and mutations:** Import `.gql` files directly as default exports and pass them to `useQuery(Doc, variables?)` or `useMutation(Doc)` from `@flamme-graphql/vue`. For optimistic updates with automatic rollback on error, pass `optimistic` to `mutate({ variables, optimistic })`.
+- **Colocated fragments and fragment arguments:** Define component fragments in a `<fragment lang="graphql">` SFC block or a sibling `ComponentName.gql` file (1:1 ownership per component). Parameterized fragments use native GraphQL fragment arguments (`fragment Foo($limit: Int = 2) on Book { ... }`, spread with `...Foo(limit: 3)`). Accept masked references with `defineProps({ prop: fragmentProp(Fragment) })` and unmask with `useFragment(() => props.prop, Fragment)`.
+- **Declarative list updates:** Annotate list fields with `@list(name: "MyList")` and spread `...MyList_insert`, `_remove`, `_upsert`, or `_toggle` (with optional `@prepend` / `@append`) inside a mutation's returned record selection so the cache updates without refetching.
+- **Pagination:** Annotate Relay connection or offset fields with `@paginate` (or `@paginate(name: "...")`) in the query so `useQuery` exposes `loadNextPage()` and `loadingNextPage` (plus `loadPreviousPage()`, `hasNextPage`, `hasPreviousPage`, `loadingPreviousPage`, and `pageInfo` for cursor connections). Inspect compiled wire queries with `flamme explain <name>` when schemas restrict connection arguments.
+- **SSR and hydration:** Create a fresh `createFlamme()` per request and call `flamme.dispose()` in `finally`. Prefetch with `await flamme.client.query(Doc)` (or `useAwaitedQuery`) before `renderToString(app)`, serialize with `flamme.client.serialize()`, and hydrate in the browser via `createFlamme({ ..., hydrate: snapshot })` so initial mount issues 0 requests.
+- **Testing:** Use `createMockClient` and `mockFragment` from `@flamme-graphql/runtime/testing`, or import them alongside `mountWithFlamme` from `@flamme-graphql/vue/testing`.
 
 ## Structured JSON output
 

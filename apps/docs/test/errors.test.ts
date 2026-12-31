@@ -140,7 +140,7 @@ function extractEmittedCodes(): Map<string, Set<Subsystem>> {
 
   for (const file of [...rustFiles, ...tsFiles]) {
     const rel = relative(REPO_ROOT, file).replace(/\\/gu, '/');
-    if (rel === 'packages/cli/src/skill-bundle.ts') {
+    if (rel === 'packages/cli/src/generated/skill-bundle.ts') {
       continue;
     }
     const isRust = file.endsWith('.rs');

@@ -733,26 +733,42 @@ try {
       `Packed flamme mcp resources/list missing expected skill URIs: ${[...listedUris].join(', ')}`,
     );
   }
-  for (const [id, expectedUri, expectedFile] of [
-    [2, 'skill://flamme/SKILL.md', join(ROOT, 'skills', 'flamme', 'SKILL.md')],
-    [
-      3,
-      'skill://flamme/references/agents-and-ci.md',
-      join(ROOT, 'skills', 'flamme', 'references', 'agents-and-ci.md'),
-    ],
-  ] as const) {
-    const readResult = byId.get(id)?.['result'];
-    const contents =
-      isRecord(readResult) && Array.isArray(readResult['contents']) ? readResult['contents'] : [];
-    const first = contents[0];
-    const returnedUri = isRecord(first) && typeof first['uri'] === 'string' ? first['uri'] : '';
-    const text = isRecord(first) && typeof first['text'] === 'string' ? first['text'] : '';
-    const expectedText = readFileSync(expectedFile, 'utf8');
-    if (returnedUri !== expectedUri || text !== expectedText) {
-      throw new Error(
-        `Packed flamme mcp resources/read (id=${id}) returned uri=${JSON.stringify(returnedUri)} (expected ${JSON.stringify(expectedUri)}) or mismatched Markdown bytes`,
-      );
-    }
+  const expectedSkillMd = readFileSync(join(ROOT, 'skills', 'flamme', 'SKILL.md'), 'utf8');
+  const readSkillResult = byId.get(2)?.['result'];
+  const skillContents =
+    isRecord(readSkillResult) && Array.isArray(readSkillResult['contents'])
+      ? readSkillResult['contents']
+      : [];
+  const skillFirst = skillContents[0];
+  const skillUri =
+    isRecord(skillFirst) && typeof skillFirst['uri'] === 'string' ? skillFirst['uri'] : '';
+  const skillText =
+    isRecord(skillFirst) && typeof skillFirst['text'] === 'string' ? skillFirst['text'] : '';
+  if (skillUri !== 'skill://flamme/SKILL.md' || skillText !== expectedSkillMd) {
+    throw new Error(
+      `Packed flamme mcp resources/read (id=2) returned uri=${JSON.stringify(skillUri)} or mismatched SKILL.md bytes`,
+    );
+  }
+
+  const readRefResult = byId.get(3)?.['result'];
+  const refContents =
+    isRecord(readRefResult) && Array.isArray(readRefResult['contents'])
+      ? readRefResult['contents']
+      : [];
+  const refFirst = refContents[0];
+  const refUri = isRecord(refFirst) && typeof refFirst['uri'] === 'string' ? refFirst['uri'] : '';
+  const refText =
+    isRecord(refFirst) && typeof refFirst['text'] === 'string' ? refFirst['text'] : '';
+  if (
+    refUri !== 'skill://flamme/references/agents-and-ci.md' ||
+    refText === expectedSkillMd ||
+    !refText.startsWith('# For agents and CI\n') ||
+    !refText.includes('flamme mcp') ||
+    refText.includes(':::')
+  ) {
+    throw new Error(
+      `Packed flamme mcp resources/read (id=3) returned invalid offline reference uri=${JSON.stringify(refUri)}`,
+    );
   }
 
   if (hostTarget !== undefined) {

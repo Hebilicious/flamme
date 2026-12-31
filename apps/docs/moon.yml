@@ -131,13 +131,17 @@ tasks:
       - 'scripts/skill-sync.ts'
       - 'scripts/build-content.ts'
       - 'scripts/site-origin.ts'
+      - 'scripts/figures.mjs'
+      - 'scripts/twoslash.ts'
+      - 'content-source/site.mjs'
+      - 'src/agent-prompt.ts'
+      - 'src/fragment-tokens.ts'
       - 'content/*.md'
       - 'content/errors/*.md'
       - 'content/api-reference/*.md'
       - '/.agents/skills/*/SKILL.md'
       - '/skills/flamme/**/*'
       - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
-      - '/packages/cli/src/skill-bundle.ts'
       - '/.oxfmtrc.json'
   skill-sync-write:
     command: 'node'
@@ -228,7 +232,6 @@ tasks:
       - '/.agents/skills/*/SKILL.md'
       - '/skills/flamme/**/*'
       - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
-      - '/packages/cli/src/skill-bundle.ts'
     options:
       mergeArgs: 'replace'
     args:
