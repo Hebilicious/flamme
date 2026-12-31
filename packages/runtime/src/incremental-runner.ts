@@ -339,7 +339,7 @@ export async function consumePatches(
           announcedDeferredOccurrences(ctx.artifact, queryVars, targets),
         );
       }
-      if (outcome.missingPath) {
+      if (DEV && outcome.missingPath) {
         devWarn(
           `The incremental patch at [${patch.path.join(', ')}] (label "${wireLabel ?? '?'}") found no record to write, so its fields stay absent.`,
           'the cache no longer holds that path: a reset or an eviction happened while the response was streaming',

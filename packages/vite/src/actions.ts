@@ -806,12 +806,19 @@ function watchArtifacts(
 }
 
 /** `false` for a companion the compiler derived from a document, such as a fragment's refetch query. */
-function isAuthored(record: ArtifactRecord): boolean {
-  return record.source === undefined || record.file?.endsWith(record.source) !== false;
+function isAuthored(record: ArtifactRecord, projectDir: string): boolean {
+  if (record.source === undefined || record.file === undefined) {
+    return true;
+  }
+  return resolve(record.file) === resolve(projectDir, record.source);
 }
 
 /** Builds the JS module for a `.gql`/`.graphql` file matching `@flamme-graphql/content-mapper`'s export surface. */
-function buildDocumentModule(state: PluginState, records: readonly ArtifactRecord[]): string {
+function buildDocumentModule(
+  state: PluginState,
+  records: readonly ArtifactRecord[],
+  projectDir: string,
+): string {
   const lines: string[] = [];
   const specOf = (record: ArtifactRecord): string => {
     const rel = emittedArtifactPath(record.client, record.artifactFile);
@@ -828,7 +835,7 @@ function buildDocumentModule(state: PluginState, records: readonly ArtifactRecor
       lines.push(`export { ${helpers.join(', ')} } from '${spec}';`);
     }
   }
-  const authored = records.filter(isAuthored);
+  const authored = records.filter((record) => isAuthored(record, projectDir));
   const operations = authored.filter((record) => record.kind !== 'fragment');
   const fragments = authored.filter((record) => record.kind === 'fragment');
   if (operations.length === 1 && operations[0] !== undefined) {
@@ -844,10 +851,11 @@ function serveDocumentFile(
   state: PluginState,
   context: TransformContextLike,
   file: string,
+  config: ResolvedConfig,
 ): TransformOutput {
   const records = state.index.allByFile(file);
   if (records.length === 0) {
-    return isSchemaFile(state.config, file) ? { code: 'export {};\n', map: null } : null;
+    return isSchemaFile(config, file) ? { code: 'export {};\n', map: null } : null;
   }
   if (!isVirtualMode(state)) {
     watchArtifacts(
@@ -856,7 +864,7 @@ function serveDocumentFile(
       records.map((record) => record.name),
     );
   }
-  return { code: buildDocumentModule(state, records), map: null };
+  return { code: buildDocumentModule(state, records, config.projectDir), map: null };
 }
 
 /**
@@ -954,7 +962,7 @@ export async function runTransform(
   }
   if (hasDocumentExtension(file, documentExtensionsOf(state.config.routing))) {
     await ensureLazyPrepared(state);
-    return serveDocumentFile(state, context, file);
+    return serveDocumentFile(state, context, file, state.config);
   }
   if (!/\.(vue|ts|tsx|js|jsx|mts|mjs|cts)$/.test(file)) {
     return null;
@@ -1260,7 +1268,7 @@ export async function runLoad(
           records.map((record) => record.name),
         );
       }
-      return buildDocumentModule(state, records);
+      return buildDocumentModule(state, records, state.config.projectDir);
     }
     if (isSchemaFile(state.config, file)) {
       return 'export {};\n';

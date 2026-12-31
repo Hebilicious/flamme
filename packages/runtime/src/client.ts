@@ -74,13 +74,17 @@ import {
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
-const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
-
 type ViteImportMeta = ImportMeta & {
-  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+  readonly env?: { readonly DEV?: boolean; readonly PROD?: boolean; readonly SSR?: boolean };
 };
+
+const DEV: boolean =
+  ((import.meta as ViteImportMeta).env !== undefined &&
+    (import.meta as ViteImportMeta).env!.DEV === true) ||
+  ((import.meta as ViteImportMeta).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 
 const BROWSER_PROD =
   (import.meta as ViteImportMeta).env?.PROD === true &&
@@ -385,7 +389,7 @@ export class Client {
       requests.abortAll();
       for (const store of Array.from(stores)) {
         store.clearRetainedData();
-        if (store.kind === 'query' && store.subscriberCount > 0) {
+        if (store.kind === 'query' && store.subscriberCount > 0 && store.enabled) {
           void store.send().catch(() => undefined);
         }
       }
@@ -420,6 +424,7 @@ export class Client {
       ...(options.variables === undefined ? {} : { variables: options.variables }),
       ...(options.initialValue === undefined ? {} : { initialValue: options.initialValue }),
       ...(options.fetching === undefined ? {} : { fetching: options.fetching }),
+      ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
       ...(options.policy === undefined ? {} : { policy: options.policy }),
       ...(options.reference === undefined ? {} : { reference: options.reference }),
     });
@@ -1418,10 +1423,12 @@ export class Client {
     }
     const refetch = companion.refetch;
     if (refetch === undefined) {
-      devWarn(
-        `A page request was made for "${companion.name}", which has no @paginate field (FLM4004).`,
-        'add @paginate(mode: Infinite) to the connection field the fragment reads',
-      );
+      if (DEV) {
+        devWarn(
+          `A page request was made for "${companion.name}", which has no @paginate field (FLM4004).`,
+          'add @paginate(mode: Infinite) to the connection field the fragment reads',
+        );
+      }
       return;
     }
 
@@ -1683,6 +1690,8 @@ export interface ObserveOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  /** Whether automatic background refetches are allowed for this observed store. Default `true`. */
+  readonly enabled?: boolean | (() => boolean);
   readonly policy?: CachePolicy;
   /** The fragment reference a fragment store reads through (§5.3, additive). */
   readonly reference?: FragmentReference;
@@ -1886,6 +1895,7 @@ function createWindowRefetchCoordinator(options: {
       if (
         store.kind === 'query' &&
         store.subscriberCount > 0 &&
+        store.enabled &&
         !store.state.fetching &&
         predicate(store)
       ) {
@@ -2128,10 +2138,12 @@ async function fetchPage(
   assertAlive(client, member ?? (direction === 'forward' ? 'fetchNextPage' : 'fetchPreviousPage'));
   const refetch = artifact.refetch;
   if (refetch === undefined) {
-    devWarn(
-      `A page request was made for "${artifact.name}", which has no @paginate field (FLM4004).`,
-      'add @paginate(mode: SinglePage) to the connection field the document reads',
-    );
+    if (DEV) {
+      devWarn(
+        `A page request was made for "${artifact.name}", which has no @paginate field (FLM4004).`,
+        'add @paginate(mode: SinglePage) to the connection field the document reads',
+      );
+    }
     return;
   }
   const mode = refetch.mode;
@@ -2401,7 +2413,13 @@ function abortReasonOf(signal: AbortSignal): unknown {
 
 function resolveFragmentReference(artifact: Artifact, value: unknown): FragmentReference | null {
   const unwrapped = unwrapFragmentReference(artifact, value);
-  if (unwrapped.ref === null && !unwrapped.excluded && value !== null && value !== undefined) {
+  if (
+    DEV &&
+    unwrapped.ref === null &&
+    !unwrapped.excluded &&
+    value !== null &&
+    value !== undefined
+  ) {
     devWarn(
       `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
       'read the fragment through the ` $fragments` entry the parent result carries',
