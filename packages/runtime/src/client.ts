@@ -2403,7 +2403,13 @@ function abortReasonOf(signal: AbortSignal): unknown {
 
 function resolveFragmentReference(artifact: Artifact, value: unknown): FragmentReference | null {
   const unwrapped = unwrapFragmentReference(artifact, value);
-  if (DEV && unwrapped.ref === null && !unwrapped.excluded && value !== null && value !== undefined) {
+  if (
+    DEV &&
+    unwrapped.ref === null &&
+    !unwrapped.excluded &&
+    value !== null &&
+    value !== undefined
+  ) {
     devWarn(
       `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
       'read the fragment through the ` $fragments` entry the parent result carries',
