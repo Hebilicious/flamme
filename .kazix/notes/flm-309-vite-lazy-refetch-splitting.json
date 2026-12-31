@@ -1,0 +1,9 @@
+{
+  "summary": "Annotate emitted _sel and _sf calls with /* @__PURE__ */, mark virtual artifact modules side-effect-free, and omit synthetic refetch companions from .gql module re-exports so Vite 8 keeps *_Refetch_Query chunks lazy.",
+  "kind": "fix",
+  "changes": {
+    "core": "patch",
+    "vite": "patch",
+    "tooling": "patch"
+  }
+}
