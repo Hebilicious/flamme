@@ -9,7 +9,7 @@
  * (`cacheParams.disableSubscriptions`), and a torn-down request does not install one at all.
  */
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
-import { isStaleRequest, requestStateOf } from '../pipeline.js';
+import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from '../reader.js';
 import { requiredNullError } from '../required.js';
 import { clientDeferredTrackerIfActive, subscribeClientStreamedDeferred } from '../client.js';
@@ -34,9 +34,6 @@ export function queryPlugin(): ClientPlugin {
       }
 
       const syncFromCache = (fromStreamEvent: boolean): void => {
-        if (isStaleRequest(ctx)) {
-          return;
-        }
         const tracker = clientDeferredTrackerIfActive(ctx.client);
         const queryKey = `${artifact.hash}::${stableStringify(state.storeVariables)}`;
         const queryDeferred =
