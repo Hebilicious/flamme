@@ -5,7 +5,7 @@
  * and disposes the per-request Flamme container on request completion or error across both Node
  * and pure Web/H3 runtimes.
  */
-import { disposeNuxtRequest, wrapNuxtStreamingResponse } from './streaming.js';
+import { disposeNuxtRequest, hasNodeResponse, wrapNuxtStreamingResponse } from './streaming.js';
 
 export default async function flammeStreamingMiddleware(
   event: unknown,
@@ -15,7 +15,9 @@ export default async function flammeStreamingMiddleware(
     const result = await next();
     return wrapNuxtStreamingResponse(result, event);
   } catch (error) {
-    disposeNuxtRequest(event);
+    if (!hasNodeResponse(event)) {
+      disposeNuxtRequest(event);
+    }
     throw error;
   }
 }
