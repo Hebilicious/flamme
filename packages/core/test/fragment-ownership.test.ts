@@ -285,6 +285,14 @@ describe('fragment ownership (FLM1075 / FLM1076)', () => {
       ]),
     ).toBe('/app/src/composables/useRelevantRun.ts');
 
+    expect(
+      resolveFragmentOwner('/app/src/mixed/useRelevantRun.gql', [
+        '/app/src/mixed/UseRelevantRun.vue',
+        '/app/src/mixed/Other.vue',
+        '/app/src/mixed/useRelevantRun.ts',
+      ]),
+    ).toBe('/app/src/mixed/useRelevantRun.ts');
+
     const dir = await makeTempProject({
       'schema.graphql': SCHEMA,
       'src/components/App.vue': '<template><div /></template>\n',

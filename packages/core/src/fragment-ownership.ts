@@ -50,27 +50,21 @@ function ownerStemOf(filePath: string): string {
 function findMatchingOwner(
   fragmentStem: string,
   candidates: readonly string[],
+  caseInsensitive: boolean,
 ): string | undefined {
-  const fragmentLower = fragmentStem.toLowerCase();
+  const fragmentLower = caseInsensitive ? fragmentStem.toLowerCase() : fragmentStem;
   let best: string | undefined;
   let bestLen = 0;
-  let bestExact = false;
   for (const candidate of candidates) {
     const ownerStem = ownerStemOf(candidate);
     if (ownerStem.length === 0) {
       continue;
     }
-    const exact = fragmentStem === ownerStem || fragmentStem.startsWith(`${ownerStem}_`);
-    const ownerLower = ownerStem.toLowerCase();
-    const matched =
-      exact || fragmentLower === ownerLower || fragmentLower.startsWith(`${ownerLower}_`);
-    if (
-      matched &&
-      (ownerStem.length > bestLen || (ownerStem.length === bestLen && exact && !bestExact))
-    ) {
+    const ownerKey = caseInsensitive ? ownerStem.toLowerCase() : ownerStem;
+    const matched = fragmentLower === ownerKey || fragmentLower.startsWith(`${ownerKey}_`);
+    if (matched && ownerStem.length > bestLen) {
       best = candidate;
       bestLen = ownerStem.length;
-      bestExact = exact;
     }
   }
   return best;
@@ -91,13 +85,21 @@ export function resolveFragmentOwner(
   );
   const stem = basename(fragmentFile, extname(fragmentFile));
 
-  const vueMatch = findMatchingOwner(stem, vueFiles);
-  if (vueMatch !== undefined) {
-    return vueMatch;
+  const exactVue = findMatchingOwner(stem, vueFiles, false);
+  if (exactVue !== undefined) {
+    return exactVue;
   }
-  const tsMatch = findMatchingOwner(stem, tsFiles);
-  if (tsMatch !== undefined) {
-    return tsMatch;
+  const exactTs = findMatchingOwner(stem, tsFiles, false);
+  if (exactTs !== undefined) {
+    return exactTs;
+  }
+  const foldedVue = findMatchingOwner(stem, vueFiles, true);
+  if (foldedVue !== undefined) {
+    return foldedVue;
+  }
+  const foldedTs = findMatchingOwner(stem, tsFiles, true);
+  if (foldedTs !== undefined) {
+    return foldedTs;
   }
   if (vueFiles.length === 1) {
     return vueFiles[0];
