@@ -1,8 +1,14 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
+
+const execFileAsync = promisify(execFile);
+const TSC_BIN = resolve(import.meta.dirname, '../../../node_modules/typescript/bin/tsc');
+const RUNTIME_TYPES = resolve(import.meta.dirname, '../../runtime/dist/public.d.ts');
 
 import { resolveConfig } from '../src/config.js';
 import { emitDeclarations, emitProjectDeclaration } from '../src/declarations.js';
@@ -93,6 +99,108 @@ describe('declaration sidecars', () => {
       expect(operationDts).toContain('type Status$options = "OK" | "FAIL";');
       expect(operationDts).toContain('readonly status: Status$options;');
       expect(operationDts).not.toContain('app-api/schema.graphql');
+    } finally {
+      await project.dispose();
+    }
+  });
+
+  it('typechecks cross-file concrete-subtype spreads on unkeyed and keyed interfaces', async () => {
+    const project = await createFixtureProject({
+      'schema.graphql': `interface ProjectLike {
+  name: String!
+}
+type GlobalProject implements ProjectLike {
+  id: ID!
+  name: String!
+  projectRoot: String!
+}
+type LocalProject implements ProjectLike {
+  id: ID!
+  name: String!
+}
+interface KeyedNode {
+  id: ID!
+}
+type Article implements KeyedNode {
+  id: ID!
+  title: String!
+}
+type Video implements KeyedNode {
+  id: ID!
+  duration: Int!
+}
+type Query {
+  projects: [ProjectLike!]!
+  nodes: [KeyedNode!]!
+}
+`,
+      'src/GlobalProjectCard.gql':
+        'fragment GlobalProjectCard on GlobalProject { id projectRoot }\n',
+      'src/ArticleCard.gql': 'fragment ArticleCard on Article { title }\n',
+      'src/Dashboard.gql': `query Dashboard {
+  projects {
+    __typename
+    ...GlobalProjectCard
+  }
+  nodes {
+    __typename
+    ...ArticleCard
+  }
+}
+`,
+      'src/check.ts': `import type { Dashboard$result } from './Dashboard.gql';
+import type { GlobalProjectCard$key } from './GlobalProjectCard.gql';
+import type { ArticleCard$key } from './ArticleCard.gql';
+
+declare const data: Dashboard$result;
+declare function useGlobal(key: GlobalProjectCard$key): void;
+declare function useArticle(key: ArticleCard$key): void;
+
+for (const project of data.projects) {
+  if (project.__typename === 'GlobalProject') {
+    useGlobal(project);
+  } else {
+    // @ts-expect-error non-matching implementor must not carry GlobalProjectCard
+    useGlobal(project);
+  }
+}
+
+for (const node of data.nodes) {
+  if (node.__typename === 'Article') {
+    useArticle(node);
+  } else {
+    // @ts-expect-error non-matching implementor must not carry ArticleCard
+    useArticle(node);
+  }
+}
+`,
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          noEmit: true,
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          target: 'ES2022',
+          allowArbitraryExtensions: true,
+          paths: {
+            '@flamme-graphql/runtime': [RUNTIME_TYPES],
+          },
+        },
+        include: ['src/**/*', '*.d.graphql.ts'],
+      }),
+    });
+    try {
+      const config = resolveConfig(
+        { schemaPath: './schema.graphql', include: ['src/**/*.gql'], fragmentOwnership: 'off' },
+        project.root,
+      );
+      await emitDeclarations(config);
+      const { stdout, stderr } = await execFileAsync(process.execPath, [
+        TSC_BIN,
+        '-p',
+        join(project.root, 'tsconfig.json'),
+      ]);
+      expect(`${stdout}${stderr}`.trim()).toBe('');
     } finally {
       await project.dispose();
     }
