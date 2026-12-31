@@ -17,10 +17,22 @@ export function localFirstKey(name: string): InjectionKey<LocalFirst> {
 
 let opaqueStoreSeq = 0;
 
+/** Computes a non-reversible 64-bit hex digest so header credentials never appear in store keys or DevTools snapshots. */
+function hashHeaderSignature(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ code, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 /**
  * The registry key of an observed document: `${hash}::${stable variables}` (§5.6's dedupe key),
- * isolated with an opaque suffix when `context` is supplied or a case-insensitive header suffix
- * when `headers` is supplied.
+ * isolated with an opaque suffix when `context` is supplied or an opaque header digest when
+ * `headers` is supplied.
  */
 export function storeKey(
   artifact: Artifact,
@@ -39,7 +51,7 @@ export function storeKey(
   const normalized = Object.fromEntries(
     Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
   );
-  return `${base}::hdr:${stableStringify(normalized)}`;
+  return `${base}::hdr:${hashHeaderSignature(stableStringify(normalized))}`;
 }
 
 /** `true` for an object that can be used as a variables record. */
