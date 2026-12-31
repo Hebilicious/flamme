@@ -3638,7 +3638,7 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
 
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
-    emit_runtime_index_with_helpers(schema, config, false, false)
+    emit_runtime_index_with_helpers(schema, config, true, false)
 }
 
 fn emitted_cache_keys<'a>(

@@ -57,7 +57,7 @@ async function evaluateSelection(
   compiled: CompiledFixture,
   name: string,
 ): Promise<SubscriptionSelection> {
-  const evalDir = join(compiled.config.projectDir, '.flamme-eval');
+  const evalDir = join(compiled.config.projectDir, `.flamme-eval-${name}`);
   const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
   await Promise.all(
     [...compiled.tree]
@@ -1021,6 +1021,7 @@ describe('emitter', () => {
         browser: Browser
         specs: [Spec!]!
         extra: String
+        ${Array.from({ length: 120 }, (_, index) => `projectMetricField${index}: String`).join('\n        ')}
       }
       type Settings { id: ID! editor: String! telemetry: Boolean! }
       type Query {
@@ -1064,6 +1065,35 @@ describe('emitter', () => {
             ...FragB
           }
         `,
+        ...Object.fromEntries(
+          Array.from({ length: 20 }, (_, index) => [
+            `src/ExtraFrag${index}.gql`,
+            `
+              fragment ExtraFrag${index} on Project {
+                id
+                ${Array.from({ length: 6 }, (__, f) => `projectMetricField${index * 6 + f}`).join('\n                ')}
+              }
+            `,
+          ]),
+        ),
+        ...Object.fromEntries(
+          Array.from({ length: 20 }, (_, index) => [
+            `src/Screen${index}.gql`,
+            `
+              query Screen${index} {
+                ...FragA
+                ...FragB
+                currentProject {
+                  id
+                  ...ExtraFrag${index % 20}
+                  ...ExtraFrag${(index + 1) % 20}
+                  ...ExtraFrag${(index + 2) % 20}
+                  ...ExtraFrag${(index + 3) % 20}
+                }
+              }
+            `,
+          ]),
+        ),
       },
       {
         schemaPath: './schema.graphql',
@@ -1219,21 +1249,31 @@ describe('emitter', () => {
         localSettings: { id: 'l1', editor: 'code', telemetry: true },
       });
 
-      const compactPayload = ['FragA', 'FragB', 'LaunchpadMain', 'LaunchpadSecondary']
-        .map((name) => {
-          const text = compiled.artifact(name);
-          const start =
-            text.indexOf('export const _r') >= 0
-              ? text.indexOf('export const _r')
-              : text.indexOf('const artifact =');
-          const end = text.indexOf('export type ');
-          return text.slice(start, end).replace(/\s+/gu, ' ');
-        })
+      const artifactNames = [
+        'FragA',
+        'FragB',
+        'LaunchpadMain',
+        'LaunchpadSecondary',
+        ...Array.from({ length: 20 }, (_, index) => `ExtraFrag${index}`),
+        ...Array.from({ length: 20 }, (_, index) => `Screen${index}`),
+      ];
+      const runtimeSource = compiled.file('runtime/index.ts');
+      const runtimeHelperStart = runtimeSource.indexOf('type _SelectionFields =');
+      const runtimeBase =
+        runtimeHelperStart >= 0 ? runtimeSource.slice(0, runtimeHelperStart) : runtimeSource;
+      const toJs = (source: string): string =>
+        stripTypeScriptTypes(source)
+          .replace(/\/\*[\s\S]*?\*\//gu, '')
+          .replace(/\s+/gu, ' ')
+          .trim();
+      const compactJs = [runtimeSource, ...artifactNames.map((name) => compiled.artifact(name))]
+        .map(toJs)
         .join('\n');
-      const uncompactedPayload = ['FragA', 'FragB', 'LaunchpadMain', 'LaunchpadSecondary']
-        .map((name) => {
+      const uncompactedJs = [
+        toJs(runtimeBase),
+        ...artifactNames.map((name) => {
           const doc = compiled.document(name);
-          return JSON.stringify({
+          return `const artifact = ${JSON.stringify({
             name: doc.name,
             kind: doc.kind,
             hash: doc.hash,
@@ -1241,15 +1281,11 @@ describe('emitter', () => {
             rootType: doc.rootType,
             selection: doc.selection,
             input: doc.input,
-          });
-        })
-        .join('\n');
-      expect(Buffer.byteLength(compactPayload)).toBeLessThan(
-        Buffer.byteLength(uncompactedPayload) * 0.5,
-      );
-      expect(gzipSync(compactPayload).byteLength).toBeLessThan(
-        gzipSync(uncompactedPayload).byteLength,
-      );
+          })}; export default artifact;`;
+        }),
+      ].join('\n');
+      expect(Buffer.byteLength(compactJs)).toBeLessThan(Buffer.byteLength(uncompactedJs) * 0.5);
+      expect(gzipSync(compactJs).byteLength).toBeLessThan(gzipSync(uncompactedJs).byteLength);
     } finally {
       await compiled.dispose();
     }
