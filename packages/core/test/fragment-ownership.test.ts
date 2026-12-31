@@ -243,8 +243,12 @@ describe('fragment ownership (FLM1075 / FLM1076)', () => {
     const opWithHelperDir = await makeTempProject({
       'src/composables/useFeed.ts': 'export function useFeed() { return null; }\n',
       'src/composables/useFeed.gql':
-        'query UseFeed($id: Int!) { species(id: $id) { ...FeedHelper } }\n' +
-        'fragment FeedHelper on Species { name }\n',
+        'fragment FeedHelper($limit: Int = 1) on Species { name }\n' +
+        'query UseFeed($id: Int!) { species(id: $id) { ...FeedHelper(limit: 1) } }\n',
+      'src/composables/useOnlyFrag.ts': 'export function useOnlyFrag() { return null; }\n',
+      'src/composables/useOnlyFrag.gql':
+        '# query comment must not exempt a standalone fragment\n' +
+        'fragment OnlyFrag($query: String = "query { a }") on Species { query }\n',
       'src/components/OtherCard.vue': '<template><div /></template>\n',
     });
     expect(
@@ -256,5 +260,14 @@ describe('fragment ownership (FLM1075 / FLM1076)', () => {
         mode: 'auto',
       }),
     ).toBeUndefined();
+    expect(
+      fragmentImportViolation({
+        projectDir: opWithHelperDir,
+        fragmentName: 'OnlyFrag',
+        fragmentFile: join(opWithHelperDir, 'src/composables/useOnlyFrag.gql'),
+        importer: join(opWithHelperDir, 'src/components/OtherCard.vue'),
+        mode: 'auto',
+      }),
+    ).toContain('FLM1076');
   });
 });

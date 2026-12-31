@@ -18,7 +18,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 
 import { createDiagnostic, formatDiagnostic } from './diagnostics.js';
-import { parseGraphQL } from './graphql-loader.js';
 import { toPosix } from './offsets.js';
 
 /** Controls fragment-to-component ownership checks (`FLM1075` / `FLM1076`). */
@@ -132,12 +131,98 @@ function isTestFile(projectDir: string, filePath: string): boolean {
   );
 }
 
+/**
+ * `true` when `source` contains a top-level GraphQL operation (`query`, `mutation`,
+ * `subscription`, or shorthand `{ ... }`), independent of `graphql-js` version or
+ * parameterized-fragment syntax.
+ */
+function sourceDefinesOperation(source: string): boolean {
+  let index = 0;
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let inFragmentHeader = false;
+  const len = source.length;
+  while (index < len) {
+    const ch = source[index];
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === ',') {
+      index += 1;
+      continue;
+    }
+    if (ch === '#') {
+      while (index < len && source[index] !== '\n') {
+        index += 1;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      if (source.startsWith('"""', index)) {
+        index += 3;
+        while (index < len && !source.startsWith('"""', index)) {
+          index += source[index] === '\\' ? 2 : 1;
+        }
+        index += 3;
+      } else {
+        index += 1;
+        while (index < len && source[index] !== '"' && source[index] !== '\n') {
+          index += source[index] === '\\' ? 2 : 1;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    if (ch === '{') {
+      if (braceDepth === 0 && parenDepth === 0 && !inFragmentHeader) {
+        return true;
+      }
+      inFragmentHeader = false;
+      braceDepth += 1;
+      index += 1;
+      continue;
+    }
+    if (ch === '}') {
+      if (braceDepth > 0) {
+        braceDepth -= 1;
+      }
+      index += 1;
+      continue;
+    }
+    if (ch === '(') {
+      parenDepth += 1;
+      index += 1;
+      continue;
+    }
+    if (ch === ')') {
+      if (parenDepth > 0) {
+        parenDepth -= 1;
+      }
+      index += 1;
+      continue;
+    }
+    if (ch !== undefined && /[A-Za-z_]/u.test(ch)) {
+      const start = index;
+      while (index < len && /[A-Za-z0-9_]/u.test(source[index] ?? '')) {
+        index += 1;
+      }
+      if (braceDepth === 0 && parenDepth === 0 && !inFragmentHeader) {
+        const word = source.slice(start, index);
+        if (word === 'query' || word === 'mutation' || word === 'subscription') {
+          return true;
+        }
+        if (word === 'fragment') {
+          inFragmentHeader = true;
+        }
+      }
+      continue;
+    }
+    index += 1;
+  }
+  return false;
+}
+
 /** `true` when `filePath` is a `.gql`/`.graphql` file that declares an operation alongside helper fragments. */
 function fileDefinesOperation(filePath: string): boolean {
   try {
-    const text = readFileSync(filePath, 'utf8');
-    const ast = parseGraphQL(text);
-    return ast.definitions.some((definition) => definition.kind === 'OperationDefinition');
+    return sourceDefinesOperation(readFileSync(filePath, 'utf8'));
   } catch {
     return false;
   }
