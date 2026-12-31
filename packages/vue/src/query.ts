@@ -42,6 +42,18 @@ import {
 
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV: boolean =
+  ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env !== undefined &&
+    (import.meta as ImportMeta & { readonly env: { readonly DEV?: boolean } }).env.DEV === true) ||
+  ((import.meta as ImportMeta & { readonly env?: { readonly PROD?: boolean } }).env?.PROD !==
+    true &&
+    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 import {
   DEFERRED_RETRY_CONTROL,
   isVariables,
@@ -58,12 +70,6 @@ import {
   updateStoreEnabled,
   type StoreEntry,
 } from './stores.js';
-
-declare const process: { readonly env?: { readonly NODE_ENV?: string } };
-
-const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 function changedVariableNames(
   previous: Variables | null | undefined,
@@ -548,11 +554,13 @@ export function useQuery<A extends Artifact<'query'>>(
     });
   } else {
     client.retain({ dispose });
-    warnOnce(
-      'detached-use',
-      'useQuery() was called outside a component scope (a plain function, a test or a route loader); ' +
-        'the query is retained by the client and disposed with it (D6, §8.10).',
-    );
+    if (DEV) {
+      warnOnce(
+        'detached-use',
+        'useQuery() was called outside a component scope (a plain function, a test or a route loader); ' +
+          'the query is retained by the client and disposed with it (D6, §8.10).',
+      );
+    }
   }
 
   const method = artifact.refetch?.method ?? 'cursor';

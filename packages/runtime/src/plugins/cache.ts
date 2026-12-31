@@ -9,7 +9,8 @@
  */
 import type { Artifact, CachePolicy, DataSource, SubscriptionSelection } from '../artifact.js';
 import type { CacheLayer } from '../cache.js';
-import { ensureCacheLists, ensureCachePages } from '../cache/index.js';
+import { ensureCacheLists } from '../cache/index.js';
+import { ensureCachePages } from '../cache/page-handlers.js';
 import { artifactHasLists } from '../cache/list-keys.js';
 import { isLoadingFrame } from '../loading.js';
 import { NetworkError } from '../errors.js';

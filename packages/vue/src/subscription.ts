@@ -32,6 +32,18 @@ import type {
 
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV: boolean =
+  ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env !== undefined &&
+    (import.meta as ImportMeta & { readonly env: { readonly DEV?: boolean } }).env.DEV === true) ||
+  ((import.meta as ImportMeta & { readonly env?: { readonly PROD?: boolean } }).env?.PROD !==
+    true &&
+    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 import { asVariables, sameVariables, storeKey } from './keys.js';
 
 /** Live GraphQL subscription record tracked in dev builds for DevTools inspection. */
@@ -250,7 +262,7 @@ function emitDevEvent(
   type: SubscriptionActivityEvent['type'],
   errors: readonly GraphQLResponseError[] | null = null,
 ): void {
-  if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+  if (DEV) {
     notifySubscriptionObservers(shared.client, {
       type,
       name: shared.name,
@@ -486,10 +498,12 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     }
     if (client.config.subscribe === undefined) {
       handleState = 'idle';
-      warnOnce(
-        `no-subscribe:${document.name}`,
-        `${document.name}: the client has no subscribe transport, so useSubscription() stays disconnected (FLM3004).`,
-      );
+      if (DEV) {
+        warnOnce(
+          `no-subscribe:${document.name}`,
+          `${document.name}: the client has no subscribe transport, so useSubscription() stays disconnected (FLM3004).`,
+        );
+      }
       return;
     }
     handleState = 'active';
@@ -569,10 +583,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   });
 
   let unregisterLive: (() => void) | null = null;
-  if (
-    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
-    subscriptionObservers.has(client)
-  ) {
+  if (DEV && subscriptionObservers.has(client)) {
     const activeVars = (): Variables => asVariables(toValue(variables));
     unregisterLive = registerLiveSubscription(client, {
       id: nextLiveSubscriptionId++,
@@ -601,11 +612,13 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     onScopeDispose(dispose);
   } else {
     client.retain({ dispose });
-    warnOnce(
-      'detached-use',
-      'useSubscription() was called outside a component scope (a plain function, a test or a route loader); ' +
-        'the subscription is retained by the client and disposed with it (D6, §8.10).',
-    );
+    if (DEV) {
+      warnOnce(
+        'detached-use',
+        'useSubscription() was called outside a component scope (a plain function, a test or a route loader); ' +
+          'the subscription is retained by the client and disposed with it (D6, §8.10).',
+      );
+    }
   }
 
   return { data, errors, connected, start, restart: open, close };

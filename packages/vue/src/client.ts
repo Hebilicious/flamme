@@ -40,6 +40,18 @@ import type {
 } from '@flamme-graphql/runtime';
 
 import { warnOnce } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV: boolean =
+  ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env !== undefined &&
+    (import.meta as ImportMeta & { readonly env: { readonly DEV?: boolean } }).env.DEV === true) ||
+  ((import.meta as ImportMeta & { readonly env?: { readonly PROD?: boolean } }).env?.PROD !==
+    true &&
+    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 import { setupFlammeDevtools, type DevtoolsHandle } from './devtools.js';
 import { LOCAL_KEY, localFirstKey } from './keys.js';
 import type { LocalFirst } from './local-types.js';
@@ -241,11 +253,7 @@ export const FlammePlugin: { install(app: App, options: FlammePluginOptions): vo
   install(app: App, options: FlammePluginOptions): void {
     reportServerReuse(options.client);
     let devtools: DevtoolsHandle | undefined;
-    if (
-      (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
-      options.devtools !== false &&
-      typeof window !== 'undefined'
-    ) {
+    if (DEV && options.devtools !== false && typeof window !== 'undefined') {
       devtools = setupFlammeDevtools(app, [
         { name: 'default', client: options.client, local: null },
       ]);
@@ -318,7 +326,7 @@ function reportServerReuse(client: Client): void {
   }
   const count = (installations.get(client) ?? 0) + 1;
   installations.set(client, count);
-  if (count > 1) {
+  if (DEV && count > 1) {
     warnOnce(
       'shared-server-client',
       'The same flamme client was installed into a second app on the server. Create one client per ' +
@@ -396,7 +404,7 @@ function buildClient(
     raw.hydrate(options.hydrate);
   }
   if (local !== null) {
-    if (options.client !== undefined) {
+    if (DEV && options.client !== undefined) {
       warnOnce(
         'local-with-existing-client',
         "createFlamme({ client, local }) cannot add the local store's plugin to a client it did " +
@@ -478,7 +486,7 @@ export function createFlammeWithOwnership<N extends string = string>(
         return;
       }
       disposed = true;
-      if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+      if (DEV) {
         devtoolsHandle?.dispose();
         devtoolsHandle = null;
       }
@@ -513,11 +521,7 @@ export function createFlammeWithOwnership<N extends string = string>(
             app.provide(localFirstKey(entry.name), entry.local);
           }
         }
-        if (
-          (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV &&
-          options.devtools !== false &&
-          typeof window !== 'undefined'
-        ) {
+        if (DEV && options.devtools !== false && typeof window !== 'undefined') {
           devtoolsHandle?.dispose();
           const targets = built.map((entry) => ({
             name: entry.name ?? 'default',

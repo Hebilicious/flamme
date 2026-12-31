@@ -63,7 +63,7 @@ import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError, FlammeRuntimeError, NetworkError } from './errors.js';
-import { devWarn } from './dev.js';
+import { DEV, devWarn } from './dev.js';
 import { hasTraceObservers, type RequestCause } from './causality.js';
 import type { MissingFieldBatcher } from './missing.js';
 import {
@@ -71,12 +71,6 @@ import {
   syncDeferredTrackerCtor,
   syncMissingModule,
 } from './sync-fallbacks.js';
-
-declare const process: { readonly env?: { readonly NODE_ENV?: string } };
-
-const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
@@ -1419,10 +1413,12 @@ export class Client {
     }
     const refetch = companion.refetch;
     if (refetch === undefined) {
-      devWarn(
-        `A page request was made for "${companion.name}", which has no @paginate field (FLM4004).`,
-        'add @paginate(mode: Infinite) to the connection field the fragment reads',
-      );
+      if (DEV) {
+        devWarn(
+          `A page request was made for "${companion.name}", which has no @paginate field (FLM4004).`,
+          'add @paginate(mode: Infinite) to the connection field the fragment reads',
+        );
+      }
       return;
     }
 
@@ -2132,10 +2128,12 @@ async function fetchPage(
   assertAlive(client, member ?? (direction === 'forward' ? 'fetchNextPage' : 'fetchPreviousPage'));
   const refetch = artifact.refetch;
   if (refetch === undefined) {
-    devWarn(
-      `A page request was made for "${artifact.name}", which has no @paginate field (FLM4004).`,
-      'add @paginate(mode: SinglePage) to the connection field the document reads',
-    );
+    if (DEV) {
+      devWarn(
+        `A page request was made for "${artifact.name}", which has no @paginate field (FLM4004).`,
+        'add @paginate(mode: SinglePage) to the connection field the document reads',
+      );
+    }
     return;
   }
   const mode = refetch.mode;
@@ -2405,7 +2403,7 @@ function abortReasonOf(signal: AbortSignal): unknown {
 
 function resolveFragmentReference(artifact: Artifact, value: unknown): FragmentReference | null {
   const unwrapped = unwrapFragmentReference(artifact, value);
-  if (unwrapped.ref === null && !unwrapped.excluded && value !== null && value !== undefined) {
+  if (DEV && unwrapped.ref === null && !unwrapped.excluded && value !== null && value !== undefined) {
     devWarn(
       `The reference for fragment "${artifact.name}" is not a { parent, variables } payload (FLM4002).`,
       'read the fragment through the ` $fragments` entry the parent result carries',

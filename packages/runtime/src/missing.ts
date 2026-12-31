@@ -50,7 +50,7 @@ import {
   type RequestCause,
   type RequestOutcomeKind,
 } from './causality.js';
-import { devWarn } from './dev.js';
+import { DEV, devWarn } from './dev.js';
 import {
   activeClientDeferredSpecs,
   isClientDeferredReference,
@@ -64,12 +64,6 @@ import { isPersistedQueryMiss } from './network/transport.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
 import { mergeScalars, type ScalarCodecs } from './scalars.js';
-
-declare const process: { readonly env?: { readonly NODE_ENV?: string } };
-
-const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 interface PendingJoinTrace {
   readonly operationName: string;
@@ -1515,7 +1509,7 @@ export class MissingFieldBatcher {
     for (const key of stillMissingFromBatch) {
       set.add(key);
     }
-    if (!this.#warned.has(entry.targetKey)) {
+    if (DEV && !this.#warned.has(entry.targetKey)) {
       this.#warned.add(entry.targetKey);
       devWarn(
         `Fragment "${entry.artifact.name}" on "${entry.parent}" is still missing field(s) [${stillMissingFromBatch.join(', ')}] after recovery; reporting partial: true instead of refetching again.`,

@@ -53,6 +53,18 @@ import {
 
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+const DEV: boolean =
+  ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env !== undefined &&
+    (import.meta as ImportMeta & { readonly env: { readonly DEV?: boolean } }).env.DEV === true) ||
+  ((import.meta as ImportMeta & { readonly env?: { readonly PROD?: boolean } }).env?.PROD !==
+    true &&
+    (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 import {
   DEFERRED_RETRY_CONTROL,
   isRecord,
@@ -303,6 +315,9 @@ function slotKeyOf(target: FragmentReference, hash: string): string {
 }
 
 function warnMissingSpread(composableName: string, artifactName: string, incoming: unknown): void {
+  if (!DEV) {
+    return;
+  }
   if (
     incoming !== null &&
     incoming !== undefined &&
@@ -327,11 +342,13 @@ function registerScopeDisposal(client: Client, composableName: string, dispose: 
     onScopeDispose(dispose);
   } else {
     client.retain({ dispose });
-    warnOnce(
-      'detached-use',
-      `${composableName}() was called outside a component scope (a plain function, a test or a route loader); ` +
-        'the subscription is retained by the client and disposed with it (D6, §8.10).',
-    );
+    if (DEV) {
+      warnOnce(
+        'detached-use',
+        `${composableName}() was called outside a component scope (a plain function, a test or a route loader); ` +
+          'the subscription is retained by the client and disposed with it (D6, §8.10).',
+      );
+    }
   }
 }
 
@@ -658,11 +675,13 @@ function createFragmentCore<A extends Artifact<'fragment'>>(
     }
     const target = slot.target;
     if (document.refetchArtifact === undefined && document.loadRefetchArtifact === undefined) {
-      warnOnce(
-        `fragment-refetch:${artifact.name}`,
-        `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
-          'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
-      );
+      if (DEV) {
+        warnOnce(
+          `fragment-refetch:${artifact.name}`,
+          `${composableName}(${artifact.name}) has no refetch companion artifact: make the ` +
+            'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
+        );
+      }
       return;
     }
     abortDeferredRetries();
@@ -1052,11 +1071,13 @@ export function useFragments<A extends Artifact<'fragment'>>(
       document.loadRefetchArtifact === undefined &&
       document.refetchTarget === undefined
     ) {
-      warnOnce(
-        `fragment-refetch:${artifact.name}`,
-        `useFragments(${artifact.name}) has no refetch companion artifact: make the ` +
-          'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
-      );
+      if (DEV) {
+        warnOnce(
+          `fragment-refetch:${artifact.name}`,
+          `useFragments(${artifact.name}) has no refetch companion artifact: make the ` +
+            'fragment target implement Node or configure types.<Type>.resolveQuery, and regenerate.',
+        );
+      }
       return;
     }
     const uniqueTargets: FragmentReference[] = [];
@@ -1283,12 +1304,14 @@ export function useRefetchableFragment<A extends Artifact<'fragment'>>(
       return;
     }
     if (artifact.refetchArtifact === undefined && artifact.loadRefetchArtifact === undefined) {
-      warnOnce(
-        `fragment-refetch:${artifact.name}`,
-        `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
-          'fragment target implement Node or configure types.<Type>.resolveQuery, add ' +
-          '`@refetchable(queryName: "...")`, and regenerate.',
-      );
+      if (DEV) {
+        warnOnce(
+          `fragment-refetch:${artifact.name}`,
+          `useRefetchableFragment(${artifact.name}) has no refetch companion artifact: make the ` +
+            'fragment target implement Node or configure types.<Type>.resolveQuery, add ' +
+            '`@refetchable(queryName: "...")`, and regenerate.',
+        );
+      }
       return;
     }
     const target = baseRef;
@@ -1469,6 +1492,9 @@ export function usePaginatedFragment<A extends Artifact<'fragment'>>(
   }
 
   function warnMissingCompanion(): void {
+    if (!DEV) {
+      return;
+    }
     warnOnce(
       `fragment-pagination:${artifact.name}`,
       `usePaginatedFragment(${artifact.name}) has no pagination artifact: the fragment has no ` +

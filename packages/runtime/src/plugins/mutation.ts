@@ -22,7 +22,7 @@ import { asRecord, keyFieldsForType, recordIdFor } from '../cache/keys.js';
 import { ensureCacheLists } from '../cache/index.js';
 import { artifactHasLists, listSpecFor } from '../cache/list-keys.js';
 import { discardOverlay } from '../cache/storage.js';
-import { devWarn } from '../dev.js';
+import { DEV, devWarn } from '../dev.js';
 import { optimisticRecordId, stampOptimisticKeys, valueAtPath } from '../optimistic.js';
 
 /** `true` when a mutation request failed: aborted, a transport error, or errors with no data. */
@@ -115,7 +115,7 @@ export function mutationPlugin(): ClientPlugin {
           source: 'cache',
           fetching: false,
         });
-        if (rollback !== null) {
+        if (DEV && rollback !== null) {
           devWarn(
             `The rollback of a failed mutation threw, so it was dropped directly: ${
               rollback instanceof Error ? rollback.message : describeUnknown(rollback)
@@ -183,10 +183,12 @@ function remapOptimisticKeys(ctx: RequestContext, layer: CacheLayer): void {
       keys.length > 0 &&
       keys.every((field) => record[field] !== undefined && record[field] !== null);
     if (!resolved) {
-      devWarn(
-        `The confirmation for "${ctx.artifact.name}" left the @optimisticKey field unresolved at ${describePath(site.path)}; "${temporary}" stays in the cache (FLM4024).`,
-        `select the field marked @optimisticKey on every "${site.type}" the mutation writes`,
-      );
+      if (DEV) {
+        devWarn(
+          `The confirmation for "${ctx.artifact.name}" left the @optimisticKey field unresolved at ${describePath(site.path)}; "${temporary}" stays in the cache (FLM4024).`,
+          `select the field marked @optimisticKey on every "${site.type}" the mutation writes`,
+        );
+      }
       continue;
     }
     const real = recordIdFor(ctx.client.cache.config, site.type, record);
@@ -194,10 +196,12 @@ function remapOptimisticKeys(ctx: RequestContext, layer: CacheLayer): void {
       continue;
     }
     if (!ctx.client.cache.remapOptimistic(temporary, real, layer)) {
-      devWarn(
-        `The @optimisticKey remap of "${temporary}" had no temporary record to move to "${real}"; its references were rewritten, so the cache holds no generated id (FLM4024).`,
-        'the optimistic record was deleted before the server answered; do not delete an optimistic insert',
-      );
+      if (DEV) {
+        devWarn(
+          `The @optimisticKey remap of "${temporary}" had no temporary record to move to "${real}"; its references were rewritten, so the cache holds no generated id (FLM4024).`,
+          'the optimistic record was deleted before the server answered; do not delete an optimistic insert',
+        );
+      }
     }
   }
 }
@@ -236,10 +240,12 @@ export function applyOperations(
     if (!cache.lists.has(operation.list)) {
       const spec = listSpecFor(artifact.selection, operation.list);
       if (spec === null) {
-        devWarn(
-          `The operation "${operation.action}" names the list "${operation.list}", which was never registered (FLM4003).`,
-          'write the @list(name:) field first, or fix the @list name in the document',
-        );
+        if (DEV) {
+          devWarn(
+            `The operation "${operation.action}" names the list "${operation.list}", which was never registered (FLM4003).`,
+            'write the @list(name:) field first, or fix the @list name in the document',
+          );
+        }
         continue;
       }
       cache.lists.register(operation.list, spec);

@@ -88,13 +88,42 @@ async function callExportedProbe(mod: unknown, name: string): Promise<object> {
   return value;
 }
 
+const DEV_WARNING_MARKERS = [
+  'is configured with key fields',
+  'has no reference to read through',
+  'is not a { parent, variables } payload',
+  'which was never registered',
+  'which has no @paginate field',
+  'The rollback of a failed mutation threw',
+  'left the @optimisticKey field unresolved',
+  'outside a component scope',
+  'Two selections wrote different fields',
+  'omitted field',
+  'so the value the type promises is not there',
+] as const;
+
 async function buildStandardSpaBundle(): Promise<{
   readonly eagerBytes: number;
+  readonly eagerCode: string;
   readonly eagerModuleBytes: ReadonlyMap<string, number>;
   readonly allModuleBytes: ReadonlyMap<string, number>;
+  readonly warnings: readonly { readonly code?: string; readonly message: string }[];
 }> {
   return withProdTempDir('flamme-runtime-treeshake-', async (dir) => {
     const entry = join(dir, 'entry.ts');
+    const lazyRoute = join(dir, 'lazy-route.ts');
+    writeFileSync(
+      lazyRoute,
+      [
+        "import { h } from 'vue';",
+        "import { useQuery } from '@flamme-graphql/vue';",
+        'export function LazyRoute(q: any) {',
+        '  const qr = useQuery(q);',
+        "  return () => h('section', [qr.data.value]);",
+        '}',
+      ].join('\n'),
+      'utf8',
+    );
     writeFileSync(
       entry,
       [
@@ -102,6 +131,7 @@ async function buildStandardSpaBundle(): Promise<{
         "import { createFetchTransport } from '@flamme-graphql/runtime';",
         "import { createFlamme, useFragment, useMutation, useQuery } from '@flamme-graphql/vue';",
         "import { cacheKeys, cacheMerge, defaultKeys, scalars, snapshotScope } from 'virtual:flamme/runtime';",
+        "const loadLazyRoute = () => import('./lazy-route.ts');",
         'function boot(q: any, m: any, f: any, ref: any) {',
         '  const flamme = createFlamme({',
         "    fetch: createFetchTransport({ url: '/graphql' }),",
@@ -120,12 +150,13 @@ async function buildStandardSpaBundle(): Promise<{
         '    },',
         '  });',
         '  app.use(flamme);',
-        '  return app;',
+        '  return { app, loadLazyRoute };',
         '}',
         'Reflect.set(globalThis, "__flammeSpaBoot", boot);',
       ].join('\n'),
       'utf8',
     );
+    const warnings: { readonly code?: string; readonly message: string }[] = [];
     const result = await build({
       root: dir,
       configFile: false,
@@ -158,6 +189,12 @@ async function buildStandardSpaBundle(): Promise<{
         rollupOptions: {
           input: entry,
           external: ['vue'],
+          onwarn(warning) {
+            warnings.push({
+              ...(warning.code === undefined ? {} : { code: warning.code }),
+              message: warning.message,
+            });
+          },
         },
       },
     });
@@ -192,6 +229,7 @@ async function buildStandardSpaBundle(): Promise<{
       id.replaceAll('\\', '/').replace(`${REPO_ROOT.replaceAll('\\', '/')}/`, '');
 
     let eagerBytes = 0;
+    let eagerCode = '';
     const eagerModuleBytes = new Map<string, number>();
     for (const fileName of eagerFiles) {
       const chunk = byFile.get(fileName);
@@ -199,6 +237,7 @@ async function buildStandardSpaBundle(): Promise<{
         continue;
       }
       eagerBytes += chunk.code.length;
+      eagerCode += chunk.code;
       for (const [id, mod] of Object.entries(chunk.modules)) {
         const key = normalize(id);
         eagerModuleBytes.set(key, (eagerModuleBytes.get(key) ?? 0) + mod.renderedLength);
@@ -213,7 +252,7 @@ async function buildStandardSpaBundle(): Promise<{
       }
     }
 
-    return { eagerBytes, eagerModuleBytes, allModuleBytes };
+    return { eagerBytes, eagerCode, eagerModuleBytes, allModuleBytes, warnings };
   });
 }
 
@@ -447,6 +486,18 @@ describe('FLM-283: optional @flamme-graphql/runtime tree-shaking', () => {
     for (const modulePath of FULLY_ELIMINATED_MODULES) {
       expect(report.allModuleBytes.get(modulePath) ?? 0, `${modulePath} total bytes`).toBe(0);
     }
+
+    for (const marker of DEV_WARNING_MARKERS) {
+      expect(report.eagerCode.includes(marker), `eager warning string ${marker}`).toBe(false);
+    }
+
+    const circularChunkWarnings = report.warnings.filter(
+      (warning) =>
+        warning.code === 'CYCLIC_CROSS_CHUNK_REEXPORT' ||
+        warning.message.includes('cursorHandlers') ||
+        warning.message.includes('offsetHandlers'),
+    );
+    expect(circularChunkWarnings).toEqual([]);
   });
 
   it('handles cold @list reads, hydrated mixed @list snapshots, and account switches during lazy loading in a Vite browser production build', async () => {
