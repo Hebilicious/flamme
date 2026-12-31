@@ -59,7 +59,7 @@
   },
   "peerDependencies": {
     "@vue/compiler-sfc": "^3.5.0 || ^3.6.0-rc.0",
-    "graphql": "^16.0.0 || ^17.0.0"
+    "graphql": "^15.0.0 || ^16.0.0 || ^17.0.0"
   },
   "peerDependenciesMeta": {
     "@vue/compiler-sfc": {
