@@ -229,4 +229,110 @@ for (const node of data.nodes) {
     });
     expect(output).toBe('');
   });
+
+  it('typechecks modular extend type schemas without TS2300 and merges disjoint @mask_disable unions', async () => {
+    const output = await typecheckDeclarations({
+      'schema.graphql': `type Query {
+  _: String
+  search: [SearchResult!]!
+  node: Node
+}
+extend type Query {
+  _: String
+  ping: String!
+}
+interface Node {
+  id: ID!
+}
+type Post implements Node {
+  id: ID!
+  title: String!
+}
+extend type Post {
+  id: ID!
+  body: String!
+}
+type User implements Node {
+  id: ID!
+  name: String!
+}
+union SearchResult = Post | User
+`,
+      'src/UserBranch.gql': `fragment UserBranch on Query {
+  search {
+    ... on User {
+      id
+      name
+    }
+  }
+  node {
+    ... on User {
+      name
+    }
+  }
+}
+`,
+      'src/SearchPage.gql': `query SearchPage {
+  ...UserBranch @mask_disable
+  search {
+    ... on Post {
+      id
+      title
+    }
+  }
+  node {
+    id
+    ... on Post {
+      title
+    }
+  }
+}
+`,
+      'src/check.ts': `import type { SearchPage$result, SearchPage$unmasked } from './SearchPage.gql';
+
+declare const data: SearchPage$result;
+declare const unmasked: SearchPage$unmasked;
+
+for (const item of data.search) {
+  if (item.__typename === 'Post') {
+    const title: string = item.title;
+    void title;
+    // @ts-expect-error Post branch does not have User.name
+    void item.name;
+  } else if (item.__typename === 'User') {
+    const name: string = item.name;
+    void name;
+    // @ts-expect-error User branch does not have Post.title
+    void item.title;
+  } else {
+    const other: '%other' = item.__typename;
+    void other;
+  }
+}
+
+if (data.node !== null) {
+  const id: string = data.node.id;
+  void id;
+  if (data.node.__typename === 'Post') {
+    const title: string = data.node.title;
+    void title;
+  } else if (data.node.__typename === 'User') {
+    const name: string = data.node.name;
+    void name;
+  }
+}
+
+for (const item of unmasked.search) {
+  if (item.__typename === 'Post') {
+    const title: string = item.title;
+    void title;
+  } else if (item.__typename === 'User') {
+    const name: string = item.name;
+    void name;
+  }
+}
+`,
+    });
+    expect(output).toBe('');
+  });
 });

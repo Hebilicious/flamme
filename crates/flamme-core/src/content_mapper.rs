@@ -554,9 +554,11 @@ fn emit_schema_module(
     writer.push_line("export interface __FlammeSchema {");
     for ty in &composite_types {
         if ty.kind == SchemaTypeKind::Union {
+            let mut seen_members: BTreeSet<&str> = BTreeSet::new();
             let members = ty
                 .union_types
                 .iter()
+                .filter(|m| seen_members.insert(m.as_str()))
                 .map(|m| format!("__FlammeSchema[{}]", json_string(m)))
                 .collect::<Vec<_>>()
                 .join(" | ");
@@ -591,7 +593,11 @@ fn emit_schema_module(
             writer.push(&json_string(&ty.name));
         }
         writer.push_line(";");
+        let mut seen_fields: BTreeSet<&str> = BTreeSet::new();
         for field in &ty.fields {
+            if !seen_fields.insert(field.name.as_str()) {
+                continue;
+            }
             writer.push("\t\treadonly ");
             if is_identifier(&field.name) {
                 writer.push(&field.name);
@@ -1243,6 +1249,17 @@ fn emit_document_module(
     }
     if body.text.contains("__FlammeWithFragments<") {
         header.push_line("type __FlammeWithFragments<M> = [keyof M] extends [never] ? {} : { readonly \" $fragments\": M };");
+    }
+    if body.text.contains("__FlammeMerge<") {
+        header.push_line("type __FlammeOptionalKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[keyof T];");
+        header.push_line("type __FlammeRequiredKeys<T> = Exclude<keyof T, __FlammeOptionalKeys<T>>;");
+        header.push_line("type __FlammeIsEmptyObj<T> = [keyof T] extends [never] ? true : string extends keyof T ? true : false;");
+        header.push_line("type __FlammeIsAbstract<T> = \"%other\" extends (T extends { readonly __typename: infer N } ? N : never) ? true : false;");
+        header.push_line("type __FlammeBranchOf<T, K extends string> = __FlammeIsAbstract<T> extends true ? ([Extract<T, { readonly __typename: K }>] extends [never] ? Omit<Extract<T, { readonly __typename: \"%other\" }>, \"__typename\"> & { readonly __typename: K } : Extract<T, { readonly __typename: K }>) : Omit<T, \"__typename\"> & { readonly __typename: K };");
+        header.push_line("type __FlammeMergeObj<A, B> = __FlammeIsEmptyObj<A> extends true ? B : __FlammeIsEmptyObj<B> extends true ? A : { readonly [K in __FlammeRequiredKeys<A> | __FlammeRequiredKeys<B>]: K extends keyof A ? (K extends keyof B ? (K extends \" $fragments\" ? A[K] & B[K] : __FlammeMerge<Exclude<A[K], undefined>, Exclude<B[K], undefined>>) : A[K]) : (K extends keyof B ? B[K] : never) } & { readonly [K in Exclude<__FlammeOptionalKeys<A> | __FlammeOptionalKeys<B>, __FlammeRequiredKeys<A> | __FlammeRequiredKeys<B>>]?: K extends keyof A ? (K extends keyof B ? (K extends \" $fragments\" ? A[K] & B[K] : __FlammeMerge<Exclude<A[K], undefined>, Exclude<B[K], undefined>>) : A[K]) : (K extends keyof B ? B[K] : never) };");
+        header.push_line("type __FlammeMergeNonNull<A, B> = [A] extends [never] ? B : [B] extends [never] ? A : [A] extends [B] ? ([B] extends [A] ? A : __FlammeMergeNonNullStep<A, B>) : __FlammeMergeNonNullStep<A, B>;");
+        header.push_line("type __FlammeMergeNonNullStep<A, B> = [A] extends [readonly (infer EA)[]] ? ([B] extends [readonly (infer EB)[]] ? ReadonlyArray<__FlammeMerge<EA, EB>> & (A extends { readonly __id: string } ? { readonly __id: string } : B extends { readonly __id: string } ? { readonly __id: string } : unknown) : A & B) : __FlammeIsAbstract<A> extends true ? (({ [K in Exclude<(A extends { readonly __typename: infer N extends string } ? N : never) | (__FlammeIsAbstract<B> extends true ? (B extends { readonly __typename: infer M extends string } ? M : never) : never), \"%other\">]: __FlammeMergeObj<__FlammeBranchOf<A, K>, __FlammeBranchOf<B, K>> }[Exclude<(A extends { readonly __typename: infer N extends string } ? N : never) | (__FlammeIsAbstract<B> extends true ? (B extends { readonly __typename: infer M extends string } ? M : never) : never), \"%other\">]) | __FlammeMergeObj<__FlammeBranchOf<A, \"%other\">, __FlammeBranchOf<B, \"%other\">>) : __FlammeIsAbstract<B> extends true ? __FlammeMergeNonNullStep<B, A> : [A] extends [object] ? ([B] extends [object] ? __FlammeMergeObj<A, B> : A & B) : A & B;");
+        header.push_line("type __FlammeMerge<A, B> = __FlammeMergeNonNull<Exclude<A, null | undefined | symbol>, Exclude<B, null | undefined | symbol>> | Extract<A | B, symbol> | (null extends A ? (null extends B ? null : never) : never) | (undefined extends A ? (undefined extends B ? undefined : never) : never);");
     }
     header.push_line("");
 
@@ -2328,6 +2345,11 @@ fn unmasked_spread_term(
     }
 }
 
+struct FilteredSpreadTerms {
+    intersections: Vec<String>,
+    merges: Vec<String>,
+}
+
 fn build_filtered_spread_terms(
     selection: &MappedSelection,
     mode: EmitMode,
@@ -2336,7 +2358,7 @@ fn build_filtered_spread_terms(
     addr: AddrCheck<'_>,
     super_ts: &str,
     sub_iface_map_ts: Option<&str>,
-) -> Vec<String> {
+) -> FilteredSpreadTerms {
     let check_for = |name: &str| -> String {
         let raw = format!("__FlammeFragmentOwner<{client_key}, {}>", json_string(name));
         match target {
@@ -2348,7 +2370,8 @@ fn build_filtered_spread_terms(
         }
     };
 
-    let mut terms: Vec<String> = Vec::new();
+    let mut intersections: Vec<String> = Vec::new();
+    let mut merges: Vec<String> = Vec::new();
     if matches!(mode, EmitMode::Unmasked) {
         let mut seen: BTreeSet<&str> = BTreeSet::new();
         let all = selection
@@ -2381,9 +2404,12 @@ fn build_filtered_spread_terms(
             } else {
                 expr
             };
-            terms.push(format!("({check} extends true ? {shaped} : {{}})"));
+            merges.push(format!("({check} extends true ? {shaped} : {{}})"));
         }
-        return terms;
+        return FilteredSpreadTerms {
+            intersections,
+            merges,
+        };
     }
 
     if !selection.masked_spreads.is_empty() && !matches!(addr, AddrCheck::Always(false)) {
@@ -2407,8 +2433,8 @@ fn build_filtered_spread_terms(
         }
         let wrapped = format!("__FlammeWithFragments<{}>", m_terms.join(" & "));
         match addr {
-            AddrCheck::Always(true) => terms.push(wrapped),
-            AddrCheck::Expr(expr) => terms.push(format!("({expr} ? {wrapped} : {{}})")),
+            AddrCheck::Always(true) => intersections.push(wrapped),
+            AddrCheck::Expr(expr) => intersections.push(format!("({expr} ? {wrapped} : {{}})")),
             AddrCheck::Always(false) => {}
         }
     }
@@ -2429,8 +2455,8 @@ fn build_filtered_spread_terms(
             );
             let term = format!("({check} extends true ? {entry} : {{}})");
             match addr {
-                AddrCheck::Always(true) => terms.push(term),
-                AddrCheck::Expr(expr) => terms.push(format!("({expr} ? {term} : {{}})")),
+                AddrCheck::Always(true) => intersections.push(term),
+                AddrCheck::Expr(expr) => intersections.push(format!("({expr} ? {term} : {{}})")),
                 AddrCheck::Always(false) => {}
             }
         }
@@ -2446,10 +2472,33 @@ fn build_filtered_spread_terms(
                 unmasked_spread_term(spread, mode, false, client_key),
             ),
         };
-        terms.push(format!("({check} extends true ? {shaped} : {{}})"));
+        merges.push(format!("({check} extends true ? {shaped} : {{}})"));
     }
 
-    terms
+    FilteredSpreadTerms {
+        intersections,
+        merges,
+    }
+}
+
+fn emit_with_filtered_terms(
+    writer: &mut MappedWriter,
+    terms: &FilteredSpreadTerms,
+    emit_base: impl FnOnce(&mut MappedWriter),
+) {
+    for _ in 0..terms.merges.len() {
+        writer.push("__FlammeMerge<");
+    }
+    emit_base(writer);
+    for term in &terms.intersections {
+        writer.push(" & ");
+        writer.push(term);
+    }
+    for term in &terms.merges {
+        writer.push(", ");
+        writer.push(term);
+        writer.push(">");
+    }
 }
 
 fn record_selection_spread_checks(
@@ -2594,6 +2643,60 @@ fn emit_abstract_spread_selection(
         None => AddrCheck::Always(false),
     };
 
+    let emit_mapped_and_other =
+        |writer: &mut MappedWriter, ctx: &mut EmitCtx<'_>, union_ts: &str| {
+            writer.push(&format!("({{ [__FlammeU in {union_ts}]: "));
+            let mapped_terms = build_filtered_spread_terms(
+                selection,
+                mode,
+                &client_key,
+                SpreadFilterTarget::Concrete("__FlammeU"),
+                mapped_addr,
+                &super_ts,
+                sub_iface_map_ts.as_deref(),
+            );
+            emit_with_filtered_terms(writer, &mapped_terms, |w| {
+                emit_object_selection(
+                    w,
+                    ctx,
+                    &fields_only_unmapped,
+                    ObjectEmitTarget {
+                        parent_type,
+                        typename: TypenameEmit::TypeExpr("__FlammeU"),
+                        mode,
+                        depth,
+                        addressable: false,
+                        record_spread_checks: false,
+                    },
+                );
+            });
+            writer.push(&format!(" }})[{union_ts}] | "));
+            let other_terms = build_filtered_spread_terms(
+                selection,
+                mode,
+                &client_key,
+                SpreadFilterTarget::Other,
+                AddrCheck::Always(addressable),
+                &super_ts,
+                sub_iface_map_ts.as_deref(),
+            );
+            emit_with_filtered_terms(writer, &other_terms, |w| {
+                emit_object_selection(
+                    w,
+                    ctx,
+                    &fields_only_unmapped,
+                    ObjectEmitTarget {
+                        parent_type,
+                        typename: TypenameEmit::Literal("%other"),
+                        mode,
+                        depth,
+                        addressable,
+                        record_spread_checks: false,
+                    },
+                );
+            });
+        };
+
     if selection.branches.is_empty() {
         writer.push(&format!("([{all_narrowed_ts}] extends [never] ? "));
         emit_object_selection(
@@ -2609,58 +2712,8 @@ fn emit_abstract_spread_selection(
                 record_spread_checks: false,
             },
         );
-        writer.push(&format!(" : (({{ [__FlammeU in {all_narrowed_ts}]: "));
-        emit_object_selection(
-            writer,
-            ctx,
-            &fields_only_unmapped,
-            ObjectEmitTarget {
-                parent_type,
-                typename: TypenameEmit::TypeExpr("__FlammeU"),
-                mode,
-                depth,
-                addressable: false,
-                record_spread_checks: false,
-            },
-        );
-        for term in build_filtered_spread_terms(
-            selection,
-            mode,
-            &client_key,
-            SpreadFilterTarget::Concrete("__FlammeU"),
-            mapped_addr,
-            &super_ts,
-            sub_iface_map_ts.as_deref(),
-        ) {
-            writer.push(" & ");
-            writer.push(&term);
-        }
-        writer.push(&format!(" }})[{all_narrowed_ts}] | "));
-        emit_object_selection(
-            writer,
-            ctx,
-            &fields_only_unmapped,
-            ObjectEmitTarget {
-                parent_type,
-                typename: TypenameEmit::Literal("%other"),
-                mode,
-                depth,
-                addressable,
-                record_spread_checks: false,
-            },
-        );
-        for term in build_filtered_spread_terms(
-            selection,
-            mode,
-            &client_key,
-            SpreadFilterTarget::Other,
-            AddrCheck::Always(addressable),
-            &super_ts,
-            sub_iface_map_ts.as_deref(),
-        ) {
-            writer.push(" & ");
-            writer.push(&term);
-        }
+        writer.push(" : (");
+        emit_mapped_and_other(writer, ctx, &all_narrowed_ts);
         writer.push("))");
         return;
     }
@@ -2683,21 +2736,8 @@ fn emit_abstract_spread_selection(
         };
         let combined = combine_common_and_branch(base_fields, branch);
         let branch_addressable = !ctx.schema.is_embedded(concrete);
-        emit_object_selection(
-            writer,
-            ctx,
-            &combined,
-            ObjectEmitTarget {
-                parent_type: concrete,
-                typename: TypenameEmit::Literal(concrete),
-                mode,
-                depth,
-                addressable: branch_addressable,
-                record_spread_checks: true,
-            },
-        );
         let concrete_lit = json_string(concrete);
-        for term in build_filtered_spread_terms(
+        let branch_terms = build_filtered_spread_terms(
             selection,
             mode,
             &client_key,
@@ -2705,64 +2745,26 @@ fn emit_abstract_spread_selection(
             AddrCheck::Always(branch_addressable),
             &super_ts,
             sub_iface_map_ts.as_deref(),
-        ) {
-            writer.push(" & ");
-            writer.push(&term);
-        }
+        );
+        emit_with_filtered_terms(writer, &branch_terms, |w| {
+            emit_object_selection(
+                w,
+                ctx,
+                &combined,
+                ObjectEmitTarget {
+                    parent_type: concrete,
+                    typename: TypenameEmit::Literal(concrete),
+                    mode,
+                    depth,
+                    addressable: branch_addressable,
+                    record_spread_checks: true,
+                },
+            );
+        });
     }
     let extra_narrowed_ts = format!("Exclude<{all_narrowed_ts}, {}>", explicit_names.join(" | "));
-    writer.push(&format!(" | ({{ [__FlammeU in {extra_narrowed_ts}]: "));
-    emit_object_selection(
-        writer,
-        ctx,
-        &fields_only_unmapped,
-        ObjectEmitTarget {
-            parent_type,
-            typename: TypenameEmit::TypeExpr("__FlammeU"),
-            mode,
-            depth,
-            addressable: false,
-            record_spread_checks: false,
-        },
-    );
-    for term in build_filtered_spread_terms(
-        selection,
-        mode,
-        &client_key,
-        SpreadFilterTarget::Concrete("__FlammeU"),
-        mapped_addr,
-        &super_ts,
-        sub_iface_map_ts.as_deref(),
-    ) {
-        writer.push(" & ");
-        writer.push(&term);
-    }
-    writer.push(&format!(" }})[{extra_narrowed_ts}] | "));
-    emit_object_selection(
-        writer,
-        ctx,
-        &fields_only_unmapped,
-        ObjectEmitTarget {
-            parent_type,
-            typename: TypenameEmit::Literal("%other"),
-            mode,
-            depth,
-            addressable,
-            record_spread_checks: false,
-        },
-    );
-    for term in build_filtered_spread_terms(
-        selection,
-        mode,
-        &client_key,
-        SpreadFilterTarget::Other,
-        AddrCheck::Always(addressable),
-        &super_ts,
-        sub_iface_map_ts.as_deref(),
-    ) {
-        writer.push(" & ");
-        writer.push(&term);
-    }
+    writer.push(" | ");
+    emit_mapped_and_other(writer, ctx, &extra_narrowed_ts);
     writer.push(")");
 }
 
@@ -2918,10 +2920,24 @@ fn emit_object_selection(
     if !has_object_members {
         if intersections.is_empty() {
             writer.push("Record<string, never>");
+        } else if intersections.len() == 1 {
+            writer.push(&intersections[0]);
         } else {
-            writer.push(&intersections.join(" & "));
+            for _ in 0..intersections.len() - 1 {
+                writer.push("__FlammeMerge<");
+            }
+            writer.push(&intersections[0]);
+            for term in &intersections[1..] {
+                writer.push(", ");
+                writer.push(term);
+                writer.push(">");
+            }
         }
         return;
+    }
+
+    for _ in 0..intersections.len() {
+        writer.push("__FlammeMerge<");
     }
 
     writer.push_line("{");
@@ -3123,8 +3139,9 @@ fn emit_object_selection(
     writer.push(&format!("{close_indent}}}"));
 
     for term in intersections {
-        writer.push(" & ");
+        writer.push(", ");
         writer.push(&term);
+        writer.push(">");
     }
 }
 
@@ -4150,6 +4167,98 @@ query CrossProjects {
             "header must emit __FlammeWithFragments helper"
         );
         assert_valid_mappings(&cross_res.text, cross_file, &cross_res.mappings);
+    }
+
+    #[test]
+    fn deduplicates_extend_type_fields_in_flamme_schema() {
+        let sdl = "\
+type Query {
+  _: String
+  ping: String!
+}
+extend type Query {
+  _: String
+  pong: Int!
+}
+interface Node {
+  id: ID!
+}
+extend interface Node {
+  id: ID!
+  label: String
+}
+type Post implements Node {
+  id: ID!
+  label: String
+}
+extend type Post {
+  id: ID!
+  title: String!
+}
+union Search = Post
+extend union Search = Post
+";
+        let proj = test_project(sdl);
+        let res = proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/schema.graphql".into(),
+            content: sdl.into(),
+        });
+        assert!(res.diagnostics.is_empty());
+        let schema_block = object_block_after(&res.text, "export interface __FlammeSchema");
+        let query_block = object_block_after(schema_block, "readonly Query:");
+        assert_eq!(query_block.matches("readonly _:").count(), 1, "{query_block}");
+        assert_eq!(query_block.matches("readonly ping:").count(), 1, "{query_block}");
+        assert_eq!(query_block.matches("readonly pong:").count(), 1, "{query_block}");
+        let node_block = object_block_after(schema_block, "readonly Node:");
+        assert_eq!(node_block.matches("readonly id:").count(), 1, "{node_block}");
+        assert_eq!(node_block.matches("readonly label:").count(), 1, "{node_block}");
+        let post_block = object_block_after(schema_block, "readonly Post:");
+        assert_eq!(post_block.matches("readonly id:").count(), 1, "{post_block}");
+        assert_eq!(post_block.matches("readonly title:").count(), 1, "{post_block}");
+        assert!(
+            schema_block.contains("readonly Search: __FlammeSchema[\"Post\"];"),
+            "union members must be deduplicated:\n{schema_block}"
+        );
+    }
+
+    #[test]
+    fn unmasked_spread_uses_flamme_merge_instead_of_union_collapsing_intersection() {
+        let sdl = "\
+union SearchResult = Post | User
+type Post { id: ID! title: String! }
+type User { id: ID! name: String! }
+type Query {
+  search: [SearchResult!]!
+}
+";
+        let proj = test_project(sdl);
+        let query_src = "\
+query SearchPage {
+  ...UserSearch @mask_disable
+  search {
+    ... on Post {
+      id
+      title
+    }
+  }
+}
+";
+        let res = proj.transform(&ContentMapperTransformRequest {
+            file_name: "/proj/src/SearchPage.gql".into(),
+            content: query_src.into(),
+        });
+        assert!(res.diagnostics.is_empty());
+        let result_block = type_block(&res.text, "export type SearchPage$result =");
+        assert!(
+            result_block.contains("__FlammeMerge<"),
+            "unmasked spread must merge with __FlammeMerge instead of `&`:\n{result_block}"
+        );
+        assert!(
+            !result_block.contains("} & __FlammeFragmentInlined<"),
+            "must not intersect unmasked fragment directly with `&`:\n{result_block}"
+        );
+        assert!(res.text.contains("type __FlammeMerge<A, B> ="));
+        assert_valid_mappings(&res.text, query_src, &res.mappings);
     }
 
     fn object_block_containing<'a>(source: &'a str, needle: &str) -> &'a str {
