@@ -14,7 +14,7 @@ import {
   LIST_PENDING_DROPPED_LAST_FIELD,
   LIST_PENDING_FIRST_FIELD,
   LIST_PENDING_LAST_FIELD,
-} from './lists.js';
+} from './list-keys.js';
 
 /** The joint resolution of one field: found or not, from the link table or the field table. */
 export interface ResolvedField {
@@ -118,6 +118,25 @@ export class InMemoryStorage {
     if (below === undefined) {
       throw new Error(`layer ${layer.id} cannot be resolved: there is no layer below it`);
     }
+    this.#mergeLayerInto(layer, below, index);
+  }
+
+  /**
+   * Merges a confirmed non-topmost optimistic layer directly into the base layer and splices it
+   * out so concurrent out-of-order mutations settle without throwing LIFO errors or losing
+   * confirmed writes if an older optimistic overlay later rolls back.
+   */
+  resolveLayerToBase(layer: CacheLayer): Set<RecordId> {
+    const touched = new Set([...layer.fields.keys(), ...layer.links.keys(), ...layer.deleted]);
+    const index = this.layers.indexOf(layer);
+    if (index <= 0) {
+      return touched;
+    }
+    this.#mergeLayerInto(layer, this.#base, index);
+    return touched;
+  }
+
+  #mergeLayerInto(layer: CacheLayer, below: CacheLayer, index: number): void {
     const base = below === this.#base;
     const before =
       base && !this.#full

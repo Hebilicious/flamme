@@ -837,9 +837,213 @@ fn emit_ambient_excludes_routing_and_non_file_surfaces_and_escapes_quotes() {
         "\tconst document: typeof import('./artifacts/UserCard')['default']",
         "\texport { document as UserCard }",
         "\texport default document",
+        "\texport type UserCard$data = import('./artifacts/UserCard').UserCard$data",
+        "\texport type UserCard$key = import('./artifacts/UserCard').UserCard$key",
         "}",
         "",
     ]
     .join("\n");
     assert_same_text("ambient.d.ts", &expected, ambient);
+}
+
+#[test]
+fn concrete_subtype_spread_on_interface_and_union_routes_into_abstract_fields() {
+    let sdl = "\
+interface ProjectLike {
+  name: String!
+}
+type GlobalProject implements ProjectLike {
+  id: ID!
+  name: String!
+  projectRoot: String!
+}
+type LocalProject implements ProjectLike {
+  id: ID!
+  name: String!
+  localPath: String!
+}
+interface KeyedNode {
+  id: ID!
+}
+type Article implements KeyedNode {
+  id: ID!
+  title: String!
+}
+type Video implements KeyedNode {
+  id: ID!
+  duration: Int!
+}
+union SearchItem = GlobalProject | LocalProject
+type Query {
+  projects: [ProjectLike!]!
+  nodes: [KeyedNode!]!
+  search: [SearchItem!]!
+}
+";
+    let sources = [
+        ("src/GlobalProjectCard.gql", "fragment GlobalProjectCard on GlobalProject { id projectRoot }"),
+        ("src/ArticleCard.gql", "fragment ArticleCard on Article { title }"),
+        (
+            "src/Dashboard.gql",
+            "query Dashboard { projects { __typename ...GlobalProjectCard } nodes { __typename ...ArticleCard } search { __typename ...GlobalProjectCard } }",
+        ),
+    ];
+    let files: Vec<flamme_core::extract::SourceFile> = sources
+        .into_iter()
+        .map(|(relative, text)| flamme_core::extract::SourceFile {
+            relative: relative.into(),
+            absolute: format!("/project/{relative}"),
+            text: text.into(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        })
+        .collect();
+    let config = RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(
+        &files,
+        &config,
+        &schema,
+        CompileOptions { include_ir: true, ..Default::default() },
+    );
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let ir = response
+        .ir_documents
+        .as_ref()
+        .and_then(|docs| docs.iter().find(|doc| doc.name == "Dashboard"))
+        .expect("Dashboard IR");
+
+    let projects = ir.selection.fields.get("projects").expect("projects field");
+    assert_eq!(projects.abstract_, Some(true));
+    assert!(
+        projects.selection.as_ref().expect("selection").fragments.is_empty(),
+        "concrete-subtype spread must not sit on parent ProjectLike selection"
+    );
+    let proj_branches = projects.abstract_fields.as_ref().expect("projects abstract_fields");
+    assert!(
+        proj_branches
+            .get("GlobalProject")
+            .expect("GlobalProject branch")
+            .fragments
+            .contains_key("GlobalProjectCard")
+    );
+    assert!(proj_branches.get("%other").expect("%other branch").fragments.is_empty());
+
+    let nodes = ir.selection.fields.get("nodes").expect("nodes field");
+    assert_eq!(nodes.abstract_, Some(true));
+    assert!(nodes.selection.as_ref().expect("selection").fragments.is_empty());
+    let node_branches = nodes.abstract_fields.as_ref().expect("nodes abstract_fields");
+    assert!(
+        node_branches
+            .get("Article")
+            .expect("Article branch")
+            .fragments
+            .contains_key("ArticleCard")
+    );
+    assert!(node_branches.get("%other").expect("%other branch").fragments.is_empty());
+
+    let search = ir.selection.fields.get("search").expect("search field");
+    assert_eq!(search.abstract_, Some(true));
+    let search_branches = search.abstract_fields.as_ref().expect("search abstract_fields");
+    assert!(
+        search_branches
+            .get("GlobalProject")
+            .expect("GlobalProject branch")
+            .fragments
+            .contains_key("GlobalProjectCard")
+    );
+    assert!(search_branches.get("%other").expect("%other branch").fragments.is_empty());
+
+    let artifact = &response
+        .files
+        .iter()
+        .find(|file| file.path == "artifacts/Dashboard.ts")
+        .expect("Dashboard.ts")
+        .contents;
+    let result_type = &artifact[artifact.find("export type Dashboard$result").unwrap()
+        ..artifact.find("export type Dashboard$input").unwrap()];
+    assert!(result_type.contains("readonly __typename: \"GlobalProject\";"), "{result_type}");
+    assert!(result_type.contains("GlobalProjectCard: FragmentRef;"), "{result_type}");
+    assert!(result_type.contains("readonly __typename: \"Article\";"), "{result_type}");
+    assert!(result_type.contains("ArticleCard: FragmentRef;"), "{result_type}");
+    assert_eq!(
+        result_type.matches("ArticleCard: FragmentRef;").count(),
+        1,
+        "ArticleCard must appear only on the Article branch, not %other:\n{result_type}"
+    );
+    assert_eq!(
+        result_type.matches("GlobalProjectCard: FragmentRef;").count(),
+        2,
+        "GlobalProjectCard must appear once on projects GlobalProject and once on search GlobalProject:\n{result_type}"
+    );
+}
+
+#[test]
+fn operation_artifacts_share_fragment_selection_subtrees_and_drop_emitted_size() {
+    let sdl = "\
+type Avatar { id: ID! url: String! width: Int! height: Int! alt: String }
+type User { id: ID! name: String! handle: String! bio: String avatar: Avatar! }
+type Project { id: ID! title: String! description: String slug: String! owner: User! }
+type Query {
+  projectsA: [Project!]!
+  projectsB: [Project!]!
+  projectsC: [Project!]!
+  projectsD: [Project!]!
+}
+";
+    let sources = [
+        (
+            "src/UserBadge.gql",
+            "fragment UserBadge on User { id name handle bio avatar { id url width height alt } }",
+        ),
+        (
+            "src/ProjectCard.gql",
+            "fragment ProjectCard on Project { id title description slug owner { ...UserBadge } }",
+        ),
+        ("src/OpA.gql", "query OpA { projectsA { id ...ProjectCard } }"),
+        ("src/OpB.gql", "query OpB { projectsB { id ...ProjectCard } }"),
+        ("src/OpC.gql", "query OpC { projectsC { id ...ProjectCard } }"),
+        ("src/OpD.gql", "query OpD { projectsD { id ...ProjectCard @mask_disable } }"),
+    ];
+    let files: Vec<flamme_core::extract::SourceFile> = sources
+        .into_iter()
+        .map(|(relative, text)| flamme_core::extract::SourceFile {
+            relative: relative.into(),
+            absolute: format!("/project/{relative}"),
+            text: text.into(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        })
+        .collect();
+    let config = RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(&files, &config, &schema, CompileOptions::default());
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let file_of = |path: &str| {
+        &response
+            .files
+            .iter()
+            .find(|file| file.path == path)
+            .unwrap_or_else(|| panic!("missing {path}"))
+            .contents
+    };
+    let user_badge = file_of("artifacts/UserBadge.ts");
+    let project_card = file_of("artifacts/ProjectCard.ts");
+    let op_a = file_of("artifacts/OpA.ts");
+    let op_d = file_of("artifacts/OpD.ts");
+    let runtime_index = file_of("runtime/index.ts");
+
+    assert!(user_badge.contains("export const _s = "), "{user_badge}");
+    assert!(project_card.contains("import { _s as _f0 } from './UserBadge.js'"), "{project_card}");
+    assert!(project_card.contains("_sf([[_f0, true]],"), "{project_card}");
+    assert!(op_a.contains("import { _s as _f0 } from './ProjectCard.js'"), "{op_a}");
+    assert!(op_a.contains("_sf([[_f0, true]],"), "{op_a}");
+    assert!(!op_a.contains("\"height\":"), "OpA must not duplicate UserBadge fields:\n{op_a}");
+    assert!(op_d.contains("_sf([[_f0, false]],"), "unmasked spread shares unmasked base:\n{op_d}");
+    assert!(!op_d.contains("\"height\":"), "OpD must not duplicate UserBadge fields:\n{op_d}");
+    assert!(runtime_index.contains("export function _sf("), "{runtime_index}");
 }

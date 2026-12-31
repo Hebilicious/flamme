@@ -21,15 +21,9 @@ import {
   type PropType,
 } from 'vue';
 import type { DeferredState, DeferredStatus, QueryResult } from '@flamme-graphql/runtime';
+import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './keys.js';
 
-/** Internal well-known symbol linking query/fragment handles to per-label `@defer` retry control. */
-export const DEFERRED_RETRY_CONTROL: symbol = Symbol.for('flamme.deferredRetryControl');
-
-/** Internal per-label retry control attached to `useFragment` and `useQuery` handles. */
-export interface DeferredRetryControl {
-  readonly canRetry: (label: string) => boolean;
-  readonly retry: (label: string) => Promise<void>;
-}
+export { DEFERRED_RETRY_CONTROL, type DeferredRetryControl };
 
 /** What the boundary reads: a result, or a handle's `deferred`/`hasNext` refs. */
 export interface DeferredSource {

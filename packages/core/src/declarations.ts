@@ -120,15 +120,32 @@ export async function renderDeclarations(
       : [{ name: 'default', config }];
 
   const schemaPaths: string[] = [];
+  const virtualSchemas: { readonly virtualPath: string; readonly sdl: string }[] = [];
   const nativeClients = await Promise.all(
     subConfigs.map(async ({ name, config: sub }) => {
       const loaded = await readSchemaSourceForCompiler(sub);
       const isFile = loaded.file !== '<inline>' && loaded.file !== '<introspection>';
       const resolvedSchema = isFile ? resolve(loaded.file) : undefined;
-      if (isFile) {
+      const isJsonSchema =
+        resolvedSchema !== undefined && extname(resolvedSchema).toLowerCase() === '.json';
+      let effectiveSchemaPath: string | null = null;
+      if (isJsonSchema) {
+        const virtualPath =
+          clientEntries.length > 0
+            ? join(config.runtimeDir, name, 'schema.graphql')
+            : join(config.runtimeDir, 'schema.graphql');
+        if (isInsideDir(virtualPath, config.projectDir)) {
+          virtualSchemas.push({ virtualPath, sdl: loaded.sdl });
+          effectiveSchemaPath = toPosix(virtualPath);
+        }
+      } else if (isFile) {
+        effectiveSchemaPath = resolvedSchema === undefined ? null : toPosix(resolvedSchema);
         for (const file of loaded.files ?? [loaded.file]) {
           const resolvedFile = resolve(file);
-          if (isInsideDir(resolvedFile, config.projectDir)) {
+          if (
+            extname(resolvedFile).toLowerCase() !== '.json' &&
+            isInsideDir(resolvedFile, config.projectDir)
+          ) {
             schemaPaths.push(resolvedFile);
           }
         }
@@ -136,7 +153,7 @@ export async function renderDeclarations(
       return {
         name,
         schemaSdl: loaded.sdl,
-        schemaPath: resolvedSchema === undefined ? null : toPosix(resolvedSchema),
+        schemaPath: effectiveSchemaPath,
         config: nativeConfig(sub),
       };
     }),
@@ -185,6 +202,21 @@ export async function renderDeclarations(
     for (const entry of results) {
       if (entry !== undefined) {
         rendered.set(entry[0], entry[1]);
+      }
+    }
+
+    for (const virtualSchema of virtualSchemas) {
+      const raw = native.contentMapperTransform?.(
+        projectId,
+        JSON.stringify({
+          fileName: toPosix(virtualSchema.virtualPath),
+          content: virtualSchema.sdl,
+        }),
+      );
+      if (raw !== undefined) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Rust ContentMapperTransformResult JSON
+        const parsed = JSON.parse(raw) as { readonly text: string };
+        rendered.set(declarationSidecarPath(virtualSchema.virtualPath), parsed.text);
       }
     }
 

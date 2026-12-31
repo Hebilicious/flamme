@@ -231,6 +231,13 @@ async function readSchemaSource(
       }),
     );
     const posixFiles = paths.map(toPosix);
+    if (texts.length === 1 && texts[0]!.trimStart().startsWith('{')) {
+      const introspected = await fromIntrospection(
+        parseJson(texts[0]!, posixFiles[0]!),
+        posixFiles[0]!,
+      );
+      return { ...introspected, files: posixFiles };
+    }
     return {
       sdl: texts.join('\n\n'),
       file: posixFiles[0]!,

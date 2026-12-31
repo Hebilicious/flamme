@@ -49,6 +49,14 @@ import {
 } from '../serialize.js';
 import type { SerializedStreamListPatch } from '../ssr-stream.js';
 import { GarbageCollector } from './gc.js';
+
+type ViteImportMeta = ImportMeta & {
+  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+};
+
+const BROWSER_PROD =
+  (import.meta as ViteImportMeta).env?.PROD === true &&
+  (import.meta as ViteImportMeta).env?.SSR === false;
 import type { ReadContext, WriteContext } from './internal.js';
 import {
   asRecord,
@@ -59,27 +67,14 @@ import {
   recordIdFor,
   responseKeyFor,
 } from './keys.js';
-import {
-  LIST_IDS_FIELD,
-  ListManager,
-  listNameOf,
-  listRecordId,
-  type ConnectionInsert,
-  type ConnectionRemove,
-  type ConnectionSite,
-} from './lists.js';
-import {
-  buildConnection,
-  fromSerializedPage,
-  locateConnection,
-  pageKeyFor,
-  readConnection,
-  rewriteCursorArgs,
-  toSerializedPage,
-} from './pages.js';
+import { LIST_IDS_FIELD, listNameOf, listRecordId } from './list-keys.js';
+import type { ConnectionInsert, ConnectionRemove, ConnectionSite, ListManager } from './lists.js';
+import { fromSerializedPage, toSerializedPage } from './page-lite.js';
+import type { OffsetHandlers } from './pages.js';
+import { syncListManagerCtor, syncPagesModule } from '../sync-fallbacks.js';
 import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
-import type { GraphQLResponseError } from '../client.js';
+import type { Client, GraphQLResponseError } from '../client.js';
 import { StaleManager } from './stale.js';
 import { InMemoryStorage, isLinkTarget } from './storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
@@ -132,6 +127,114 @@ type SsrStreamListOwnership =
   | { readonly state: 'ssr-owned'; readonly serialized: string }
   | { readonly state: 'browser-owned' };
 
+type PagesModule = ReturnType<typeof syncPagesModule>;
+
+let loadedListManagerCtor: typeof ListManager | null = null;
+let loadedPagesMod: PagesModule | null = null;
+
+/** Ensures `cache`'s `ListManager` is loaded and hydrated before a `@list` write or mutation runs. */
+export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
+  if (loadedListManagerCtor === null) {
+    loadedListManagerCtor = (await import('./lists.js')).ListManager;
+  }
+  return cache.lists;
+}
+
+/** Ensures the pagination helpers module is loaded before capturing or reading pages. */
+export async function ensureCachePages(_cache?: Cache): Promise<PagesModule> {
+  if (loadedPagesMod === null) {
+    loadedPagesMod = await import('./pages.js');
+  }
+  return loadedPagesMod;
+}
+
+function getPagesSync(): PagesModule | null {
+  if (loadedPagesMod !== null) {
+    return loadedPagesMod;
+  }
+  if (!BROWSER_PROD) {
+    loadedPagesMod = syncPagesModule();
+    return loadedPagesMod;
+  }
+  return null;
+}
+
+/**
+ * The imperative page helpers the Vue layer builds its handle on. Deliberately **not reactive**:
+ * `runtime` has no Vue dependency (§2.2 rule 3).
+ */
+export function cursorHandlers(
+  artifact: Artifact,
+  client: Client,
+): {
+  loadNextPage(variables: Variables): Promise<void>;
+  loadPreviousPage(variables: Variables): Promise<void>;
+  nextCursor(variables: Variables): string | null;
+  previousCursor(variables: Variables): string | null;
+} {
+  return {
+    loadNextPage: (variables) => {
+      const sync = getPagesSync();
+      if (sync !== null) {
+        return sync.cursorHandlers(artifact, client).loadNextPage(variables);
+      }
+      return ensureCachePages(client.cache).then((mod) =>
+        mod.cursorHandlers(artifact, client).loadNextPage(variables),
+      );
+    },
+    loadPreviousPage: (variables) => {
+      const sync = getPagesSync();
+      if (sync !== null) {
+        return sync.cursorHandlers(artifact, client).loadPreviousPage(variables);
+      }
+      return ensureCachePages(client.cache).then((mod) =>
+        mod.cursorHandlers(artifact, client).loadPreviousPage(variables),
+      );
+    },
+    nextCursor: (variables) => {
+      const mod = getPagesSync();
+      return mod === null ? null : mod.cursorHandlers(artifact, client).nextCursor(variables);
+    },
+    previousCursor: (variables) => {
+      const mod = getPagesSync();
+      return mod === null ? null : mod.cursorHandlers(artifact, client).previousCursor(variables);
+    },
+  };
+}
+
+/**
+ * The imperative offset page helper the Vue layer builds its handle on.
+ *
+ * Houdini's `offsetHandlers` (`runtime/pagination.ts:416-545`) has no `loadPreviousPage` and no
+ * `pageInfo`: an offset list has no cursors, so there is nothing to page backwards to. `getOffset`
+ * is the current window length (all pages merged in Infinite mode, the current page in
+ * `SinglePage`), falling back to the artifact's `pageSize`.
+ */
+export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers {
+  let delegate: OffsetHandlers | null = null;
+  return {
+    offset: (variables) => {
+      const mod = getPagesSync();
+      if (mod === null) {
+        return 0;
+      }
+      const active = delegate ?? (delegate = mod.offsetHandlers(artifact, client));
+      return active.offset(variables);
+    },
+    loadNextPage: (variables) => {
+      const sync = getPagesSync();
+      if (sync !== null) {
+        const active = delegate ?? (delegate = sync.offsetHandlers(artifact, client));
+        return active.loadNextPage(variables);
+      }
+      return ensureCachePages(client.cache).then((mod) => {
+        const active = delegate ?? (delegate = mod.offsetHandlers(artifact, client));
+        return active.loadNextPage(variables);
+      });
+    },
+  };
+}
+
 /** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
 export class Cache {
   readonly config: CacheConfig;
@@ -141,14 +244,33 @@ export class Cache {
   readonly storage = new InMemoryStorage();
   #dataEpoch = 0;
   readonly #clearListeners = new Set<() => void>();
-  /** The named-list manager behind `list(name)` (§6.7). */
-  readonly lists: ListManager;
+  #lists: ListManager | null = null;
+  #pendingHydrateLists: Array<{
+    readonly mode: 'replace' | 'preserve';
+    readonly entries: Readonly<Record<string, SerializedList>>;
+  }> = [];
   /** The refcounted subscription registry behind `subscribe` (§6.6). */
   readonly subscriptions: CacheSubscriptions;
   /** The stale manager behind `markRecordStale`/`refresh`/`getFieldTime` (§6.9). */
   readonly stale: StaleManager;
   /** The garbage collector behind the record budget (§6.11). */
   readonly gc: GarbageCollector;
+
+  /** The named-list manager behind `list(name)` (§6.7), instantiated lazily on first `@list` use. */
+  get lists(): ListManager {
+    if (this.#lists !== null) {
+      return this.#lists;
+    }
+    if (loadedListManagerCtor === null && !BROWSER_PROD) {
+      loadedListManagerCtor = syncListManagerCtor();
+    }
+    if (loadedListManagerCtor === null) {
+      throw new Error(
+        'ListManager has not been loaded yet. Lists load automatically on the first @list query or mutation.',
+      );
+    }
+    return this.#installListManager(loadedListManagerCtor);
+  }
 
   /**
    * Optional sink for a listener that threw during a flush (§6.6): the flush always finishes and
@@ -208,23 +330,6 @@ export class Cache {
       typeIndex: () => this.storage.typeIndex,
       onRefresh: (records) => {
         this.#markRecordsDirty(records);
-      },
-    });
-    this.lists = new ListManager(this.storage, {
-      onChange: (refs) => {
-        this.#markDirty(this.subscriptions.keysForChanges(refs));
-      },
-      onRecordsChanged: (records) => {
-        this.#markRecordsDirty(records);
-      },
-      onRegister: (name) => {
-        this.#dirtyLists.add(name);
-      },
-      onConnectionInsert: (info) => {
-        this.#synthesizeEdge(info);
-      },
-      onConnectionRemove: (info) => {
-        this.#dropEdge(info);
       },
     });
     this.subscriptions = subscriptionsFor(this.#readContext());
@@ -442,7 +547,7 @@ export class Cache {
   delete(recordId: RecordId, options: { layer?: CacheLayer } = {}): void {
     const layer = options.layer ?? this.storage.baseLayer();
     this.storage.deleteRecord(recordId, layer);
-    this.lists.remove(recordId, layer);
+    this.#lists?.remove(recordId, layer);
     if (layer === this.storage.baseLayer()) {
       this.#syncSsrStreamOwnership();
     }
@@ -650,8 +755,11 @@ export class Cache {
 
   /** The `lists` section: one entry per registered list, in registration order. */
   #serializeLists(base: CacheLayer): Record<string, SerializedList> {
+    if (this.#lists === null) {
+      return {};
+    }
     const lists: Record<string, SerializedList> = {};
-    for (const name of this.lists.names) {
+    for (const name of this.#lists.names) {
       const entry = this.#serializeList(name, base);
       if (entry !== null) {
         lists[name] = entry;
@@ -662,15 +770,18 @@ export class Cache {
 
   /** One list's serialized entry, or `null` when nothing registers the name. */
   #serializeList(name: string, base: CacheLayer): SerializedList | null {
-    const spec = this.lists.spec(name);
+    if (this.#lists === null) {
+      return null;
+    }
+    const spec = this.#lists.spec(name);
     if (spec === null) {
       return null;
     }
-    const parents = this.lists.parents(name);
+    const parents = this.#lists.parents(name);
     return {
       type: spec.type,
       connection: spec.connection,
-      ids: [...this.lists.ids(name, base)],
+      ids: [...this.#lists.ids(name, base)],
       ...(parents === undefined ? {} : { parents }),
     };
   }
@@ -732,15 +843,21 @@ export class Cache {
 
   #restoreReplace(validated: ValidatedSnapshot): void {
     this.storage.hydrate(validated.storage);
-    this.lists.resetBase();
+    this.#lists?.resetBase();
+    this.#pendingHydrateLists = [];
 
-    for (const [name, list] of Object.entries(validated.lists)) {
-      const spec: ListSpec = { name, type: list.type, connection: list.connection };
-      this.lists.register(name, spec);
-      if (list.parents !== undefined) {
-        this.lists.restoreParents(name, list.parents, 'replace');
+    const listEntries = Object.entries(validated.lists);
+    if (listEntries.length > 0) {
+      if (this.#lists === null && loadedListManagerCtor === null && BROWSER_PROD) {
+        const base = this.storage.baseLayer();
+        for (const [name, entry] of listEntries) {
+          this.storage.setLink(listRecordId(name), LIST_IDS_FIELD, [...entry.ids], base);
+        }
+        this.#pendingHydrateLists.push({ mode: 'replace', entries: validated.lists });
+        void ensureCacheLists(this).catch(() => undefined);
+      } else {
+        this.#applyHydratedLists(this.lists, 'replace', validated.lists);
       }
-      this.lists.seed(name, list.ids, this.storage.baseLayer(), { preservePositions: true });
     }
 
     this.#pages.clear();
@@ -823,20 +940,20 @@ export class Cache {
     mergeMissing(links, validated.storage.links);
     this.storage.fillMissing({ records, links });
 
-    for (const [name, list] of Object.entries(validated.lists)) {
-      const spec: ListSpec = { name, type: list.type, connection: list.connection };
-      this.lists.register(name, spec);
-      if (list.parents !== undefined) {
-        this.lists.restoreParents(name, list.parents, 'preserve');
-        if (touched !== undefined) {
-          for (const parentId of list.parents) {
-            touched.add(parentId);
+    const preserveListEntries = Object.entries(validated.lists);
+    if (preserveListEntries.length > 0) {
+      if (this.#lists === null && loadedListManagerCtor === null && BROWSER_PROD) {
+        for (const [name, entry] of preserveListEntries) {
+          const id = listRecordId(name);
+          if (!this.storage.has(id, LIST_IDS_FIELD, base)) {
+            this.storage.setLink(id, LIST_IDS_FIELD, [...entry.ids], base);
+            touched?.add(id);
           }
         }
-      }
-      if (!this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
-        this.lists.seed(name, list.ids, base, { preservePositions: true });
-        touched?.add(listRecordId(name));
+        this.#pendingHydrateLists.push({ mode: 'preserve', entries: validated.lists });
+        void ensureCacheLists(this).catch(() => undefined);
+      } else {
+        this.#applyHydratedLists(this.lists, 'preserve', validated.lists, touched);
       }
     }
 
@@ -1036,7 +1153,10 @@ export class Cache {
 
   /** `<artifact name>.<path>|<root key raw>` for an artifact's paginated field, or `null` (§6.10). */
   pageKey(artifact: Artifact, variables: Variables): PageKey | null {
-    return pageKeyFor(artifact, variables);
+    if (artifact.refetch === undefined) {
+      return null;
+    }
+    return getPagesSync()?.pageKeyFor(artifact, variables) ?? null;
   }
 
   /** The current page snapshot for a page key, or `null`. */
@@ -1077,7 +1197,10 @@ export class Cache {
 
   /** The current connection snapshot of an artifact's paginated field, read unmasked (§6.8). */
   connection(artifact: Artifact, variables: Variables): ConnectionSnapshot | null {
-    return buildConnection(this, artifact, variables);
+    if (artifact.refetch === undefined) {
+      return null;
+    }
+    return getPagesSync()?.buildConnection(this, artifact, variables) ?? null;
   }
 
   /** Rebuilds and stores the current page snapshot for an artifact's paginated field (§6.10). */
@@ -1086,12 +1209,19 @@ export class Cache {
     variables: Variables,
     pageVariables: Variables = variables,
   ): ConnectionSnapshot | null {
-    const connection = buildConnection(this, artifact, variables);
-    const key = pageKeyFor(artifact, variables);
+    if (artifact.refetch === undefined) {
+      return null;
+    }
+    const pages = getPagesSync();
+    if (pages === null) {
+      return null;
+    }
+    const connection = pages.buildConnection(this, artifact, variables);
+    const key = pages.pageKeyFor(artifact, variables);
     if (connection === null || key === null) {
       return null;
     }
-    this.setPage(key, connection, artifact.refetch?.mode ?? 'SinglePage', pageVariables);
+    this.setPage(key, connection, artifact.refetch.mode, pageVariables);
     return connection;
   }
 
@@ -1108,14 +1238,21 @@ export class Cache {
     options: { readonly direction: 'forward' | 'backward'; readonly pageVariables?: Variables },
   ): boolean {
     const refetch = artifact.refetch;
-    const located = locateConnection(this, artifact, variables);
-    const key = pageKeyFor(artifact, variables);
-    if (refetch === undefined || located === null || key === null) {
+    if (refetch === undefined) {
+      return false;
+    }
+    const pages = getPagesSync();
+    if (pages === null) {
+      return false;
+    }
+    const located = pages.locateConnection(this, artifact, variables);
+    const key = pages.pageKeyFor(artifact, variables);
+    if (located === null || key === null) {
       return false;
     }
 
     const entry = this.#pageEntry(key, refetch.mode);
-    const live = buildConnection(this, artifact, variables);
+    const live = pages.buildConnection(this, artifact, variables);
     if (live !== null && entry.current === null) {
       entry.current = live;
       entry.known.set(pageSignature(entry.after, entry.before), {
@@ -1126,7 +1263,7 @@ export class Cache {
       this.#trackPage(key);
     }
     if (refetch.mode === 'Infinite') {
-      const connection = buildConnection(this, artifact, variables);
+      const connection = pages.buildConnection(this, artifact, variables);
       if (connection === null) {
         return false;
       }
@@ -1136,7 +1273,7 @@ export class Cache {
     }
 
     const target =
-      this.#pageByVariables(located, entry, options.pageVariables) ??
+      this.#pageByVariables(pages, located, entry, options.pageVariables) ??
       (live === null ? null : neighbourPage(entry, options.direction, live));
     if (target === null) {
       return false;
@@ -1154,7 +1291,7 @@ export class Cache {
     }
     this.storage.setLink(located.parentId, located.fieldKey, pageId, this.storage.baseLayer());
 
-    const connection = buildConnection(this, artifact, variables);
+    const connection = pages.buildConnection(this, artifact, variables);
     if (connection === null) {
       return false;
     }
@@ -1170,6 +1307,7 @@ export class Cache {
 
   /** The cached page whose record the given page variables address, or `null`. */
   #pageByVariables(
+    pages: PagesModule,
     located: { readonly parentId: RecordId; readonly field: FieldSpec; readonly fieldKey: string },
     entry: PageEntry,
     pageVariables: Variables | undefined,
@@ -1184,12 +1322,12 @@ export class Cache {
       return remembered;
     }
 
-    const pageFieldKey = rewriteCursorArgs(located.fieldKey, pageVariables);
+    const pageFieldKey = pages.rewriteCursorArgs(located.fieldKey, pageVariables);
     const target = this.storage.resolve(located.parentId, pageFieldKey);
     if (!target.found || !target.link || typeof target.value !== 'string') {
       return null;
     }
-    const snapshot = readConnection(
+    const snapshot = pages.readConnection(
       this,
       located.parentId,
       pageKeyName(located.field),
@@ -1278,7 +1416,8 @@ export class Cache {
   /** Drops every record, listener, list, page and fragment registration. */
   reset(): void {
     this.storage.reset();
-    this.lists.clear();
+    this.#lists?.clear();
+    this.#pendingHydrateLists = [];
     this.subscriptions.clear();
     this.stale.clear();
     this.gc.clear();
@@ -1303,7 +1442,8 @@ export class Cache {
   clearData(): void {
     this.#dataEpoch += 1;
     this.storage.reset();
-    this.lists.clear();
+    this.#lists?.clear();
+    this.#pendingHydrateLists = [];
     this.stale.clear();
     this.gc.clear();
     this.#pages.clear();
@@ -1468,11 +1608,72 @@ export class Cache {
     });
   }
 
+  #installListManager(Ctor: typeof ListManager): ListManager {
+    const manager = new Ctor(this.storage, {
+      onChange: (refs) => {
+        this.#markDirty(this.subscriptions.keysForChanges(refs));
+      },
+      onRecordsChanged: (records) => {
+        this.#markRecordsDirty(records);
+      },
+      onRegister: (name) => {
+        this.#dirtyLists.add(name);
+      },
+      onConnectionInsert: (info) => {
+        this.#synthesizeEdge(info);
+      },
+      onConnectionRemove: (info) => {
+        this.#dropEdge(info);
+      },
+    });
+    this.#lists = manager;
+    if (this.#pendingHydrateLists.length > 0) {
+      const pending = this.#pendingHydrateLists;
+      this.#pendingHydrateLists = [];
+      for (const batch of pending) {
+        this.#applyHydratedLists(manager, batch.mode, batch.entries);
+      }
+    }
+    return manager;
+  }
+
+  #applyHydratedLists(
+    manager: ListManager,
+    mode: 'replace' | 'preserve',
+    entries: Readonly<Record<string, SerializedList>>,
+    touched?: Set<RecordId>,
+  ): void {
+    const base = this.storage.baseLayer();
+    for (const [name, list] of Object.entries(entries)) {
+      const spec: ListSpec = { name, type: list.type, connection: list.connection };
+      manager.register(name, spec);
+      if (list.parents !== undefined) {
+        manager.restoreParents(name, list.parents, mode);
+        if (touched !== undefined) {
+          for (const parentId of list.parents) {
+            touched.add(parentId);
+          }
+        }
+      }
+      if (mode === 'replace' || !this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
+        manager.seed(name, list.ids, base, { preservePositions: true });
+        touched?.add(listRecordId(name));
+      }
+    }
+  }
+
   #readContext(): ReadContext {
+    const getLists = (): ListManager => this.lists;
+    const getListsIfLoaded = (): ListManager | null => this.#lists;
     return {
       config: this.config,
       storage: this.storage,
-      lists: this.lists,
+      get lists(): ListManager {
+        return getLists();
+      },
+      get listsIfLoaded(): ListManager | null {
+        return getListsIfLoaded();
+      },
       stale: this.stale,
       fragments: this.#fragments,
       fragmentsVersion: this.#fragmentsVersion,
@@ -1481,7 +1682,10 @@ export class Cache {
   }
 
   #writeContext(): WriteContext {
-    return { ...this.#readContext(), gc: this.gc, mergeTypes: this.#mergeTypes };
+    return Object.assign(this.#readContext(), {
+      gc: this.gc,
+      mergeTypes: this.#mergeTypes,
+    });
   }
 
   #markDirty(keys: Iterable<string>): string[] {
@@ -1504,10 +1708,12 @@ export class Cache {
     for (const recordId of this.subscriptions.pinnedRecords()) {
       pins.add(recordId);
     }
-    for (const name of this.lists.names) {
-      pins.add(`List:${name}`);
-      for (const id of this.lists.ids(name)) {
-        pins.add(id);
+    if (this.#lists !== null) {
+      for (const name of this.#lists.names) {
+        pins.add(`List:${name}`);
+        for (const id of this.#lists.ids(name)) {
+          pins.add(id);
+        }
       }
     }
     for (const entry of this.#pages.values()) {
@@ -1530,8 +1736,8 @@ export class Cache {
         this.storage.deleteRecord(recordId, layer);
       }
       this.storage.forget(recordId);
-      this.lists.remove(recordId, this.storage.baseLayer());
-      this.lists.forgetParent(recordId);
+      this.#lists?.remove(recordId, this.storage.baseLayer());
+      this.#lists?.forgetParent(recordId);
       this.stale.forget(recordId);
     }
     this.#markRecordsDirty(records);

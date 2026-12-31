@@ -191,12 +191,13 @@ export type CacheFieldModifier =
   | null
   | undefined
   | readonly unknown[]
-  | object;
+  | Readonly<Record<string, unknown>>;
 
 export { CacheSubscriptions, subscriptionEntriesOf } from './cache/subscriptions.js';
 export type { SubscriptionEntrySnapshot } from './cache/subscriptions.js';
 
-export { ListManager, opaqueListID } from './cache/lists.js';
+export { ListManager } from './cache/lists.js';
+export { opaqueListID } from './cache/list-keys.js';
 
 export interface ListMutationOptions {
   readonly layer?: CacheLayer;
@@ -250,7 +251,8 @@ export { extractPageInfo } from './cache/pages.js';
  * The imperative page helpers the Vue layer builds its handle on. Deliberately **not reactive**:
  * `runtime` has no Vue dependency (§2.2 rule 3).
  */
-export { countPage, cursorHandlers, offsetHandlers } from './cache/pages.js';
+export { countPage } from './cache/pages.js';
+export { cursorHandlers, offsetHandlers } from './cache/index.js';
 export type { OffsetHandlers } from './cache/pages.js';
 
 export { StaleManager } from './cache/stale.js';

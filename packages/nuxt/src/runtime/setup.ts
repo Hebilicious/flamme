@@ -36,6 +36,7 @@ import {
   clearNuxtDeferredSlot,
   nonceOf,
   prepareNuxtDeferredSlot,
+  releaseNuxtDeferredDisposer,
   requestSignalOf,
   type NuxtDeferredStreamHandle,
 } from './streaming.js';
@@ -343,12 +344,13 @@ export function onResponseEnd(event: unknown, end: () => void): void {
  * Creates the app's Flamme container and wires it into the Nuxt app.
  *
  * On the server the container belongs to one request. The cache is serialized into the payload on
- * `app:rendered`, which Nuxt also fires after it renders an error page, and the container is
- * disposed right after it, and at the end of the request whatever ended it (`onRequestEnd`): a
- * redirect or a streamed render that failed fires no `app:rendered`. Disposal is idempotent, and an
- * error is not a reason to dispose early, since Nuxt still renders the error page with the app. In the
- * container hydrates the payload the server wrote as it is created, which is before the router's
- * first navigation runs a loader. Both sides start a navigation's reads in `beforeEach`
+ * `app:rendered`, which Nuxt also fires after it renders an error page, while the container stays
+ * readable for sibling `app:rendered` hooks (such as logging or telemetry plugins) and is disposed
+ * at the end of the request (`onRequestEnd` and Nitro middleware completion): a redirect or a
+ * streamed render that failed fires no `app:rendered`. Disposal is idempotent, and an error is not
+ * a reason to dispose early, since Nuxt still renders the error page with the app. In the browser
+ * the container hydrates the payload the server wrote as it is created, which is before the
+ * router's first navigation runs a loader. Both sides start a navigation's reads in `beforeEach`
  * (`prefetchOnNavigate`) and, unless `prefetchLinks` is `false`, warm a `NuxtLink`'s target page.
  */
 export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): FlammeApp {
@@ -440,21 +442,21 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
   }
 
   if (input.server) {
-    let lifecycle: 'active' | 'streaming' | 'disposed' = 'active';
+    let lifecycle: 'active' | 'rendered' | 'streaming' | 'disposed' = 'active';
     const activeStreams: SsrDeferredStream[] = [];
-    prepareNuxtDeferredSlot(input.ssrEvent);
     const dispose = (): void => {
       if (lifecycle === 'disposed') {
         return;
       }
       lifecycle = 'disposed';
-      clearNuxtDeferredSlot(input.ssrEvent);
+      releaseNuxtDeferredDisposer(input.ssrEvent, dispose);
       for (const stream of activeStreams) {
         stream.close();
       }
       activeStreams.length = 0;
       flamme.dispose();
     };
+    prepareNuxtDeferredSlot(input.ssrEvent, dispose);
     const signal = requestSignalOf(input.ssrEvent);
     const streamOptions = {
       ...(signal === undefined ? {} : { signal }),
@@ -507,7 +509,8 @@ export function installFlamme(nuxtApp: NuxtAppLike, input: FlammeSetupInput): Fl
         attachNuxtDeferredStream(input.ssrEvent, handle);
         return;
       }
-      dispose();
+      lifecycle = 'rendered';
+      clearNuxtDeferredSlot(input.ssrEvent);
     });
     input.onRequestEnd?.(dispose);
   }

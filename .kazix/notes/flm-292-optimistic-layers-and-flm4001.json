@@ -1,0 +1,9 @@
+{
+  "summary": "Resolve out-of-order concurrent optimistic mutation layers without leaking or dropping confirmed writes, and warn with FLM4001 while falling back to embedded payloads on missing key fields.",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "tooling": "patch",
+    "vue": "patch"
+  }
+}

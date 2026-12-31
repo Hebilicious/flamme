@@ -3,9 +3,9 @@
  * navigation warm (`./setup.ts`).
  *
  * - **One client per request.** `setup` runs once per server request and once in the browser, and
- *   creates the container there (`createFlamme`). On the server the container is disposed when the
- *   render ends, or when it fails, so nothing a request fetched outlives it
- *   (`apps/docs/content/ssr.md`).
+ *   creates the container there (`createFlamme`). On the server the container stays alive through
+ *   all `app:rendered` hooks and is disposed when the request ends or fails, so nothing a request
+ *   fetched outlives it (`apps/docs/content/ssr.md`).
  * - **The payload.** On the server the cache is serialized into `nuxtApp.payload.flamme` on
  *   `app:rendered`, which Nuxt then writes with its own serializer (devalue). In the browser the
  *   container hydrates that snapshot as it is created, which is before the router's first

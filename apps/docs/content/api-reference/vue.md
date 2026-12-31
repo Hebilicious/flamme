@@ -286,6 +286,8 @@ interface UseQueryOptions {
   readonly refetchOnFocus?: MaybeRefOrGetter<boolean | undefined>;
   readonly refetchOnReconnect?: MaybeRefOrGetter<boolean | undefined>;
   readonly persistMaxAge?: number;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 ```
 
@@ -597,6 +599,8 @@ type MutateArgs<TData, TInput> =
 type MutateOptions<TData, TInput> = {
   readonly optimistic?: DeepPartial<TData>;
   readonly throwOnError?: boolean;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
 } & (Record<string, never> extends TInput
   ? {
       readonly variables?: TInput;
@@ -656,6 +660,8 @@ type MutationOutcome<TData> =
 interface UseMutationOptions {
   readonly client?: Client;
   readonly local?: boolean;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 ```
 
@@ -695,6 +701,8 @@ interface UseSubscriptionOptions<TData = unknown> {
   readonly client?: Client;
   readonly enabled?: MaybeRefOrGetter<boolean>;
   readonly onData?: (data: TData) => void;
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 ```
 

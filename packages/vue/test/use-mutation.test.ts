@@ -11,11 +11,13 @@ import { describe, expect, it } from 'vitest';
 
 import { createFlamme, useMutation } from '../src/index.js';
 import {
+  GraphQLHttpError,
   HttpError,
   NetworkError,
   createClient,
   type Artifact,
   type SubscriptionSelection,
+  type TransportRequest,
   type TransportResponse,
 } from '@flamme-graphql/runtime';
 
@@ -199,7 +201,7 @@ describe('useMutation', () => {
   });
 
   it('populates errors.value on network and HTTP rejections for both throwOnError: false and true, and clears stale errors on a new call', async () => {
-    let mode: 'ok' | 'network' | 'http' | 'hold' = 'ok';
+    let mode: 'ok' | 'network' | 'http' | 'graphql-http' | 'hold' = 'ok';
     let releaseHeld: ((response: TransportResponse) => void) | undefined;
     const client = createClient({
       fetch: () => {
@@ -215,6 +217,9 @@ describe('useMutation', () => {
           return Promise.reject(
             new HttpError('HTTP 503 Service Unavailable', 503, 'upstream down'),
           );
+        }
+        if (mode === 'graphql-http') {
+          return Promise.reject(new GraphQLHttpError('Malformed JSON', 200, 'not json'));
         }
         return new Promise<TransportResponse>((resolve) => {
           releaseHeld = resolve;
@@ -235,16 +240,55 @@ describe('useMutation', () => {
     const suppressed = await handle.mutate({ variables: { id: 1 }, throwOnError: false });
     expect(suppressed).toBeNull();
     expect(handle.data.value).toBeNull();
-    expect(handle.errors.value).toEqual([
-      { message: expect.stringContaining('connection refused') },
-    ]);
+    expect(handle.errors.value).toHaveLength(1);
+    const networkFailure = handle.errors.value?.[0];
+    expect(networkFailure).toBeInstanceOf(NetworkError);
+    expect(networkFailure).toMatchObject({
+      name: 'NetworkError',
+      code: 'FLM3001',
+      message: expect.stringContaining('connection refused'),
+    });
     expect(handle.fetching.value).toBe(false);
+
+    mode = 'http';
+    const httpOutcome = await handle.mutateOutcome({ variables: { id: 1 }, throwOnError: false });
+    expect(httpOutcome.status).toBe('failed');
+    const httpErrors = httpOutcome.status === 'failed' ? httpOutcome.errors : [];
+    expect(httpErrors).toHaveLength(1);
+    expect(httpErrors[0]).toBeInstanceOf(HttpError);
+    expect(httpErrors[0]).toMatchObject({
+      name: 'HttpError',
+      code: 'FLM3002',
+      status: 503,
+      body: 'upstream down',
+    });
+    expect(handle.errors.value?.[0]).toBeInstanceOf(HttpError);
+
+    mode = 'graphql-http';
+    const gqlHttpOutcome = await handle.mutateOutcome({
+      variables: { id: 1 },
+      throwOnError: false,
+    });
+    expect(gqlHttpOutcome.status).toBe('failed');
+    const gqlHttpErrors = gqlHttpOutcome.status === 'failed' ? gqlHttpOutcome.errors : [];
+    expect(gqlHttpErrors[0]).toBeInstanceOf(GraphQLHttpError);
+    expect(gqlHttpErrors[0]).toMatchObject({
+      name: 'GraphQLHttpError',
+      code: 'FLM3003',
+      status: 200,
+      body: 'not json',
+    });
 
     mode = 'http';
     await expect(handle.mutate({ variables: { id: 1 }, throwOnError: true })).rejects.toThrow(
       /503/,
     );
-    expect(handle.errors.value).toEqual([{ message: expect.stringContaining('503') }]);
+    expect(handle.errors.value?.[0]).toBeInstanceOf(HttpError);
+    expect(handle.errors.value?.[0]).toMatchObject({
+      name: 'HttpError',
+      code: 'FLM3002',
+      status: 503,
+    });
     expect(handle.fetching.value).toBe(false);
 
     mode = 'hold';
@@ -299,6 +343,49 @@ describe('useMutation', () => {
     expect(await handle.mutate()).toEqual({ ping: true });
     expect(await handle.mutateOutcome()).toEqual({ status: 'confirmed', data: { ping: true } });
     expect(seenVariables).toEqual([{}, {}]);
+    wrapper.unmount();
+  });
+
+  it('forwards and merges hook-level and call-level context and headers into TransportRequest', async () => {
+    const seen: TransportRequest[] = [];
+    const client = createClient({
+      fetch: async (request) => {
+        seen.push(request);
+        return {
+          data: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+        };
+      },
+      keys: { Species: ['id'] },
+    });
+    const plugin = createFlamme({ client }).plugin;
+    let handle!: ReturnType<typeof useMutation<typeof ToggleFavorite>>;
+    const Host = defineComponent({
+      setup() {
+        handle = useMutation(ToggleFavorite, {
+          context: { trace: 'hook', source: 'default' },
+          headers: { Authorization: 'Bearer hook', 'X-Scope': 'base' },
+        });
+        return () => h('div');
+      },
+    });
+    const wrapper = mount(Host, { global: { plugins: [plugin] } });
+
+    await handle.mutate({ variables: { id: 1 } });
+    await handle.mutate({
+      variables: { id: 1 },
+      context: { source: 'call', attempt: 2 },
+      headers: { authorization: 'Bearer call', 'X-Request-Id': 'req-2' },
+    });
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.context).toEqual({ trace: 'hook', source: 'default' });
+    expect(seen[0]?.headers).toEqual({ Authorization: 'Bearer hook', 'X-Scope': 'base' });
+    expect(seen[1]?.context).toEqual({ trace: 'hook', source: 'call', attempt: 2 });
+    expect(seen[1]?.headers).toEqual({
+      'X-Scope': 'base',
+      authorization: 'Bearer call',
+      'X-Request-Id': 'req-2',
+    });
     wrapper.unmount();
   });
 });

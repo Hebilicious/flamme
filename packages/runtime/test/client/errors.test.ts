@@ -234,9 +234,18 @@ describe('createFetchTransport — the HTTP transport maps its failures to the t
     );
   });
 
-  it('an errors-only body with no data key rejects with GraphQLHttpError', async () => {
+  it('a 2xx errors-only body with a valid errors array returns structured { errors } per GraphQL §7.1.2', async () => {
+    const errors = [{ message: 'Unauthorized', extensions: { code: 'UNAUTHENTICATED' } }] as const;
     const transport = transportWith(
-      new Response(JSON.stringify({ errors: [{ message: 'no data key' }] }), { status: 200 }),
+      new Response(JSON.stringify({ errors, extensions: { traceId: 't1' } }), { status: 200 }),
+    );
+    const response = await transport(REQUEST, new AbortController().signal);
+    expect(response).toEqual({ errors, extensions: { traceId: 't1' } });
+  });
+
+  it('a 2xx body with an invalid errors field and no data key rejects with GraphQLHttpError', async () => {
+    const transport = transportWith(
+      new Response(JSON.stringify({ errors: 'not an array' }), { status: 200 }),
     );
     await expect(transport(REQUEST, new AbortController().signal)).rejects.toBeInstanceOf(
       GraphQLHttpError,

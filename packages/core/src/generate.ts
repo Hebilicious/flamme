@@ -1738,10 +1738,17 @@ function fillClientTree(
       ) {
         continue;
       }
+      const artifactFile = entry.run.response.files.find(
+        (file) => file.path === `artifacts/${document.name}.ts`,
+      );
+      const hasInput =
+        document.kind !== 'fragment' ||
+        artifactFile?.contents.includes(`export type ${document.name}$input =`) === true;
       ambient.push({
         client: entry.name,
         name: document.name,
         kind: document.kind,
+        hasInput,
         filename: document.relativePath,
         modulePath: `./${entry.name}/artifacts/${document.name}`,
         imported: importedFiles.has(document.file),

@@ -565,3 +565,124 @@ describe('K2 — a keyed composite under an embedded ancestor', () => {
     expect(isFragmentRef(frameMarker['ConnectionInfo'])).toBe(true);
   });
 });
+
+describe('FLM-287 — concrete-subtype fragment spreads directly under interfaces', () => {
+  const INTERFACE_SCHEMA = `interface ProjectLike {
+  name: String!
+}
+type GlobalProject implements ProjectLike {
+  id: ID!
+  name: String!
+  projectRoot: String!
+}
+type LocalProject implements ProjectLike {
+  id: ID!
+  name: String!
+  localPath: String!
+}
+interface KeyedNode {
+  id: ID!
+}
+type Article implements KeyedNode {
+  id: ID!
+  title: String!
+}
+type Video implements KeyedNode {
+  id: ID!
+  duration: Int!
+}
+type Query {
+  projects: [ProjectLike!]!
+  nodes: [KeyedNode!]!
+}
+`;
+
+  let compiled: CompiledFixture;
+
+  beforeAll(async () => {
+    compiled = await compileFixture(
+      {
+        'schema.graphql': INTERFACE_SCHEMA,
+        'src/GlobalProjectCard.gql':
+          'fragment GlobalProjectCard on GlobalProject { id projectRoot }\n',
+        'src/ArticleCard.gql': 'fragment ArticleCard on Article { title }\n',
+        'src/Dashboard.gql': `query Dashboard {
+  projects {
+    __typename
+    ...GlobalProjectCard
+  }
+  nodes {
+    __typename
+    ...ArticleCard
+  }
+}
+`,
+      },
+      { schemaPath: './schema.graphql', include: ['src/**/*.gql'], fragmentOwnership: 'off' },
+    );
+  });
+
+  afterAll(async () => {
+    await compiled.dispose();
+  });
+
+  it('attaches fragment refs only to matching concrete implementors on unkeyed and keyed interfaces', () => {
+    const dashboard = compiled.document('Dashboard');
+    const localCache = new Cache({ defaultKeys: ['id'] });
+    localCache.registerFragment(
+      'GlobalProjectCard',
+      compiled.document('GlobalProjectCard').selection,
+    );
+    localCache.registerFragment('ArticleCard', compiled.document('ArticleCard').selection);
+
+    localCache.write({
+      selection: dashboard.selection,
+      variables: {},
+      data: {
+        projects: [
+          { __typename: 'GlobalProject', id: 'gp-1', projectRoot: '/global' },
+          { __typename: 'LocalProject', id: 'lp-1' },
+        ],
+        nodes: [
+          { __typename: 'Article', id: 'a-1', title: 'Hello' },
+          { __typename: 'Video', id: 'v-1' },
+        ],
+      },
+    });
+
+    const read = localCache.read<Record<string, unknown>>({
+      selection: dashboard.selection,
+      variables: {},
+    });
+    const rawProjects = read.data?.['projects'];
+    expect(Array.isArray(rawProjects)).toBe(true);
+    const projects = Array.isArray(rawProjects) ? rawProjects.map(asRecord) : [];
+    expect(projects).toHaveLength(2);
+    expect(projects[0]?.['__typename']).toBe('GlobalProject');
+    const gpFragments = asRecord(projects[0]?.[' $fragments']);
+    expect(isFragmentRef(gpFragments['GlobalProjectCard'])).toBe(true);
+    expect(Object.hasOwn(projects[1] ?? {}, ' $fragments')).toBe(false);
+
+    const cardRead = localCache.read<Record<string, unknown>>({
+      selection: compiled.document('GlobalProjectCard').selection,
+      parent: parentOf(asRecord(gpFragments['GlobalProjectCard'])),
+      variables: {},
+    });
+    expect(cardRead.data?.['projectRoot']).toBe('/global');
+
+    const rawNodes = read.data?.['nodes'];
+    expect(Array.isArray(rawNodes)).toBe(true);
+    const nodes = Array.isArray(rawNodes) ? rawNodes.map(asRecord) : [];
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0]?.['__typename']).toBe('Article');
+    const articleFragments = asRecord(nodes[0]?.[' $fragments']);
+    expect(isFragmentRef(articleFragments['ArticleCard'])).toBe(true);
+    expect(Object.hasOwn(nodes[1] ?? {}, ' $fragments')).toBe(false);
+
+    const resultType = block(compiled.artifact('Dashboard'), 'export type Dashboard$result');
+    expect(resultType).toContain('readonly __typename: "GlobalProject";');
+    expect(resultType).toContain('GlobalProjectCard: FragmentRef;');
+    expect(resultType).toContain('readonly __typename: "Article";');
+    expect(resultType).toContain('ArticleCard: FragmentRef;');
+  });
+});

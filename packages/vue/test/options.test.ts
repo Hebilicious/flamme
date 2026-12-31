@@ -297,10 +297,12 @@ describe('mutation and subscription error carriers', () => {
     await carried;
     expect(mutation?.errors.value?.[0]?.message).toBe('inner');
 
+    const plainError = new Error('plain');
     const plain = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
-    client.rejectNext(new Error('plain'));
+    client.rejectNext(plainError);
     await plain;
-    expect(mutation?.errors.value).toEqual([{ message: 'plain' } as GraphQLResponseError]);
+    expect(mutation?.errors.value).toHaveLength(1);
+    expect(mutation?.errors.value?.[0]).toBe(plainError);
 
     const notAnObject = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
     client.rejectNext('a string failure');

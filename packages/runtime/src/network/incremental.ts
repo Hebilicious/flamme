@@ -27,17 +27,9 @@
 import type { GraphQLResponseError, TransportResponse } from '../client.js';
 import { GraphQLHttpError } from '../errors.js';
 import type { IncrementalPatch } from '../incremental.js';
+import { INCREMENTAL_ACCEPT, isMultipart } from './accept.js';
 
-/** The `accept` value that asks for 20220824 incremental delivery. */
-export const INCREMENTAL_ACCEPT = 'multipart/mixed; deferSpec=20220824, application/json';
-
-/** The `content-type` prefix of an incremental response. */
-const MULTIPART = 'multipart/mixed';
-
-/** `true` when this response is a multipart incremental response rather than one JSON body. */
-export function isMultipart(response: Response): boolean {
-  return (response.headers.get('content-type') ?? '').toLowerCase().startsWith(MULTIPART);
-}
+export { INCREMENTAL_ACCEPT, isMultipart };
 
 /** The boundary of a `multipart/mixed` content type, or `-` (the spec's example) when absent. */
 export function boundaryOf(contentType: string): string {

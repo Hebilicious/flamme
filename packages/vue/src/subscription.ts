@@ -32,7 +32,7 @@ import type {
 
 import { useClientFor } from './client.js';
 import { warnOnce } from './dev.js';
-import { asVariables, storeKey } from './keys.js';
+import { asVariables, sameVariables, storeKey } from './keys.js';
 
 /** Live GraphQL subscription record tracked in dev builds for DevTools inspection. */
 export interface LiveSubscriptionRecord {
@@ -120,6 +120,10 @@ export interface UseSubscriptionOptions<TData = unknown> {
    * Does not fire on initial cache seeds, shared snapshot joins, or `clearData()` resets.
    */
   readonly onData?: (data: TData) => void;
+  /** Per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /** The reactive subscription handle of §8.6. */
@@ -261,8 +265,10 @@ function acquireSharedSubscription<TData>(
   document: Artifact<'subscription', TData>,
   variables: Variables,
   listener: SharedSubscriptionListener,
+  context?: Readonly<Record<string, unknown>>,
+  headers?: Readonly<Record<string, string>>,
 ): SharedSubscription {
-  const key = storeKey(document, variables);
+  const key = storeKey(document, variables, context, headers);
   let registry = activeSubscriptions.get(client);
   if (registry === undefined) {
     registry = new Map();
@@ -363,7 +369,11 @@ function acquireSharedSubscription<TData>(
 
   shared.closeUpstream = client.subscribe<TData>(
     document,
-    { variables },
+    {
+      variables,
+      ...(context === undefined ? {} : { context }),
+      ...(headers === undefined ? {} : { headers }),
+    },
     {
       open: handleOpen,
       payload: handlePayload,
@@ -425,6 +435,7 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   }
 
   let active: SharedSubscription | null = null;
+  let activeVariables: Variables | null = null;
   let handleState: HandleState = 'idle';
   let clearEpoch = 0;
   const isDisposed = (): boolean => handleState === 'disposed';
@@ -486,7 +497,15 @@ export function useSubscription<A extends Artifact<'subscription'>>(
     if (isDisposed()) {
       return;
     }
-    const nextShared = acquireSharedSubscription(client, document, vars, listener);
+    activeVariables = vars;
+    const nextShared = acquireSharedSubscription(
+      client,
+      document,
+      vars,
+      listener,
+      options?.context,
+      options?.headers,
+    );
     if (isDisposed()) {
       detachSharedSubscription(nextShared, listener);
       connected.value = false;
@@ -511,8 +530,12 @@ export function useSubscription<A extends Artifact<'subscription'>>(
   }
 
   const stopVariables = watch(
-    () => (variables === undefined ? null : toValue(variables)),
-    () => {
+    () => (variables === undefined ? null : asVariables(toValue(variables))),
+    (next) => {
+      const nextVars = next ?? {};
+      if (activeVariables !== null && sameVariables(activeVariables, nextVars)) {
+        return;
+      }
       if (handleState === 'active') {
         open();
       }

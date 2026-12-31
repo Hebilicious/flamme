@@ -1,0 +1,9 @@
+{
+  "summary": "Skip optional router codegen when routing is unused, tighten resolved-path missing-router detection, and fix CLI --human column spacing and error-only diagnostic output.",
+  "kind": "fix",
+  "changes": {
+    "cli": "patch",
+    "vite": "patch",
+    "tooling": "patch"
+  }
+}

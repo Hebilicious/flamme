@@ -142,6 +142,13 @@ export class RequestRegistry {
     return this.#entries.get(key) as InFlightRequest<TData> | undefined;
   }
 
+  /** Removes a settled leader entry from the dedupe table so no new request joins it. */
+  detach(entry: InFlightRequest<unknown>): void {
+    if (this.#entries.get(entry.key) === entry) {
+      this.#entries.delete(entry.key);
+    }
+  }
+
   /** Drops one reference; the entry leaves the table when the last store lets go of it. */
   release(entry: InFlightRequest<unknown>): void {
     entry.refs -= 1;
