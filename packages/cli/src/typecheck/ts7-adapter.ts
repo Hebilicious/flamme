@@ -7,7 +7,7 @@
  * `typescript@7.1` from an ancestor directory or the CLI's own module graph.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -56,6 +56,7 @@ interface ParsedTsConfigJson {
   readonly extends?: string | readonly string[];
   readonly files?: readonly string[];
   readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
   readonly references?: readonly { readonly path?: string }[];
   readonly contentMappers?: readonly { readonly package?: string }[];
   readonly compilerOptions?: { readonly noEmit?: boolean };
@@ -71,17 +72,34 @@ const WORKSPACE_BOUNDARY_FILES = [
   'bun.lockb',
 ] as const;
 
-const VUE_SCAN_SKIP_DIRS = new Set([
-  'node_modules',
-  '.git',
-  'dist',
-  '.flamme',
-  '.nuxt',
-  '.output',
-  '.vite',
-  '.tmp',
-  'coverage',
-]);
+const DEFAULT_VUE_EXCLUDES = [
+  '**/node_modules/**',
+  '**/.git/**',
+  '**/dist/**',
+  '**/.flamme/**',
+  '**/.nuxt/**',
+  '**/.output/**',
+  '**/.vite/**',
+  '**/.tmp/**',
+  '**/coverage/**',
+] as const;
+
+async function settleAllOrThrow<T>(promises: readonly Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(promises);
+  const values: T[] = [];
+  let firstRejected: { readonly reason: unknown } | undefined;
+  for (const outcome of settled) {
+    if (outcome.status === 'rejected') {
+      firstRejected ??= { reason: outcome.reason };
+    } else {
+      values.push(outcome.value);
+    }
+  }
+  if (firstRejected !== undefined) {
+    throw firstRejected.reason;
+  }
+  return values;
+}
 
 function toPosixPath(filePath: string): string {
   return filePath.split('\\').join('/');
@@ -144,6 +162,7 @@ function readTsConfigJson(tsconfigPath: string): ParsedTsConfigJson | undefined 
     const ext: unknown = Reflect.get(parsed, 'extends');
     const files: unknown = Reflect.get(parsed, 'files');
     const include: unknown = Reflect.get(parsed, 'include');
+    const exclude: unknown = Reflect.get(parsed, 'exclude');
     const references: unknown = Reflect.get(parsed, 'references');
     const contentMappers: unknown = Reflect.get(parsed, 'contentMappers');
     const rawCompilerOptions: unknown = Reflect.get(parsed, 'compilerOptions');
@@ -155,6 +174,7 @@ function readTsConfigJson(tsconfigPath: string): ParsedTsConfigJson | undefined 
       ...(typeof ext === 'string' || Array.isArray(ext) ? { extends: ext } : {}),
       ...(Array.isArray(files) ? { files } : {}),
       ...(Array.isArray(include) ? { include } : {}),
+      ...(Array.isArray(exclude) ? { exclude } : {}),
       ...(Array.isArray(references) ? { references } : {}),
       ...(Array.isArray(contentMappers) ? { contentMappers } : {}),
       ...(typeof noEmit === 'boolean' ? { compilerOptions: { noEmit } } : {}),
@@ -269,64 +289,118 @@ function configHasNoEmit(tsconfigPath: string): boolean {
   return resolveConfigNoEmit(tsconfigPath) === true;
 }
 
-function directoryContainsVueFile(rootDir: string, depth = 0): boolean {
-  if (depth > 6) {
-    return false;
-  }
-  let entries;
-  try {
-    entries = readdirSync(rootDir, { withFileTypes: true });
-  } catch {
-    return false;
-  }
-  for (const entry of entries) {
-    if (entry.isFile() && entry.name.endsWith('.vue')) {
-      return true;
-    }
-    if (entry.isDirectory() && !VUE_SCAN_SKIP_DIRS.has(entry.name)) {
-      if (directoryContainsVueFile(join(rootDir, entry.name), depth + 1)) {
-        return true;
-      }
-    }
-  }
-  return false;
+interface EffectiveConfigFiles {
+  readonly baseDir: string;
+  readonly files?: readonly string[];
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
 }
 
-function configTargetsVueFiles(
+function toStringList(list: readonly unknown[] | undefined): readonly string[] | undefined {
+  return list === undefined
+    ? undefined
+    : list.filter((entry): entry is string => typeof entry === 'string');
+}
+
+function resolveEffectiveConfigFiles(
   tsconfigPath: string,
   visited: Set<string> = new Set(),
-): { readonly hasExplicitFileFilter: boolean; readonly targetsVue: boolean } {
+): EffectiveConfigFiles | undefined {
   const abs = resolve(tsconfigPath);
   if (visited.has(abs)) {
-    return { hasExplicitFileFilter: false, targetsVue: false };
+    return undefined;
   }
   visited.add(abs);
   const parsed = readTsConfigJson(abs);
   if (parsed === undefined) {
-    return { hasExplicitFileFilter: false, targetsVue: false };
-  }
-  const fileEntries = [
-    ...(Array.isArray(parsed.include) ? parsed.include : []),
-    ...(Array.isArray(parsed.files) ? parsed.files : []),
-  ];
-  const hasExplicitHere = parsed.include !== undefined || parsed.files !== undefined;
-  if (fileEntries.some((entry) => typeof entry === 'string' && entry.includes('.vue'))) {
-    return { hasExplicitFileFilter: true, targetsVue: true };
-  }
-  if (hasExplicitHere) {
-    return { hasExplicitFileFilter: true, targetsVue: false };
+    return undefined;
   }
   const dir = dirname(abs);
-  for (const ext of [...extendsEntries(parsed)].toReversed()) {
-    const target = resolveExtendsPath(dir, ext);
-    if (target !== undefined) {
-      const inherited = configTargetsVueFiles(target, visited);
-      if (inherited.targetsVue || inherited.hasExplicitFileFilter) {
-        return inherited;
+
+  let files = toStringList(parsed.files);
+  let include = toStringList(parsed.include);
+  let exclude = toStringList(parsed.exclude);
+  let baseDir = dir;
+
+  if (files === undefined && include === undefined) {
+    for (const ext of [...extendsEntries(parsed)].toReversed()) {
+      const target = resolveExtendsPath(dir, ext);
+      if (target !== undefined) {
+        const inherited = resolveEffectiveConfigFiles(target, visited);
+        if (
+          inherited !== undefined &&
+          (inherited.files !== undefined || inherited.include !== undefined)
+        ) {
+          files = inherited.files;
+          include = inherited.include;
+          exclude ??= inherited.exclude;
+          baseDir = inherited.baseDir;
+          break;
+        }
       }
     }
   }
-  return { hasExplicitFileFilter: false, targetsVue: false };
+  if (exclude === undefined) {
+    for (const ext of [...extendsEntries(parsed)].toReversed()) {
+      const target = resolveExtendsPath(dir, ext);
+      if (target !== undefined) {
+        const inherited = resolveEffectiveConfigFiles(target, visited);
+        if (inherited?.exclude !== undefined) {
+          exclude = inherited.exclude;
+          break;
+        }
+      }
+    }
+  }
+
+  return {
+    baseDir,
+    ...(files === undefined ? {} : { files }),
+    ...(include === undefined ? {} : { include }),
+    ...(exclude === undefined ? {} : { exclude }),
+  };
+}
+
+function configHasMatchingVueFiles(tsconfigPath: string): boolean {
+  const effective = resolveEffectiveConfigFiles(tsconfigPath);
+  if (effective === undefined) {
+    return false;
+  }
+  if (effective.files !== undefined) {
+    for (const fileEntry of effective.files) {
+      if (fileEntry.endsWith('.vue') && existsSync(resolve(effective.baseDir, fileEntry))) {
+        return true;
+      }
+    }
+  }
+  const rawPatterns =
+    effective.include !== undefined
+      ? effective.include.filter((entry) => entry.includes('.vue'))
+      : effective.files === undefined
+        ? ['**/*.vue']
+        : [];
+  if (rawPatterns.length === 0) {
+    return false;
+  }
+  const excludePatterns = [
+    ...DEFAULT_VUE_EXCLUDES,
+    ...(effective.exclude ?? []).map((entry) => entry.replace(/^\.\//u, '')),
+  ];
+  const normalizedPatterns = rawPatterns.map((entry) => entry.replace(/^\.\//u, ''));
+  try {
+    const matches = globSync(normalizedPatterns, {
+      cwd: effective.baseDir,
+      exclude: (name) => {
+        const rel = toPosixPath(name);
+        return excludePatterns.some(
+          (pattern) => posix.matchesGlob(rel, pattern) || posix.matchesGlob(`${rel}/`, pattern),
+        );
+      },
+    });
+    return matches.some((match) => match.endsWith('.vue'));
+  } catch {
+    return false;
+  }
 }
 
 async function projectImportsVueFiles(
@@ -338,7 +412,7 @@ async function projectImportsVueFiles(
     const normalized = toPosixPath(rootFile);
     return !normalized.includes('/node_modules/') && !normalized.endsWith('.d.ts');
   });
-  const sourceFiles = await Promise.all(
+  const sourceFiles = await settleAllOrThrow(
     rootFiles.map((rootFile) => project.program.getSourceFile(rootFile)),
   );
   for (const sf of sourceFiles) {
@@ -524,17 +598,15 @@ function readWorkspacePatterns(dir: string): readonly string[] | undefined {
   }
 }
 
-function workspaceContainsDir(workspaceDir: string, targetDir: string): boolean {
+function workspaceContainsPackage(workspaceDir: string, packageDir: string): boolean {
   const patterns = readWorkspacePatterns(workspaceDir);
   if (patterns === undefined || patterns.length === 0) {
     return false;
   }
-  const rel = toPosixPath(relative(workspaceDir, targetDir));
+  const rel = toPosixPath(relative(workspaceDir, packageDir));
   if (rel.length === 0 || rel === '..' || rel.startsWith('../')) {
     return false;
   }
-  const segments = rel.split('/');
-  const candidates = segments.map((_, idx) => segments.slice(0, idx + 1).join('/'));
 
   let matched = false;
   for (const raw of patterns) {
@@ -543,8 +615,7 @@ function workspaceContainsDir(workspaceDir: string, targetDir: string): boolean 
     if (clean.length === 0) {
       continue;
     }
-    const hits = candidates.some((candidate) => posix.matchesGlob(candidate, clean));
-    if (hits) {
+    if (posix.matchesGlob(rel, clean)) {
       matched = !negated;
     }
   }
@@ -556,12 +627,12 @@ function isWorkspaceBoundary(dir: string): boolean {
 }
 
 function findWorkspaceTypeScriptDir(cwd: string): string | undefined {
-  const startDir = resolve(cwd);
-  let dir = startDir;
-  let crossedPackageJson = false;
+  let dir = resolve(cwd);
+  let nearestPackageDir: string | undefined;
 
   while (true) {
-    const allowAtDir = !crossedPackageJson || workspaceContainsDir(dir, startDir);
+    const allowAtDir =
+      nearestPackageDir === undefined || workspaceContainsPackage(dir, nearestPackageDir);
     if (allowAtDir) {
       const candidate = join(dir, 'node_modules', 'typescript');
       if (existsSync(join(candidate, 'package.json'))) {
@@ -572,8 +643,8 @@ function findWorkspaceTypeScriptDir(cwd: string): string | undefined {
     if (isWorkspaceBoundary(dir)) {
       return undefined;
     }
-    if (existsSync(join(dir, 'package.json'))) {
-      crossedPackageJson = true;
+    if (nearestPackageDir === undefined && existsSync(join(dir, 'package.json'))) {
+      nearestPackageDir = dir;
     }
 
     const parent = dirname(dir);
@@ -767,16 +838,10 @@ export async function openTs7Session(
     const hasVueContentMapper = configUsesVueContentMapper(tsconfigPath);
     const relativeTsconfigPath = toPosixPath(relative(cwd, tsconfigPath) || 'tsconfig.json');
 
-    if (!hasVueContentMapper) {
-      const targetInfo = configTargetsVueFiles(tsconfigPath);
-      const targetsVue =
-        (targetInfo.targetsVue || !targetInfo.hasExplicitFileFilter) &&
-        directoryContainsVueFile(dirname(tsconfigPath));
-      if (targetsVue) {
-        throw new TypeScriptUnavailableError(
-          `No tsconfig in this run configures @vue/content-mapper (${relativeTsconfigPath} includes Vue files).`,
-        );
-      }
+    if (!hasVueContentMapper && configHasMatchingVueFiles(tsconfigPath)) {
+      throw new TypeScriptUnavailableError(
+        `No tsconfig in this run configures @vue/content-mapper (${relativeTsconfigPath} includes Vue files).`,
+      );
     }
 
     if (parsed === undefined || configHasNoEmit(tsconfigPath)) {
@@ -841,7 +906,7 @@ export async function openTs7Session(
       });
     }
 
-    const vueImportChecks = await Promise.all(
+    const vueImportChecks = await settleAllOrThrow(
       opened.map(async (entry) => ({
         entry,
         importsVue: entry.hasVueContentMapper
