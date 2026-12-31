@@ -2549,7 +2549,7 @@ Plugin responsibilities:
 | `cachePlugin` | `beforeNetwork`: apply `@cache` policy/partial from the artifact into `ctx.result`; masked read of the selection rooted at the artifact's root record with the artifact's `policy`; sets `partial`/`stale`. `afterNetwork`: `cache.write(selection, data, {layer})` |
 | `queryPlugin` | `network` when the policy requires it; `end`: `cache.subscribe(spec)` once, with `onMessage` resolving a cache update into the store. Handles `kind: 'refetch'` messages by re-sending with `NetworkOnly` `[houdini-architecture.md D]` |
 | `fragmentPlugin` | no network path at all; registers one `SubscriptionSpec` keyed by `parentID` and resolves `update` messages straight into the store `[houdini-architecture.md C]` |
-| `mutationPlugin` | opens an optimistic layer (`storage.createLayer(true)`), writes `optimistic` into it, threads the layer through the context, clears/resolves it after the response `[houdini-architecture.md D]`; applies list operations from `artifact.operations` |
+| `mutationPlugin` | when `optimistic` is provided, opens an optimistic layer (`storage.createLayer(true)`), writes `optimistic` into it, threads the layer through the context, and clears/resolves it after the response `[houdini-architecture.md D]`; non-optimistic mutations skip creating a layer and write directly to the base cache; applies list operations from `artifact.operations` |
 | `subscriptionPlugin` | opens the `subscribe` transport, writes each payload into the cache and applies `@list` operations, restarts across `clearData()` with `dataEpoch` isolation, and closes on teardown or `client.dispose()` |
 | `fetchPlugin` | the default `network` implementation: builds the `TransportRequest`, calls `config.fetch(request, signal)` |
 | `throwOnError` | `end`: rejects the returned promise when `errors` is non-empty and `data` is null; otherwise resolves (Houdini ships the same plugin `[houdini-architecture.md H item 3]`) |
@@ -2676,7 +2676,7 @@ back-navigation a cache hit `[houdini-architecture.md E.3]`.
 
 A one-shot `Client.query` may settle a complete fresh `CacheOrNetwork` hit without creating a store or subscription. Custom plugins, a custom lifecycle, signals, setup, incremental or loading state, send options and in-flight requests retain the full lifecycle. Clearing data before settlement discards the hit.
 
-A one-shot query with the default lifecycle and no user plugins does not subscribe to subsequent cache changes. A plain one-shot network-only mutation can settle a complete response with one masked read after resolving its layer. It registers the request before dispatch. If another store joins, the epoch changes, or the response is incremental or unsuccessful, the lifecycle resumes at `afterNetwork` with the original layer and epoch. The transport is called once. Optimistic writes, custom plugins and lifecycles, persisted queries and signals use the full pipeline.
+A one-shot query with the default lifecycle and no user plugins does not subscribe to subsequent cache changes. A plain non-optimistic one-shot network-only mutation writes directly to the base layer and settles a complete response with one masked read. It registers the request before dispatch. If another store joins, the epoch changes, or the response is incremental or unsuccessful, the lifecycle resumes at `afterNetwork` with the original epoch. The transport is called once. Optimistic writes, custom plugins and lifecycles, persisted queries and signals use the full pipeline.
 
 ### 5.6 Dedupe, request ids, abort
 

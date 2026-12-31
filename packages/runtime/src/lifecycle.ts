@@ -31,16 +31,13 @@ import {
   type RequestRegistry,
 } from './requests.js';
 import { isLoadingFrame } from './loading.js';
-import {
-  applyOperations,
-  resolveMutationLayer,
-  rollbackMutationLayer,
-} from './plugins/mutation.js';
+import { applyOperations } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
 import { ensureCacheLists } from './cache/index.js';
 import { ensureCachePages } from './cache/page-handlers.js';
 import { artifactHasLists } from './cache/list-keys.js';
-import { NO_DEFERRED, cacheDeferredState } from './deferred-lite.js';
+import { NO_DEFERRED } from './deferred-lite.js';
+import { syncCacheDeferredState } from './sync-fallbacks.js';
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
@@ -49,10 +46,8 @@ type ViteImportMeta = ImportMeta & {
 };
 
 const DEV: boolean =
-  ((import.meta as ViteImportMeta).env !== undefined &&
-    (import.meta as ViteImportMeta).env!.DEV === true) ||
-  ((import.meta as ViteImportMeta).env === undefined &&
-    typeof process !== 'undefined' &&
+  (import.meta as ViteImportMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
 
@@ -194,7 +189,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       (!BROWSER_PROD &&
       options.artifact.deferred !== undefined &&
       options.artifact.deferred.length > 0
-        ? cacheDeferredState(options.client.cache, options.artifact, this.#variables)
+        ? syncCacheDeferredState(options.client.cache, options.artifact, this.#variables)
         : NO_DEFERRED);
     const hasNext = trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending');
     const initial = options.initialValue ?? null;
@@ -219,8 +214,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     });
   }
 
-  /** A plain one-shot leader can settle a complete payload with one masked read. Joined,
-   * incremental and failed responses resume at afterNetwork with the original layer and epoch. */
+  /** A plain non-optimistic one-shot leader writes directly to the base layer and settles with one
+   * masked read. Joined, incremental and failed responses resume at afterNetwork with the original epoch. */
   static async mutate<T>(
     this: void,
     client: Client,
@@ -235,7 +230,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const epoch = cache.dataEpoch;
     await Promise.resolve();
     if (isClientDisposed(client)) return rejectDisposedMutation(entry, variables, requests);
-    const layer = cache.createLayer(true);
     let response: TransportResponse | null = null;
     let failure: unknown;
     try {
@@ -304,7 +298,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       });
       store.#context = ctx;
       const state = requestStateOf(ctx);
-      state.layer = layer;
       state.epoch = epoch;
       state.shouldFetch = true;
       state.fetched = true;
@@ -330,12 +323,11 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       }
     }
     try {
+      writeDocument(cache, artifact, response.data, variables);
       applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
-      writeDocument(cache, artifact, response.data, variables, { layer });
       if (artifact.refetch !== undefined) {
         cache.capturePage(artifact, variables);
       }
-      resolveMutationLayer(cache, layer);
       const read = readDocument<T>(cache, artifact, variables);
       const exposed = resolveExposedData({
         read,
@@ -362,7 +354,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     } catch (error) {
       entry.failure = error;
       entry.resolve(emptyResult<T>(variables));
-      rollbackMutationLayer(cache, layer);
       throw error;
     } finally {
       requests.release(entry);

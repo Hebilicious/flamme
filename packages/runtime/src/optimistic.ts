@@ -19,7 +19,9 @@
  * Nothing here reads the cache or the client: `stampOptimisticKeys` is a pure walk over the payload,
  * so the mutation plugin stays the only place that writes a layer.
  */
-import type { Artifact, SubscriptionSelection } from './artifact.js';
+import { hasOptimisticKeys, type Artifact, type SubscriptionSelection } from './artifact.js';
+
+export { hasOptimisticKeys };
 
 /** The prefix of a generated id value: `@@optimistic:1`. */
 export const OPTIMISTIC_ID_PREFIX = '@@optimistic:';
@@ -78,11 +80,6 @@ export function stampOptimisticKeys(artifact: Artifact, data: unknown): StampedO
   return { data: stamped, sites };
 }
 
-/** `true` when the document marks a field with `@optimisticKey` (artifact flag or field flag). */
-export function hasOptimisticKeys(artifact: Artifact): boolean {
-  return artifact.optimisticKeys === true || selectionHasOptimisticKey(artifact.selection);
-}
-
 /** The record id a stamped site produces: `Species:@@optimistic:1`. */
 export function optimisticRecordId(site: OptimisticKeySite): string {
   return `${site.type}:${site.value}`;
@@ -111,24 +108,6 @@ export function valueAtPath(data: unknown, path: readonly (string | number)[]): 
 /** A field with no usable value yet: absent, `null`, or the empty string a form supplies. */
 function isUnresolved(value: unknown): boolean {
   return value === undefined || value === null || value === '';
-}
-
-/** `true` when this selection (or a branch of it) marks a field with `@optimisticKey`. */
-function selectionHasOptimisticKey(selection: SubscriptionSelection): boolean {
-  for (const spec of Object.values(selection.fields ?? {})) {
-    if (spec.optimisticKey === true) {
-      return true;
-    }
-    if (spec.selection !== undefined && selectionHasOptimisticKey(spec.selection)) {
-      return true;
-    }
-    for (const branch of Object.values(spec.abstractFields ?? {})) {
-      if (selectionHasOptimisticKey(branch)) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 /** Walks one field value: an array of records is walked element by element, path index included. */
