@@ -1047,3 +1047,94 @@ type Query {
     assert!(!op_d.contains("\"height\":"), "OpD must not duplicate UserBadge fields:\n{op_d}");
     assert!(runtime_index.contains("export function _sf("), "{runtime_index}");
 }
+
+#[test]
+fn runtime_cache_keys_omits_redundant_default_keys_and_preserves_overrides() {
+    let sdl = "\
+type DefaultItem { id: ID! name: String! }
+type OptOutItem { id: ID! name: String! }
+type SchemaKeyItem @key(fields: [\"code\"]) { id: ID! code: String! name: String! }
+type ConfigKeyItem { id: ID! slug: String! name: String! }
+type OnlyIdItem { id: ID! name: String! }
+type Query {
+  defaultItem: DefaultItem
+  optOutItem: OptOutItem
+  schemaKeyItem: SchemaKeyItem
+  configKeyItem: ConfigKeyItem
+  onlyIdItem: OnlyIdItem
+}
+";
+    let files = vec![flamme_core::extract::SourceFile {
+        relative: "src/Items.gql".into(),
+        absolute: "/project/src/Items.gql".into(),
+        text: "query Items { defaultItem { name } optOutItem { id name } schemaKeyItem { code name } configKeyItem { slug name } onlyIdItem { id name } }".into(),
+        size: 138,
+        mtime_ms: 0.0,
+    }];
+    let mut types = flamme_core::js::JsObject::new();
+    types.insert(
+        "OptOutItem",
+        flamme_core::config::TypeConfig {
+            keys: Some(Vec::new()),
+            ..Default::default()
+        },
+    );
+    types.insert(
+        "ConfigKeyItem",
+        flamme_core::config::TypeConfig {
+            keys: Some(vec!["slug".into()]),
+            ..Default::default()
+        },
+    );
+    let config = RustConfig { project_dir: "/project".into(), types, ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(&files, &config, &schema, CompileOptions::default());
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let runtime_index = &response
+        .files
+        .iter()
+        .find(|file| file.path == "runtime/index.ts")
+        .expect("runtime/index.ts")
+        .contents;
+    assert!(
+        !runtime_index.contains("\"DefaultItem\""),
+        "default-keyed type should be omitted from cacheKeys:\n{runtime_index}"
+    );
+    assert!(
+        !runtime_index.contains("\"OnlyIdItem\""),
+        "default-keyed type should be omitted from cacheKeys:\n{runtime_index}"
+    );
+    assert!(
+        runtime_index.contains("\"OptOutItem\": [],"),
+        "explicit keys: [] opt-out must be emitted:\n{runtime_index}"
+    );
+    assert!(
+        runtime_index.contains("\"SchemaKeyItem\": [\"code\"],"),
+        "@key override must be emitted:\n{runtime_index}"
+    );
+    assert!(
+        runtime_index.contains("\"ConfigKeyItem\": [\"slug\"],"),
+        "types.<Type>.keys override must be emitted:\n{runtime_index}"
+    );
+
+    let composite_config = RustConfig {
+        project_dir: "/project".into(),
+        default_keys: vec!["id".into(), "tenantId".into()],
+        ..Default::default()
+    };
+    let composite_response =
+        support::compile_with(&files, &composite_config, &schema, CompileOptions::default());
+    assert!(composite_response.diagnostics.is_empty(), "{:?}", composite_response.diagnostics);
+    let composite_runtime = &composite_response
+        .files
+        .iter()
+        .find(|file| file.path == "runtime/index.ts")
+        .expect("runtime/index.ts")
+        .contents;
+    assert!(
+        composite_runtime.contains("\"OnlyIdItem\": [\"id\"],"),
+        "partial match against composite defaultKeys must be emitted:\n{composite_runtime}"
+    );
+}

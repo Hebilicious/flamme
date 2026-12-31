@@ -51,6 +51,24 @@ async function compile(
   return compileFixture({ 'schema.graphql': await readFixtureSchema(), ...files }, extra);
 }
 
+async function emitEvalTree(compiled: CompiledFixture, dirName: string): Promise<string> {
+  const evalDir = join(compiled.config.projectDir, dirName);
+  const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
+  await Promise.all(
+    [...compiled.tree]
+      .filter(([relative]) => relative.endsWith('.ts'))
+      .map(async ([relative, content]) => {
+        const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+        await mkdir(dirname(target), { recursive: true });
+        const js = stripTypeScriptTypes(content)
+          .replaceAll('.js', '.mjs')
+          .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
+        await writeFile(target, js, 'utf8');
+      }),
+  );
+  return evalDir;
+}
+
 async function evaluateSelection(
   compiled: CompiledFixture,
   name: string,
@@ -899,6 +917,98 @@ describe('emitter', () => {
       expect(compiled.artifact('Op1')).toContain('_sf([[_f0, true]]');
       expect(compiled.artifact('Op6')).toContain('_sf([[_f0, false]]');
     } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('omits redundant default-key entries from cacheKeys so omitted id falls back silently without FLM4001', async () => {
+    const schema = `
+      type AIAnalyticsUsage { id: ID! totalTokens: Int! }
+      type EmbeddedItem { id: ID! label: String! }
+      type CustomItem { id: ID! slug: String! label: String! }
+      type Query {
+        usage: AIAnalyticsUsage!
+        embedded: EmbeddedItem!
+        custom: CustomItem!
+      }
+    `;
+    const compiled = await compile(
+      {
+        'schema.graphql': schema,
+        'src/Usage.gql':
+          'query Usage { usage { totalTokens } embedded { id label } custom { slug label } }',
+      },
+      {
+        types: {
+          EmbeddedItem: { keys: [] },
+          CustomItem: { keys: ['slug'] },
+        },
+      },
+    );
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const runtimeIndex = compiled.file('runtime/index.ts');
+      expect(runtimeIndex).not.toContain('"AIAnalyticsUsage"');
+      expect(runtimeIndex).toContain('"EmbeddedItem": []');
+      expect(runtimeIndex).toContain('"CustomItem": ["slug"]');
+
+      const evalDir = await emitEvalTree(compiled, '.flamme-cachekeys-eval');
+      const runtimeMod: unknown = await import(
+        /* @vite-ignore */ pathToFileURL(join(evalDir, 'runtime/index.mjs')).href
+      );
+      const rawCacheKeys =
+        typeof runtimeMod === 'object' && runtimeMod !== null && 'cacheKeys' in runtimeMod
+          ? runtimeMod.cacheKeys
+          : undefined;
+      const cacheKeys =
+        typeof rawCacheKeys === 'object' && rawCacheKeys !== null
+          ? Object.fromEntries(
+              Object.entries(rawCacheKeys).filter(
+                (entry): entry is [string, readonly string[]] =>
+                  Array.isArray(entry[1]) &&
+                  entry[1].every((item): item is string => typeof item === 'string'),
+              ),
+            )
+          : {};
+      const cache = new Cache({ keys: cacheKeys, defaultKeys: ['id'] });
+      const selection = await evaluateSelection(compiled, 'Usage');
+
+      cache.write({
+        selection,
+        data: {
+          usage: { __typename: 'AIAnalyticsUsage', totalTokens: 42 },
+          embedded: { __typename: 'EmbeddedItem', id: 'e-1', label: 'inline' },
+          custom: { __typename: 'CustomItem', slug: 'alpha', label: 'custom' },
+        },
+        variables: {},
+      });
+      expect(warnings).toEqual([]);
+      expect(cache.read<Record<string, unknown>>({ selection, variables: {} }).data).toMatchObject({
+        usage: { totalTokens: 42 },
+        embedded: { id: 'e-1', label: 'inline' },
+        custom: { slug: 'alpha', label: 'custom' },
+      });
+
+      cache.write({
+        selection,
+        data: {
+          usage: { __typename: 'AIAnalyticsUsage', totalTokens: 50 },
+          embedded: { __typename: 'EmbeddedItem', id: 'e-1', label: 'inline' },
+          custom: { __typename: 'CustomItem', label: 'missing-slug' },
+        },
+        variables: {},
+      });
+      expect(
+        warnings.some((entry) => entry.includes('FLM4001') && entry.includes('CustomItem')),
+      ).toBe(true);
+      expect(warnings.some((entry) => entry.includes('AIAnalyticsUsage'))).toBe(false);
+    } finally {
+      console.warn = originalWarn;
       await compiled.dispose();
     }
   });

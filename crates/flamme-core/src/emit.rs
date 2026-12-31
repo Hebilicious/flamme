@@ -19,7 +19,7 @@ use crate::js::JsObject;
 use crate::naming::{compare_names, is_identifier, json_string};
 use crate::persisted::{PERSISTED_ID_RULE, PERSISTED_MANIFEST_FILE, emit_persisted_manifest, persisted_id_map};
 use crate::props::{EmitPropsOptions, emit_props_module};
-use crate::schema::{SCHEMA_DIRECTIVE_DEFINITIONS, SchemaIndex};
+use crate::schema::{SCHEMA_DIRECTIVE_DEFINITIONS, SchemaIndex, SchemaTypeKind};
 
 /// Compiler version stamped into `manifest.json` and `runtime/index.ts`.
 pub const COMPILER_VERSION: &str = "0.0.0";
@@ -3123,13 +3123,53 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     emit_runtime_index_with_sharing(schema, config, false)
 }
 
+fn emitted_cache_keys<'a>(
+    schema: &'a SchemaIndex,
+    config: &RustConfig,
+) -> Vec<(&'a str, Vec<String>)> {
+    let mut entries: Vec<(&'a str, Vec<String>)> = Vec::new();
+    for entry in &schema.types {
+        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
+            continue;
+        }
+        let name = entry.name.as_str();
+        let has_schema_key = schema.schema_key_fields.get(name).is_some_and(|fields| {
+            fields.iter().any(|field| {
+                schema
+                    .field_type(name, field)
+                    .is_some_and(|ty| schema.is_leaf(&ty.named_type().name.value))
+            })
+        });
+        let configured_keys = config.types.get(name).and_then(|ty| ty.keys.as_ref());
+        let resolved = schema.key_fields.get(name);
+        if has_schema_key {
+            if let Some(fields) = resolved {
+                entries.push((name, fields.clone()));
+            }
+        } else if let Some(configured) = configured_keys {
+            if configured.is_empty() {
+                if !config.default_keys.is_empty() {
+                    entries.push((name, Vec::new()));
+                }
+            } else if let Some(fields) = resolved {
+                entries.push((name, fields.clone()));
+            }
+        } else if let Some(fields) = resolved {
+            if fields.as_slice() != config.default_keys.as_slice() {
+                entries.push((name, fields.clone()));
+            }
+        }
+    }
+    entries.sort_by(|a, b| compare_names(a.0, b.0));
+    entries
+}
+
 fn emit_runtime_index_with_sharing(
     schema: &SchemaIndex,
     config: &RustConfig,
     include_selection_helper: bool,
 ) -> String {
-    let mut keys: Vec<&str> = schema.key_fields.keys();
-    keys.sort_by(|a, b| compare_names(a, b));
+    let keys = emitted_cache_keys(schema, config);
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
     let mut runtime_scalars: Vec<(&str, &crate::config::ScalarConfig)> = config
         .scalars
@@ -3195,15 +3235,18 @@ fn emit_runtime_index_with_sharing(
     lines.push(format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"));
     lines.push(format!("export const schemaHash = {}", json_string(&schema.hash)));
     lines.push(String::new());
-    lines.push("/** Key fields per type, as resolved from the schema and the config. */".into());
-    lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
-    for name in keys {
-        let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
-        let rendered: Vec<String> =
-            fields.iter().map(|field| json_string(field)).collect();
-        lines.push(format!("  {}: [{}],", json_string(name), rendered.join(", ")));
+    lines.push("/** Key overrides per type, as resolved from `@key`, `types.<Type>.keys`, and non-default key sets. */".into());
+    if keys.is_empty() {
+        lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {}".into());
+    } else {
+        lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
+        for (name, fields) in &keys {
+            let rendered: Vec<String> =
+                fields.iter().map(|field| json_string(field)).collect();
+            lines.push(format!("  {}: [{}],", json_string(name), rendered.join(", ")));
+        }
+        lines.push("}".into());
     }
-    lines.push("}".into());
     lines.push(String::new());
     let mut merge_types: Vec<&str> = config
         .types
@@ -3331,7 +3374,7 @@ export function _sf(
 fn compute_snapshot_scope(
     schema: &SchemaIndex,
     config: &RustConfig,
-    sorted_keys: &[&str],
+    sorted_keys: &[(&str, Vec<String>)],
 ) -> String {
     let mut canonical = String::from("{\"v\":2,\"schemaHash\":");
     canonical.push_str(&json_string(&schema.hash));
@@ -3343,14 +3386,13 @@ fn compute_snapshot_scope(
         canonical.push_str(&json_string(key));
     }
     canonical.push_str("],\"keys\":[");
-    for (index, name) in sorted_keys.iter().enumerate() {
+    for (index, (name, fields)) in sorted_keys.iter().enumerate() {
         if index > 0 {
             canonical.push(',');
         }
         canonical.push('[');
         canonical.push_str(&json_string(name));
         canonical.push_str(",[");
-        let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
         for (field_index, field) in fields.iter().enumerate() {
             if field_index > 0 {
                 canonical.push(',');

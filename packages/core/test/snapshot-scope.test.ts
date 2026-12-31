@@ -57,27 +57,27 @@ describe('compiler-emitted schemaHash and snapshotScope (FLM-13)', () => {
     expect(scopeV1).toBe(
       computeSnapshotScope({
         schemaHash: schemaHashV1,
-        keys: { Species: ['id'] },
+        keys: {},
         defaultKeys: ['id'],
       }),
     );
     expect(scopeV2).toBe(
       computeSnapshotScope({
         schemaHash: schemaHashV2,
-        keys: { Species: ['id'] },
+        keys: {},
         defaultKeys: ['id'],
       }),
     );
 
     const clientV1 = createClient({
       fetch: async () => ({ data: null }),
-      keys: { Species: ['id'] },
+      keys: {},
       defaultKeys: ['id'],
       schemaHash: schemaHashV1,
     });
     const clientV2 = createClient({
       fetch: async () => ({ data: null }),
-      keys: { Species: ['id'] },
+      keys: {},
       defaultKeys: ['id'],
       schemaHash: schemaHashV2,
     });
