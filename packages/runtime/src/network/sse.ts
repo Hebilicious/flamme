@@ -34,7 +34,7 @@
  * `fetch` and a synthetic `ReadableStream`.
  */
 import type { SubscribeFn, TransportRequest } from '../client.js';
-import { devWarn } from '../dev.js';
+import { DEV, devWarn } from '../dev.js';
 import { NetworkError } from '../errors.js';
 import { asObject, asResponse, errorPayload } from './payload.js';
 import type { FetchLike } from './transport.js';
@@ -694,7 +694,9 @@ function parseData(data: string): unknown {
   try {
     return JSON.parse(data);
   } catch {
-    devWarn('The subscription stream sent a message that is not JSON; the message was ignored.');
+    if (DEV) {
+      devWarn('The subscription stream sent a message that is not JSON; the message was ignored.');
+    }
     return undefined;
   }
 }
