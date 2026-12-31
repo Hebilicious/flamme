@@ -8,7 +8,7 @@ import type { Artifact, FragmentRef, Incremental, QueryResult } from '@flamme-gr
 const artifact = {
     "name": "Deferred",
     "kind": "query",
-    "hash": "b76c7a95078fe356e7b620af94dbe7a7442f0e9118f5977de91a20d780b3a41c",
+    "hash": "f30b1e502eb77e89181b91f9695146810b54b14c625e6f5782ea6b4c290b4e07",
     "raw": `query Deferred($id: Int! = 1){species(id: $id){__typename evolution_chain @stream(initialCount: 1, label: "chain"){__typename id}id name... @defer(label: "flavor"){__typename flavor_text}...SpeciesPreview @defer(label: "preview")}}${_r0}${_r1}`,
 
     "rootType": "Query",

@@ -4,7 +4,7 @@ import paginationArtifact from './UserFriends_Pagination_Query.js'
 import { _sel } from '../runtime/selection.js'
 import type { Artifact, FragmentRef } from '@flamme-graphql/runtime'
 
-export const _r = "fragment UserFriends on User{__typename friends(first: 2, status: \"active\"){__typename edges{__typename node{__typename id name}}}}"
+export const _r = "fragment UserFriends on User{__typename friends(first: 2, status: \"active\"){__typename edges{__typename node{__typename id name}}}id}"
 
 export const _s = _sel({
     "__typename": 0,
@@ -84,7 +84,7 @@ export const _s = _sel({
 const artifact = {
     "name": "UserFriends",
     "kind": "fragment",
-    "hash": "10e023f0ba20d4801287a00d4685e3a660e572a11db22f6548b03ca0f906e72c",
+    "hash": "7cf117a72b36ff4c60916f8c17da4a2c45fa39a165d7878eb7efb153a1eb93b6",
     "raw": "",
 
     "rootType": "User",

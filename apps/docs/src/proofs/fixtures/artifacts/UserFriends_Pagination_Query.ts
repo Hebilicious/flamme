@@ -6,8 +6,8 @@ import type { Artifact } from '@flamme-graphql/runtime'
 const artifact = {
     "name": "UserFriends_Pagination_Query",
     "kind": "query",
-    "hash": "c1a46294bd03ed72160e1cb7aa6e98ac3f5b1c104720b862dca366ecac214f8c",
-    "raw": `query UserFriends_Pagination_Query($id: ID!, $first: Int = 2, $after: String, $last: Int, $before: String){node(id: $id){__typename... on User{__typename...UserFriends_paginated}}}fragment UserFriends_paginated on User{__typename friends(status: "active", first: $first, after: $after, last: $last, before: $before){__typename edges{__typename node{__typename id name}}pageInfo{__typename endCursor hasNextPage hasPreviousPage startCursor}}}`,
+    "hash": "ce754ef759052c26a0bef10aa83b35b6ab438fbd154c84ee0bf6ab5b7fae44a7",
+    "raw": `query UserFriends_Pagination_Query($id: ID!, $first: Int = 2, $after: String, $last: Int, $before: String){node(id: $id){__typename id... on User{__typename...UserFriends_paginated}}}fragment UserFriends_paginated on User{__typename friends(status: "active", first: $first, after: $after, last: $last, before: $before){__typename edges{__typename node{__typename id name}}pageInfo{__typename endCursor hasNextPage hasPreviousPage startCursor}}id}`,
 
     "rootType": "Query",
     "stripVariables": [] as Array<string>,

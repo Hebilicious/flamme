@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 import { Cache, type SubscriptionSelection } from '@flamme-graphql/runtime';
-import { parse as parseGraphQL } from 'graphql';
+import { buildSchema, graphqlSync, parse as parseGraphQL } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
 import type { FlammeConfig } from '../src/config.js';
@@ -1405,6 +1405,123 @@ describe('emitter', () => {
         ),
       ]);
       await execFileAsync(process.execPath, [TSC, '-p', join(checkDir, 'tsconfig.json')]);
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('injects missing key fields into wire raw SDL so spec-compliant servers normalize without OMITTED_FIELD or null data', async () => {
+    const schemaSdl = `
+      type Query {
+        systemImportState: SystemImportState!
+        ticket(id: ID!): Ticket
+      }
+      type Mutation {
+        ticketArticleTranslateMany(ticketId: ID!): TranslatePayload!
+      }
+      type SystemImportState {
+        id: ID!
+        active: Boolean!
+      }
+      type Ticket {
+        id: ID!
+        title: String!
+      }
+      type TranslatePayload {
+        article: SystemImportState!
+      }
+    `;
+    const compiled = await compile({
+      'schema.graphql': schemaSdl,
+      'src/ImportState.gql': 'query ImportState { systemImportState { active } }',
+      'src/TranslateArticles.gql':
+        'mutation TranslateArticles($ticketId: ID!) { ticketArticleTranslateMany(ticketId: $ticketId) { article { active } } }',
+      'src/TicketTitle.gql': 'fragment TicketTitle on Ticket { title }',
+      'src/TicketPage.gql': 'query TicketPage($id: ID!) { ticket(id: $id) { ...TicketTitle } }',
+    });
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const importDoc = compiled.document('ImportState');
+      const translateDoc = compiled.document('TranslateArticles');
+      const ticketPageDoc = compiled.document('TicketPage');
+      const ticketFragFile = compiled.file('artifacts/TicketTitle.ts');
+
+      expect(importDoc.raw).toBe('query ImportState{systemImportState{__typename active id}}');
+      expect(translateDoc.raw).toBe(
+        'mutation TranslateArticles($ticketId: ID!){ticketArticleTranslateMany(ticketId: $ticketId){__typename article{__typename active id}}}',
+      );
+      expect(ticketFragFile).toContain(
+        'export const _r = "fragment TicketTitle on Ticket{__typename id title}"',
+      );
+
+      const executableSchema = buildSchema(schemaSdl);
+      const rootValue = {
+        systemImportState: () => ({ id: 'state-1', active: true }),
+        ticket: ({ id }: { readonly id: string }) => ({ id, title: 'Printer offline' }),
+        ticketArticleTranslateMany: () => ({
+          article: { id: 'art-42', active: false },
+        }),
+      };
+
+      const cache = new Cache({ keys: {}, defaultKeys: ['id'] });
+      const [importSel, translateSel, ticketPageSel] = await Promise.all([
+        evaluateSelection(compiled, 'ImportState'),
+        evaluateSelection(compiled, 'TranslateArticles'),
+        evaluateSelection(compiled, 'TicketPage'),
+      ]);
+
+      const cases: readonly {
+        readonly source: string;
+        readonly selection: SubscriptionSelection;
+        readonly variables: Record<string, unknown>;
+        readonly expected: Record<string, unknown>;
+      }[] = [
+        {
+          source: importDoc.raw,
+          selection: importSel,
+          variables: {},
+          expected: { systemImportState: { id: 'state-1', active: true } },
+        },
+        {
+          source: translateDoc.raw,
+          selection: translateSel,
+          variables: { ticketId: 't-1' },
+          expected: { ticketArticleTranslateMany: { article: { id: 'art-42', active: false } } },
+        },
+        {
+          source: ticketPageDoc.raw,
+          selection: ticketPageSel,
+          variables: { id: 't-9' },
+          expected: {
+            ticket: {
+              id: 't-9',
+              ' $fragments': { TicketTitle: { parent: 'Ticket:t-9', variables: {} } },
+            },
+          },
+        },
+      ];
+
+      for (const entry of cases) {
+        const response = graphqlSync({
+          schema: executableSchema,
+          source: entry.source,
+          rootValue,
+          variableValues: entry.variables,
+        });
+        expect(response.errors).toBeUndefined();
+        const data: Record<string, unknown> = { ...response.data };
+        expect(cache.detectPayloadOmissions(entry.selection, data, entry.variables, null)).toEqual(
+          [],
+        );
+        cache.write({ selection: entry.selection, data, variables: entry.variables });
+        const read = cache.read<Record<string, unknown>>({
+          selection: entry.selection,
+          parent: '_ROOT_',
+          variables: entry.variables,
+        });
+        expect(read.partial).toBe(false);
+        expect(read.data).toEqual(entry.expected);
+      }
     } finally {
       await compiled.dispose();
     }

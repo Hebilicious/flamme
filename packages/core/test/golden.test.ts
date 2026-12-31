@@ -304,8 +304,8 @@ describe('the generated tree', () => {
   it('prints minified operation wire raw, omits fragment raw, and hashes untrimmed bytes deterministically', () => {
     const infoDoc = compiled.document('Info');
     const spriteDoc = compiled.document('SpriteInfo');
-    const expectedInfoHash = 'e7c813233d5878bf5e3e345358b0c224f3cbf9bca497cfce062509021426604c';
-    const expectedSpriteHash = '3b7c86643603b4d0b687fc8f0b90e76493af9ad4c9a49f09caca2dcd44aa7146';
+    const expectedInfoHash = 'a9781e8014636df53dffe09d1720f174ed037f2c05840c726ebbe336b69da140';
+    const expectedSpriteHash = 'cdbeee28470f53d9870c2b2ef4d2359dc433fa2109f6e9c89a967b5b04b48593';
     expect(infoDoc.raw).not.toContain('\n');
     expect(infoDoc.raw).toContain('query Info($id: Int! = 1,');
     expect(infoDoc.hash).toBe(expectedInfoHash);

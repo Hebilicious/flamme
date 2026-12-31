@@ -6,8 +6,8 @@ import type { Artifact, FragmentRef } from '@flamme-graphql/runtime'
 const artifact = {
     "name": "Viewer",
     "kind": "query",
-    "hash": "bedb971c502f4aac851f59982a3b5337d0da815db13fd63b21e15aea3cfe808d",
-    "raw": `query Viewer($first: Int = 2, $after: String, $last: Int, $before: String){viewer(id: "1"){__typename id name...UserFriends}}fragment UserFriends on User{__typename friends(first: 2, status: "active"){__typename edges{__typename node{__typename id name}}}}`,
+    "hash": "69d4fbd049d0d31a7df2f88e06bd55da3d760035a199e7435471bf6566ae2c4e",
+    "raw": `query Viewer($first: Int = 2, $after: String, $last: Int, $before: String){viewer(id: "1"){__typename id name...UserFriends}}fragment UserFriends on User{__typename friends(first: 2, status: "active"){__typename edges{__typename node{__typename id name}}}id}`,
 
     "rootType": "Query",
     "stripVariables": [] as Array<string>,

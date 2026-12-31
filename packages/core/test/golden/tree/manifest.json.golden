@@ -7,7 +7,7 @@
     {
       "name": "Deferred",
       "kind": "query",
-      "hash": "b76c7a95078fe356e7b620af94dbe7a7442f0e9118f5977de91a20d780b3a41c",
+      "hash": "f30b1e502eb77e89181b91f9695146810b54b14c625e6f5782ea6b4c290b4e07",
       "file": "artifacts/Deferred.ts",
       "sources": [
         "src/routes/deferred.gql"
@@ -34,7 +34,7 @@
     {
       "name": "Info",
       "kind": "query",
-      "hash": "e7c813233d5878bf5e3e345358b0c224f3cbf9bca497cfce062509021426604c",
+      "hash": "a9781e8014636df53dffe09d1720f174ed037f2c05840c726ebbe336b69da140",
       "file": "artifacts/Info.ts",
       "sources": [
         "src/routes/[[id]]/+page.gql"
@@ -52,7 +52,7 @@
     {
       "name": "SpeciesPreview",
       "kind": "fragment",
-      "hash": "ac2ddb1ce012310ddcac916503dff2615ea66c8eb5ea95bf0d72135eece606e0",
+      "hash": "1fa0060601aa83204286dd75613fc25c16b34df994467ab1c70649a748cd6204",
       "file": "artifacts/SpeciesPreview.ts",
       "sources": [
         "src/components/SpeciesPreview.vue"
@@ -61,7 +61,7 @@
     {
       "name": "SpriteInfo",
       "kind": "fragment",
-      "hash": "3b7c86643603b4d0b687fc8f0b90e76493af9ad4c9a49f09caca2dcd44aa7146",
+      "hash": "cdbeee28470f53d9870c2b2ef4d2359dc433fa2109f6e9c89a967b5b04b48593",
       "file": "artifacts/SpriteInfo.ts",
       "sources": [
         "src/components/Sprite.vue"
