@@ -7,7 +7,7 @@ slug: "fragments"
 
 # Fragments
 
-A fragment declares the exact GraphQL fields one Vue component renders, either inside a `<fragment lang="graphql">` block in the `.vue` file or in a colocated `.gql` file owned by that component. Parents spread the fragment by name in their own `.gql` file and pass down an opaque `$key` reference without gaining access to the child's fields.
+A fragment declares the exact GraphQL fields one Vue component or TypeScript composable reads, either inside a `<fragment lang="graphql">` block in the `.vue` file or in a colocated `.gql` file owned by that component or composable. Parents spread the fragment by name in their own `.gql` file and pass down an opaque `$key` reference without gaining access to the child's fields.
 
 When you edit a fragment, TypeScript updates the component's types immediately in memory, and every query spreading that fragment recompiles automatically.
 

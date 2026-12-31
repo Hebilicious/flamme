@@ -239,5 +239,22 @@ describe('fragment ownership (FLM1075 / FLM1076)', () => {
     });
     expect(crossComposableViolation).toContain('FLM1076');
     expect(crossComposableViolation).toContain('src/composables/useRelevantRun.ts');
+
+    const opWithHelperDir = await makeTempProject({
+      'src/composables/useFeed.ts': 'export function useFeed() { return null; }\n',
+      'src/composables/useFeed.gql':
+        'query UseFeed($id: Int!) { species(id: $id) { ...FeedHelper } }\n' +
+        'fragment FeedHelper on Species { name }\n',
+      'src/components/OtherCard.vue': '<template><div /></template>\n',
+    });
+    expect(
+      fragmentImportViolation({
+        projectDir: opWithHelperDir,
+        fragmentName: 'FeedHelper',
+        fragmentFile: join(opWithHelperDir, 'src/composables/useFeed.gql'),
+        importer: join(opWithHelperDir, 'src/components/OtherCard.vue'),
+        mode: 'auto',
+      }),
+    ).toBeUndefined();
   });
 });

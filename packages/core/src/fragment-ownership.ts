@@ -14,10 +14,11 @@
  *    `useRelevantRun_Summary.gql` → `useRelevantRun.ts`).
  */
 
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 
 import { createDiagnostic, formatDiagnostic } from './diagnostics.js';
+import { parseGraphQL } from './graphql-loader.js';
 import { toPosix } from './offsets.js';
 
 /** Controls fragment-to-component ownership checks (`FLM1075` / `FLM1076`). */
@@ -131,6 +132,17 @@ function isTestFile(projectDir: string, filePath: string): boolean {
   );
 }
 
+/** `true` when `filePath` is a `.gql`/`.graphql` file that declares an operation alongside helper fragments. */
+function fileDefinesOperation(filePath: string): boolean {
+  try {
+    const text = readFileSync(filePath, 'utf8');
+    const ast = parseGraphQL(text);
+    return ast.definitions.some((definition) => definition.kind === 'OperationDefinition');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Returns the formatted `FLM1076` error message when `importer` imports a fragment `.gql` file
  * owned by a different Vue component or composable, or `undefined` when the import is permitted.
@@ -163,6 +175,9 @@ export function fragmentImportViolation(options: {
   }
   const resolvedOwner = resolve(owner);
   if (cleanImporter === resolvedOwner) {
+    return undefined;
+  }
+  if (fileDefinesOperation(options.fragmentFile)) {
     return undefined;
   }
   const siblingVueCount = siblingOwners.filter((entry) => entry.endsWith('.vue')).length;
