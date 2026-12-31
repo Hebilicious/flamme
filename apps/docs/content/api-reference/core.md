@@ -1792,7 +1792,7 @@ function fragmentImportViolation(options: {
 ```ts
 function resolveFragmentOwner(
   fragmentFile: string,
-  siblingVueFiles: readonly string[],
+  siblingFiles: readonly string[],
 ): string | undefined;
 ```
 
