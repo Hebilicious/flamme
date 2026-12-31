@@ -218,7 +218,7 @@ async function runBrowserProdListProbe(): Promise<{
     writeFileSync(
       entry,
       [
-        "import { createClient, type Artifact, type ClientPlugin } from '@flamme-graphql/runtime';",
+        "import { createClient, type Artifact } from '@flamme-graphql/runtime';",
         "const ITEMS_QUERY: Artifact<'query', { readonly items: readonly { readonly id: string; readonly name: string }[] }> = {",
         "  name: 'ItemsQuery',",
         "  kind: 'query',",
@@ -336,27 +336,8 @@ async function runBrowserProdListProbe(): Promise<{
         'export async function runAccountSwitchProbe() {',
         '  let clearedDuringLazyImport = false;',
         '  let calls = 0;',
-        '  const clearOnAfterNetwork: ClientPlugin = {',
-        "    name: 'clearOnAfterNetwork',",
-        '    afterNetwork(ctx) {',
-        '      if (calls === 1) {',
-        '        let ticks = 0;',
-        '        const scheduleClear = () => {',
-        '          ticks += 1;',
-        '          if (ticks < 4) {',
-        '            queueMicrotask(scheduleClear);',
-        '            return;',
-        '          }',
-        '          clearedDuringLazyImport = true;',
-        '          ctx.client.cache.clearData();',
-        '        };',
-        '        queueMicrotask(scheduleClear);',
-        '      }',
-        '    },',
-        '  };',
         '  const client = createClient({',
         "    keys: { Item: ['id'] },",
-        '    plugins: [clearOnAfterNetwork],',
         '    fetch: () => {',
         '      calls += 1;',
         '      if (calls === 1) {',
@@ -369,7 +350,15 @@ async function runBrowserProdListProbe(): Promise<{
         '      });',
         '    },',
         '  });',
-        '  await client.query(ITEMS_QUERY, { variables: {} }).catch(() => undefined);',
+        "  Reflect.set(globalThis, '__flammeOnListsChunkEval', () => {",
+        '    clearedDuringLazyImport = true;',
+        '    client.cache.clearData();',
+        '  });',
+        '  try {',
+        '    await client.query(ITEMS_QUERY, { variables: {} }).catch(() => undefined);',
+        '  } finally {',
+        "    Reflect.deleteProperty(globalThis, '__flammeOnListsChunkEval');",
+        '  }',
         '  const afterAccountSwitch = client.readQuery(ITEMS_QUERY, {});',
         "  const loaded = await client.query(ITEMS_QUERY, { variables: {}, policy: 'NetworkOnly' });",
         '  client.dispose();',
@@ -387,6 +376,17 @@ async function runBrowserProdListProbe(): Promise<{
       configFile: false,
       logLevel: 'silent',
       mode: 'production',
+      plugins: [
+        {
+          name: 'instrument-lists-lazy-eval',
+          transform(code, id) {
+            if (id.replaceAll('\\', '/').endsWith('/packages/runtime/src/cache/lists.ts')) {
+              return `Reflect.get(globalThis, '__flammeOnListsChunkEval')?.();\n${code}`;
+            }
+            return null;
+          },
+        },
+      ],
       resolve: {
         alias: [{ find: /^@flamme-graphql\/runtime$/, replacement: RUNTIME_PACKAGE_ENTRY }],
       },
