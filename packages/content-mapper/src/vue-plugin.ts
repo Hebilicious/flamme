@@ -7,9 +7,11 @@
  * `.js`), and tracks schema changes through the emitted `import type { __FlammeSchema }` edge.
  */
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { matchesAny } from '@flamme-graphql/core';
 
@@ -459,7 +461,20 @@ interface LoadedFlammeConfig {
   readonly clients?: readonly LoadedFlammeClient[];
 }
 
-const requiredConfigMtimes = new Map<string, number>();
+interface CachedFlammeConfig {
+  readonly mtimeMs: number;
+  readonly config: LoadedFlammeConfig | undefined;
+}
+
+const configCache = new Map<string, CachedFlammeConfig>();
+
+const FRESH_CONFIG_EVAL_SCRIPT =
+  'const mod = await import(process.argv[1]); const cfg = mod?.default ?? mod; ' +
+  'process.stdout.write(JSON.stringify(cfg && typeof cfg === "object" ? { ' +
+  'schemaPath: cfg.schemaPath, defaultFragmentMasking: cfg.defaultFragmentMasking, ' +
+  'clients: cfg.clients && typeof cfg.clients === "object" ? Object.fromEntries(' +
+  'Object.entries(cfg.clients).map(([k, v]) => [k, v && typeof v === "object" ? ' +
+  '{ schemaPath: v.schemaPath, include: v.include } : null])) : undefined } : null));';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -516,16 +531,21 @@ function extractConfigFields(raw: unknown, configDir: string): LoadedFlammeConfi
   };
 }
 
-function parseStaticConfigFallback(source: string, configDir: string): LoadedFlammeConfig {
-  const schemaMatch = /\bschemaPath\s*:\s*(['"`])([^'"`]+)\1/u.exec(source);
-  const maskingMatch = /\bdefaultFragmentMasking\s*:\s*(['"`])(enable|disable)\1/u.exec(source);
-  return {
-    configDir,
-    ...(schemaMatch?.[2] === undefined ? {} : { schemaPath: schemaMatch[2] }),
-    ...(maskingMatch?.[2] === 'enable' || maskingMatch?.[2] === 'disable'
-      ? { defaultFragmentMasking: maskingMatch[2] }
-      : {}),
-  };
+function evaluateConfigFresh(
+  configFile: string,
+  configDir: string,
+): LoadedFlammeConfig | undefined {
+  try {
+    const stdout = execFileSync(
+      process.execPath,
+      ['--input-type=module', '-e', FRESH_CONFIG_EVAL_SCRIPT, pathToFileURL(configFile).href],
+      { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const parsed: unknown = JSON.parse(stdout);
+    return extractConfigFields(parsed, configDir);
+  } catch {
+    return undefined;
+  }
 }
 
 function findFlammeConfigFile(
@@ -563,41 +583,43 @@ function loadFlammeConfigSync(
     return undefined;
   }
   const configDir = dirname(configFile);
-  if (configFile.endsWith('.json')) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(configFile, 'utf8'));
-      return extractConfigFields(parsed, configDir);
-    } catch {
-      return undefined;
-    }
-  }
   let mtimeMs = 0;
   try {
     mtimeMs = statSync(configFile).mtimeMs;
   } catch {
     return undefined;
   }
-  const previousMtime = requiredConfigMtimes.get(configFile);
-  if (previousMtime === undefined || previousMtime === mtimeMs) {
+  const cached = configCache.get(configFile);
+  if (cached !== undefined && cached.mtimeMs === mtimeMs) {
+    return cached.config;
+  }
+  if (configFile.endsWith('.json')) {
+    let config: LoadedFlammeConfig | undefined;
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(configFile, 'utf8'));
+      config = extractConfigFields(parsed, configDir);
+    } catch {
+      config = undefined;
+    }
+    configCache.set(configFile, { mtimeMs, config });
+    return config;
+  }
+  let config: LoadedFlammeConfig | undefined;
+  if (cached === undefined) {
     try {
       const req = createRequire(configFile);
       const loaded: unknown = req(configFile);
       const exported: unknown =
         isRecord(loaded) && 'default' in loaded ? loaded['default'] : loaded;
-      requiredConfigMtimes.set(configFile, mtimeMs);
-      const extracted = extractConfigFields(exported, configDir);
-      if (extracted !== undefined) {
-        return extracted;
-      }
+      config = extractConfigFields(exported, configDir);
     } catch {
-      requiredConfigMtimes.delete(configFile);
+      config = evaluateConfigFresh(configFile, configDir);
     }
+  } else {
+    config = evaluateConfigFresh(configFile, configDir);
   }
-  try {
-    return parseStaticConfigFallback(readFileSync(configFile, 'utf8'), configDir);
-  } catch {
-    return undefined;
-  }
+  configCache.set(configFile, { mtimeMs, config });
+  return config;
 }
 
 function resolveSchemaFilePath(baseDir: string, schemaPath: string | readonly string[]): string {
@@ -758,7 +780,7 @@ interface EmitSelectionOptions {
   readonly unmasked: boolean;
   readonly mapSpans: boolean;
   readonly parentTypeName?: string;
-  readonly typenameLiteral?: string;
+  readonly typenameExpr?: string;
   readonly omitImplicitTypename?: boolean;
   readonly forceConditional?: boolean;
 }
@@ -772,6 +794,7 @@ interface BranchEntry {
 interface CollectedMembers {
   readonly fields: {
     readonly field: ParsedField;
+    readonly parentExpr: string;
     readonly conditional: boolean;
     readonly loading: boolean;
     readonly mapSpans: boolean;
@@ -783,11 +806,15 @@ interface CollectedMembers {
     readonly conditional: boolean;
   }[];
   readonly unmaskedSpreads: { readonly name: string; readonly conditional: boolean }[];
-  readonly untypedInlines: ParsedInlineFragment[];
+  readonly untypedInlines: {
+    readonly branch: ParsedInlineFragment;
+    readonly parentExpr: string;
+  }[];
 }
 
 function collectNonBranchMembers(
   selections: readonly ParsedSelection[],
+  parentExpr: string,
   options: EmitSelectionOptions,
   target: CollectedMembers,
   seenFields: Map<string, number>,
@@ -802,17 +829,17 @@ function collectNonBranchMembers(
         seenFields.set(responseKey, target.fields.length);
         target.fields.push({
           field: sel,
+          parentExpr,
           conditional,
           loading,
           mapSpans: options.mapSpans,
         });
       } else {
         const existing = target.fields[existingIndex]!;
+        const useIncoming = existing.field.selections === undefined && sel.selections !== undefined;
         target.fields[existingIndex] = {
-          field:
-            existing.field.selections === undefined && sel.selections !== undefined
-              ? sel
-              : existing.field,
+          field: useIncoming ? sel : existing.field,
+          parentExpr: useIncoming ? parentExpr : existing.parentExpr,
           conditional: existing.conditional && conditional,
           loading: existing.loading || loading,
           mapSpans: existing.mapSpans,
@@ -834,7 +861,7 @@ function collectNonBranchMembers(
         target.maskedSpreads.push({ name: sel.name.value, conditional });
       }
     } else {
-      target.untypedInlines.push(sel);
+      target.untypedInlines.push({ branch: sel, parentExpr });
     }
   }
 }
@@ -850,26 +877,27 @@ function emitObjectSelection(
     ({ field }) => field.name.value === '__typename' && field.alias === undefined,
   );
   const injectTypename =
-    options.typenameLiteral === undefined &&
+    options.typenameExpr === undefined &&
     options.omitImplicitTypename !== true &&
     (options.unmasked || options.defaultMasking === 'disable') &&
     !hasExplicitUnaliasedTypename;
 
   pieces.push('{');
-  if (options.typenameLiteral !== undefined) {
-    pieces.push(` readonly __typename: ${JSON.stringify(options.typenameLiteral)};`);
+  if (options.typenameExpr !== undefined) {
+    pieces.push(` readonly __typename: ${options.typenameExpr};`);
   } else if (injectTypename) {
     pieces.push(` readonly __typename: (${parentExpr})['__typename'];`);
   }
 
   for (const {
     field,
+    parentExpr: fieldParentExpr,
     conditional: fieldConditional,
     loading: fieldLoading,
     mapSpans,
   } of members.fields) {
     if (
-      options.typenameLiteral !== undefined &&
+      options.typenameExpr !== undefined &&
       field.name.value === '__typename' &&
       field.alias === undefined
     ) {
@@ -884,16 +912,16 @@ function emitObjectSelection(
     pieces.push(': ');
 
     if (field.name.value === '__typename') {
-      pieces.push(`(${parentExpr})['__typename']`);
+      pieces.push(`(${fieldParentExpr})['__typename']`);
     } else {
       const accessPieces: VueDeclarationPiece[] = [
-        `(${parentExpr})[`,
+        `(${fieldParentExpr})[`,
         mappedStringLiteral(block, field.name, mapSpans),
         ']',
       ];
 
       if (field.selections !== undefined) {
-        const rawFieldExpr = `(${parentExpr})[${JSON.stringify(field.name.value)}]`;
+        const rawFieldExpr = `(${fieldParentExpr})[${JSON.stringify(field.name.value)}]`;
         pieces.push('__FlammeWrap<');
         pieces.push(...accessPieces);
         pieces.push(', ');
@@ -945,11 +973,11 @@ function emitObjectSelection(
     pieces.push(spread.conditional ? ` & Partial<${expr}>` : ` & ${expr}`);
   }
 
-  for (const branch of members.untypedInlines) {
+  for (const { branch, parentExpr: inlineParentExpr } of members.untypedInlines) {
     const branchConditional = isConditional(branch.directives);
     const branchParent =
       branch.typeCondition === undefined
-        ? parentExpr
+        ? inlineParentExpr
         : `__FlammeSchema[${JSON.stringify(branch.typeCondition.value)}]`;
     pieces.push(' & ');
     if (branchConditional) {
@@ -1014,9 +1042,11 @@ function emitSelectionSet(
         unmaskedSpreads: [],
         untypedInlines: [],
       };
+      const branchParent = `__FlammeSchema[${JSON.stringify(branchType)}]`;
       const seenFields = new Map<string, number>();
       collectNonBranchMembers(
         commonSelections,
+        parentExpr,
         { ...options, mapSpans: isFirst && options.mapSpans },
         members,
         seenFields,
@@ -1024,6 +1054,7 @@ function emitSelectionSet(
       for (const entry of entries) {
         collectNonBranchMembers(
           entry.selections,
+          branchParent,
           {
             ...options,
             loading: entry.loading,
@@ -1033,10 +1064,10 @@ function emitSelectionSet(
           seenFields,
         );
       }
-      emitObjectSelection(pieces, block, members, `__FlammeSchema[${JSON.stringify(branchType)}]`, {
+      emitObjectSelection(pieces, block, members, branchParent, {
         ...options,
         parentTypeName: branchType,
-        typenameLiteral: branchType,
+        typenameExpr: `(${branchParent})['__typename']`,
       });
       isFirst = false;
     }
@@ -1051,6 +1082,7 @@ function emitSelectionSet(
     };
     collectNonBranchMembers(
       commonSelections,
+      parentExpr,
       { ...options, mapSpans: false },
       otherMembers,
       new Map(),
@@ -1058,7 +1090,7 @@ function emitSelectionSet(
     emitObjectSelection(pieces, block, otherMembers, parentExpr, {
       ...options,
       mapSpans: false,
-      typenameLiteral: '%other',
+      typenameExpr: '"%other"',
     });
     pieces.push(')');
     return;
@@ -1071,7 +1103,7 @@ function emitSelectionSet(
     unmaskedSpreads: [],
     untypedInlines: [],
   };
-  collectNonBranchMembers(commonSelections, options, members, new Map());
+  collectNonBranchMembers(commonSelections, parentExpr, options, members, new Map());
   emitObjectSelection(pieces, block, members, parentExpr, options);
 }
 

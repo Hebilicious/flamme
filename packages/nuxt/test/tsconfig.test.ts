@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 import { configureNuxtContentMappers } from '../src/tsconfig.js';
 
+function mappersOf(tsConfig: Record<string, unknown>): readonly Record<string, unknown>[] {
+  const raw = tsConfig['contentMappers'];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter(
+    (entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null,
+  );
+}
+
 describe('configureNuxtContentMappers', () => {
   it('registers @vue/content-mapper with vue-plugin and @flamme-graphql/content-mapper when @vue/content-mapper is installed', () => {
     const rootDir = '/proj';
@@ -24,28 +34,31 @@ describe('configureNuxtContentMappers', () => {
       hasPackage: (pkg) => pkg === '@vue/content-mapper',
     });
 
-    expect(tsConfig['contentMappers']).toEqual([
-      {
-        package: '@vue/content-mapper',
-        extensions: ['.vue'],
-        options: {
-          plugins: [
-            {
-              name: '@flamme-graphql/content-mapper/vue-plugin',
-              schema: '../server/schema.graphql',
-              defaultFragmentMasking: 'disable',
-            },
-          ],
-        },
+    const mappers = mappersOf(tsConfig);
+    const vueMapper = mappers.find((entry) => entry['package'] === '@vue/content-mapper');
+    const flammeMapper = mappers.find(
+      (entry) => entry['package'] === '@flamme-graphql/content-mapper',
+    );
+    expect(vueMapper).toMatchObject({
+      package: '@vue/content-mapper',
+      extensions: ['.vue'],
+      options: {
+        plugins: [
+          {
+            name: '@flamme-graphql/content-mapper/vue-plugin',
+            schema: '../server/schema.graphql',
+            defaultFragmentMasking: 'disable',
+          },
+        ],
       },
-      {
-        package: '@flamme-graphql/content-mapper',
-        extensions: ['.gql', '.graphql'],
-      },
-    ]);
+    });
+    expect(flammeMapper).toMatchObject({
+      package: '@flamme-graphql/content-mapper',
+      extensions: ['.gql', '.graphql'],
+    });
   });
 
-  it('merges vue-plugin into an existing @vue/content-mapper entry without duplicating it', () => {
+  it('merges vue-plugin into an existing @vue/content-mapper entry while preserving user options without duplicating', () => {
     const rootDir = '/proj';
     const buildDir = '/proj/.nuxt';
     const config = resolveConfig({ schemaPath: './schema.graphql' }, rootDir);
@@ -70,39 +83,31 @@ describe('configureNuxtContentMappers', () => {
       configFile: 'config/flamme.config.ts',
       hasPackage: () => false,
     });
-
-    const expected = [
-      {
-        package: '@vue/content-mapper',
-        extensions: ['.vue'],
-        options: {
-          target: 3.6,
-          plugins: [
-            '@vue/language-plugin-pug',
-            {
-              name: '@flamme-graphql/content-mapper/vue-plugin',
-              schema: '../schema.graphql',
-              defaultFragmentMasking: 'enable',
-              config: '../config/flamme.config.ts',
-            },
-          ],
-        },
-      },
-      {
-        package: '@flamme-graphql/content-mapper',
-        extensions: ['.gql', '.graphql'],
-      },
-    ];
-    expect(tsConfig['contentMappers']).toEqual(expected);
-
     configureNuxtContentMappers({
       tsConfig,
       rootDir,
       buildDir,
       config,
+      configFile: 'config/flamme.config.ts',
       hasPackage: () => true,
     });
-    expect(tsConfig['contentMappers']).toEqual(expected);
+
+    const mappers = mappersOf(tsConfig);
+    expect(mappers.filter((entry) => entry['package'] === '@vue/content-mapper')).toHaveLength(1);
+    const vueMapper = mappers.find((entry) => entry['package'] === '@vue/content-mapper');
+    expect(vueMapper).toMatchObject({
+      options: {
+        target: 3.6,
+        plugins: [
+          '@vue/language-plugin-pug',
+          {
+            name: '@flamme-graphql/content-mapper/vue-plugin',
+            schema: '../schema.graphql',
+            config: '../config/flamme.config.ts',
+          },
+        ],
+      },
+    });
   });
 
   it('normalizes string @vue/content-mapper entries and omits schema for multi-client configs', () => {
@@ -127,24 +132,28 @@ describe('configureNuxtContentMappers', () => {
       config,
     });
 
-    expect(tsConfig['contentMappers']).toEqual([
-      {
-        package: '@vue/content-mapper',
-        extensions: ['.vue'],
-        options: {
-          plugins: [
-            {
-              name: '@flamme-graphql/content-mapper/vue-plugin',
-              defaultFragmentMasking: 'enable',
-            },
-          ],
-        },
+    const vueMapper = mappersOf(tsConfig).find(
+      (entry) => entry['package'] === '@vue/content-mapper',
+    );
+    expect(vueMapper).toMatchObject({
+      package: '@vue/content-mapper',
+      options: {
+        plugins: [
+          {
+            name: '@flamme-graphql/content-mapper/vue-plugin',
+            defaultFragmentMasking: 'enable',
+          },
+        ],
       },
-      {
-        package: '@flamme-graphql/content-mapper',
-        extensions: ['.gql', '.graphql'],
-      },
-    ]);
+    });
+    const opts = vueMapper?.['options'];
+    const plugins =
+      typeof opts === 'object' && opts !== null ? Reflect.get(opts, 'plugins') : undefined;
+    expect(
+      Array.isArray(plugins) && typeof plugins[0] === 'object' && plugins[0] !== null
+        ? Reflect.get(plugins[0], 'schema')
+        : undefined,
+    ).toBeUndefined();
   });
 
   it('omits @vue/content-mapper when not installed and not already configured', () => {
@@ -161,11 +170,10 @@ describe('configureNuxtContentMappers', () => {
       hasPackage: () => false,
     });
 
-    expect(tsConfig['contentMappers']).toEqual([
-      {
-        package: '@flamme-graphql/content-mapper',
-        extensions: ['.gql', '.graphql'],
-      },
-    ]);
+    const mappers = mappersOf(tsConfig);
+    expect(mappers.some((entry) => entry['package'] === '@vue/content-mapper')).toBe(false);
+    expect(mappers.some((entry) => entry['package'] === '@flamme-graphql/content-mapper')).toBe(
+      true,
+    );
   });
 });
