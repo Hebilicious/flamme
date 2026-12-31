@@ -2307,30 +2307,6 @@ class GarbageCollector {
 function countPage(cache: PageCache, artifact: Artifact, variables: Variables): number;
 ```
 
-### `cursorHandlers`
-
-`function` · `src/cache/index.ts`
-
-```ts
-function cursorHandlers(
-  artifact: Artifact,
-  client: Client,
-): {
-  loadNextPage(variables: Variables): Promise<void>;
-  loadPreviousPage(variables: Variables): Promise<void>;
-  nextCursor(variables: Variables): string | null;
-  previousCursor(variables: Variables): string | null;
-};
-```
-
-### `offsetHandlers`
-
-`function` · `src/cache/index.ts`
-
-```ts
-function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers;
-```
-
 ### `extractPageInfo`
 
 `function` · `src/cache/pages.ts`
@@ -2347,6 +2323,30 @@ function extractPageInfo(data: unknown, path: readonly string[]): PageInfo;
 function subscriptionEntriesOf(
   subscriptions: CacheSubscriptions,
 ): readonly SubscriptionEntrySnapshot[];
+```
+
+### `cursorHandlers`
+
+`function` · `src/cache/page-handlers.ts`
+
+```ts
+function cursorHandlers(
+  artifact: Artifact,
+  client: Client,
+): {
+  loadNextPage(variables: Variables): Promise<void>;
+  loadPreviousPage(variables: Variables): Promise<void>;
+  nextCursor(variables: Variables): string | null;
+  previousCursor(variables: Variables): string | null;
+};
+```
+
+### `offsetHandlers`
+
+`function` · `src/cache/page-handlers.ts`
+
+```ts
+function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers;
 ```
 
 ### `CacheConfig`

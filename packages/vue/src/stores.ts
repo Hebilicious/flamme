@@ -18,6 +18,17 @@ import type {
 
 import { storeKey } from './keys.js';
 
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+
+const DEV: boolean =
+  ((import.meta as EnvMeta).env !== undefined && (import.meta as EnvMeta).env!.DEV === true) ||
+  ((import.meta as EnvMeta).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
+
 /** State machine governing `StoreEntry.pendingFetch` across frame-0 send scheduling and store settlement. */
 export type PendingFetchState = 'idle' | 'starting' | 'active';
 
@@ -126,7 +137,7 @@ export function acquireStore<TData>(
     pendingState: 'idle',
     pendingGeneration: 0,
   };
-  if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+  if (DEV) {
     storeMeta.set(entry, { artifactName: artifact.name, artifactKind: artifact.kind });
   }
   registry.set(key, entry);

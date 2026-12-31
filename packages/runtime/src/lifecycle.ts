@@ -37,14 +37,24 @@ import {
   rollbackMutationLayer,
 } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
-import { ensureCacheLists, ensureCachePages } from './cache/index.js';
+import { ensureCacheLists } from './cache/index.js';
+import { ensureCachePages } from './cache/page-handlers.js';
 import { artifactHasLists } from './cache/list-keys.js';
-import { NO_DEFERRED } from './deferred-lite.js';
-import { cacheDeferredState } from './incremental.js';
+import { NO_DEFERRED, cacheDeferredState } from './deferred-lite.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
 type ViteImportMeta = ImportMeta & {
-  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+  readonly env?: { readonly DEV?: boolean; readonly PROD?: boolean; readonly SSR?: boolean };
 };
+
+const DEV: boolean =
+  ((import.meta as ViteImportMeta).env !== undefined &&
+    (import.meta as ViteImportMeta).env!.DEV === true) ||
+  ((import.meta as ViteImportMeta).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 
 const BROWSER_PROD =
   (import.meta as ViteImportMeta).env?.PROD === true &&
@@ -74,12 +84,6 @@ import {
   type RequestOutcomeKind,
 } from './causality.js';
 import { ClientDisposedError } from './errors.js';
-
-declare const process: { readonly env?: { readonly NODE_ENV?: string } };
-
-const DEV =
-  (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
-  (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
 
 export interface QueryLifecycle<TData = unknown> {
   /** Current result. Plain object; never a Vue ref (this package does not import vue). */
@@ -187,9 +191,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       null;
     const deferred =
       trackedDeferred?.deferred ??
-      (options.artifact.deferred !== undefined &&
-      options.artifact.deferred.length > 0 &&
-      !BROWSER_PROD
+      (!BROWSER_PROD &&
+      options.artifact.deferred !== undefined &&
+      options.artifact.deferred.length > 0
         ? cacheDeferredState(options.client.cache, options.artifact, this.#variables)
         : NO_DEFERRED);
     const hasNext = trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending');
