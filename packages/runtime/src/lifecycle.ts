@@ -145,7 +145,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
-  #enabled: boolean | (() => boolean);
+  readonly #enabled: boolean | (() => boolean);
   #subscriptionPolicy: CachePolicy | null = null;
   #requestContext: Readonly<Record<string, unknown>> | undefined;
   #requestHeaders: Readonly<Record<string, string>> | undefined;
@@ -665,11 +665,6 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.commitResult({ data: null, errors: null, stale: false, partial: false });
   }
 
-  /** Enables or disables automatic background refetches (`clearData()`, `{ refetch: true }`, partial recovery). */
-  setEnabled(enabled: boolean | (() => boolean)): void {
-    this.#enabled = enabled;
-  }
-
   /** Aborts the request in flight, drops the cache subscription and clears the listeners. */
   dispose(): void {
     this.#generation += 1;
@@ -1151,8 +1146,6 @@ export interface StoreLifecycle<TData = unknown> extends QueryLifecycle<TData> {
   setResult(value: QueryResult<TData>): void;
   /** Clears retained data immediately when `cache.clearData()` runs. */
   clearData?: () => void;
-  /** Enables or disables automatic background refetches on this lifecycle. */
-  setEnabled?: (enabled: boolean | (() => boolean)) => void;
 }
 
 /** The factory behind `ClientConfig.lifecycle`; returns the hand-rolled v1 lifecycle (D5). */
