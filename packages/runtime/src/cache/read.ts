@@ -2326,16 +2326,13 @@ function sameLeafValue(
       return false;
     }
     seen.set(left, right);
-    const leftEntries = Array.from(left.entries());
-    const rightEntries = Array.from(right.entries());
-    for (let index = 0; index < leftEntries.length; index += 1) {
-      const leftEntry = leftEntries[index];
-      const rightEntry = rightEntries[index];
+    const rightIterator = right.entries();
+    for (const [leftKey, leftValue] of left.entries()) {
+      const next = rightIterator.next();
       if (
-        leftEntry === undefined ||
-        rightEntry === undefined ||
-        !sameLeafValue(leftEntry[0], rightEntry[0], seen) ||
-        !sameLeafValue(leftEntry[1], rightEntry[1], seen)
+        next.done === true ||
+        !sameLeafValue(leftKey, next.value[0], seen) ||
+        !sameLeafValue(leftValue, next.value[1], seen)
       ) {
         return false;
       }
@@ -2347,10 +2344,10 @@ function sameLeafValue(
       return false;
     }
     seen.set(left, right);
-    const leftValues = Array.from(left.values());
-    const rightValues = Array.from(right.values());
-    for (let index = 0; index < leftValues.length; index += 1) {
-      if (!sameLeafValue(leftValues[index], rightValues[index], seen)) {
+    const rightIterator = right.values();
+    for (const leftValue of left.values()) {
+      const next = rightIterator.next();
+      if (next.done === true || !sameLeafValue(leftValue, next.value, seen)) {
         return false;
       }
     }
@@ -2417,9 +2414,6 @@ function cloneLeafValue(value: unknown, seen = new WeakMap<object, unknown>()): 
   }
   if (ArrayBuffer.isView(value)) {
     const sliced = value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
-    if (value instanceof DataView) {
-      return new DataView(sliced);
-    }
     if (typeof value.constructor === 'function') {
       return Reflect.construct(value.constructor, [sliced]);
     }
