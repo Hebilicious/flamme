@@ -230,7 +230,7 @@ for (const node of data.nodes) {
   });
 
   it('typechecks modular extend type schemas without TS2300 and merges disjoint @mask_disable unions', async () => {
-    const project = await createFixtureProject({
+    await typecheckDeclarations({
       'schema.graphql': `type Query {
   _: String
   search: [SearchResult!]!
@@ -331,35 +331,6 @@ for (const item of unmasked.search) {
   }
 }
 `,
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: {
-          strict: true,
-          noEmit: true,
-          module: 'ESNext',
-          moduleResolution: 'Bundler',
-          target: 'ES2022',
-          allowArbitraryExtensions: true,
-          paths: {
-            '@flamme-graphql/runtime': [RUNTIME_TYPES],
-          },
-        },
-        include: ['src/**/*', '*.d.graphql.ts'],
-      }),
     });
-    try {
-      const config = resolveConfig(
-        { schemaPath: './schema.graphql', include: ['src/**/*.gql'], fragmentOwnership: 'off' },
-        project.root,
-      );
-      await emitDeclarations(config);
-      const { stdout, stderr } = await execFileAsync(process.execPath, [
-        TSC_BIN,
-        '-p',
-        join(project.root, 'tsconfig.json'),
-      ]);
-      expect(`${stdout}${stderr}`.trim()).toBe('');
-    } finally {
-      await project.dispose();
-    }
   });
 });

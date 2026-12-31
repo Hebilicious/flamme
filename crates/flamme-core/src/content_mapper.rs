@@ -2643,6 +2643,60 @@ fn emit_abstract_spread_selection(
         None => AddrCheck::Always(false),
     };
 
+    let emit_mapped_and_other =
+        |writer: &mut MappedWriter, ctx: &mut EmitCtx<'_>, union_ts: &str| {
+            writer.push(&format!("({{ [__FlammeU in {union_ts}]: "));
+            let mapped_terms = build_filtered_spread_terms(
+                selection,
+                mode,
+                &client_key,
+                SpreadFilterTarget::Concrete("__FlammeU"),
+                mapped_addr,
+                &super_ts,
+                sub_iface_map_ts.as_deref(),
+            );
+            emit_with_filtered_terms(writer, &mapped_terms, |w| {
+                emit_object_selection(
+                    w,
+                    ctx,
+                    &fields_only_unmapped,
+                    ObjectEmitTarget {
+                        parent_type,
+                        typename: TypenameEmit::TypeExpr("__FlammeU"),
+                        mode,
+                        depth,
+                        addressable: false,
+                        record_spread_checks: false,
+                    },
+                );
+            });
+            writer.push(&format!(" }})[{union_ts}] | "));
+            let other_terms = build_filtered_spread_terms(
+                selection,
+                mode,
+                &client_key,
+                SpreadFilterTarget::Other,
+                AddrCheck::Always(addressable),
+                &super_ts,
+                sub_iface_map_ts.as_deref(),
+            );
+            emit_with_filtered_terms(writer, &other_terms, |w| {
+                emit_object_selection(
+                    w,
+                    ctx,
+                    &fields_only_unmapped,
+                    ObjectEmitTarget {
+                        parent_type,
+                        typename: TypenameEmit::Literal("%other"),
+                        mode,
+                        depth,
+                        addressable,
+                        record_spread_checks: false,
+                    },
+                );
+            });
+        };
+
     if selection.branches.is_empty() {
         writer.push(&format!("([{all_narrowed_ts}] extends [never] ? "));
         emit_object_selection(
@@ -2658,56 +2712,8 @@ fn emit_abstract_spread_selection(
                 record_spread_checks: false,
             },
         );
-        writer.push(&format!(" : (({{ [__FlammeU in {all_narrowed_ts}]: "));
-        let mapped_terms = build_filtered_spread_terms(
-            selection,
-            mode,
-            &client_key,
-            SpreadFilterTarget::Concrete("__FlammeU"),
-            mapped_addr,
-            &super_ts,
-            sub_iface_map_ts.as_deref(),
-        );
-        emit_with_filtered_terms(writer, &mapped_terms, |w| {
-            emit_object_selection(
-                w,
-                ctx,
-                &fields_only_unmapped,
-                ObjectEmitTarget {
-                    parent_type,
-                    typename: TypenameEmit::TypeExpr("__FlammeU"),
-                    mode,
-                    depth,
-                    addressable: false,
-                    record_spread_checks: false,
-                },
-            );
-        });
-        writer.push(&format!(" }})[{all_narrowed_ts}] | "));
-        let other_terms = build_filtered_spread_terms(
-            selection,
-            mode,
-            &client_key,
-            SpreadFilterTarget::Other,
-            AddrCheck::Always(addressable),
-            &super_ts,
-            sub_iface_map_ts.as_deref(),
-        );
-        emit_with_filtered_terms(writer, &other_terms, |w| {
-            emit_object_selection(
-                w,
-                ctx,
-                &fields_only_unmapped,
-                ObjectEmitTarget {
-                    parent_type,
-                    typename: TypenameEmit::Literal("%other"),
-                    mode,
-                    depth,
-                    addressable,
-                    record_spread_checks: false,
-                },
-            );
-        });
+        writer.push(" : (");
+        emit_mapped_and_other(writer, ctx, &all_narrowed_ts);
         writer.push("))");
         return;
     }
@@ -2757,56 +2763,8 @@ fn emit_abstract_spread_selection(
         });
     }
     let extra_narrowed_ts = format!("Exclude<{all_narrowed_ts}, {}>", explicit_names.join(" | "));
-    writer.push(&format!(" | ({{ [__FlammeU in {extra_narrowed_ts}]: "));
-    let mapped_terms = build_filtered_spread_terms(
-        selection,
-        mode,
-        &client_key,
-        SpreadFilterTarget::Concrete("__FlammeU"),
-        mapped_addr,
-        &super_ts,
-        sub_iface_map_ts.as_deref(),
-    );
-    emit_with_filtered_terms(writer, &mapped_terms, |w| {
-        emit_object_selection(
-            w,
-            ctx,
-            &fields_only_unmapped,
-            ObjectEmitTarget {
-                parent_type,
-                typename: TypenameEmit::TypeExpr("__FlammeU"),
-                mode,
-                depth,
-                addressable: false,
-                record_spread_checks: false,
-            },
-        );
-    });
-    writer.push(&format!(" }})[{extra_narrowed_ts}] | "));
-    let other_terms = build_filtered_spread_terms(
-        selection,
-        mode,
-        &client_key,
-        SpreadFilterTarget::Other,
-        AddrCheck::Always(addressable),
-        &super_ts,
-        sub_iface_map_ts.as_deref(),
-    );
-    emit_with_filtered_terms(writer, &other_terms, |w| {
-        emit_object_selection(
-            w,
-            ctx,
-            &fields_only_unmapped,
-            ObjectEmitTarget {
-                parent_type,
-                typename: TypenameEmit::Literal("%other"),
-                mode,
-                depth,
-                addressable,
-                record_spread_checks: false,
-            },
-        );
-    });
+    writer.push(" | ");
+    emit_mapped_and_other(writer, ctx, &extra_narrowed_ts);
     writer.push(")");
 }
 
