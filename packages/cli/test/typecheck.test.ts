@@ -866,4 +866,142 @@ defineProps<{ readonly row: T }>();
       code: 'FLM2016',
     });
   }, 60_000);
+
+  it('recognizes $flamme-imported .flamme/artifacts $data prop reads in SFCs and helpers without false-positive FLM1079 warnings', async () => {
+    const project = await createVueTs7Project({
+      'package.json': '{"type":"module"}\n',
+      'schema.graphql': SCHEMA,
+      'flamme.config.ts': BASE_FLAMME_CONFIG,
+      'tsconfig.json': buildBaseTsConfig({
+        extraPaths: { $flamme: ['./.flamme/index.d.ts'] },
+        extraInclude: ['.flamme/**/*.d.ts'],
+      }),
+      '.flamme/artifacts/FlammePropCard.d.ts': `export type FlammePropCard$data = {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly secretField: string;
+};
+`,
+      '.flamme/artifacts/FlammeHelperCard.d.ts': `export type FlammeHelperCard$data = {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly unusedNote: string;
+};
+`,
+      '.flamme/artifacts/KeyOnlyCard.d.ts': `export type KeyOnlyCard$data = {
+  readonly id: string;
+};
+`,
+      '.flamme/index.d.ts': `export type { FlammePropCard$data } from './artifacts/FlammePropCard.js';
+export type { FlammeHelperCard$data } from './artifacts/FlammeHelperCard.js';
+export type { KeyOnlyCard$data } from './artifacts/KeyOnlyCard.js';
+`,
+      'src/flamme-helper.ts': `import type { FlammeHelperCard$data } from '$flamme';
+export function formatCard(card: FlammeHelperCard$data): string {
+  return card.name + ': ' + card.title;
+}
+`,
+      'src/FlammePropCard.vue': `<fragment lang="graphql">
+fragment FlammePropCard on Species {
+  id
+  name
+  title
+  secretField
+}
+</fragment>
+<script setup lang="ts">
+import type { FlammePropCard$data } from '$flamme';
+const props = defineProps<{ readonly item: FlammePropCard$data }>();
+const { title } = props.item;
+</script>
+<template><p>{{ props.item.name }} - {{ title }}</p></template>
+`,
+      'src/FlammeHelperCard.vue': `<fragment lang="graphql">
+fragment FlammeHelperCard on Species {
+  id
+  name
+  title
+  unusedNote
+}
+</fragment>
+<script setup lang="ts">
+import type { FlammeHelperCard$data } from '$flamme';
+import { formatCard } from './flamme-helper.js';
+const props = defineProps<{ readonly item: FlammeHelperCard$data }>();
+const label = formatCard(props.item);
+</script>
+<template><p>{{ label }}</p></template>
+`,
+      'src/KeyOnlyCard.vue': `<fragment lang="graphql">
+fragment KeyOnlyCard on Species {
+  id
+}
+</fragment>
+<script setup lang="ts">
+import type { KeyOnlyCard$data } from '$flamme';
+defineProps<{ readonly item: KeyOnlyCard$data }>();
+</script>
+<template><span /></template>
+`,
+      'src/Root.gql': `query FlammeRoot {
+  species(id: 1) {
+    ...FlammePropCard
+    ...FlammeHelperCard
+    ...KeyOnlyCard
+  }
+}
+`,
+    });
+
+    const unreadOnly = await runTypecheck(project.root, ['typecheck', '--unread-fields-only']);
+    expect(unreadOnly.exitCode).toBe(0);
+    expect(unreadOnly.json.unreadFields.fragmentsAnalyzed).toBe(3);
+    expect(unreadOnly.json.unreadFields.fragmentsSkipped).toBe(0);
+    expect(
+      unreadOnly.json.diagnostics.map((d) => ({
+        code: d.code,
+        severity: d.severity,
+        file: d.file,
+        message: d.message,
+      })),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'FLM1079',
+        severity: 'warning',
+        file: 'src/FlammeHelperCard.vue',
+        message: expect.stringContaining('"unusedNote"'),
+      }),
+      expect.objectContaining({
+        code: 'FLM1079',
+        severity: 'warning',
+        file: 'src/FlammePropCard.vue',
+        message: expect.stringContaining('"secretField"'),
+      }),
+    ]);
+
+    const includeKeys = await runTypecheck(project.root, [
+      'typecheck',
+      '--unread-fields-only',
+      '--include-keys',
+    ]);
+    expect(includeKeys.exitCode).toBe(0);
+    expect(includeKeys.json.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'FLM1080',
+        severity: 'info',
+        file: 'src/FlammePropCard.vue',
+        message: expect.stringContaining('"id"'),
+      }),
+    );
+    expect(includeKeys.json.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'FLM1080',
+        severity: 'info',
+        file: 'src/KeyOnlyCard.vue',
+        message: expect.stringContaining('"id"'),
+      }),
+    );
+  }, 60_000);
 });
