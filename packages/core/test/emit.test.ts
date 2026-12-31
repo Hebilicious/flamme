@@ -60,11 +60,8 @@ function stripToJs(source: string): string {
     .trim();
 }
 
-async function evaluateSelection(
-  compiled: CompiledFixture,
-  name: string,
-): Promise<SubscriptionSelection> {
-  const evalDir = join(compiled.config.projectDir, `.flamme-eval-${name}`);
+async function emitEvalTree(compiled: CompiledFixture, dirName: string): Promise<string> {
+  const evalDir = join(compiled.config.projectDir, dirName);
   const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
   await Promise.all(
     [...compiled.tree]
@@ -78,6 +75,14 @@ async function evaluateSelection(
         await writeFile(target, js, 'utf8');
       }),
   );
+  return evalDir;
+}
+
+async function evaluateSelection(
+  compiled: CompiledFixture,
+  name: string,
+): Promise<SubscriptionSelection> {
+  const evalDir = await emitEvalTree(compiled, `.flamme-eval-${name}`);
   const target = join(evalDir, `artifacts/${name}.mjs`);
   const mod: unknown = await import(/* @vite-ignore */ pathToFileURL(target).href);
   if (
@@ -963,22 +968,24 @@ describe('emitter', () => {
       expect(runtimeIndex).toContain('"EmbeddedItem": []');
       expect(runtimeIndex).toContain('"CustomItem": ["slug"]');
 
-      const cacheKeysMatch = /export const cacheKeys:[^=]+=\s*(\{[\s\S]*?\n\}|\{\})/u.exec(
-        runtimeIndex,
+      const evalDir = await emitEvalTree(compiled, '.flamme-cachekeys-eval');
+      const runtimeMod: unknown = await import(
+        /* @vite-ignore */ pathToFileURL(join(evalDir, 'runtime/index.mjs')).href
       );
-      expect(cacheKeysMatch?.[1]).toBeDefined();
-      const parsed: unknown = JSON.parse((cacheKeysMatch?.[1] ?? '{}').replace(/,\s*\}/gu, '\n}'));
-      const cacheKeys: Record<string, readonly string[]> = {};
-      if (typeof parsed === 'object' && parsed !== null) {
-        for (const [key, value] of Object.entries(parsed)) {
-          if (
-            Array.isArray(value) &&
-            value.every((item): item is string => typeof item === 'string')
-          ) {
-            cacheKeys[key] = value;
-          }
-        }
-      }
+      const rawCacheKeys =
+        typeof runtimeMod === 'object' && runtimeMod !== null && 'cacheKeys' in runtimeMod
+          ? runtimeMod.cacheKeys
+          : undefined;
+      const cacheKeys =
+        typeof rawCacheKeys === 'object' && rawCacheKeys !== null
+          ? Object.fromEntries(
+              Object.entries(rawCacheKeys).filter(
+                (entry): entry is [string, readonly string[]] =>
+                  Array.isArray(entry[1]) &&
+                  entry[1].every((item): item is string => typeof item === 'string'),
+              ),
+            )
+          : {};
       const cache = new Cache({ keys: cacheKeys, defaultKeys: ['id'] });
       const selection = await evaluateSelection(compiled, 'Usage');
 
@@ -1128,20 +1135,7 @@ describe('emitter', () => {
       expect(mainOp).toContain('${_r1}');
       expect(secondaryOp).toContain('_sf([[_f0, 3], [_f1, 3]]');
 
-      const evalDir = join(compiled.config.projectDir, '.flamme-compact-eval');
-      const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
-      await Promise.all(
-        [...compiled.tree]
-          .filter(([relative]) => relative.endsWith('.ts'))
-          .map(async ([relative, content]) => {
-            const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
-            await mkdir(dirname(target), { recursive: true });
-            const js = stripTypeScriptTypes(content)
-              .replaceAll('.js', '.mjs')
-              .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
-            await writeFile(target, js, 'utf8');
-          }),
-      );
+      const evalDir = await emitEvalTree(compiled, '.flamme-compact-eval');
       const loadArtifact = async (
         name: string,
       ): Promise<{
@@ -1306,7 +1300,8 @@ describe('emitter', () => {
           "import { graphql } from '$flamme'\nexport const AvatarFields = graphql`fragment AvatarFields on Avatar { id url }`\n",
         'src/fragments/user.ts':
           "import { graphql } from '$flamme'\nexport const UserFields = graphql('fragment UserFields on User { id name email avatar { ...AvatarFields } }')\n",
-        'src/queries/GetUser.gql': 'query GetUser { user { id ...UserFields } }\n',
+        'src/fragments/GqlOnly.gql': 'fragment GqlOnly on User { id }\n',
+        'src/queries/GetUser.gql': 'query GetUser { user { id ...UserFields ...GqlOnly } }\n',
       },
       {
         schemaPath: './schema.graphql',
@@ -1320,6 +1315,7 @@ describe('emitter', () => {
       expect(ambient).toContain('interface FlammeFragmentRegistry {');
       expect(ambient).toContain('readonly "default:UserFields": {');
       expect(ambient).toContain('readonly "default:AvatarFields": {');
+      expect(ambient).not.toContain('"default:GqlOnly"');
       expect(ambient).toContain("import('./artifacts/UserFields').UserFields$unmasked");
       expect(ambient).toContain("import('./artifacts/AvatarFields').AvatarFields$key");
 
@@ -1344,6 +1340,11 @@ describe('emitter', () => {
         writeFile(
           join(checkDir, 'artifacts/UserFields.ts'),
           compiled.file('artifacts/UserFields.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/GqlOnly.ts'),
+          compiled.file('artifacts/GqlOnly.ts'),
           'utf8',
         ),
         writeFile(
