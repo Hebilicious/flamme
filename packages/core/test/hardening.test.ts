@@ -113,6 +113,7 @@ describe('P0: escaping, collisions and masking shape', () => {
       'src/PostTitle.gql': 'fragment PostTitle on Post { title }\n',
       'src/Tpl.gql':
         'query Tpl { post(id: "${globalThis}") { id ...PostTitle } search(filter: { limit: 1 }) { id } }\n',
+      'src/Tpl2.gql': 'query Tpl2 { post(id: "2") { id ...PostTitle } }\n',
     });
     expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
     const artifact = artifactOf(result, 'Tpl');

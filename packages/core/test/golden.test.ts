@@ -260,6 +260,7 @@ describe('the generated tree', () => {
       'manifest.json',
       'props.ts',
       'runtime/index.ts',
+      'runtime/selection.ts',
       'schema.graphql',
       'tsconfig.json',
     ]);
