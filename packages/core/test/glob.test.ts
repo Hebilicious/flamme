@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -121,4 +121,28 @@ describe('walkFiles', () => {
       await rm(workspace, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
+    'prunes unrelated sibling directories against static include prefixes',
+    async () => {
+      const workspace = await mkdtemp(join(tmpdir(), 'flamme-glob-prune-'));
+      const unrelated = join(workspace, 'packages', 'unrelated');
+      try {
+        const commonSrc = join(workspace, 'packages', 'common', 'src');
+        await mkdir(commonSrc, { recursive: true });
+        await mkdir(unrelated, { recursive: true });
+        await writeFile(join(commonSrc, 'App.gql'), 'query App { ok }');
+        await writeFile(join(unrelated, 'Ignored.gql'), 'query Ignored { ok }');
+        await chmod(unrelated, 0o000);
+
+        const diagnostics: Parameters<typeof walkFiles>[3] = [];
+        const files = await walkFiles(workspace, ['packages/common/src/**/*.gql'], [], diagnostics);
+        expect(diagnostics).toEqual([]);
+        expect(files.map((file) => file.relative)).toEqual(['packages/common/src/App.gql']);
+      } finally {
+        await chmod(unrelated, 0o755).catch(() => undefined);
+        await rm(workspace, { recursive: true, force: true });
+      }
+    },
+  );
 });

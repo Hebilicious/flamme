@@ -100,6 +100,92 @@ pub(crate) fn compile_patterns<S: AsRef<str>>(patterns: &[S]) -> impl Fn(&str) -
     }
 }
 
+/// Compiled directory-pruning predicate derived from positive `include` patterns.
+///
+/// Returns `true` when a directory at project-relative posix path `rel_dir` can contain
+/// at least one file matching one of the patterns, allowing walks to skip unrelated
+/// sibling trees before calling `readdir`.
+pub(crate) struct DirPruner {
+    patterns: Vec<Vec<SegmentMatcher>>,
+}
+
+enum SegmentMatcher {
+    DoubleStar,
+    Literal(String),
+    Wildcard(SimpleRegex),
+}
+
+impl SegmentMatcher {
+    fn from_segment(segment: &str) -> Self {
+        if segment.contains("**") {
+            Self::DoubleStar
+        } else if !segment.contains('*') && !segment.contains('?') {
+            Self::Literal(segment.to_string())
+        } else {
+            match SimpleRegex::new(&glob_to_regexp(segment)) {
+                Some(regex) => Self::Wildcard(regex),
+                None => Self::DoubleStar,
+            }
+        }
+    }
+
+    fn matches(&self, segment: &str) -> bool {
+        match self {
+            Self::DoubleStar => true,
+            Self::Literal(expected) => expected == segment,
+            Self::Wildcard(regex) => regex.is_match(segment),
+        }
+    }
+}
+
+impl DirPruner {
+    /// Builds a pruner from positive (non-negated) glob patterns.
+    pub(crate) fn new<S: AsRef<str>>(patterns: &[S]) -> Self {
+        let mut compiled = Vec::new();
+        for raw in patterns {
+            let raw = raw.as_ref();
+            if raw.starts_with('!') {
+                continue;
+            }
+            for expanded in expand_braces(raw) {
+                let normalized = to_posix(&expanded);
+                let trimmed = normalized.strip_prefix("./").unwrap_or(&normalized);
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let segments: Vec<SegmentMatcher> =
+                    trimmed.split('/').map(SegmentMatcher::from_segment).collect();
+                compiled.push(segments);
+            }
+        }
+        Self { patterns: compiled }
+    }
+
+    /// True when the directory at project-relative posix path `rel_dir` may contain a match.
+    pub(crate) fn should_enter(&self, rel_dir: &str) -> bool {
+        let normalized = to_posix(rel_dir);
+        let trimmed = normalized.strip_prefix("./").unwrap_or(&normalized);
+        if trimmed.is_empty() || trimmed == "." {
+            return true;
+        }
+        let dir_segs: Vec<&str> = trimmed.split('/').collect();
+        self.patterns.iter().any(|pattern_segs| {
+            for (index, dir_seg) in dir_segs.iter().enumerate() {
+                let Some(p_seg) = pattern_segs.get(index) else {
+                    return false;
+                };
+                if matches!(p_seg, SegmentMatcher::DoubleStar) {
+                    return true;
+                }
+                if !p_seg.matches(dir_seg) {
+                    return false;
+                }
+            }
+            dir_segs.len() < pattern_segs.len()
+        })
+    }
+}
+
 /// A tiny backtracking matcher for the restricted regexp language
 /// [`glob_to_regexp`] produces: literals, `.`, character classes `[^/]`,
 /// `[^/]*`, `.*`, `(?:.*/)?` and anchors.
@@ -260,5 +346,35 @@ mod tests {
     fn negated_patterns_subtract() {
         assert!(!matches_any(&["src/**/*.ts", "!src/skip/**"], "src/skip/a.ts"));
         assert!(matches_any(&["src/**/*.ts", "!src/skip/**"], "src/keep/a.ts"));
+    }
+
+    #[test]
+    fn dir_pruner_skips_unrelated_prefixes_and_keeps_matching_ancestors() {
+        let pruner = DirPruner::new(&[
+            "packages/hoppscotch-common/src/**/*.{gql,vue,ts}",
+            "packages/app-*/lib/*.ts",
+        ]);
+        assert!(pruner.should_enter("packages"));
+        assert!(pruner.should_enter("packages/hoppscotch-common"));
+        assert!(pruner.should_enter("packages/hoppscotch-common/src"));
+        assert!(pruner.should_enter("packages/hoppscotch-common/src/deep/nested"));
+        assert!(!pruner.should_enter("packages/hoppscotch-backend"));
+        assert!(!pruner.should_enter("packages/hoppscotch-common/test"));
+        assert!(pruner.should_enter("packages/app-web"));
+        assert!(pruner.should_enter("packages/app-web/lib"));
+        assert!(!pruner.should_enter("packages/app-web/lib/sub"));
+        assert!(!pruner.should_enter("other"));
+    }
+
+    #[test]
+    fn dir_pruner_handles_parent_traversal_prefixes() {
+        let pruner = DirPruner::new(&["../shared/src/**/*.ts"]);
+        assert!(pruner.should_enter(".."));
+        assert!(pruner.should_enter("../shared"));
+        assert!(pruner.should_enter("../shared/src"));
+        assert!(pruner.should_enter("../shared/src/deep"));
+        assert!(!pruner.should_enter("../other"));
+        assert!(!pruner.should_enter("../shared/test"));
+        assert!(!pruner.should_enter("src"));
     }
 }
