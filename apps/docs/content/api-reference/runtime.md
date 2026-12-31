@@ -889,6 +889,12 @@ class Client {
       ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
       : [options: TypedQueryOptions<TInput>]
   ): Promise<QueryResult<TData>>;
+  query<TData, TInput extends Variables>(
+    artifact: Artifact<"query", TData, TInput>,
+    options: Omit<QueryOptions<TInput>, "variables"> & {
+      readonly variables: TInput;
+    },
+  ): Promise<QueryResult<TData>>;
   mutate<TData, TInput = unknown>(
     artifact: Artifact<"mutation", TData, TInput>,
     ...args: OptionalArtifactInput<TInput> extends true
@@ -899,9 +905,20 @@ class Client {
         ]
       : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>;
+  mutate<TData, TInput extends Variables>(
+    artifact: Artifact<"mutation", TData, TInput>,
+    options: MutationOptions<TInput>,
+  ): Promise<QueryResult<TData>>;
   subscribe<TData, TInput = unknown>(
     artifact: Artifact<"subscription", TData, TInput>,
     options: TypedQueryOptions<TInput>,
+    handlers: SubscriptionHandlers<TData>,
+  ): () => void;
+  subscribe<TData, TInput extends Variables>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    options: Omit<QueryOptions<TInput>, "variables"> & {
+      readonly variables: TInput;
+    },
     handlers: SubscriptionHandlers<TData>,
   ): () => void;
   subscribe<TData, TInput = unknown>(
@@ -909,6 +926,12 @@ class Client {
     ...args: OptionalArtifactInput<TInput> extends true
       ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
       : [options: TypedQueryOptions<TInput>]
+  ): () => void;
+  subscribe<TData, TInput extends Variables>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    options: Omit<QueryOptions<TInput>, "variables"> & {
+      readonly variables: TInput;
+    },
   ): () => void;
   readFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
@@ -2353,7 +2376,7 @@ type CacheFieldModifier =
   | null
   | undefined
   | readonly unknown[]
-  | object;
+  | Readonly<Record<string, unknown>>;
 ```
 
 ### `CacheGcConfig`
