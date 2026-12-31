@@ -20,6 +20,7 @@ tasks:
     inputs:
       - '/apps/docs/scripts/skill-sync.ts'
       - '/apps/docs/scripts/build-content.ts'
+      - '/apps/docs/scripts/site-origin.ts'
       - '/apps/docs/scripts/figures.mjs'
       - '/apps/docs/scripts/twoslash.ts'
       - '/apps/docs/content-source/site.mjs'
