@@ -239,7 +239,7 @@ describe('@refetchable(queryName:) and per-type resolveQuery (FLM-69)', () => {
     expect(hasArtifact('artifacts/ProductReviews_Pagination_Query.ts')).toBe(true);
     const paginationCompanion = await readArtifact('artifacts/ProductReviews_Pagination_Query.ts');
     expect(paginationCompanion).toContain(
-      'query ProductReviews_Pagination_Query($handle: String!, $sort: String = "RECENT"',
+      'query ProductReviews_Pagination_Query($handle: String!, $sort: String = \\"RECENT\\"',
     );
     expect(paginationCompanion).toContain('product(handle: $handle)');
     expect(paginationCompanion).not.toContain('... on Product');
@@ -249,7 +249,7 @@ describe('@refetchable(queryName:) and per-type resolveQuery (FLM-69)', () => {
 
     const refetchCompanion = await readArtifact('artifacts/ProductReviewsRefetchQuery.ts');
     expect(refetchCompanion).toContain(
-      'query ProductReviewsRefetchQuery($handle: String!, $sort: String = "RECENT")',
+      'query ProductReviewsRefetchQuery($handle: String!, $sort: String = \\"RECENT\\")',
     );
     expect(refetchCompanion).toContain('product(handle: $handle)');
 
