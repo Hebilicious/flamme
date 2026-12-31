@@ -1,0 +1,8 @@
+{
+  "summary": "Commit query data atomically with fetching: false, derive Vue query refs from one snapshot, and release RequestRegistry dedupe entries before notifying subscribers.",
+  "kind": "fix",
+  "changes": {
+    "runtime": "patch",
+    "vue": "patch"
+  }
+}
