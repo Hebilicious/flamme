@@ -63,7 +63,7 @@ import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError, FlammeRuntimeError, NetworkError } from './errors.js';
-import { DEV, devWarn } from './dev.js';
+import { devWarn } from './dev.js';
 import { hasTraceObservers, type RequestCause } from './causality.js';
 import type { MissingFieldBatcher } from './missing.js';
 import {
@@ -72,9 +72,19 @@ import {
   syncMissingModule,
 } from './sync-fallbacks.js';
 
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
 type ViteImportMeta = ImportMeta & {
-  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+  readonly env?: { readonly DEV?: boolean; readonly PROD?: boolean; readonly SSR?: boolean };
 };
+
+const DEV: boolean =
+  ((import.meta as ViteImportMeta).env !== undefined &&
+    (import.meta as ViteImportMeta).env!.DEV === true) ||
+  ((import.meta as ViteImportMeta).env === undefined &&
+    typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 
 const BROWSER_PROD =
   (import.meta as ViteImportMeta).env?.PROD === true &&
