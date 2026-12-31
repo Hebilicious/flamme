@@ -211,10 +211,6 @@ class FakeDocumentStore<TData> {
     return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
   }
 
-  setEnabled(enabled: boolean | (() => boolean)): void {
-    this.#enabled = enabled;
-  }
-
   /** The plugins are carried but never run: the fake's `send` is the pipeline. */
   get plugins(): readonly ClientPlugin[] {
     return this.#plugins;
