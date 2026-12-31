@@ -1235,6 +1235,9 @@ fn emit_document_module(
     if body.text.contains("__FlammeIsUniversal<") {
         header.push_line("type __FlammeIsUniversal<O, S> = [O] extends [never] ? false : [O] extends [S] ? true : false;");
     }
+    if body.text.contains("__FlammeExpandOwner<") {
+        header.push_line("type __FlammeExpandOwner<O, M> = O extends keyof M ? M[O] : O;");
+    }
     if body.text.contains("__FlammeMatchesConcrete<") {
         header.push_line("type __FlammeMatchesConcrete<O, U, S> = [O] extends [never] ? false : [O] extends [S] ? true : U extends O ? true : false;");
     }
@@ -2275,9 +2278,7 @@ enum AddrCheck<'a> {
 
 fn expand_owner_ts(raw_owner: &str, sub_iface_map_ts: Option<&str>) -> String {
     match sub_iface_map_ts {
-        Some(map_ts) => {
-            format!("({raw_owner} extends keyof {map_ts} ? {map_ts}[{raw_owner}] : {raw_owner})")
-        }
+        Some(map_ts) => format!("__FlammeExpandOwner<{raw_owner}, {map_ts}>"),
         None => raw_owner.to_string(),
     }
 }
