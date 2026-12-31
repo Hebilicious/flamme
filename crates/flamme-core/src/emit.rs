@@ -525,31 +525,32 @@ fn canonical_visible(spec: &FieldSpec) -> Option<bool> {
     }
 }
 
+fn same_field_meta(left: &FieldSpec, right: &FieldSpec) -> bool {
+    left.type_name == right.type_name
+        && left.modifiers == right.modifiers
+        && left.key_raw == right.key_raw
+        && (left.nullable == Some(true)) == (right.nullable == Some(true))
+        && left.required == right.required
+        && left.optimistic_key == right.optimistic_key
+        && left.abstract_ == right.abstract_
+        && left.abstract_has_required == right.abstract_has_required
+        && left.loading == right.loading
+        && left.list == right.list
+        && left.filters == right.filters
+        && left.pagination == right.pagination
+        && left.updates == right.updates
+        && left.directives == right.directives
+        && left.operations == right.operations
+        && left.defer == right.defer
+}
+
 fn field_scalar_meta_compatible(base: &FieldSpec, target: &FieldSpec) -> bool {
     let base_vis = canonical_visible(base);
     let target_vis = canonical_visible(target);
     let visible_ok = base_vis == target_vis
         || (base_vis != Some(true) && target_vis == Some(true))
         || (base_vis.is_none() && target_vis == Some(false));
-    if !visible_ok {
-        return false;
-    }
-    base.type_name == target.type_name
-        && base.modifiers == target.modifiers
-        && base.key_raw == target.key_raw
-        && (base.nullable == Some(true)) == (target.nullable == Some(true))
-        && base.required == target.required
-        && base.optimistic_key == target.optimistic_key
-        && base.abstract_ == target.abstract_
-        && base.abstract_has_required == target.abstract_has_required
-        && base.loading == target.loading
-        && base.list == target.list
-        && base.filters == target.filters
-        && base.pagination == target.pagination
-        && base.updates == target.updates
-        && base.directives == target.directives
-        && base.operations == target.operations
-        && base.defer == target.defer
+    visible_ok && same_field_meta(base, target)
 }
 
 fn is_field_subset(base: &FieldSpec, target: &FieldSpec) -> bool {
@@ -601,12 +602,8 @@ fn is_fields_subset_with_root(
     Some(omitted_typename)
 }
 
-fn is_fields_subset(base: &JsObject<FieldSpec>, target: &JsObject<FieldSpec>) -> bool {
-    is_fields_subset_with_root(base, target, false).is_some()
-}
-
 fn is_selection_subset(base: &SubscriptionSelection, target: &SubscriptionSelection) -> bool {
-    if !is_fields_subset(&base.fields, &target.fields) {
+    if is_fields_subset_with_root(&base.fields, &target.fields, false).is_none() {
         return false;
     }
     for (name, frag) in base.fragments.iter() {
@@ -702,22 +699,7 @@ fn merge_selection_spec(acc: &mut SubscriptionSelection, incoming: &Subscription
 
 fn field_specs_equal(left: &FieldSpec, right: &FieldSpec) -> bool {
     canonical_visible(left) == canonical_visible(right)
-        && left.type_name == right.type_name
-        && left.modifiers == right.modifiers
-        && left.key_raw == right.key_raw
-        && (left.nullable == Some(true)) == (right.nullable == Some(true))
-        && left.required == right.required
-        && left.optimistic_key == right.optimistic_key
-        && left.abstract_ == right.abstract_
-        && left.abstract_has_required == right.abstract_has_required
-        && left.loading == right.loading
-        && left.list == right.list
-        && left.filters == right.filters
-        && left.pagination == right.pagination
-        && left.updates == right.updates
-        && left.directives == right.directives
-        && left.operations == right.operations
-        && left.defer == right.defer
+        && same_field_meta(left, right)
         && match (&left.selection, &right.selection) {
             (None, None) => true,
             (Some(a), Some(b)) => selections_equal(a, b),
@@ -923,6 +905,9 @@ impl SharedFragmentIndex {
             if let Some(chunk) = crate::ir::print_fragment_wire_sdl(document, schema, &list_fragments) {
                 raw_chunks.insert(document.name.clone(), chunk);
             }
+            if !exports_shared_selection(document) {
+                continue;
+            }
             let mut unmasked_fields = JsObject::new();
             let mut masked_fields = JsObject::new();
             for (name, spec) in document.selection.fields.iter() {
@@ -957,19 +942,11 @@ impl SharedFragmentIndex {
             );
         }
 
-        let mut index = Self {
+        Self {
             enabled: true,
             fragments,
             raw_chunks,
-        };
-
-        index.fragments.retain(|name, _| {
-            documents
-                .iter()
-                .find(|doc| &doc.name == name)
-                .is_some_and(exports_shared_selection)
-        });
-        index
+        }
     }
 }
 
