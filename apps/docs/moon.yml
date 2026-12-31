@@ -129,6 +129,11 @@ tasks:
     inputs:
       - 'scripts/skill-sync.ts'
       - 'scripts/build-content.ts'
+      - 'scripts/figures.mjs'
+      - 'scripts/twoslash.ts'
+      - 'content-source/site.mjs'
+      - 'src/agent-prompt.ts'
+      - 'src/fragment-tokens.ts'
       - 'content/*.md'
       - 'content/errors/*.md'
       - 'content/api-reference/*.md'
