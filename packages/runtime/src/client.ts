@@ -1685,7 +1685,7 @@ export interface ObserveOptions<TData> {
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
   /** Whether automatic background refetches are allowed for this observed store. Default `true`. */
-  readonly enabled?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly policy?: CachePolicy;
   /** The fragment reference a fragment store reads through (§5.3, additive). */
   readonly reference?: FragmentReference;

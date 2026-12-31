@@ -55,7 +55,6 @@ import {
   releaseStore,
   settleStoreFetching,
   trackStoreSend,
-  updateStoreEnabled,
   type StoreEntry,
 } from './stores.js';
 
@@ -333,7 +332,6 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   let unsubscribe: () => void = subscribeCurrent();
-  let autoFetchRegistered = false;
 
   function enabled(): boolean {
     return options?.enabled === undefined ? true : toValue(options.enabled);
@@ -343,24 +341,7 @@ export function useQuery<A extends Artifact<'query'>>(
     return enabled() && (fetchOnMount || hasFetched);
   }
 
-  function syncAutoFetch(): void {
-    const next = canAutoFetch();
-    if (next === autoFetchRegistered) {
-      return;
-    }
-    autoFetchRegistered = next;
-    updateStoreEnabled(entry, next ? 1 : -1);
-  }
-
-  function releaseAutoFetch(target: StoreEntry<TData>): void {
-    if (!autoFetchRegistered) {
-      return;
-    }
-    autoFetchRegistered = false;
-    updateStoreEnabled(target, -1);
-  }
-
-  syncAutoFetch();
+  entry.autoFetchGuards.add(canAutoFetch);
 
   function refreshConfig(): QueryRefreshConfig {
     const rawInterval = options?.pollInterval === undefined ? null : toValue(options.pollInterval);
@@ -440,7 +421,7 @@ export function useQuery<A extends Artifact<'query'>>(
     abortDeferredRetries();
     variablesRef.value = next;
     const previous = entry;
-    releaseAutoFetch(previous);
+    previous.autoFetchGuards.delete(canAutoFetch);
     unsubscribe();
     const nextSeed = client.readQuery<TData>(document, vars);
     switchedFrom = keepPreviousData ? data.value : null;
@@ -450,8 +431,8 @@ export function useQuery<A extends Artifact<'query'>>(
       (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data, storeOptions);
     activeEntry.value = entry;
+    entry.autoFetchGuards.add(canAutoFetch);
     unsubscribe = subscribeCurrent();
-    syncAutoFetch();
     const started = startIfNeeded(
       DEV
         ? {
@@ -484,7 +465,6 @@ export function useQuery<A extends Artifact<'query'>>(
   const stopEnabled = watch(
     () => enabled(),
     (on) => {
-      syncAutoFetch();
       if (on) {
         if (entry.started && (entry.store.state.stale || entry.store.state.data === null)) {
           entry.started = false;
@@ -522,7 +502,7 @@ export function useQuery<A extends Artifact<'query'>>(
     switchedFrom = null;
     awaitingSwitchFetch = false;
     data.value = null;
-    if (entry.enabledRefs === 0) {
+    if (!entry.store.enabled) {
       entry.started = false;
     }
   });
@@ -536,7 +516,7 @@ export function useQuery<A extends Artifact<'query'>>(
     stopRefresh();
     stopVariables();
     stopEnabled();
-    releaseAutoFetch(entry);
+    entry.autoFetchGuards.delete(canAutoFetch);
     unsubscribe();
     releaseStore(client, entry);
   }
@@ -676,7 +656,6 @@ export function useQuery<A extends Artifact<'query'>>(
       abortDeferredRetries();
       hasFetched = true;
       entry.started = true;
-      syncAutoFetch();
       await sendTracked(entry, 'NetworkOnly', DEV ? { reason: 'refetch' } : undefined);
     },
     get store(): DocumentStore<TData> {

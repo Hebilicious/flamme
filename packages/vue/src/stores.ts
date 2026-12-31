@@ -29,8 +29,8 @@ export interface StoreEntry<TData> {
   readonly key: string;
   /** Live composables holding this entry. */
   refs: number;
-  /** Live composables currently eligible for automatic background refetches on this entry. */
-  enabledRefs: number;
+  /** Live eligibility predicates evaluated synchronously before any automatic background refetch. */
+  readonly autoFetchGuards: Set<() => boolean>;
   /** `true` once the initial `send` has been issued, so two mounts make one request. */
   started: boolean;
   /** `true` while a tracked network send is in flight for this entry. */
@@ -100,11 +100,19 @@ export function acquireStore<TData>(
     existing.refs += 1;
     return asTyped<TData>(existing);
   }
+  const autoFetchGuards = new Set<() => boolean>();
   const store = client.observe<TData>({
     artifact,
     variables,
     initialValue: seed,
-    enabled: false,
+    enabled: () => {
+      for (const guard of autoFetchGuards) {
+        if (guard()) {
+          return true;
+        }
+      }
+      return false;
+    },
     refetchOnFocus: false,
     refetchOnReconnect: false,
   });
@@ -112,7 +120,7 @@ export function acquireStore<TData>(
     store,
     key,
     refs: 1,
-    enabledRefs: 0,
+    autoFetchGuards,
     started: false,
     pendingFetch: shallowRef(false),
     pendingState: 'idle',
@@ -189,12 +197,6 @@ export function settleStoreFetching<TData>(entry: StoreEntry<TData>): void {
   entry.pendingGeneration += 1;
   entry.pendingState = 'idle';
   entry.pendingFetch.value = false;
-}
-
-/** Updates how many active consumers permit automatic background refetches on `entry`. */
-export function updateStoreEnabled(entry: StoreEntry<unknown>, delta: 1 | -1): void {
-  entry.enabledRefs = Math.max(0, entry.enabledRefs + delta);
-  entry.store.setEnabled(entry.enabledRefs > 0);
 }
 
 /** Drops one reference; the last one cleans the store up and forgets the entry (§8.10). */

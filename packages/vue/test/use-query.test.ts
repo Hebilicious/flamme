@@ -663,7 +663,21 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     expect(disabledHandle.data.value?.species?.name).toBe('species-7-1');
 
     enabled.value = false;
+    flamme.client.cache.clearData();
     await flushPromises();
+    expect(seen).toHaveLength(1);
+    expect(disabledHandle.data.value).toBeNull();
+
+    flamme.client.cache.write({
+      selection: Info.selection,
+      variables: { id: 7 },
+      data: { species: speciesPayload({ id: 7, name: 'post-clear-cache-write' }) },
+    });
+    flamme.client.flushNow();
+    await flushPromises();
+    expect(seen).toHaveLength(1);
+    expect(disabledHandle.data.value?.species?.name).toBe('post-clear-cache-write');
+
     flamme.client.cache.clearData();
     await flushPromises();
     expect(seen).toHaveLength(1);
