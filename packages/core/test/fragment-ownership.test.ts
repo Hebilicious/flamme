@@ -270,4 +270,39 @@ describe('fragment ownership (FLM1075 / FLM1076)', () => {
       }),
     ).toContain('FLM1076');
   });
+
+  it('matches PascalCase fragment stems against camelCase composable owners case-insensitively', async () => {
+    expect(
+      resolveFragmentOwner('/app/src/composables/UseRelevantRun.gql', [
+        '/app/src/composables/useRelevantRun.ts',
+        '/app/src/composables/other.ts',
+      ]),
+    ).toBe('/app/src/composables/useRelevantRun.ts');
+
+    expect(
+      resolveFragmentOwner('/app/src/composables/UseRelevantRun_Foo.gql', [
+        '/app/src/composables/useRelevantRun.ts',
+      ]),
+    ).toBe('/app/src/composables/useRelevantRun.ts');
+
+    const dir = await makeTempProject({
+      'schema.graphql': SCHEMA,
+      'src/components/App.vue': '<template><div /></template>\n',
+      'src/composables/useRelevantRun.ts': 'export function useRelevantRun() { return null; }\n',
+      'src/composables/UseRelevantRun.gql': 'fragment UseRelevantRun on Species { id }\n',
+      'src/composables/UseRelevantRun_Foo.gql': 'fragment UseRelevantRun_Foo on Species { name }\n',
+      'src/pages/+page.gql':
+        'query Info($id: Int!) { species(id: $id) { id ...UseRelevantRun ...UseRelevantRun_Foo } }\n',
+    });
+
+    const config = resolveConfig({ schemaPath: './schema.graphql' }, dir);
+    const result = await generate(config, { memory: true });
+    expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+    expect(resolveFragmentOwnerFromDisk(join(dir, 'src/composables/UseRelevantRun.gql'))).toBe(
+      join(dir, 'src/composables/useRelevantRun.ts'),
+    );
+    expect(resolveFragmentOwnerFromDisk(join(dir, 'src/composables/UseRelevantRun_Foo.gql'))).toBe(
+      join(dir, 'src/composables/useRelevantRun.ts'),
+    );
+  });
 });

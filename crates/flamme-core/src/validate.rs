@@ -1532,11 +1532,15 @@ fn is_composable_owner_filename(name: &str) -> bool {
 }
 
 fn stem_matches_owner(fragment_stem: &str, owner_stem: &str) -> bool {
-    !owner_stem.is_empty()
-        && (fragment_stem == owner_stem
-            || fragment_stem
-                .strip_prefix(owner_stem)
-                .is_some_and(|rest| rest.starts_with('_')))
+    if owner_stem.is_empty() {
+        return false;
+    }
+    let fragment_lower = fragment_stem.to_lowercase();
+    let owner_lower = owner_stem.to_lowercase();
+    fragment_lower == owner_lower
+        || fragment_lower
+            .strip_prefix(&owner_lower)
+            .is_some_and(|rest| rest.starts_with('_'))
 }
 
 /// Resolves whether a fragment `.gql` file has an owning `.vue` component or `.ts`/`.tsx`

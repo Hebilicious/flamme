@@ -51,16 +51,26 @@ function findMatchingOwner(
   fragmentStem: string,
   candidates: readonly string[],
 ): string | undefined {
+  const fragmentLower = fragmentStem.toLowerCase();
   let best: string | undefined;
   let bestLen = 0;
+  let bestExact = false;
   for (const candidate of candidates) {
     const ownerStem = ownerStemOf(candidate);
+    if (ownerStem.length === 0) {
+      continue;
+    }
+    const exact = fragmentStem === ownerStem || fragmentStem.startsWith(`${ownerStem}_`);
+    const ownerLower = ownerStem.toLowerCase();
+    const matched =
+      exact || fragmentLower === ownerLower || fragmentLower.startsWith(`${ownerLower}_`);
     if (
-      ownerStem.length > bestLen &&
-      (fragmentStem === ownerStem || fragmentStem.startsWith(`${ownerStem}_`))
+      matched &&
+      (ownerStem.length > bestLen || (ownerStem.length === bestLen && exact && !bestExact))
     ) {
       best = candidate;
       bestLen = ownerStem.length;
+      bestExact = exact;
     }
   }
   return best;
