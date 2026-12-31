@@ -8,7 +8,11 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, nextTick, watch, watchEffect } from 'vue';
 import { describe, expect, it } from 'vitest';
-import { createClient, type TransportResponse } from '@flamme-graphql/runtime';
+import {
+  createClient,
+  type TransportRequest,
+  type TransportResponse,
+} from '@flamme-graphql/runtime';
 
 import { createFlamme, isPending, useQuery } from '../src/index.js';
 import {
@@ -502,6 +506,52 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
       { name: 'Bulbasaur', fetching: true },
       { name: 'Ivysaur', fetching: false },
     ]);
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('forwards per-operation context and headers into TransportRequest and isolates distinct stores', async () => {
+    const seen: TransportRequest[] = [];
+    const client = createClient({
+      fetch: async (request) => {
+        seen.push(request);
+        return { data: infoPayload() };
+      },
+      keys: { Species: ['id'] },
+      defaultKeys: ['id'],
+    });
+    const flamme = createFlamme({ client });
+
+    let first!: ReturnType<typeof useQuery<typeof Info>>;
+    let second!: ReturnType<typeof useQuery<typeof Info>>;
+    const Host = defineComponent({
+      setup() {
+        first = useQuery(Info, () => ({ id: 1 }), {
+          context: { tenant: 'alpha' },
+          headers: { 'x-tenant': 'alpha' },
+        });
+        second = useQuery(Info, () => ({ id: 1 }), {
+          headers: { 'x-tenant': 'beta' },
+        });
+        return () => h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.context).toEqual({ tenant: 'alpha' });
+    expect(seen[0]?.headers).toEqual({ 'x-tenant': 'alpha' });
+    expect(seen[1]?.context).toBeUndefined();
+    expect(seen[1]?.headers).toEqual({ 'x-tenant': 'beta' });
+    expect(first.store).not.toBe(second.store);
+
+    await first.refetch();
+    expect(seen).toHaveLength(3);
+    expect(seen[2]?.context).toEqual({ tenant: 'alpha' });
+    expect(seen[2]?.headers).toEqual({ 'x-tenant': 'alpha' });
 
     wrapper.unmount();
     flamme.dispose();

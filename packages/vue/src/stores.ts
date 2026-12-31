@@ -86,8 +86,12 @@ export function acquireStore<TData>(
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables,
   seed: TData | null,
+  requestOptions?: {
+    readonly context?: Readonly<Record<string, unknown>>;
+    readonly headers?: Readonly<Record<string, string>>;
+  },
 ): StoreEntry<TData> {
-  const key = storeKey(artifact, variables);
+  const key = storeKey(artifact, variables, requestOptions?.context, requestOptions?.headers);
   const registry = registryOf(client);
   const existing = registry.get(key);
   if (existing !== undefined) {

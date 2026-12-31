@@ -1,14 +1,48 @@
 /** The two key helpers, including the branches only an unusual variables pair reaches. */
 import { describe, expect, it } from 'vitest';
 
-import { asVariables, isRecord, isVariables, sameVariables, stableStringify } from '../src/keys.js';
+import {
+  asVariables,
+  isRecord,
+  isVariables,
+  sameVariables,
+  stableStringify,
+  storeKey,
+} from '../src/keys.js';
+import { Info } from './fakes/artifacts.js';
 
 describe('sameVariables', () => {
-  it('compares shallowly and reports a differing key set', () => {
+  it('compares structurally and reports a differing key set', () => {
     expect(sameVariables({ id: 1 }, { id: 1 })).toBe(true);
     expect(sameVariables({ id: 1 }, { id: 2 })).toBe(false);
     expect(sameVariables({ id: 1 }, {})).toBe(false);
     expect(sameVariables({}, { id: 1 })).toBe(false);
+    expect(
+      sameVariables(
+        { filter: { id: 1, tags: ['a', 'b'] } },
+        { filter: { id: 1, tags: ['a', 'b'] } },
+      ),
+    ).toBe(true);
+    expect(
+      sameVariables({ filter: { id: 1, tags: ['a'] } }, { filter: { id: 1, tags: ['b'] } }),
+    ).toBe(false);
+    expect(sameVariables({ a: undefined }, { b: undefined })).toBe(false);
+    expect(sameVariables({ at: new Date(1) }, { at: new Date(2) })).toBe(false);
+  });
+});
+
+describe('storeKey', () => {
+  it('isolates stores by context and case-insensitive headers', () => {
+    expect(storeKey(Info, { id: 1 })).toBe(storeKey(Info, { id: 1 }));
+    expect(storeKey(Info, { id: 1 }, undefined, { 'X-Tenant': 'a' })).toBe(
+      storeKey(Info, { id: 1 }, undefined, { 'x-tenant': 'a' }),
+    );
+    expect(storeKey(Info, { id: 1 }, undefined, { 'x-tenant': 'a' })).not.toBe(
+      storeKey(Info, { id: 1 }, undefined, { 'x-tenant': 'b' }),
+    );
+    expect(storeKey(Info, { id: 1 }, { tenant: 'a' })).not.toBe(
+      storeKey(Info, { id: 1 }, { tenant: 'a' }),
+    );
   });
 });
 

@@ -15,9 +15,31 @@ export function localFirstKey(name: string): InjectionKey<LocalFirst> {
   return Symbol.for(`flamme.local.${name}`);
 }
 
-/** The registry key of an observed document: `${hash}::${stable variables}` (§5.6's dedupe key). */
-export function storeKey(artifact: Artifact, variables: Variables): string {
-  return `${artifact.hash}::${stableStringify(variables)}`;
+let opaqueStoreSeq = 0;
+
+/**
+ * The registry key of an observed document: `${hash}::${stable variables}` (§5.6's dedupe key),
+ * isolated with an opaque suffix when `context` is supplied or a case-insensitive header suffix
+ * when `headers` is supplied.
+ */
+export function storeKey(
+  artifact: Artifact,
+  variables: Variables,
+  context?: Readonly<Record<string, unknown>>,
+  headers?: Readonly<Record<string, string>>,
+): string {
+  const base = `${artifact.hash}::${stableStringify(variables)}`;
+  if (context !== undefined) {
+    opaqueStoreSeq += 1;
+    return `${base}::opaque:${opaqueStoreSeq}`;
+  }
+  if (headers === undefined) {
+    return base;
+  }
+  const normalized = Object.fromEntries(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+  );
+  return `${base}::hdr:${stableStringify(normalized)}`;
 }
 
 /** `true` for an object that can be used as a variables record. */
@@ -35,14 +57,30 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Shallow `Object.is` over a variables record, the same comparison the cache uses for markers. */
+/** Structural equality for variable values (plain objects and arrays recurse; other values use `Object.is`). */
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return (
+      left.length === right.length && left.every((item, index) => sameValue(item, right[index]))
+    );
+  }
+  if (isPlainRecord(left) && isPlainRecord(right)) {
+    return sameVariables(left, right);
+  }
+  return false;
+}
+
+/** Structural `Object.is` over a variables record (recursing into plain objects and arrays). */
 export function sameVariables(left: Variables, right: Variables): boolean {
   const leftKeys = Object.keys(left);
   const rightKeys = Object.keys(right);
   if (leftKeys.length !== rightKeys.length) {
     return false;
   }
-  return leftKeys.every((key) => Object.is(left[key], right[key]));
+  return leftKeys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]));
 }
 
 /** A JSON-ish serialization with sorted keys, so `{a,b}` and `{b,a}` produce one key. */
@@ -57,7 +95,11 @@ export function stableStringify(value: unknown): string {
   });
 }
 
-/** `true` for a plain object (never an array, never `null`). */
+/** `true` for a plain object (`Object.prototype` or `null` prototype; never an array, `Date`, or `null`). */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }

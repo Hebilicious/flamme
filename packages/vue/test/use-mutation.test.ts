@@ -17,6 +17,7 @@ import {
   createClient,
   type Artifact,
   type SubscriptionSelection,
+  type TransportRequest,
   type TransportResponse,
 } from '@flamme-graphql/runtime';
 
@@ -344,6 +345,49 @@ describe('useMutation', () => {
     expect(await handle.mutate()).toEqual({ ping: true });
     expect(await handle.mutateOutcome()).toEqual({ status: 'confirmed', data: { ping: true } });
     expect(seenVariables).toEqual([{}, {}]);
+    wrapper.unmount();
+  });
+
+  it('forwards and merges hook-level and call-level context and headers into TransportRequest', async () => {
+    const seen: TransportRequest[] = [];
+    const client = createClient({
+      fetch: async (request) => {
+        seen.push(request);
+        return {
+          data: { toggleFavorite: { __typename: 'Species', id: 1, favorite: true } },
+        };
+      },
+      keys: { Species: ['id'] },
+    });
+    const plugin = createFlamme({ client }).plugin;
+    let handle!: ReturnType<typeof useMutation<typeof ToggleFavorite>>;
+    const Host = defineComponent({
+      setup() {
+        handle = useMutation(ToggleFavorite, {
+          context: { trace: 'hook', source: 'default' },
+          headers: { Authorization: 'Bearer hook', 'X-Scope': 'base' },
+        });
+        return () => h('div');
+      },
+    });
+    const wrapper = mount(Host, { global: { plugins: [plugin] } });
+
+    await handle.mutate({ variables: { id: 1 } });
+    await handle.mutate({
+      variables: { id: 1 },
+      context: { source: 'call', attempt: 2 },
+      headers: { authorization: 'Bearer call', 'X-Request-Id': 'req-2' },
+    });
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.context).toEqual({ trace: 'hook', source: 'default' });
+    expect(seen[0]?.headers).toEqual({ Authorization: 'Bearer hook', 'X-Scope': 'base' });
+    expect(seen[1]?.context).toEqual({ trace: 'hook', source: 'call', attempt: 2 });
+    expect(seen[1]?.headers).toEqual({
+      'X-Scope': 'base',
+      authorization: 'Bearer call',
+      'X-Request-Id': 'req-2',
+    });
     wrapper.unmount();
   });
 });
