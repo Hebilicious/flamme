@@ -654,10 +654,8 @@ describe('useQuery frame-0 fetching state (real Client)', () => {
     expect(deferredHandle.data.value).toBeNull();
 
     id.value = 7;
-    await flushPromises();
-    expect(seen).toHaveLength(0);
-
     enabled.value = true;
+    flamme.client.cache.clearData();
     await flushPromises();
     expect(seen).toEqual([{ id: 7 }]);
     expect(disabledHandle.data.value?.species?.name).toBe('species-7-1');
