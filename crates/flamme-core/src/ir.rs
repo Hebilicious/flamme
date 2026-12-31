@@ -3370,7 +3370,9 @@ fn print_selections(
         && (!options.path.is_empty() || options.fragment_definition)
     {
         for name in leaf_key_fields(state.schema, &options.parent_type) {
-            if present.iter().any(|existing| existing == name) {
+            if present.iter().any(|existing| existing == name)
+                || selection_set_has_field(selection_set, name)
+            {
                 continue;
             }
             entries.push(Entry { name: name.to_string(), text: name.to_string(), spread: false });
@@ -3479,6 +3481,15 @@ fn leaf_key_fields<'a>(schema: &'a SchemaIndex, type_name: &str) -> Vec<&'a str>
         })
         .map(String::as_str)
         .collect()
+}
+
+/// True when `selection_set` already selects `name` directly or inside an inline fragment.
+fn selection_set_has_field(selection_set: &SelectionSet, name: &str) -> bool {
+    selection_set.selections.iter().any(|selection| match selection {
+        Selection::Field(field) => field.response_key() == name,
+        Selection::InlineFragment(inline) => selection_set_has_field(&inline.selection_set, name),
+        Selection::FragmentSpread(_) => false,
+    })
 }
 
 /// A fragment spread without its compiler-only directives.
@@ -3615,8 +3626,10 @@ mod tests {
             TypeConfig { keys: Some(vec![TYPENAME.to_string()]), ..Default::default() },
         );
         let schema_sdl = r#"
+            interface Node { id: ID! }
             type Query {
                 id: ID!
+                node(id: ID!): Node
                 systemState: SystemState!
                 article: Article!
                 composite: Composite!
@@ -3626,7 +3639,7 @@ mod tests {
             type Mutation {
                 translateArticle(text: String!): TranslatePayload!
             }
-            type SystemState { id: ID! status: String! }
+            type SystemState implements Node { id: ID! status: String! }
             type Article @key(fields: ["slug"]) { slug: String! title: String! }
             type Composite @key(fields: ["orgId", "number"]) { orgId: ID! number: Int! label: String! }
             type Embedded { note: String! }
@@ -3650,6 +3663,17 @@ mod tests {
                 embedded { note }
                 singleton { version }
                 spreadState: systemState { ...StateStatus }
+                nodeWithInlineKey: node(id: "1") {
+                    ... on SystemState {
+                        id
+                        status
+                    }
+                }
+                nodeWithoutKey: node(id: "2") {
+                    ... on SystemState {
+                        status
+                    }
+                }
             }
         "#;
         let mutation_source = r#"
@@ -3712,7 +3736,7 @@ mod tests {
 
         assert_eq!(
             status_query.raw,
-            "query StatusQuery{aliased: systemState{__typename id stateId: id status}article{__typename slug title}composite{__typename label number orgId}embedded{__typename note}singleton{__typename version}spreadState: systemState{__typename id...StateStatus}systemState{__typename id status... on SystemState{__typename status}}}fragment StateStatus on SystemState{__typename id status}"
+            "query StatusQuery{aliased: systemState{__typename id stateId: id status}article{__typename slug title}composite{__typename label number orgId}embedded{__typename note}nodeWithInlineKey: node(id: \"1\"){__typename... on SystemState{__typename id status}}nodeWithoutKey: node(id: \"2\"){__typename id... on SystemState{__typename status}}singleton{__typename version}spreadState: systemState{__typename id...StateStatus}systemState{__typename id status... on SystemState{__typename status}}}fragment StateStatus on SystemState{__typename id status}"
         );
         assert_eq!(
             translate.raw,
@@ -3730,5 +3754,30 @@ mod tests {
             "fragment _r must include injected id: {}",
             fragment_file.contents
         );
+
+        let field_has = |selection: &SubscriptionSelection, parent: &str, key: &str| {
+            selection
+                .fields
+                .get(parent)
+                .and_then(|spec| spec.selection.as_ref())
+                .is_some_and(|child| child.fields.contains_key(key))
+        };
+        assert!(!status_query.selection.fields.contains_key("id"));
+        assert!(field_has(&status_query.selection, "systemState", "id"));
+        assert!(field_has(&status_query.selection, "aliased", "id"));
+        assert!(field_has(&status_query.selection, "article", "slug"));
+        assert!(field_has(&status_query.selection, "composite", "number"));
+        assert!(!field_has(&status_query.selection, "embedded", "id"));
+        assert!(!field_has(&status_query.selection, "singleton", "id"));
+        assert!(!field_has(&status_query.selection, "nodeWithInlineKey", "id"));
+        assert!(field_has(&status_query.selection, "nodeWithoutKey", "id"));
+        let translate_article = translate
+            .selection
+            .fields
+            .get("translateArticle")
+            .and_then(|spec| spec.selection.as_ref())
+            .expect("translateArticle selection");
+        assert!(field_has(translate_article, "article", "id"));
+        assert!(fragment.selection.fields.contains_key("id"));
     }
 }
