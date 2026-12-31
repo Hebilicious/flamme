@@ -15,7 +15,7 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { Client } from '../client.js';
-import type { CacheConfig, ConnectionSnapshot, PageInfo } from '../cache.js';
+import type { Cache, CacheConfig, ConnectionSnapshot, PageInfo } from '../cache.js';
 import { UnknownPaginationError } from '../errors.js';
 import type { PageKey } from '../serialize.js';
 import {
@@ -590,13 +590,7 @@ function neighbourPage(
 
 /** Adopts a cached page in `SinglePage` or `Infinite` mode and marks affected records dirty (§6.8). */
 export function adoptPageEntry(params: {
-  readonly cache: PageCache & {
-    readonly storage: {
-      hasRecord(recordId: RecordId): boolean;
-      baseLayer(): unknown;
-      setLink(recordId: RecordId, field: string, value: string, layer: unknown): void;
-    };
-  };
+  readonly cache: Cache;
   readonly artifact: Artifact;
   readonly variables: Variables;
   readonly options: {
@@ -604,17 +598,10 @@ export function adoptPageEntry(params: {
     readonly pageVariables?: Variables;
   };
   readonly pageEntry: (key: PageKey, mode: 'SinglePage' | 'Infinite') => PageEntry;
-  readonly setPage: (
-    key: PageKey,
-    page: ConnectionSnapshot,
-    mode: 'SinglePage' | 'Infinite',
-    pageVariables?: Variables,
-  ) => void;
   readonly trackPage: (key: PageKey) => void;
   readonly markRecordsDirty: (records: Iterable<RecordId>) => void;
 }): boolean {
-  const { cache, artifact, variables, options, pageEntry, setPage, trackPage, markRecordsDirty } =
-    params;
+  const { cache, artifact, variables, options, pageEntry, trackPage, markRecordsDirty } = params;
   const refetch = artifact.refetch;
   if (refetch === undefined) {
     return false;
@@ -641,7 +628,7 @@ export function adoptPageEntry(params: {
     if (connection === null) {
       return false;
     }
-    setPage(key, connection, refetch.mode, options.pageVariables ?? variables);
+    cache.setPage(key, connection, refetch.mode, options.pageVariables ?? variables);
     markRecordsDirty([located.parentId]);
     return true;
   }

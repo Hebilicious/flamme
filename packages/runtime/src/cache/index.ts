@@ -61,6 +61,7 @@ import { fieldNameOf, isRecord } from './keys.js';
 import { LIST_IDS_FIELD, listNameOf, listRecordId } from './list-keys.js';
 import type * as ListsModule from './lists.js';
 import type { ListManager } from './lists.js';
+import type { KnownPage, PageEntry } from './pages.js';
 import { fromSerializedPage, toSerializedPage } from './page-lite.js';
 import { getPagesSync } from './page-handlers.js';
 import { syncListsModule, syncOptimisticModule } from '../sync-fallbacks.js';
@@ -1178,7 +1179,6 @@ export class Cache {
       variables,
       options,
       pageEntry: (key, mode) => this.#pageEntry(key, mode),
-      setPage: (key, page, mode, pageVariables) => this.setPage(key, page, mode, pageVariables),
       trackPage: (key) => this.#trackPage(key),
       markRecordsDirty: (records) => this.#markRecordsDirty(records),
     });
@@ -1465,28 +1465,11 @@ export class Cache {
   }
 }
 
-/** One page of a page set: the snapshot plus the cursor arguments that produced it. */
-interface KnownPage {
-  readonly snapshot: ConnectionSnapshot;
-  readonly after: string | null;
-  readonly before: string | null;
-}
-
-/** A page set: the current page plus every page seen for it (the SinglePage navigation cache). */
-interface PageEntry {
-  current: ConnectionSnapshot | null;
-  /** The cursor arguments that produced the current page; the SinglePage neighbour relation. */
-  after: string | null;
-  before: string | null;
-  readonly mode: 'SinglePage' | 'Infinite';
-  readonly known: Map<string, KnownPage>;
-}
-
 function createPageEntry(
   current: ConnectionSnapshot | null,
   mode: 'SinglePage' | 'Infinite',
 ): PageEntry {
-  return { current, after: null, before: null, mode, known: new Map() };
+  return { current, after: null, before: null, mode, known: new Map<string, KnownPage>() };
 }
 
 /** Pages are identified by the cursor arguments that produced them. */

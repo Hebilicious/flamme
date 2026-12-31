@@ -74,9 +74,7 @@ export function mutationPlugin(): ClientPlugin {
           layer,
           optimistic: true,
         });
-        if (needsLists) {
-          applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
-        }
+        applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
         const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
           layer,
           previous: ctx.result.data,
@@ -146,15 +144,13 @@ export function mutationPlugin(): ClientPlugin {
       if (layer !== null) {
         remapOptimisticKeys(ctx, layer);
       }
-      if (artifactHasLists(ctx.artifact)) {
-        applyOperations(
-          cache,
-          ctx.artifact,
-          state.response?.data ?? null,
-          ctx.variables,
-          cache.storage.baseLayer(),
-        );
-      }
+      applyOperations(
+        cache,
+        ctx.artifact,
+        state.response?.data ?? null,
+        ctx.variables,
+        cache.storage.baseLayer(),
+      );
       if (layer === null) {
         return;
       }

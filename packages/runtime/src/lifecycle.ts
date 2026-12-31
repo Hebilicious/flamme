@@ -324,9 +324,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     }
     try {
       writeDocument(cache, artifact, response.data, variables);
-      if (artifactHasLists(artifact)) {
-        applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
-      }
+      applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
       if (artifact.refetch !== undefined) {
         cache.capturePage(artifact, variables);
       }
