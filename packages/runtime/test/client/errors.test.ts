@@ -235,9 +235,7 @@ describe('createFetchTransport — the HTTP transport maps its failures to the t
   });
 
   it('a 2xx errors-only body with a valid errors array returns structured { errors } per GraphQL §7.1.2', async () => {
-    const errors = [
-      { message: 'Unauthorized', extensions: { code: 'UNAUTHENTICATED' } },
-    ] as const;
+    const errors = [{ message: 'Unauthorized', extensions: { code: 'UNAUTHENTICATED' } }] as const;
     const transport = transportWith(
       new Response(JSON.stringify({ errors, extensions: { traceId: 't1' } }), { status: 200 }),
     );
