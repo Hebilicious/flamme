@@ -454,12 +454,18 @@ function classify(response: Response, limit: number, text: string): TransportRes
     );
   }
 
-  if (!('data' in record) && record['errors'] !== undefined && !isValidErrorsArray(record['errors'])) {
+  if (
+    !('data' in record) &&
+    record['errors'] !== undefined &&
+    !isValidErrorsArray(record['errors'])
+  ) {
     throw new GraphQLHttpError(
       'The GraphQL endpoint answered 2xx with an invalid errors member and no data key.',
       response.status,
       truncate(text, limit),
-      { hint: 'a GraphQL response without data must include a non-empty errors array of objects with string messages' },
+      {
+        hint: 'a GraphQL response without data must include a non-empty errors array of objects with string messages',
+      },
     );
   }
 

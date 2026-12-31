@@ -976,13 +976,9 @@ describe('useSubscription SSR guard and lifecycle options (FLM-265)', () => {
             headers: { 'x-sub-token': 'tok-1' },
           },
         );
-        useSubscription(
-          NestedSub,
-          () => ({ id: id.value, filter: { tags: [tag.value] } }),
-          {
-            headers: { 'x-sub-token': 'tok-2' },
-          },
-        );
+        useSubscription(NestedSub, () => ({ id: id.value, filter: { tags: [tag.value] } }), {
+          headers: { 'x-sub-token': 'tok-2' },
+        });
         return () => h('div');
       },
     });
