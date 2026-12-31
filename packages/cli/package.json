@@ -45,17 +45,10 @@
     "@acid-cat/spec-ts": "0.57.2",
     "@flamme-graphql/core": "workspace:*"
   },
-  "peerDependencies": {
-    "typescript": ">=7.1.0"
-  },
-  "peerDependenciesMeta": {
-    "typescript": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@acid-cat/catalog": "0.57.2",
     "@acid-cat/cli": "0.57.2",
-    "@types/node": "22.20.2"
+    "@types/node": "22.20.2",
+    "typescript": "7.1.2"
   }
 }
