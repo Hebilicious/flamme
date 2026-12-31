@@ -231,7 +231,7 @@ for (const node of data.nodes) {
   });
 
   it('typechecks modular extend type schemas without TS2300 and merges disjoint @mask_disable unions', async () => {
-    await typecheckDeclarations({
+    const output = await typecheckDeclarations({
       'schema.graphql': `type Query {
   _: String
   search: [SearchResult!]!
@@ -333,5 +333,6 @@ for (const item of unmasked.search) {
 }
 `,
     });
+    expect(output).toBe('');
   });
 });
