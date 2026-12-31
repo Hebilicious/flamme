@@ -479,6 +479,9 @@ export function useQuery<A extends Artifact<'query'>>(
     () => enabled(),
     (on) => {
       if (on) {
+        if (variables !== undefined) {
+          switchVariables(readVariables(variables));
+        }
         if (entry.started && (entry.store.state.stale || entry.store.state.data === null)) {
           entry.started = false;
         }
