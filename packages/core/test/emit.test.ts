@@ -1300,7 +1300,8 @@ describe('emitter', () => {
           "import { graphql } from '$flamme'\nexport const AvatarFields = graphql`fragment AvatarFields on Avatar { id url }`\n",
         'src/fragments/user.ts':
           "import { graphql } from '$flamme'\nexport const UserFields = graphql('fragment UserFields on User { id name email avatar { ...AvatarFields } }')\n",
-        'src/queries/GetUser.gql': 'query GetUser { user { id ...UserFields } }\n',
+        'src/fragments/GqlOnly.gql': 'fragment GqlOnly on User { id }\n',
+        'src/queries/GetUser.gql': 'query GetUser { user { id ...UserFields ...GqlOnly } }\n',
       },
       {
         schemaPath: './schema.graphql',
@@ -1314,6 +1315,7 @@ describe('emitter', () => {
       expect(ambient).toContain('interface FlammeFragmentRegistry {');
       expect(ambient).toContain('readonly "default:UserFields": {');
       expect(ambient).toContain('readonly "default:AvatarFields": {');
+      expect(ambient).not.toContain('"default:GqlOnly"');
       expect(ambient).toContain("import('./artifacts/UserFields').UserFields$unmasked");
       expect(ambient).toContain("import('./artifacts/AvatarFields').AvatarFields$key");
 
@@ -1338,6 +1340,11 @@ describe('emitter', () => {
         writeFile(
           join(checkDir, 'artifacts/UserFields.ts'),
           compiled.file('artifacts/UserFields.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/GqlOnly.ts'),
+          compiled.file('artifacts/GqlOnly.ts'),
           'utf8',
         ),
         writeFile(
