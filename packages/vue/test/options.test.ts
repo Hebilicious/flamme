@@ -301,8 +301,8 @@ describe('mutation and subscription error carriers', () => {
     const plain = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
     client.rejectNext(plainError);
     await plain;
-    expect(mutation?.errors.value).toEqual([plainError]);
-    expect(mutation?.errors.value?.[0]).toBeInstanceOf(Error);
+    expect(mutation?.errors.value).toHaveLength(1);
+    expect(mutation?.errors.value?.[0]).toBe(plainError);
 
     const notAnObject = mutation?.mutate({ variables: { id: 1 }, throwOnError: false });
     client.rejectNext('a string failure');
