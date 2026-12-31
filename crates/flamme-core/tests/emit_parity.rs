@@ -255,6 +255,7 @@ fn emit_tree_contributes_files_in_plugin_order() {
             "graphql/inputs.ts",
             "tsconfig.json",
             "runtime/index.ts",
+            "runtime/selection.ts",
             "manifest.json",
             "persisted.json",
         ]
@@ -1035,7 +1036,7 @@ type Query {
     let project_card = file_of("artifacts/ProjectCard.ts");
     let op_a = file_of("artifacts/OpA.ts");
     let op_d = file_of("artifacts/OpD.ts");
-    let runtime_index = file_of("runtime/index.ts");
+    let selection_helpers = file_of("runtime/selection.ts");
 
     assert!(user_badge.contains("export const _s = "), "{user_badge}");
     assert!(user_badge.contains("export const _r = \"fragment UserBadge on User{"), "{user_badge}");
@@ -1050,8 +1051,8 @@ type Query {
     assert!(!op_a.contains("\"height\":"), "OpA must not duplicate UserBadge fields:\n{op_a}");
     assert!(op_d.contains("_sf([[_f0, 0]]"), "unmasked spread shares unmasked base:\n{op_d}");
     assert!(!op_d.contains("\"height\":"), "OpD must not duplicate UserBadge fields:\n{op_d}");
-    assert!(runtime_index.contains("export function _sel("), "{runtime_index}");
-    assert!(runtime_index.contains("export function _sf("), "{runtime_index}");
+    assert!(selection_helpers.contains("export function _sel("), "{selection_helpers}");
+    assert!(selection_helpers.contains("export function _sf("), "{selection_helpers}");
 }
 
 #[test]
@@ -1146,7 +1147,7 @@ type Query {
 }
 
 #[test]
-fn standalone_emit_artifact_and_emit_runtime_index_share_sel_contract() {
+fn standalone_emit_artifact_and_emit_selection_helpers_share_sel_contract() {
     let config = RustConfig::default();
     let schema = build_schema_index(
         "type Query { ping: String }",
@@ -1154,17 +1155,21 @@ fn standalone_emit_artifact_and_emit_runtime_index_share_sel_contract() {
         "schema.graphql",
     )
     .expect("schema builds");
-    let runtime = emit::emit_runtime_index(&schema, &config);
+    let helpers = emit::emit_selection_helpers(true, false);
     assert!(
-        runtime.contains("export function _sel("),
-        "standalone emit_runtime_index must export _sel for standalone emit_artifact:\n{runtime}"
+        helpers.contains("export function _sel("),
+        "standalone emit_selection_helpers must export _sel for standalone emit_artifact:\n{helpers}"
+    );
+    assert!(
+        !helpers.contains("export * from '@flamme-graphql/runtime'"),
+        "runtime/selection.ts must have no runtime dependency on @flamme-graphql/runtime:\n{helpers}"
     );
     let doc = stub_document("Ping", ArtifactKind::Query, "abc", "query Ping{ping}");
     let conditional = std::collections::HashSet::new();
     let artifact = emit::emit_artifact(&doc, &schema, &config, &conditional);
     assert!(
-        artifact.contains("import { _sel } from '../runtime/index.js'"),
-        "standalone emit_artifact imports _sel:\n{artifact}"
+        artifact.contains("import { _sel } from '../runtime/selection.js'"),
+        "standalone emit_artifact imports _sel from runtime/selection.js:\n{artifact}"
     );
     assert!(
         !artifact.contains("_sf"),

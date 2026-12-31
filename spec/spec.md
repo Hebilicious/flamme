@@ -1938,8 +1938,10 @@ semantic and never sorted.
 .flamme/
 ├── ambient.d.ts          # module declarations for .gql/.graphql imports (by basename or shortest unique trailing path)
 ├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
-├── runtime/index.ts      # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
-│                         #   and the compiler/runtime version stamps
+├── runtime/
+│   ├── index.ts          # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
+│   │                     #   and the compiler/runtime version stamps
+│   └── selection.ts      # zero-dependency compact selection helpers (`_sel`, `_sf`) imported by artifacts
 ├── artifacts/
 │   ├── Info.ts
 │   ├── SpriteInfo.ts

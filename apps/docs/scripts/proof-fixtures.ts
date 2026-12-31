@@ -136,8 +136,8 @@ async function compileTree(projectDir: string, config: FlammeConfig): Promise<Fi
         async (name) =>
           [`artifacts/${name}`, await readFile(join(artifacts, name), 'utf8')] as const,
       ),
-      readFile(join(root, '.flamme', 'runtime', 'index.ts'), 'utf8').then(
-        (text) => ['runtime/index.ts', text] as const,
+      readFile(join(root, '.flamme', 'runtime', 'selection.ts'), 'utf8').then(
+        (text) => ['runtime/selection.ts', text] as const,
       ),
     ]);
     return { files: new Map(contents), diagnostics: [] };
