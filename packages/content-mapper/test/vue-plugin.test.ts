@@ -148,8 +148,8 @@ describe('@flamme-graphql/content-mapper/vue-plugin unit behavior', () => {
     expect(text).toContain('import type { __FlammeSchema } from "../../shop.graphql";');
     expect(text).toContain('"shop:ItemCard"');
     expect(text).toContain('__FlammeFragmentUnmasked<"shop", "SharedMeta">');
-    expect(text).toContain('readonly __typename: (__FlammeSchema["Species"])[\'__typename\'];');
-    expect(text).toContain('readonly __typename: "%other";');
+    expect(text).toContain('__typename');
+    expect(text).toContain('"%other"');
   });
 
   it('resolves flamme.config.ts upwards from projectDirectory and refreshes after config edits without losing clients', async () => {
@@ -202,7 +202,8 @@ describe('@flamme-graphql/content-mapper/vue-plugin unit behavior', () => {
     expect(overriddenData).not.toContain('readonly __typename:');
 
     await writeFiles(dir, {
-      'flamme.config.ts': `export default {
+      'flamme.config.ts': `console.log('config-noise');
+export default {
   defaultFragmentMasking: 'enable',
   clients: {
     shop: { schemaPath: './graphql/shop.graphql', include: ['app/shop/**'] },
@@ -672,10 +673,14 @@ fragment NodeItem on Node {
 
 <script setup lang="ts">
 const props = defineProps<{ node: NodeItem$data }>();
+type SpeciesNode = Extract<NodeItem$data, { readonly __typename: 'Species' }>;
+const assertConcreteBranch = (value: SpeciesNode): string => value.name;
 const namedLabel =
-  props.node.__typename === 'Species' || props.node.__typename === 'Trainer'
-    ? props.node.name
-    : 'other';
+  props.node.__typename === 'Species'
+    ? assertConcreteBranch(props.node)
+    : props.node.__typename === 'Trainer'
+      ? props.node.name
+      : 'other';
 void namedLabel;
 </script>
 

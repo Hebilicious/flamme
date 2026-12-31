@@ -468,9 +468,11 @@ interface CachedFlammeConfig {
 
 const configCache = new Map<string, CachedFlammeConfig>();
 
+const FRESH_CONFIG_MARKER = '__FLAMME_VUE_CFG__:';
+
 const FRESH_CONFIG_EVAL_SCRIPT =
   'const mod = await import(process.argv[1]); const cfg = mod?.default ?? mod; ' +
-  'process.stdout.write(JSON.stringify(cfg && typeof cfg === "object" ? { ' +
+  `process.stdout.write("\\n${FRESH_CONFIG_MARKER}" + JSON.stringify(cfg && typeof cfg === "object" ? { ` +
   'schemaPath: cfg.schemaPath, defaultFragmentMasking: cfg.defaultFragmentMasking, ' +
   'clients: cfg.clients && typeof cfg.clients === "object" ? Object.fromEntries(' +
   'Object.entries(cfg.clients).map(([k, v]) => [k, v && typeof v === "object" ? ' +
@@ -541,7 +543,11 @@ function evaluateConfigFresh(
       ['--input-type=module', '-e', FRESH_CONFIG_EVAL_SCRIPT, pathToFileURL(configFile).href],
       { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] },
     );
-    const parsed: unknown = JSON.parse(stdout);
+    const markerIndex = stdout.lastIndexOf(FRESH_CONFIG_MARKER);
+    if (markerIndex === -1) {
+      return undefined;
+    }
+    const parsed: unknown = JSON.parse(stdout.slice(markerIndex + FRESH_CONFIG_MARKER.length));
     return extractConfigFields(parsed, configDir);
   } catch {
     return undefined;
@@ -884,7 +890,9 @@ function emitObjectSelection(
 
   pieces.push('{');
   if (options.typenameExpr !== undefined) {
-    pieces.push(` readonly __typename: ${options.typenameExpr};`);
+    if (options.typenameExpr.length > 0) {
+      pieces.push(` readonly __typename: ${options.typenameExpr};`);
+    }
   } else if (injectTypename) {
     pieces.push(` readonly __typename: (${parentExpr})['__typename'];`);
   }
@@ -1064,11 +1072,13 @@ function emitSelectionSet(
           seenFields,
         );
       }
+      pieces.push(`__FlammeBranch<(${branchParent})['__typename'], `);
       emitObjectSelection(pieces, block, members, branchParent, {
         ...options,
         parentTypeName: branchType,
-        typenameExpr: `(${branchParent})['__typename']`,
+        typenameExpr: '',
       });
+      pieces.push('>');
       isFirst = false;
     }
 
@@ -1148,6 +1158,9 @@ export function codegen(
       );
       pieces.push(
         'type __FlammeWrap<T, U> = T extends null ? null : T extends undefined ? undefined : T extends readonly (infer E)[] ? readonly __FlammeWrap<E, U>[] : U;\n',
+      );
+      pieces.push(
+        'type __FlammeBranch<T extends string, B> = T extends unknown ? { readonly __typename: T } & B : never;\n',
       );
       pieces.push(
         'type __FlammeFragmentUnmasked<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly unmasked: infer U } ? U : {}) : {};\n',
