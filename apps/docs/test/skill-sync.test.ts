@@ -9,6 +9,7 @@ import {
   DOWNSTREAM_SKILL_NAME,
   hasInternalSkillMetadata,
   rewriteReferenceLinks,
+  writeSkillBundle,
   writeSkillSync,
 } from '../scripts/skill-sync.ts';
 
@@ -30,10 +31,6 @@ function createTempRepoFixture(): string {
     resolve(repoRoot, 'packages/cli/src/acidcatgen/flamme.acidcat.json'),
     join(dir, 'packages/cli/src/acidcatgen/flamme.acidcat.json'),
   );
-  cpSync(
-    resolve(repoRoot, 'packages/cli/src/skill-bundle.ts'),
-    join(dir, 'packages/cli/src/skill-bundle.ts'),
-  );
   cpSync(resolve(repoRoot, '.oxfmtrc.json'), join(dir, '.oxfmtrc.json'));
   return dir;
 }
@@ -44,32 +41,20 @@ afterEach(() => {
   }
 });
 
-function stripMarkdownFences(text: string): string {
-  return text.replaceAll(/^`{3,}[\s\S]*?^`{3,}/gm, '');
-}
-
 describe('downstream skill sync and internal skill guard', () => {
-  it('produces clean, link-normalized downstream skill markdown for skills/flamme', () => {
+  it('generates a single concise SKILL.md entry with quick reference and canonical topic URLs', () => {
     const skillMd = readFileSync(
       resolve(repoRoot, 'skills', DOWNSTREAM_SKILL_NAME, 'SKILL.md'),
       'utf8',
     );
     expect(skillMd).toContain('name: flamme');
+    expect(skillMd).toContain('## Quick reference');
     expect(skillMd).toContain('`flamme check`');
     expect(skillMd).toContain('`flamme typecheck`');
     expect(skillMd).toContain('`flamme mcp`');
-    expect(skillMd).toContain('references/getting-started.md');
-    expect(skillMd).toContain('references/agents-and-ci.md');
-
-    const agentsRef = readFileSync(
-      resolve(repoRoot, 'skills', DOWNSTREAM_SKILL_NAME, 'references/agents-and-ci.md'),
-      'utf8',
-    );
-    const nonFenced = stripMarkdownFences(agentsRef);
-    expect(nonFenced).not.toContain(':::');
-    expect(nonFenced).not.toMatch(/\]\(\/[a-z]/);
-    expect(nonFenced).toContain('./errors.md');
-    expect(nonFenced).toContain('./editor-setup.md');
+    expect(skillMd).toContain(`${SITE_ORIGIN}/getting-started.md`);
+    expect(skillMd).toContain(`${SITE_ORIGIN}/agents-and-ci.md`);
+    expect(skillMd).not.toContain('](references/');
   });
 
   it.each([
@@ -115,7 +100,7 @@ describe('downstream skill sync and internal skill guard', () => {
     );
   });
 
-  it('detects internal skill leaks, stale files, and bundle drift and repairs generated files with writeSkillSync', async () => {
+  it('detects internal skill leaks and stale skill files, repairs SKILL.md, and builds the offline CLI bundle', async () => {
     const dir = createTempRepoFixture();
 
     const leakedSkillDir = join(dir, '.agents/skills/leaked-helper');
@@ -125,12 +110,8 @@ describe('downstream skill sync and internal skill guard', () => {
       '---\nname: leaked-helper\ndescription: Internal helper\n---\n',
       'utf8',
     );
+    mkdirSync(join(dir, 'skills/flamme/references'), { recursive: true });
     writeFileSync(join(dir, 'skills/flamme/references/stale.md'), '# stale\n', 'utf8');
-    writeFileSync(
-      join(dir, 'packages/cli/src/skill-bundle.ts'),
-      'export const broken = 1;\n',
-      'utf8',
-    );
 
     const drifted = await checkSkillSync({ repoRoot: dir });
     expect(drifted.current).toBe(false);
@@ -138,7 +119,6 @@ describe('downstream skill sync and internal skill guard', () => {
       expect.arrayContaining([
         expect.stringContaining('.agents/skills/leaked-helper/SKILL.md'),
         expect.stringContaining('skills/flamme/references/stale.md'),
-        expect.stringContaining('packages/cli/src/skill-bundle.ts'),
       ]),
     );
 
@@ -147,5 +127,15 @@ describe('downstream skill sync and internal skill guard', () => {
     const repaired = await checkSkillSync({ repoRoot: dir });
     expect(repaired.issues).toEqual([]);
     expect(repaired.current).toBe(true);
+
+    const { resourceCount } = await writeSkillBundle({ repoRoot: dir });
+    expect(resourceCount).toBeGreaterThan(1);
+    const bundleSource = readFileSync(
+      join(dir, 'packages/cli/src/generated/skill-bundle.ts'),
+      'utf8',
+    );
+    expect(bundleSource).toContain("'SKILL.md':");
+    expect(bundleSource).toContain("'references/agents-and-ci.md':");
+    expect(bundleSource).not.toContain(':::');
   });
 });

@@ -135,7 +135,6 @@ tasks:
       - '/.agents/skills/*/SKILL.md'
       - '/skills/flamme/**/*'
       - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
-      - '/packages/cli/src/skill-bundle.ts'
       - '/.oxfmtrc.json'
   skill-sync-write:
     command: 'node'
@@ -208,7 +207,6 @@ tasks:
       - '/.agents/skills/*/SKILL.md'
       - '/skills/flamme/**/*'
       - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
-      - '/packages/cli/src/skill-bundle.ts'
     options:
       mergeArgs: 'replace'
     args:
