@@ -790,6 +790,19 @@ defineProps<{ readonly row: T }>();
         2,
       ),
       'tsconfig.ts-only-include.json': plainTsConfig(['src/**/*.ts']),
+      'tsconfig.broad-include.json': plainTsConfig(['unimported']),
+      'tsconfig.parent-shared.json': plainTsConfig(['shared/**/*.vue', 'child/ok.ts']),
+      'child/tsconfig.exclude-shared.json': JSON.stringify(
+        {
+          extends: '../tsconfig.parent-shared.json',
+          exclude: ['../shared'],
+        },
+        null,
+        2,
+      ),
+      'shared/Only.vue': '<template><div>excluded</div></template>\n',
+      'child/ok.ts': 'export const ok = 1;\n',
+      'unimported/Orphan.vue': '<template><div>unimported</div></template>\n',
       'src/App.vue':
         '<script setup lang="ts">\nconst n: number = 1;\n</script>\n<template>{{ n }}</template>\n',
       'src/main.ts': 'import App from "./App.vue";\nexport const root = App;\n',
@@ -807,6 +820,24 @@ defineProps<{ readonly row: T }>();
     ]);
     expect(vueNoMapperImport.exitCode).toBe(1);
     expect(vueNoMapperImport.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const vueNoMapperBroad = await runTypecheckFailure(vueNoMapperProject.root, [
+      'typecheck',
+      '-p',
+      'tsconfig.broad-include.json',
+      '--no-unread-fields',
+    ]);
+    expect(vueNoMapperBroad.exitCode).toBe(1);
+    expect(vueNoMapperBroad.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const excludedVueRun = await runTypecheck(vueNoMapperProject.root, [
+      'typecheck',
+      '-p',
+      'child/tsconfig.exclude-shared.json',
+      '--no-unread-fields',
+    ]);
+    expect(excludedVueRun.exitCode).toBe(0);
+    expect(excludedVueRun.json.tsDiagnostics).toEqual([]);
 
     const tmpBase = join(REPO_ROOT, '.tmp');
     const createIsolatedWorkspace = async (

@@ -399,13 +399,11 @@ function configHasMatchingVueFiles(tsconfigPath: string): boolean {
       }
       const absMatch = resolve(searchBaseDir, match);
       const relFromExclude = toPosixPath(relative(excludeBaseDir, absMatch));
-      const isExcluded =
-        !relFromExclude.startsWith('../') &&
-        normalizedConfigExcludes.some(
-          (pattern) =>
-            posix.matchesGlob(relFromExclude, pattern) ||
-            posix.matchesGlob(relFromExclude, `${pattern}/**`),
-        );
+      const isExcluded = normalizedConfigExcludes.some(
+        (pattern) =>
+          posix.matchesGlob(relFromExclude, pattern) ||
+          posix.matchesGlob(relFromExclude, `${pattern}/**`),
+      );
       if (!isExcluded) {
         return true;
       }
