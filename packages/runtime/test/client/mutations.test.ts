@@ -323,4 +323,105 @@ describe('behaviour 8 — mutations', () => {
     expect(mock.aborted).toBe(1);
     expect(client.cache.storage.get('Species:3', 'favorite')).toBeUndefined();
   });
+
+  it('discards an out-of-order failed concurrent optimistic mutation without leaking layers or logging FLM4007', async () => {
+    const parked: Array<{
+      readonly id: number;
+      readonly resolve: (value: { readonly data: Record<string, unknown> }) => void;
+      readonly reject: (error: unknown) => void;
+    }> = [];
+    const client = createClient({
+      fetch: (request) =>
+        new Promise((resolve, reject) => {
+          parked.push({ id: Number(request.variables['id']), resolve, reject });
+        }),
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+    });
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (message: string) => {
+      warnings.push(message);
+    };
+
+    try {
+      const first = client.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 1 },
+        optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
+      });
+      const second = client.mutate(toggleFavoriteArtifact(), {
+        variables: { id: 2 },
+        optimistic: { toggleFavorite: { species: { id: 2, favorite: true } } },
+      });
+      await flush();
+
+      expect(client.cache.storage.layers).toHaveLength(3);
+      expect(client.cache.storage.get('Species:1', 'favorite')).toBe(true);
+      expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
+
+      parked.find((entry) => entry.id === 1)?.reject(new Error('first failed'));
+      await expect(first).rejects.toBeInstanceOf(NetworkError);
+      await flush();
+
+      expect(client.cache.storage.layers).toHaveLength(2);
+      expect(client.cache.storage.get('Species:1', 'favorite')).toBeUndefined();
+      expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
+      expect(warnings.filter((line) => line.includes('FLM4007'))).toEqual([]);
+
+      parked.find((entry) => entry.id === 2)?.resolve({ data: togglePayload(2, true) });
+      await second;
+      await flush();
+
+      expect(client.cache.storage.layers).toHaveLength(1);
+      expect(client.cache.storage.get('Species:1', 'favorite')).toBeUndefined();
+      expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it('resolves an out-of-order successful concurrent optimistic mutation without throwing LIFO errors', async () => {
+    const parked: Array<{
+      readonly id: number;
+      readonly resolve: (value: { readonly data: Record<string, unknown> }) => void;
+      readonly reject: (error: unknown) => void;
+    }> = [];
+    const client = createClient({
+      fetch: (request) =>
+        new Promise((resolve, reject) => {
+          parked.push({ id: Number(request.variables['id']), resolve, reject });
+        }),
+      keys: KEYS,
+      defaultKeys: DEFAULT_KEYS,
+    });
+
+    const first = client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 1 },
+      optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
+    });
+    const second = client.mutate(toggleFavoriteArtifact(), {
+      variables: { id: 2 },
+      optimistic: { toggleFavorite: { species: { id: 2, favorite: true } } },
+    });
+    await flush();
+
+    expect(client.cache.storage.layers).toHaveLength(3);
+
+    parked.find((entry) => entry.id === 1)?.resolve({ data: togglePayload(1, true) });
+    const firstResult = await first;
+    await flush();
+
+    expect(firstResult.data?.toggleFavorite?.species?.favorite).toBe(true);
+    expect(client.cache.storage.layers).toHaveLength(2);
+    expect(client.cache.storage.get('Species:1', 'favorite')).toBe(true);
+    expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
+
+    parked.find((entry) => entry.id === 2)?.reject(new Error('second failed'));
+    await expect(second).rejects.toBeInstanceOf(NetworkError);
+    await flush();
+
+    expect(client.cache.storage.layers).toHaveLength(1);
+    expect(client.cache.storage.get('Species:1', 'favorite')).toBe(true);
+    expect(client.cache.storage.get('Species:2', 'favorite')).toBeUndefined();
+  });
 });

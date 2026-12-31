@@ -8,8 +8,7 @@
  */
 import type { GraphQLValue, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheConfig } from '../cache.js';
-import { DEV, isProduction } from '../dev.js';
-import { MissingRecordError } from '../errors.js';
+import { DEV, devWarn, isProduction } from '../dev.js';
 
 /** The fallback key field set when neither `config.keys[type]` nor `config.defaultKeys` is set. */
 const DEFAULT_KEY_FIELDS: readonly string[] = ['id'];
@@ -70,9 +69,9 @@ export function evaluateKey(keyRaw: string, variables: Variables): string {
  * Joins the key field values with `__`, or takes the connection-field form
  * `<type>:<parentId>:<keyRaw>` when the payload is `{ parent, keyRaw }` (§6.3).
  *
- * When a type is configured with keys and the payload provides none of them, the id degrades to
- * `<__typename>-<hash of payload>` in production and raises `MissingRecordError` (FLM4001) in dev.
- * A key-less payload under the default keys is the embedded case: the writer never calls this for
+ * When a type is configured with keys and the payload omits or nulls any of them, dev builds emit
+ * a `FLM4001` warning and degrade to `<__typename>-<hash of payload>` instead of throwing. A
+ * key-less payload under the default keys is the embedded case: the writer never calls this for
  * it, and a caller that does gets the same stable payload id.
  */
 export function computeID(config: CacheConfig, type: string, data: unknown): string {
@@ -103,16 +102,17 @@ export function computeID(config: CacheConfig, type: string, data: unknown): str
     return values.join(KEY_SEPARATOR);
   }
 
-  if (config.keys?.[type] === undefined || !DEV || isProduction()) {
-    return payloadID(type, record);
+  if (config.keys?.[type] !== undefined && DEV && !isProduction()) {
+    warnMissingKeyFields(type, fields);
   }
+  return payloadID(type, record);
+}
 
-  throw new MissingRecordError(
-    `Type "${type}" is configured with key fields [${fields.join(', ')}] but the payload provides no value for every one of them.`,
-    type,
-    {
-      hint: `select ${fields.join(', ')} on every "${type}" composite, or fix types: { ${type}: { keys: [...] } } in flamme.config.ts`,
-    },
+/** Emits the dev-only FLM4001 diagnostic when a configured type's key field is absent or null. */
+function warnMissingKeyFields(type: string, fields: readonly string[]): void {
+  devWarn(
+    `Type "${type}" is configured with key fields [${fields.join(', ')}] but the payload provides no value for every one of them (FLM4001).`,
+    `select ${fields.join(', ')} on every "${type}" composite, or fix types: { ${type}: { keys: [...] } } in flamme.config.ts`,
   );
 }
 
@@ -130,6 +130,8 @@ export function keyFieldsForType(config: CacheConfig, type: string): readonly st
  *
  * Decided per payload, because the runtime has no schema: a type with no configured key set whose
  * payload has no key value is Houdini's `isEmbedded()` case and is stored inline in its parent.
+ * A configured type whose payload omits or nulls a key field warns in dev (FLM4001) and also
+ * returns `null` so the writer falls back gracefully to embedded storage instead of crashing.
  */
 export function recordIdFor(config: CacheConfig, type: string, data: unknown): string | null {
   const fields = keyFieldsForType(config, type);
@@ -138,11 +140,13 @@ export function recordIdFor(config: CacheConfig, type: string, data: unknown): s
   }
   const record = asRecord(data);
   if (
-    config.keys?.[type] !== undefined ||
-    (record !== null &&
-      fields.every((field) => record[field] !== undefined && record[field] !== null))
+    record !== null &&
+    fields.every((field) => record[field] !== undefined && record[field] !== null)
   ) {
     return `${type}:${computeID(config, type, data)}`;
+  }
+  if (config.keys?.[type] !== undefined && DEV && !isProduction()) {
+    warnMissingKeyFields(type, fields);
   }
   return null;
 }
