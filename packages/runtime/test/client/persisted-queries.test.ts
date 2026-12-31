@@ -14,7 +14,7 @@ import {
   type PersistedQuerySpec,
   type TransportResponse,
 } from '../../src/index.js';
-import { GraphQLHttpError, HttpError } from '../../src/errors.js';
+import { HttpError } from '../../src/errors.js';
 import { createFetchTransport, type FetchLike } from '../../src/network/transport.js';
 import {
   createMockTransport,
@@ -266,7 +266,7 @@ describe('the default HTTP transport end to end', () => {
       .query(infoArtifact(), { variables: INFO_VARIABLES })
       .catch((caught: unknown) => caught);
 
-    expect(error).toBeInstanceOf(GraphQLHttpError);
+    expect(error).toEqual([{ message: 'PersistedQueryNotFound' }]);
     expect(server.bodies).toHaveLength(1);
   });
 });

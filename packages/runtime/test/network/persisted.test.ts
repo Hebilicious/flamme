@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { GraphQLHttpError, HttpError } from '../../src/errors.js';
+import { HttpError } from '../../src/errors.js';
 import { createFetchTransport, type FetchLike } from '../../src/network/transport.js';
 import type { TransportRequest } from '../../src/client.js';
 import { infoArtifact } from '../client/fixture.js';
@@ -223,9 +223,8 @@ describe('the not-found retry', () => {
     const fake = recorder(() => json(NOT_FOUND));
     const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });
 
-    await expect(
-      transport(persistedRequest(), new AbortController().signal),
-    ).rejects.toBeInstanceOf(GraphQLHttpError);
+    const response = await transport(persistedRequest(), new AbortController().signal);
+    expect(response).toEqual(NOT_FOUND);
     expect(fake.calls).toHaveLength(2);
   });
 
@@ -233,15 +232,8 @@ describe('the not-found retry', () => {
     const fake = recorder(() => json(NOT_FOUND));
     const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });
 
-    const error = await transport(persistedRequest(false), new AbortController().signal).catch(
-      (caught: unknown) => caught,
-    );
-
-    expect(error).toBeInstanceOf(GraphQLHttpError);
-    if (!(error instanceof GraphQLHttpError)) {
-      throw new Error('expected a GraphQLHttpError');
-    }
-    expect(error.body).toContain('PersistedQueryNotFound');
+    const response = await transport(persistedRequest(false), new AbortController().signal);
+    expect(response).toEqual(NOT_FOUND);
     expect(fake.calls).toHaveLength(1);
   });
 
@@ -249,9 +241,8 @@ describe('the not-found retry', () => {
     const fake = recorder(() => json({ errors: [{ message: 'Kaboom' }] }));
     const transport = createFetchTransport({ url: '/graphql', fetch: fake.fetch });
 
-    await expect(
-      transport(persistedRequest(), new AbortController().signal),
-    ).rejects.toBeInstanceOf(GraphQLHttpError);
+    const response = await transport(persistedRequest(), new AbortController().signal);
+    expect(response).toEqual({ errors: [{ message: 'Kaboom' }] });
     expect(fake.calls).toHaveLength(1);
   });
 
@@ -278,7 +269,7 @@ describe('the taxonomy is unchanged', () => {
       { status: 500, body: 'server exploded' },
       { status: 200, body: 'not json' },
       { status: 200, body: '[]' },
-      { status: 200, body: JSON.stringify({ errors: [{ message: 'Kaboom' }] }) },
+      { status: 200, body: JSON.stringify({ errors: 'not an array' }) },
     ];
     const messages = await Promise.all(
       cases.flatMap((entry) =>
