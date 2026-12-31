@@ -417,32 +417,6 @@ fn field_node_count(spec: &FieldSpec) -> usize {
     own + nested + branches
 }
 
-/// Mirrors `runtime/index.ts`'s `maskField` / `ir.rs::hide_selection` for compile-time comparison.
-fn mask_field_spec(spec: &FieldSpec) -> FieldSpec {
-    let mut masked = spec.clone();
-    masked.visible = Some(false);
-    if let Some(nested) = &mut masked.selection {
-        *nested = mask_selection_spec(nested);
-    }
-    if let Some(branches) = &mut masked.abstract_fields {
-        for branch in branches.values_mut() {
-            *branch = mask_selection_spec(branch);
-        }
-    }
-    masked
-}
-
-fn mask_selection_spec(selection: &SubscriptionSelection) -> SubscriptionSelection {
-    let mut out = selection.clone();
-    for field in out.fields.values_mut() {
-        *field = mask_field_spec(field);
-    }
-    for branch in out.abstract_fields.values_mut() {
-        *branch = mask_selection_spec(branch);
-    }
-    out
-}
-
 /// True when a fragment artifact exports its `_s` selection subtree for sharing.
 fn exports_shared_selection(document: &IrDocument) -> bool {
     document.kind == ArtifactKind::Fragment && selection_field_nodes(&document.selection) >= 2
@@ -504,7 +478,9 @@ impl SharedFragmentIndex {
             for (name, spec) in document.selection.fields.iter() {
                 let count = field_node_count(spec);
                 let unmasked = field_lit(spec);
-                let masked = field_lit(&mask_field_spec(spec));
+                let mut masked_spec = spec.clone();
+                crate::ir::hide_field(&mut masked_spec);
+                let masked = field_lit(&masked_spec);
                 field_keys.push(name.to_string());
                 unmasked_fields.insert(name.to_string(), (unmasked, count));
                 masked_fields.insert(name.to_string(), (masked, count));

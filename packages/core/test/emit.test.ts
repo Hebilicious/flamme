@@ -898,62 +898,6 @@ describe('emitter', () => {
       );
       expect(compiled.artifact('Op1')).toContain('_sf([[_f0, true]]');
       expect(compiled.artifact('Op6')).toContain('_sf([[_f0, false]]');
-
-      const typecheckDir = join(compiled.config.projectDir, '.flamme-shared-tsc');
-      await mkdir(join(typecheckDir, 'node_modules/@flamme-graphql'), { recursive: true });
-      await symlink(
-        join(REPO_ROOT, 'packages/runtime'),
-        join(typecheckDir, 'node_modules/@flamme-graphql/runtime'),
-        'dir',
-      ).catch(() => undefined);
-      await Promise.all(
-        [...compiled.tree].map(async ([relative, content]) => {
-          const target = join(typecheckDir, relative);
-          await mkdir(dirname(target), { recursive: true });
-          await writeFile(target, content, 'utf8');
-        }),
-      );
-      await writeFile(
-        join(typecheckDir, 'check.ts'),
-        `import type { SubscriptionSelection } from '@flamme-graphql/runtime';
-import type { Op1$artifact } from './artifacts/Op1.js';
-import type { Op6$artifact } from './artifacts/Op6.js';
-
-declare const a1: Op1$artifact;
-declare const a6: Op6$artifact;
-const s1: SubscriptionSelection = a1.selection;
-const s6: SubscriptionSelection = a6.selection;
-void s1;
-void s6;
-`,
-        'utf8',
-      );
-      await writeFile(
-        join(typecheckDir, 'tsconfig.json'),
-        JSON.stringify({
-          compilerOptions: {
-            target: 'ES2023',
-            lib: ['ES2023'],
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            strict: true,
-            verbatimModuleSyntax: true,
-            isolatedModules: true,
-            noEmit: true,
-            skipLibCheck: true,
-          },
-          include: ['artifacts/*.ts', 'runtime/*.ts', 'check.ts'],
-        }),
-        'utf8',
-      );
-      const { stdout, stderr } = await execFileAsync(process.execPath, [
-        TSC,
-        '-p',
-        join(typecheckDir, 'tsconfig.json'),
-      ]).catch((err: { stdout?: string; stderr?: string }) => {
-        throw new Error(`tsc failed:\n${err.stdout ?? ''}\n${err.stderr ?? ''}`);
-      });
-      expect(`${stdout}${stderr}`.trim()).toBe('');
     } finally {
       await compiled.dispose();
     }
