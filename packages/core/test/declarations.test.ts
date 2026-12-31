@@ -109,7 +109,10 @@ describe('declaration sidecars', () => {
       'schema.graphql': `interface ProjectLike {
   name: String!
 }
-type GlobalProject implements ProjectLike {
+interface Named {
+  name: String!
+}
+type GlobalProject implements ProjectLike & Named {
   id: ID!
   name: String!
   projectRoot: String!
