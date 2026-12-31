@@ -56,7 +56,7 @@ import {
   warnOnPluginOrder,
 } from './options.js';
 import { rewriteFile } from './rewrite.js';
-import { ROUTES_SHIM_FILE, writeRoutes } from './routes.js';
+import { hasRoutingTree, ROUTES_SHIM_FILE, writeRoutes } from './routes.js';
 import { selectAnalyzer } from './analyzer.js';
 import {
   createPluginState,
@@ -273,9 +273,12 @@ export async function runConfigResolved(
  * (`buildStart`, `configureServer`, HMR) regenerate it from the artifacts and the write is skipped
  * when the content is identical, so this is an ordering guarantee, not a second generator.
  */
-async function ensureRoutes(state: PluginState): Promise<void> {
+async function ensureRoutes(state: PluginState, force = false): Promise<void> {
   const config = state.config;
   if (config === undefined || state.options.skipCodegen || skipGenerateEnv()) {
+    return;
+  }
+  if (!force && !hasRoutingTree(config)) {
     return;
   }
   try {
@@ -323,8 +326,22 @@ function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): 
       state.emittedFiles.set(file, content);
     }
   }
-  for (const [file, content] of run.routes.files) {
-    state.emittedFiles.set(file, content);
+  if (run.routes.files.size === 0) {
+    for (const key of state.emittedFiles.keys()) {
+      if (
+        key === 'routes.ts' ||
+        key === ROUTES_SHIM_FILE ||
+        key === 'records.ts' ||
+        key.startsWith('records/') ||
+        key.startsWith('pages/')
+      ) {
+        state.emittedFiles.delete(key);
+      }
+    }
+  } else {
+    for (const [file, content] of run.routes.files) {
+      state.emittedFiles.set(file, content);
+    }
   }
   const nextHashes = new Map<string, string>();
   const nextContentHashes = new Map<string, string>();
@@ -1197,16 +1214,32 @@ export async function runLoad(
     );
   }
   if (id === PUBLIC_ROUTES_RESOLVED_ID) {
-    return compileVirtualTs(await loadGeneratedModule(state, 'routes.ts'), 'routes.ts');
+    let source = await loadGeneratedModule(state, 'routes.ts');
+    if (source === null) {
+      await ensureRoutes(state, true);
+      source = await loadGeneratedModule(state, 'routes.ts');
+    }
+    return compileVirtualTs(source, 'routes.ts');
   }
   if (id === ROUTES_RESOLVED_ID) {
     if (isVirtualMode(state)) {
-      return compileVirtualTs(state.emittedFiles.get(ROUTES_SHIM_FILE) ?? null, ROUTES_SHIM_FILE);
+      let source = state.emittedFiles.get(ROUTES_SHIM_FILE) ?? null;
+      if (source === null) {
+        await ensureRoutes(state, true);
+        source = state.emittedFiles.get(ROUTES_SHIM_FILE) ?? null;
+      }
+      return compileVirtualTs(source, ROUTES_SHIM_FILE);
     }
     const file = runRoutesFile(state);
-    return file === undefined
-      ? null
-      : compileVirtualTs(await readFile(file, 'utf8').catch(() => null), ROUTES_SHIM_FILE);
+    if (file === undefined) {
+      return null;
+    }
+    let source = await readFile(file, 'utf8').catch(() => null);
+    if (source === null) {
+      await ensureRoutes(state, true);
+      source = await readFile(file, 'utf8').catch(() => null);
+    }
+    return compileVirtualTs(source, ROUTES_SHIM_FILE);
   }
   const memoryRel = fromMemoryId(id);
   if (memoryRel !== undefined) {

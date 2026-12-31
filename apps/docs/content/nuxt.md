@@ -7,7 +7,7 @@ slug: "nuxt"
 
 # Nuxt
 
-`@flamme-graphql/nuxt` integrates Flamme with Nuxt 5, Nitro 3, and Vue Vapor. It compiles your `.gql` files and `<fragment lang="graphql">` blocks, registers `@flamme-graphql/content-mapper` in Nuxt's generated `tsconfig.json`, isolates clients per SSR request, hydrates via Nuxt's payload, auto-imports composables, and wires `vue-router` data loaders onto Nuxt pages.
+`@flamme-graphql/nuxt` integrates Flamme with Nuxt 5, Nitro 3, and Vue Vapor. It compiles your `.gql` files and `<fragment lang="graphql">` blocks, registers `@flamme-graphql/content-mapper` and `@flamme-graphql/content-mapper/vue-plugin` (alongside `@vue/content-mapper` when installed) in Nuxt's generated `tsconfig.json`, isolates clients per SSR request, hydrates via Nuxt's payload, auto-imports composables, and wires `vue-router` data loaders onto Nuxt pages.
 
 Nuxt keeps ownership of `app/pages/` and your app registers `DataLoaderPlugin` in a Nuxt plugin, following Vue Router's [Nuxt data loaders guide](https://router.vuejs.org/data-loaders/nuxt.html).
 
@@ -127,7 +127,7 @@ const { data } = useQuery(DefaultChrome);
 
 The runtime plugin handles [Server rendering](/ssr) isolation automatically:
 
-- **Per-request client:** Creates one client per SSR request and disposes it when rendering ends, or keeps the client alive when `@defer` fragments or `@stream` lists remain pending after `app:rendered` until all incremental patches finish or the client disconnects (Node `res` `finish`/`close` or Web `Request.signal` `abort`, `FLM4021` if a loader runs outside an app context).
+- **Per-request client:** Creates one client per SSR request, serializes the cache in `app:rendered` while keeping the client readable for sibling `app:rendered` plugins (such as logging or telemetry), and disposes it at request end (Node `res` `finish`/`close`, Web `Request.signal` `abort`, or Nitro middleware response completion), or keeps the client alive when `@defer` fragments or `@stream` lists remain pending after `app:rendered` until all incremental patches finish or the client disconnects (`FLM4021` if a loader runs outside an app context).
 - **Streaming `@defer` and `@stream` SSR:** Registers an H3 v2 / Nitro 3 server middleware (`addServerHandler({ middleware: true })`) that wraps SSR HTML `Response` objects with a streaming `ReadableStream<Uint8Array>`, flushes initial shell data (including `@stream` `initialCount` items) immediately, injects CSP nonce-aware (`event.context.nonce`) `<script>` patch chunks before `</body>`, and auto-attaches `attachDeferredStream` on `app:mounted` in the browser (0 Vapor hydration warnings, 0 duplicate GraphQL requests).
 - **Zero-refetch hydration:** Serializes `client.serialize()` into `nuxtApp.payload.flamme` on `app:rendered` and hydrates synchronously before initial client navigation (**0 client requests**).
 - **Origin-safe headers:** Forwards `cookie` and `authorization` (`forwardHeaders`) through `$fetch` only to same-origin endpoints by default; allowlist external origins explicitly with `forwardHeadersTo`.
