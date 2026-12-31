@@ -53,6 +53,13 @@ async function compile(
   return compileFixture({ 'schema.graphql': await readFixtureSchema(), ...files }, extra);
 }
 
+function stripToJs(source: string): string {
+  return stripTypeScriptTypes(source)
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
 async function evaluateSelection(
   compiled: CompiledFixture,
   name: string,
@@ -1261,16 +1268,11 @@ describe('emitter', () => {
       const runtimeHelperStart = runtimeSource.indexOf('type _SelectionFields =');
       const runtimeBase =
         runtimeHelperStart >= 0 ? runtimeSource.slice(0, runtimeHelperStart) : runtimeSource;
-      const toJs = (source: string): string =>
-        stripTypeScriptTypes(source)
-          .replace(/\/\*[\s\S]*?\*\//gu, '')
-          .replace(/\s+/gu, ' ')
-          .trim();
       const compactJs = [runtimeSource, ...artifactNames.map((name) => compiled.artifact(name))]
-        .map(toJs)
+        .map(stripToJs)
         .join('\n');
       const uncompactedJs = [
-        toJs(runtimeBase),
+        stripToJs(runtimeBase),
         ...artifactNames.map((name) => {
           const doc = compiled.document(name);
           return `const artifact = ${JSON.stringify({
