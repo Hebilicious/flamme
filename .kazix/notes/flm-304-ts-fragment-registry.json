@@ -1,6 +1,6 @@
 {
   "summary": "Register .ts/.tsx/.js graphql(`fragment ...`) definitions in FlammeFragmentRegistry via .flamme/ambient.d.ts and export $unmasked types on fragment artifacts.",
-  "kind": "bugfix",
+  "kind": "fix",
   "changes": {
     "core": "patch",
     "tooling": "patch"
