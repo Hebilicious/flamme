@@ -769,22 +769,39 @@ describe('emitter', () => {
       expect(compiled.diagnostics).toEqual([]);
       const evalDir = join(compiled.config.projectDir, '.flamme-shared-eval');
       const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
-      for (const [relative, content] of compiled.tree) {
-        if (!relative.endsWith('.ts')) continue;
-        const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
-        await mkdir(dirname(target), { recursive: true });
-        const js = stripTypeScriptTypes(content)
-          .replaceAll('.js', '.mjs')
-          .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
-        await writeFile(target, js, 'utf8');
-      }
+      await Promise.all(
+        [...compiled.tree]
+          .filter(([relative]) => relative.endsWith('.ts'))
+          .map(async ([relative, content]) => {
+            const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+            await mkdir(dirname(target), { recursive: true });
+            const js = stripTypeScriptTypes(content)
+              .replaceAll('.js', '.mjs')
+              .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
+            await writeFile(target, js, 'utf8');
+          }),
+      );
 
-      const modOp1 = (await import(
-        /* @vite-ignore */ pathToFileURL(join(evalDir, 'artifacts/Op1.mjs')).href
-      )) as { default: { selection: SubscriptionSelection } };
-      const modOp6 = (await import(
-        /* @vite-ignore */ pathToFileURL(join(evalDir, 'artifacts/Op6.mjs')).href
-      )) as { default: { selection: SubscriptionSelection } };
+      const loadSelection = async (name: string): Promise<SubscriptionSelection> => {
+        const mod: unknown = await import(
+          /* @vite-ignore */ pathToFileURL(join(evalDir, `artifacts/${name}.mjs`)).href
+        );
+        if (typeof mod !== 'object' || mod === null || !('default' in mod)) {
+          throw new Error(`${name} module missing default export`);
+        }
+        const artifact: unknown = mod.default;
+        if (typeof artifact !== 'object' || artifact === null || !('selection' in artifact)) {
+          throw new Error(`${name} default export missing selection`);
+        }
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- dynamically imported generated artifact module
+        return artifact.selection as SubscriptionSelection;
+      };
+      const firstRow = (data: Record<string, unknown> | null, key: string): unknown => {
+        const list = data?.[key];
+        return Array.isArray(list) ? list[0] : undefined;
+      };
+      const op1Selection = await loadSelection('Op1');
+      const op6Selection = await loadSelection('Op6');
 
       const cache = new Cache({ defaultKeys: ['id'] });
       const payload = {
@@ -815,19 +832,19 @@ describe('emitter', () => {
       };
       cache.registerFragment('ProjectCard', compiled.document('ProjectCard').selection);
       cache.registerFragment('UserBadge', compiled.document('UserBadge').selection);
-      cache.write({ selection: modOp1.default.selection, data: payload, variables: {} });
+      cache.write({ selection: op1Selection, data: payload, variables: {} });
       const maskedRead = cache.read<Record<string, unknown>>({
-        selection: modOp1.default.selection,
+        selection: op1Selection,
         variables: {},
       });
       const unmaskedRead = cache.read<Record<string, unknown>>({
-        selection: modOp1.default.selection,
+        selection: op1Selection,
         variables: {},
         mask: false,
       });
       expect(maskedRead.partial).toBe(false);
-      expect((maskedRead.data?.['p1'] as Record<string, unknown>[])[0]).not.toHaveProperty('title');
-      expect((unmaskedRead.data?.['p1'] as Record<string, unknown>[])[0]).toMatchObject({
+      expect(firstRow(maskedRead.data, 'p1')).not.toHaveProperty('title');
+      expect(firstRow(unmaskedRead.data, 'p1')).toMatchObject({
         id: 'proj-1',
         title: 'Flamme',
         owner: { name: 'Ada', avatar: { width: 64 } },
@@ -835,25 +852,25 @@ describe('emitter', () => {
 
       const op6Cache = new Cache({ defaultKeys: ['id'] });
       op6Cache.write({
-        selection: modOp6.default.selection,
+        selection: op6Selection,
         data: { p6: payload.p1 },
         variables: {},
       });
       const op6Read = op6Cache.read<Record<string, unknown>>({
-        selection: modOp6.default.selection,
+        selection: op6Selection,
         variables: {},
       });
-      expect((op6Read.data?.['p6'] as Record<string, unknown>[])[0]).toMatchObject({
+      expect(firstRow(op6Read.data, 'p6')).toMatchObject({
         id: 'proj-1',
         title: 'Flamme',
         owner: { ' $fragments': { UserBadge: { parent: 'User:u-1', variables: {} } } },
       });
       const op6Unmasked = op6Cache.read<Record<string, unknown>>({
-        selection: modOp6.default.selection,
+        selection: op6Selection,
         variables: {},
         mask: false,
       });
-      expect((op6Unmasked.data?.['p6'] as Record<string, unknown>[])[0]).toMatchObject({
+      expect(firstRow(op6Unmasked.data, 'p6')).toMatchObject({
         id: 'proj-1',
         title: 'Flamme',
         owner: { name: 'Ada', avatar: { width: 64 } },

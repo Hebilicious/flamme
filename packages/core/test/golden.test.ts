@@ -437,15 +437,18 @@ describe('the generated tree', () => {
     const evalDir = join(compiled.config.runtimeDir, '../.flamme-eval');
     await rm(evalDir, { recursive: true, force: true });
     const runtimeEntry = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
-    for (const [relative, content] of files) {
-      if (!relative.endsWith('.ts')) continue;
-      const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
-      await mkdir(dirname(target), { recursive: true });
-      const js = stripTypeScriptTypes(content)
-        .replaceAll('.js', '.mjs')
-        .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeEntry)}`);
-      await writeFile(target, js, 'utf8');
-    }
+    await Promise.all(
+      [...files]
+        .filter(([relative]) => relative.endsWith('.ts'))
+        .map(async ([relative, content]) => {
+          const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+          await mkdir(dirname(target), { recursive: true });
+          const js = stripTypeScriptTypes(content)
+            .replaceAll('.js', '.mjs')
+            .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeEntry)}`);
+          await writeFile(target, js, 'utf8');
+        }),
+    );
     const artifacts = [...files].filter(([relative]) => relative.startsWith('artifacts/'));
     const checked = await Promise.all(
       artifacts.map(async ([relative]) => {
