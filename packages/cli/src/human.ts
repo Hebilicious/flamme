@@ -132,7 +132,9 @@ export const flammeCliOutput: CliOutput = {
         for (const entry of report.applied) {
           lines.push(`${entry.file}  ${entry.code}  ${entry.title}`);
         }
-        lines.push(...formatDiagnosticLines(report.diagnostics));
+        if (!report.dryRun) {
+          lines.push(...formatDiagnosticLines(report.diagnostics));
+        }
         if (report.applied.length === 0) {
           lines.push('flamme: no fixable diagnostics found.');
         } else if (report.dryRun) {
@@ -237,9 +239,11 @@ export const flammeCliOutput: CliOutput = {
       FailureTypeScriptUnavailable,
       (failure) => `flamme: ${failure.code}: ${failure.message}`,
     ),
-    cliFailureFormat('CompileFailed', FailureCompileFailed, (failure) =>
-      [...formatDiagnosticLines(failure.diagnostics), `flamme: ${failure.message}`].join('\n'),
-    ),
+    cliFailureFormat('CompileFailed', FailureCompileFailed, (failure) => {
+      const errors = failure.diagnostics.filter((entry) => entry.severity === 'error');
+      const shown = errors.length > 0 ? errors : failure.diagnostics;
+      return [...formatDiagnosticLines(shown), `flamme: ${failure.message}`].join('\n');
+    }),
     cliFailureFormat('NotFound', FailureNotFound, (failure) => {
       const lines = [`flamme: no ${failure.kind} named "${failure.name}".`];
       if (failure.kind === 'document' || failure.available.length > 0) {

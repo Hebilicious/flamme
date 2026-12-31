@@ -110,5 +110,13 @@ describe('flamme diff and explain cardinality', () => {
       _tag: 'GitError',
       code: 'FLM2014',
     });
+
+    await project.write('src/BadParse.gql', 'query BadParse {\n');
+    project.clear();
+    expect(await run(['diff', '--base', 'main', '--human'], project.io)).toBe(1);
+    const failedDiffHuman = project.out.join('\n');
+    expect(failedDiffHuman).toContain('error  FLM1011');
+    expect(failedDiffHuman).not.toContain('FLM1068');
+    expect(failedDiffHuman).not.toContain('src/warn.ts');
   });
 });

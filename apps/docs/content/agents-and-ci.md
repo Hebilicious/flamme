@@ -66,7 +66,7 @@ For persisted-query allowlists, commit `.flamme/persisted.json` locally (`flamme
 
 ## Typechecking and unread fragment fields (`flamme typecheck`)
 
-`flamme typecheck` (`project.typecheck`) loads the workspace's TypeScript 7.1+ (`typescript/async`) lazily as an optional peer dependency and runs both TypeScript `--noEmit` diagnostics and default-on `FLM1079` unread-fragment-field warnings in one shared session, keeping `flamme check` pure Rust.
+`flamme typecheck` (`project.typecheck`) loads TypeScript 7.1+ (`typescript/async`) lazily from the target workspace and runs both TypeScript `--noEmit` diagnostics and default-on `FLM1079` unread-fragment-field warnings in one shared session, keeping `flamme check` pure Rust.
 
 ```bash
 pnpm exec flamme typecheck
@@ -79,7 +79,7 @@ pnpm exec flamme typecheck --unread-fields-only
 - `FLM1079` is a warning (exit `0`) by default; pass `--fail-on warning` for strict CI, or `--no-unread-fields` to run TypeScript diagnostics only.
 - Pass `--include-keys` to also emit `FLM1080` info diagnostics for unread explicit cache-key and `__typename` selections.
 - Suppress an intentional unread selection on the preceding line with `# flamme-ignore-next-line FLM1079` (unmatched suppressions emit `FLM1081`).
-- Non-Vue projects, projects with `fragmentOwnership: 'off'`, or configs without `@vue/content-mapper` skip the unread-field pass cleanly and still run TypeScript diagnostics. Keep native `tsc --runExternalCode` for `--watch`, emit, and composite `tsc -b` builds.
+- Non-Vue projects and projects with `fragmentOwnership: 'off'` skip the unread-field pass cleanly and still run TypeScript diagnostics; Vue projects without `@vue/content-mapper` fail cleanly with `FLM2016`. Keep native `tsc --runExternalCode` for `--watch`, emit, and composite `tsc -b` builds.
 
 ## Applying safe quick fixes (`flamme fix`)
 

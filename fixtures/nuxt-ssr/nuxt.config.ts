@@ -36,16 +36,6 @@ export default defineNuxtConfig({
   typescript: {
     tsConfig: {
       include: ['../test/*.ts'],
-      contentMappers: [
-        {
-          package: '@vue/content-mapper',
-          extensions: ['.vue'],
-        },
-        {
-          package: '@flamme-graphql/content-mapper',
-          extensions: ['.gql', '.graphql'],
-        },
-      ],
-    } as Record<string, unknown>,
+    },
   },
 });
