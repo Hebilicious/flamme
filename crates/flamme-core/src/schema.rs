@@ -892,7 +892,6 @@ fn extend_unique_fields(
     }
 }
 
-/// Appends names not already present on `target`.
 fn extend_unique_names(target: &mut Vec<String>, incoming: impl IntoIterator<Item = String>) {
     for name in incoming {
         if !target.iter().any(|existing| existing == &name) {
