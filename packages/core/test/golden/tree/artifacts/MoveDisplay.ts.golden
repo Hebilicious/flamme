@@ -121,6 +121,20 @@ export type MoveDisplay$data = {
 	readonly " $loadingFrame"?: undefined;
 };
 
+export type MoveDisplay$unmasked = {
+	readonly __typename: "SpeciesMove";
+	readonly learned_at: number;
+	readonly method: string;
+	readonly move: {
+		readonly __typename: "Move";
+		readonly name: string;
+		readonly accuracy: number | null;
+		readonly power: number | null;
+		readonly pp: number;
+		readonly type: Type$options | null;
+	};
+};
+
 export type MoveDisplay = Artifact<'fragment', MoveDisplay$data, never, MoveDisplay$key>
 
 const document: MoveDisplay = artifact as unknown as MoveDisplay

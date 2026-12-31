@@ -791,7 +791,7 @@ fn masked_wrapped_composite_and_list_fields_do_not_leak_into_parent_types() {
 
     let parent_frag = artifact_text("ParentFrag");
     let frag_data = &parent_frag[parent_frag.find("export type ParentFrag$data").unwrap()
-        ..parent_frag.find("const document:").unwrap()];
+        ..parent_frag.find("export type ParentFrag$unmasked").unwrap()];
     for leaked in ["profile", "friends", "Record<string, never>"] {
         assert!(!frag_data.contains(leaked), "ParentFrag$data leaked `{leaked}`:\n{frag_data}");
     }

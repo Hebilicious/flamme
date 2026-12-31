@@ -156,6 +156,32 @@ export type UserFriends$data = {
 	readonly " $loadingFrame"?: undefined;
 };
 
+export type UserFriends$unmasked = {
+	readonly __typename: "User";
+	/** Injected key field: present and visible because `User` has an `id` (§3.5, §6.1). */
+	readonly id: string;
+	readonly friends: {
+		readonly __typename: "UserConnection";
+		readonly edges: ReadonlyArray<{
+			readonly __typename: "UserEdge";
+			readonly cursor: string | null;
+			readonly node: {
+				readonly __typename: "User";
+				/** Injected key field: present and visible because `User` has an `id` (§3.5, §6.1). */
+				readonly id: string;
+				readonly name: string;
+			};
+		}>;
+		readonly pageInfo: {
+			readonly __typename: "PageInfo";
+			readonly endCursor: string | null;
+			readonly hasNextPage: boolean;
+			readonly hasPreviousPage: boolean;
+			readonly startCursor: string | null;
+		};
+	};
+};
+
 export type UserFriends = Artifact<'fragment', UserFriends$data, never, UserFriends$key>
 
 const document: UserFriends = artifact as unknown as UserFriends

@@ -1993,7 +1993,9 @@ resolves to the second signature and yields `never`, so passing it to a hook is 
 wildcard-to-`any` shim, keyed by each file's actual basename (or shortest unique trailing path
 suffix when multiple folders share a basename) with both named and default exports. Sibling relative
 imports of files that share a basename across folders are typed by `@flamme-graphql/content-mapper`
-or `flamme generate --declarations` sidecars:
+or `flamme generate --declarations` sidecars. It also declares a global `interface FlammeFragmentRegistry`
+mapping fragments authored in `.ts`/`.tsx`/`.js` modules to their generated `$data`, `$unmasked`, and
+`$key` artifact types so `.gql` and `.vue` `<fragment>` spreads resolve them under `tsc`:
 
 ```ts
 declare module '*/Info.gql' {

@@ -40,6 +40,7 @@ import {
   rootOwnedPath,
   type AggregateManifestDocument,
   type ClientAmbientDeclaration,
+  type ClientFragmentRegistryDeclaration,
 } from './client-tree.js';
 import {
   artifactNameOf,
@@ -1680,6 +1681,32 @@ function isRoutingDocumentPath(
   return false;
 }
 
+const FRAGMENT_REGISTRY_ENTRY_RE =
+  /^\treadonly "[^":]+:([^"]+)": \{\n\t\treadonly owner: "([^"]+)";\n([\s\S]*?)\n\t\};$/gmu;
+
+function readClientFragmentRegistries(
+  clientName: string,
+  ambientContents: string,
+): readonly ClientFragmentRegistryDeclaration[] {
+  const entries: ClientFragmentRegistryDeclaration[] = [];
+  for (const match of ambientContents.matchAll(FRAGMENT_REGISTRY_ENTRY_RE)) {
+    const name = match[1];
+    const owner = match[2];
+    const body = match[3] ?? '';
+    if (name === undefined || owner === undefined) {
+      continue;
+    }
+    entries.push({
+      client: clientName,
+      name,
+      owner,
+      modulePath: `./${clientName}/artifacts/${name}`,
+      inlineData: body.includes('readonly inlined:'),
+    });
+  }
+  return entries;
+}
+
 /**
  * Fills one host's emit bag with every client's tree, prefixed by the client name, and collects what
  * the root synthesizer needs: the documents of the aggregate manifest and the `.gql` declarations of
@@ -1694,11 +1721,17 @@ function fillClientTree(
 ): {
   readonly documents: readonly AggregateManifestDocument[];
   readonly ambient: readonly ClientAmbientDeclaration[];
+  readonly fragmentRegistries: readonly ClientFragmentRegistryDeclaration[];
 } {
   const documents: AggregateManifestDocument[] = [];
   const ambient: ClientAmbientDeclaration[] = [];
+  const fragmentRegistries: ClientFragmentRegistryDeclaration[] = [];
   for (const entry of runs) {
+    let clientAmbient = '';
     for (const file of entry.run.response.files) {
+      if (file.path === 'ambient.d.ts') {
+        clientAmbient = file.contents;
+      }
       if (rootOwnedPath(file.path)) {
         continue;
       }
@@ -1712,6 +1745,7 @@ function fillClientTree(
       }
       setOutput(host.emit, `${entry.name}/${file.path}`, fileOutput(file));
     }
+    fragmentRegistries.push(...readClientFragmentRegistries(entry.name, clientAmbient));
     const importedFiles = new Set(
       entry.run.extraction.imports
         .map((gqlImport) => gqlImport.resolved)
@@ -1770,7 +1804,7 @@ function fillClientTree(
       });
     }
   }
-  return { documents, ambient };
+  return { documents, ambient, fragmentRegistries };
 }
 
 /** The union of every client's extraction, in client order. */
@@ -1893,7 +1927,7 @@ async function generateClients(
       cacheState[entry.name] = state;
     }
   }
-  const { documents: manifestDocuments, ambient } = fillClientTree(host, runs);
+  const { documents: manifestDocuments, ambient, fragmentRegistries } = fillClientTree(host, runs);
   await host.resolveConfig();
   await host.beforeExtract();
   await host.afterExtract(documents);
@@ -1906,7 +1940,7 @@ async function generateClients(
       }
     }
   }
-  const merged = mergeAmbient(ambient);
+  const merged = mergeAmbient(ambient, fragmentRegistries);
   diagnostics.push(...merged.diagnostics);
   host.emit.set('clients.ts', emitClientsModule(config));
   host.emit.set('index.ts', emitRootIndex());

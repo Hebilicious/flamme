@@ -103,6 +103,17 @@ export type SpeciesPreview$data = {
 	readonly " $loadingFrame"?: undefined;
 };
 
+export type SpeciesPreview$unmasked = {
+	readonly __typename: "Species";
+	readonly name: string;
+	readonly id: number;
+	readonly pokedexNumber: number;
+	readonly sprites: {
+		readonly __typename: "SpeciesSprites";
+		readonly front: string;
+	};
+};
+
 export type SpeciesPreview = Artifact<'fragment', SpeciesPreview$data, never, SpeciesPreview$key>
 
 const document: SpeciesPreview = artifact as unknown as SpeciesPreview
