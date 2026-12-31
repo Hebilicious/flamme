@@ -896,6 +896,12 @@ describe('emitter', () => {
       expect(compiled.artifact('Op6')).toContain('_sf([[_f0, false]]');
 
       const typecheckDir = join(compiled.config.projectDir, '.flamme-shared-tsc');
+      await mkdir(join(typecheckDir, 'node_modules/@flamme-graphql'), { recursive: true });
+      await symlink(
+        join(REPO_ROOT, 'packages/runtime'),
+        join(typecheckDir, 'node_modules/@flamme-graphql/runtime'),
+        'dir',
+      ).catch(() => undefined);
       await Promise.all(
         [...compiled.tree].map(async ([relative, content]) => {
           const target = join(typecheckDir, relative);
@@ -906,11 +912,13 @@ describe('emitter', () => {
       await writeFile(
         join(typecheckDir, 'check.ts'),
         `import type { SubscriptionSelection } from '@flamme-graphql/runtime';
-import { Op1$artifact } from './artifacts/Op1.js';
-import { Op6$artifact } from './artifacts/Op6.js';
+import type { Op1$artifact } from './artifacts/Op1.js';
+import type { Op6$artifact } from './artifacts/Op6.js';
 
-const s1: SubscriptionSelection = Op1$artifact.selection;
-const s6: SubscriptionSelection = Op6$artifact.selection;
+declare const a1: Op1$artifact;
+declare const a6: Op6$artifact;
+const s1: SubscriptionSelection = a1.selection;
+const s6: SubscriptionSelection = a6.selection;
 void s1;
 void s6;
 `,
@@ -920,14 +928,15 @@ void s6;
         join(typecheckDir, 'tsconfig.json'),
         JSON.stringify({
           compilerOptions: {
+            target: 'ES2023',
+            lib: ['ES2023'],
+            module: 'ESNext',
+            moduleResolution: 'bundler',
             strict: true,
+            verbatimModuleSyntax: true,
+            isolatedModules: true,
             noEmit: true,
-            module: 'NodeNext',
-            moduleResolution: 'NodeNext',
-            target: 'ES2022',
-            paths: {
-              '@flamme-graphql/runtime': [join(REPO_ROOT, 'packages/runtime/dist/index.d.ts')],
-            },
+            skipLibCheck: true,
           },
           include: ['artifacts/*.ts', 'runtime/*.ts', 'check.ts'],
         }),
@@ -937,7 +946,9 @@ void s6;
         TSC,
         '-p',
         join(typecheckDir, 'tsconfig.json'),
-      ]);
+      ]).catch((err: { stdout?: string; stderr?: string }) => {
+        throw new Error(`tsc failed:\n${err.stdout ?? ''}\n${err.stderr ?? ''}`);
+      });
       expect(`${stdout}${stderr}`.trim()).toBe('');
     } finally {
       await compiled.dispose();
