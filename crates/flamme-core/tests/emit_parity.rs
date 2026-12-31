@@ -977,3 +977,71 @@ type Query {
         "GlobalProjectCard must appear once on projects GlobalProject and once on search GlobalProject:\n{result_type}"
     );
 }
+
+#[test]
+fn operation_artifacts_share_fragment_selection_subtrees_and_drop_emitted_size() {
+    let sdl = "\
+type Avatar { id: ID! url: String! width: Int! height: Int! alt: String }
+type User { id: ID! name: String! handle: String! bio: String avatar: Avatar! }
+type Project { id: ID! title: String! description: String slug: String! owner: User! }
+type Query {
+  projectsA: [Project!]!
+  projectsB: [Project!]!
+  projectsC: [Project!]!
+  projectsD: [Project!]!
+}
+";
+    let sources = [
+        (
+            "src/UserBadge.gql",
+            "fragment UserBadge on User { id name handle bio avatar { id url width height alt } }",
+        ),
+        (
+            "src/ProjectCard.gql",
+            "fragment ProjectCard on Project { id title description slug owner { ...UserBadge } }",
+        ),
+        ("src/OpA.gql", "query OpA { projectsA { id ...ProjectCard } }"),
+        ("src/OpB.gql", "query OpB { projectsB { id ...ProjectCard } }"),
+        ("src/OpC.gql", "query OpC { projectsC { id ...ProjectCard } }"),
+        ("src/OpD.gql", "query OpD { projectsD { id ...ProjectCard @mask_disable } }"),
+    ];
+    let files: Vec<flamme_core::extract::SourceFile> = sources
+        .into_iter()
+        .map(|(relative, text)| flamme_core::extract::SourceFile {
+            relative: relative.into(),
+            absolute: format!("/project/{relative}"),
+            text: text.into(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        })
+        .collect();
+    let config = RustConfig { project_dir: "/project".into(), ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(&files, &config, &schema, CompileOptions::default());
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let file_of = |path: &str| {
+        &response
+            .files
+            .iter()
+            .find(|file| file.path == path)
+            .unwrap_or_else(|| panic!("missing {path}"))
+            .contents
+    };
+    let user_badge = file_of("artifacts/UserBadge.ts");
+    let project_card = file_of("artifacts/ProjectCard.ts");
+    let op_a = file_of("artifacts/OpA.ts");
+    let op_d = file_of("artifacts/OpD.ts");
+    let runtime_index = file_of("runtime/index.ts");
+
+    assert!(user_badge.contains("export const _s = "), "{user_badge}");
+    assert!(project_card.contains("import { _s as _f0 } from './UserBadge.js'"), "{project_card}");
+    assert!(project_card.contains("_sf([[_f0, true]],"), "{project_card}");
+    assert!(op_a.contains("import { _s as _f0 } from './ProjectCard.js'"), "{op_a}");
+    assert!(op_a.contains("_sf([[_f0, true]],"), "{op_a}");
+    assert!(!op_a.contains("\"height\":"), "OpA must not duplicate UserBadge fields:\n{op_a}");
+    assert!(op_d.contains("_sf([[_f0, false]],"), "unmasked spread shares unmasked base:\n{op_d}");
+    assert!(!op_d.contains("\"height\":"), "OpD must not duplicate UserBadge fields:\n{op_d}");
+    assert!(runtime_index.contains("export function _sf("), "{runtime_index}");
+}

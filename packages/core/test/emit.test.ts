@@ -8,9 +8,10 @@
 import { execFile } from 'node:child_process';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 
 import { Cache, type SubscriptionSelection } from '@flamme-graphql/runtime';
 import { describe, expect, it } from 'vitest';
@@ -22,6 +23,11 @@ import { compileFixture, type CompiledFixture } from './harness.js';
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const TSC = join(REPO_ROOT, 'node_modules/typescript/bin/tsc');
+
+function firstRow(data: Record<string, unknown> | null, key: string): unknown {
+  const list = data?.[key];
+  return Array.isArray(list) ? list[0] : undefined;
+}
 
 const SPECIES_SCHEMA = `type Query {
   species(id: Int!): Species
@@ -727,6 +733,167 @@ describe('emitter', () => {
           variables: {},
         }).data,
       ).toMatchObject({ wizardA: { step: 2 } });
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('shares compiled fragment selection subtrees across operations with identical runtime selection and smaller gzip bundle', async () => {
+    const schema = `
+      type Avatar { id: ID! url: String! width: Int! height: Int! alt: String }
+      type User { id: ID! name: String! handle: String! bio: String avatar: Avatar! }
+      type Project { id: ID! title: String! description: String slug: String! owner: User! }
+      type Query {
+        p1: [Project!]!
+        p2: [Project!]!
+        p3: [Project!]!
+        p4: [Project!]!
+        p5: [Project!]!
+        p6: [Project!]!
+      }
+    `;
+    const docs: Record<string, string> = {
+      'schema.graphql': schema,
+      'src/UserBadge.gql':
+        'fragment UserBadge on User { id name handle bio avatar { id url width height alt } }',
+      'src/ProjectCard.gql':
+        'fragment ProjectCard on Project { id title description slug owner { ...UserBadge } }',
+      'src/Op1.gql': 'query Op1 { p1 { id ...ProjectCard } }',
+      'src/Op2.gql': 'query Op2 { p2 { id ...ProjectCard } }',
+      'src/Op3.gql': 'query Op3 { p3 { id ...ProjectCard } }',
+      'src/Op4.gql': 'query Op4 { p4 { id ...ProjectCard } }',
+      'src/Op5.gql': 'query Op5 { p5 { id ...ProjectCard } }',
+      'src/Op6.gql': 'query Op6 { p6 { id ...ProjectCard @mask_disable } }',
+    };
+    const compiled = await compileFixture(docs, {
+      schemaPath: './schema.graphql',
+      include: ['src/**/*.gql'],
+      fragmentOwnership: 'off',
+    });
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const evalDir = join(compiled.config.projectDir, '.flamme-shared-eval');
+      const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
+      await Promise.all(
+        [...compiled.tree]
+          .filter(([relative]) => relative.endsWith('.ts'))
+          .map(async ([relative, content]) => {
+            const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+            await mkdir(dirname(target), { recursive: true });
+            const js = stripTypeScriptTypes(content)
+              .replaceAll('.js', '.mjs')
+              .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
+            await writeFile(target, js, 'utf8');
+          }),
+      );
+
+      const loadSelection = async (name: string): Promise<SubscriptionSelection> => {
+        const mod: unknown = await import(
+          /* @vite-ignore */ pathToFileURL(join(evalDir, `artifacts/${name}.mjs`)).href
+        );
+        if (typeof mod !== 'object' || mod === null || !('default' in mod)) {
+          throw new Error(`${name} module missing default export`);
+        }
+        const artifact: unknown = mod.default;
+        if (typeof artifact !== 'object' || artifact === null || !('selection' in artifact)) {
+          throw new Error(`${name} default export missing selection`);
+        }
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- dynamically imported generated artifact module
+        return artifact.selection as SubscriptionSelection;
+      };
+      const op1Selection = await loadSelection('Op1');
+      const op6Selection = await loadSelection('Op6');
+
+      const cache = new Cache({ defaultKeys: ['id'] });
+      const payload = {
+        p1: [
+          {
+            __typename: 'Project',
+            id: 'proj-1',
+            title: 'Flamme',
+            description: 'Fast GraphQL',
+            slug: 'flamme',
+            owner: {
+              __typename: 'User',
+              id: 'u-1',
+              name: 'Ada',
+              handle: 'ada',
+              bio: 'Engineer',
+              avatar: {
+                __typename: 'Avatar',
+                id: 'av-1',
+                url: 'https://a',
+                width: 64,
+                height: 64,
+                alt: 'Ada',
+              },
+            },
+          },
+        ],
+      };
+      cache.registerFragment('ProjectCard', compiled.document('ProjectCard').selection);
+      cache.registerFragment('UserBadge', compiled.document('UserBadge').selection);
+      cache.write({ selection: op1Selection, data: payload, variables: {} });
+      const maskedRead = cache.read<Record<string, unknown>>({
+        selection: op1Selection,
+        variables: {},
+      });
+      const unmaskedRead = cache.read<Record<string, unknown>>({
+        selection: op1Selection,
+        variables: {},
+        mask: false,
+      });
+      expect(maskedRead.partial).toBe(false);
+      expect(firstRow(maskedRead.data, 'p1')).not.toHaveProperty('title');
+      expect(firstRow(unmaskedRead.data, 'p1')).toMatchObject({
+        id: 'proj-1',
+        title: 'Flamme',
+        owner: { name: 'Ada', avatar: { width: 64 } },
+      });
+
+      const op6Cache = new Cache({ defaultKeys: ['id'] });
+      op6Cache.write({
+        selection: op6Selection,
+        data: { p6: payload.p1 },
+        variables: {},
+      });
+      const op6Read = op6Cache.read<Record<string, unknown>>({
+        selection: op6Selection,
+        variables: {},
+      });
+      expect(firstRow(op6Read.data, 'p6')).toMatchObject({
+        id: 'proj-1',
+        title: 'Flamme',
+        owner: { ' $fragments': { UserBadge: { parent: 'User:u-1', variables: {} } } },
+      });
+      const op6Unmasked = op6Cache.read<Record<string, unknown>>({
+        selection: op6Selection,
+        variables: {},
+        mask: false,
+      });
+      expect(firstRow(op6Unmasked.data, 'p6')).toMatchObject({
+        id: 'proj-1',
+        title: 'Flamme',
+        owner: { name: 'Ada', avatar: { width: 64 } },
+      });
+
+      const sharedSelectionText = ['Op1', 'Op2', 'Op3', 'Op4', 'Op5', 'Op6']
+        .map((name) => {
+          const text = compiled.artifact(name);
+          return text.slice(text.indexOf('"selection":'), text.indexOf('"input":'));
+        })
+        .join('\n');
+      const unsharedSelectionText = ['Op1', 'Op2', 'Op3', 'Op4', 'Op5', 'Op6']
+        .map((name) => JSON.stringify(compiled.document(name).selection, null, 4))
+        .join('\n');
+      expect(Buffer.byteLength(sharedSelectionText)).toBeLessThan(
+        Buffer.byteLength(unsharedSelectionText) * 0.5,
+      );
+      expect(gzipSync(sharedSelectionText).byteLength).toBeLessThan(
+        gzipSync(unsharedSelectionText).byteLength,
+      );
+      expect(compiled.artifact('Op1')).toContain('_sf([[_f0, true]]');
+      expect(compiled.artifact('Op6')).toContain('_sf([[_f0, false]]');
     } finally {
       await compiled.dispose();
     }

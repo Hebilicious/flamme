@@ -2483,21 +2483,26 @@ fn without_typename(selection: &SubscriptionSelection) -> SubscriptionSelection 
     }
 }
 
+/// Hides a spread's field (and its nested selections) from the parent's masked read.
+pub(crate) fn hide_field(field: &mut FieldSpec) {
+    field.visible = Some(false);
+    if let Some(nested) = &mut field.selection {
+        hide_selection(nested);
+    }
+    if let Some(branches) = &mut field.abstract_fields {
+        for branch in branches.values_mut() {
+            hide_selection(branch);
+        }
+    }
+}
+
 /// Hides a spread's fields from the parent's masked read.
 fn hide_selection(selection: &mut SubscriptionSelection) {
     for branch in selection.abstract_fields.values_mut() {
         hide_selection(branch);
     }
     for field in selection.fields.values_mut() {
-        field.visible = Some(false);
-        if let Some(nested) = &mut field.selection {
-            hide_selection(nested);
-        }
-        if let Some(branches) = &mut field.abstract_fields {
-            for branch in branches.values_mut() {
-                hide_selection(branch);
-            }
-        }
+        hide_field(field);
     }
 }
 
