@@ -29,7 +29,7 @@ import type { Cache } from './cache.js';
 import { evaluateKey } from './cache/keys.js';
 import type { GraphQLResponseError } from './client.js';
 import { evaluateValue } from './directives.js';
-import { NO_DEFERRED } from './incremental.js';
+import { NO_DEFERRED } from './deferred-lite.js';
 import { isPending } from './loading.js';
 import type { SerializedDeferredSettlement, SerializedStreamListPatch } from './ssr-stream.js';
 

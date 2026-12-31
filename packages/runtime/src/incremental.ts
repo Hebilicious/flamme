@@ -36,10 +36,10 @@ import { concreteType, selectionForWrite } from './cache/write.js';
 import { NetworkError } from './errors.js';
 import { isPending } from './loading.js';
 import { evaluateValue, isIncluded } from './directives.js';
+import { NO_DEFERRED, initialDeferredState } from './deferred-lite.js';
 import { ROOT_RECORD } from './reader.js';
 
-/** The shared empty `deferred` state; identity matters because results are compared with `Object.is`. */
-export const NO_DEFERRED: DeferredState = Object.freeze({});
+export { NO_DEFERRED, initialDeferredState };
 
 /**
  * One normalized incremental payload. `path` is response keys with numeric array indices, exactly as
@@ -98,33 +98,6 @@ export function isDeferred(
 /** The labels a document declares, whether or not they are deferred under `variables`. */
 export function deferredLabels(artifact: Artifact): readonly string[] {
   return (artifact.deferred ?? []).map((spec) => spec.label);
-}
-
-/**
- * The state to announce on the initial payload. When the server says `hasNext` every declared target
- * whose `if:` holds is `pending`; when it does not, the server answered the document in one part (a
- * server is allowed to ignore `@defer`), so every target is already `ready` and nothing is awaited.
- */
-export function initialDeferredState(
-  artifact: Artifact,
-  variables: Variables,
-  hasNext: boolean,
-): DeferredState {
-  const specs = artifact.deferred ?? [];
-  if (specs.length === 0) {
-    return NO_DEFERRED;
-  }
-  if (!hasNext) {
-    return allReady(specs);
-  }
-  const state: Record<string, DeferredStatus> = {};
-  for (const spec of specs) {
-    if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
-      continue;
-    }
-    state[spec.label] = 'pending';
-  }
-  return Object.keys(state).length === 0 ? NO_DEFERRED : Object.freeze(state);
 }
 
 /**
@@ -222,15 +195,6 @@ export function deferKeys(
     }
   }
   return { objectPath: spec.path, keys };
-}
-
-/** Every declared label, `ready`. */
-function allReady(specs: readonly DeferredSpec[]): DeferredState {
-  const state: Record<string, DeferredStatus> = {};
-  for (const spec of specs) {
-    state[spec.label] = 'ready';
-  }
-  return Object.freeze(state);
 }
 
 /**

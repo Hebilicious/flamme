@@ -94,7 +94,7 @@ interface IncrementalPatch {
 
 ### `INCREMENTAL_ACCEPT`
 
-`const` · `src/network/incremental.ts`
+`const` · `src/network/accept.ts`
 
 ```ts
 const INCREMENTAL_ACCEPT = "multipart/mixed; deferSpec=20220824, application/json";
@@ -102,7 +102,7 @@ const INCREMENTAL_ACCEPT = "multipart/mixed; deferSpec=20220824, application/jso
 
 ### `isMultipart`
 
-`function` · `src/network/incremental.ts`
+`function` · `src/network/accept.ts`
 
 ```ts
 function isMultipart(response: Response): boolean;
@@ -162,7 +162,7 @@ function resolveRefetchArtifact(artifact: Artifact): Promise<Artifact<"query"> |
 
 ### `isClientDeferredReference`
 
-`function` · `src/missing.ts`
+`function` · `src/deferred-lite.ts`
 
 ```ts
 function isClientDeferredReference(reference: FragmentReference): boolean;
@@ -2159,10 +2159,10 @@ class Cache {
   readonly config: CacheConfig;
   readonly scope: string;
   readonly storage: InMemoryStorage;
-  readonly lists: ListManager;
   readonly subscriptions: CacheSubscriptions;
   readonly stale: StaleManager;
   readonly gc: GarbageCollector;
+  get lists(): ListManager;
   get onListenerError(): ((error: unknown, key: FragmentKey) => void) | undefined;
   set onListenerError(hook: ((error: unknown, key: FragmentKey) => void) | undefined);
   constructor(config: CacheConfig, clock?: () => number);
@@ -2306,7 +2306,7 @@ function countPage(cache: PageCache, artifact: Artifact, variables: Variables): 
 
 ### `cursorHandlers`
 
-`function` · `src/cache/pages.ts`
+`function` · `src/cache/index.ts`
 
 ```ts
 function cursorHandlers(
@@ -2322,7 +2322,7 @@ function cursorHandlers(
 
 ### `offsetHandlers`
 
-`function` · `src/cache/pages.ts`
+`function` · `src/cache/index.ts`
 
 ```ts
 function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers;

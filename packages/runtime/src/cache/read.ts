@@ -20,12 +20,12 @@ import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
 import { evaluateValue, isDeferActive, isIncluded, whenSatisfied } from '../directives.js';
 import { markLoadingFrame, PendingValue } from '../loading.js';
 import { fragmentKey } from '../mask.js';
-import { isClientDeferredReference, markClientDeferredReference } from '../missing.js';
+import { isClientDeferredReference, markClientDeferredReference } from '../deferred-lite.js';
 import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
 import { mergeScalars, unmarshalScalarValue, type ScalarCodecs } from '../scalars.js';
 import type { FieldRef, ReadContext } from './internal.js';
 import { asRecord, evaluateKey, isRecord, keyFieldsForType } from './keys.js';
-import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './lists.js';
+import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './list-keys.js';
 
 /** The mutable state of one read, including how to collect dependencies. */
 interface ReadState {
@@ -278,6 +278,29 @@ function checkRecordComplete(
   return checkSpreadsComplete(context, selection, recordId, variables, top, stepsFromConnection);
 }
 
+/** Reads known `@list` member ids without forcing `ListManager` initialization in cold browser-prod reads. */
+function readKnownListIds(
+  context: ReadContext,
+  name: string,
+  top?: CacheLayer,
+): readonly RecordId[] | null {
+  const lists = context.listsIfLoaded === undefined ? context.lists : context.listsIfLoaded;
+  if (lists !== null) {
+    return lists.knownIds(name, top);
+  }
+  const resolved = context.storage.resolve(listRecordId(name), LIST_IDS_FIELD, top);
+  if (!resolved.found || !Array.isArray(resolved.value)) {
+    return null;
+  }
+  const ids: RecordId[] = [];
+  for (const entry of resolved.value) {
+    if (typeof entry === 'string') {
+      ids.push(entry);
+    }
+  }
+  return ids;
+}
+
 function checkFieldComplete(
   context: ReadContext,
   spec: FieldSpec,
@@ -288,7 +311,7 @@ function checkFieldComplete(
 ): boolean {
   const nextStep = nextSteps(stepsFromConnection, spec);
   if (spec.list !== undefined && !spec.list.connection) {
-    const ids = context.lists.knownIds(spec.list.name, top);
+    const ids = readKnownListIds(context, spec.list.name, top);
     if (ids === null) {
       return false;
     }
@@ -1361,7 +1384,7 @@ function readListField(
   ) {
     state.optimisticTouched = true;
   }
-  const ids = state.context.lists.knownIds(list.name);
+  const ids = readKnownListIds(state.context, list.name, state.top);
   if (ids === null) {
     return MISSING;
   }
@@ -1601,14 +1624,18 @@ function readInlineField(
     }
     if (Array.isArray(value) && value.some((entry) => entry === null || isRecord(entry))) {
       state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
-      const ids = state.context.lists.knownIds(spec.list.name, state.top);
+      const ids = readKnownListIds(state.context, spec.list.name, state.top);
       if (ids === null) {
         return MISSING;
       }
+      const loadedLists =
+        state.context.listsIfLoaded === undefined
+          ? state.context.lists
+          : state.context.listsIfLoaded;
       const combined =
         ids.length === 0 && !value.some((entry) => typeof entry === 'string')
           ? value
-          : reconcileMixedList(state.context.lists, spec.list.name, value, ids, state.top);
+          : reconcileMixedList(loadedLists, spec.list.name, value, ids, state.top);
       const inline = readElementArray(state, spec, combined, ownerRecordId, previous);
       return {
         ...inline,
@@ -1626,16 +1653,24 @@ function readInlineField(
   return readInline(state, spec, value, ownerRecordId, previous);
 }
 
+const EMPTY_INSERT_POSITIONS: {
+  readonly first: ReadonlySet<RecordId>;
+  readonly last: ReadonlySet<RecordId>;
+} = {
+  first: new Set<RecordId>(),
+  last: new Set<RecordId>(),
+};
+
 /** Reconciles an inline array containing keyed ids and inline/null entries against live list order. */
 function reconcileMixedList(
-  lists: ReadContext['lists'],
+  lists: ReadContext['lists'] | null,
   name: string,
   stored: readonly unknown[],
   ids: readonly RecordId[],
   top: CacheLayer | undefined,
 ): readonly unknown[] {
   const liveSet = new Set(ids);
-  const positions = lists.insertPositions(name, top);
+  const positions = lists === null ? EMPTY_INSERT_POSITIONS : lists.insertPositions(name, top);
   const anchored = new Set(
     stored.filter(
       (entry): entry is RecordId =>

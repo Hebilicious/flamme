@@ -37,13 +37,11 @@ import {
   responseKeyFor,
 } from './cache/keys.js';
 import { evaluateArguments } from './cache/read.js';
-import {
-  clientMissingBatcher,
-  isClientDisposed,
-  type Client,
-  type GraphQLResponseError,
-  type ResolvedPersistedQueryConfig,
-  type TransportRequest,
+import type {
+  Client,
+  GraphQLResponseError,
+  ResolvedPersistedQueryConfig,
+  TransportRequest,
 } from './client.js';
 import {
   allocateCorrelationId,
@@ -53,7 +51,14 @@ import {
   type RequestOutcomeKind,
 } from './causality.js';
 import { devWarn } from './dev.js';
+import {
+  activeClientDeferredSpecs,
+  isClientDeferredReference,
+  markClientDeferredReference,
+} from './deferred-lite.js';
 import { isIncluded } from './directives.js';
+
+export { activeClientDeferredSpecs, isClientDeferredReference, markClientDeferredReference };
 import { isPending } from './loading.js';
 import { isPersistedQueryMiss } from './network/transport.js';
 import { ROOT_RECORD } from './reader.js';
@@ -65,8 +70,6 @@ declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 const DEV =
   (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
   (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
-
-const clientDeferredReferences = new WeakSet<FragmentReference>();
 
 interface PendingJoinTrace {
   readonly operationName: string;
@@ -122,17 +125,6 @@ function emitMissingTrace(
     durationMs: Math.max(0, params.endedAt - params.startedAt),
     errors: params.errors ?? [],
   });
-}
-
-/** Tags a fragment reference produced by a client-mode `@defer` spread (`defer: 'client'`). */
-export function markClientDeferredReference(reference: FragmentReference): FragmentReference {
-  clientDeferredReferences.add(reference);
-  return reference;
-}
-
-/** `true` when `reference` came from a client-mode `@defer` spread (`defer: 'client'`). */
-export function isClientDeferredReference(reference: FragmentReference): boolean {
-  return clientDeferredReferences.has(reference);
 }
 
 /** Missing subset of a fragment's selection for one cached record. */
@@ -730,6 +722,7 @@ function attributeGroupErrors(
  */
 export class MissingFieldBatcher {
   readonly #client: Client;
+  readonly #isDisposed: () => boolean;
   #state: BatcherState = 'idle';
   #resetGeneration = 0;
   #seq = 0;
@@ -740,8 +733,9 @@ export class MissingFieldBatcher {
   readonly #warned = new Set<string>();
   readonly #controllers = new Set<AbortController>();
 
-  constructor(client: Client) {
+  constructor(client: Client, isDisposed: () => boolean = () => false) {
     this.#client = client;
+    this.#isDisposed = isDisposed;
   }
 
   /**
@@ -1076,7 +1070,7 @@ export class MissingFieldBatcher {
   #isStaleBatch(epoch: number, generation: number, signal: AbortSignal): boolean {
     return (
       this.#state === 'disposed' ||
-      isClientDisposed(this.#client) ||
+      this.#isDisposed() ||
       signal.aborted ||
       generation !== this.#resetGeneration ||
       this.#client.cache.dataEpoch !== epoch
@@ -1688,30 +1682,10 @@ export function resolveRetryableDeferredTarget(
   return { spec, companion, refs };
 }
 
-/**
- * Returns every client-mode `@defer` target of `artifact`.
- *
- * Non-static-false `@defer` spreads are stripped from the wire operation in `defer: 'client'`
- * mode, so even when a dynamic `if: $cond` evaluates to `false` at runtime the companion still
- * fetches the spread rather than losing its selection.
- */
-export function activeClientDeferredSpecs(artifact: Artifact): readonly DeferredSpec[] {
-  const deferred = artifact.deferred;
-  if (deferred === undefined || deferred.length === 0) {
-    return [];
-  }
-  return deferred.filter(
-    (spec) =>
-      spec.client === true &&
-      spec.fragment !== undefined &&
-      (artifact.kind === 'fragment' || spec.ownerFragment === undefined) &&
-      artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined,
-  );
-}
-
 /** Fetches one client-mode `@defer` target across all records at its path in a single batch. */
 export async function fetchClientDeferredSpec(
   client: Client,
+  batcher: MissingFieldBatcher,
   queryArtifact: Artifact,
   spec: DeferredSpec,
   variables: Variables,
@@ -1730,7 +1704,6 @@ export async function fetchClientDeferredSpec(
   if (refs.length === 0) {
     return { errors: [] };
   }
-  const batcher = clientMissingBatcher(client);
   const perRef = await Promise.all(
     refs.map((reference) =>
       batcher.enqueue(

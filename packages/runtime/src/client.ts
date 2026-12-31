@@ -23,20 +23,27 @@ import type {
 } from './artifact.js';
 import { Cache, type CacheGcConfig, type ConnectionSnapshot } from './cache.js';
 import { keyFieldsForType } from './cache/keys.js';
-import { NULL_PAGE_INFO } from './cache/pages.js';
+import { NULL_PAGE_INFO } from './cache/page-lite.js';
+import { evaluateValue } from './directives.js';
 import type { IncrementalPatch } from './incremental.js';
-import { NO_DEFERRED } from './incremental.js';
+import { NO_DEFERRED } from './deferred-lite.js';
 import { createQueryLifecycle, sendMutation } from './lifecycle.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
 import { markCompleteSnapshot } from './complete.js';
 import { isLoadingFrame, isPending } from './loading.js';
 import type { ClientPlugin } from './pipeline.js';
+import { requestStateOf } from './pipeline.js';
 import type { QueryResult } from './result.js';
 import type { HydrateOptions, SerializedCache, SerializedChanges } from './serialize.js';
 import { DocumentStore } from './store.js';
 import { DisposalStack } from './disposal.js';
 import { RequestRegistry, resolveCachePolicy, stableStringify } from './requests.js';
-import { cachePlugin, fetchPlugin, throwOnError, defaultPlugins } from './plugins/index.js';
+import { cachePlugin } from './plugins/cache.js';
+import { fetchPlugin } from './plugins/fetch.js';
+import { fragmentPlugin } from './plugins/fragment.js';
+import { mutationPlugin } from './plugins/mutation.js';
+import { queryPlugin } from './plugins/query.js';
+import { throwOnError } from './plugins/throwOnError.js';
 import {
   readDocument,
   reportPartial,
@@ -46,36 +53,71 @@ import {
   type DocumentRead,
 } from './reader.js';
 import { FragmentStatusTracker, type FragmentStatus } from './fragment-status.js';
-import {
+import type {
   DeferredOccurrenceTracker,
-  type FragmentDeferredSnapshot,
-  type SerializedDeferredOccurrence,
+  FragmentDeferredSnapshot,
+  SerializedDeferredOccurrence,
 } from './deferred-tracker.js';
-import {
-  createSsrDeferredStream,
-  type SerializedStreamPatch,
-  type SsrDeferredStream,
-  type SsrStreamOptions,
-} from './ssr-stream.js';
+import type { SerializedStreamPatch, SsrDeferredStream, SsrStreamOptions } from './ssr-stream.js';
 import { deriveVariables, marshalInputs } from './variables.js';
 import type { ScalarCodecs } from './scalars.js';
 import { fragmentKey, fragmentSubscriptionKey, isFragmentRef } from './mask.js';
 import { ClientDisposedError, FlammeRuntimeError, NetworkError } from './errors.js';
 import { devWarn } from './dev.js';
 import { hasTraceObservers, type RequestCause } from './causality.js';
+import type { MissingFieldBatcher } from './missing.js';
+import {
+  syncCreateSsrDeferredStream,
+  syncDeferredTrackerCtor,
+  syncMissingModule,
+} from './sync-fallbacks.js';
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
 const DEV =
   (import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV ??
   (typeof process === 'undefined' || !process.env || process.env.NODE_ENV !== 'production');
-import {
-  extractKeyValue,
-  missingFieldCount,
-  MissingFieldBatcher,
-  resolveDeferredTargetRefs,
-  resolveRetryableDeferredTarget,
-} from './missing.js';
+
+type ViteImportMeta = ImportMeta & {
+  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+};
+
+const BROWSER_PROD =
+  (import.meta as ViteImportMeta).env?.PROD === true &&
+  (import.meta as ViteImportMeta).env?.SSR === false;
+
+type MissingModule = ReturnType<typeof syncMissingModule>;
+
+let cachedMissingModule: MissingModule | null = null;
+let cachedDeferredTrackerCtor: (new () => DeferredOccurrenceTracker) | null = null;
+
+function getMissingModuleSync(): MissingModule | null {
+  if (cachedMissingModule !== null) {
+    return cachedMissingModule;
+  }
+  if (!BROWSER_PROD) {
+    cachedMissingModule = syncMissingModule();
+    return cachedMissingModule;
+  }
+  return null;
+}
+
+/** Loads `./missing.js` on demand and caches it for synchronous retry-capability checks. */
+export async function loadMissingModule(): Promise<MissingModule> {
+  const existing = getMissingModuleSync();
+  if (existing !== null) {
+    return existing;
+  }
+  const mod = await import('./missing.js');
+  cachedMissingModule = mod;
+  return mod;
+}
+
+const IDLE_FRAGMENT_DEFERRED: FragmentDeferredSnapshot = Object.freeze({
+  deferred: NO_DEFERRED,
+  hasNext: false,
+  errors: null,
+});
 
 export interface TransportRequest {
   /** `artifact.raw` — the operation plus its transitive fragments, already printed. */
@@ -313,18 +355,33 @@ export class Client {
     const stores = new Set<DocumentStore>();
     const cleanups = new Set<() => void>();
     const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
-    const missingBatcher = new MissingFieldBatcher(this);
     const fragmentStatus = new FragmentStatusTracker();
-    const deferredTracker = new DeferredOccurrenceTracker();
     const windowRefetch = createWindowRefetchCoordinator({
       client: this,
       stores,
       storePolicies,
     });
+    const internals: ClientInternals = {
+      requests,
+      stack: new DisposalStack(),
+      stores,
+      cleanups,
+      storePolicies,
+      windowRefetch,
+      missingBatcher: null,
+      fragmentStatus,
+      deferredTracker: null,
+      pendingTrackerAttachers: new Set(),
+      pendingHydrateDeferred: [],
+      pendingStreamPatches: [],
+      disposed: false,
+    };
     cache.onDataCleared(() => {
-      missingBatcher.reset();
+      internals.missingBatcher?.reset();
       fragmentStatus.clear();
-      deferredTracker.clear();
+      internals.deferredTracker?.clear();
+      internals.pendingHydrateDeferred.length = 0;
+      internals.pendingStreamPatches.length = 0;
       requests.abortAll();
       for (const store of Array.from(stores)) {
         store.clearRetainedData();
@@ -333,18 +390,7 @@ export class Client {
         }
       }
     });
-    clientInternals.set(this, {
-      requests,
-      stack: new DisposalStack(),
-      stores,
-      cleanups,
-      storePolicies,
-      windowRefetch,
-      missingBatcher,
-      fragmentStatus,
-      deferredTracker,
-      disposed: false,
-    });
+    clientInternals.set(this, internals);
     Object.defineProperty(this, CLIENT_TARGET, {
       get: () => this,
       enumerable: false,
@@ -746,11 +792,37 @@ export class Client {
     reference: FragmentReference | null | undefined,
   ): FragmentDeferredSnapshot {
     assertAlive(this, 'fragmentDeferredState');
-    return internalsOf(this, 'fragmentDeferredState').deferredTracker.statusForFragment(
-      this.cache,
-      artifact,
-      reference,
-    );
+    const specs = artifact.deferred;
+    if (
+      specs === undefined ||
+      specs.length === 0 ||
+      reference === null ||
+      reference === undefined
+    ) {
+      return IDLE_FRAGMENT_DEFERRED;
+    }
+    const tracker = getDeferredTrackerSync(this);
+    if (tracker !== null) {
+      return tracker.statusForFragment(this.cache, artifact, reference);
+    }
+    const deferred: Record<string, DeferredStatus> = {};
+    let hasNext = false;
+    for (const spec of specs) {
+      if (
+        spec.client === true &&
+        (spec.if === undefined || evaluateValue(spec.if, reference.variables) !== false)
+      ) {
+        deferred[spec.label] = 'pending';
+        hasNext = true;
+      } else {
+        deferred[spec.label] = 'ready';
+      }
+    }
+    return Object.freeze({
+      deferred: Object.freeze(deferred),
+      hasNext,
+      errors: null,
+    });
   }
 
   /** Subscribes to per-occurrence deferred state changes for one fragment reference. */
@@ -760,11 +832,11 @@ export class Client {
     listener: (snapshot: FragmentDeferredSnapshot) => void,
   ): () => void {
     assertAlive(this, 'subscribeFragmentDeferred');
-    const tracker = internalsOf(this, 'subscribeFragmentDeferred').deferredTracker;
-    const emit = (): void => {
-      listener(tracker.statusForFragment(this.cache, artifact, reference));
-    };
-    return tracker.subscribe(reference.parent, emit);
+    return subscribeWhenTrackerReady(internalsOf(this, 'subscribeFragmentDeferred'), (tracker) =>
+      tracker.subscribe(reference.parent, () => {
+        listener(tracker.statusForFragment(this.cache, artifact, reference));
+      }),
+    );
   }
 
   /** Fetches active client-mode `@defer` spreads owned by a fragment artifact on `reference.parent`. */
@@ -773,8 +845,21 @@ export class Client {
     reference: FragmentReference,
   ): Promise<void> {
     assertAlive(this, 'fetchFragmentDeferred');
-    const internals = internalsOf(this, 'fetchFragmentDeferred');
-    const tracker = internals.deferredTracker;
+    const hasClientSpecs = artifact.deferred?.some(
+      (spec) =>
+        spec.client === true &&
+        spec.fragment !== undefined &&
+        artifact.clientDeferredArtifacts?.[spec.fragment] !== undefined,
+    );
+    if (hasClientSpecs !== true) {
+      return;
+    }
+    const tracker = getDeferredTrackerSync(this) ?? (await ensureClientDeferredTracker(this));
+    const batcher = getMissingBatcherSync(this) ?? (await ensureClientMissingBatcher(this));
+    const missing = getMissingModuleSync() ?? (await loadMissingModule());
+    if (isClientDisposed(this)) {
+      return;
+    }
     const basePath = reference.deferredOccurrence?.path;
     const parentRequestId = reference.deferredOccurrence?.requestId;
     const entryPathOf = (specPath: readonly (string | number)[]): readonly (string | number)[] =>
@@ -801,7 +886,6 @@ export class Client {
     if (specs.length === 0) {
       return;
     }
-    const batcher = internals.missingBatcher;
     const requestId = tracker.allocateRequestId();
     const announcements = specs.map((spec) => ({
       path: entryPathOf(spec.path),
@@ -822,7 +906,7 @@ export class Client {
           return;
         }
         const entryPath = entryPathOf(spec.path);
-        const targetRefs = resolveDeferredTargetRefs(
+        const targetRefs = missing.resolveDeferredTargetRefs(
           this.cache,
           artifact,
           spec,
@@ -835,7 +919,7 @@ export class Client {
             : [{ parent: reference.parent, variables: reference.variables }];
         try {
           const missingBefore = refsToFetch.reduce(
-            (total, ref) => total + missingFieldCount(this.cache, companion, ref),
+            (total, ref) => total + missing.missingFieldCount(this.cache, companion, ref),
             0,
           );
           const perRef = await Promise.all(
@@ -851,7 +935,7 @@ export class Client {
           );
           const errors = perRef.flat();
           const missingAfter = refsToFetch.reduce(
-            (total, ref) => total + missingFieldCount(this.cache, companion, ref),
+            (total, ref) => total + missing.missingFieldCount(this.cache, companion, ref),
             0,
           );
           const failedDelivery = missingAfter > 0 && missingAfter >= missingBefore;
@@ -879,8 +963,12 @@ export class Client {
     if (reference === null || reference === undefined) {
       return false;
     }
+    const missing = getMissingModuleSync();
+    if (missing === null) {
+      return false;
+    }
     return (
-      resolveRetryableDeferredTarget(
+      missing.resolveRetryableDeferredTarget(
         this.cache,
         artifact,
         reference.parent,
@@ -902,10 +990,16 @@ export class Client {
     options?: { readonly signal?: AbortSignal },
   ): Promise<void> {
     assertAlive(this, 'retryFragmentDeferred');
-    if (options?.signal?.aborted === true) {
+    const signal = options?.signal;
+    const isAborted = (): boolean => signal?.aborted === true;
+    if (isAborted()) {
       return;
     }
-    const resolved = resolveRetryableDeferredTarget(
+    const missing = getMissingModuleSync() ?? (await loadMissingModule());
+    if (isClientDisposed(this) || isAborted()) {
+      return;
+    }
+    const resolved = missing.resolveRetryableDeferredTarget(
       this.cache,
       artifact,
       reference.parent,
@@ -915,9 +1009,11 @@ export class Client {
     if (resolved === null) {
       return;
     }
-    const internals = internalsOf(this, 'retryFragmentDeferred');
-    const tracker = internals.deferredTracker;
-    const batcher = internals.missingBatcher;
+    const tracker = getDeferredTrackerSync(this) ?? (await ensureClientDeferredTracker(this));
+    const batcher = getMissingBatcherSync(this) ?? (await ensureClientMissingBatcher(this));
+    if (isClientDisposed(this) || isAborted()) {
+      return;
+    }
     const basePath = reference.deferredOccurrence?.path;
     const parentRequestId = reference.deferredOccurrence?.requestId;
     const entryPath: readonly (string | number)[] =
@@ -949,6 +1045,7 @@ export class Client {
     await runDeferredRetryFetch({
       cache: this.cache,
       batcher,
+      missingFieldCount: missing.missingFieldCount,
       companion: resolved.companion,
       refs: resolved.refs,
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -975,9 +1072,13 @@ export class Client {
   /** `true` when query-owned `@defer` `label` can be retried individually via its refetch companion. */
   canRetryQueryDeferred(artifact: Artifact<'query'>, variables: Variables, label: string): boolean {
     assertAlive(this, 'canRetryQueryDeferred');
+    const missing = getMissingModuleSync();
+    if (missing === null) {
+      return false;
+    }
     const resolvedVariables = marshalQueryVariables(artifact, variables, this.config.scalars);
     return (
-      resolveRetryableDeferredTarget(
+      missing.resolveRetryableDeferredTarget(
         this.cache,
         artifact,
         ROOT_RECORD,
@@ -1000,11 +1101,17 @@ export class Client {
     options?: { readonly signal?: AbortSignal },
   ): Promise<void> {
     assertAlive(this, 'retryQueryDeferred');
-    if (options?.signal?.aborted === true) {
+    const signal = options?.signal;
+    const isAborted = (): boolean => signal?.aborted === true;
+    if (isAborted()) {
+      return;
+    }
+    const missing = getMissingModuleSync() ?? (await loadMissingModule());
+    if (isClientDisposed(this) || isAborted()) {
       return;
     }
     const resolvedVariables = marshalQueryVariables(artifact, variables, this.config.scalars);
-    const resolved = resolveRetryableDeferredTarget(
+    const resolved = missing.resolveRetryableDeferredTarget(
       this.cache,
       artifact,
       ROOT_RECORD,
@@ -1014,9 +1121,11 @@ export class Client {
     if (resolved === null) {
       return;
     }
-    const internals = internalsOf(this, 'retryQueryDeferred');
-    const batcher = internals.missingBatcher;
-    const tracker = internals.deferredTracker;
+    const batcher = getMissingBatcherSync(this) ?? (await ensureClientMissingBatcher(this));
+    const tracker = getDeferredTrackerSync(this) ?? (await ensureClientDeferredTracker(this));
+    if (isClientDisposed(this) || isAborted()) {
+      return;
+    }
     const queryKey = `${artifact.hash}::${stableStringify(resolvedVariables)}`;
 
     for (const ref of resolved.refs) {
@@ -1084,6 +1193,7 @@ export class Client {
     await runDeferredRetryFetch({
       cache: this.cache,
       batcher,
+      missingFieldCount: missing.missingFieldCount,
       companion: resolved.companion,
       refs: resolved.refs,
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -1144,26 +1254,33 @@ export class Client {
   /** Serializes still-pending `@defer` occurrences for SSR-to-browser handoff. */
   serializePendingDeferred(): readonly SerializedDeferredOccurrence[] {
     assertAlive(this, 'serializePendingDeferred');
-    return internalsOf(this, 'serializePendingDeferred').deferredTracker.serializePending();
+    return internalsOf(this, 'serializePendingDeferred').deferredTracker?.serializePending() ?? [];
   }
 
   /** Hydrates SSR-pending `@defer` and `@stream` occurrences so the browser sees them as `'pending'` until settled. */
   hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void {
     assertAlive(this, 'hydratePendingDeferred');
-    internalsOf(this, 'hydratePendingDeferred').deferredTracker.hydratePending(entries);
-    if (entries !== undefined) {
-      for (const entry of entries) {
-        if (
-          typeof entry === 'object' &&
-          entry !== null &&
-          entry.kind === 'list' &&
-          typeof entry.recordId === 'string' &&
-          typeof entry.fieldKey === 'string'
-        ) {
-          this.cache.trackSsrStreamList(entry.recordId, entry.fieldKey);
-        }
+    if (entries === undefined || entries.length === 0) {
+      return;
+    }
+    for (const entry of entries) {
+      if (
+        typeof entry === 'object' &&
+        entry !== null &&
+        entry.kind === 'list' &&
+        typeof entry.recordId === 'string' &&
+        typeof entry.fieldKey === 'string'
+      ) {
+        this.cache.trackSsrStreamList(entry.recordId, entry.fieldKey);
       }
     }
+    const tracker = getDeferredTrackerSync(this);
+    if (tracker !== null) {
+      tracker.hydratePending(entries);
+      return;
+    }
+    internalsOf(this, 'hydratePendingDeferred').pendingHydrateDeferred.push(entries);
+    void ensureClientDeferredTracker(this).catch(() => undefined);
   }
 
   /**
@@ -1173,11 +1290,14 @@ export class Client {
    */
   createSsrStream(options?: SsrStreamOptions): SsrDeferredStream {
     assertAlive(this, 'createSsrStream');
-    return createSsrDeferredStream(
-      this,
-      internalsOf(this, 'createSsrStream').deferredTracker,
-      options,
-    );
+    if (BROWSER_PROD) {
+      throw new Error('Client.createSsrStream() is only available during server-side rendering.');
+    }
+    const tracker = getDeferredTrackerSync(this);
+    if (tracker === null) {
+      throw new Error('Client.createSsrStream() requires DeferredOccurrenceTracker.');
+    }
+    return syncCreateSsrDeferredStream(this, tracker, options);
   }
 
   /**
@@ -1190,59 +1310,13 @@ export class Client {
     if (typeof patch !== 'object' || patch === null || patch.v !== 2) {
       return;
     }
-    const tracker = internalsOf(this, 'applyStreamPatch').deferredTracker;
-    const hasStreamItems = patch.streamItems !== undefined && patch.streamItems.length > 0;
-    const hasCacheDelta =
-      patch.records !== undefined ||
-      patch.links !== undefined ||
-      patch.lists !== undefined ||
-      patch.pages !== undefined ||
-      hasStreamItems;
-    const preExistingLists: (readonly [string, string])[] = [];
-    if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
-      const base = this.cache.storage.baseLayer();
-      for (const entry of patch.pendingDeferred) {
-        if (
-          entry.kind === 'list' &&
-          typeof entry.recordId === 'string' &&
-          typeof entry.fieldKey === 'string' &&
-          this.cache.storage.has(entry.recordId, entry.fieldKey, base)
-        ) {
-          preExistingLists.push([entry.recordId, entry.fieldKey]);
-        }
-      }
+    const tracker = getDeferredTrackerSync(this);
+    if (tracker === null) {
+      internalsOf(this, 'applyStreamPatch').pendingStreamPatches.push({ patch, options });
+      void ensureClientDeferredTracker(this).catch(() => undefined);
+      return;
     }
-    if (hasCacheDelta) {
-      this.cache.applyStreamDelta(
-        {
-          ...(patch.records === undefined ? {} : { records: patch.records }),
-          ...(patch.links === undefined ? {} : { links: patch.links }),
-          ...(patch.lists === undefined ? {} : { lists: patch.lists }),
-          ...(patch.pages === undefined ? {} : { pages: patch.pages }),
-          ...(hasStreamItems ? { streamItems: patch.streamItems } : {}),
-          ...(patch.fetchedAt === undefined ? {} : { fetchedAt: patch.fetchedAt }),
-        },
-        options,
-      );
-    }
-    if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
-      for (const [recordId, fieldKey] of preExistingLists) {
-        this.cache.trackSsrStreamList(recordId, fieldKey, { browserOwned: true });
-      }
-      this.hydratePendingDeferred(patch.pendingDeferred);
-    }
-    tracker.applyStreamedSettlements(patch.deferred, patch.hasNext);
-    for (const settlement of patch.deferred) {
-      if (settlement.fieldKey !== undefined) {
-        this.cache.releaseSsrStreamList(settlement.recordId, settlement.fieldKey);
-      }
-    }
-    if (!patch.hasNext) {
-      this.cache.clearSsrStreamLists();
-    }
-    if (hasCacheDelta) {
-      this.cache.flush();
-    }
+    applyStreamPatchWithTracker(this, tracker, patch, options);
   }
 
   /** The masked cache read of a document, as a `QueryResult` a composable can seed from. */
@@ -1251,8 +1325,8 @@ export class Client {
     const resolved = marshalInputs(artifact, variables, this.config.scalars);
     const tracker = internalsOf(this, 'readQuery').deferredTracker;
     const queryKey = `${artifact.hash}::${stableStringify(resolved)}`;
-    const activeRequestId = tracker.queryRequestId(queryKey);
-    const hydratedRequestId = tracker.hydratedRequestId();
+    const activeRequestId = tracker?.queryRequestId(queryKey);
+    const hydratedRequestId = tracker?.hydratedRequestId();
     const deferredRequestId = activeRequestId ?? hydratedRequestId;
     const read = readDocument<TData>(
       this.cache,
@@ -1270,7 +1344,8 @@ export class Client {
       artifactName: artifact.name,
     });
     const base = cachedResult({ ...read, data: exposed.data }, resolved, partialOk);
-    const queryDeferred = tracker.statusForQuery(this.cache, artifact, resolved, queryKey);
+    const queryDeferred =
+      tracker === null ? null : tracker.statusForQuery(this.cache, artifact, resolved, queryKey);
     if (queryDeferred === null) {
       return base;
     }
@@ -1352,7 +1427,7 @@ export class Client {
 
     const entity =
       companion.refetchTarget !== undefined
-        ? entityVariablesForTarget(this, reference, companion.refetchTarget)
+        ? await entityVariablesForTarget(this, reference, companion.refetchTarget)
         : entityVariables(this, reference, refetch.targetType);
     const variables = deriveVariables(companion.input, {
       ...companion.input?.defaults,
@@ -1382,7 +1457,11 @@ export class Client {
     if (resolved === null) {
       return [];
     }
-    return internalsOf(this, 'fetchMissingFields').missingBatcher.enqueue(artifact, resolved, {
+    const batcher = getMissingBatcherSync(this) ?? (await ensureClientMissingBatcher(this));
+    if (isClientDisposed(this)) {
+      return [];
+    }
+    return batcher.enqueue(artifact, resolved, {
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
       ...(options?.force === undefined ? {} : { force: options.force }),
       ...(DEV
@@ -1411,7 +1490,7 @@ export class Client {
     const target = companion.refetchTarget;
     const entity =
       target !== undefined
-        ? entityVariablesForTarget(this, reference, target)
+        ? await entityVariablesForTarget(this, reference, target)
         : entityVariables(this, reference, companion.refetch?.targetType ?? '');
     const merged = deriveVariables(companion.input, {
       ...companion.input?.defaults,
@@ -1484,10 +1563,13 @@ export class Client {
       return;
     }
     internals.disposed = true;
-    internals.missingBatcher.dispose();
+    internals.missingBatcher?.dispose();
     internals.windowRefetch.dispose();
     internals.fragmentStatus.clear();
-    internals.deferredTracker.clear();
+    internals.deferredTracker?.clear();
+    internals.pendingTrackerAttachers.clear();
+    internals.pendingHydrateDeferred.length = 0;
+    internals.pendingStreamPatches.length = 0;
     for (const store of Array.from(internals.stores)) {
       store.cleanup();
     }
@@ -1697,6 +1779,11 @@ interface WindowRefetchCoordinator {
   dispose(): void;
 }
 
+interface PendingStreamPatchEntry {
+  readonly patch: SerializedStreamPatch;
+  readonly options: Omit<HydrateOptions, 'merge'> | undefined;
+}
+
 interface ClientInternals {
   readonly requests: RequestRegistry;
   readonly stack: DisposalStack;
@@ -1704,9 +1791,12 @@ interface ClientInternals {
   readonly cleanups: Set<() => void>;
   readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
   readonly windowRefetch: WindowRefetchCoordinator;
-  readonly missingBatcher: MissingFieldBatcher;
+  missingBatcher: MissingFieldBatcher | null;
   readonly fragmentStatus: FragmentStatusTracker;
-  readonly deferredTracker: DeferredOccurrenceTracker;
+  deferredTracker: DeferredOccurrenceTracker | null;
+  readonly pendingTrackerAttachers: Set<(tracker: DeferredOccurrenceTracker) => void>;
+  readonly pendingHydrateDeferred: (readonly SerializedDeferredOccurrence[])[];
+  readonly pendingStreamPatches: PendingStreamPatchEntry[];
   disposed: boolean;
 }
 
@@ -1897,6 +1987,46 @@ export function attachObserverPlugin(client: Client, plugin: ClientPlugin): () =
   };
 }
 
+function lazySubscriptionPlugin(): ClientPlugin {
+  let loaded: ClientPlugin | null = null;
+  return {
+    name: 'subscriptionPlugin',
+    start: async (ctx) => {
+      const mod = await import('./plugins/subscription.js');
+      loaded = mod.subscriptionPlugin();
+      await loaded.start?.(ctx);
+    },
+    network: async (ctx) => {
+      const state = requestStateOf(ctx);
+      if (state.subscriptionClosed || ctx.signal.aborted) {
+        return;
+      }
+      if (loaded === null) {
+        const mod = await import('./plugins/subscription.js');
+        loaded = mod.subscriptionPlugin();
+      }
+      if (state.subscriptionClosed || ctx.signal.aborted) {
+        return;
+      }
+      await loaded.network?.(ctx);
+    },
+    cleanup: (ctx) => {
+      if (loaded !== null) {
+        loaded.cleanup?.(ctx);
+        return;
+      }
+      const state = requestStateOf(ctx);
+      const close = state.closeSubscription;
+      state.closeSubscription = null;
+      close?.();
+      if (!state.subscriptionClosed) {
+        state.subscriptionClosed = true;
+        state.onSubscriptionClose?.();
+      }
+    },
+  };
+}
+
 /** The default plugin list for one artifact kind, with this client's user plugins (§5.2). */
 export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientPlugin[] {
   const observers = DEV ? observerPlugins.get(client) : undefined;
@@ -1904,10 +2034,21 @@ export function pluginsFor(client: Client, kind: ArtifactKind): readonly ClientP
     observers === undefined || observers.size === 0
       ? client.config.plugins
       : [...client.config.plugins, ...observers];
-  return defaultPlugins(kind, {
-    userPlugins,
-    throwOnError: client.config.throwOnError ?? true,
-  });
+  const kindPlug =
+    kind === 'mutation'
+      ? mutationPlugin()
+      : kind === 'fragment'
+        ? fragmentPlugin()
+        : kind === 'subscription'
+          ? lazySubscriptionPlugin()
+          : queryPlugin();
+  return [
+    cachePlugin(),
+    fetchPlugin(),
+    kindPlug,
+    ...userPlugins,
+    throwOnError({ enabled: client.config.throwOnError ?? true }),
+  ];
 }
 
 function cachedResult<TData>(
@@ -2026,11 +2167,12 @@ async function fetchPage(
  * otherwise carry a key the write never produced. Houdini reads the same fields off
  * `reference.parent` in `pagination.ts:62-109`.
  */
-function entityVariablesForTarget(
+async function entityVariablesForTarget(
   client: Client,
   reference: FragmentReference,
   target: NonNullable<Artifact['refetchTarget']>,
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
+  const { extractKeyValue } = await loadMissingModule();
   const value = extractKeyValue(client.cache, reference.parent, target);
   return value === undefined ? {} : { [target.argName]: value };
 }
@@ -2051,17 +2193,183 @@ function entityVariables(
   return out;
 }
 
-/** Returns the client's internal missing-field batcher (used by client-mode `@defer`). */
-export function clientMissingBatcher(client: Client): MissingFieldBatcher {
-  return internalsOf(client, 'fetchMissingFields').missingBatcher;
+function subscribeWhenTrackerReady(
+  internals: ClientInternals,
+  subscribe: (tracker: DeferredOccurrenceTracker) => () => void,
+): () => void {
+  if (internals.deferredTracker !== null) {
+    return subscribe(internals.deferredTracker);
+  }
+  let active = true;
+  let disposeAttached: (() => void) | null = null;
+  const attach = (tracker: DeferredOccurrenceTracker): void => {
+    if (active) {
+      disposeAttached = subscribe(tracker);
+    }
+  };
+  internals.pendingTrackerAttachers.add(attach);
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    disposeAttached?.();
+    disposeAttached = null;
+    internals.pendingTrackerAttachers.delete(attach);
+  };
+}
+
+function attachDeferredTracker(
+  client: Client,
+  internals: ClientInternals,
+  tracker: DeferredOccurrenceTracker,
+): DeferredOccurrenceTracker {
+  internals.deferredTracker = tracker;
+  for (const attach of internals.pendingTrackerAttachers) {
+    attach(tracker);
+  }
+  internals.pendingTrackerAttachers.clear();
+  const pendingHydrate = internals.pendingHydrateDeferred.splice(0);
+  for (const entries of pendingHydrate) {
+    tracker.hydratePending(entries);
+  }
+  const pendingPatches = internals.pendingStreamPatches.splice(0);
+  for (const item of pendingPatches) {
+    applyStreamPatchWithTracker(client, tracker, item.patch, item.options);
+  }
+  return tracker;
+}
+
+export function getDeferredTrackerSync(client: Client): DeferredOccurrenceTracker | null {
+  const internals = internalsOf(client, 'fragmentDeferredState');
+  if (internals.deferredTracker !== null) {
+    return internals.deferredTracker;
+  }
+  const ctor = cachedDeferredTrackerCtor ?? (!BROWSER_PROD ? syncDeferredTrackerCtor() : null);
+  if (ctor === null) {
+    return null;
+  }
+  cachedDeferredTrackerCtor = ctor;
+  return attachDeferredTracker(client, internals, new ctor());
+}
+
+function applyStreamPatchWithTracker(
+  client: Client,
+  tracker: DeferredOccurrenceTracker,
+  patch: SerializedStreamPatch,
+  options: Omit<HydrateOptions, 'merge'> | undefined,
+): void {
+  const hasStreamItems = patch.streamItems !== undefined && patch.streamItems.length > 0;
+  const hasCacheDelta =
+    patch.records !== undefined ||
+    patch.links !== undefined ||
+    patch.lists !== undefined ||
+    patch.pages !== undefined ||
+    hasStreamItems;
+  const preExistingLists: (readonly [string, string])[] = [];
+  if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+    const base = client.cache.storage.baseLayer();
+    for (const entry of patch.pendingDeferred) {
+      if (
+        entry.kind === 'list' &&
+        typeof entry.recordId === 'string' &&
+        typeof entry.fieldKey === 'string' &&
+        client.cache.storage.has(entry.recordId, entry.fieldKey, base)
+      ) {
+        preExistingLists.push([entry.recordId, entry.fieldKey]);
+      }
+    }
+  }
+  if (hasCacheDelta) {
+    client.cache.applyStreamDelta(
+      {
+        ...(patch.records === undefined ? {} : { records: patch.records }),
+        ...(patch.links === undefined ? {} : { links: patch.links }),
+        ...(patch.lists === undefined ? {} : { lists: patch.lists }),
+        ...(patch.pages === undefined ? {} : { pages: patch.pages }),
+        ...(hasStreamItems ? { streamItems: patch.streamItems } : {}),
+        ...(patch.fetchedAt === undefined ? {} : { fetchedAt: patch.fetchedAt }),
+      },
+      options,
+    );
+  }
+  if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+    for (const [recordId, fieldKey] of preExistingLists) {
+      client.cache.trackSsrStreamList(recordId, fieldKey, { browserOwned: true });
+    }
+    client.hydratePendingDeferred(patch.pendingDeferred);
+  }
+  tracker.applyStreamedSettlements(patch.deferred, patch.hasNext);
+  for (const settlement of patch.deferred) {
+    if (settlement.fieldKey !== undefined) {
+      client.cache.releaseSsrStreamList(settlement.recordId, settlement.fieldKey);
+    }
+  }
+  if (!patch.hasNext) {
+    client.cache.clearSsrStreamLists();
+  }
+  if (hasCacheDelta) {
+    client.cache.flush();
+  }
+}
+
+export function getMissingBatcherSync(client: Client): MissingFieldBatcher | null {
+  const internals = internalsOf(client, 'fetchMissingFields');
+  if (internals.missingBatcher !== null) {
+    return internals.missingBatcher;
+  }
+  const missing = getMissingModuleSync();
+  if (missing === null) {
+    return null;
+  }
+  internals.missingBatcher = new missing.MissingFieldBatcher(client, () =>
+    isClientDisposed(client),
+  );
+  return internals.missingBatcher;
+}
+
+export async function ensureClientMissingBatcher(client: Client): Promise<MissingFieldBatcher> {
+  const existing = getMissingBatcherSync(client);
+  if (existing !== null) {
+    return existing;
+  }
+  const { MissingFieldBatcher } = await loadMissingModule();
+  const internals = internalsOf(client, 'fetchMissingFields');
+  if (internals.missingBatcher === null) {
+    internals.missingBatcher = new MissingFieldBatcher(client, () => isClientDisposed(client));
+  }
+  return internals.missingBatcher;
 }
 
 export function clientFragmentStatus(client: Client): FragmentStatusTracker {
   return internalsOf(client, 'fragmentStatus').fragmentStatus;
 }
 
-export function clientDeferredTracker(client: Client): DeferredOccurrenceTracker {
+export function clientDeferredTrackerIfActive(client: Client): DeferredOccurrenceTracker | null {
   return internalsOf(client, 'fragmentDeferredState').deferredTracker;
+}
+
+export async function ensureClientDeferredTracker(
+  client: Client,
+): Promise<DeferredOccurrenceTracker> {
+  const existing = getDeferredTrackerSync(client);
+  if (existing !== null) {
+    return existing;
+  }
+  const mod = await import('./deferred-tracker.js');
+  cachedDeferredTrackerCtor = mod.DeferredOccurrenceTracker;
+  const internals = internalsOf(client, 'fragmentDeferredState');
+  if (internals.deferredTracker !== null) {
+    return internals.deferredTracker;
+  }
+  return attachDeferredTracker(client, internals, new mod.DeferredOccurrenceTracker());
+}
+
+/** Subscribes to streamed SSR settlement updates without forcing `DeferredOccurrenceTracker` to load. */
+export function subscribeClientStreamedDeferred(client: Client, listener: () => void): () => void {
+  return subscribeWhenTrackerReady(internalsOf(client, 'subscribeStreamedDeferred'), (tracker) =>
+    tracker.subscribeStreamed(listener),
+  );
 }
 
 /** The `QueryOptions` a one-shot call builds from its own options. */
@@ -2171,6 +2479,7 @@ type DeferredRetryPhase = 'running' | 'aborted' | 'settled';
 async function runDeferredRetryFetch(params: {
   readonly cache: Cache;
   readonly batcher: MissingFieldBatcher;
+  readonly missingFieldCount: MissingModule['missingFieldCount'];
   readonly companion: Artifact<'query'>;
   readonly refs: readonly FragmentReference[];
   readonly signal?: AbortSignal;
@@ -2182,7 +2491,18 @@ async function runDeferredRetryFetch(params: {
   }) => void;
   readonly onError: (error: unknown) => void;
 }): Promise<void> {
-  const { cache, batcher, companion, refs, signal, isStale, onAbort, onComplete, onError } = params;
+  const {
+    cache,
+    batcher,
+    missingFieldCount,
+    companion,
+    refs,
+    signal,
+    isStale,
+    onAbort,
+    onComplete,
+    onError,
+  } = params;
   let phase: DeferredRetryPhase = 'running';
   let resolveAbort: (() => void) | null = null;
 
