@@ -21,12 +21,17 @@ interface TempProject {
 
 const tempProjects: TempProject[] = [];
 
-async function createVueTs7Project(files: Readonly<Record<string, string>>): Promise<TempProject> {
+async function createVueTs7Project(
+  files: Readonly<Record<string, string>>,
+  options: { readonly linkNodeModules?: boolean } = {},
+): Promise<TempProject> {
   const tmpBase = join(REPO_ROOT, '.tmp');
   await mkdir(tmpBase, { recursive: true });
   const root = await mkdtemp(join(tmpBase, 'flm-typecheck-'));
 
-  await symlink(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+  if (options.linkNodeModules !== false) {
+    await symlink(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
+  }
 
   const write = async (relPath: string, content: string): Promise<void> => {
     const abs = join(root, relPath);
@@ -192,42 +197,50 @@ type Species {
 }
 `;
 
-const BASE_TSCONFIG = JSON.stringify(
-  {
-    extends: join(REPO_ROOT, 'tsconfig.base.json'),
-    compilerOptions: {
-      lib: ['ES2023', 'DOM', 'DOM.Iterable'],
-      noEmit: true,
-      skipLibCheck: true,
-      types: [],
-      paths: {
-        '@flamme-graphql/vue': [join(REPO_ROOT, 'packages/vue/src/index.ts')],
-        '@flamme-graphql/runtime': [join(REPO_ROOT, 'packages/runtime/src/index.ts')],
-      },
-    },
-    contentMappers: [
-      {
-        package: '@vue/content-mapper',
-        extensions: ['.vue'],
-        options: {
-          plugins: [
-            {
-              name: '@flamme-graphql/content-mapper/vue-plugin',
-              schema: './schema.graphql',
-            },
-          ],
+function buildBaseTsConfig(options?: {
+  readonly extraPaths?: Readonly<Record<string, readonly string[]>>;
+  readonly extraInclude?: readonly string[];
+}): string {
+  return JSON.stringify(
+    {
+      extends: join(REPO_ROOT, 'tsconfig.base.json'),
+      compilerOptions: {
+        lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+        noEmit: true,
+        skipLibCheck: true,
+        types: [],
+        paths: {
+          '@flamme-graphql/vue': [join(REPO_ROOT, 'packages/vue/src/index.ts')],
+          '@flamme-graphql/runtime': [join(REPO_ROOT, 'packages/runtime/src/index.ts')],
+          ...options?.extraPaths,
         },
       },
-      {
-        package: '@flamme-graphql/content-mapper',
-        extensions: ['.gql', '.graphql'],
-      },
-    ],
-    include: ['src/**/*.ts', 'src/**/*.vue', 'src/**/*.gql'],
-  },
-  null,
-  2,
-);
+      contentMappers: [
+        {
+          package: '@vue/content-mapper',
+          extensions: ['.vue'],
+          options: {
+            plugins: [
+              {
+                name: '@flamme-graphql/content-mapper/vue-plugin',
+                schema: './schema.graphql',
+              },
+            ],
+          },
+        },
+        {
+          package: '@flamme-graphql/content-mapper',
+          extensions: ['.gql', '.graphql'],
+        },
+      ],
+      include: ['src/**/*.ts', 'src/**/*.vue', 'src/**/*.gql', ...(options?.extraInclude ?? [])],
+    },
+    null,
+    2,
+  );
+}
+
+const BASE_TSCONFIG = buildBaseTsConfig();
 
 const BASE_FLAMME_CONFIG = `export default {
   schemaPath: './schema.graphql',
@@ -664,5 +677,193 @@ defineProps<{ readonly row: T }>();
     ]);
     expect(missingConfig.exitCode).toBe(1);
     expect(missingConfig.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+  }, 60_000);
+
+  it('forces noEmit for allowJs projects, isolates workspace TypeScript resolution, and fails with FLM2016 on Vue projects without @vue/content-mapper', async () => {
+    const allowJsProject = await createVueTs7Project({
+      'package.json': '{"type":"module"}\n',
+      'tsconfig.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            allowJs: true,
+            strict: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/**/*.js', 'src/**/*.ts', 'src/**/*.vue'],
+        },
+        null,
+        2,
+      ),
+      'tsconfig.lib.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            composite: true,
+            declaration: true,
+            allowJs: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/util.js'],
+        },
+        null,
+        2,
+      ),
+      'tsconfig.app.json': JSON.stringify(
+        {
+          compilerOptions: {
+            target: 'ES2023',
+            module: 'ESNext',
+            moduleResolution: 'bundler',
+            allowJs: true,
+            strict: true,
+            skipLibCheck: true,
+            types: [],
+          },
+          include: ['src/ok.ts'],
+          references: [{ path: './tsconfig.lib.json' }],
+        },
+        null,
+        2,
+      ),
+      'examples/Ignored.vue': '<template><div>outside include</div></template>\n',
+      'src/util.js': 'export const count = 1;\n',
+      'src/ok.ts':
+        '// import App from "./App.vue"\nimport { count } from "./util.js";\nexport const total: number = count + 1;\n',
+    });
+
+    const allowJsRun = await runTypecheck(allowJsProject.root, ['typecheck', '--no-unread-fields']);
+    expect(allowJsRun.exitCode).toBe(0);
+    expect(allowJsRun.json.ok).toBe(true);
+    expect(allowJsRun.json.tsDiagnostics).toEqual([]);
+
+    const referencedRun = await runTypecheck(allowJsProject.root, [
+      'typecheck',
+      '-p',
+      'tsconfig.lib.json',
+      '-p',
+      'tsconfig.app.json',
+      '--no-unread-fields',
+    ]);
+    expect(referencedRun.exitCode).toBe(0);
+    expect(referencedRun.json.ok).toBe(true);
+    expect(referencedRun.json.tsDiagnostics).toEqual([]);
+
+    const vueNoMapperProject = await createVueTs7Project({
+      'package.json': '{"type":"module"}\n',
+      'tsconfig.json': plainTsConfig(['src/**/*.ts', 'src/**/*.vue']),
+      'tsconfig.ts-only-include.json': plainTsConfig(['src/**/*.ts']),
+      'tsconfig.broad-include.json': plainTsConfig(['unimported']),
+      'tsconfig.parent-shared.json': plainTsConfig(['shared/**/*.vue', 'child/ok.ts']),
+      'child/tsconfig.exclude-shared.json': JSON.stringify(
+        {
+          extends: '../tsconfig.parent-shared.json',
+          exclude: ['../shared'],
+        },
+        null,
+        2,
+      ),
+      'shared/Only.vue': '<template><div>excluded</div></template>\n',
+      'child/ok.ts': 'export const ok = 1;\n',
+      'unimported/Orphan.vue': '<template><div>unimported</div></template>\n',
+      'src/App.vue':
+        '<script setup lang="ts">\nconst n: number = 1;\n</script>\n<template>{{ n }}</template>\n',
+      'src/main.ts': 'import App from "./App.vue";\nexport const root = App;\n',
+    });
+
+    const vueNoMapperDefault = await runTypecheckFailure(vueNoMapperProject.root, ['typecheck']);
+    expect(vueNoMapperDefault.exitCode).toBe(1);
+    expect(vueNoMapperDefault.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const vueNoMapperImport = await runTypecheckFailure(vueNoMapperProject.root, [
+      'typecheck',
+      '-p',
+      'tsconfig.ts-only-include.json',
+      '--no-unread-fields',
+    ]);
+    expect(vueNoMapperImport.exitCode).toBe(1);
+    expect(vueNoMapperImport.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const vueNoMapperBroad = await runTypecheckFailure(vueNoMapperProject.root, [
+      'typecheck',
+      '-p',
+      'tsconfig.broad-include.json',
+      '--no-unread-fields',
+    ]);
+    expect(vueNoMapperBroad.exitCode).toBe(1);
+    expect(vueNoMapperBroad.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const excludedVueRun = await runTypecheck(vueNoMapperProject.root, [
+      'typecheck',
+      '-p',
+      'child/tsconfig.exclude-shared.json',
+      '--no-unread-fields',
+    ]);
+    expect(excludedVueRun.exitCode).toBe(0);
+    expect(excludedVueRun.json.tsDiagnostics).toEqual([]);
+
+    const ts5Workspace = await createVueTs7Project(
+      {
+        'package.json': '{"type":"module","devDependencies":{"typescript":"5.8.3"}}\n',
+        'pnpm-lock.yaml': 'lockfileVersion: "9.0"\n',
+        'node_modules/typescript/package.json': '{"name":"typescript","version":"5.8.3"}\n',
+        'tsconfig.json': plainTsConfig(['src/**/*.ts']),
+        'src/index.ts': 'export const ok = 1;\n',
+      },
+      { linkNodeModules: false },
+    );
+    const ts5Result = await runTypecheckFailure(ts5Workspace.root, ['typecheck']);
+    expect(ts5Result.exitCode).toBe(1);
+    expect(ts5Result.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const ts6Workspace = await createVueTs7Project(
+      {
+        'package.json': '{"type":"module","devDependencies":{"typescript":"6.0.3"}}\n',
+        'pnpm-lock.yaml': 'lockfileVersion: "9.0"\n',
+        'node_modules/typescript/package.json': '{"name":"typescript","version":"6.0.3"}\n',
+        'tsconfig.json': plainTsConfig(['src/**/*.ts']),
+        'src/index.ts': 'export const ok = 1;\n',
+      },
+      { linkNodeModules: false },
+    );
+    const ts6Result = await runTypecheckFailure(ts6Workspace.root, ['typecheck']);
+    expect(ts6Result.exitCode).toBe(1);
+    expect(ts6Result.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const noTsWorkspace = await createVueTs7Project(
+      {
+        'package.json': '{"type":"module"}\n',
+        'tsconfig.json': plainTsConfig(['src/**/*.ts']),
+        'src/index.ts': 'export const ok = 1;\n',
+      },
+      { linkNodeModules: false },
+    );
+    const noTsResult = await runTypecheckFailure(noTsWorkspace.root, ['typecheck']);
+    expect(noTsResult.exitCode).toBe(1);
+    expect(noTsResult.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const nestedStandaloneRoot = await createVueTs7Project({
+      'package.json': '{"private":true}\n',
+      'pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n",
+      'packages/app/package.json': '{"name":"app"}\n',
+      'packages/app/examples/standalone/package.json': '{"name":"standalone","type":"module"}\n',
+      'packages/app/examples/standalone/tsconfig.json': plainTsConfig(['src/**/*.ts']),
+      'packages/app/examples/standalone/src/index.ts': 'export const ok = 1;\n',
+    });
+    const nestedStandaloneResult = await runTypecheckFailure(
+      join(nestedStandaloneRoot.root, 'packages/app/examples/standalone'),
+      ['typecheck'],
+    );
+    expect(nestedStandaloneResult.exitCode).toBe(1);
+    expect(nestedStandaloneResult.json).toEqual({
+      _tag: 'TypeScriptUnavailable',
+      code: 'FLM2016',
+    });
   }, 60_000);
 });
