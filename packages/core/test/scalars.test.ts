@@ -110,7 +110,7 @@ describe('custom scalar marshal/unmarshal codegen (FLM-72)', () => {
 
     const eventsArtifact = await readFile(join(config.runtimeDir, 'artifacts/Events.ts'), 'utf8');
     expect(eventsArtifact).toContain(
-      "import { scalars as artifactScalars } from '../runtime/index.js'",
+      "import { scalars as artifactScalars, _sel } from '../runtime/index.js'",
     );
     expect(eventsArtifact).toContain('"scalars": artifactScalars');
     expect(eventsArtifact).toContain('"DateRangeInput": {');
