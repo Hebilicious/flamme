@@ -1164,13 +1164,37 @@ const RESULT_KEYS = [
   'deferred',
 ] as const satisfies readonly (keyof QueryResult)[];
 
+function sameDeferred(left: QueryResult['deferred'], right: QueryResult['deferred']): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  for (const key of leftKeys) {
+    if (left[key] !== right[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Merges a patch into a result, returning the same object when nothing observable changed. */
 function mergeResult<TData>(
   current: QueryResult<TData>,
   patch: Partial<QueryResult<TData>>,
 ): QueryResult<TData> {
+  if (patch.deferred !== undefined && !sameDeferred(current.deferred, patch.deferred)) {
+    return freezeResult({ ...current, ...patch });
+  }
   for (const key of RESULT_KEYS) {
-    if (!Object.is(current[key], patch[key])) {
+    if (key === 'deferred') {
+      continue;
+    }
+    const next = patch[key];
+    if (next !== undefined && !Object.is(current[key], next)) {
       return freezeResult({ ...current, ...patch });
     }
   }
