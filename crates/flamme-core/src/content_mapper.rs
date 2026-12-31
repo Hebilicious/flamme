@@ -2452,6 +2452,42 @@ fn build_filtered_spread_terms(
     terms
 }
 
+fn record_selection_spread_checks(
+    ctx: &mut EmitCtx<'_>,
+    selection: &MappedSelection,
+    parent_type: &str,
+    mode: EmitMode,
+) {
+    if !matches!(
+        mode,
+        EmitMode::OperationResult { .. } | EmitMode::FragmentData { .. }
+    ) {
+        return;
+    }
+    let compatible = compatible_owner_types(parent_type, ctx.schema);
+    for (_, spread) in selection.masked_spreads.iter() {
+        ctx.collect.spread_checks.push(SpreadCheck {
+            fragment_name: spread.name.clone(),
+            loc: spread.loc,
+            compatible_owners: compatible.clone(),
+        });
+    }
+    for (_, spread) in selection.unmasked_spreads.iter() {
+        ctx.collect.spread_checks.push(SpreadCheck {
+            fragment_name: spread.name.clone(),
+            loc: spread.loc,
+            compatible_owners: compatible.clone(),
+        });
+    }
+    for (_, alias) in selection.aliased_spreads.iter() {
+        ctx.collect.spread_checks.push(SpreadCheck {
+            fragment_name: alias.fragment.clone(),
+            loc: alias.loc,
+            compatible_owners: compatible.clone(),
+        });
+    }
+}
+
 fn emit_abstract_spread_selection(
     writer: &mut MappedWriter,
     ctx: &mut EmitCtx<'_>,
@@ -2462,33 +2498,7 @@ fn emit_abstract_spread_selection(
     addressable: bool,
 ) {
     let client_key = json_string(ctx.client_name);
-    if matches!(
-        mode,
-        EmitMode::OperationResult { .. } | EmitMode::FragmentData { .. }
-    ) {
-        let compatible = compatible_owner_types(parent_type, ctx.schema);
-        for (_, spread) in selection.masked_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: spread.name.clone(),
-                loc: spread.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
-        for (_, spread) in selection.unmasked_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: spread.name.clone(),
-                loc: spread.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
-        for (_, alias) in selection.aliased_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: alias.fragment.clone(),
-                loc: alias.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
-    }
+    record_selection_spread_checks(ctx, selection, parent_type, mode);
 
     let possible = ctx.schema.possible_types_of(parent_type);
     let possible_ts = possible
@@ -2884,34 +2894,8 @@ fn emit_object_selection(
     let is_optimistic = matches!(mode, EmitMode::Optimistic);
     let client_key = json_string(ctx.client_name);
 
-    if record_spread_checks
-        && matches!(
-            mode,
-            EmitMode::OperationResult { .. } | EmitMode::FragmentData { .. }
-        )
-    {
-        let compatible = compatible_owner_types(parent_type, ctx.schema);
-        for (_, spread) in selection.masked_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: spread.name.clone(),
-                loc: spread.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
-        for (_, spread) in selection.unmasked_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: spread.name.clone(),
-                loc: spread.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
-        for (_, alias) in selection.aliased_spreads.iter() {
-            ctx.collect.spread_checks.push(SpreadCheck {
-                fragment_name: alias.fragment.clone(),
-                loc: alias.loc,
-                compatible_owners: compatible.clone(),
-            });
-        }
+    if record_spread_checks {
+        record_selection_spread_checks(ctx, selection, parent_type, mode);
     }
 
     let has_typename = !matches!(typename, TypenameEmit::None);
@@ -3185,58 +3169,13 @@ fn build_spread_intersections(
                 }
             }
         }
-        EmitMode::OperationResult { .. } | EmitMode::FragmentData { .. } | EmitMode::Inlined => {
+        EmitMode::OperationResult { .. }
+        | EmitMode::FragmentData { .. }
+        | EmitMode::Inlined
+        | EmitMode::LoadingFrame { .. }
+        | EmitMode::Optimistic => {
             for (_, spread) in selection.unmasked_spreads.iter() {
-                let base = format!(
-                    "__FlammeFragmentInlined<{client_key}, {}>",
-                    json_string(&spread.name)
-                );
-                let expr = if addressable {
-                    if spread.conditional {
-                        format!("__FlammeConditionalInlined<{base}>")
-                    } else {
-                        base
-                    }
-                } else if spread.conditional {
-                    format!("Partial<__FlammeStripFragments<{base}>>")
-                } else {
-                    format!("__FlammeStripFragments<{base}>")
-                };
-                terms.push(expr);
-            }
-        }
-        EmitMode::LoadingFrame { cascading } => {
-            for (_, spread) in selection.unmasked_spreads.iter() {
-                let base = format!(
-                    "__FlammeFragmentInlined<{client_key}, {}>",
-                    json_string(&spread.name)
-                );
-                let shaped = if addressable {
-                    base
-                } else {
-                    format!("__FlammeStripFragments<{base}>")
-                };
-                let expr = if cascading || spread.has_loading {
-                    format!("__FlammeToLoading<{shaped}>")
-                } else if spread.conditional {
-                    if addressable {
-                        format!("__FlammeConditionalInlined<{shaped}>")
-                    } else {
-                        format!("Partial<{shaped}>")
-                    }
-                } else {
-                    shaped
-                };
-                terms.push(expr);
-            }
-        }
-        EmitMode::Optimistic => {
-            for (_, spread) in selection.unmasked_spreads.iter() {
-                let base = format!(
-                    "__FlammeFragmentInlined<{client_key}, {}>",
-                    json_string(&spread.name)
-                );
-                terms.push(format!("Partial<__FlammeStripFragments<{base}>>"));
+                terms.push(unmasked_spread_term(spread, mode, addressable, client_key));
             }
         }
     }
