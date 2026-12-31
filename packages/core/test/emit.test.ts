@@ -1135,20 +1135,7 @@ describe('emitter', () => {
       expect(mainOp).toContain('${_r1}');
       expect(secondaryOp).toContain('_sf([[_f0, 3], [_f1, 3]]');
 
-      const evalDir = join(compiled.config.projectDir, '.flamme-compact-eval');
-      const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
-      await Promise.all(
-        [...compiled.tree]
-          .filter(([relative]) => relative.endsWith('.ts'))
-          .map(async ([relative, content]) => {
-            const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
-            await mkdir(dirname(target), { recursive: true });
-            const js = stripTypeScriptTypes(content)
-              .replaceAll('.js', '.mjs')
-              .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
-            await writeFile(target, js, 'utf8');
-          }),
-      );
+      const evalDir = await emitEvalTree(compiled, '.flamme-compact-eval');
       const loadArtifact = async (
         name: string,
       ): Promise<{
