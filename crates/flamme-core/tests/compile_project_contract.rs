@@ -142,3 +142,101 @@ fn an_unreadable_directory_reports_the_stable_message() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("restore");
     dispose(&root);
 }
+
+#[test]
+fn compile_project_discovers_sibling_parent_globs_matching_walk_files() {
+    let workspace =
+        std::env::temp_dir().join(format!("flamme-entry-sibling-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&workspace);
+    let app_dir = workspace.join("packages/app");
+    let shared_src = workspace.join("packages/shared/src");
+    fs::create_dir_all(app_dir.join("src")).expect("mkdir app src");
+    fs::create_dir_all(shared_src.join(".hidden")).expect("mkdir hidden");
+    fs::create_dir_all(shared_src.join("node_modules/dep")).expect("mkdir node_modules");
+    fs::write(app_dir.join("src/Local.gql"), "query Local { ok }\n").expect("write local");
+    fs::write(shared_src.join("Shared.gql"), "query Shared { ok }\n").expect("write shared");
+    fs::write(shared_src.join("Unmatched.ts"), "export const x = 1;\n").expect("write unmatched");
+    fs::write(shared_src.join(".hidden/Secret.gql"), "query Secret { ok }\n")
+        .expect("write secret");
+    fs::write(shared_src.join("node_modules/dep/Ignored.gql"), "query Ignored { ok }\n")
+        .expect("write ignored");
+
+    let req = CompileRequest {
+        route_documents: None,
+        config: RustConfig {
+            project_dir: to_posix(&app_dir.to_string_lossy()),
+            runtime_dir: to_posix(&app_dir.join("generated").to_string_lossy()),
+            include: vec![
+                "**/*.gql".into(),
+                "../shared/src/**/*.gql".into(),
+                "../missing/**/*.gql".into(),
+            ],
+            exclude: vec!["**/node_modules/**".into()],
+            ..RustConfig::default()
+        },
+        schema: SchemaInput { sdl: SCHEMA.into(), file: "schema.graphql".into() },
+        files: None,
+        options: CompileOptions::default(),
+        persisted_committed: None,
+        persisted_path: None,
+        cache: None,
+        sources: None,
+    };
+    let response = flamme_core::compile_project(&req);
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+    let relatives: Vec<&str> = response.sources.iter().map(|f| f.relative.as_str()).collect();
+    assert_eq!(relatives, vec!["../shared/src/Shared.gql", "src/Local.gql"]);
+    let names: Vec<&str> = response.artifacts.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, vec!["Shared", "Local"]);
+    dispose(&workspace);
+}
+
+#[cfg(unix)]
+#[test]
+fn compile_project_prunes_unrelated_sibling_directories_against_include_prefixes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace =
+        std::env::temp_dir().join(format!("flamme-entry-prune-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&workspace);
+    let common_src = workspace.join("packages/common/src");
+    let unrelated = workspace.join("packages/unrelated");
+    fs::create_dir_all(&common_src).expect("mkdir common");
+    fs::create_dir_all(&unrelated).expect("mkdir unrelated");
+    fs::write(common_src.join("App.gql"), "query App { ok }\n").expect("write app");
+    fs::write(unrelated.join("Ignored.gql"), "query Ignored { ok }\n").expect("write ignored");
+    fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o000)).expect("chmod 0o000");
+    if fs::read_dir(&unrelated).is_ok() {
+        fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).expect("restore");
+        dispose(&workspace);
+        return;
+    }
+
+    let req = CompileRequest {
+        route_documents: None,
+        config: RustConfig {
+            project_dir: to_posix(&workspace.to_string_lossy()),
+            runtime_dir: to_posix(&workspace.join("generated").to_string_lossy()),
+            include: vec!["packages/common/src/**/*.gql".into()],
+            ..RustConfig::default()
+        },
+        schema: SchemaInput { sdl: SCHEMA.into(), file: "schema.graphql".into() },
+        files: None,
+        options: CompileOptions::default(),
+        persisted_committed: None,
+        persisted_path: None,
+        cache: None,
+        sources: None,
+    };
+    let response = flamme_core::compile_project(&req);
+    fs::set_permissions(&unrelated, fs::Permissions::from_mode(0o755)).expect("restore");
+
+    assert!(
+        response.diagnostics.is_empty(),
+        "unrelated sibling directory should be pruned before readdir: {:?}",
+        response.diagnostics
+    );
+    let relatives: Vec<&str> = response.sources.iter().map(|f| f.relative.as_str()).collect();
+    assert_eq!(relatives, vec!["packages/common/src/App.gql"]);
+    dispose(&workspace);
+}
