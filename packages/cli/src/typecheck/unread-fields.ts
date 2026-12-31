@@ -25,11 +25,13 @@ import type {
   ArrayLiteralExpression,
   ArrowFunction,
   BinaryExpression,
+  BindingElement,
   CallExpression,
   ElementAccessExpression,
   Expression,
   ForInStatement,
   Node,
+  ObjectBindingPattern,
   PropertyAccessExpression,
   PropertyAssignment,
   PropertySignatureDeclaration,
@@ -67,6 +69,7 @@ export interface UnreadFieldsOptions {
 
 interface DataPropRecord {
   readonly declKey: string;
+  readonly filePath: string;
   readonly path: string;
   readonly responseKey: string;
   readonly parentPath: string;
@@ -74,6 +77,22 @@ interface DataPropRecord {
   readonly isLeaf: boolean;
   readonly siblingFieldCount: number;
   readonly parentHasSpreads: boolean;
+}
+
+interface PropDeclSite {
+  readonly declKey: string;
+  readonly filePath: string;
+  readonly node: PropertySignatureDeclaration;
+}
+
+interface TrackedPropRecord {
+  readonly path: string;
+  readonly responseKey: string;
+  readonly parentPath: string;
+  readonly isLeaf: boolean;
+  readonly siblingFieldCount: number;
+  readonly parentHasSpreads: boolean;
+  readonly decls: PropDeclSite[];
 }
 
 interface RustFieldSite {
@@ -107,10 +126,21 @@ interface TypeWalkContext {
   readonly checker: Checker;
   readonly project: Project;
   readonly modules: Ts7Modules;
-  readonly trackedDeclKeys: ReadonlySet<string>;
-  readonly readDeclKeys: Set<string>;
+  readonly trackedFilePaths: ReadonlySet<string>;
+  readonly trackedDeclKeyToPath: ReadonlyMap<string, string>;
+  readonly readPaths: Set<string>;
   readonly alignVisited: Set<string>;
 }
+
+interface IndexedTsProject {
+  readonly entry: OpenedTsProject;
+  readonly sourceFileSet: ReadonlySet<string>;
+  readonly artifactFilesByFragName: ReadonlyMap<string, readonly string[]>;
+}
+
+const FRAGMENT_CONCURRENCY = 8;
+const REF_CONCURRENCY = 4;
+const ARTIFACT_FILE_PATTERN = /(?:^|\/)artifacts\/([^/]+?)(?:\.d)?\.ts$/u;
 
 const FLAMME_BRAND_PROPERTIES = new Set([' $fragments', ' $loadingFrame']);
 
@@ -208,16 +238,60 @@ function makeDeclKey(filePath: string, pos: number, end: number): string {
   return `${filePath}:${String(pos)}:${String(end)}`;
 }
 
-function isTestOrGeneratedPath(filePath: string): boolean {
+function isTestOrGeneratedPath(filePath: string, runtimeDirPosix?: string): boolean {
   const normalized = toPosixPath(filePath);
   return (
     normalized.includes('/node_modules/') ||
     normalized.includes('/.flamme/') ||
+    (runtimeDirPosix !== undefined && normalized.startsWith(`${runtimeDirPosix}/`)) ||
     normalized.includes('/__tests__/') ||
     normalized.includes('/test/') ||
     normalized.includes('/tests/') ||
     /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(normalized)
   );
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results = Array.from<R>({ length: items.length });
+  let nextIndex = 0;
+  let failed = false;
+  let firstError: unknown;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  const runWorker = async (): Promise<void> => {
+    if (failed) {
+      return;
+    }
+    const current = nextIndex;
+    if (current >= items.length) {
+      return;
+    }
+    nextIndex += 1;
+    const item = items[current];
+    if (item !== undefined) {
+      try {
+        results[current] = await worker(item);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+        return;
+      }
+    }
+    return runWorker();
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  if (failed) {
+    throw firstError;
+  }
+  return results;
 }
 
 function isAliasedSpreadPropertyType(typeNode: TypeNode | undefined, modules: Ts7Modules): boolean {
@@ -299,6 +373,7 @@ function collectDataProps(
       const insertIndex = out.length;
       const placeholder: DataPropRecord = {
         declKey: makeDeclKey(filePath, member.name.pos, member.name.end),
+        filePath,
         path,
         responseKey,
         parentPath,
@@ -394,13 +469,28 @@ function collectBranches(expr: Expression, out: Expression[], modules: Ts7Module
   out.push(expr);
 }
 
+function markTrackedDeclKeysRead(declKeys: readonly string[], ctx: TypeWalkContext): void {
+  for (const key of declKeys) {
+    const fieldPath = ctx.trackedDeclKeyToPath.get(key);
+    if (fieldPath !== undefined) {
+      ctx.readPaths.add(fieldPath);
+    }
+  }
+}
+
 async function resolveDeclKeysOfSymbol(
   symbol: TsSymbol,
   ctx: TypeWalkContext,
 ): Promise<readonly string[]> {
   const { astIs } = ctx.modules;
+  const candidateHandles = symbol.declarations.filter((handle) =>
+    ctx.trackedFilePaths.has(handle.path),
+  );
+  if (candidateHandles.length === 0) {
+    return [];
+  }
   const resolved = await Promise.all(
-    symbol.declarations.map(async (handle) => ({
+    candidateHandles.map(async (handle) => ({
       path: handle.path,
       node: await handle.resolve(ctx.project),
     })),
@@ -428,11 +518,7 @@ async function markPropertyReadsOnType(
         return;
       }
       const declKeys = await resolveDeclKeysOfSymbol(propSym, ctx);
-      for (const key of declKeys) {
-        if (ctx.trackedDeclKeys.has(key)) {
-          ctx.readDeclKeys.add(key);
-        }
-      }
+      markTrackedDeclKeysRead(declKeys, ctx);
     }),
   );
 }
@@ -517,11 +603,7 @@ async function recordOpaqueReachableKeys(
         resolveDeclKeysOfSymbol(prop, ctx),
         ctx.checker.getTypeOfSymbol(prop),
       ]);
-      for (const key of declKeys) {
-        if (ctx.trackedDeclKeys.has(key)) {
-          ctx.readDeclKeys.add(key);
-        }
-      }
+      markTrackedDeclKeysRead(declKeys, ctx);
       await recordOpaqueReachableKeys(propType, ctx, visited, depth + 1);
     }),
   );
@@ -710,13 +792,9 @@ async function alignValueToTargetType(
         ctx.checker.getTypeOfSymbol(valProp),
         ctx.checker.getTypeOfSymbol(targetProp),
       ]);
-      const isSameFragmentProp = targetDeclKeys.some((key) => ctx.trackedDeclKeys.has(key));
+      const isSameFragmentProp = targetDeclKeys.some((key) => ctx.trackedDeclKeyToPath.has(key));
       if (!isSameFragmentProp) {
-        for (const key of valDeclKeys) {
-          if (ctx.trackedDeclKeys.has(key)) {
-            ctx.readDeclKeys.add(key);
-          }
-        }
+        markTrackedDeclKeysRead(valDeclKeys, ctx);
       }
       await alignValueToTargetType(valPropType, targetPropType, ctx, depth + 1);
     }),
@@ -788,6 +866,7 @@ async function isExternalDeclaredCallee(call: CallExpression, checker: Checker):
 
 interface OwnerAstNodes {
   readonly propertyAccesses: readonly PropertyAccessExpression[];
+  readonly bindingElements: readonly BindingElement[];
   readonly elementAccesses: readonly ElementAccessExpression[];
   readonly propertyAssignments: readonly PropertyAssignment[];
   readonly shorthandAssignments: readonly ShorthandPropertyAssignment[];
@@ -806,6 +885,7 @@ interface OwnerAstNodes {
 function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAstNodes {
   const { ast, astIs } = modules;
   const propertyAccesses: PropertyAccessExpression[] = [];
+  const bindingElements: BindingElement[] = [];
   const elementAccesses: ElementAccessExpression[] = [];
   const propertyAssignments: PropertyAssignment[] = [];
   const shorthandAssignments: ShorthandPropertyAssignment[] = [];
@@ -823,6 +903,8 @@ function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAs
   function walk(node: Node): void {
     if (astIs.isPropertyAccessExpression(node)) {
       propertyAccesses.push(node);
+    } else if (astIs.isBindingElement(node)) {
+      bindingElements.push(node);
     } else if (astIs.isElementAccessExpression(node)) {
       elementAccesses.push(node);
     } else if (astIs.isPropertyAssignment(node)) {
@@ -870,6 +952,7 @@ function collectOwnerAstNodes(ownerSf: SourceFile, modules: Ts7Modules): OwnerAs
   walk(ownerSf);
   return {
     propertyAccesses,
+    bindingElements,
     elementAccesses,
     propertyAssignments,
     shorthandAssignments,
@@ -906,7 +989,7 @@ function isInsideTypeContext(node: Node, modules: Ts7Modules): boolean {
 }
 
 function matchRustSite(
-  prop: DataPropRecord,
+  prop: Pick<TrackedPropRecord, 'parentPath' | 'responseKey'>,
   sites: readonly RustFieldSite[],
   parentTypeByPath: ReadonlyMap<string, string>,
   consumedIndices: Set<number>,
@@ -1043,65 +1126,211 @@ function extractFragmentsFromUsage(
   return [...byKey.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
+async function buildProjectFileIndexes(
+  projects: readonly OpenedTsProject[],
+  runtimeDirPosix: string,
+  client: string | undefined,
+): Promise<readonly IndexedTsProject[]> {
+  const expectedArtifactsPrefix =
+    client === undefined
+      ? `${runtimeDirPosix}/artifacts/`
+      : `${runtimeDirPosix}/${client}/artifacts/`;
+  return await Promise.all(
+    projects.map(async (entry) => {
+      const fileNames = await entry.project.program.getSourceFileNames();
+      const sourceFileSet = new Set<string>(fileNames);
+      const byFrag = new Map<string, string[]>();
+
+      for (const fileName of fileNames) {
+        const normalized = toPosixPath(fileName);
+        if (!normalized.startsWith(expectedArtifactsPrefix)) {
+          continue;
+        }
+        const match = ARTIFACT_FILE_PATTERN.exec(normalized);
+        const fragName = match?.[1];
+        if (fragName === undefined) {
+          continue;
+        }
+        const existing = byFrag.get(fragName);
+        if (existing === undefined) {
+          byFrag.set(fragName, [fileName]);
+        } else {
+          existing.push(fileName);
+        }
+      }
+
+      return {
+        entry,
+        sourceFileSet,
+        artifactFilesByFragName: byFrag,
+      };
+    }),
+  );
+}
+
 async function findProjectForFragment(
   frag: FragmentRecord,
-  projects: readonly OpenedTsProject[],
+  projects: readonly IndexedTsProject[],
 ): Promise<
   | {
       readonly entry: OpenedTsProject;
       readonly fragmentSf: SourceFile;
       readonly ownerSf: SourceFile;
+      readonly artifactSfs: readonly { readonly filePath: string; readonly sf: SourceFile }[];
     }
   | undefined
 > {
-  const candidates = await Promise.all(
-    projects.map(async (entry) => {
-      const [fragmentSf, ownerSf] = await Promise.all([
-        entry.project.program.getSourceFile(frag.absFile),
-        entry.project.program.getSourceFile(frag.ownerAbs),
+  const matchingProjects = projects.filter(
+    (indexed) =>
+      indexed.sourceFileSet.has(frag.absFile) && indexed.sourceFileSet.has(frag.ownerAbs),
+  );
+  if (matchingProjects.length === 0) {
+    return undefined;
+  }
+  const loaded = await Promise.all(
+    matchingProjects.map(async (indexed) => {
+      const artifactPaths = indexed.artifactFilesByFragName.get(frag.name) ?? [];
+      const [fragmentSf, ownerSf, ...loadedArtifacts] = await Promise.all([
+        indexed.entry.project.program.getSourceFile(frag.absFile),
+        indexed.entry.project.program.getSourceFile(frag.ownerAbs),
+        ...artifactPaths.map(async (filePath) => ({
+          filePath,
+          sf: await indexed.entry.project.program.getSourceFile(filePath),
+        })),
       ]);
-      return { entry, fragmentSf, ownerSf };
+      return { entry: indexed.entry, fragmentSf, ownerSf, loadedArtifacts };
     }),
   );
-  for (const candidate of candidates) {
+  for (const candidate of loaded) {
     if (candidate.fragmentSf !== undefined && candidate.ownerSf !== undefined) {
+      const artifactSfs: { readonly filePath: string; readonly sf: SourceFile }[] = [];
+      for (const item of candidate.loadedArtifacts) {
+        if (item.sf !== undefined) {
+          artifactSfs.push({ filePath: item.filePath, sf: item.sf });
+        }
+      }
       return {
         entry: candidate.entry,
         fragmentSf: candidate.fragmentSf,
         ownerSf: candidate.ownerSf,
+        artifactSfs,
       };
     }
   }
   return undefined;
 }
 
+function collectTrackedPropsFromSources(
+  sources: readonly { readonly filePath: string; readonly sf: SourceFile }[],
+  fragmentName: string,
+  modules: Ts7Modules,
+): { readonly foundDataAlias: boolean; readonly props: readonly TrackedPropRecord[] } {
+  const { astIs } = modules;
+  const dataTypeName = `${fragmentName}$data`;
+  const completeTypeName = `${fragmentName}$complete`;
+  const byPath = new Map<string, TrackedPropRecord>();
+  const ordered: TrackedPropRecord[] = [];
+  let foundDataAlias = false;
+
+  const mergeRecords = (records: readonly DataPropRecord[], createMissing: boolean): void => {
+    for (const rec of records) {
+      const existing = byPath.get(rec.path);
+      if (existing === undefined) {
+        if (!createMissing) {
+          continue;
+        }
+        const entry: TrackedPropRecord = {
+          path: rec.path,
+          responseKey: rec.responseKey,
+          parentPath: rec.parentPath,
+          isLeaf: rec.isLeaf,
+          siblingFieldCount: rec.siblingFieldCount,
+          parentHasSpreads: rec.parentHasSpreads,
+          decls: [{ declKey: rec.declKey, filePath: rec.filePath, node: rec.node }],
+        };
+        byPath.set(rec.path, entry);
+        ordered.push(entry);
+      } else if (!existing.decls.some((d) => d.declKey === rec.declKey)) {
+        existing.decls.push({ declKey: rec.declKey, filePath: rec.filePath, node: rec.node });
+      }
+    }
+  };
+
+  for (const { filePath, sf } of sources) {
+    const dataProps: DataPropRecord[] = [];
+    const completeProps: DataPropRecord[] = [];
+    for (const stmt of sf.statements) {
+      if (astIs.isTypeAliasDeclaration(stmt)) {
+        if (stmt.name.text === dataTypeName) {
+          foundDataAlias = true;
+          collectDataProps(stmt.type, filePath, '', dataProps, modules);
+        } else if (stmt.name.text === completeTypeName) {
+          collectDataProps(stmt.type, filePath, '', completeProps, modules);
+        }
+      }
+    }
+    mergeRecords(dataProps, true);
+    if (completeProps.length > 0) {
+      mergeRecords(completeProps, false);
+    }
+  }
+
+  return { foundDataAlias, props: ordered };
+}
+
+function bindingElementPropertyName(
+  binding: BindingElement,
+  modules: Ts7Modules,
+): string | undefined {
+  const { astIs } = modules;
+  if (binding.propertyName !== undefined) {
+    if (astIs.isIdentifier(binding.propertyName) || astIs.isStringLiteral(binding.propertyName)) {
+      return binding.propertyName.text;
+    }
+    return undefined;
+  }
+  return binding.name !== undefined && astIs.isIdentifier(binding.name)
+    ? binding.name.text
+    : undefined;
+}
+
 async function analyzeSingleFragment(options: {
   readonly config: ResolvedConfig;
+  readonly runtimeDirPosix: string;
   readonly includeKeys: boolean;
   readonly client: string | undefined;
   readonly frag: FragmentRecord;
   readonly project: Project;
   readonly fragmentSf: SourceFile;
   readonly ownerSf: SourceFile;
+  readonly artifactSfs: readonly { readonly filePath: string; readonly sf: SourceFile }[];
   readonly modules: Ts7Modules;
 }): Promise<{
   readonly diagnostics: readonly CatalogDiagnostic[];
   readonly suppressedCount: number;
   readonly skippedReason?: string;
 }> {
-  const { config, includeKeys, client, frag, project, fragmentSf, ownerSf, modules } = options;
+  const {
+    config,
+    runtimeDirPosix,
+    includeKeys,
+    client,
+    frag,
+    project,
+    fragmentSf,
+    ownerSf,
+    artifactSfs,
+    modules,
+  } = options;
   const { checker, languageService } = project;
   const { ast, astIs, asyncApi } = modules;
 
   const dataTypeName = `${frag.name}$data`;
-  const props: DataPropRecord[] = [];
-  let foundDataAlias = false;
-  for (const stmt of fragmentSf.statements) {
-    if (astIs.isTypeAliasDeclaration(stmt) && stmt.name.text === dataTypeName) {
-      foundDataAlias = true;
-      collectDataProps(stmt.type, frag.absFile, '', props, modules);
-    }
-  }
+  const typeSources: readonly { readonly filePath: string; readonly sf: SourceFile }[] = [
+    { filePath: frag.absFile, sf: fragmentSf },
+    ...artifactSfs,
+  ];
+  const { foundDataAlias, props } = collectTrackedPropsFromSources(typeSources, frag.name, modules);
   if (!foundDataAlias) {
     return {
       diagnostics: [],
@@ -1114,7 +1343,9 @@ async function analyzeSingleFragment(options: {
   }
 
   const parentTypeByPath = new Map<string, string>();
-  const rootType = inferRootTypeName(fragmentSf, frag.name);
+  const rootType =
+    inferRootTypeName(fragmentSf, frag.name) ??
+    artifactSfs.map((item) => inferRootTypeName(item.sf, frag.name)).find((t) => t !== undefined);
   if (rootType !== undefined) {
     parentTypeByPath.set('', rootType);
   }
@@ -1133,338 +1364,473 @@ async function analyzeSingleFragment(options: {
     }
   }
 
-  const readDeclKeys = new Set<string>();
-  const unreadProps: DataPropRecord[] = [];
-
-  const refResults = await Promise.all(
-    props.map(async (prop) => {
-      const refSyms = await languageService.getReferencedSymbolsForNode(
-        prop.node.name,
-        prop.node.name.end,
-      );
-      const handles = refSyms.flatMap((entry) => entry.references);
-      const resolvedNodes = await Promise.all(
-        handles.map(async (handle) => ({
-          handle,
-          resolved: await handle.resolve(project),
-        })),
-      );
-      return { prop, resolvedNodes };
-    }),
-  );
-
-  for (const { prop, resolvedNodes } of refResults) {
-    let foundRead = false;
-    for (const { handle, resolved } of resolvedNodes) {
-      const isOwnerFile = handle.path === frag.ownerAbs;
-      const isAllowedHelperFile =
-        handle.path !== frag.absFile && !isTestOrGeneratedPath(handle.path);
-      if (!isOwnerFile && !isAllowedHelperFile) {
-        continue;
-      }
-      const isSelf =
-        handle.path === frag.absFile &&
-        resolved !== undefined &&
-        resolved.pos === prop.node.name.pos &&
-        resolved.end === prop.node.name.end;
-      if (isSelf || (resolved !== undefined && isInsideTypeContext(resolved, modules))) {
-        continue;
-      }
-      foundRead = true;
-      break;
+  const trackedProps: TrackedPropRecord[] = [];
+  const keyFieldByPath = new Map<string, boolean>();
+  for (const prop of props) {
+    const rustSite = rustSiteByPath.get(prop.path);
+    const isTypename = prop.responseKey === '__typename' || rustSite?.schemaField === '__typename';
+    const isCacheKey = isCacheKeyOnType(config, rustSite?.parentType, rustSite?.schemaField);
+    const isKeyField = isCacheKey || isTypename;
+    keyFieldByPath.set(prop.path, isKeyField);
+    if (rustSite === undefined) {
+      continue;
     }
-    if (foundRead) {
-      readDeclKeys.add(prop.declKey);
-    } else {
-      unreadProps.push(prop);
+    if (isKeyField && !includeKeys) {
+      continue;
+    }
+    trackedProps.push(prop);
+  }
+
+  const readPaths = new Set<string>();
+  const trackedFilePaths = new Set<string>();
+  const trackedDeclKeyToPath = new Map<string, string>();
+  for (const prop of trackedProps) {
+    for (const decl of prop.decls) {
+      trackedFilePaths.add(decl.filePath);
+      trackedDeclKeyToPath.set(decl.declKey, prop.path);
     }
   }
 
-  if (unreadProps.length > 0) {
+  const hasUnreadTracked = (): boolean => trackedProps.some((prop) => !readPaths.has(prop.path));
+  const unreadResponseKeys = (): Set<string> => {
+    const set = new Set<string>();
+    for (const prop of trackedProps) {
+      if (!readPaths.has(prop.path)) {
+        set.add(prop.responseKey);
+      }
+    }
+    return set;
+  };
+
+  if (trackedProps.length > 0) {
     const ctx: TypeWalkContext = {
       checker,
       project,
       modules,
-      trackedDeclKeys: new Set(props.map((prop) => prop.declKey)),
-      readDeclKeys,
+      trackedFilePaths,
+      trackedDeclKeyToPath,
+      readPaths,
       alignVisited: new Set<string>(),
     };
-    const unreadNameSet = new Set(unreadProps.map((prop) => prop.responseKey));
     const ownerAst = collectOwnerAstNodes(ownerSf, modules);
 
-    const matchingAccesses = ownerAst.propertyAccesses.filter((access) =>
-      unreadNameSet.has(access.name.text),
-    );
-    await Promise.all(
-      matchingAccesses.map(async (access) => {
-        const branches: Expression[] = [];
-        collectBranches(access.expression, branches, modules);
+    const initialNameSet = unreadResponseKeys();
+    const directAccessNodes = ownerAst.propertyAccesses
+      .filter(
+        (access) => initialNameSet.has(access.name.text) && !isInsideTypeContext(access, modules),
+      )
+      .map((access) => access.name);
+    if (directAccessNodes.length > 0) {
+      const accessSymbols = await checker.getSymbolAtLocation(directAccessNodes);
+      const nonNullSymbols = accessSymbols.filter((sym): sym is TsSymbol => sym !== undefined);
+      await Promise.all(
+        nonNullSymbols.map(async (sym) => {
+          const declKeys = await resolveDeclKeysOfSymbol(sym, ctx);
+          markTrackedDeclKeysRead(declKeys, ctx);
+        }),
+      );
+    }
+
+    if (hasUnreadTracked() && ownerAst.bindingElements.length > 0) {
+      const activeNames = unreadResponseKeys();
+      const patternProps = new Map<ObjectBindingPattern, Set<string>>();
+      for (const binding of ownerAst.bindingElements) {
+        if (!astIs.isObjectBindingPattern(binding.parent)) {
+          continue;
+        }
+        const propName = bindingElementPropertyName(binding, modules);
+        if (propName === undefined || !activeNames.has(propName)) {
+          continue;
+        }
+        const existing = patternProps.get(binding.parent);
+        if (existing === undefined) {
+          patternProps.set(binding.parent, new Set([propName]));
+        } else {
+          existing.add(propName);
+        }
+      }
+      if (patternProps.size > 0) {
+        const patterns = [...patternProps.keys()];
+        const patternTypes = await checker.getTypeAtLocation(patterns);
         await Promise.all(
-          branches.map(async (branch) => {
-            const branchType = await checker.getTypeAtLocation(branch);
-            await markPropertyReadsOnType(ctx, branchType, access.name.text);
-          }),
-        );
-      }),
-    );
-
-    const nonNumericElementAccesses = ownerAst.elementAccesses.filter(
-      (elemAccess) => elemAccess.argumentExpression.kind !== ast.SyntaxKind.NumericLiteral,
-    );
-    await Promise.all(
-      nonNumericElementAccesses.map(async (elemAccess) => {
-        const [argType, recvType] = await Promise.all([
-          checker.getTypeAtLocation(elemAccess.argumentExpression),
-          checker.getTypeAtLocation(elemAccess.expression),
-        ]);
-        const argMembers = argType.isUnionType() ? await argType.getTypes() : [argType];
-        const hasWideKey = argMembers.some(
-          (member) =>
-            (member.flags &
-              (asyncApi.TypeFlags.String |
-                asyncApi.TypeFlags.Any |
-                asyncApi.TypeFlags.Unknown |
-                asyncApi.TypeFlags.TypeParameter)) !==
-            0,
-        );
-        if (hasWideKey) {
-          await recordOpaqueReachableKeys(recvType, ctx);
-          return;
-        }
-        const relevantKeys = argMembers
-          .filter((member) => member.isStringLiteralType() && unreadNameSet.has(member.value))
-          .map((member) => (member.isStringLiteralType() ? member.value : ''));
-        await Promise.all(
-          relevantKeys.map((keyName) => markPropertyReadsOnType(ctx, recvType, keyName)),
-        );
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.propertyAssignments.map(async (assignment) => {
-        const [ctxType, valType] = await Promise.all([
-          checker.getContextualType(assignment.initializer),
-          checker.getTypeAtLocation(assignment.initializer),
-        ]);
-        if (ctxType !== undefined) {
-          await alignValueToTargetType(valType, ctxType, ctx);
-        }
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.shorthandAssignments.map(async (shorthand) => {
-        if (!astIs.isIdentifier(shorthand.name)) {
-          return;
-        }
-        const [ctxType, valType] = await Promise.all([
-          checker.getContextualType(shorthand.name),
-          checker.getTypeAtLocation(shorthand.name),
-        ]);
-        if (ctxType !== undefined) {
-          await alignValueToTargetType(valType, ctxType, ctx);
-        }
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.calls.map(async (call) => {
-        const callee = classifyCall(call, modules);
-        if (callee.skip) {
-          return;
-        }
-        const [externalCallee, resolvedSig] = await Promise.all([
-          callee.opaque ? Promise.resolve(true) : isExternalDeclaredCallee(call, checker),
-          callee.opaque ? Promise.resolve(undefined) : checker.getResolvedSignature(call),
-        ]);
-        const targetSig =
-          resolvedSig !== undefined && !(await checker.isUnknownSignature(resolvedSig))
-            ? ((await resolvedSig.getTarget()) ?? resolvedSig)
-            : undefined;
-        await Promise.all(
-          call.arguments.map(async (arg, argIndex) => {
-            const valType = await checker.getTypeAtLocation(arg);
-            if (callee.opaque) {
-              await recordOpaqueReachableKeys(valType, ctx);
+          patterns.map(async (pattern, index) => {
+            const patternType = patternTypes[index];
+            const names = patternProps.get(pattern);
+            if (patternType === undefined || names === undefined) {
               return;
             }
-            const [ctxType, declaredParamType] = await Promise.all([
-              checker.getContextualType(arg),
-              targetSig === undefined
-                ? Promise.resolve(undefined)
-                : checker.getParameterType(targetSig, argIndex),
+            await Promise.all(
+              [...names].map((propName) => markPropertyReadsOnType(ctx, patternType, propName)),
+            );
+          }),
+        );
+      }
+    }
+
+    if (hasUnreadTracked()) {
+      const unreadNameSet = unreadResponseKeys();
+      const matchingAccesses = ownerAst.propertyAccesses.filter(
+        (access) => unreadNameSet.has(access.name.text) && !isInsideTypeContext(access, modules),
+      );
+      await Promise.all(
+        matchingAccesses.map(async (access) => {
+          const branches: Expression[] = [];
+          collectBranches(access.expression, branches, modules);
+          await Promise.all(
+            branches.map(async (branch) => {
+              const branchType = await checker.getTypeAtLocation(branch);
+              await markPropertyReadsOnType(ctx, branchType, access.name.text);
+            }),
+          );
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      const unreadNameSet = unreadResponseKeys();
+      const nonNumericElementAccesses = ownerAst.elementAccesses.filter(
+        (elemAccess) => elemAccess.argumentExpression.kind !== ast.SyntaxKind.NumericLiteral,
+      );
+      await Promise.all(
+        nonNumericElementAccesses.map(async (elemAccess) => {
+          const [argType, recvType] = await Promise.all([
+            checker.getTypeAtLocation(elemAccess.argumentExpression),
+            checker.getTypeAtLocation(elemAccess.expression),
+          ]);
+          const argMembers = argType.isUnionType() ? await argType.getTypes() : [argType];
+          const hasWideKey = argMembers.some(
+            (member) =>
+              (member.flags &
+                (asyncApi.TypeFlags.String |
+                  asyncApi.TypeFlags.Any |
+                  asyncApi.TypeFlags.Unknown |
+                  asyncApi.TypeFlags.TypeParameter)) !==
+              0,
+          );
+          if (hasWideKey) {
+            await recordOpaqueReachableKeys(recvType, ctx);
+            return;
+          }
+          const relevantKeys = argMembers
+            .filter((member) => member.isStringLiteralType() && unreadNameSet.has(member.value))
+            .map((member) => (member.isStringLiteralType() ? member.value : ''));
+          await Promise.all(
+            relevantKeys.map((keyName) => markPropertyReadsOnType(ctx, recvType, keyName)),
+          );
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.propertyAssignments.map(async (assignment) => {
+          const [ctxType, valType] = await Promise.all([
+            checker.getContextualType(assignment.initializer),
+            checker.getTypeAtLocation(assignment.initializer),
+          ]);
+          if (ctxType !== undefined) {
+            await alignValueToTargetType(valType, ctxType, ctx);
+          }
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.shorthandAssignments.map(async (shorthand) => {
+          if (!astIs.isIdentifier(shorthand.name)) {
+            return;
+          }
+          const [ctxType, valType] = await Promise.all([
+            checker.getContextualType(shorthand.name),
+            checker.getTypeAtLocation(shorthand.name),
+          ]);
+          if (ctxType !== undefined) {
+            await alignValueToTargetType(valType, ctxType, ctx);
+          }
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.calls.map(async (call) => {
+          const callee = classifyCall(call, modules);
+          if (callee.skip) {
+            return;
+          }
+          const [externalCallee, resolvedSig] = await Promise.all([
+            callee.opaque ? Promise.resolve(true) : isExternalDeclaredCallee(call, checker),
+            callee.opaque ? Promise.resolve(undefined) : checker.getResolvedSignature(call),
+          ]);
+          const targetSig =
+            resolvedSig !== undefined && !(await checker.isUnknownSignature(resolvedSig))
+              ? ((await resolvedSig.getTarget()) ?? resolvedSig)
+              : undefined;
+          await Promise.all(
+            call.arguments.map(async (arg, argIndex) => {
+              const valType = await checker.getTypeAtLocation(arg);
+              if (callee.opaque) {
+                await recordOpaqueReachableKeys(valType, ctx);
+                return;
+              }
+              const [ctxType, declaredParamType] = await Promise.all([
+                checker.getContextualType(arg),
+                targetSig === undefined
+                  ? Promise.resolve(undefined)
+                  : checker.getParameterType(targetSig, argIndex),
+              ]);
+              const targetType = declaredParamType ?? ctxType;
+              if (targetType === undefined || (externalCallee && valType.id === targetType.id)) {
+                await recordOpaqueReachableKeys(valType, ctx);
+                return;
+              }
+              await alignValueToTargetType(valType, targetType, ctx);
+            }),
+          );
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.spreads.map(async (spread) => {
+          const valType = await checker.getTypeAtLocation(spread.expression);
+          await recordOpaqueReachableKeys(valType, ctx);
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.spreadElements.map(async (spreadElem) => {
+          const [valType, ctxType] = await Promise.all([
+            checker.getTypeAtLocation(spreadElem.expression),
+            checker.getContextualType(spreadElem.expression),
+          ]);
+          if (ctxType !== undefined) {
+            await alignValueToTargetType(valType, ctxType, ctx);
+          }
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.typedVarDecls.map(async (decl) => {
+          if (decl.initializer === undefined) {
+            return;
+          }
+          const [targetType, valType] = await Promise.all([
+            checker.getTypeAtLocation(decl),
+            checker.getTypeAtLocation(decl.initializer),
+          ]);
+          await alignValueToTargetType(valType, targetType, ctx);
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.returnStmts.map(async (ret) => {
+          if (ret.expression === undefined) {
+            return;
+          }
+          let enclosing: Node | undefined = ret.parent;
+          while (
+            enclosing !== undefined &&
+            !astIs.isFunctionDeclaration(enclosing) &&
+            !astIs.isFunctionExpression(enclosing) &&
+            !astIs.isArrowFunction(enclosing) &&
+            !astIs.isMethodDeclaration(enclosing)
+          ) {
+            enclosing = enclosing.parent;
+          }
+          if (enclosing === undefined || enclosing.type === undefined) {
+            return;
+          }
+          const [ctxType, valType] = await Promise.all([
+            checker.getContextualType(ret.expression),
+            checker.getTypeAtLocation(ret.expression),
+          ]);
+          if (ctxType !== undefined && !ctxType.isTypeParameter()) {
+            await alignValueToTargetType(valType, ctxType, ctx);
+          }
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.typedArrowExprs.map(async (arrow) => {
+          if (astIs.isBlock(arrow.body)) {
+            return;
+          }
+          const [arrowSig, valType] = await Promise.all([
+            checker.getSignatureFromDeclaration(arrow),
+            checker.getTypeAtLocation(arrow.body),
+          ]);
+          const targetType = await arrowSig.getReturnType();
+          if (!targetType.isTypeParameter()) {
+            await alignValueToTargetType(valType, targetType, ctx);
+          }
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      const unreadNameSet = unreadResponseKeys();
+      await Promise.all(
+        ownerAst.binaryExprs.map(async (binary) => {
+          if (binary.operatorToken.kind === ast.SyntaxKind.EqualsToken) {
+            const [targetType, valType] = await Promise.all([
+              checker.getTypeAtLocation(binary.left),
+              checker.getTypeAtLocation(binary.right),
             ]);
-            const targetType = declaredParamType ?? ctxType;
-            if (targetType === undefined || (externalCallee && valType.id === targetType.id)) {
+            if (astIs.isPropertyAccessExpression(binary.left) && targetType.id === valType.id) {
               await recordOpaqueReachableKeys(valType, ctx);
               return;
             }
             await alignValueToTargetType(valType, targetType, ctx);
-          }),
-        );
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.spreads.map(async (spread) => {
-        const valType = await checker.getTypeAtLocation(spread.expression);
-        await recordOpaqueReachableKeys(valType, ctx);
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.spreadElements.map(async (spreadElem) => {
-        const [valType, ctxType] = await Promise.all([
-          checker.getTypeAtLocation(spreadElem.expression),
-          checker.getContextualType(spreadElem.expression),
-        ]);
-        if (ctxType !== undefined) {
-          await alignValueToTargetType(valType, ctxType, ctx);
-        }
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.typedVarDecls.map(async (decl) => {
-        if (decl.initializer === undefined) {
-          return;
-        }
-        const [targetType, valType] = await Promise.all([
-          checker.getTypeAtLocation(decl),
-          checker.getTypeAtLocation(decl.initializer),
-        ]);
-        await alignValueToTargetType(valType, targetType, ctx);
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.returnStmts.map(async (ret) => {
-        if (ret.expression === undefined) {
-          return;
-        }
-        let enclosing: Node | undefined = ret.parent;
-        while (
-          enclosing !== undefined &&
-          !astIs.isFunctionDeclaration(enclosing) &&
-          !astIs.isFunctionExpression(enclosing) &&
-          !astIs.isArrowFunction(enclosing) &&
-          !astIs.isMethodDeclaration(enclosing)
-        ) {
-          enclosing = enclosing.parent;
-        }
-        if (enclosing === undefined || enclosing.type === undefined) {
-          return;
-        }
-        const [ctxType, valType] = await Promise.all([
-          checker.getContextualType(ret.expression),
-          checker.getTypeAtLocation(ret.expression),
-        ]);
-        if (ctxType !== undefined && !ctxType.isTypeParameter()) {
-          await alignValueToTargetType(valType, ctxType, ctx);
-        }
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.typedArrowExprs.map(async (arrow) => {
-        if (astIs.isBlock(arrow.body)) {
-          return;
-        }
-        const [arrowSig, valType] = await Promise.all([
-          checker.getSignatureFromDeclaration(arrow),
-          checker.getTypeAtLocation(arrow.body),
-        ]);
-        const targetType = await arrowSig.getReturnType();
-        if (!targetType.isTypeParameter()) {
-          await alignValueToTargetType(valType, targetType, ctx);
-        }
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.binaryExprs.map(async (binary) => {
-        if (binary.operatorToken.kind === ast.SyntaxKind.EqualsToken) {
-          const [targetType, valType] = await Promise.all([
-            checker.getTypeAtLocation(binary.left),
-            checker.getTypeAtLocation(binary.right),
-          ]);
-          if (astIs.isPropertyAccessExpression(binary.left) && targetType.id === valType.id) {
-            await recordOpaqueReachableKeys(valType, ctx);
             return;
           }
-          await alignValueToTargetType(valType, targetType, ctx);
-          return;
-        }
-        if (binary.operatorToken.kind === ast.SyntaxKind.InKeyword) {
-          const [leftType, rightType] = await Promise.all([
-            checker.getTypeAtLocation(binary.left),
-            checker.getTypeAtLocation(binary.right),
-          ]);
-          if (leftType.isStringLiteralType() && unreadNameSet.has(leftType.value)) {
-            await markPropertyReadsOnType(ctx, rightType, leftType.value);
+          if (binary.operatorToken.kind === ast.SyntaxKind.InKeyword) {
+            const [leftType, rightType] = await Promise.all([
+              checker.getTypeAtLocation(binary.left),
+              checker.getTypeAtLocation(binary.right),
+            ]);
+            if (leftType.isStringLiteralType() && unreadNameSet.has(leftType.value)) {
+              await markPropertyReadsOnType(ctx, rightType, leftType.value);
+              return;
+            }
+            await recordOpaqueReachableKeys(rightType, ctx);
+          }
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.arrayLiterals.map(async (arr) => {
+          const ctxType = await checker.getContextualType(arr);
+          if (ctxType === undefined) {
             return;
           }
-          await recordOpaqueReachableKeys(rightType, ctx);
-        }
-      }),
-    );
+          const elemTarget = await ctxType.getNumberIndexType();
+          if (elemTarget === undefined || elemTarget.isTypeParameter()) {
+            return;
+          }
+          await Promise.all(
+            arr.elements.map(async (elem) => {
+              const valType = await checker.getTypeAtLocation(elem);
+              await alignValueToTargetType(valType, elemTarget, ctx);
+            }),
+          );
+        }),
+      );
+    }
 
-    await Promise.all(
-      ownerAst.arrayLiterals.map(async (arr) => {
-        const ctxType = await checker.getContextualType(arr);
-        if (ctxType === undefined) {
-          return;
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.forInStmts.map(async (forIn) => {
+          const valType = await checker.getTypeAtLocation(forIn.expression);
+          await recordOpaqueReachableKeys(valType, ctx);
+        }),
+      );
+    }
+
+    if (hasUnreadTracked()) {
+      await Promise.all(
+        ownerAst.vlsSlotsDecls.map(async (slotsDecl) => {
+          const slotsType = await checker.getTypeAtLocation(slotsDecl);
+          const slotProps = await slotsType.getProperties();
+          await Promise.all(
+            slotProps.map(async (slotProp) => {
+              const slotFnType = await checker.getNonNullableType(
+                await checker.getTypeOfSymbol(slotProp),
+              );
+              const sigs = await slotFnType.getCallSignatures();
+              await Promise.all(
+                sigs.map(async (sig) => {
+                  const params = await sig.getParameters();
+                  const firstParam = params[0];
+                  if (firstParam !== undefined) {
+                    const payloadType = await checker.getTypeOfSymbol(firstParam);
+                    await recordOpaqueReachableKeys(payloadType, ctx);
+                  }
+                }),
+              );
+            }),
+          );
+        }),
+      );
+    }
+
+    const stillUnread = trackedProps.filter((prop) => !readPaths.has(prop.path));
+    if (stillUnread.length > 0) {
+      const hasValidReferenceInHandles = async (
+        decl: PropDeclSite,
+        handles: readonly Awaited<
+          ReturnType<typeof languageService.getReferencedSymbolsForNode>
+        >[number]['references'][number][],
+        index: number,
+      ): Promise<boolean> => {
+        const handle = handles[index];
+        if (handle === undefined) {
+          return false;
         }
-        const elemTarget = await ctxType.getNumberIndexType();
-        if (elemTarget === undefined || elemTarget.isTypeParameter()) {
-          return;
+        const resolved = await handle.resolve(project);
+        const isSelf =
+          handle.path === decl.filePath &&
+          resolved !== undefined &&
+          resolved.pos === decl.node.name.pos &&
+          resolved.end === decl.node.name.end;
+        if (!isSelf && (resolved === undefined || !isInsideTypeContext(resolved, modules))) {
+          return true;
         }
-        await Promise.all(
-          arr.elements.map(async (elem) => {
-            const valType = await checker.getTypeAtLocation(elem);
-            await alignValueToTargetType(valType, elemTarget, ctx);
-          }),
+        return hasValidReferenceInHandles(decl, handles, index + 1);
+      };
+
+      const hasCrossFileReadInDecls = async (
+        decls: readonly PropDeclSite[],
+        index: number,
+      ): Promise<boolean> => {
+        const decl = decls[index];
+        if (decl === undefined) {
+          return false;
+        }
+        const refSyms = await languageService.getReferencedSymbolsForNode(
+          decl.node.name,
+          decl.node.name.end,
         );
-      }),
-    );
+        const candidateHandles = refSyms
+          .flatMap((entry) => entry.references)
+          .filter((handle) => {
+            const isOwnerFile = handle.path === frag.ownerAbs;
+            const isAllowedHelperFile =
+              handle.path !== frag.absFile &&
+              handle.path !== decl.filePath &&
+              !isTestOrGeneratedPath(handle.path, runtimeDirPosix);
+            return isOwnerFile || isAllowedHelperFile;
+          });
+        if (await hasValidReferenceInHandles(decl, candidateHandles, 0)) {
+          return true;
+        }
+        return hasCrossFileReadInDecls(decls, index + 1);
+      };
 
-    await Promise.all(
-      ownerAst.forInStmts.map(async (forIn) => {
-        const valType = await checker.getTypeAtLocation(forIn.expression);
-        await recordOpaqueReachableKeys(valType, ctx);
-      }),
-    );
-
-    await Promise.all(
-      ownerAst.vlsSlotsDecls.map(async (slotsDecl) => {
-        const slotsType = await checker.getTypeAtLocation(slotsDecl);
-        const slotProps = await slotsType.getProperties();
-        await Promise.all(
-          slotProps.map(async (slotProp) => {
-            const slotFnType = await checker.getNonNullableType(
-              await checker.getTypeOfSymbol(slotProp),
-            );
-            const sigs = await slotFnType.getCallSignatures();
-            await Promise.all(
-              sigs.map(async (sig) => {
-                const params = await sig.getParameters();
-                const firstParam = params[0];
-                if (firstParam !== undefined) {
-                  const payloadType = await checker.getTypeOfSymbol(firstParam);
-                  await recordOpaqueReachableKeys(payloadType, ctx);
-                }
-              }),
-            );
-          }),
-        );
-      }),
-    );
+      await mapWithConcurrency(stillUnread, REF_CONCURRENCY, async (prop) => {
+        if (await hasCrossFileReadInDecls(prop.decls, 0)) {
+          readPaths.add(prop.path);
+        }
+      });
+    }
   }
 
   const activeParents = new Set<string>();
-  const preliminary = props.map((prop) => {
+  const preliminary = trackedProps.map((prop) => {
     const rustSite = rustSiteByPath.get(prop.path);
-    const isRead = readDeclKeys.has(prop.declKey);
+    const isRead = readPaths.has(prop.path);
     if (isRead) {
       activeParents.add(prop.path);
     }
@@ -1493,14 +1859,7 @@ async function analyzeSingleFragment(options: {
       continue;
     }
 
-    const isTypename = prop.responseKey === '__typename' || rustSite?.schemaField === '__typename';
-    const isCacheKey = isCacheKeyOnType(config, rustSite?.parentType, rustSite?.schemaField);
-    const isKeyField = isCacheKey || isTypename;
-
-    if (isKeyField && !includeKeys) {
-      continue;
-    }
-
+    const isKeyField = keyFieldByPath.get(prop.path) === true;
     const line = rustSite?.line ?? 1;
     const column = rustSite?.column ?? 1;
     const coordinate = rustSite?.coordinate ?? prop.responseKey;
@@ -1630,47 +1989,50 @@ export async function analyzeUnreadFragmentFields(
     };
   }
 
+  const runtimeDirPosix = toPosixPath(resolve(config.runtimeDir));
+  const indexedProjects = await buildProjectFileIndexes(session.projects, runtimeDirPosix, client);
+
   const diagnostics: CatalogDiagnostic[] = [];
   const skippedFragments: SkippedFragment[] = [];
   let fragmentsAnalyzed = 0;
   let suppressed = 0;
 
-  const perFragment = await Promise.all(
-    fragments.map(async (frag) => {
-      const matched = await findProjectForFragment(frag, session.projects);
-      if (matched === undefined) {
-        return {
-          skipped: {
-            fragment: frag.name,
-            file: frag.file,
-            owner: frag.ownerRel,
-            reason: 'Fragment or owning component is not included in any opened tsconfig project.',
-          } satisfies SkippedFragment,
-        };
-      }
-      const result = await analyzeSingleFragment({
-        config,
-        includeKeys,
-        client,
-        frag,
-        project: matched.entry.project,
-        fragmentSf: matched.fragmentSf,
-        ownerSf: matched.ownerSf,
-        modules: session.modules,
-      });
-      if (result.skippedReason !== undefined) {
-        return {
-          skipped: {
-            fragment: frag.name,
-            file: frag.file,
-            owner: frag.ownerRel,
-            reason: result.skippedReason,
-          } satisfies SkippedFragment,
-        };
-      }
-      return { result };
-    }),
-  );
+  const perFragment = await mapWithConcurrency(fragments, FRAGMENT_CONCURRENCY, async (frag) => {
+    const matched = await findProjectForFragment(frag, indexedProjects);
+    if (matched === undefined) {
+      return {
+        skipped: {
+          fragment: frag.name,
+          file: frag.file,
+          owner: frag.ownerRel,
+          reason: 'Fragment or owning component is not included in any opened tsconfig project.',
+        } satisfies SkippedFragment,
+      };
+    }
+    const result = await analyzeSingleFragment({
+      config,
+      runtimeDirPosix,
+      includeKeys,
+      client,
+      frag,
+      project: matched.entry.project,
+      fragmentSf: matched.fragmentSf,
+      ownerSf: matched.ownerSf,
+      artifactSfs: matched.artifactSfs,
+      modules: session.modules,
+    });
+    if (result.skippedReason !== undefined) {
+      return {
+        skipped: {
+          fragment: frag.name,
+          file: frag.file,
+          owner: frag.ownerRel,
+          reason: result.skippedReason,
+        } satisfies SkippedFragment,
+      };
+    }
+    return { result };
+  });
 
   for (const outcome of perFragment) {
     if ('skipped' in outcome && outcome.skipped !== undefined) {

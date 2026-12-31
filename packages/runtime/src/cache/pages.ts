@@ -17,21 +17,20 @@ import type {
 import type { Client } from '../client.js';
 import type { CacheConfig, ConnectionSnapshot, PageInfo } from '../cache.js';
 import { UnknownPaginationError } from '../errors.js';
-import type { PageKey, SerializedPage } from '../serialize.js';
+import type { PageKey } from '../serialize.js';
 import { asRecord, evaluateKey, isRecord, recordIdFor, responseKeyFor } from './keys.js';
 
-/** The four cursor arguments, in the compiler's canonical order (§6.8). */
-const CURSOR_ARGS = ['first', 'after', 'last', 'before'] as const;
-
-type CursorArg = (typeof CURSOR_ARGS)[number];
-
-/** The null page info a missing connection reads as (§6.8). */
-export const NULL_PAGE_INFO: PageInfo = {
+const NULL_PAGE_INFO: PageInfo = {
   startCursor: null,
   endCursor: null,
   hasNextPage: false,
   hasPreviousPage: false,
 };
+
+/** The four cursor arguments, in the compiler's canonical order (§6.8). */
+const CURSOR_ARGS = ['first', 'after', 'last', 'before'] as const;
+
+type CursorArg = (typeof CURSOR_ARGS)[number];
 
 /** Where a paginated field lives: the record holding the connection link and the field itself. */
 export interface LocatedConnection {
@@ -220,32 +219,6 @@ function pageInfoOfConnection(
     }
   }
   return { ...NULL_PAGE_INFO };
-}
-
-/** The wire form of an in-memory connection snapshot, carrying the pagination mode (§6.10). */
-export function toSerializedPage(
-  page: ConnectionSnapshot,
-  mode: 'SinglePage' | 'Infinite',
-): SerializedPage {
-  return {
-    path: [...page.path],
-    ids: [...page.ids],
-    edges: page.edges.map((edge) => ({ cursor: edge.cursor, id: edge.id })),
-    pageInfo: { ...page.pageInfo },
-    complete: page.complete,
-    mode,
-  };
-}
-
-/** The in-memory form of a hydrated page; `ids` falls back to the edge ids (§6.10). */
-export function fromSerializedPage(page: SerializedPage): ConnectionSnapshot {
-  return {
-    path: [...page.path],
-    ids: page.ids.length > 0 ? [...page.ids] : page.edges.map((edge) => edge.id),
-    edges: page.edges.map((edge) => ({ cursor: edge.cursor, id: edge.id })),
-    pageInfo: { ...page.pageInfo },
-    complete: page.complete,
-  };
 }
 
 /** Rewrites a connection field key's cursor arguments to the page's values (§6.8 SinglePage keys). */

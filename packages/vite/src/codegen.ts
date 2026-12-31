@@ -46,7 +46,7 @@ export type GenerateCache = NonNullable<GenerateOptions['cache']> & {
 };
 
 import { indexFromCodegen, type ArtifactIndex } from './indexes.js';
-import { generateRoutes, type RoutesRun } from './routes.js';
+import { emptyRoutesRun, generateRoutes, hasRoutingTree, type RoutesRun } from './routes.js';
 
 /** What one codegen pass produced. */
 export interface CodegenRun {
@@ -260,7 +260,8 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
   const { config } = options;
   const existingPlugins = config.plugins ?? [];
   const hasFlammeRoutesPlugin = existingPlugins.some((plugin) => plugin.name === 'flamme:routes');
-  const routerAvailable = (await tryLoadRouterCodegen()) !== undefined;
+  const routingActive = hasRoutingTree(config);
+  const routerAvailable = routingActive && (await tryLoadRouterCodegen()) !== undefined;
   const composes = routerAvailable && routingComposeMode(config) !== 'document';
   let plannedComposition: RouteComposition | undefined;
 
@@ -309,12 +310,14 @@ export async function runCodegen(options: CodegenOptions): Promise<CodegenRun> {
               })),
         )
       : { documents: [], byRecord: new Map(), warnings: [], errors: [] });
-  const routes = await generateRoutes({
-    config,
-    documents,
-    artifacts: result.artifacts.map((artifact) => artifact.name),
-    composition,
-  });
+  const routes = routingActive
+    ? await generateRoutes({
+        config,
+        documents,
+        artifacts: result.artifacts.map((artifact) => artifact.name),
+        composition,
+      })
+    : emptyRoutesRun(config);
   return {
     result,
     index: indexFromCodegen(result),

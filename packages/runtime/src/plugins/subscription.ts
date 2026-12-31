@@ -11,6 +11,8 @@
  * whatever credentials it carries now. A payload, an error or a completion the old stream still
  * delivers is dropped, because it belongs to the data that was cleared.
  */
+import { ensureCacheLists } from '../cache/index.js';
+import { artifactHasLists } from '../cache/list-keys.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial } from '../reader.js';
@@ -30,6 +32,11 @@ type DrainPhase = 'idle' | 'draining';
 export function subscriptionPlugin(): ClientPlugin {
   return {
     name: 'subscriptionPlugin',
+    start: async (ctx: RequestContext) => {
+      if (ctx.artifact.kind === 'subscription' && artifactHasLists(ctx.artifact)) {
+        await ensureCacheLists(ctx.client.cache);
+      }
+    },
     network: (ctx: RequestContext) => {
       if (ctx.artifact.kind !== 'subscription') {
         return;

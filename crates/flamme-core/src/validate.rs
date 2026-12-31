@@ -1516,8 +1516,32 @@ fn project_has_vue_files(project_dir: &str) -> bool {
     false
 }
 
-/// Resolves whether a fragment `.gql` file has an owning `.vue` component in its directory.
-fn has_owning_vue_component(fragment_file: &str) -> bool {
+fn is_composable_owner_filename(name: &str) -> bool {
+    let Some(base) = name.strip_suffix(".ts").or_else(|| name.strip_suffix(".tsx")) else {
+        return false;
+    };
+    if base.ends_with(".d")
+        || base.rsplit_once('.').is_some_and(|(prefix, _)| prefix.ends_with(".d"))
+    {
+        return false;
+    }
+    if base.ends_with(".test") || base.ends_with(".spec") || base.ends_with(".test-d") {
+        return false;
+    }
+    true
+}
+
+fn stem_matches_owner(fragment_stem: &str, owner_stem: &str) -> bool {
+    !owner_stem.is_empty()
+        && (fragment_stem == owner_stem
+            || fragment_stem
+                .strip_prefix(owner_stem)
+                .is_some_and(|rest| rest.starts_with('_')))
+}
+
+/// Resolves whether a fragment `.gql` file has an owning `.vue` component or `.ts`/`.tsx`
+/// composable in its directory.
+fn has_fragment_owner(fragment_file: &str) -> bool {
     let path = std::path::Path::new(fragment_file);
     let Some(parent) = path.parent() else {
         return false;
@@ -1525,28 +1549,40 @@ fn has_owning_vue_component(fragment_file: &str) -> bool {
     let Ok(entries) = std::fs::read_dir(parent) else {
         return false;
     };
-    let mut vue_files: Vec<String> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_str()?.to_string();
-            name.ends_with(".vue").then_some(name)
-        })
-        .collect();
-    vue_files.sort();
+    let mut vue_files: Vec<String> = Vec::new();
+    let mut ts_files: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(ToOwned::to_owned) else {
+            continue;
+        };
+        if name.ends_with(".vue") {
+            vue_files.push(name);
+        } else if is_composable_owner_filename(&name) {
+            ts_files.push(name);
+        }
+    }
     if vue_files.len() == 1 {
         return true;
     }
-    if vue_files.len() > 1 {
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            let expected = format!("{stem}.vue");
-            return vue_files.iter().any(|candidate| candidate == &expected);
-        }
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    if vue_files
+        .iter()
+        .filter_map(|name| name.strip_suffix(".vue"))
+        .any(|owner_stem| stem_matches_owner(stem, owner_stem))
+    {
+        return true;
     }
-    false
+    ts_files
+        .iter()
+        .filter_map(|name| name.strip_suffix(".ts").or_else(|| name.strip_suffix(".tsx")))
+        .any(|owner_stem| stem_matches_owner(stem, owner_stem))
 }
 
 /// `FLM1075`: every fragment `.gql` file in a Vue project must sit beside its owning `.vue`
-/// component (either inside a single-component subfolder or sharing a stem with a sibling `.vue`).
+/// component or `.ts`/`.tsx` composable (single-component subfolder, matching stem, or
+/// `<Owner>_*.gql` prefix) or be co-located in an operation file.
 fn validate_fragment_ownership(
     config: &RustConfig,
     index: &DocumentIndex,
@@ -1559,6 +1595,11 @@ fn validate_fragment_ownership(
     if config.fragment_ownership != "component" && !project_has_vue_files(&config.project_dir) {
         return;
     }
+    let operation_files: HashSet<&str> = documents
+        .iter()
+        .filter(|doc| doc.surface == DocumentSurface::File && doc.kind != ArtifactKind::Fragment)
+        .map(|doc| doc.file.as_str())
+        .collect();
     let mut names: Vec<&String> = index.fragments.keys().collect();
     names.sort_by_key(|name| index.fragments[*name].document);
     for name in names {
@@ -1567,7 +1608,10 @@ fn validate_fragment_ownership(
         if document.surface != DocumentSurface::File {
             continue;
         }
-        if has_owning_vue_component(&document.file) {
+        if operation_files.contains(document.file.as_str()) {
+            continue;
+        }
+        if has_fragment_owner(&document.file) {
             continue;
         }
         let stem = std::path::Path::new(&document.file)

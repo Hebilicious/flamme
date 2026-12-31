@@ -3,6 +3,111 @@
 import type { Artifact, FragmentRef, LoadingType } from '@flamme-graphql/runtime'
 import type { Type$options } from '../graphql/enums'
 
+export const _s = {
+    "fields": {
+        "__typename": {
+            "type": "String",
+            "modifiers": "String!",
+            "keyRaw": "__typename",
+        },
+
+        "learned_at": {
+            "type": "Int",
+            "modifiers": "Int!",
+            "keyRaw": "learned_at",
+            "loading": {
+                "kind": "value",
+            },
+            "visible": true,
+        },
+
+        "method": {
+            "type": "String",
+            "modifiers": "String!",
+            "keyRaw": "method",
+            "loading": {
+                "kind": "value",
+            },
+            "visible": true,
+        },
+
+        "move": {
+            "type": "Move",
+            "modifiers": "Move!",
+            "keyRaw": "move",
+
+            "selection": {
+                "fields": {
+                    "__typename": {
+                        "type": "String",
+                        "modifiers": "String!",
+                        "keyRaw": "__typename",
+                    },
+
+                    "accuracy": {
+                        "type": "Int",
+                        "modifiers": "Int",
+                        "keyRaw": "accuracy",
+                        "nullable": true,
+                        "loading": {
+                            "kind": "value",
+                        },
+                        "visible": true,
+                    },
+
+                    "name": {
+                        "type": "String",
+                        "modifiers": "String!",
+                        "keyRaw": "name",
+                        "loading": {
+                            "kind": "value",
+                        },
+                        "visible": true,
+                    },
+
+                    "power": {
+                        "type": "Int",
+                        "modifiers": "Int",
+                        "keyRaw": "power",
+                        "nullable": true,
+                        "loading": {
+                            "kind": "value",
+                        },
+                        "visible": true,
+                    },
+
+                    "pp": {
+                        "type": "Int",
+                        "modifiers": "Int!",
+                        "keyRaw": "pp",
+                        "loading": {
+                            "kind": "value",
+                        },
+                        "visible": true,
+                    },
+
+                    "type": {
+                        "type": "Type",
+                        "modifiers": "Type",
+                        "keyRaw": "type",
+                        "nullable": true,
+                        "loading": {
+                            "kind": "value",
+                        },
+                        "visible": true,
+                    },
+                },
+                "scalarKeys": ["__typename", "accuracy", "name", "power", "pp", "type"],
+            },
+
+            "loading": {
+                "kind": "continue",
+            },
+            "visible": true,
+        },
+    }
+} as const
+
 const artifact = {
     "name": "MoveDisplay",
     "kind": "fragment",
@@ -25,110 +130,7 @@ const artifact = {
     "rootType": "SpeciesMove",
     "stripVariables": [] as Array<string>,
 
-    "selection": {
-        "fields": {
-            "__typename": {
-                "type": "String",
-                "modifiers": "String!",
-                "keyRaw": "__typename",
-            },
-
-            "learned_at": {
-                "type": "Int",
-                "modifiers": "Int!",
-                "keyRaw": "learned_at",
-                "loading": {
-                    "kind": "value",
-                },
-                "visible": true,
-            },
-
-            "method": {
-                "type": "String",
-                "modifiers": "String!",
-                "keyRaw": "method",
-                "loading": {
-                    "kind": "value",
-                },
-                "visible": true,
-            },
-
-            "move": {
-                "type": "Move",
-                "modifiers": "Move!",
-                "keyRaw": "move",
-
-                "selection": {
-                    "fields": {
-                        "__typename": {
-                            "type": "String",
-                            "modifiers": "String!",
-                            "keyRaw": "__typename",
-                        },
-
-                        "accuracy": {
-                            "type": "Int",
-                            "modifiers": "Int",
-                            "keyRaw": "accuracy",
-                            "nullable": true,
-                            "loading": {
-                                "kind": "value",
-                            },
-                            "visible": true,
-                        },
-
-                        "name": {
-                            "type": "String",
-                            "modifiers": "String!",
-                            "keyRaw": "name",
-                            "loading": {
-                                "kind": "value",
-                            },
-                            "visible": true,
-                        },
-
-                        "power": {
-                            "type": "Int",
-                            "modifiers": "Int",
-                            "keyRaw": "power",
-                            "nullable": true,
-                            "loading": {
-                                "kind": "value",
-                            },
-                            "visible": true,
-                        },
-
-                        "pp": {
-                            "type": "Int",
-                            "modifiers": "Int!",
-                            "keyRaw": "pp",
-                            "loading": {
-                                "kind": "value",
-                            },
-                            "visible": true,
-                        },
-
-                        "type": {
-                            "type": "Type",
-                            "modifiers": "Type",
-                            "keyRaw": "type",
-                            "nullable": true,
-                            "loading": {
-                                "kind": "value",
-                            },
-                            "visible": true,
-                        },
-                    },
-                    "scalarKeys": ["__typename", "accuracy", "name", "power", "pp", "type"],
-                },
-
-                "loading": {
-                    "kind": "continue",
-                },
-                "visible": true,
-            },
-        },
-    },
+    "selection": _s,
 
     "pluginData": {},
     "enableLoadingState": "global"

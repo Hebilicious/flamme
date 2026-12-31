@@ -326,11 +326,26 @@ describe('the synthesized root of the generated tree', () => {
   it('merges the declarations, and reports the ambiguity only when something imports it', () => {
     const clean = mergeAmbient([
       declaration('shop', 'Product', false),
-      declaration('cms', 'Page', false),
+      { ...declaration('cms', 'PageCard', false), kind: 'fragment', hasInput: true },
     ]);
     expect(clean.diagnostics).toEqual([]);
     expect(clean.contents).toContain("declare module '*/Product.gql'");
     expect(clean.contents).toContain("typeof import('./shop/artifacts/Product')");
+    expect(clean.contents).toContain(
+      "export type Product$result = import('./shop/artifacts/Product').Product$result",
+    );
+    expect(clean.contents).toContain(
+      "export type Product$input = import('./shop/artifacts/Product').Product$input",
+    );
+    expect(clean.contents).toContain(
+      "export type PageCard$data = import('./cms/artifacts/PageCard').PageCard$data",
+    );
+    expect(clean.contents).toContain(
+      "export type PageCard$key = import('./cms/artifacts/PageCard').PageCard$key",
+    );
+    expect(clean.contents).toContain(
+      "export type PageCard$input = import('./cms/artifacts/PageCard').PageCard$input",
+    );
 
     const ambiguous = mergeAmbient([
       declaration('shop', 'Info', false),

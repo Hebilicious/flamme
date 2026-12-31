@@ -652,9 +652,6 @@ importers:
       '@flamme-graphql/core':
         specifier: workspace:*
         version: link:../core
-      typescript:
-        specifier: '>=7.1.0'
-        version: 7.1.2
     devDependencies:
       '@acid-cat/catalog':
         specifier: 0.57.2
@@ -665,6 +662,9 @@ importers:
       '@types/node':
         specifier: 22.20.2
         version: 22.20.2
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
 
   packages/content-mapper:
     dependencies:

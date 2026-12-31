@@ -11,7 +11,7 @@ import type { FragmentKey, RecordId, SubscriptionSelection, Variables } from '..
 import type { CacheMessage, SubscriptionSpec } from '../cache.js';
 import type { FieldRef } from './internal.js';
 import { evaluateKey } from './keys.js';
-import { LIST_IDS_FIELD, listRecordId } from './lists.js';
+import { LIST_IDS_FIELD, listRecordId } from './list-keys.js';
 
 /** What one registry read produced: the data and the fields it resolved. */
 export interface SnapshotRead {

@@ -31,9 +31,24 @@ import {
   type RequestRegistry,
 } from './requests.js';
 import { isLoadingFrame } from './loading.js';
-import { applyOperations } from './plugins/mutation.js';
+import {
+  applyOperations,
+  resolveMutationLayer,
+  rollbackMutationLayer,
+} from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
-import { NO_DEFERRED, cacheDeferredState } from './incremental.js';
+import { ensureCacheLists, ensureCachePages } from './cache/index.js';
+import { artifactHasLists } from './cache/list-keys.js';
+import { NO_DEFERRED } from './deferred-lite.js';
+import { cacheDeferredState } from './incremental.js';
+
+type ViteImportMeta = ImportMeta & {
+  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+};
+
+const BROWSER_PROD =
+  (import.meta as ViteImportMeta).env?.PROD === true &&
+  (import.meta as ViteImportMeta).env?.SSR === false;
 import {
   ROOT_RECORD,
   readDocument,
@@ -48,7 +63,7 @@ import {
   emptyResult,
   clientRequests,
   clientFragmentStatus,
-  clientDeferredTracker,
+  clientDeferredTrackerIfActive,
   pluginsFor,
 } from './client.js';
 import {
@@ -162,15 +177,17 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         options.client.config.scalars,
       );
     const queryKey = `${options.artifact.hash}::${stableStringify(this.#variables)}`;
-    const trackedDeferred = clientDeferredTracker(options.client).statusForQuery(
-      options.client.cache,
-      options.artifact,
-      this.#variables,
-      queryKey,
-    );
+    const tracker = clientDeferredTrackerIfActive(options.client);
+    const trackedDeferred =
+      tracker?.statusForQuery(options.client.cache, options.artifact, this.#variables, queryKey) ??
+      null;
     const deferred =
       trackedDeferred?.deferred ??
-      cacheDeferredState(options.client.cache, options.artifact, this.#variables);
+      (options.artifact.deferred !== undefined &&
+      options.artifact.deferred.length > 0 &&
+      !BROWSER_PROD
+        ? cacheDeferredState(options.client.cache, options.artifact, this.#variables)
+        : NO_DEFERRED);
     const hasNext = trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending');
     const initial = options.initialValue ?? null;
     if (
@@ -216,7 +233,21 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     try {
       const transport = client.config.fetch;
       response = await transport(buildRequest(artifact, variables), controller.signal);
+      if (
+        response.data !== undefined &&
+        response.data !== null &&
+        !isClientDisposed(client) &&
+        epoch === cache.dataEpoch
+      ) {
+        if (artifactHasLists(artifact)) {
+          await ensureCacheLists(cache);
+        }
+        if (artifact.refetch !== undefined) {
+          await ensureCachePages(cache);
+        }
+      }
     } catch (error) {
+      response = null;
       failure = error;
     }
     if (isClientDisposed(client)) return rejectDisposedMutation(entry, variables, requests);
@@ -237,6 +268,18 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         },
         variables,
       );
+      let lastResult = store.result;
+      let leaderReleased = false;
+      const releaseLeader = (): void => {
+        if (store.#controller === controller) {
+          store.#controller = null;
+        }
+        if (!leaderReleased) {
+          leaderReleased = true;
+          requests.detach(entry);
+          requests.release(entry);
+        }
+      };
       const ctx = store.#buildContext({
         options: {},
         controller,
@@ -246,6 +289,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         resolved: variables,
         send: {},
         entry,
+        releaseLeader,
+        onCommitResult: (next) => {
+          lastResult = next;
+        },
       });
       store.#context = ctx;
       const state = requestStateOf(ctx);
@@ -265,6 +312,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
           store.#requestId,
           store.#generation,
           before,
+          releaseLeader,
+          () => lastResult,
         );
         if (error !== undefined) throw error;
         return store.result;
@@ -275,8 +324,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     try {
       applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
       writeDocument(cache, artifact, response.data, variables, { layer });
-      cache.capturePage(artifact, variables);
-      cache.clearLayer(layer, { resolve: true });
+      if (artifact.refetch !== undefined) {
+        cache.capturePage(artifact, variables);
+      }
+      resolveMutationLayer(cache, layer);
       const read = readDocument<T>(cache, artifact, variables);
       const exposed = resolveExposedData({
         read,
@@ -303,7 +354,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     } catch (error) {
       entry.failure = error;
       entry.resolve(emptyResult<T>(variables));
-      cache.clearLayer(layer, { resolve: false });
+      rollbackMutationLayer(cache, layer);
       throw error;
     } finally {
       requests.release(entry);
@@ -448,6 +499,18 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         abortReason: undefined,
       };
     }
+    let lastResult = this.#result;
+    let leaderReleased = false;
+    const releaseLeader = (): void => {
+      if (this.#controller === controller) {
+        this.#controller = null;
+      }
+      if (entry !== null && !joined && !leaderReleased) {
+        leaderReleased = true;
+        this.#requests?.detach(entry);
+        this.#requests?.release(entry);
+      }
+    };
     const ctx = this.#buildContext({
       options,
       controller,
@@ -458,6 +521,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       resolved,
       send,
       entry,
+      releaseLeader,
+      onCommitResult: (next) => {
+        lastResult = next;
+      },
       ...(correlationId === undefined ? {} : { correlationId }),
       ...(cause === undefined ? {} : { cause }),
       ...(causes === undefined ? {} : { causes }),
@@ -494,7 +561,14 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
     try {
       if (entry !== null && joined) {
-        const outcome = await this.#join(entry, requestId, generation, resolved, before);
+        const outcome = await this.#join(
+          entry,
+          controller,
+          requestId,
+          generation,
+          resolved,
+          before,
+        );
         if (DEV) {
           emitDeduped(entry.correlationId);
         }
@@ -508,6 +582,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
           requestId,
           generation,
           before,
+          releaseLeader,
+          () => lastResult,
         );
         return { result: this.#result, failure, aborted: false, abortReason: undefined };
       }
@@ -518,7 +594,16 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       if (policy === 'CacheAndNetwork' && !pageRequest && !this.#awaitNetwork) {
         this.#seed(ctx, true);
         const background = runPipeline(this.#plugins, ctx, { setup: false });
-        void this.#complete(background, entry, requestId, generation, before, traceMeta);
+        void this.#complete(
+          background,
+          entry,
+          requestId,
+          generation,
+          before,
+          releaseLeader,
+          () => lastResult,
+          traceMeta,
+        );
         return { result: this.#result, failure: undefined, aborted: false, abortReason: undefined };
       }
       const failure = await this.#complete(
@@ -527,6 +612,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         requestId,
         generation,
         before,
+        releaseLeader,
+        () => lastResult,
         traceMeta,
       );
       return {
@@ -653,6 +740,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     readonly send: NonNullable<QueryOptions['sendOptions']>;
     /** The in-flight entry this store leads, when no other store led it first. */
     readonly entry: InFlightRequest<TData> | null;
+    readonly releaseLeader: () => void;
+    readonly onCommitResult: (next: QueryResult<TData>) => void;
     readonly correlationId?: number;
     readonly cause?: RequestCause;
     readonly causes?: readonly RequestCause[];
@@ -681,14 +770,27 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       ...(init.options.fetch === undefined ? {} : { fetcher: init.options.fetch }),
       ...(this.#reference === null ? {} : { reference: this.#reference }),
       commit: (patch) => {
-        const entry = init.entry;
-        if (!this.#commit(init.requestId, patch)) {
+        if (init.requestId !== this.#requestId) {
           return;
+        }
+        const entry = init.entry;
+        const previous = this.#result;
+        const next = mergeResult(previous, patch);
+        init.onCommitResult(next);
+        if (patch.fetching === false) {
+          init.releaseLeader();
+        }
+        const changed = next !== previous;
+        if (changed) {
+          this.#result = next;
+          if (this.#silentRequestId !== init.requestId && this.#listeners.size > 0) {
+            this.#notify();
+          }
         }
         if (entry !== null && entry.controller === init.controller) {
           entry.joins.publish(patch);
           if (patch.hasNext === true) {
-            entry.publishFirstPayload(this.#result);
+            entry.publishFirstPayload(next);
           }
         }
       },
@@ -702,7 +804,13 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
           },
           init.controller.signal,
         ),
-      installSubscription: (dispose) => this.#installSubscription(dispose),
+      installSubscription: (dispose) => {
+        if (init.requestId !== this.#requestId) {
+          dispose();
+          return;
+        }
+        this.#installSubscription(dispose);
+      },
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
         this.#resending = true;
@@ -768,44 +876,61 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   /** A store that joined an in-flight request: it follows the leader's commits, then copies its result. */
   async #join(
     entry: InFlightRequest<TData>,
+    controller: AbortController,
     requestId: number,
     generation: number,
     resolved: Variables,
     before: QueryResult<TData>,
   ): Promise<RequestOutcome<TData>> {
     entry.refs += 1;
+    let joinReleased = false;
+    const releaseJoin = (): void => {
+      if (this.#controller === controller) {
+        this.#controller = null;
+      }
+      if (!joinReleased) {
+        joinReleased = true;
+        this.#requests?.release(entry);
+      }
+    };
     this.#commit(requestId, { fetching: true, variables: resolved, errors: null });
     const leave = entry.joins.add((patch) => {
       if (requestId === this.#requestId && generation === this.#generation) {
+        if (patch.fetching === false && this.#controller === controller) {
+          this.#controller = null;
+        }
         this.#write(patch, false);
       }
     });
     let failure: unknown;
+    let shared: QueryResult<TData> | null = null;
     try {
       await entry.promise;
       failure = entry.failure;
-      const shared = entry.result;
-      if (shared !== null && requestId === this.#requestId && generation === this.#generation) {
-        this.#commit(requestId, {
-          data: shared.data,
-          errors: shared.errors,
-          partial: shared.partial,
-          stale: shared.stale,
-          source: shared.source,
-          extensions: shared.extensions,
-          hasNext: shared.hasNext,
-          deferred: shared.deferred,
-          fetching: false,
-          variables: resolved,
-        });
-      }
+      shared = entry.result;
     } finally {
       leave();
       this.#stopFirstPayload?.();
       this.#stopFirstPayload = null;
-      this.#requests?.release(entry);
+      releaseJoin();
     }
-    this.#finish(requestId, generation, before);
+    if (shared !== null && requestId === this.#requestId && generation === this.#generation) {
+      this.#commit(requestId, {
+        data: shared.data,
+        errors: shared.errors,
+        partial: shared.partial,
+        stale: shared.stale,
+        source: shared.source,
+        extensions: shared.extensions,
+        hasNext: shared.hasNext,
+        deferred: shared.deferred,
+        fetching: false,
+        variables: resolved,
+      });
+    }
+    if (this.#prepareFinish(requestId, generation, before)) {
+      this.#notify();
+    }
     return { result: this.#result, failure, aborted: false, abortReason: undefined };
   }
 
@@ -816,6 +941,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     requestId: number,
     generation: number,
     before: QueryResult<TData>,
+    releaseLeader: () => void,
+    getLastResult: () => QueryResult<TData>,
     trace?: {
       readonly correlationId: number;
       readonly cause: RequestCause;
@@ -830,12 +957,19 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     } catch (error) {
       failure = error;
     }
-    this.#finish(requestId, generation, before);
+    const shouldNotify = this.#prepareFinish(requestId, generation, before);
+    const finalResult =
+      requestId === this.#requestId && generation === this.#generation
+        ? this.#result
+        : getLastResult();
+    releaseLeader();
     if (entry !== null) {
       entry.failure = failure;
-      entry.result = this.#result;
-      entry.resolve(this.#result);
-      this.#requests?.release(entry);
+      entry.result = finalResult;
+      entry.resolve(finalResult);
+    }
+    if (shouldNotify) {
+      this.#notify();
     }
     if (DEV && trace !== undefined) {
       const state = requestStateOf(trace.ctx);
@@ -878,10 +1012,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     return failure;
   }
 
-  /** The tail of a request: the final state, and the `silenceEcho` comparison (§5.2). */
-  #finish(requestId: number, generation: number, before: QueryResult<TData>): void {
+  /** Computes the final settled state and reports whether listeners must be notified (§5.2). */
+  #prepareFinish(requestId: number, generation: number, before: QueryResult<TData>): boolean {
     if (requestId !== this.#requestId || generation !== this.#generation) {
-      return;
+      return false;
     }
     const produced = this.#result.fetching
       ? freezeResult({ ...this.#result, fetching: false })
@@ -889,17 +1023,16 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     if (this.#silentRequestId === requestId) {
       if (Object.is(produced.data, before.data)) {
         this.#result = before;
-        return;
+        return false;
       }
       this.#result = produced;
-      this.#notify();
-      return;
+      return true;
     }
     if (produced === this.#result) {
-      return;
+      return false;
     }
     this.#result = produced;
-    this.#notify();
+    return true;
   }
 
   /** Seeds the store from the cache without a request (`setup: true` and `CacheAndNetwork`). */
@@ -1031,13 +1164,37 @@ const RESULT_KEYS = [
   'deferred',
 ] as const satisfies readonly (keyof QueryResult)[];
 
+function sameDeferred(left: QueryResult['deferred'], right: QueryResult['deferred']): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) {
+    return false;
+  }
+  for (const key of leftKeys) {
+    if (left[key] !== right[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Merges a patch into a result, returning the same object when nothing observable changed. */
 function mergeResult<TData>(
   current: QueryResult<TData>,
   patch: Partial<QueryResult<TData>>,
 ): QueryResult<TData> {
+  if (patch.deferred !== undefined && !sameDeferred(current.deferred, patch.deferred)) {
+    return freezeResult({ ...current, ...patch });
+  }
   for (const key of RESULT_KEYS) {
-    if (!Object.is(current[key], patch[key])) {
+    if (key === 'deferred') {
+      continue;
+    }
+    const next = patch[key];
+    if (next !== undefined && !Object.is(current[key], next)) {
       return freezeResult({ ...current, ...patch });
     }
   }

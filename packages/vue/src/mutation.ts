@@ -43,6 +43,10 @@ export interface UseMutationOptions {
    * `client.mutate` without entering the offline sync queue.
    */
   readonly local?: boolean;
+  /** Default per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Default per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /** One `mutate` call's options: `variables` is optional when `TInput` has no required keys. */
@@ -57,6 +61,10 @@ export type MutateOptions<TData, TInput> = {
    * default is `false` and `errors`/`outcome` report it. `true` opts back into the rejection.
    */
   readonly throwOnError?: boolean;
+  /** Per-call metadata bag merged over `UseMutationOptions.context` (call keys win). */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-call HTTP headers merged over `UseMutationOptions.headers` (call keys win, case-insensitively). */
+  readonly headers?: Readonly<Record<string, string>>;
 } & (Record<string, never> extends TInput
   ? { readonly variables?: TInput }
   : { readonly variables: TInput });
@@ -137,6 +145,41 @@ function errorsOf(error: unknown): readonly GraphQLResponseError[] | null {
   return found.length === 0 ? null : found;
 }
 
+/** Merges hook-level and call-level context bags (call keys win). */
+function mergeContext(
+  base: Readonly<Record<string, unknown>> | undefined,
+  override: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  if (base === undefined) {
+    return override;
+  }
+  if (override === undefined) {
+    return base;
+  }
+  return { ...base, ...override };
+}
+
+/** Merges hook-level and call-level HTTP headers (call keys win case-insensitively). */
+function mergeHeaders(
+  base: Readonly<Record<string, string>> | undefined,
+  override: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> | undefined {
+  if (base === undefined) {
+    return override;
+  }
+  if (override === undefined) {
+    return base;
+  }
+  const overrideLower = new Set(Object.keys(override).map((key) => key.toLowerCase()));
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries(base)) {
+    if (!overrideLower.has(key.toLowerCase())) {
+      merged[key] = value;
+    }
+  }
+  return { ...merged, ...override };
+}
+
 /** The optimistic payload as the `MutationOptions.optimistic` record the client expects. */
 function toOptimistic<TData>(
   value: DeepPartial<TData> | undefined,
@@ -199,10 +242,14 @@ export function useMutation<A extends Artifact<'mutation'>>(
     options: MutateOptions<TData, TInput> | undefined,
   ): Promise<MutationOutcome<TData>> {
     const optimistic = toOptimistic<TData>(options?.optimistic);
+    const context = mergeContext(mutationOptions?.context, options?.context);
+    const headers = mergeHeaders(mutationOptions?.headers, options?.headers);
     try {
       const result = await client.mutate<TData>(document, {
         variables: asVariables(options?.variables),
         ...(optimistic === undefined ? {} : { optimistic }),
+        ...(context === undefined ? {} : { context }),
+        ...(headers === undefined ? {} : { headers }),
       });
       errors.value = result.errors;
       data.value = result.data;
@@ -215,8 +262,8 @@ export function useMutation<A extends Artifact<'mutation'>>(
       }
       return { status: 'confirmed', data: result.data };
     } catch (error) {
-      const reported = errorsOf(error) ?? [
-        { message: error instanceof Error ? error.message : String(error) },
+      const reported: readonly GraphQLResponseError[] = errorsOf(error) ?? [
+        error instanceof Error ? error : { message: String(error) },
       ];
       errors.value = reported;
       data.value = null;

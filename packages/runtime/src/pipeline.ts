@@ -16,7 +16,7 @@ import type {
 import type { Cache, CacheLayer } from './cache.js';
 import type { RequestCause } from './causality.js';
 import { DEV } from './dev.js';
-import { NO_DEFERRED } from './incremental.js';
+import { NO_DEFERRED } from './deferred-lite.js';
 import type { Client, TransportFn, TransportResponse } from './client.js';
 import type { OptimisticKeySite } from './optimistic.js';
 import type { QueryResult } from './result.js';

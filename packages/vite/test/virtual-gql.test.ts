@@ -188,6 +188,47 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     expect(named('MorePosts')).toEqual(['query', 'MorePosts']);
   });
 
+  it('exports default documents from ../ sibling .graphql files while excluding companion queries', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-sibling-'));
+    tempDirs.push(dir);
+    await writeFiles(dir, {
+      'shared/UserName.graphql': 'fragment UserName on User { name }\n',
+      'shared/GetUser.graphql': 'query GetUser { user(id: "1") { id ...UserName } }\n',
+      'app/package.json': '{"type":"module"}\n',
+      'app/schema.graphql':
+        'type Query { user(id: ID!): User }\ntype User { id: ID! name: String! }\n',
+      'app/flamme.config.ts': `export default {
+        schemaPath: './schema.graphql',
+        include: ['../shared/**/*.graphql'],
+        types: { User: { resolveQuery: 'user' } },
+      };\n`,
+      'app/src/entry.ts': `
+        import GetUser from '../../shared/GetUser.graphql';
+        import UserName, { UserName_Refetch_Query } from '../../shared/UserName.graphql';
+        export { GetUser, UserName, UserName_Refetch_Query };
+      `,
+    });
+    const appDir = join(dir, 'app');
+    await build({
+      root: appDir,
+      logLevel: 'silent',
+      plugins: [flamme({ virtual: true })],
+      build: {
+        outDir: join(appDir, 'dist'),
+        lib: { entry: join(appDir, 'src/entry.ts'), formats: ['es'], fileName: 'entry' },
+        rollupOptions: { external: ['@flamme-graphql/runtime', '@flamme-graphql/vue', 'vue'] },
+      },
+    });
+    const bundled: unknown = await import(pathToFileURL(join(appDir, 'dist/entry.js')).href);
+    const named = (key: string) => {
+      const artifact: unknown = Reflect.get(Object(bundled), key);
+      return [Reflect.get(Object(artifact), 'kind'), Reflect.get(Object(artifact), 'name')];
+    };
+    expect(named('GetUser')).toEqual(['query', 'GetUser']);
+    expect(named('UserName')).toEqual(['fragment', 'UserName']);
+    expect(named('UserName_Refetch_Query')).toEqual(['query', 'UserName_Refetch_Query']);
+  });
+
   it('invalidates HMR on @loading metadata edits even when the wire hash stays identical', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'flamme-vite-hmr-loading-'));
     tempDirs.push(dir);

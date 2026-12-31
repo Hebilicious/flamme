@@ -101,7 +101,6 @@ export async function executeTypecheck(
         unreadDiagnostics = unreadResult.diagnostics;
         unreadSummary = unreadResult.summary;
         if (
-          input.unreadFieldsOnly === true &&
           unreadSummary.skipped &&
           unreadSummary.fragmentsSkipped > 0 &&
           !session.hasVueContentMapper

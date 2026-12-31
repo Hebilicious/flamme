@@ -1,0 +1,7 @@
+{
+  "summary": "Route concrete-subtype fragment spreads inside abstract fields into per-type abstract_fields branches.",
+  "kind": "fix",
+  "changes": {
+    "core": "patch"
+  }
+}

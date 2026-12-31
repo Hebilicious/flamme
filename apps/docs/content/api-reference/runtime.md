@@ -94,7 +94,7 @@ interface IncrementalPatch {
 
 ### `INCREMENTAL_ACCEPT`
 
-`const` · `src/network/incremental.ts`
+`const` · `src/network/accept.ts`
 
 ```ts
 const INCREMENTAL_ACCEPT = "multipart/mixed; deferSpec=20220824, application/json";
@@ -102,7 +102,7 @@ const INCREMENTAL_ACCEPT = "multipart/mixed; deferSpec=20220824, application/jso
 
 ### `isMultipart`
 
-`function` · `src/network/incremental.ts`
+`function` · `src/network/accept.ts`
 
 ```ts
 function isMultipart(response: Response): boolean;
@@ -162,7 +162,7 @@ function resolveRefetchArtifact(artifact: Artifact): Promise<Artifact<"query"> |
 
 ### `isClientDeferredReference`
 
-`function` · `src/missing.ts`
+`function` · `src/deferred-lite.ts`
 
 ```ts
 function isClientDeferredReference(reference: FragmentReference): boolean;
@@ -889,6 +889,12 @@ class Client {
       ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
       : [options: TypedQueryOptions<TInput>]
   ): Promise<QueryResult<TData>>;
+  query<TData, TInput extends Variables>(
+    artifact: Artifact<"query", TData, TInput>,
+    options: Omit<QueryOptions<TInput>, "variables"> & {
+      readonly variables: TInput;
+    },
+  ): Promise<QueryResult<TData>>;
   mutate<TData, TInput = unknown>(
     artifact: Artifact<"mutation", TData, TInput>,
     ...args: OptionalArtifactInput<TInput> extends true
@@ -899,9 +905,20 @@ class Client {
         ]
       : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
   ): Promise<QueryResult<TData>>;
+  mutate<TData, TInput extends Variables>(
+    artifact: Artifact<"mutation", TData, TInput>,
+    options: MutationOptions<TInput>,
+  ): Promise<QueryResult<TData>>;
   subscribe<TData, TInput = unknown>(
     artifact: Artifact<"subscription", TData, TInput>,
     options: TypedQueryOptions<TInput>,
+    handlers: SubscriptionHandlers<TData>,
+  ): () => void;
+  subscribe<TData, TInput extends Variables>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    options: Omit<QueryOptions<TInput>, "variables"> & {
+      readonly variables: TInput;
+    },
     handlers: SubscriptionHandlers<TData>,
   ): () => void;
   subscribe<TData, TInput = unknown>(
@@ -909,6 +926,12 @@ class Client {
     ...args: OptionalArtifactInput<TInput> extends true
       ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
       : [options: TypedQueryOptions<TInput>]
+  ): () => void;
+  subscribe<TData, TInput extends Variables>(
+    artifact: Artifact<"subscription", TData, TInput>,
+    options: Omit<QueryOptions<TInput>, "variables"> & {
+      readonly variables: TInput;
+    },
   ): () => void;
   readFragment<TData, TKey>(
     artifact: Artifact<"fragment", TData, unknown, TKey>,
@@ -2136,10 +2159,10 @@ class Cache {
   readonly config: CacheConfig;
   readonly scope: string;
   readonly storage: InMemoryStorage;
-  readonly lists: ListManager;
   readonly subscriptions: CacheSubscriptions;
   readonly stale: StaleManager;
   readonly gc: GarbageCollector;
+  get lists(): ListManager;
   get onListenerError(): ((error: unknown, key: FragmentKey) => void) | undefined;
   set onListenerError(hook: ((error: unknown, key: FragmentKey) => void) | undefined);
   constructor(config: CacheConfig, clock?: () => number);
@@ -2283,7 +2306,7 @@ function countPage(cache: PageCache, artifact: Artifact, variables: Variables): 
 
 ### `cursorHandlers`
 
-`function` · `src/cache/pages.ts`
+`function` · `src/cache/index.ts`
 
 ```ts
 function cursorHandlers(
@@ -2299,7 +2322,7 @@ function cursorHandlers(
 
 ### `offsetHandlers`
 
-`function` · `src/cache/pages.ts`
+`function` · `src/cache/index.ts`
 
 ```ts
 function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers;
@@ -2353,7 +2376,7 @@ type CacheFieldModifier =
   | null
   | undefined
   | readonly unknown[]
-  | object;
+  | Readonly<Record<string, unknown>>;
 ```
 
 ### `CacheGcConfig`

@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { computeID, computeKey, evaluateKey, keyFieldsForType } from '../../src/cache/keys.js';
-import { MissingRecordError, type CacheConfig, type GraphQLValue } from '../../src/index.js';
-import { thrownBy } from './assert.js';
+import {
+  computeID,
+  computeKey,
+  evaluateKey,
+  keyFieldsForType,
+  recordIdFor,
+} from '../../src/cache/keys.js';
+import { Cache, type CacheConfig, type GraphQLValue } from '../../src/index.js';
 import { CONFIG } from './fixture.js';
 
 const variable = (name: string): GraphQLValue => ({ kind: 'Variable', name });
@@ -113,13 +118,47 @@ describe('computeID (§6.3)', () => {
     );
   });
 
-  it('raises MissingRecordError (FLM4001) when a configured key field has no value', () => {
-    const error = thrownBy(
-      () => computeID(CONFIG, 'Species', { id: undefined }),
-      MissingRecordError,
-    );
-    expect(error.code).toBe('FLM4001');
-    expect(error.type).toBe('Species');
+  it('warns with FLM4001 in dev and falls back to an embedded payload when a configured key field is null or missing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const fallbackId = computeID(CONFIG, 'Species', { id: undefined, name: 'MissingNo' });
+      expect(fallbackId).toMatch(/^Species-[0-9a-f]{8}$/);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('FLM4001'));
+
+      warn.mockClear();
+      expect(recordIdFor(CONFIG, 'Species', { id: null, name: 'MissingNo' })).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('FLM4001'));
+
+      const cache = new Cache(CONFIG);
+      const selection = {
+        fields: {
+          species: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'species',
+            visible: true,
+            selection: {
+              fields: {
+                __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+                id: { type: 'ID', modifiers: 'ID', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+              },
+            },
+          },
+        },
+      };
+      cache.write({
+        selection,
+        data: { species: { __typename: 'Species', id: null, name: 'MissingNo' } },
+      });
+      const read = cache.read<{ species: { id: null; name: string } }>({
+        selection,
+        parent: '_ROOT_',
+      });
+      expect(read.data).toEqual({ species: { id: null, name: 'MissingNo' } });
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('a key-less payload under the default keys degrades to a stable payload id (§6.3)', () => {

@@ -18,6 +18,8 @@ export interface ReadContext {
   readonly config: CacheConfig;
   readonly storage: InMemoryStorage;
   readonly lists: ListManager;
+  /** The loaded `ListManager`, or `null` while lazy list initialization is still pending. */
+  readonly listsIfLoaded?: ListManager | null;
   readonly stale: StaleManager;
   /** The registered fragment selections, keyed by fragment name (see `Cache.registerFragment`). */
   readonly fragments: ReadonlyMap<string, SubscriptionSelection>;

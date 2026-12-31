@@ -101,6 +101,64 @@ export interface DiscoveredFile {
   readonly relative: string;
 }
 
+type SegmentMatcher =
+  | { readonly kind: 'double' }
+  | { readonly kind: 'literal'; readonly value: string }
+  | { readonly kind: 'regex'; readonly regex: RegExp };
+
+function compileSegmentMatchers(
+  patterns: readonly string[],
+): readonly (readonly SegmentMatcher[])[] {
+  const compiled: (readonly SegmentMatcher[])[] = [];
+  for (const raw of patterns) {
+    if (raw.startsWith('!')) {
+      continue;
+    }
+    for (const expanded of expandBraces(raw)) {
+      const normalized = toPosix(expanded).replace(/^\.\//u, '');
+      if (normalized.length === 0) {
+        continue;
+      }
+      compiled.push(
+        normalized.split('/').map((segment): SegmentMatcher => {
+          if (segment.includes('**')) {
+            return { kind: 'double' };
+          }
+          if (!segment.includes('*') && !segment.includes('?')) {
+            return { kind: 'literal', value: segment };
+          }
+          return { kind: 'regex', regex: globToRegExp(segment) };
+        }),
+      );
+    }
+  }
+  return compiled;
+}
+
+function shouldEnterDir(relDir: string, patterns: readonly (readonly SegmentMatcher[])[]): boolean {
+  const normalized = toPosix(relDir).replace(/^\.\//u, '');
+  if (normalized.length === 0 || normalized === '.') {
+    return true;
+  }
+  const dirSegs = normalized.split('/');
+  return patterns.some((patternSegs) => {
+    for (let index = 0; index < dirSegs.length; index += 1) {
+      const pSeg = patternSegs[index];
+      if (pSeg === undefined) {
+        return false;
+      }
+      if (pSeg.kind === 'double') {
+        return true;
+      }
+      const dSeg = dirSegs[index] ?? '';
+      if (pSeg.kind === 'literal' ? pSeg.value !== dSeg : !pSeg.regex.test(dSeg)) {
+        return false;
+      }
+    }
+    return dirSegs.length < patternSegs.length;
+  });
+}
+
 /** Returns resolved walk bases for non-negated `../` patterns that traverse outside `root`. */
 function externalWalkTargets(resolvedRoot: string, include: readonly string[]): readonly string[] {
   const targets = new Set<string>();
@@ -151,6 +209,21 @@ export async function walkFiles(
           return normalized === '..' || normalized.startsWith('../');
         }),
   );
+  const inRootInclude = include.flatMap((pattern) =>
+    pattern.startsWith('!')
+      ? []
+      : expandBraces(pattern).filter((expanded) => {
+          const normalized = toPosix(expanded);
+          return normalized !== '..' && !normalized.startsWith('../');
+        }),
+  );
+  const inRootDirMatchers = compileSegmentMatchers(inRootInclude);
+  const externalDirMatchers = compileSegmentMatchers(externalInclude);
+  const canEnterChildDir = (absoluteChild: string): boolean => {
+    const rel = toPosix(relativePath(resolvedRoot, absoluteChild));
+    const isExternal = rel === '..' || rel.startsWith('../');
+    return shouldEnterDir(rel, isExternal ? externalDirMatchers : inRootDirMatchers);
+  };
   const visitedDirs = new Set<string>();
   const discoveredByAbsolute = new Map<string, DiscoveredFile>();
 
@@ -205,7 +278,8 @@ export async function walkFiles(
       } else if (
         info?.isDirectory() === true &&
         entry !== 'node_modules' &&
-        !entry.startsWith('.')
+        !entry.startsWith('.') &&
+        canEnterChildDir(absolute)
       ) {
         directories.push(absolute);
       }

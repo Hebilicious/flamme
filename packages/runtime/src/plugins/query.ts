@@ -12,7 +12,7 @@ import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from '../reader.js';
 import { requiredNullError } from '../required.js';
-import { clientDeferredTracker } from '../client.js';
+import { clientDeferredTrackerIfActive, subscribeClientStreamedDeferred } from '../client.js';
 import { fragmentSubscriptionKey } from '../mask.js';
 import { stableStringify } from '../requests.js';
 import type { CacheMessage } from '../cache.js';
@@ -28,7 +28,6 @@ export function queryPlugin(): ClientPlugin {
       }
       const cache = ctx.client.cache;
       const artifact = ctx.artifact;
-      const tracker = clientDeferredTracker(ctx.client);
       const partialAllowed = artifact.partial === true;
       if (state.read !== null && state.read.hasData && !state.read.fetchPartial) {
         state.resetPartialRecovery();
@@ -38,14 +37,11 @@ export function queryPlugin(): ClientPlugin {
         if (isStaleRequest(ctx)) {
           return;
         }
+        const tracker = clientDeferredTrackerIfActive(ctx.client);
         const queryKey = `${artifact.hash}::${stableStringify(state.storeVariables)}`;
-        const queryDeferred = tracker.statusForQuery(
-          cache,
-          artifact,
-          state.storeVariables,
-          queryKey,
-        );
-        const hydratedRequestId = tracker.hydratedRequestId();
+        const queryDeferred =
+          tracker?.statusForQuery(cache, artifact, state.storeVariables, queryKey) ?? null;
+        const hydratedRequestId = tracker?.hydratedRequestId();
         const read = readDocument<unknown>(cache, artifact, state.storeVariables, {
           previous: ctx.result.data,
           ...(state.layer === null ? {} : { layer: state.layer }),
@@ -88,11 +84,17 @@ export function queryPlugin(): ClientPlugin {
             : !ctx.result.fetching && queryDeferred !== null && queryDeferred.errors !== null
               ? queryDeferred.errors
               : undefined;
+        const nextPartial = reportPartial(read.partial, partialAllowed);
+        const unchangedView =
+          Object.is(exposed.data, ctx.result.data) &&
+          nextPartial === ctx.result.partial &&
+          read.stale === ctx.result.stale &&
+          ctx.result.source !== null;
         state.commitBackground({
           data: exposed.data,
-          partial: reportPartial(read.partial, partialAllowed),
+          partial: nextPartial,
           stale: read.stale,
-          source: read.partial ? 'partial' : 'cache',
+          source: unchangedView ? ctx.result.source : read.partial ? 'partial' : 'cache',
           ...(nextErrors === undefined ? {} : { errors: nextErrors }),
           ...(!ctx.result.fetching && queryDeferred !== null
             ? { deferred: queryDeferred.deferred, hasNext: queryDeferred.hasNext }
@@ -121,7 +123,7 @@ export function queryPlugin(): ClientPlugin {
       });
       const disposeStreamed =
         artifact.deferred !== undefined && artifact.deferred.length > 0
-          ? tracker.subscribeStreamed(() => {
+          ? subscribeClientStreamedDeferred(ctx.client, () => {
               syncFromCache(true);
             })
           : null;
@@ -130,8 +132,10 @@ export function queryPlugin(): ClientPlugin {
         disposeStreamed?.();
       });
       if (disposeStreamed !== null && !ctx.result.fetching) {
+        const tracker = clientDeferredTrackerIfActive(ctx.client);
         const queryKey = `${artifact.hash}::${stableStringify(state.storeVariables)}`;
-        const latest = tracker.statusForQuery(cache, artifact, state.storeVariables, queryKey);
+        const latest =
+          tracker?.statusForQuery(cache, artifact, state.storeVariables, queryKey) ?? null;
         if (
           latest !== null &&
           (latest.hasNext !== ctx.result.hasNext ||
