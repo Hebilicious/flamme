@@ -690,6 +690,7 @@ async function consumePatches(
       stale: read.stale,
       source: 'network',
       errors: nextErrors,
+      fetching: hasNext,
       hasNext,
       deferred: state.deferred,
       variables: state.pageRequest ? state.storeVariables : ctx.variables,
