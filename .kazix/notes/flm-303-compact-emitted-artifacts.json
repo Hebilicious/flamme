@@ -2,6 +2,7 @@
   "summary": "Minify operation wire SDL, omit unused raw SDL on fragment artifacts, share fragment SDL chunks via _r, compact FieldSpec/scalarKeys via _sel, and merge overlapping nested selections in _sf.",
   "kind": "improvement",
   "changes": {
+    "cli": "none",
     "core": "patch",
     "tooling": "patch"
   }
