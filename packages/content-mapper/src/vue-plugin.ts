@@ -1,13 +1,17 @@
 /**
- * Pure `@vue/content-mapper` codegen plugin for `<fragment lang="graphql">` /
+ * `@vue/content-mapper` codegen plugin for `<fragment lang="graphql">` /
  * `<fragment lang="gql">` SFC blocks.
  *
- * Reads only `file.ir.customBlocks`, `file.fileName`, and `ctx` (zero filesystem
- * I/O, zero shared caches) so TypeScript 7.1 caches transforms cleanly and tracks
- * schema changes through the emitted `import type { __FlammeSchema }` edge.
+ * Resolves `schemaPath`, `defaultFragmentMasking`, and multi-client settings from explicit plugin
+ * options (`ctx.config`), falling back to the project's `flamme.config.ts` (or `.json` / `.mjs` /
+ * `.js`), and tracks schema changes through the emitted `import type { __FlammeSchema }` edge.
  */
 
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { existsSync, globSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
+
+import { matchesAny } from '@flamme-graphql/core';
 
 /** Minimal structural slice of `@vue/content-mapper`'s `IRBlock` / `IRCustomBlock`. */
 export interface VueCustomBlockLike {
@@ -434,16 +438,218 @@ function relativeSpecifier(fromFile: string, targetFile: string): string {
   return rel.startsWith('.') ? rel : `./${rel}`;
 }
 
-/** Resolves the schema path and client name from plugin config for `fileName`. */
-function resolveSchemaConfig(
+const VUE_CONFIG_FILES = [
+  'flamme.config.ts',
+  'flamme.config.mts',
+  'flamme.config.mjs',
+  'flamme.config.js',
+  'flamme.config.json',
+  'graphql.config.ts',
+  'graphql.config.json',
+] as const;
+
+interface LoadedFlammeClient {
+  readonly name: string;
+  readonly schemaPath?: string | readonly string[];
+  readonly include?: readonly string[];
+}
+
+interface LoadedFlammeConfig {
+  readonly configDir: string;
+  readonly schemaPath?: string | readonly string[];
+  readonly defaultFragmentMasking?: 'enable' | 'disable';
+  readonly clients?: readonly LoadedFlammeClient[];
+}
+
+const requiredConfigMtimes = new Map<string, number>();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readSchemaPathField(value: unknown): string | readonly string[] | undefined {
+  if (typeof value === 'string' && value.length > 0) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const strings = value.filter(
+      (item): item is string => typeof item === 'string' && item.length > 0,
+    );
+    return strings.length > 0 ? strings : undefined;
+  }
+  return undefined;
+}
+
+function readMaskingField(value: unknown): 'enable' | 'disable' | undefined {
+  return value === 'enable' || value === 'disable' ? value : undefined;
+}
+
+function extractConfigFields(raw: unknown, configDir: string): LoadedFlammeConfig | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const schemaPath = readSchemaPathField(raw['schemaPath']);
+  const defaultFragmentMasking = readMaskingField(raw['defaultFragmentMasking']);
+  const rawClients = raw['clients'];
+  let clients: LoadedFlammeClient[] | undefined;
+  if (isRecord(rawClients)) {
+    clients = [];
+    for (const [name, entry] of Object.entries(rawClients)) {
+      if (!isRecord(entry)) {
+        continue;
+      }
+      const clientSchema = readSchemaPathField(entry['schemaPath']);
+      const rawInclude = entry['include'];
+      const include = Array.isArray(rawInclude)
+        ? rawInclude.filter((item): item is string => typeof item === 'string' && item.length > 0)
+        : undefined;
+      clients.push({
+        name,
+        ...(clientSchema === undefined ? {} : { schemaPath: clientSchema }),
+        ...(include === undefined ? {} : { include }),
+      });
+    }
+  }
+  return {
+    configDir,
+    ...(schemaPath === undefined ? {} : { schemaPath }),
+    ...(defaultFragmentMasking === undefined ? {} : { defaultFragmentMasking }),
+    ...(clients === undefined || clients.length === 0 ? {} : { clients }),
+  };
+}
+
+function parseStaticConfigFallback(source: string, configDir: string): LoadedFlammeConfig {
+  const schemaMatch = /\bschemaPath\s*:\s*(['"`])([^'"`]+)\1/u.exec(source);
+  const maskingMatch = /\bdefaultFragmentMasking\s*:\s*(['"`])(enable|disable)\1/u.exec(source);
+  return {
+    configDir,
+    ...(schemaMatch?.[2] === undefined ? {} : { schemaPath: schemaMatch[2] }),
+    ...(maskingMatch?.[2] === 'enable' || maskingMatch?.[2] === 'disable'
+      ? { defaultFragmentMasking: maskingMatch[2] }
+      : {}),
+  };
+}
+
+function findFlammeConfigFile(
+  projectDirectory: string,
+  explicitConfig: unknown,
+): string | undefined {
+  if (typeof explicitConfig === 'string' && explicitConfig.length > 0) {
+    const candidate = isAbsolute(explicitConfig)
+      ? explicitConfig
+      : resolve(projectDirectory, explicitConfig);
+    return existsSync(candidate) ? candidate : undefined;
+  }
+  let current = normalize(projectDirectory);
+  while (true) {
+    for (const name of VUE_CONFIG_FILES) {
+      const candidate = join(current, name);
+      if (existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+}
+
+function loadFlammeConfigSync(
+  projectDirectory: string,
+  explicitConfig: unknown,
+): LoadedFlammeConfig | undefined {
+  const configFile = findFlammeConfigFile(projectDirectory, explicitConfig);
+  if (configFile === undefined) {
+    return undefined;
+  }
+  const configDir = dirname(configFile);
+  if (configFile.endsWith('.json')) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(configFile, 'utf8'));
+      return extractConfigFields(parsed, configDir);
+    } catch {
+      return undefined;
+    }
+  }
+  let mtimeMs = 0;
+  try {
+    mtimeMs = statSync(configFile).mtimeMs;
+  } catch {
+    return undefined;
+  }
+  const previousMtime = requiredConfigMtimes.get(configFile);
+  if (previousMtime === undefined || previousMtime === mtimeMs) {
+    try {
+      const req = createRequire(configFile);
+      const loaded: unknown = req(configFile);
+      const exported: unknown =
+        isRecord(loaded) && 'default' in loaded ? loaded['default'] : loaded;
+      requiredConfigMtimes.set(configFile, mtimeMs);
+      const extracted = extractConfigFields(exported, configDir);
+      if (extracted !== undefined) {
+        return extracted;
+      }
+    } catch {
+      requiredConfigMtimes.delete(configFile);
+    }
+  }
+  try {
+    return parseStaticConfigFallback(readFileSync(configFile, 'utf8'), configDir);
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveSchemaFilePath(baseDir: string, schemaPath: string | readonly string[]): string {
+  const first = Array.isArray(schemaPath) ? schemaPath[0] : schemaPath;
+  if (typeof first !== 'string' || first.length === 0) {
+    return resolve(baseDir, './schema.graphql');
+  }
+  if (/[*?[\]{}]/u.test(first)) {
+    try {
+      const matches = globSync(first, { cwd: baseDir }).toSorted();
+      if (matches[0] !== undefined) {
+        return resolve(baseDir, matches[0]);
+      }
+    } catch {
+      return isAbsolute(first) ? first : resolve(baseDir, first);
+    }
+  }
+  return isAbsolute(first) ? first : resolve(baseDir, first);
+}
+
+/** Resolves the schema path, client name, and default masking from plugin config and `flamme.config.*`. */
+function resolveProjectOptions(
   fileName: string,
   ctx: VueCodegenContextLike,
-): { readonly schemaSpecifier: string; readonly clientName: string } {
-  const rawClients = ctx.config['clients'];
-  if (typeof rawClients === 'object' && rawClients !== null && !Array.isArray(rawClients)) {
+): {
+  readonly schemaSpecifier: string;
+  readonly clientName: string;
+  readonly defaultMasking: 'enable' | 'disable';
+} {
+  const explicitClients = ctx.config['clients'];
+  const explicitSchema = readSchemaPathField(ctx.config['schema'] ?? ctx.config['schemaPath']);
+  const explicitMasking = readMaskingField(ctx.config['defaultFragmentMasking']);
+  const explicitClient =
+    typeof ctx.config['client'] === 'string' && ctx.config['client'].length > 0
+      ? ctx.config['client']
+      : undefined;
+
+  const needsFileConfig =
+    explicitMasking === undefined ||
+    (explicitSchema === undefined && explicitClients === undefined);
+  const fileConfig = needsFileConfig
+    ? loadFlammeConfigSync(ctx.projectDirectory, ctx.config['config'])
+    : undefined;
+  const defaultMasking: 'enable' | 'disable' =
+    explicitMasking ?? fileConfig?.defaultFragmentMasking ?? 'enable';
+
+  if (isRecord(explicitClients)) {
     const normFile = fileName.replaceAll('\\', '/');
-    for (const [clientName, entry] of Object.entries(rawClients)) {
-      if (typeof entry !== 'object' || entry === null) {
+    for (const [clientName, entry] of Object.entries(explicitClients)) {
+      if (!isRecord(entry)) {
         continue;
       }
       const prefix = Reflect.get(entry, 'prefix');
@@ -451,19 +657,59 @@ function resolveSchemaConfig(
       if (typeof prefix === 'string' && typeof schema === 'string') {
         const absPrefix = resolve(ctx.projectDirectory, prefix).replaceAll('\\', '/');
         if (normFile.startsWith(absPrefix.endsWith('/') ? absPrefix : `${absPrefix}/`)) {
-          const absSchema = isAbsolute(schema) ? schema : resolve(ctx.projectDirectory, schema);
-          return { schemaSpecifier: relativeSpecifier(fileName, absSchema), clientName };
+          const absSchema = resolveSchemaFilePath(ctx.projectDirectory, schema);
+          return {
+            schemaSpecifier: relativeSpecifier(fileName, absSchema),
+            clientName,
+            defaultMasking,
+          };
         }
       }
     }
   }
-  const rawSchema = ctx.config['schema'];
-  const schemaPath =
-    typeof rawSchema === 'string' && rawSchema.length > 0 ? rawSchema : './schema.graphql';
-  const absSchema = isAbsolute(schemaPath) ? schemaPath : resolve(ctx.projectDirectory, schemaPath);
-  const rawClient = ctx.config['client'];
-  const clientName = typeof rawClient === 'string' && rawClient.length > 0 ? rawClient : 'default';
-  return { schemaSpecifier: relativeSpecifier(fileName, absSchema), clientName };
+
+  if (explicitSchema !== undefined) {
+    const absSchema = resolveSchemaFilePath(ctx.projectDirectory, explicitSchema);
+    return {
+      schemaSpecifier: relativeSpecifier(fileName, absSchema),
+      clientName: explicitClient ?? 'default',
+      defaultMasking,
+    };
+  }
+
+  if (fileConfig?.clients !== undefined) {
+    const relFile = relative(fileConfig.configDir, fileName).replaceAll('\\', '/');
+    for (const client of fileConfig.clients) {
+      if (
+        client.schemaPath !== undefined &&
+        client.include !== undefined &&
+        matchesAny(client.include, relFile)
+      ) {
+        const absSchema = resolveSchemaFilePath(fileConfig.configDir, client.schemaPath);
+        return {
+          schemaSpecifier: relativeSpecifier(fileName, absSchema),
+          clientName: explicitClient ?? client.name,
+          defaultMasking,
+        };
+      }
+    }
+  }
+
+  if (fileConfig?.schemaPath !== undefined) {
+    const absSchema = resolveSchemaFilePath(fileConfig.configDir, fileConfig.schemaPath);
+    return {
+      schemaSpecifier: relativeSpecifier(fileName, absSchema),
+      clientName: explicitClient ?? 'default',
+      defaultMasking,
+    };
+  }
+
+  const absSchema = resolve(ctx.projectDirectory, './schema.graphql');
+  return {
+    schemaSpecifier: relativeSpecifier(fileName, absSchema),
+    clientName: explicitClient ?? 'default',
+    defaultMasking,
+  };
 }
 
 /** Quotes a TypeScript property key when it is not a simple identifier. */
@@ -507,60 +753,133 @@ function mappedStringLiteral(
   };
 }
 
-/** Emits a TypeScript selection-set type expression over `parentExpr` into `pieces`. */
-function emitSelectionSet(
-  pieces: VueDeclarationPiece[],
-  block: VueCustomBlockLike,
-  selections: readonly ParsedSelection[],
-  parentExpr: string,
-  options: {
-    readonly clientName: string;
-    readonly defaultMasking: 'enable' | 'disable';
+interface EmitSelectionOptions {
+  readonly clientName: string;
+  readonly defaultMasking: 'enable' | 'disable';
+  readonly loading: boolean;
+  readonly unmasked: boolean;
+  readonly mapSpans: boolean;
+  readonly parentTypeName?: string;
+  readonly typenameLiteral?: string;
+  readonly omitImplicitTypename?: boolean;
+  readonly forceConditional?: boolean;
+}
+
+interface BranchEntry {
+  readonly conditional: boolean;
+  readonly loading: boolean;
+  readonly selections: readonly ParsedSelection[];
+}
+
+interface CollectedMembers {
+  readonly fields: {
+    readonly field: ParsedField;
+    readonly conditional: boolean;
     readonly loading: boolean;
-    readonly unmasked: boolean;
     readonly mapSpans: boolean;
-  },
-): void {
-  const fields: ParsedField[] = [];
-  const maskedSpreads: { readonly name: string; readonly conditional: boolean }[] = [];
-  const aliasedSpreads: {
+  }[];
+  readonly maskedSpreads: { readonly name: string; readonly conditional: boolean }[];
+  readonly aliasedSpreads: {
     readonly name: string;
     readonly alias: string;
     readonly conditional: boolean;
-  }[] = [];
-  const unmaskedSpreads: { readonly name: string; readonly conditional: boolean }[] = [];
-  const inlineBranches: ParsedInlineFragment[] = [];
+  }[];
+  readonly unmaskedSpreads: { readonly name: string; readonly conditional: boolean }[];
+  readonly untypedInlines: ParsedInlineFragment[];
+}
 
+function collectNonBranchMembers(
+  selections: readonly ParsedSelection[],
+  options: EmitSelectionOptions,
+  target: CollectedMembers,
+  seenFields: Map<string, number>,
+): void {
   for (const sel of selections) {
     if (sel.kind === 'field') {
-      fields.push(sel);
+      const responseKey = (sel.alias ?? sel.name).value;
+      const conditional = (options.forceConditional ?? false) || isConditional(sel.directives);
+      const loading = options.loading || hasLoading(sel.directives);
+      const existingIndex = seenFields.get(responseKey);
+      if (existingIndex === undefined) {
+        seenFields.set(responseKey, target.fields.length);
+        target.fields.push({
+          field: sel,
+          conditional,
+          loading,
+          mapSpans: options.mapSpans,
+        });
+      } else {
+        const existing = target.fields[existingIndex]!;
+        target.fields[existingIndex] = {
+          field:
+            existing.field.selections === undefined && sel.selections !== undefined
+              ? sel
+              : existing.field,
+          conditional: existing.conditional && conditional,
+          loading: existing.loading || loading,
+          mapSpans: existing.mapSpans,
+        };
+      }
     } else if (sel.kind === 'spread') {
       if (isListFragmentAction(sel.name.value)) {
         continue;
       }
-      const conditional = isConditional(sel.directives);
+      const conditional = (options.forceConditional ?? false) || isConditional(sel.directives);
       const alias = aliasOf(sel.directives);
       if (alias !== undefined) {
-        aliasedSpreads.push({ name: sel.name.value, alias, conditional });
+        target.aliasedSpreads.push({ name: sel.name.value, alias, conditional });
         continue;
       }
       if (options.unmasked || isSpreadUnmasked(sel.directives, options.defaultMasking)) {
-        unmaskedSpreads.push({ name: sel.name.value, conditional });
+        target.unmaskedSpreads.push({ name: sel.name.value, conditional });
       } else {
-        maskedSpreads.push({ name: sel.name.value, conditional });
+        target.maskedSpreads.push({ name: sel.name.value, conditional });
       }
     } else {
-      inlineBranches.push(sel);
+      target.untypedInlines.push(sel);
     }
   }
+}
+
+function emitObjectSelection(
+  pieces: VueDeclarationPiece[],
+  block: VueCustomBlockLike,
+  members: CollectedMembers,
+  parentExpr: string,
+  options: EmitSelectionOptions,
+): void {
+  const hasExplicitUnaliasedTypename = members.fields.some(
+    ({ field }) => field.name.value === '__typename' && field.alias === undefined,
+  );
+  const injectTypename =
+    options.typenameLiteral === undefined &&
+    options.omitImplicitTypename !== true &&
+    (options.unmasked || options.defaultMasking === 'disable') &&
+    !hasExplicitUnaliasedTypename;
 
   pieces.push('{');
-  for (const field of fields) {
+  if (options.typenameLiteral !== undefined) {
+    pieces.push(` readonly __typename: ${JSON.stringify(options.typenameLiteral)};`);
+  } else if (injectTypename) {
+    pieces.push(` readonly __typename: (${parentExpr})['__typename'];`);
+  }
+
+  for (const {
+    field,
+    conditional: fieldConditional,
+    loading: fieldLoading,
+    mapSpans,
+  } of members.fields) {
+    if (
+      options.typenameLiteral !== undefined &&
+      field.name.value === '__typename' &&
+      field.alias === undefined
+    ) {
+      continue;
+    }
     const outSpan = field.alias ?? field.name;
-    const fieldConditional = isConditional(field.directives);
-    const fieldLoading = options.loading || hasLoading(field.directives);
     pieces.push(' readonly ');
-    pieces.push(mappedSpan(block, outSpan, options.mapSpans));
+    pieces.push(mappedSpan(block, outSpan, mapSpans));
     if (fieldConditional) {
       pieces.push('?');
     }
@@ -571,7 +890,7 @@ function emitSelectionSet(
     } else {
       const accessPieces: VueDeclarationPiece[] = [
         `(${parentExpr})[`,
-        mappedStringLiteral(block, field.name, options.mapSpans),
+        mappedStringLiteral(block, field.name, mapSpans),
         ']',
       ];
 
@@ -581,8 +900,11 @@ function emitSelectionSet(
         pieces.push(...accessPieces);
         pieces.push(', ');
         emitSelectionSet(pieces, block, field.selections, `__FlammeInner<${rawFieldExpr}>`, {
-          ...options,
+          clientName: options.clientName,
+          defaultMasking: options.defaultMasking,
           loading: fieldLoading,
+          unmasked: options.unmasked,
+          mapSpans,
         });
         pieces.push('>');
       } else {
@@ -590,7 +912,7 @@ function emitSelectionSet(
       }
     }
 
-    if (fieldLoading) {
+    if (fieldLoading && field.name.value !== '__typename') {
       pieces.push(' | __FlammeLoadingType');
     }
     if (fieldConditional) {
@@ -599,16 +921,16 @@ function emitSelectionSet(
     pieces.push(';');
   }
 
-  for (const { name, alias, conditional } of aliasedSpreads) {
+  for (const { name, alias, conditional } of members.aliasedSpreads) {
     pieces.push(
       ` readonly ${propKey(alias)}${conditional ? '?' : ''}: { readonly " $fragments": { readonly ${propKey(name)}: __FlammeFragmentRef } & __FlammeFragmentSpreads<${JSON.stringify(options.clientName)}, ${JSON.stringify(name)}> }${conditional ? ' | undefined' : ''};`,
     );
   }
 
-  if (maskedSpreads.length > 0 && !options.unmasked) {
+  if (members.maskedSpreads.length > 0 && !options.unmasked) {
     pieces.push(' readonly " $fragments": ');
     const spreadParts: string[] = [];
-    for (const spread of maskedSpreads) {
+    for (const spread of members.maskedSpreads) {
       const refExpr = `__FlammeFragmentSpreads<${JSON.stringify(options.clientName)}, ${JSON.stringify(spread.name)}>`;
       const directExpr = `{ readonly ${propKey(spread.name)}: __FlammeFragmentRef${spread.conditional ? ' | undefined' : ''} }`;
       spreadParts.push(
@@ -620,29 +942,139 @@ function emitSelectionSet(
   }
   pieces.push(' }');
 
-  for (const spread of unmaskedSpreads) {
+  for (const spread of members.unmaskedSpreads) {
     const expr = `__FlammeFragmentUnmasked<${JSON.stringify(options.clientName)}, ${JSON.stringify(spread.name)}>`;
     pieces.push(spread.conditional ? ` & Partial<${expr}>` : ` & ${expr}`);
   }
 
-  for (const branch of inlineBranches) {
+  for (const branch of members.untypedInlines) {
     const branchConditional = isConditional(branch.directives);
     const branchParent =
       branch.typeCondition === undefined
         ? parentExpr
         : `__FlammeSchema[${JSON.stringify(branch.typeCondition.value)}]`;
     pieces.push(' & ');
-    if (branchConditional || branch.typeCondition !== undefined) {
+    if (branchConditional) {
       pieces.push('Partial<');
     }
     emitSelectionSet(pieces, block, branch.selections, branchParent, {
-      ...options,
+      clientName: options.clientName,
+      defaultMasking: options.defaultMasking,
       loading: options.loading || hasLoading(branch.directives),
+      unmasked: options.unmasked,
+      mapSpans: options.mapSpans,
+      omitImplicitTypename: true,
     });
-    if (branchConditional || branch.typeCondition !== undefined) {
+    if (branchConditional) {
       pieces.push('>');
     }
   }
+}
+
+/** Emits a TypeScript selection-set type expression over `parentExpr` into `pieces`. */
+function emitSelectionSet(
+  pieces: VueDeclarationPiece[],
+  block: VueCustomBlockLike,
+  selections: readonly ParsedSelection[],
+  parentExpr: string,
+  options: EmitSelectionOptions,
+): void {
+  const commonSelections: ParsedSelection[] = [];
+  const typedBranches = new Map<string, BranchEntry[]>();
+
+  for (const sel of selections) {
+    if (
+      sel.kind === 'inline' &&
+      sel.typeCondition !== undefined &&
+      sel.typeCondition.value !== options.parentTypeName
+    ) {
+      const condName = sel.typeCondition.value;
+      const list = typedBranches.get(condName) ?? [];
+      list.push({
+        conditional:
+          isConditional(sel.directives) || sel.directives.some((d) => d.name === 'defer'),
+        loading: options.loading || hasLoading(sel.directives),
+        selections: sel.selections,
+      });
+      typedBranches.set(condName, list);
+    } else {
+      commonSelections.push(sel);
+    }
+  }
+
+  if (typedBranches.size > 0) {
+    pieces.push('(');
+    let isFirst = true;
+    for (const [branchType, entries] of typedBranches) {
+      if (!isFirst) {
+        pieces.push(' | ');
+      }
+      const members: CollectedMembers = {
+        fields: [],
+        maskedSpreads: [],
+        aliasedSpreads: [],
+        unmaskedSpreads: [],
+        untypedInlines: [],
+      };
+      const seenFields = new Map<string, number>();
+      collectNonBranchMembers(
+        commonSelections,
+        { ...options, mapSpans: isFirst && options.mapSpans },
+        members,
+        seenFields,
+      );
+      for (const entry of entries) {
+        collectNonBranchMembers(
+          entry.selections,
+          {
+            ...options,
+            loading: entry.loading,
+            forceConditional: entry.conditional,
+          },
+          members,
+          seenFields,
+        );
+      }
+      emitObjectSelection(pieces, block, members, `__FlammeSchema[${JSON.stringify(branchType)}]`, {
+        ...options,
+        parentTypeName: branchType,
+        typenameLiteral: branchType,
+      });
+      isFirst = false;
+    }
+
+    pieces.push(' | ');
+    const otherMembers: CollectedMembers = {
+      fields: [],
+      maskedSpreads: [],
+      aliasedSpreads: [],
+      unmaskedSpreads: [],
+      untypedInlines: [],
+    };
+    collectNonBranchMembers(
+      commonSelections,
+      { ...options, mapSpans: false },
+      otherMembers,
+      new Map(),
+    );
+    emitObjectSelection(pieces, block, otherMembers, parentExpr, {
+      ...options,
+      mapSpans: false,
+      typenameLiteral: '%other',
+    });
+    pieces.push(')');
+    return;
+  }
+
+  const members: CollectedMembers = {
+    fields: [],
+    maskedSpreads: [],
+    aliasedSpreads: [],
+    unmaskedSpreads: [],
+    untypedInlines: [],
+  };
+  collectNonBranchMembers(commonSelections, options, members, new Map());
+  emitObjectSelection(pieces, block, members, parentExpr, options);
 }
 
 /**
@@ -672,9 +1104,7 @@ export function codegen(
     return {};
   }
 
-  const { schemaSpecifier, clientName } = resolveSchemaConfig(file.fileName, ctx);
-  const defaultMasking: 'enable' | 'disable' =
-    ctx.config['defaultFragmentMasking'] === 'disable' ? 'disable' : 'enable';
+  const { schemaSpecifier, clientName, defaultMasking } = resolveProjectOptions(file.fileName, ctx);
 
   return {
     declarations: () => {
@@ -731,6 +1161,7 @@ export function codegen(
               loading,
               unmasked: false,
               mapSpans: true,
+              parentTypeName: owner,
             },
           );
           pieces.push(';\n');
@@ -752,6 +1183,7 @@ export function codegen(
               loading: false,
               unmasked: true,
               mapSpans: false,
+              parentTypeName: owner,
             },
           );
           pieces.push(';\n');
