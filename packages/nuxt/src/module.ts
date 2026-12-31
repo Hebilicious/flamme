@@ -18,8 +18,9 @@
  *    routing at Nuxt's pages directory with Nuxt's file conventions (`routing.convention: 'nuxt'`),
  *    aliases `$flamme` to the generated directory, adds the generated tree to Nuxt's tsconfig, and
  *    runs codegen on `nuxi prepare` so `nuxi typecheck` sees the artifacts.
- * 2. **One client per request.** Its runtime plugin creates a client per server request and disposes
- *    it when the render ends, and one client in the browser (`./runtime/plugin.ts`).
+ * 2. **One client per request.** Its runtime plugin creates a client per server request, keeps it
+ *    readable across sibling `app:rendered` hooks, and disposes it when the request ends, and
+ *    creates one client in the browser (`./runtime/plugin.ts`).
  * 3. **The payload.** The plugin writes the cache into `nuxtApp.payload` when the render ends, and the
  *    browser's client hydrates it before the first navigation reads.
  * 4. **Auto-imports.** `useQuery`, `useFragment`, `useFragments`, `useMutation`, `useSubscription`,

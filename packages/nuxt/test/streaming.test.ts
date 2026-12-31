@@ -448,6 +448,164 @@ describe('Nuxt 5 streaming SSR @defer integration', () => {
     expect(original.headers.get('content-length')).toBe('32');
   });
 
+  it('keeps the client readable across sibling app:rendered hooks and disposes on pure Web/H3 middleware completion without node.res', async () => {
+    const webAbort = new AbortController();
+    const ssrEvent = { context: {}, req: { signal: webAbort.signal } };
+    const serverApp = nuxtApp();
+    const serverFlamme = installFlamme(serverApp, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      ssrEvent,
+      onRequestEnd: (end) => onResponseEnd(ssrEvent, end),
+      fetch: () => {
+        const response = new Response(
+          JSON.stringify({
+            data: { species: { __typename: 'Species', id: 1, name: 'Bulbasaur' } },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    let siblingSpecies: string | undefined;
+    serverApp.hook('app:rendered', () => {
+      siblingSpecies = serverFlamme.client.readQuery(pageArtifact, {}).data?.species?.name;
+    });
+
+    const original = new Response('<html><body>Bulbasaur</body></html>', {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-length': '35' },
+    });
+    const result = await flammeStreamingMiddleware(ssrEvent, async () => {
+      await serverFlamme.client.query(pageArtifact, { variables: {} });
+      await serverApp.call('app:rendered');
+      expect(siblingSpecies).toBe('Bulbasaur');
+      expect(serverFlamme.client.readQuery(pageArtifact, {}).data?.species?.name).toBe('Bulbasaur');
+      return original;
+    });
+
+    expect(result).toBe(original);
+    expect(original.headers.get('content-length')).toBe('35');
+    expect(() => serverFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
+  });
+
+  it('disposes non-deferred experimental.ssrStreaming responses on pure Web/H3 when the HTML stream finishes', async () => {
+    const ssrEvent = { context: {}, req: { signal: new AbortController().signal } };
+    const serverApp = nuxtApp();
+    const serverFlamme = installFlamme(serverApp, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      ssrEvent,
+      onRequestEnd: (end) => onResponseEnd(ssrEvent, end),
+      fetch: () => {
+        const response = new Response(
+          JSON.stringify({
+            data: { species: { __typename: 'Species', id: 1, name: 'Charmander' } },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        );
+        return Promise.resolve({ status: 200, headers: response.headers, _data: response.body });
+      },
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    let siblingSpecies: string | undefined;
+    serverApp.hook('app:rendered', () => {
+      siblingSpecies = serverFlamme.client.readQuery(pageArtifact, {}).data?.species?.name;
+    });
+
+    await serverFlamme.client.query(pageArtifact, { variables: {} });
+    const encoder = new TextEncoder();
+    const wrapped = await flammeStreamingMiddleware(ssrEvent, () => {
+      const shellStream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          controller.enqueue(encoder.encode('<html><body><div>Charmander</div>'));
+          await serverApp.call('app:rendered');
+          controller.enqueue(encoder.encode('</body></html>'));
+          controller.close();
+        },
+      });
+      return new Response(shellStream, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    });
+
+    expect(wrapped).toBeInstanceOf(Response);
+    if (!(wrapped instanceof Response)) {
+      throw new Error('expected Web Response from middleware');
+    }
+    const html = await wrapped.text();
+    expect(html).toBe('<html><body><div>Charmander</div></body></html>');
+    expect(siblingSpecies).toBe('Charmander');
+    expect(() => serverFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
+  });
+
+  it('disposes all per-request clients on pure Web/H3 when next() throws or re-renders an inline error page', async () => {
+    const failedEvent = { context: {}, req: { signal: new AbortController().signal } };
+    const failedApp = nuxtApp();
+    const failedFlamme = installFlamme(failedApp, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      ssrEvent: failedEvent,
+      onRequestEnd: (end) => onResponseEnd(failedEvent, end),
+      fetch: () => Promise.reject(new Error('unused')),
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    await expect(
+      flammeStreamingMiddleware(failedEvent, () => Promise.reject(new Error('boom'))),
+    ).rejects.toThrow('boom');
+    expect(() => failedFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
+
+    const inlineErrorEvent = { context: {}, req: { signal: new AbortController().signal } };
+    const firstApp = nuxtApp();
+    const firstFlamme = installFlamme(firstApp, {
+      server: true,
+      clients: SINGLE,
+      payloadKey: 'flamme',
+      config: { endpoint: '/graphql' },
+      headers: {},
+      ssrEvent: inlineErrorEvent,
+      onRequestEnd: (end) => onResponseEnd(inlineErrorEvent, end),
+      fetch: () => Promise.reject(new Error('unused')),
+      router: createRouter({ history: createMemoryHistory(), routes: [] }),
+    });
+
+    const errorResponse = await flammeStreamingMiddleware(inlineErrorEvent, async () => {
+      const errorApp = nuxtApp();
+      const errorFlamme = installFlamme(errorApp, {
+        server: true,
+        clients: SINGLE,
+        payloadKey: 'flamme',
+        config: { endpoint: '/graphql' },
+        headers: {},
+        ssrEvent: inlineErrorEvent,
+        onRequestEnd: (end) => onResponseEnd(inlineErrorEvent, end),
+        fetch: () => Promise.reject(new Error('unused')),
+        router: createRouter({ history: createMemoryHistory(), routes: [] }),
+      });
+      await errorApp.call('app:rendered');
+      expect(() => errorFlamme.client.readQuery(pageArtifact, {})).not.toThrow();
+      return new Response('<html><body>401</body></html>', {
+        status: 401,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    });
+
+    expect(errorResponse).toBeInstanceOf(Response);
+    expect(() => firstFlamme.client.readQuery(pageArtifact, {})).toThrow(ClientDisposedError);
+  });
+
   it('streams @stream list chunks through Nuxt middleware and hydrates remaining items with 0 browser refetches', async () => {
     const itemsSpec = {
       label: 'items',

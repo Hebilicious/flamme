@@ -271,6 +271,15 @@ describe('the built Nuxt fixture', () => {
     expect(textOf(product, 'catalog-size')).toBe('24 products');
     expect(textOf(product, 'description')).toBe('Ruler from the desk shelf.');
     expect(textOf(product, 'fetching')).toBe('fetching=false');
+    const match =
+      /<script type="application\/json"[^>]*id="__NUXT_DATA__">([\s\S]*?)<\/script>/u.exec(product);
+    expect(match).not.toBeNull();
+    const payload: unknown = parse(match?.[1] ?? '', REVIVERS);
+    expect(
+      typeof payload === 'object' && payload !== null
+        ? Reflect.get(payload, 'flamme:renderedRead')
+        : undefined,
+    ).toBe(24);
   });
 
   it('carries the cache in Nuxt’s payload, and a hydrated client answers the loader with 0 requests', async () => {

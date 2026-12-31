@@ -153,9 +153,10 @@ function mediaArtifact<Field extends string>(
 const SINGLE = [{ name: undefined, keys: {}, defaultKeys: ['id'] }] as const;
 
 describe('installing Flamme into a Nuxt app', () => {
-  it('serializes the cache into the payload when a server render ends, then disposes the client', async () => {
+  it('serializes the cache in app:rendered while keeping the client readable for sibling hooks until request end', async () => {
     const app = nuxtApp();
     const { fetch, headers } = rawFetch();
+    const response = new EventEmitter();
     const flamme = installFlamme(app, {
       server: true,
       clients: SINGLE,
@@ -164,6 +165,13 @@ describe('installing Flamme into a Nuxt app', () => {
       headers: { cookie: 'session=1', authorization: undefined },
       fetch,
       router: createRouter({ history: createMemoryHistory(), routes: [] }),
+      onRequestEnd: (end) => {
+        onResponseEnd({ node: { res: response } }, end);
+      },
+    });
+    let siblingSite: string | null | undefined;
+    app.hook('app:rendered', () => {
+      siblingSite = flamme.client.readQuery(SITE, {}).data?.site;
     });
     await flamme.client.query(SITE, {});
     expect(headers[0]?.['cookie']).toBe('session=1');
@@ -171,10 +179,14 @@ describe('installing Flamme into a Nuxt app', () => {
 
     await app.call('app:rendered');
     expect(payloadEntry(app, '')).toMatchObject({ records: { _ROOT_: { site: 'Flamme' } } });
+    expect(siblingSite).toBe('Flamme');
+    expect(flamme.client.readQuery(SITE, {}).data).toEqual({ site: 'Flamme' });
+
+    response.emit('finish');
     expect(() => flamme.client.readQuery(SITE, {})).toThrow(ClientDisposedError);
   });
 
-  it('keeps the client alive through an error, so the error page renders and serializes with it', async () => {
+  it('keeps the client alive through an error and app:rendered, then disposes at request end', async () => {
     const app = nuxtApp();
     const ends: (() => void)[] = [];
     const flamme = installFlamme(app, {
@@ -193,10 +205,11 @@ describe('installing Flamme into a Nuxt app', () => {
     await flamme.client.query(SITE, {});
     await app.call('app:rendered');
     expect(payloadEntry(app, '')).toMatchObject({ records: { _ROOT_: { site: 'Flamme' } } });
-    expect(() => flamme.client.readQuery(SITE, {})).toThrow(ClientDisposedError);
+    expect(flamme.client.readQuery(SITE, {}).data).toEqual({ site: 'Flamme' });
     for (const end of ends) {
       end();
     }
+    expect(() => flamme.client.readQuery(SITE, {})).toThrow(ClientDisposedError);
   });
 
   it('disposes the client at the end of a request that rendered nothing, once', async () => {
