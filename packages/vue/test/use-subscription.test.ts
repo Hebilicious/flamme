@@ -923,4 +923,85 @@ describe('useSubscription SSR guard and lifecycle options (FLM-265)', () => {
     wrapperJoin.unmount();
     flammeJoin.dispose();
   });
+
+  it('forwards context and headers and avoids restarting when a variables getter returns structurally equal objects', async () => {
+    const requests: Array<{
+      readonly variables: Record<string, unknown>;
+      readonly context?: Readonly<Record<string, unknown>>;
+      readonly headers?: Readonly<Record<string, string>>;
+    }> = [];
+    const client = createClient({
+      keys: { Species: ['id'] },
+      fetch: () => Promise.resolve({ data: {} }),
+      subscribe: (request) => {
+        requests.push({
+          variables: request.variables,
+          ...(request.context === undefined ? {} : { context: request.context }),
+          ...(request.headers === undefined ? {} : { headers: request.headers }),
+        });
+        return () => {};
+      },
+    });
+    const flamme = createFlamme({ client });
+
+    const NestedSub: Artifact<
+      'subscription',
+      { readonly speciesFavoriteToggled: { readonly id: number; readonly favorite: boolean } },
+      { readonly id: number; readonly filter: { readonly tags: readonly string[] } }
+    > = {
+      name: SpeciesFavoriteToggled.name,
+      kind: 'subscription',
+      hash: 'nested-sub-hash',
+      raw: SpeciesFavoriteToggled.raw,
+      rootType: SpeciesFavoriteToggled.rootType,
+      selection: SpeciesFavoriteToggled.selection,
+      stripVariables: [],
+      pluginData: {},
+    };
+
+    const tick = ref(0);
+    const id = ref(1);
+    const tag = ref('fire');
+
+    const Host = defineComponent({
+      setup() {
+        useSubscription(
+          NestedSub,
+          () =>
+            tick.value < 0
+              ? { id: -1, filter: { tags: [] } }
+              : { id: id.value, filter: { tags: [tag.value] } },
+          {
+            context: { channel: 'live' },
+            headers: { 'x-sub-token': 'tok-1' },
+          },
+        );
+        useSubscription(NestedSub, () => ({ id: id.value, filter: { tags: [tag.value] } }), {
+          headers: { 'x-sub-token': 'tok-2' },
+        });
+        return () => h('div');
+      },
+    });
+
+    const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
+    await flushPromises();
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.context).toEqual({ channel: 'live' });
+    expect(requests[0]?.headers).toEqual({ 'x-sub-token': 'tok-1' });
+    expect(requests[1]?.context).toBeUndefined();
+    expect(requests[1]?.headers).toEqual({ 'x-sub-token': 'tok-2' });
+
+    tick.value += 1;
+    await flushPromises();
+    expect(requests).toHaveLength(2);
+
+    tag.value = 'water';
+    await flushPromises();
+    expect(requests).toHaveLength(4);
+    expect(requests[2]?.variables).toEqual({ id: 1, filter: { tags: ['water'] } });
+
+    wrapper.unmount();
+    flamme.dispose();
+  });
 });

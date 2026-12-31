@@ -183,6 +183,10 @@ export interface UseQueryOptions {
   readonly refetchOnReconnect?: MaybeRefOrGetter<boolean | undefined>;
   /** Per-query persistence TTL in milliseconds for `@flamme-graphql/local`. */
   readonly persistMaxAge?: number;
+  /** Per-operation metadata bag forwarded to `RequestContext` and `TransportRequest`. */
+  readonly context?: Readonly<Record<string, unknown>>;
+  /** Per-operation HTTP headers forwarded to `RequestContext` and `TransportRequest`. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -237,7 +241,20 @@ export function useQuery<A extends Artifact<'query'>>(
 
   const initialVariables: Variables = resolvedVariables ?? {};
   const seed = client.readQuery<TData>(document, initialVariables);
-  let entry: StoreEntry<TData> = acquireStore(client, document, initialVariables, seed.data);
+  const storeOptions =
+    options?.context === undefined && options?.headers === undefined
+      ? undefined
+      : {
+          ...(options.context === undefined ? {} : { context: options.context }),
+          ...(options.headers === undefined ? {} : { headers: options.headers }),
+        };
+  let entry: StoreEntry<TData> = acquireStore(
+    client,
+    document,
+    initialVariables,
+    seed.data,
+    storeOptions,
+  );
   const activeEntry = shallowRef<StoreEntry<TData>>(entry);
 
   const view = shallowRef<{
@@ -346,6 +363,8 @@ export function useQuery<A extends Artifact<'query'>>(
         variables: variablesRef.value ?? {},
         ...(policy === undefined ? {} : { policy }),
         ...(options?.persistMaxAge === undefined ? {} : { persistMaxAge: options.persistMaxAge }),
+        ...(options?.context === undefined ? {} : { context: options.context }),
+        ...(options?.headers === undefined ? {} : { headers: options.headers }),
         ...(DEV && cause !== undefined ? { cause } : {}),
       });
     return expectsInitialFetch(effectivePolicy, currentSeed, client.config.enabled)
@@ -399,7 +418,7 @@ export function useQuery<A extends Artifact<'query'>>(
       keepPreviousData &&
       switchedFrom !== null &&
       (nextSeed.data === null || isPending(nextSeed.data));
-    entry = acquireStore(client, document, vars, nextSeed.data);
+    entry = acquireStore(client, document, vars, nextSeed.data, storeOptions);
     activeEntry.value = entry;
     unsubscribe = subscribeCurrent();
     const started = startIfNeeded(
