@@ -57,7 +57,7 @@ if (hit.hasData && !hit.partial && !hit.stale) return hit.data;
 return (await client.query(AuthorDetail, { variables: { id } })).data;
 ```
 
-A direct read skips request plugins. Use `client.query` when plugins must run on cache hits.
+A direct read skips request plugins. Use `client.query` when plugins must run on cache hits. Standard GraphQL object selection snapshots are frozen; opaque custom scalar objects and arrays without a codec are returned as unfrozen defensive clones that preserve prototypes without exposing cache internals.
 
 ## Updating existing records
 
