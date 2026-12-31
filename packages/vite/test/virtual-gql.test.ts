@@ -165,7 +165,8 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
         import UserName from './UserName.gql';
         import * as userNameModule from './UserName.gql';
         import UserPosts from './UserPosts.gql';
-        export { Home, UserName, UserPosts, userNameModule };
+        import * as userPostsModule from './UserPosts.gql';
+        export { Home, UserName, UserPosts, userNameModule, userPostsModule };
       `,
     });
     await build({
@@ -196,6 +197,8 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     ]).toEqual(['query', 'MorePosts']);
     const userNameExports = Object.keys(Object(Reflect.get(Object(bundled), 'userNameModule')));
     expect(userNameExports.toSorted()).toEqual(['UserName', 'default']);
+    const userPostsExports = Object.keys(Object(Reflect.get(Object(bundled), 'userPostsModule')));
+    expect(userPostsExports.toSorted()).toEqual(['UserPosts', 'default']);
   });
 
   it('exports default documents from ../ sibling .graphql files while excluding companion queries', async () => {
@@ -503,15 +506,56 @@ describe('@flamme-graphql/vite virtual in-memory .gql loader', () => {
     );
     const entryChunk = chunks.find((chunk) => chunk.isEntry);
     expect(entryChunk).toBeDefined();
-    expect(entryChunk?.code).not.toContain('query UserCard_Refetch_Query');
-    expect(entryChunk?.code).not.toContain('query UserBio_Refetch_Query');
+    if (entryChunk === undefined) {
+      throw new Error('expected an entry chunk');
+    }
 
-    const lazyChunks = chunks.filter((chunk) => !chunk.isEntry);
-    expect(lazyChunks.some((chunk) => chunk.code.includes('query UserCard_Refetch_Query'))).toBe(
-      true,
+    const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+    const staticClosure = new Set<string>([entryChunk.fileName]);
+    const queue = [entryChunk.fileName];
+    for (let i = 0; i < queue.length; i++) {
+      const current = byFile.get(queue[i] ?? '');
+      if (current === undefined) {
+        continue;
+      }
+      for (const dep of current.imports) {
+        if (!staticClosure.has(dep)) {
+          staticClosure.add(dep);
+          queue.push(dep);
+        }
+      }
+    }
+
+    const dynamicTargets = new Set<string>();
+    for (const file of staticClosure) {
+      const current = byFile.get(file);
+      if (current === undefined) {
+        continue;
+      }
+      for (const dep of current.dynamicImports) {
+        dynamicTargets.add(dep);
+      }
+    }
+
+    const staticChunks = [...staticClosure]
+      .map((file) => byFile.get(file))
+      .filter((chunk) => chunk !== undefined);
+    expect(staticChunks.some((chunk) => chunk.code.includes('query UserCard_Refetch_Query'))).toBe(
+      false,
     );
-    expect(lazyChunks.some((chunk) => chunk.code.includes('query UserBio_Refetch_Query'))).toBe(
-      true,
+    expect(staticChunks.some((chunk) => chunk.code.includes('query UserBio_Refetch_Query'))).toBe(
+      false,
     );
+
+    const cardCompanion = chunks.find((chunk) =>
+      chunk.code.includes('query UserCard_Refetch_Query'),
+    );
+    const bioCompanion = chunks.find((chunk) => chunk.code.includes('query UserBio_Refetch_Query'));
+    expect(cardCompanion).toBeDefined();
+    expect(bioCompanion).toBeDefined();
+    expect(staticClosure.has(cardCompanion?.fileName ?? '')).toBe(false);
+    expect(staticClosure.has(bioCompanion?.fileName ?? '')).toBe(false);
+    expect(dynamicTargets.has(cardCompanion?.fileName ?? '')).toBe(true);
+    expect(dynamicTargets.has(bioCompanion?.fileName ?? '')).toBe(true);
   }, 30_000);
 });
