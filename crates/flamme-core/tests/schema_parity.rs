@@ -174,10 +174,7 @@ fn a_schema_that_declares_the_compiler_directives_matches_the_frozen_expectation
     assert_eq!(index.index_sdl, merged);
     assert!(!index.index_sdl.contains(INDEX_KEY_DIRECTIVE));
     assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
-    assert_eq!(
-        frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")),
-        string_map(&index.key_fields)
-    );
+    assert_eq!(frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")), string_map(&index.key_fields));
     assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
     assert_eq!(
         index.enum_values("CachePolicy"),
