@@ -872,43 +872,10 @@ defineProps<{ readonly row: T }>();
       'package.json': '{"type":"module"}\n',
       'schema.graphql': SCHEMA,
       'flamme.config.ts': BASE_FLAMME_CONFIG,
-      'tsconfig.json': JSON.stringify(
-        {
-          extends: join(REPO_ROOT, 'tsconfig.base.json'),
-          compilerOptions: {
-            lib: ['ES2023', 'DOM', 'DOM.Iterable'],
-            noEmit: true,
-            skipLibCheck: true,
-            types: [],
-            paths: {
-              $flamme: ['./.flamme/index.d.ts'],
-              '@flamme-graphql/vue': [join(REPO_ROOT, 'packages/vue/src/index.ts')],
-              '@flamme-graphql/runtime': [join(REPO_ROOT, 'packages/runtime/src/index.ts')],
-            },
-          },
-          contentMappers: [
-            {
-              package: '@vue/content-mapper',
-              extensions: ['.vue'],
-              options: {
-                plugins: [
-                  {
-                    name: '@flamme-graphql/content-mapper/vue-plugin',
-                    schema: './schema.graphql',
-                  },
-                ],
-              },
-            },
-            {
-              package: '@flamme-graphql/content-mapper',
-              extensions: ['.gql', '.graphql'],
-            },
-          ],
-          include: ['src/**/*.ts', 'src/**/*.vue', 'src/**/*.gql', '.flamme/**/*.d.ts'],
-        },
-        null,
-        2,
-      ),
+      'tsconfig.json': buildBaseTsConfig({
+        extraPaths: { $flamme: ['./.flamme/index.d.ts'] },
+        extraInclude: ['.flamme/**/*.d.ts'],
+      }),
       '.flamme/artifacts/FlammePropCard.d.ts': `export type FlammePropCard$data = {
   readonly id: string;
   readonly name: string;
