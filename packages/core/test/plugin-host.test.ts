@@ -95,6 +95,7 @@ describe('the compiler’s tree', () => {
         'manifest.json',
         'props.ts',
         'runtime/index.ts',
+        'runtime/selection.ts',
         'schema.graphql',
         'tsconfig.json',
         ...documents.map((name) => `artifacts/${name}.ts`),
