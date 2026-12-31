@@ -215,8 +215,8 @@ export function useMutation<A extends Artifact<'mutation'>>(
       }
       return { status: 'confirmed', data: result.data };
     } catch (error) {
-      const reported = errorsOf(error) ?? [
-        { message: error instanceof Error ? error.message : String(error) },
+      const reported: readonly GraphQLResponseError[] = errorsOf(error) ?? [
+        error instanceof Error ? error : { message: String(error) },
       ];
       errors.value = reported;
       data.value = null;

@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createFlamme, useMutation } from '../src/index.js';
 import {
+  GraphQLHttpError,
   HttpError,
   NetworkError,
   createClient,
@@ -199,7 +200,7 @@ describe('useMutation', () => {
   });
 
   it('populates errors.value on network and HTTP rejections for both throwOnError: false and true, and clears stale errors on a new call', async () => {
-    let mode: 'ok' | 'network' | 'http' | 'hold' = 'ok';
+    let mode: 'ok' | 'network' | 'http' | 'graphql-http' | 'hold' = 'ok';
     let releaseHeld: ((response: TransportResponse) => void) | undefined;
     const client = createClient({
       fetch: () => {
@@ -215,6 +216,9 @@ describe('useMutation', () => {
           return Promise.reject(
             new HttpError('HTTP 503 Service Unavailable', 503, 'upstream down'),
           );
+        }
+        if (mode === 'graphql-http') {
+          return Promise.reject(new GraphQLHttpError('Malformed JSON', 200, 'not json'));
         }
         return new Promise<TransportResponse>((resolve) => {
           releaseHeld = resolve;
@@ -235,16 +239,57 @@ describe('useMutation', () => {
     const suppressed = await handle.mutate({ variables: { id: 1 }, throwOnError: false });
     expect(suppressed).toBeNull();
     expect(handle.data.value).toBeNull();
-    expect(handle.errors.value).toEqual([
-      { message: expect.stringContaining('connection refused') },
-    ]);
+    expect(handle.errors.value).toHaveLength(1);
+    const networkFailure = handle.errors.value?.[0];
+    expect(networkFailure).toBeInstanceOf(NetworkError);
+    expect(networkFailure).toMatchObject({
+      name: 'NetworkError',
+      code: 'FLM3001',
+      message: expect.stringContaining('connection refused'),
+    });
     expect(handle.fetching.value).toBe(false);
+
+    mode = 'http';
+    const httpOutcome = await handle.mutateOutcome({ variables: { id: 1 }, throwOnError: false });
+    expect(httpOutcome.status).toBe('failed');
+    if (httpOutcome.status === 'failed') {
+      expect(httpOutcome.errors).toHaveLength(1);
+      expect(httpOutcome.errors[0]).toBeInstanceOf(HttpError);
+      expect(httpOutcome.errors[0]).toMatchObject({
+        name: 'HttpError',
+        code: 'FLM3002',
+        status: 503,
+        body: 'upstream down',
+      });
+    }
+    expect(handle.errors.value?.[0]).toBeInstanceOf(HttpError);
+
+    mode = 'graphql-http';
+    const gqlHttpOutcome = await handle.mutateOutcome({
+      variables: { id: 1 },
+      throwOnError: false,
+    });
+    expect(gqlHttpOutcome.status).toBe('failed');
+    if (gqlHttpOutcome.status === 'failed') {
+      expect(gqlHttpOutcome.errors[0]).toBeInstanceOf(GraphQLHttpError);
+      expect(gqlHttpOutcome.errors[0]).toMatchObject({
+        name: 'GraphQLHttpError',
+        code: 'FLM3003',
+        status: 200,
+        body: 'not json',
+      });
+    }
 
     mode = 'http';
     await expect(handle.mutate({ variables: { id: 1 }, throwOnError: true })).rejects.toThrow(
       /503/,
     );
-    expect(handle.errors.value).toEqual([{ message: expect.stringContaining('503') }]);
+    expect(handle.errors.value?.[0]).toBeInstanceOf(HttpError);
+    expect(handle.errors.value?.[0]).toMatchObject({
+      name: 'HttpError',
+      code: 'FLM3002',
+      status: 503,
+    });
     expect(handle.fetching.value).toBe(false);
 
     mode = 'hold';
