@@ -442,6 +442,7 @@ struct SharedFragmentIndex {
     enabled: bool,
     fragments: std::collections::HashMap<String, SharedFragmentEntry>,
     raw_chunks: std::collections::HashMap<String, String>,
+    shared_raw_fragments: std::collections::HashSet<String>,
 }
 
 /// Splits a GraphQL document into top-level definition slices, tagging fragment definitions by name.
@@ -866,6 +867,7 @@ impl SharedFragmentIndex {
             enabled: false,
             fragments: std::collections::HashMap::new(),
             raw_chunks: std::collections::HashMap::new(),
+            shared_raw_fragments: std::collections::HashSet::new(),
         }
     }
 
@@ -942,10 +944,32 @@ impl SharedFragmentIndex {
             );
         }
 
+        let mut raw_ref_counts: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        for document in documents {
+            if document.kind == ArtifactKind::Fragment
+                || document.document.surface == crate::extract::DocumentSurface::Composed
+            {
+                continue;
+            }
+            for (frag_name, slice) in split_top_level_definitions(&document.raw) {
+                if let Some(name) = frag_name
+                    && raw_chunks.get(&name).map(String::as_str) == Some(slice)
+                {
+                    *raw_ref_counts.entry(name).or_insert(0) += 1;
+                }
+            }
+        }
+        let shared_raw_fragments = raw_ref_counts
+            .into_iter()
+            .filter_map(|(name, count)| (count >= 2).then_some(name))
+            .collect();
+
         Self {
             enabled: true,
             fragments,
             raw_chunks,
+            shared_raw_fragments,
         }
     }
 }
@@ -1668,20 +1692,20 @@ fn has_explicit_refetchable(document: &IrDocument) -> bool {
     )
 }
 
-/// Builds the `raw` literal for an artifact: empty string on fragments, minified SDL (optionally
-/// splicing shared `_r` fragment chunks) on operations.
+/// Builds the `raw` literal for an artifact: empty string on fragments, minified single-line
+/// template literal (optionally splicing shared `_r` fragment chunks) on operations.
 fn raw_lit(document: &IrDocument, tracker: &mut ShareTracker<'_>) -> Lit {
     if document.kind == ArtifactKind::Fragment {
         return str_lit("");
     }
-    if !tracker.index.enabled || tracker.index.raw_chunks.is_empty() {
-        return str_lit(document.raw.clone());
+    if !tracker.index.enabled || tracker.index.shared_raw_fragments.is_empty() {
+        return raw(format!("`{}`", escape_template_literal(&document.raw)));
     }
     let parts = split_top_level_definitions(&document.raw);
-    let mut has_shared_chunk = false;
     let mut template = String::new();
     for (frag_name, slice) in parts {
         if let Some(name) = frag_name
+            && tracker.index.shared_raw_fragments.contains(&name)
             && tracker.index.raw_chunks.get(&name).map(String::as_str) == Some(slice)
             && !tracker.index.reaches(&name, &document.name)
         {
@@ -1689,16 +1713,11 @@ fn raw_lit(document: &IrDocument, tracker: &mut ShareTracker<'_>) -> Lit {
             template.push_str("${");
             template.push_str(&binding);
             template.push('}');
-            has_shared_chunk = true;
         } else {
             template.push_str(&escape_template_literal(slice));
         }
     }
-    if has_shared_chunk {
-        raw(format!("`{template}`"))
-    } else {
-        str_lit(document.raw.clone())
-    }
+    raw(format!("`{template}`"))
 }
 
 /// The artifact literal itself.
@@ -2128,20 +2147,20 @@ fn render_artifact(
         ));
     }
     let uses_scalars = document_uses_runtime_scalars(document, config);
-    let mut runtime_imports: Vec<&str> = Vec::new();
     if uses_scalars {
-        runtime_imports.push("scalars as artifactScalars");
+        lines.push("import { scalars as artifactScalars } from '../runtime/index.js'".into());
     }
+    let mut selection_imports: Vec<&str> = Vec::new();
     if tracker.uses_sel {
-        runtime_imports.push("_sel");
+        selection_imports.push("_sel");
     }
     if tracker.uses_sf {
-        runtime_imports.push("_sf");
+        selection_imports.push("_sf");
     }
-    if !runtime_imports.is_empty() {
+    if !selection_imports.is_empty() {
         lines.push(format!(
-            "import {{ {} }} from '../runtime/index.js'",
-            runtime_imports.join(", ")
+            "import {{ {} }} from '../runtime/selection.js'",
+            selection_imports.join(", ")
         ));
     }
     lines.extend(imports);
@@ -3615,56 +3634,6 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
 
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
-    emit_runtime_index_with_helpers(schema, config, true, false)
-}
-
-fn emitted_cache_keys<'a>(
-    schema: &'a SchemaIndex,
-    config: &RustConfig,
-) -> Vec<(&'a str, Vec<String>)> {
-    let mut entries: Vec<(&'a str, Vec<String>)> = Vec::new();
-    for entry in &schema.types {
-        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
-            continue;
-        }
-        let name = entry.name.as_str();
-        let has_schema_key = schema.schema_key_fields.get(name).is_some_and(|fields| {
-            fields.iter().any(|field| {
-                schema
-                    .field_type(name, field)
-                    .is_some_and(|ty| schema.is_leaf(&ty.named_type().name.value))
-            })
-        });
-        let configured_keys = config.types.get(name).and_then(|ty| ty.keys.as_ref());
-        let resolved = schema.key_fields.get(name);
-        if has_schema_key {
-            if let Some(fields) = resolved {
-                entries.push((name, fields.clone()));
-            }
-        } else if let Some(configured) = configured_keys {
-            if configured.is_empty() {
-                if !config.default_keys.is_empty() {
-                    entries.push((name, Vec::new()));
-                }
-            } else if let Some(fields) = resolved {
-                entries.push((name, fields.clone()));
-            }
-        } else if let Some(fields) = resolved {
-            if fields.as_slice() != config.default_keys.as_slice() {
-                entries.push((name, fields.clone()));
-            }
-        }
-    }
-    entries.sort_by(|a, b| compare_names(a.0, b.0));
-    entries
-}
-
-fn emit_runtime_index_with_helpers(
-    schema: &SchemaIndex,
-    config: &RustConfig,
-    include_compact_helper: bool,
-    include_shared_helper: bool,
-) -> String {
     let keys = emitted_cache_keys(schema, config);
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
     let mut runtime_scalars: Vec<(&str, &crate::config::ScalarConfig)> = config
@@ -3674,23 +3643,9 @@ fn emit_runtime_index_with_helpers(
         .collect();
     runtime_scalars.sort_by(|a, b| compare_names(a.0, b.0));
 
-    let include_selection_types = include_compact_helper || include_shared_helper;
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
-    let mut runtime_type_imports: Vec<&str> = Vec::new();
-    if include_selection_types {
-        runtime_type_imports.push("FieldSpec");
-    }
     if !runtime_scalars.is_empty() {
-        runtime_type_imports.push("ScalarCodecs");
-    }
-    if include_selection_types {
-        runtime_type_imports.push("SubscriptionSelection");
-    }
-    if !runtime_type_imports.is_empty() {
-        lines.push(format!(
-            "import type {{ {} }} from '@flamme-graphql/runtime'",
-            runtime_type_imports.join(", ")
-        ));
+        lines.push("import type { ScalarCodecs } from '@flamme-graphql/runtime'".into());
     }
     if !runtime_scalars.is_empty() {
         for (_, scalar) in &runtime_scalars {
@@ -3791,6 +3746,57 @@ fn emit_runtime_index_with_helpers(
         }
         lines.push("}".into());
     }
+    format!("{}\n", lines.join("\n"))
+}
+
+fn emitted_cache_keys<'a>(
+    schema: &'a SchemaIndex,
+    config: &RustConfig,
+) -> Vec<(&'a str, Vec<String>)> {
+    let mut entries: Vec<(&'a str, Vec<String>)> = Vec::new();
+    for entry in &schema.types {
+        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
+            continue;
+        }
+        let name = entry.name.as_str();
+        let has_schema_key = schema.schema_key_fields.get(name).is_some_and(|fields| {
+            fields.iter().any(|field| {
+                schema
+                    .field_type(name, field)
+                    .is_some_and(|ty| schema.is_leaf(&ty.named_type().name.value))
+            })
+        });
+        let configured_keys = config.types.get(name).and_then(|ty| ty.keys.as_ref());
+        let resolved = schema.key_fields.get(name);
+        if has_schema_key {
+            if let Some(fields) = resolved {
+                entries.push((name, fields.clone()));
+            }
+        } else if let Some(configured) = configured_keys {
+            if configured.is_empty() {
+                if !config.default_keys.is_empty() {
+                    entries.push((name, Vec::new()));
+                }
+            } else if let Some(fields) = resolved {
+                entries.push((name, fields.clone()));
+            }
+        } else if let Some(fields) = resolved {
+            if fields.as_slice() != config.default_keys.as_slice() {
+                entries.push((name, fields.clone()));
+            }
+        }
+    }
+    entries.sort_by(|a, b| compare_names(a.0, b.0));
+    entries
+}
+
+/// `runtime/selection.ts`: zero-dependency selection compaction helpers imported by artifacts.
+pub fn emit_selection_helpers(include_compact_helper: bool, include_shared_helper: bool) -> String {
+    let mut lines = vec![
+        GENERATED_BANNER.to_string(),
+        String::new(),
+        "import type { FieldSpec, SubscriptionSelection } from '@flamme-graphql/runtime'".into(),
+    ];
     if include_compact_helper || include_shared_helper {
         lines.push(String::new());
         lines.push(COMPACT_SELECTION_HELPER.into());
@@ -4615,12 +4621,18 @@ pub(crate) fn emit_tree_with_types<'a>(
             ("graphql/enums.ts".into(), emit_enums(schema)),
             ("graphql/inputs.ts".into(), emit_inputs(schema, config)),
             ("tsconfig.json".into(), emit_tsconfig()),
-            (
-                "runtime/index.ts".into(),
-                emit_runtime_index_with_helpers(schema, config, any_compact, any_shared),
-            ),
+            ("runtime/index.ts".into(), emit_runtime_index(schema, config)),
             ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),
         ];
+        if any_compact || any_shared {
+            files.insert(
+                8,
+                (
+                    "runtime/selection.ts".into(),
+                    emit_selection_helpers(any_compact, any_shared),
+                ),
+            );
+        }
         if persisted {
             files.push((
                 PERSISTED_MANIFEST_FILE.into(),

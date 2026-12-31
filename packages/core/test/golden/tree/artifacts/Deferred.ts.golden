@@ -2,7 +2,7 @@
 // source: src/routes/deferred.gql
 import { _r as _r0 } from './SpeciesPreview.js'
 import { _r as _r1 } from './SpriteInfo.js'
-import { _sel } from '../runtime/index.js'
+import { _sel } from '../runtime/selection.js'
 import type { Artifact, FragmentRef, Incremental, QueryResult } from '@flamme-graphql/runtime'
 
 const artifact = {

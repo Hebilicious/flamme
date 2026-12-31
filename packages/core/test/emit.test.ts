@@ -293,6 +293,11 @@ describe('emitter', () => {
         writeFile(join(checkDir, 'ambient.d.ts'), compiled.file('ambient.d.ts'), 'utf8'),
         writeFile(join(checkDir, 'runtime/index.ts'), compiled.file('runtime/index.ts'), 'utf8'),
         writeFile(
+          join(checkDir, 'runtime/selection.ts'),
+          compiled.file('runtime/selection.ts'),
+          'utf8',
+        ),
+        writeFile(
           join(checkDir, 'artifacts/GetPendingInvites.ts'),
           compiled.file('artifacts/GetPendingInvites.ts'),
           'utf8',
@@ -1258,16 +1263,14 @@ describe('emitter', () => {
         ...Array.from({ length: 20 }, (_, index) => `ExtraFrag${index}`),
         ...Array.from({ length: 20 }, (_, index) => `Screen${index}`),
       ];
-      const runtimeSource = compiled.file('runtime/index.ts');
-      const runtimeHelperStart = runtimeSource.indexOf('type _SelectionFields =');
-      const runtimeBase =
-        runtimeHelperStart >= 0 ? runtimeSource.slice(0, runtimeHelperStart) : runtimeSource;
-      const compactJs = [runtimeSource, ...artifactNames.map((name) => compiled.artifact(name))]
+      const compactJs = [
+        compiled.file('runtime/selection.ts'),
+        ...artifactNames.map((name) => compiled.artifact(name)),
+      ]
         .map(stripToJs)
         .join('\n');
-      const uncompactedJs = [
-        stripToJs(runtimeBase),
-        ...artifactNames.map((name) => {
+      const uncompactedJs = artifactNames
+        .map((name) => {
           const doc = compiled.document(name);
           return `const artifact = ${JSON.stringify({
             name: doc.name,
@@ -1278,8 +1281,8 @@ describe('emitter', () => {
             selection: doc.selection,
             input: doc.input,
           })}; export default artifact;`;
-        }),
-      ].join('\n');
+        })
+        .join('\n');
       expect(Buffer.byteLength(compactJs)).toBeLessThan(Buffer.byteLength(uncompactedJs) * 0.5);
       expect(gzipSync(compactJs).byteLength).toBeLessThan(gzipSync(uncompactedJs).byteLength);
     } finally {
