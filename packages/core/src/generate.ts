@@ -1681,6 +1681,32 @@ function isRoutingDocumentPath(
   return false;
 }
 
+const FRAGMENT_REGISTRY_ENTRY_RE =
+  /^\treadonly "[^":]+:([^"]+)": \{\n\t\treadonly owner: "([^"]+)";\n([\s\S]*?)\n\t\};$/gmu;
+
+function readClientFragmentRegistries(
+  clientName: string,
+  ambientContents: string,
+): readonly ClientFragmentRegistryDeclaration[] {
+  const entries: ClientFragmentRegistryDeclaration[] = [];
+  for (const match of ambientContents.matchAll(FRAGMENT_REGISTRY_ENTRY_RE)) {
+    const name = match[1];
+    const owner = match[2];
+    const body = match[3] ?? '';
+    if (name === undefined || owner === undefined) {
+      continue;
+    }
+    entries.push({
+      client: clientName,
+      name,
+      owner,
+      modulePath: `./${clientName}/artifacts/${name}`,
+      inlineData: body.includes('readonly inlined:'),
+    });
+  }
+  return entries;
+}
+
 /**
  * Fills one host's emit bag with every client's tree, prefixed by the client name, and collects what
  * the root synthesizer needs: the documents of the aggregate manifest and the `.gql` declarations of
@@ -1701,7 +1727,11 @@ function fillClientTree(
   const ambient: ClientAmbientDeclaration[] = [];
   const fragmentRegistries: ClientFragmentRegistryDeclaration[] = [];
   for (const entry of runs) {
+    let clientAmbient = '';
     for (const file of entry.run.response.files) {
+      if (file.path === 'ambient.d.ts') {
+        clientAmbient = file.contents;
+      }
       if (rootOwnedPath(file.path)) {
         continue;
       }
@@ -1715,6 +1745,7 @@ function fillClientTree(
       }
       setOutput(host.emit, `${entry.name}/${file.path}`, fileOutput(file));
     }
+    fragmentRegistries.push(...readClientFragmentRegistries(entry.name, clientAmbient));
     const importedFiles = new Set(
       entry.run.extraction.imports
         .map((gqlImport) => gqlImport.resolved)
@@ -1726,32 +1757,6 @@ function fillClientTree(
       ...documentFileNames(entry.config.routing, 'layout'),
     ];
     for (const document of entry.run.extraction.documents) {
-      if (
-        document.kind === 'fragment' &&
-        (document.surface === 'tag' || document.surface === 'script')
-      ) {
-        const firstDefinition = document.ast.definitions[0];
-        const owner =
-          firstDefinition?.kind === 'FragmentDefinition'
-            ? firstDefinition.typeCondition.name.value
-            : undefined;
-        if (owner !== undefined) {
-          const artifactFile = entry.run.response.files.find(
-            (file) => file.path === `artifacts/${document.name}.ts`,
-          );
-          const contents = artifactFile?.contents ?? '';
-          const inlineData =
-            !contents.includes('"enableLoadingState":') &&
-            !contents.includes(`export type ${document.name}$complete =`);
-          fragmentRegistries.push({
-            client: entry.name,
-            name: document.name,
-            owner,
-            modulePath: `./${entry.name}/artifacts/${document.name}`,
-            inlineData,
-          });
-        }
-      }
       if (document.surface !== 'file') {
         continue;
       }
