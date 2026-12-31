@@ -1771,13 +1771,14 @@ module beside the page:
 Three separate mechanisms share the word "injection"; they are specified separately because they fail
 differently.
 
-**(a) Transitive inclusion into `raw`.** When document `D` spreads fragment `F`, `D`'s `raw` contains the
-printed `F` definition and, transitively, every fragment `F` spreads. `raw` holds the operation plus all
-transitively referenced fragments, sorted by definition name and joined with a blank line, with a trailing
-newline; `hash` is the sha256 of `raw` exactly as stored, trailing newline included `[houdini-architecture.md B.4]`. Fragment *definitions are
-never textually injected into application source*: the parent's source keeps `...SpriteInfo` and the
-artifact carries the resolved set. This is essential for colocation, because the fragment lives in a
-component file the parent never imports.
+**(a) Transitive inclusion into `raw`.** When an operation `D` spreads fragment `F`, `D`'s `raw` contains the
+printed `F` definition and, transitively, every fragment `F` spreads. `raw` holds the minified single-line
+operation plus all transitively referenced fragments, sorted by definition name and joined with a single
+space, with no trailing newline; `hash` is the sha256 of the exact printed bytes `[houdini-architecture.md B.4]`.
+Fragment artifacts emit `raw: ""` (while keeping their deterministic `hash` and exporting a shared wire SDL
+string `_r` for operations to compose). Fragment *definitions are never textually injected into application source*:
+the parent's source keeps `...SpriteInfo` and the artifact carries the resolved set. This is essential for
+colocation, because the fragment lives in a component file the parent never imports.
 
 With `inlineLeafFragments: true`, the printer can replace a field's sole spread with the
 fragment's leaf fields when the type condition matches the declared field type. The spread and
