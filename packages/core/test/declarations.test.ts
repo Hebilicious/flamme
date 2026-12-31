@@ -373,7 +373,7 @@ for (const item of unmasked.search) {
         directives: [],
       },
     };
-    await typecheckDeclarations(
+    const output = await typecheckDeclarations(
       {
         'schema.json': JSON.stringify(introspection, null, 2),
         'src/Ping.gql': 'query Ping { status }\n',
@@ -398,5 +398,6 @@ void status;
         },
       },
     );
+    expect(output).toBe('');
   });
 });
