@@ -7,10 +7,8 @@ export const COMPILER_VERSION = '0.0.0'
 export const RUNTIME_VERSION = '0.0.0'
 export const schemaHash = "a30ae20b3f5d5386698b4d639a5a52a65e7f18e446f5eea7ed34aff23e3b32f1"
 
-/** Key fields per type, as resolved from the schema and the config. */
-export const cacheKeys: Readonly<Record<string, readonly string[]>> = {
-  "Species": ["id"],
-}
+/** Key overrides per type, as resolved from `@key`, `types.<Type>.keys`, and non-default key sets. */
+export const cacheKeys: Readonly<Record<string, readonly string[]>> = {}
 
 /** Embedded value-object types opted into field-level merging via `types.<Type>.merge`. */
 export const cacheMerge: readonly string[] = []
@@ -18,7 +16,7 @@ export const cacheMerge: readonly string[] = []
 export const defaultKeys: readonly string[] = ["id"]
 
 /** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */
-export const snapshotScope = "s2:890902a11c45bc7b"
+export const snapshotScope = "s2:b27901ccdc3401e2"
 
 type _SelectionFields = Readonly<Record<string, FieldSpec>>
 const _maskedFieldsCache = new WeakMap<_SelectionFields, _SelectionFields>()

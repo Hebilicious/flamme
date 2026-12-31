@@ -902,4 +902,94 @@ describe('emitter', () => {
       await compiled.dispose();
     }
   });
+
+  it('omits redundant default-key entries from cacheKeys so omitted id falls back silently without FLM4001', async () => {
+    const schema = `
+      type AIAnalyticsUsage { id: ID! totalTokens: Int! }
+      type EmbeddedItem { id: ID! label: String! }
+      type CustomItem { id: ID! slug: String! label: String! }
+      type Query {
+        usage: AIAnalyticsUsage!
+        embedded: EmbeddedItem!
+        custom: CustomItem!
+      }
+    `;
+    const compiled = await compile(
+      {
+        'schema.graphql': schema,
+        'src/Usage.gql':
+          'query Usage { usage { totalTokens } embedded { id label } custom { slug label } }',
+      },
+      {
+        types: {
+          EmbeddedItem: { keys: [] },
+          CustomItem: { keys: ['slug'] },
+        },
+      },
+    );
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const runtimeIndex = compiled.file('runtime/index.ts');
+      expect(runtimeIndex).not.toContain('"AIAnalyticsUsage"');
+      expect(runtimeIndex).toContain('"EmbeddedItem": []');
+      expect(runtimeIndex).toContain('"CustomItem": ["slug"]');
+
+      const cacheKeysMatch = /export const cacheKeys:[^=]+=\s*(\{[\s\S]*?\n\}|\{\})/u.exec(
+        runtimeIndex,
+      );
+      expect(cacheKeysMatch?.[1]).toBeDefined();
+      const parsed: unknown = JSON.parse((cacheKeysMatch?.[1] ?? '{}').replace(/,\s*\}/gu, '\n}'));
+      const cacheKeys: Record<string, readonly string[]> = {};
+      if (typeof parsed === 'object' && parsed !== null) {
+        for (const [key, value] of Object.entries(parsed)) {
+          if (
+            Array.isArray(value) &&
+            value.every((item): item is string => typeof item === 'string')
+          ) {
+            cacheKeys[key] = value;
+          }
+        }
+      }
+      const cache = new Cache({ keys: cacheKeys, defaultKeys: ['id'] });
+      const selection = await evaluateSelection(compiled, 'Usage');
+
+      cache.write({
+        selection,
+        data: {
+          usage: { __typename: 'AIAnalyticsUsage', totalTokens: 42 },
+          embedded: { __typename: 'EmbeddedItem', id: 'e-1', label: 'inline' },
+          custom: { __typename: 'CustomItem', slug: 'alpha', label: 'custom' },
+        },
+        variables: {},
+      });
+      expect(warnings).toEqual([]);
+      expect(cache.read<Record<string, unknown>>({ selection, variables: {} }).data).toMatchObject({
+        usage: { totalTokens: 42 },
+        embedded: { id: 'e-1', label: 'inline' },
+        custom: { slug: 'alpha', label: 'custom' },
+      });
+
+      cache.write({
+        selection,
+        data: {
+          usage: { __typename: 'AIAnalyticsUsage', totalTokens: 50 },
+          embedded: { __typename: 'EmbeddedItem', id: 'e-1', label: 'inline' },
+          custom: { __typename: 'CustomItem', label: 'missing-slug' },
+        },
+        variables: {},
+      });
+      expect(
+        warnings.some((entry) => entry.includes('FLM4001') && entry.includes('CustomItem')),
+      ).toBe(true);
+      expect(warnings.some((entry) => entry.includes('AIAnalyticsUsage'))).toBe(false);
+    } finally {
+      console.warn = originalWarn;
+      await compiled.dispose();
+    }
+  });
 });
