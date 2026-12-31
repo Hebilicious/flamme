@@ -860,6 +860,24 @@ defineProps<{ readonly row: T }>();
     const noTsResult = await runTypecheckFailure(noTsWorkspace.root, ['typecheck']);
     expect(noTsResult.exitCode).toBe(1);
     expect(noTsResult.json).toEqual({ _tag: 'TypeScriptUnavailable', code: 'FLM2016' });
+
+    const nestedStandaloneRoot = await createVueTs7Project({
+      'package.json': '{"private":true}\n',
+      'pnpm-workspace.yaml': "packages:\n  - 'packages/*'\n",
+      'packages/app/package.json': '{"name":"app"}\n',
+      'packages/app/examples/standalone/package.json': '{"name":"standalone","type":"module"}\n',
+      'packages/app/examples/standalone/tsconfig.json': plainTsConfig(['src/**/*.ts']),
+      'packages/app/examples/standalone/src/index.ts': 'export const ok = 1;\n',
+    });
+    const nestedStandaloneResult = await runTypecheckFailure(
+      join(nestedStandaloneRoot.root, 'packages/app/examples/standalone'),
+      ['typecheck'],
+    );
+    expect(nestedStandaloneResult.exitCode).toBe(1);
+    expect(nestedStandaloneResult.json).toEqual({
+      _tag: 'TypeScriptUnavailable',
+      code: 'FLM2016',
+    });
   }, 60_000);
 
   it('recognizes $flamme-imported .flamme/artifacts $data prop reads in SFCs and helpers without false-positive FLM1079 warnings', async () => {
