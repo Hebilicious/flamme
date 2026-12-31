@@ -29,6 +29,7 @@ export class DocumentStore<TData = unknown> {
   readonly #policy: CachePolicy | undefined;
   readonly #kind: ArtifactKind;
   #variables: Variables;
+  readonly #enabled: boolean | (() => boolean);
   #subscriberCount = 0;
   #started = false;
 
@@ -37,6 +38,7 @@ export class DocumentStore<TData = unknown> {
     this.#policy = options.policy;
     this.#kind = options.artifact.kind;
     this.#variables = options.variables ?? {};
+    this.#enabled = options.enabled ?? true;
     this.#lifecycle =
       options.lifecycle ?? options.client.config.lifecycle(buildLifecycleOptions(options));
   }
@@ -124,6 +126,11 @@ export class DocumentStore<TData = unknown> {
     return this.#kind;
   }
 
+  /** `true` when automatic background refetches (`clearData()`, `{ refetch: true }`) are enabled. */
+  get enabled(): boolean {
+    return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
+  }
+
   /** Drops any retained complete data immediately on `cache.clearData()`. */
   clearRetainedData(): void {
     if (isStoreLifecycle(this.#lifecycle)) {
@@ -138,7 +145,7 @@ export interface DocumentStoreOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
-  readonly enabled?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   /** Resolved instance; defaults to `createQueryLifecycle(...)` (§5.8). */
   readonly lifecycle?: QueryLifecycle<TData>;
@@ -218,6 +225,7 @@ function buildLifecycleOptions<TData>(
     ...(options.variables === undefined ? {} : { variables: options.variables }),
     ...(options.initialValue === undefined ? {} : { initialValue: options.initialValue }),
     ...(options.fetching === undefined ? {} : { fetching: options.fetching }),
+    ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
     ...(options.reference === undefined ? {} : { reference: options.reference }),
   };
 }

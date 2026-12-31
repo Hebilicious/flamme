@@ -1174,6 +1174,7 @@ interface ObserveOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly policy?: CachePolicy;
   readonly reference?: FragmentReference;
   readonly refetchOnFocus?: boolean;
@@ -1543,6 +1544,7 @@ interface QueryLifecycleOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   readonly requests?: RequestRegistry;
   readonly reference?: FragmentReference;
@@ -1592,6 +1594,7 @@ class DocumentStore<TData = unknown> {
   cleanup(): void;
   get subscriberCount(): number;
   get kind(): ArtifactKind;
+  get enabled(): boolean;
   clearRetainedData(): void;
 }
 ```
@@ -1607,7 +1610,7 @@ interface DocumentStoreOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
-  readonly enabled?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   readonly lifecycle?: QueryLifecycle<TData>;
   readonly policy?: CachePolicy;

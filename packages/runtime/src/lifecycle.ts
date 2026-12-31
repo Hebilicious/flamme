@@ -103,6 +103,8 @@ export interface QueryLifecycleOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  /** Whether automatic background refetches are allowed for this lifecycle. Default `true`. */
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   /** The client's in-flight table, so two stores share one request (§5.6, additive). */
   readonly requests?: RequestRegistry;
@@ -143,6 +145,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   readonly #listeners = new Set<(result: QueryResult<TData>) => void>();
 
   #variables: Variables;
+  readonly #enabled: boolean | (() => boolean);
   #subscriptionPolicy: CachePolicy | null = null;
   #requestContext: Readonly<Record<string, unknown>> | undefined;
   #requestHeaders: Readonly<Record<string, string>> | undefined;
@@ -169,6 +172,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#onSubscriptionClose = options.onSubscriptionClose;
     this.#onSubscriptionPayload = options.onSubscriptionPayload;
     this.#awaitNetwork = options.awaitNetwork === true;
+    this.#enabled = options.enabled ?? true;
     this.#variables =
       preMarshalled ??
       resolveInputVariables(
@@ -813,6 +817,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       },
       currentResult: () => this.#result,
       resend: (policy: CachePolicy) => {
+        if (!this.#isAutoRefetchEnabled()) {
+          return;
+        }
         this.#resending = true;
         const pending = this.fetch(this.#variables, {
           policy,
@@ -823,6 +830,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         this.#resending = false;
         void pending.catch(() => {});
       },
+      canAutoRefetch: () => this.#isAutoRefetchEnabled(),
       tryPartialRecovery: () => {
         if (this.#partialRecoveryAttempted) {
           return false;
@@ -1114,6 +1122,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
   /** The `partial` flag this store reports (`@partial` declares missing fields fine). */
   #partial(partial: boolean): boolean {
     return reportPartial(partial, this.#artifact.partial === true);
+  }
+
+  #isAutoRefetchEnabled(): boolean {
+    return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
   }
 }
 

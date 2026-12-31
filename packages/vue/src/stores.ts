@@ -29,6 +29,8 @@ export interface StoreEntry<TData> {
   readonly key: string;
   /** Live composables holding this entry. */
   refs: number;
+  /** Live eligibility predicates evaluated synchronously before any automatic background refetch. */
+  readonly autoFetchGuards: Set<() => boolean>;
   /** `true` once the initial `send` has been issued, so two mounts make one request. */
   started: boolean;
   /** `true` while a tracked network send is in flight for this entry. */
@@ -98,10 +100,19 @@ export function acquireStore<TData>(
     existing.refs += 1;
     return asTyped<TData>(existing);
   }
+  const autoFetchGuards = new Set<() => boolean>();
   const store = client.observe<TData>({
     artifact,
     variables,
     initialValue: seed,
+    enabled: () => {
+      for (const guard of autoFetchGuards) {
+        if (guard()) {
+          return true;
+        }
+      }
+      return false;
+    },
     refetchOnFocus: false,
     refetchOnReconnect: false,
   });
@@ -109,6 +120,7 @@ export function acquireStore<TData>(
     store,
     key,
     refs: 1,
+    autoFetchGuards,
     started: false,
     pendingFetch: shallowRef(false),
     pendingState: 'idle',

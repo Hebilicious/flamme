@@ -337,6 +337,18 @@ export function useQuery<A extends Artifact<'query'>>(
     return options?.enabled === undefined ? true : toValue(options.enabled);
   }
 
+  function canAutoFetch(): boolean {
+    if (!enabled() || (!fetchOnMount && !hasFetched)) {
+      return false;
+    }
+    if (variables === undefined) {
+      return true;
+    }
+    return sameVariables(variablesRef.value ?? {}, readVariables(variables) ?? {});
+  }
+
+  entry.autoFetchGuards.add(canAutoFetch);
+
   function refreshConfig(): QueryRefreshConfig {
     const rawInterval = options?.pollInterval === undefined ? null : toValue(options.pollInterval);
     const focusOption =
@@ -415,6 +427,7 @@ export function useQuery<A extends Artifact<'query'>>(
     abortDeferredRetries();
     variablesRef.value = next;
     const previous = entry;
+    previous.autoFetchGuards.delete(canAutoFetch);
     unsubscribe();
     const nextSeed = client.readQuery<TData>(document, vars);
     switchedFrom = keepPreviousData ? data.value : null;
@@ -424,6 +437,7 @@ export function useQuery<A extends Artifact<'query'>>(
       (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data, storeOptions);
     activeEntry.value = entry;
+    entry.autoFetchGuards.add(canAutoFetch);
     unsubscribe = subscribeCurrent();
     const started = startIfNeeded(
       DEV
@@ -458,6 +472,17 @@ export function useQuery<A extends Artifact<'query'>>(
     () => enabled(),
     (on) => {
       if (on) {
+        if (variables !== undefined) {
+          switchVariables(readVariables(variables));
+        }
+        if (
+          entry.started &&
+          !entry.store.state.fetching &&
+          !entry.pendingFetch.value &&
+          (entry.store.state.stale || entry.store.state.data === null)
+        ) {
+          entry.started = false;
+        }
         startIfNeeded(DEV ? { reason: 'enabled' } : undefined);
       }
     },
@@ -491,6 +516,9 @@ export function useQuery<A extends Artifact<'query'>>(
     switchedFrom = null;
     awaitingSwitchFetch = false;
     data.value = null;
+    if (!entry.store.enabled) {
+      entry.started = false;
+    }
   });
 
   function dispose(): void {
@@ -502,6 +530,7 @@ export function useQuery<A extends Artifact<'query'>>(
     stopRefresh();
     stopVariables();
     stopEnabled();
+    entry.autoFetchGuards.delete(canAutoFetch);
     unsubscribe();
     releaseStore(client, entry);
   }
