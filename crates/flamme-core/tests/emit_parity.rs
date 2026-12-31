@@ -255,6 +255,7 @@ fn emit_tree_contributes_files_in_plugin_order() {
             "graphql/inputs.ts",
             "tsconfig.json",
             "runtime/index.ts",
+            "runtime/selection.ts",
             "manifest.json",
             "persisted.json",
         ]
@@ -1035,17 +1036,23 @@ type Query {
     let project_card = file_of("artifacts/ProjectCard.ts");
     let op_a = file_of("artifacts/OpA.ts");
     let op_d = file_of("artifacts/OpD.ts");
-    let runtime_index = file_of("runtime/index.ts");
+    let selection_helpers = file_of("runtime/selection.ts");
 
     assert!(user_badge.contains("export const _s = "), "{user_badge}");
+    assert!(user_badge.contains("export const _r = \"fragment UserBadge on User{"), "{user_badge}");
+    assert!(user_badge.contains("\"raw\": \"\""), "{user_badge}");
     assert!(project_card.contains("import { _s as _f0 } from './UserBadge.js'"), "{project_card}");
-    assert!(project_card.contains("_sf([[_f0, true]],"), "{project_card}");
-    assert!(op_a.contains("import { _s as _f0 } from './ProjectCard.js'"), "{op_a}");
-    assert!(op_a.contains("_sf([[_f0, true]],"), "{op_a}");
+    assert!(project_card.contains("_sf([[_f0, 1]],"), "{project_card}");
+    assert!(
+        op_a.contains("import { _s as _f0, _r as _r0 } from './ProjectCard.js'"),
+        "{op_a}"
+    );
+    assert!(op_a.contains("_sf([[_f0, 1]],"), "{op_a}");
     assert!(!op_a.contains("\"height\":"), "OpA must not duplicate UserBadge fields:\n{op_a}");
-    assert!(op_d.contains("_sf([[_f0, false]],"), "unmasked spread shares unmasked base:\n{op_d}");
+    assert!(op_d.contains("_sf([[_f0, 0]]"), "unmasked spread shares unmasked base:\n{op_d}");
     assert!(!op_d.contains("\"height\":"), "OpD must not duplicate UserBadge fields:\n{op_d}");
-    assert!(runtime_index.contains("export function _sf("), "{runtime_index}");
+    assert!(selection_helpers.contains("export function _sel("), "{selection_helpers}");
+    assert!(selection_helpers.contains("export function _sf("), "{selection_helpers}");
 }
 
 #[test]
@@ -1136,5 +1143,36 @@ type Query {
     assert!(
         composite_runtime.contains("\"OnlyIdItem\": [\"id\"],"),
         "partial match against composite defaultKeys must be emitted:\n{composite_runtime}"
+    );
+}
+
+#[test]
+fn standalone_emit_artifact_and_emit_selection_helpers_share_sel_contract() {
+    let config = RustConfig::default();
+    let schema = build_schema_index(
+        "type Query { ping: String }",
+        &SchemaIndexOptions::default(),
+        "schema.graphql",
+    )
+    .expect("schema builds");
+    let helpers = emit::emit_selection_helpers(true, false);
+    assert!(
+        helpers.contains("export function _sel("),
+        "standalone emit_selection_helpers must export _sel for standalone emit_artifact:\n{helpers}"
+    );
+    assert!(
+        !helpers.contains("export * from '@flamme-graphql/runtime'"),
+        "runtime/selection.ts must have no runtime dependency on @flamme-graphql/runtime:\n{helpers}"
+    );
+    let doc = stub_document("Ping", ArtifactKind::Query, "abc", "query Ping{ping}");
+    let conditional = std::collections::HashSet::new();
+    let artifact = emit::emit_artifact(&doc, &schema, &config, &conditional);
+    assert!(
+        artifact.contains("import { _sel } from '../runtime/selection.js'"),
+        "standalone emit_artifact imports _sel from runtime/selection.js:\n{artifact}"
+    );
+    assert!(
+        !artifact.contains("_sf"),
+        "standalone emit_artifact disables cross-artifact _sf sharing:\n{artifact}"
     );
 }

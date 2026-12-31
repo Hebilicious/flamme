@@ -74,7 +74,7 @@ describe('the species nameplate', () => {
     expect(plate()).toBe('Mr. Mime');
 
     const [document] = fixture.documents;
-    expect(document?.match(/^fragment SpeciesName_\w{6} on Species/gm)).toHaveLength(2);
+    expect(document?.match(/\bfragment SpeciesName_\w{6} on Species/g)).toHaveLength(2);
     expect(document).toMatch(/name_\w{6}: name\(format: Slug\)/);
     expect(document).toMatch(/name_\w{6}: name\(format: Display\)/);
 

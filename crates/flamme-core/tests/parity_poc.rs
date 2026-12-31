@@ -14,6 +14,6 @@ use support::{assert_frozen, fixture, frozen};
 fn poc_tree_and_diagnostics_match_the_frozen_expectation() {
     let snapshot = frozen("parity_poc");
     let (tree, diagnostics) = assert_frozen(&fixture("poc"), &[], &snapshot["poc"]);
-    assert_eq!(tree.len(), 16, "the PoC tree has 16 files");
+    assert_eq!(tree.len(), 17, "the PoC tree has 17 files");
     assert_eq!(diagnostics.len(), 2, "the PoC project reports FLM1082 and FLM1023");
 }

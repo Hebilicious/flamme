@@ -77,6 +77,11 @@ impl<V> JsObject<V> {
         self.position(key).map(|position| &self.entries[position].1)
     }
 
+    /// Mutable access to the stored value for `key`.
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut V> {
+        self.position(key).map(|position| &mut self.entries[position].1)
+    }
+
     /// True when `key` is present.
     pub fn contains_key(&self, key: &str) -> bool {
         self.position(key).is_some()

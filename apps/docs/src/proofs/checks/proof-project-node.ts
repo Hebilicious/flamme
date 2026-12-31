@@ -28,10 +28,17 @@ export async function fixtureMatchesCompiler(): Promise<FixtureFreshness> {
   }
   const differences: string[] = [];
   const names = [...tree.files.keys()];
-  const shippedNames = (await readdir(fixtureOutputDir, { withFileTypes: true }))
+  const shippedArtifactNames = (
+    await readdir(join(fixtureOutputDir, 'artifacts'), { withFileTypes: true }).catch(() => [])
+  )
     .filter((entry) => entry.isFile())
-    .map((entry) => entry.name)
-    .toSorted();
+    .map((entry) => `artifacts/${entry.name}`);
+  const shippedRuntimeNames = (
+    await readdir(join(fixtureOutputDir, 'runtime'), { withFileTypes: true }).catch(() => [])
+  )
+    .filter((entry) => entry.isFile())
+    .map((entry) => `runtime/${entry.name}`);
+  const shippedNames = [...shippedArtifactNames, ...shippedRuntimeNames].toSorted();
   differences.push(
     ...shippedNames
       .filter((entry) => !names.includes(entry))

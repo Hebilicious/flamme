@@ -14,11 +14,11 @@
 
 import type { TransportFn, TransportRequest, TransportResponse } from '@flamme-graphql/runtime';
 
-import FixtureAddItem from './fixtures/AddItem.js';
-import FixtureItems from './fixtures/Items.js';
-import FixtureUserFriends from './fixtures/UserFriends.js';
-import FixtureUserFriendsPagination from './fixtures/UserFriends_Pagination_Query.js';
-import FixtureViewer from './fixtures/Viewer.js';
+import FixtureAddItem from './fixtures/artifacts/AddItem.js';
+import FixtureItems from './fixtures/artifacts/Items.js';
+import FixtureUserFriends from './fixtures/artifacts/UserFriends.js';
+import FixtureUserFriendsPagination from './fixtures/artifacts/UserFriends_Pagination_Query.js';
+import FixtureViewer from './fixtures/artifacts/Viewer.js';
 
 export {
   FixtureAddItem,
