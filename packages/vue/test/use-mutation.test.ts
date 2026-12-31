@@ -252,16 +252,15 @@ describe('useMutation', () => {
     mode = 'http';
     const httpOutcome = await handle.mutateOutcome({ variables: { id: 1 }, throwOnError: false });
     expect(httpOutcome.status).toBe('failed');
-    if (httpOutcome.status === 'failed') {
-      expect(httpOutcome.errors).toHaveLength(1);
-      expect(httpOutcome.errors[0]).toBeInstanceOf(HttpError);
-      expect(httpOutcome.errors[0]).toMatchObject({
-        name: 'HttpError',
-        code: 'FLM3002',
-        status: 503,
-        body: 'upstream down',
-      });
-    }
+    const httpErrors = httpOutcome.status === 'failed' ? httpOutcome.errors : [];
+    expect(httpErrors).toHaveLength(1);
+    expect(httpErrors[0]).toBeInstanceOf(HttpError);
+    expect(httpErrors[0]).toMatchObject({
+      name: 'HttpError',
+      code: 'FLM3002',
+      status: 503,
+      body: 'upstream down',
+    });
     expect(handle.errors.value?.[0]).toBeInstanceOf(HttpError);
 
     mode = 'graphql-http';
@@ -270,15 +269,14 @@ describe('useMutation', () => {
       throwOnError: false,
     });
     expect(gqlHttpOutcome.status).toBe('failed');
-    if (gqlHttpOutcome.status === 'failed') {
-      expect(gqlHttpOutcome.errors[0]).toBeInstanceOf(GraphQLHttpError);
-      expect(gqlHttpOutcome.errors[0]).toMatchObject({
-        name: 'GraphQLHttpError',
-        code: 'FLM3003',
-        status: 200,
-        body: 'not json',
-      });
-    }
+    const gqlHttpErrors = gqlHttpOutcome.status === 'failed' ? gqlHttpOutcome.errors : [];
+    expect(gqlHttpErrors[0]).toBeInstanceOf(GraphQLHttpError);
+    expect(gqlHttpErrors[0]).toMatchObject({
+      name: 'GraphQLHttpError',
+      code: 'FLM3003',
+      status: 200,
+      body: 'not json',
+    });
 
     mode = 'http';
     await expect(handle.mutate({ variables: { id: 1 }, throwOnError: true })).rejects.toThrow(
