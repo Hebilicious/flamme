@@ -12,14 +12,14 @@ const artifact = {
     "rootType": "Mutation",
     "stripVariables": [] as Array<string>,
 
-    "selection": _sel({
+    "selection": /* @__PURE__ */ _sel({
         "toggleFavorite": [
             "ToggleFavoriteOutput",
-            _sel({
+            /* @__PURE__ */ _sel({
                 "__typename": 0,
                 "species": [
                     "Species",
-                    _sel({
+                    /* @__PURE__ */ _sel({
                         "__typename": 0,
                         "favorite": "Boolean!",
                         "id": "Int!",

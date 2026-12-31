@@ -6,7 +6,7 @@ import type { Type$options } from '../graphql/enums'
 
 export const _r = "fragment MoveDisplay on SpeciesMove{__typename learned_at method move{__typename accuracy name power pp type}}"
 
-export const _s = _sel({
+export const _s = /* @__PURE__ */ _sel({
     "__typename": 0,
     "learned_at": [
         "Int!",
@@ -26,7 +26,7 @@ export const _s = _sel({
     ],
     "move": [
         "Move!",
-        _sel({
+        /* @__PURE__ */ _sel({
             "__typename": 0,
             "accuracy": [
                 "Int",

@@ -284,7 +284,7 @@ fn the_companion_module_carries_the_abstract_branch_map() {
         "the wrapper carries its concrete branches: {module}"
     );
     assert!(
-        module.contains("\"User\": _sel({"),
+        module.contains("\"User\": /* @__PURE__ */ _sel({"),
         "the `User` branch is the one the companion resolves: {module}"
     );
     let branch = module

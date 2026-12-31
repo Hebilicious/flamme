@@ -12,14 +12,14 @@ const artifact = {
     "rootType": "Mutation",
     "stripVariables": [] as Array<string>,
 
-    "selection": _sel({
+    "selection": /* @__PURE__ */ _sel({
         "addItem": [
             "ItemPayload!",
-            _sel({
+            /* @__PURE__ */ _sel({
                 "__typename": 0,
                 "item": [
                     "Item!",
-                    _sel({
+                    /* @__PURE__ */ _sel({
                         "__typename": 0,
                         "id": "ID!",
                         "name": "String!",

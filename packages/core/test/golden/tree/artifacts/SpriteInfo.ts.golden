@@ -5,7 +5,7 @@ import type { Artifact, FragmentRef, LoadingType } from '@flamme-graphql/runtime
 
 export const _r = "fragment SpriteInfo on Species{__typename id name sprites{__typename front}}"
 
-export const _s = _sel({
+export const _s = /* @__PURE__ */ _sel({
     "__typename": 0,
     "id": [
         "Int!",
@@ -26,7 +26,7 @@ export const _s = _sel({
     ],
     "sprites": [
         "SpeciesSprites!",
-        _sel({
+        /* @__PURE__ */ _sel({
             "__typename": 0,
             "front": [
                 "String!",

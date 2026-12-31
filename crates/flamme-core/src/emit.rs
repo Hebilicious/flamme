@@ -227,7 +227,7 @@ fn serialize(lit: &Lit, depth: usize, out: &mut String) {
             out.push('}');
         }
         Lit::CompactSelection { fields, extra } => {
-            out.push_str("_sel(");
+            out.push_str("/* @__PURE__ */ _sel(");
             serialize(fields, depth, out);
             if let Some(extra) = extra {
                 out.push_str(", ");
@@ -236,7 +236,7 @@ fn serialize(lit: &Lit, depth: usize, out: &mut String) {
             out.push(')');
         }
         Lit::SharedSelection { bases, own, extra } => {
-            out.push_str("_sf([");
+            out.push_str("/* @__PURE__ */ _sf([");
             for (index, (binding, flags)) in bases.iter().enumerate() {
                 if index > 0 {
                     out.push_str(", ");

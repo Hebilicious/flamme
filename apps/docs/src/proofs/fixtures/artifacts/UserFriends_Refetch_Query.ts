@@ -12,10 +12,10 @@ const artifact = {
     "rootType": "Query",
     "stripVariables": [] as Array<string>,
 
-    "selection": _sel({
+    "selection": /* @__PURE__ */ _sel({
         "node": [
             "Node",
-            _sel({
+            /* @__PURE__ */ _sel({
                 "__typename": "String!",
                 "id": "ID!",
             }),
@@ -23,19 +23,19 @@ const artifact = {
                 "keyRaw": "node(id: $id)",
                 "abstract": true,
                 "abstractFields": {
-                    "%other": _sel({
+                    "%other": /* @__PURE__ */ _sel({
                         "__typename": "String!",
                     }),
 
-                    "User": _sel({
+                    "User": /* @__PURE__ */ _sel({
                         "__typename": "String!",
                         "friends": [
                             "UserConnection!",
-                            _sel({
+                            /* @__PURE__ */ _sel({
                                 "__typename": "String!",
-                                "edges": ["[UserEdge!]!", _sel({
+                                "edges": ["[UserEdge!]!", /* @__PURE__ */ _sel({
                                     "__typename": "String!",
-                                    "node": ["User!", _sel({
+                                    "node": ["User!", /* @__PURE__ */ _sel({
                                         "__typename": "String!",
                                         "id": "ID!",
                                         "name": "String!",
