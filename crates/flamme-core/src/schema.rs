@@ -880,26 +880,54 @@ fn describe_type(node: &TypeDefinition) -> (SchemaType, Vec<Directive>) {
     (schema_type, base_directives)
 }
 
-/// Appends an extension's contents to the base type, in `extendSchema`'s order.
+/// Appends fields whose names are not already present on `target`.
+fn extend_unique_fields(
+    target: &mut Vec<SchemaField>,
+    incoming: impl IntoIterator<Item = SchemaField>,
+) {
+    for field in incoming {
+        if !target.iter().any(|existing| existing.name == field.name) {
+            target.push(field);
+        }
+    }
+}
+
+/// Appends names not already present on `target`.
+fn extend_unique_names(target: &mut Vec<String>, incoming: impl IntoIterator<Item = String>) {
+    for name in incoming {
+        if !target.iter().any(|existing| existing == &name) {
+            target.push(name);
+        }
+    }
+}
+
+/// Appends an extension's contents to the base type, in `extendSchema`'s order,
+/// deduplicating repeated field, interface, union member, and enum value names.
 fn merge_extension(target: &mut SchemaType, node: &TypeDefinition) {
     match node {
         TypeDefinition::Scalar(_) => {}
         TypeDefinition::Object(node) => {
-            target.interfaces.extend(interface_names(&node.interfaces));
-            target.fields.extend(node.fields.iter().map(schema_field_of));
+            extend_unique_names(&mut target.interfaces, interface_names(&node.interfaces));
+            extend_unique_fields(&mut target.fields, node.fields.iter().map(schema_field_of));
         }
         TypeDefinition::Interface(node) => {
-            target.interfaces.extend(interface_names(&node.interfaces));
-            target.fields.extend(node.fields.iter().map(schema_field_of));
+            extend_unique_names(&mut target.interfaces, interface_names(&node.interfaces));
+            extend_unique_fields(&mut target.fields, node.fields.iter().map(schema_field_of));
         }
         TypeDefinition::Union(node) => {
-            target.union_types.extend(node.types.iter().map(|entry| entry.name.value.clone()));
+            extend_unique_names(
+                &mut target.union_types,
+                node.types.iter().map(|entry| entry.name.value.clone()),
+            );
         }
         TypeDefinition::Enum(node) => {
-            target.enum_values.extend(node.values.iter().map(|entry| entry.name.value.clone()));
+            extend_unique_names(
+                &mut target.enum_values,
+                node.values.iter().map(|entry| entry.name.value.clone()),
+            );
         }
         TypeDefinition::InputObject(node) => {
-            target.fields.extend(node.fields.iter().map(input_field_of));
+            extend_unique_fields(&mut target.fields, node.fields.iter().map(input_field_of));
         }
     }
 }
