@@ -14,8 +14,9 @@
  *   a file that does not exist until codegen has run.
  */
 
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { toPosix, walkFiles, type Diagnostic, type ResolvedConfig } from '@flamme-graphql/core';
 import type {
@@ -107,7 +108,32 @@ export interface GenerateRoutesOptions {
  */
 export type RoutesDocument = Parameters<typeof planRoutes>[0]['documents'][number];
 
-function emptyRoutesRun(config: ResolvedConfig): RoutesRun {
+/** True when the project registers `flamme:routes`, has a pages/layouts directory, or has existing generated route files to update/prune. */
+export function hasRoutingTree(config: ResolvedConfig): boolean {
+  if ((config.plugins ?? []).some((plugin) => plugin.name === 'flamme:routes')) {
+    return true;
+  }
+  const pagesDir = config.routing?.pagesDir ?? 'src/pages';
+  if (existsSync(resolve(config.projectDir, pagesDir))) {
+    return true;
+  }
+  const layoutsDir = config.routing?.layoutsDir;
+  if (
+    layoutsDir !== undefined &&
+    layoutsDir.length > 0 &&
+    existsSync(resolve(config.projectDir, layoutsDir))
+  ) {
+    return true;
+  }
+  return (
+    existsSync(join(config.runtimeDir, ROUTES_FILE)) ||
+    existsSync(join(config.runtimeDir, 'records')) ||
+    existsSync(join(config.runtimeDir, 'pages'))
+  );
+}
+
+/** Empty route-generation result used when filesystem routing is unused or absent. */
+export function emptyRoutesRun(config: ResolvedConfig): RoutesRun {
   const routing = config.routing;
   return {
     plan: {
@@ -277,6 +303,13 @@ async function removeStaleRecordModules(
   files: ReadonlyMap<string, string>,
   runtimeDir: string,
 ): Promise<void> {
+  if (
+    files.size === 0 &&
+    !existsSync(join(runtimeDir, 'records')) &&
+    !existsSync(join(runtimeDir, 'pages'))
+  ) {
+    return;
+  }
   const router = await tryLoadRouterCodegen();
   if (router === undefined) {
     return;

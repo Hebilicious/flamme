@@ -395,6 +395,29 @@ describe('flamme check --human', () => {
     const impactOutput = project.out.join('\n');
     expect(impactOutput).toContain('error  FLM1011');
     expect(impactOutput).not.toContain('FLM1068');
+
+    const failedRuns = await Promise.all(
+      [
+        ['explain', 'Favorites', '--human'],
+        ['refs', 'SpeciesPreview', '--human'],
+        ['fixture', 'Favorites', '--human'],
+        ['usage', 'Species', '--human'],
+      ].map(async (argv) => {
+        const stdoutLines: string[] = [];
+        const code = await run(argv, {
+          cwd: project.root,
+          stdout: (line) => stdoutLines.push(line),
+          stderr: () => {},
+        });
+        return { argv, code, output: stdoutLines.join('\n') };
+      }),
+    );
+    for (const { code, output } of failedRuns) {
+      expect(code).toBe(1);
+      expect(output).toContain('error  FLM1011');
+      expect(output).not.toContain('FLM1068');
+      expect(output).not.toContain('src/warn.ts');
+    }
   });
 });
 
