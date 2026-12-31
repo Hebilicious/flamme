@@ -2237,33 +2237,159 @@ function unmarshalField(
   return copyLeaf(value, previous);
 }
 
+/** `true` when `value` is a plain object (`Object.prototype` or `null` prototype). */
+function isPlainLeafObject(value: object): boolean {
+  const proto = Reflect.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/** Structural equality for opaque custom scalar leaves, preserving identity when unchanged. */
+function sameLeafValue(
+  left: unknown,
+  right: unknown,
+  seen = new WeakMap<object, object>(),
+): boolean {
+  if (Object.is(left, right)) {
+    return true;
+  }
+  if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) {
+    return false;
+  }
+  if (seen.get(left) === right) {
+    return true;
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+      return false;
+    }
+    seen.set(left, right);
+    for (let index = 0; index < left.length; index += 1) {
+      if (!sameLeafValue(left[index], right[index], seen)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (Reflect.getPrototypeOf(left) !== Reflect.getPrototypeOf(right)) {
+    return false;
+  }
+  if (left instanceof Date && right instanceof Date) {
+    return Object.is(left.getTime(), right.getTime());
+  }
+  if (left instanceof RegExp && right instanceof RegExp) {
+    return (
+      left.source === right.source &&
+      left.flags === right.flags &&
+      left.lastIndex === right.lastIndex
+    );
+  }
+  if (left instanceof Map || left instanceof Set || left instanceof ArrayBuffer || ArrayBuffer.isView(left)) {
+    return false;
+  }
+  const leftRec = asRecord(left);
+  const rightRec = asRecord(right);
+  if (leftRec === null || rightRec === null) {
+    return false;
+  }
+  const keys = Object.keys(leftRec);
+  if (keys.length !== Object.keys(rightRec).length) {
+    return false;
+  }
+  seen.set(left, right);
+  const plain = isPlainLeafObject(left);
+  return keys.every(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(rightRec, key) &&
+      (plain ? sameLeafValue(leftRec[key], rightRec[key], seen) : Object.is(leftRec[key], rightRec[key])),
+  );
+}
+
 /**
- * A stored leaf value, copied and frozen when it is an object or an array.
- *
- * Scalars pass through. A composite is shared only when the read's `previous` snapshot already
- * holds an identical one, which is what keeps an unchanged row's identity (and therefore a
- * component's re-render count) stable across reads while never exposing the cache's own object.
+ * Produces an unfrozen defensive copy of an opaque custom scalar leaf so callers can pass it to
+ * merge/clone utilities without throwing on non-extensible objects or mutating cache internals.
  */
-function copyLeaf(value: unknown, previous: unknown): unknown {
-  if (Object.is(previous, value)) {
-    return previous;
+function cloneLeafValue(value: unknown, seen = new WeakMap<object, unknown>()): unknown {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  const existing = seen.get(value);
+  if (existing !== undefined) {
+    return existing;
   }
   if (Array.isArray(value)) {
-    return reuseArray(previous, value);
+    const out: unknown[] = [];
+    seen.set(value, out);
+    for (let index = 0; index < value.length; index += 1) {
+      out[index] = cloneLeafValue(value[index], seen);
+    }
+    return out;
   }
+  if (value instanceof Date) {
+    return new Date(value.getTime());
+  }
+  if (value instanceof RegExp) {
+    const copy = new RegExp(value.source, value.flags);
+    copy.lastIndex = value.lastIndex;
+    return copy;
+  }
+  if (value instanceof Map) {
+    const out = new Map<unknown, unknown>();
+    seen.set(value, out);
+    for (const [k, v] of value.entries()) {
+      out.set(k, cloneLeafValue(v, seen));
+    }
+    return out;
+  }
+  if (value instanceof Set) {
+    const out = new Set<unknown>();
+    seen.set(value, out);
+    for (const entry of value.values()) {
+      out.add(cloneLeafValue(entry, seen));
+    }
+    return out;
+  }
+  if (value instanceof ArrayBuffer) {
+    return value.slice(0);
+  }
+  if (ArrayBuffer.isView(value)) {
+    return value;
+  }
+  const proto = Reflect.getPrototypeOf(value);
   const current = asRecord(value);
   if (current === null) {
     return value;
   }
-  const previousRecord = asRecord(previous);
-  if (previousRecord !== null) {
-    const keys = Object.keys(current);
-    if (
-      keys.length === Object.keys(previousRecord).length &&
-      keys.every((key) => Object.is(previousRecord[key], current[key]))
-    ) {
-      return previous;
+  if (proto === Object.prototype || proto === null) {
+    const out: Record<string, unknown> = proto === null ? Object.create(null) : {};
+    seen.set(value, out);
+    for (const key of Object.keys(current)) {
+      out[key] = cloneLeafValue(current[key], seen);
     }
+    return out;
   }
-  return freeze({ ...current });
+  try {
+    const out: unknown = Object.assign(Object.create(proto), current);
+    seen.set(value, out);
+    return out;
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * A stored leaf value, defensively cloned without freezing when it is an object or an array.
+ *
+ * Scalars pass through. Opaque custom scalar composites (such as `JSON` scalars) are returned
+ * unfrozen so callers can pass them to standard merge/clone utilities without throwing on
+ * non-extensible objects, while preserving prototypes of non-plain objects and never exposing
+ * cache-internal references. Unchanged leaves reuse the `previous` snapshot for structural sharing.
+ */
+function copyLeaf(value: unknown, previous: unknown): unknown {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  if (previous !== undefined && previous !== value && sameLeafValue(previous, value)) {
+    return previous;
+  }
+  return cloneLeafValue(value);
 }

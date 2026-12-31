@@ -308,6 +308,96 @@ describe('property 3 — structural sharing (§6.5)', () => {
       data['name'] = 'nope';
     }).toThrow(TypeError);
   });
+
+  it('returns unfrozen clones for opaque custom scalar objects/arrays without mutating cache internals while keeping GraphQL object selections frozen', () => {
+    class TagMeta {
+      readonly tag: string;
+      constructor(tag: string) {
+        this.tag = tag;
+      }
+      label(): string {
+        return `#${this.tag}`;
+      }
+    }
+
+    const customScalarSelection = {
+      fields: {
+        __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+        id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+        payload: { type: 'JSON', modifiers: 'JSON', keyRaw: 'payload', visible: true },
+        items: { type: 'JSON', modifiers: '[JSON!]', keyRaw: 'items', visible: true },
+        meta: { type: 'OpaqueMeta', modifiers: 'OpaqueMeta', keyRaw: 'meta', visible: true },
+        nested: {
+          type: 'Detail',
+          modifiers: 'Detail',
+          keyRaw: 'nested',
+          visible: true,
+          selection: {
+            fields: {
+              __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
+              title: { type: 'String', modifiers: 'String!', keyRaw: 'title', visible: true },
+            },
+          },
+        },
+      },
+    };
+
+    const scalarCache = new Cache({ keys: { Ticket: ['id'] }, defaultKeys: ['id'] });
+    scalarCache.write({
+      selection: customScalarSelection,
+      data: {
+        __typename: 'Ticket',
+        id: 1,
+        payload: { top: 'a', deep: { count: 1 } },
+        items: [{ key: 'x' }, 'y'],
+        meta: new TagMeta('urgent'),
+        nested: { __typename: 'Detail', title: 'Frozen selection' },
+      },
+      parent: 'Ticket:1',
+    });
+
+    const first = scalarCache.read<Record<string, unknown>>({
+      selection: customScalarSelection,
+      parent: 'Ticket:1',
+    });
+    expect(Object.isFrozen(first.data)).toBe(true);
+    expect(Object.isFrozen(first.data?.['nested'])).toBe(true);
+
+    const payload = first.data?.['payload'] as { top: string; deep: { count: number }; added?: boolean };
+    const items = first.data?.['items'] as unknown[];
+    const meta = first.data?.['meta'] as TagMeta;
+
+    expect(Object.isFrozen(payload)).toBe(false);
+    expect(Object.isFrozen(payload.deep)).toBe(false);
+    expect(Object.isFrozen(items)).toBe(false);
+    expect(Object.isFrozen(meta)).toBe(false);
+    expect(meta).toBeInstanceOf(TagMeta);
+    expect(meta.label()).toBe('#urgent');
+
+    const secondSame = scalarCache.read<Record<string, unknown>>({
+      selection: customScalarSelection,
+      parent: 'Ticket:1',
+      previous: first.data,
+    });
+    expect(secondSame.data?.['payload']).toBe(payload);
+    expect(secondSame.data?.['items']).toBe(items);
+    expect(secondSame.data?.['meta']).toBe(meta);
+
+    payload.top = 'mutated';
+    payload.added = true;
+    payload.deep.count = 999;
+    items.push('extra');
+
+    const afterMutate = scalarCache.read<Record<string, unknown>>({
+      selection: customScalarSelection,
+      parent: 'Ticket:1',
+      previous: first.data,
+    });
+    expect(afterMutate.data?.['payload']).toEqual({ top: 'a', deep: { count: 1 } });
+    expect(afterMutate.data?.['items']).toEqual([{ key: 'x' }, 'y']);
+    expect(afterMutate.data?.['payload']).not.toBe(payload);
+    expect(afterMutate.data?.['items']).not.toBe(items);
+  });
 });
 
 describe('§6.4 — partial reads, masking of a missing field, staleness', () => {
@@ -482,12 +572,10 @@ describe('the read boundary owns the values it hands out (M8)', () => {
     const first = read(cache, selection);
     const chain: unknown = first.data?.['evolution_chain'];
     expect(Array.isArray(chain)).toBe(true);
-    expect(Object.isFrozen(chain)).toBe(true);
-    expect(() => {
-      if (Array.isArray(chain)) {
-        chain.push('Fire');
-      }
-    }).toThrow(TypeError);
+    expect(Object.isFrozen(chain)).toBe(false);
+    if (Array.isArray(chain)) {
+      chain.push('Fire');
+    }
 
     const second = read(cache, selection);
     expect(second.data?.['evolution_chain']).toHaveLength(2);
@@ -511,9 +599,15 @@ describe('the read boundary owns the values it hands out (M8)', () => {
     const first = read(cache, selection);
     const sprites: unknown = first.data?.['sprites'];
     expect(typeof sprites).toBe('object');
-    expect(Object.isFrozen(sprites)).toBe(true);
+    expect(Object.isFrozen(sprites)).toBe(false);
     const second = read(cache, selection, SPECIES, { previous: first.data });
     expect(second.data?.['sprites']).toBe(sprites);
+    if (sprites !== null && typeof sprites === 'object') {
+      Reflect.set(sprites, 'front', 'mutated.png');
+    }
+    const third = read(cache, selection, SPECIES, { previous: first.data });
+    expect(third.data?.['sprites']).not.toBe(sprites);
+    expect(Reflect.get(third.data?.['sprites'] as object, 'front')).not.toBe('mutated.png');
   });
 });
 
