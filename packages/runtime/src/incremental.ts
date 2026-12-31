@@ -35,17 +35,136 @@ import { asRecord, computeID, evaluateKey, recordIdFor } from './cache/keys.js';
 import { concreteType, selectionForWrite } from './cache/write.js';
 import { NetworkError } from './errors.js';
 import { evaluateValue, isIncluded } from './directives.js';
-import {
-  NO_DEFERRED,
-  cacheDeferredState,
-  deferKeys,
-  initialDeferredState,
-  resolvePath,
-  type ResolvedNode,
-} from './deferred-lite.js';
+import { NO_DEFERRED, initialDeferredState } from './deferred-lite.js';
+import { isPending } from './loading.js';
 import { ROOT_RECORD } from './reader.js';
 
-export { NO_DEFERRED, cacheDeferredState, deferKeys, initialDeferredState };
+export { NO_DEFERRED, initialDeferredState };
+
+/** A resolved position inside an artifact's selection tree. */
+export interface ResolvedNode {
+  readonly recordId: RecordId;
+  readonly selection: SubscriptionSelection;
+}
+
+/**
+ * The state a store starts from, before any response: a target is `ready` when the cache already
+ * holds the keys its patch would deliver, and `pending` otherwise (§7.13).
+ */
+export function cacheDeferredState(
+  cache: Cache,
+  artifact: Artifact,
+  variables: Variables,
+): DeferredState {
+  const specs = artifact.deferred ?? [];
+  if (specs.length === 0) {
+    return NO_DEFERRED;
+  }
+  const state: Record<string, DeferredStatus> = {};
+  for (const spec of specs) {
+    if (spec.if !== undefined && evaluateValue(spec.if, variables) === false) {
+      continue;
+    }
+    state[spec.label] = deferredPresent(cache, artifact, variables, spec) ? 'ready' : 'pending';
+  }
+  return Object.keys(state).length === 0 ? NO_DEFERRED : Object.freeze(state);
+}
+
+function deferredPresent(
+  cache: Cache,
+  artifact: Artifact,
+  variables: Variables,
+  spec: DeferredSpec,
+): boolean {
+  const target = deferKeys(artifact.selection, spec);
+  if (target.keys.length === 0) {
+    return false;
+  }
+  const node = resolvePath(cache, artifact.selection, ROOT_RECORD, target.objectPath, variables);
+  if (node === null) {
+    return false;
+  }
+  return target.keys.every((key) => fieldPresent(cache, node, variables, key));
+}
+
+function fieldPresent(
+  cache: Cache,
+  node: ResolvedNode,
+  variables: Variables,
+  key: string,
+): boolean {
+  const field = node.selection.fields?.[key];
+  if (field === undefined) {
+    return false;
+  }
+  const read = cache.read<Record<string, unknown>>({
+    selection: { fields: { [key]: field } },
+    parent: node.recordId,
+    variables,
+    mask: false,
+  });
+  return read.hasData && !isPending(read.data?.[key]);
+}
+
+/** The object a target's fields live on and the response keys its patch delivers. */
+export function deferKeys(
+  selection: SubscriptionSelection,
+  spec: DeferredSpec,
+): { readonly objectPath: readonly string[]; readonly keys: readonly string[] } {
+  if (spec.kind === 'list') {
+    const field = spec.path.at(-1);
+    return { objectPath: spec.path.slice(0, -1), keys: field === undefined ? [] : [field] };
+  }
+  let current: SubscriptionSelection | undefined = selection;
+  for (const part of spec.path) {
+    current = current?.fields?.[part]?.selection;
+  }
+  const keys: string[] = [];
+  for (const [key, field] of Object.entries(current?.fields ?? {})) {
+    if (field.defer?.label === spec.label) {
+      keys.push(key);
+    }
+  }
+  return { objectPath: spec.path, keys };
+}
+
+function resolvePath(
+  cache: Cache,
+  selection: SubscriptionSelection,
+  parent: RecordId,
+  path: readonly (string | number)[],
+  variables: Variables,
+): ResolvedNode | null {
+  let current: ResolvedNode = { recordId: parent, selection };
+  let index = 0;
+  while (index < path.length) {
+    const part: string | number | undefined = path[index];
+    if (part === undefined || typeof part === 'number') {
+      return null;
+    }
+    const spec: FieldSpec | undefined = current.selection.fields?.[part];
+    if (spec === undefined || spec.selection === undefined) {
+      return null;
+    }
+    const link = cache.storage.getLink(current.recordId, evaluateKey(spec.keyRaw, variables));
+    const element = path[index + 1];
+    if (typeof element === 'number') {
+      const id = Array.isArray(link) ? link[element] : undefined;
+      if (typeof id !== 'string') {
+        return null;
+      }
+      current = { recordId: id, selection: spec.selection };
+      index += 2;
+      continue;
+    }
+    if (typeof link !== 'string') {
+      return null;
+    }
+    current = { recordId: link, selection: spec.selection };
+    index += 1;
+  }
+  return current;
+}
 
 /**
  * One normalized incremental payload. `path` is response keys with numeric array indices, exactly as

@@ -25,13 +25,19 @@ import type {
   RecordId,
   SubscriptionSelection,
 } from './artifact.js';
-import type { Cache } from './cache.js';
+import type { Cache, CacheLayer } from './cache.js';
 import { evaluateKey } from './cache/keys.js';
-import type { GraphQLResponseError } from './client.js';
+import type { Client, GraphQLResponseError } from './client.js';
 import { evaluateValue } from './directives.js';
 import { NO_DEFERRED } from './deferred-lite.js';
 import { isPending } from './loading.js';
-import type { SerializedDeferredSettlement, SerializedStreamListPatch } from './ssr-stream.js';
+import { readDocument } from './reader.js';
+import type { HydrateOptions } from './serialize.js';
+import type {
+  SerializedDeferredSettlement,
+  SerializedStreamListPatch,
+  SerializedStreamPatch,
+} from './ssr-stream.js';
 
 /** Reactive deferred state for one fragment occurrence (`useFragment().deferred` + `hasNext`). */
 export interface FragmentDeferredSnapshot {
@@ -1320,6 +1326,87 @@ export class DeferredOccurrenceTracker {
     }
   }
 
+  /** `true` when removing fields/fragments under `pendingLabels` leaves a complete cached read. */
+  isCoveredByPendingDeferred(
+    cache: Cache,
+    artifact: Artifact,
+    variables: Readonly<Record<string, unknown>>,
+    pendingLabels: ReadonlySet<string>,
+    layer: CacheLayer | undefined,
+  ): boolean {
+    if (pendingLabels.size === 0) {
+      return false;
+    }
+    const pruned = pruneDeferredSelection(artifact.selection, pendingLabels);
+    const check = readDocument<unknown>(
+      cache,
+      { ...artifact, selection: pruned },
+      variables,
+      layer === undefined ? undefined : { layer },
+    );
+    return check.hasData && !check.fetchPartial && !check.stale;
+  }
+
+  /** Applies a validated streaming SSR patch to `client` and settles tracked occurrences. */
+  applyStreamPatch(
+    client: Client,
+    patch: SerializedStreamPatch,
+    options: Omit<HydrateOptions, 'merge'> | undefined,
+  ): void {
+    const hasStreamItems = patch.streamItems !== undefined && patch.streamItems.length > 0;
+    const hasCacheDelta =
+      patch.records !== undefined ||
+      patch.links !== undefined ||
+      patch.lists !== undefined ||
+      patch.pages !== undefined ||
+      hasStreamItems;
+    const preExistingLists: (readonly [string, string])[] = [];
+    if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+      const base = client.cache.storage.baseLayer();
+      for (const entry of patch.pendingDeferred) {
+        if (
+          entry.kind === 'list' &&
+          typeof entry.recordId === 'string' &&
+          typeof entry.fieldKey === 'string' &&
+          client.cache.storage.has(entry.recordId, entry.fieldKey, base)
+        ) {
+          preExistingLists.push([entry.recordId, entry.fieldKey]);
+        }
+      }
+    }
+    if (hasCacheDelta) {
+      client.cache.applyStreamDelta(
+        {
+          ...(patch.records === undefined ? {} : { records: patch.records }),
+          ...(patch.links === undefined ? {} : { links: patch.links }),
+          ...(patch.lists === undefined ? {} : { lists: patch.lists }),
+          ...(patch.pages === undefined ? {} : { pages: patch.pages }),
+          ...(hasStreamItems ? { streamItems: patch.streamItems } : {}),
+          ...(patch.fetchedAt === undefined ? {} : { fetchedAt: patch.fetchedAt }),
+        },
+        options,
+      );
+    }
+    if (patch.pendingDeferred !== undefined && patch.pendingDeferred.length > 0) {
+      for (const [recordId, fieldKey] of preExistingLists) {
+        client.cache.trackSsrStreamList(recordId, fieldKey, { browserOwned: true });
+      }
+      client.hydratePendingDeferred(patch.pendingDeferred);
+    }
+    this.applyStreamedSettlements(patch.deferred, patch.hasNext);
+    for (const settlement of patch.deferred) {
+      if (settlement.fieldKey !== undefined) {
+        client.cache.releaseSsrStreamList(settlement.recordId, settlement.fieldKey);
+      }
+    }
+    if (!patch.hasNext) {
+      client.cache.clearSsrStreamLists();
+    }
+    if (hasCacheDelta) {
+      client.cache.flush();
+    }
+  }
+
   #emitSettlements(
     settlements: readonly SerializedDeferredSettlement[],
     streamItems: readonly SerializedStreamListPatch[] = [],
@@ -1332,6 +1419,39 @@ export class DeferredOccurrenceTracker {
       listener(settlements, pending, streamItems);
     }
   }
+}
+
+function pruneDeferredSelection(
+  selection: SubscriptionSelection,
+  pendingLabels: ReadonlySet<string>,
+): SubscriptionSelection {
+  const fields =
+    selection.fields === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(selection.fields)
+            .filter(
+              ([, field]) => field.defer === undefined || !pendingLabels.has(field.defer.label),
+            )
+            .map(([key, field]) => [
+              key,
+              field.selection === undefined
+                ? field
+                : { ...field, selection: pruneDeferredSelection(field.selection, pendingLabels) },
+            ]),
+        );
+  const fragments =
+    selection.fragments === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(selection.fragments).filter(
+            ([, frag]) => frag.defer === undefined || !pendingLabels.has(frag.defer.label),
+          ),
+        );
+  return {
+    ...(fields === undefined ? {} : { fields }),
+    ...(fragments === undefined ? {} : { fragments }),
+  };
 }
 
 function toSettlement(

@@ -349,6 +349,84 @@ describe('scoped optimistic-overlay DEV warnings', () => {
     });
     await pendingMutation;
   });
+
+  it('skips creating an optimistic layer and emits no optimistic warnings on non-optimistic mutations', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const mock = createMockTransport();
+    const client = createClient({ fetch: mock.fetch, keys: { Species: ['id'] } });
+
+    const setNameWithNote: Artifact<'mutation'> = {
+      ...setNameMutation,
+      name: 'SetNameWithNote',
+      hash: 'set-name-with-note-hash',
+      selection: {
+        fields: {
+          setName: {
+            type: 'Species',
+            modifiers: 'Species',
+            keyRaw: 'setName(id: $id, name: $name)',
+            visible: true,
+            selection: {
+              fields: {
+                id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+                name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+                note: { type: 'String', modifiers: 'String', keyRaw: 'note', visible: true },
+              },
+            },
+          },
+        },
+      },
+    };
+
+    const mutationStore = client.observe({
+      artifact: setNameWithNote,
+      variables: { id: 25, name: 'Pikachu' },
+    });
+    const pendingStoreSend = mutationStore.send({ variables: { id: 25, name: 'Pikachu' } });
+    await flush();
+    expect(client.cache.storage.layers).toHaveLength(1);
+
+    mock.respond('SetNameWithNote', {
+      data: { setName: { __typename: 'Species', id: 25, name: 'Pikachu' } },
+    });
+    await pendingStoreSend;
+    expect(client.cache.storage.layers).toHaveLength(1);
+    expect(mutationStore.state.fetching).toBe(false);
+
+    const pendingOneShot = client.mutate(setNameWithNote, {
+      variables: { id: 26, name: 'Raichu' },
+    });
+    await flush();
+    expect(client.cache.storage.layers).toHaveLength(1);
+
+    mock.respond('SetNameWithNote', {
+      data: { setName: { __typename: 'Species', id: 26, name: 'Raichu' } },
+    });
+    await pendingOneShot;
+    expect(client.cache.storage.layers).toHaveLength(1);
+
+    const abortController = new AbortController();
+    const aborted = client.mutate(setNameWithNote, {
+      variables: { id: 27, name: 'Sandshrew' },
+      signal: abortController.signal,
+    });
+    await flush();
+    expect(client.cache.storage.layers).toHaveLength(1);
+    abortController.abort();
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+    expect(client.cache.storage.layers).toHaveLength(1);
+
+    const pendingCleanup = mutationStore.send({ variables: { id: 28, name: 'Sandslash' } });
+    await flush();
+    expect(client.cache.storage.layers).toHaveLength(1);
+    mutationStore.cleanup();
+    await pendingCleanup.catch(() => undefined);
+    expect(mutationStore.state.fetching).toBe(false);
+    expect(client.cache.storage.layers).toHaveLength(1);
+
+    expect(warn).not.toHaveBeenCalled();
+    client.dispose();
+  });
 });
 
 describe('root @loading frame with counted list placeholder', () => {

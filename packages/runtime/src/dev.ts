@@ -9,15 +9,13 @@ declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
 
 /**
- * Compile-time foldable dev flag. Uses direct `import.meta.env.DEV` / `process.env.NODE_ENV`
- * comparisons (no optional chaining on `import.meta.env.DEV`) so Vite 7 (Rollup) and Vite 8
- * (Rolldown) statically fold `DEV` to `false` in production builds while remaining safe in
- * unbundled Node.js runtimes where `import.meta.env` is undefined.
+ * Compile-time foldable dev flag. Avoids bare `import.meta.env` object checks so Vite 7 (Rollup)
+ * and Vite 8 (Rolldown) fold `DEV` to literal `false` before chunk splitting while remaining safe
+ * in unbundled Node.js runtimes where `import.meta.env` is undefined.
  */
 export const DEV: boolean =
-  ((import.meta as EnvMeta).env !== undefined && (import.meta as EnvMeta).env!.DEV === true) ||
-  ((import.meta as EnvMeta).env === undefined &&
-    typeof process !== 'undefined' &&
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
 
