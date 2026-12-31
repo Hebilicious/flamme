@@ -426,49 +426,6 @@ describe('behaviour 8 — mutations', () => {
     expect(client.cache.storage.get('Species:2', 'favorite')).toBeUndefined();
   });
 
-  it('preserves confirmed writes when a newer topmost mutation confirms before an older optimistic mutation rejects', async () => {
-    const parked: Array<{
-      readonly id: number;
-      readonly resolve: (value: { readonly data: Record<string, unknown> }) => void;
-      readonly reject: (error: unknown) => void;
-    }> = [];
-    const client = createClient({
-      fetch: (request) =>
-        new Promise((resolve, reject) => {
-          parked.push({ id: Number(request.variables['id']), resolve, reject });
-        }),
-      keys: KEYS,
-      defaultKeys: DEFAULT_KEYS,
-    });
-
-    const first = client.mutate(toggleFavoriteArtifact(), {
-      variables: { id: 1 },
-      optimistic: { toggleFavorite: { species: { id: 1, favorite: true } } },
-    });
-    const second = client.mutate(toggleFavoriteArtifact(), {
-      variables: { id: 2 },
-      optimistic: { toggleFavorite: { species: { id: 2, favorite: true } } },
-    });
-    await flush();
-
-    expect(client.cache.storage.layers).toHaveLength(3);
-
-    parked.find((entry) => entry.id === 2)?.resolve({ data: togglePayload(2, true) });
-    await second;
-    await flush();
-
-    expect(client.cache.storage.layers).toHaveLength(2);
-    expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
-
-    parked.find((entry) => entry.id === 1)?.reject(new Error('older failed'));
-    await expect(first).rejects.toBeInstanceOf(NetworkError);
-    await flush();
-
-    expect(client.cache.storage.layers).toHaveLength(1);
-    expect(client.cache.storage.get('Species:1', 'favorite')).toBeUndefined();
-    expect(client.cache.storage.get('Species:2', 'favorite')).toBe(true);
-  });
-
   it('preserves confirmed writes and never leaks layers across arbitrary concurrent optimistic settlement orders', async () => {
     const settlementPlanArb = fc
       .shuffledSubarray([1, 2, 3], { minLength: 2, maxLength: 3 })
@@ -499,7 +456,9 @@ describe('behaviour 8 — mutations', () => {
         });
 
         const promises = new Map<number, Promise<unknown>>();
+        const active = new Set<number>();
         for (const id of startOrder) {
+          active.add(id);
           promises.set(
             id,
             client.mutate(toggleFavoriteArtifact(), {
@@ -522,6 +481,7 @@ describe('behaviour 8 — mutations', () => {
           const ok = outcomes[index]!;
           const entry = parked.get(id)!;
           const promise = promises.get(id)!;
+          active.delete(id);
           if (ok) {
             entry.resolve({ data: togglePayload(id, true) });
             await promise;
@@ -537,12 +497,15 @@ describe('behaviour 8 — mutations', () => {
             rejected.add(id);
           }
           await flush();
-          expect(client.cache.storage.layers).toHaveLength(1 + (settleOrder.length - index - 1));
+          expect(client.cache.storage.layers).toHaveLength(1 + active.size);
+          for (const candidate of startOrder) {
+            const expected = confirmed.has(candidate) || active.has(candidate) ? true : undefined;
+            expect(client.cache.storage.get(`Species:${candidate}`, 'favorite')).toBe(expected);
+          }
           await settleNext(index + 1);
         };
         await settleNext(0);
         expect(settledOutcomes.every(Boolean)).toBe(true);
-
         expect(client.cache.storage.layers).toHaveLength(1);
         for (const id of confirmed) {
           expect(client.cache.storage.get(`Species:${id}`, 'favorite')).toBe(true);
@@ -552,7 +515,26 @@ describe('behaviour 8 — mutations', () => {
         }
         client.dispose();
       }),
-      { numRuns: 30, seed: 20261231 },
+      {
+        numRuns: 30,
+        seed: 20261231,
+        examples: [
+          [
+            [
+              [1, 2],
+              [2, 1],
+              [true, false],
+            ],
+          ],
+          [
+            [
+              [1, 2],
+              [1, 2],
+              [true, false],
+            ],
+          ],
+        ],
+      },
     );
   });
 });
