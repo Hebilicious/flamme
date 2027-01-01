@@ -50,15 +50,6 @@ export const INIT_TSCONFIG_TEMPLATE = `{
 }
 `;
 
-/** The tsconfig `init` creates for a TypeScript < 7.1 Vue project when it has none. */
-export const INIT_VOLAR_TSCONFIG_TEMPLATE = `{
-  "extends": ["${INIT_TSCONFIG_EXTENDS}"],
-  "vueCompilerOptions": {
-    "plugins": ["${INIT_VOLAR_PLUGIN}"]
-  }
-}
-`;
-
 /** Context lines printed around an edit in the `--dry-run` diff. */
 const DIFF_CONTEXT = 2;
 
@@ -197,9 +188,6 @@ function classifyTypeScriptRange(range: string): 'lt71' | 'gte71' | undefined {
   }
   const major = Number(lower[1]);
   const minor = lower[2] === undefined ? 0 : Number(lower[2]);
-  if (Number.isNaN(major) || Number.isNaN(minor)) {
-    return undefined;
-  }
   return major > 7 || (major === 7 && minor >= 1) ? 'gte71' : 'lt71';
 }
 
@@ -344,6 +332,49 @@ function skipJsonBalanced(text: string, pos: number, open: number, close: number
   return len;
 }
 
+/** Advances past one JSON/JSONC value (object, array, string, or primitive) within `limit`. */
+function skipJsonValue(text: string, pos: number, limit: number): number {
+  const ch = text.charCodeAt(pos);
+  if (ch === 123) {
+    return skipJsonBalanced(text, pos, 123, 125);
+  }
+  if (ch === 91) {
+    return skipJsonBalanced(text, pos, 91, 93);
+  }
+  if (ch === 34) {
+    return skipJsonString(text, pos);
+  }
+  let end = pos;
+  while (
+    end < limit &&
+    text.charCodeAt(end) !== 44 &&
+    text.charCodeAt(end) !== 125 &&
+    text.charCodeAt(end) !== 93 &&
+    text.charCodeAt(end) !== 47
+  ) {
+    end += 1;
+  }
+  while (end > pos && /[ \t\r\n]/u.test(text[end - 1] ?? '')) {
+    end -= 1;
+  }
+  return end;
+}
+
+/** Inserts `snippet` after `lastEnd` before `closePos`, adding a comma only when absent. */
+function insertAfterLast(
+  text: string,
+  lastEnd: number,
+  closePos: number,
+  snippet: string,
+  inline: boolean,
+): string {
+  const afterLast = skipJsonSpace(text, lastEnd);
+  const hasTrailingComma = afterLast < closePos && text.charCodeAt(afterLast) === 44;
+  const insertPos = hasTrailingComma ? afterLast + 1 : lastEnd;
+  const prefix = inline ? (hasTrailingComma ? ' ' : ', ') : hasTrailingComma ? '' : ',';
+  return `${text.slice(0, insertPos)}${prefix}${snippet}${text.slice(insertPos)}`;
+}
+
 /** Finds a direct property's value range inside an object, or the end of the last property value. */
 function findDirectPropertyValue(
   text: string,
@@ -361,10 +392,6 @@ function findDirectPropertyValue(
     if (i >= objectEnd || text.charCodeAt(i) === 125) {
       return lastValueEnd === undefined ? {} : { lastValueEnd };
     }
-    if (text.charCodeAt(i) === 44) {
-      i += 1;
-      continue;
-    }
     if (text.charCodeAt(i) !== 34) {
       i += 1;
       continue;
@@ -376,31 +403,8 @@ function findDirectPropertyValue(
     if (i >= objectEnd || text.charCodeAt(i) !== 58) {
       continue;
     }
-    i = skipJsonSpace(text, i + 1);
-    const valStart = i;
-    const ch = text.charCodeAt(valStart);
-    let valEnd: number;
-    if (ch === 123) {
-      valEnd = skipJsonBalanced(text, valStart, 123, 125);
-    } else if (ch === 91) {
-      valEnd = skipJsonBalanced(text, valStart, 91, 93);
-    } else if (ch === 34) {
-      valEnd = skipJsonString(text, valStart);
-    } else {
-      let cursor = valStart;
-      while (
-        cursor < objectEnd &&
-        text.charCodeAt(cursor) !== 44 &&
-        text.charCodeAt(cursor) !== 125 &&
-        text.charCodeAt(cursor) !== 47
-      ) {
-        cursor += 1;
-      }
-      valEnd = cursor;
-      while (valEnd > valStart && /[ \t\r\n]/u.test(text[valEnd - 1] ?? '')) {
-        valEnd -= 1;
-      }
-    }
+    const valStart = skipJsonSpace(text, i + 1);
+    const valEnd = skipJsonValue(text, valStart, objectEnd);
     if (key === propertyName) {
       return { found: { start: valStart, end: valEnd, keyIndex: keyStart } };
     }
@@ -427,34 +431,13 @@ function appendJsonArrayEntry(
     if (i >= closeBracket) {
       break;
     }
-    const ch = text.charCodeAt(i);
-    if (ch === 44) {
+    if (text.charCodeAt(i) === 44) {
       i += 1;
       continue;
     }
-    let elemEnd: number;
-    if (ch === 34) {
-      elemEnd = skipJsonString(text, i);
-      if (text.slice(i + 1, elemEnd - 1) === entry) {
-        return text;
-      }
-    } else if (ch === 123) {
-      elemEnd = skipJsonBalanced(text, i, 123, 125);
-    } else if (ch === 91) {
-      elemEnd = skipJsonBalanced(text, i, 91, 93);
-    } else {
-      let cursor = i;
-      while (
-        cursor < closeBracket &&
-        text.charCodeAt(cursor) !== 44 &&
-        text.charCodeAt(cursor) !== 47
-      ) {
-        cursor += 1;
-      }
-      elemEnd = cursor;
-      while (elemEnd > i && /[ \t\r\n]/u.test(text[elemEnd - 1] ?? '')) {
-        elemEnd -= 1;
-      }
+    const elemEnd = skipJsonValue(text, i, closeBracket);
+    if (text.charCodeAt(i) === 34 && text.slice(i + 1, elemEnd - 1) === entry) {
+      return text;
     }
     lastElemEnd = elemEnd;
     i = elemEnd;
@@ -462,29 +445,18 @@ function appendJsonArrayEntry(
 
   const literal = `"${entry}"`;
   const multiline = text.slice(arrayStart, arrayEnd).includes('\n');
-  if (lastElemEnd === undefined) {
-    const interior = text.slice(arrayStart + 1, closeBracket);
-    if (interior.trim().length === 0) {
-      return multiline
-        ? `${text.slice(0, arrayStart + 1)}\n${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`
-        : `${text.slice(0, arrayStart + 1)}${literal}${text.slice(closeBracket)}`;
-    }
-    if (multiline) {
-      const prefix = interior.endsWith('\n') ? interior : `${interior.trimEnd()}\n`;
-      return `${text.slice(0, arrayStart + 1)}${prefix}${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`;
-    }
-    return `${text.slice(0, arrayStart + 1)}${interior.trimEnd()} ${literal}${text.slice(closeBracket)}`;
+  if (lastElemEnd !== undefined) {
+    const snippet = multiline ? `\n${arrayIndent}${indentUnit}${literal}` : literal;
+    return insertAfterLast(text, lastElemEnd, closeBracket, snippet, !multiline);
   }
-
-  const afterLast = skipJsonSpace(text, lastElemEnd);
-  const hasTrailingComma = afterLast < closeBracket && text.charCodeAt(afterLast) === 44;
-  const insertPos = hasTrailingComma ? afterLast + 1 : lastElemEnd;
+  const interior = text.slice(arrayStart + 1, closeBracket);
+  const hasComment = interior.trim().length > 0;
   if (!multiline) {
-    const separator = hasTrailingComma ? ' ' : ', ';
-    return `${text.slice(0, insertPos)}${separator}${literal}${text.slice(insertPos)}`;
+    const lead = hasComment ? `${interior.trimEnd()} ` : '';
+    return `${text.slice(0, arrayStart + 1)}${lead}${literal}${text.slice(closeBracket)}`;
   }
-  const itemIndent = `${arrayIndent}${indentUnit}`;
-  return `${text.slice(0, insertPos)}${hasTrailingComma ? '' : ','}\n${itemIndent}${literal}${text.slice(insertPos)}`;
+  const lead = hasComment ? (interior.endsWith('\n') ? interior : `${interior.trimEnd()}\n`) : '\n';
+  return `${text.slice(0, arrayStart + 1)}${lead}${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`;
 }
 
 /**
@@ -511,10 +483,13 @@ export function addVolarPluginEntry(text: string, plugin = INIT_VOLAR_PLUGIN): s
     if (vueOptionsResult.lastValueEnd === undefined) {
       return `${text.slice(0, rootStart + 1)}\n${indent}${block}\n${text.slice(closeBrace)}`;
     }
-    const afterLast = skipJsonSpace(text, vueOptionsResult.lastValueEnd);
-    const hasTrailingComma = afterLast < closeBrace && text.charCodeAt(afterLast) === 44;
-    const insertPos = hasTrailingComma ? afterLast + 1 : vueOptionsResult.lastValueEnd;
-    return `${text.slice(0, insertPos)}${hasTrailingComma ? '' : ','}\n${indent}${block}${text.slice(insertPos)}`;
+    return insertAfterLast(
+      text,
+      vueOptionsResult.lastValueEnd,
+      closeBrace,
+      `\n${indent}${block}`,
+      false,
+    );
   }
 
   if (text.charCodeAt(vueOptions.start) !== 123) {
@@ -570,7 +545,9 @@ async function planTsconfig(root: string): Promise<InitChange | undefined> {
       path: INIT_TSCONFIG_FILE,
       kind: 'create',
       before: '',
-      after: useVolar ? INIT_VOLAR_TSCONFIG_TEMPLATE : INIT_TSCONFIG_TEMPLATE,
+      after: useVolar
+        ? addVolarPluginEntry(INIT_TSCONFIG_TEMPLATE, INIT_VOLAR_PLUGIN)
+        : INIT_TSCONFIG_TEMPLATE,
     };
   }
   let after = addExtendsEntry(existing, INIT_TSCONFIG_EXTENDS);

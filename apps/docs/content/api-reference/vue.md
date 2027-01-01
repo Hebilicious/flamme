@@ -2,7 +2,7 @@
 slug: "vue"
 package: "@flamme-graphql/vue"
 subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing, @flamme-graphql/vue/volar"
-exports: 160
+exports: 156
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -1443,7 +1443,6 @@ interface VolarCodeInformation {
       };
   readonly semantic?: boolean;
   readonly verification?: boolean;
-  readonly completion?: boolean;
 }
 ```
 
@@ -1486,7 +1485,6 @@ interface VolarSfcLike {
 ```ts
 interface VolarEmbeddedFileLike {
   readonly id: string;
-  readonly lang: string;
   content: VolarCodeSegment[];
 }
 ```
@@ -1515,45 +1513,6 @@ interface VolarLanguagePluginInstance {
 
 ```ts
 type FlammeVolarPlugin = (ctx?: unknown) => VolarLanguagePluginInstance;
-```
-
-### `ExtractedSfcFragment`
-
-`interface` · `src/volar.ts`
-
-```ts
-interface ExtractedSfcFragment {
-  readonly name: string;
-  readonly blockName: string;
-  readonly nameStart: number;
-  readonly nameEnd: number;
-}
-```
-
-### `isGraphqlFragmentBlock`
-
-`function` · `src/volar.ts`
-
-```ts
-function isGraphqlFragmentBlock(block: VolarCustomBlockLike): boolean;
-```
-
-### `extractSfcFragments`
-
-`function` · `src/volar.ts`
-
-```ts
-function extractSfcFragments(sfc: VolarSfcLike): readonly ExtractedSfcFragment[];
-```
-
-### `buildFragmentDeclarationSegments`
-
-`function` · `src/volar.ts`
-
-```ts
-function buildFragmentDeclarationSegments(
-  fragments: readonly ExtractedSfcFragment[],
-): VolarCodeSegment[];
 ```
 
 ### `flammeVolarPlugin`

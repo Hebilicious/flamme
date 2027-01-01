@@ -5,9 +5,8 @@
 
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -19,7 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { flamme } from '@flamme-graphql/vite';
 
 import { run } from '../src/index.js';
-import { coreIsBuilt } from './fixture.js';
+import { coreIsBuilt, createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -33,21 +32,11 @@ const VUE35_PKG_PATH = realpathSync(VUE_TSC_V3_REQUIRE.resolve('vue-35/package.j
 const VUE35_PKG_DIR = dirname(VUE35_PKG_PATH);
 const VUE35_SCOPED_DIR = join(dirname(VUE35_PKG_DIR), '@vue');
 
-const tempDirs: string[] = [];
+const fixtures: CliFixture[] = [];
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  await Promise.all(fixtures.splice(0).map((project) => project.dispose()));
 });
-
-async function writeFiles(root: string, files: Readonly<Record<string, string>>): Promise<void> {
-  await Promise.all(
-    Object.entries(files).map(async ([rel, text]) => {
-      const target = join(root, rel);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, text, 'utf8');
-    }),
-  );
-}
 
 async function runVueTsc(
   tsconfigPath: string,
@@ -79,14 +68,14 @@ async function runVueTsc(
   }
 }
 
-describe.runIf(coreIsBuilt)(
+describe.runIf(coreIsBuilt())(
   'Vue 3.5 + TS 5.9 Volar end-to-end (init -> generate -> vue-tsc -> vite build)',
   () => {
     it('initializes, generates, typechecks under vue-tsc (TS 5.9), and builds cleanly under Vite', async () => {
-      const root = await mkdtemp(join(tmpdir(), 'flamme-volar-e2e-'));
-      tempDirs.push(root);
-
-      await writeFiles(root, {
+      const project = await createFixture({
+        'server/schema.graphql': null,
+        'flamme.config.ts': null,
+        'src/Info.gql': null,
         'package.json': JSON.stringify(
           {
             name: 'vue35-volar-e2e',
@@ -178,28 +167,24 @@ describe.runIf(coreIsBuilt)(
           '',
         ].join('\n'),
       });
+      fixtures.push(project);
 
-      const vueTarget = join(root, 'node_modules/@flamme-graphql/vue');
+      await project.linkCore();
+      const vueTarget = join(project.root, 'node_modules/@flamme-graphql/vue');
       await mkdir(vueTarget, { recursive: true });
       await cp(join(REPO_ROOT, 'packages/vue/package.json'), join(vueTarget, 'package.json'));
       await cp(join(REPO_ROOT, 'packages/vue/dist'), join(vueTarget, 'dist'), { recursive: true });
       await symlink(
         join(REPO_ROOT, 'packages/runtime'),
-        join(root, 'node_modules/@flamme-graphql/runtime'),
+        join(project.root, 'node_modules/@flamme-graphql/runtime'),
       );
-      await symlink(
-        join(REPO_ROOT, 'packages/core'),
-        join(root, 'node_modules/@flamme-graphql/core'),
-      );
-      await symlink(VUE35_PKG_DIR, join(root, 'node_modules/vue'));
-      await symlink(VUE35_SCOPED_DIR, join(root, 'node_modules/@vue'));
-      await symlink(TS5_PKG_DIR, join(root, 'node_modules/typescript'));
+      await symlink(VUE35_PKG_DIR, join(project.root, 'node_modules/vue'));
+      await symlink(VUE35_SCOPED_DIR, join(project.root, 'node_modules/@vue'));
+      await symlink(TS5_PKG_DIR, join(project.root, 'node_modules/typescript'));
 
-      const installedVue: unknown = JSON.parse(
-        await readFile(join(root, 'node_modules/vue/package.json'), 'utf8'),
-      );
+      const installedVue: unknown = JSON.parse(await project.read('node_modules/vue/package.json'));
       const installedTs: unknown = JSON.parse(
-        await readFile(join(root, 'node_modules/typescript/package.json'), 'utf8'),
+        await project.read('node_modules/typescript/package.json'),
       );
       expect(
         typeof installedVue === 'object' && installedVue !== null
@@ -212,52 +197,26 @@ describe.runIf(coreIsBuilt)(
           : '',
       ).toMatch(/^5\.9\./u);
 
-      const out: string[] = [];
-      const err: string[] = [];
-      const io = {
-        cwd: root,
-        stdout: (line: string) => {
-          out.push(line);
-        },
-        stderr: (line: string) => {
-          err.push(line);
-        },
-      };
-
-      expect(await run(['init'], io)).toBe(0);
-      const tsconfigText = await readFile(join(root, 'tsconfig.json'), 'utf8');
-      expect(JSON.parse(tsconfigText)).toEqual({
+      expect(await run(['init'], project.io)).toBe(0);
+      expect(JSON.parse(await project.read('tsconfig.json'))).toEqual({
         extends: ['./.flamme/tsconfig.json'],
         vueCompilerOptions: {
           plugins: ['@flamme-graphql/vue/volar'],
         },
       });
 
-      await writeFile(
-        join(root, 'flamme.config.ts'),
-        [
-          "import { defineConfig } from '@flamme-graphql/core';",
-          'export default defineConfig({',
-          "  schemaPath: './schema.graphql',",
-          "  include: ['src/**/*.{vue,ts,gql,graphql}'],",
-          '});',
-          '',
-        ].join('\n'),
-        'utf8',
-      );
-
       const genRes = await execFileAsync(process.execPath, [CLI_BIN, 'generate'], {
-        cwd: root,
+        cwd: project.root,
         maxBuffer: 16 * 1024 * 1024,
       });
       expect(genRes.stderr).toBe('');
 
-      const tscResult = await runVueTsc(join(root, 'tsconfig.json'));
+      const tscResult = await runVueTsc(join(project.root, 'tsconfig.json'));
       expect(tscResult.output).toBe('');
       expect(tscResult.code).toBe(0);
 
       await viteBuild({
-        root,
+        root: project.root,
         logLevel: 'silent',
         plugins: [flamme({ virtual: false }), vue()],
         build: {
@@ -266,11 +225,11 @@ describe.runIf(coreIsBuilt)(
         },
       });
 
-      const assets = await readdir(join(root, 'dist/assets'));
+      const assets = await readdir(join(project.root, 'dist/assets'));
       const jsAssets = assets.filter((file) => file.endsWith('.js'));
       expect(jsAssets.length).toBeGreaterThan(0);
       const bundles = await Promise.all(
-        jsAssets.map((file) => readFile(join(root, 'dist/assets', file), 'utf8')),
+        jsAssets.map((file) => readFile(join(project.root, 'dist/assets', file), 'utf8')),
       );
       const combined = bundles.join('\n');
       expect(combined).toContain('ItemCard');
