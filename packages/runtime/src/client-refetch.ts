@@ -1,9 +1,4 @@
-/**
- * Modular client-side missing-field recovery and `@refetchable` fragment refetch capability.
- *
- * Extracted from `client.ts` so SPAs that never call `fetchMissingFields` or `refetchFragment`
- * ship 0 bytes of `MissingFieldBatcher` wiring or dynamic `./missing.js` imports.
- */
+/** Modular client-side missing-field recovery and `@refetchable` fragment refetch capability. */
 import type {
   Artifact,
   ArtifactKind,

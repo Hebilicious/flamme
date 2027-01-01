@@ -1,9 +1,4 @@
-/**
- * `@defer` read-path capability for `cache/read.ts` (§7.13).
- *
- * Extracted from the core selection walker so SPAs without `@defer` ship 0 bytes of deferred
- * branch evaluation, client-deferred marker tracking, and occurrence comparison code.
- */
+/** `@defer` read-path capability for `cache/read.ts` (§7.13). */
 import type { FragmentReference } from '../artifact.js';
 import type { DeferReadCapability } from '../capabilities.js';
 import { isClientDeferredReference, markClientDeferredReference } from '../deferred-lite.js';

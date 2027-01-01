@@ -759,21 +759,18 @@ export function resolveModularRuntimeCapabilities(
 const cacheCapabilitiesMap = new WeakMap<Cache, ResolvedCacheCapabilities>();
 const clientCapabilitiesMap = new WeakMap<Client, ResolvedRuntimeCapabilities>();
 
-/** Associates resolved capabilities with a `Cache` instance. */
 export function setCacheCapabilities(cache: Cache, capabilities: ResolvedCacheCapabilities): void {
   if (ANY_CACHE_CAP) {
     cacheCapabilitiesMap.set(cache, capabilities);
   }
 }
 
-/** Reads the resolved capabilities attached to a `Cache` instance. */
 export function cacheCapabilitiesOf(cache: Cache): ResolvedCacheCapabilities {
   return ANY_CACHE_CAP
     ? (cacheCapabilitiesMap.get(cache) ?? EMPTY_CACHE_CAPABILITIES)
     : EMPTY_CACHE_CAPABILITIES;
 }
 
-/** Associates resolved capabilities with a `Client` instance. */
 export function setClientCapabilities(
   client: Client,
   capabilities: ResolvedRuntimeCapabilities,
@@ -783,7 +780,6 @@ export function setClientCapabilities(
   }
 }
 
-/** Reads the resolved capabilities attached to a `Client` instance. */
 export function clientCapabilitiesOf(client: Client): ResolvedRuntimeCapabilities {
   return ANY_RUNTIME_CAP
     ? (clientCapabilitiesMap.get(client) ?? EMPTY_RUNTIME_CAPABILITIES)
@@ -795,7 +791,6 @@ export function isLoadingFrameFor(cache: Cache, value: unknown): value is Record
   return CAP_LOADING ? (cacheCapabilitiesOf(cache).loading?.isLoadingFrame(value) ?? false) : false;
 }
 
-/** Throws a clear actionable error when an application invokes a disabled capability method. */
 export function missingCapabilityError(capabilityName: string, method: string): Error {
   return new Error(
     `Cannot call ${method}: "${capabilityName}" capability is disabled on this modular instance.`,

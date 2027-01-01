@@ -2,9 +2,6 @@
  * Modular `@list` capability covering lazy `ListManager` installation, list reading, mixed-list
  * reconciliation, list writing, pagination bounds, mutation operations, and snapshot serialization
  * (§6.7, §6.8, §7.4).
- *
- * Extracted from `cache/index.ts`, `cache/read.ts`, `cache/write.ts`, and `plugins/mutation.ts` so
- * SPAs without `@list` ship 0 bytes of list-handling code or dynamic `./lists.js` imports.
  */
 import type {
   Artifact,

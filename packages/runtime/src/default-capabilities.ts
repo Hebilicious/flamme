@@ -1,11 +1,6 @@
 /**
  * Default full capability resolvers for direct `new Cache()`, `new Client()`, and `createClient()`
  * construction.
- *
- * Outside compiler-pruned browser production builds every capability defaults to enabled so all
- * existing callers and unit tests keep 100% identical behavior. When `@flamme-graphql/vite` defines
- * compile-time `__FLAMME_CAP_*__` booleans to `false` during a browser production build, Rollup /
- * Rolldown folds out the unused default capabilities and eliminates their modules completely.
  */
 import type { CacheConfig } from './cache.js';
 import { listsCapability } from './cache/lists-capability.js';

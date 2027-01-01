@@ -1,9 +1,4 @@
-/**
- * Modular client-side `@paginate` connection reading and page-fetching capability (§6.8, §7.3).
- *
- * Extracted from `client.ts` so SPAs without `@paginate` ship 0 bytes of connection/page-fetch
- * helpers and `NULL_PAGE_INFO`.
- */
+/** Modular client-side `@paginate` connection reading and page-fetching capability (§6.8, §7.3). */
 import type { Artifact, CachePolicy, FragmentReference, Variables } from './artifact.js';
 import type { ConnectionSnapshot } from './cache.js';
 import { NULL_PAGE_INFO } from './cache/page-lite.js';

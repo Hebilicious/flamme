@@ -1,9 +1,4 @@
-/**
- * Modular `@optimisticKey` stamping and layer remapping capability (§7.14).
- *
- * Extracted from `cache/index.ts` and `plugins/mutation.ts` so SPAs without `@optimisticKey` ship
- * 0 bytes of temporary-id stamping, key remapping, and dynamic `../optimistic.js` imports.
- */
+/** Modular `@optimisticKey` stamping and layer remapping capability (§7.14). */
 import { hasOptimisticKeys, type Artifact, type RecordId } from '../artifact.js';
 import type { CacheLayer } from '../cache.js';
 import type { CacheCapabilityHost, OptimisticCapability } from '../capabilities.js';
