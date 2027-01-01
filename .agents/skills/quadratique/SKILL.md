@@ -1,6 +1,8 @@
 ---
 name: quadratique
 description: Work with Quadratique, the issue tracker of this repository. Use before a session changes any file, when turning a plan or a PRD into issues, when picking, claiming or implementing work, when asking for a review, and after a merge.
+metadata:
+  internal: true
 ---
 
 # Quadratique

@@ -47,6 +47,11 @@ export function buildFlammeCatalog(): Catalog {
   catalog.target('mcp', {
     surfaces: ['mcp'],
     description: 'The MCP server served by flamme mcp for coding agents.',
+    options: {
+      mcp: {
+        skills: ['flamme'],
+      },
+    },
   });
 
   const diagnostic = catalog.type('Diagnostic', {

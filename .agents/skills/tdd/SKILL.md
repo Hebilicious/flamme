@@ -1,6 +1,8 @@
 ---
 name: tdd
 description: Test-driven development. Use when the user asks for TDD, a failing test, or red-green-refactor, or when a bug or behavior has a cheap local test seam.
+metadata:
+  internal: true
 ---
 
 # Test-Driven Development
