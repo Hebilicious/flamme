@@ -29,7 +29,7 @@ import {
   type Variables,
 } from '@flamme-graphql/runtime';
 
-import { isRecord, stableStringify } from '../keys.js';
+import { hashHeaderSignature, isRecord, stableStringify } from '../keys.js';
 
 /** Injection key for the per-app (per-request on the server) lite client. */
 export const FLAMME_LITE_KEY: InjectionKey<LiteClient> = /* @__PURE__ */ Symbol.for('flamme.lite');
@@ -101,7 +101,6 @@ export interface LiteClient {
   ): Promise<LiteQueryResult<TData>>;
   subscribe(key: string, listener: () => void): () => void;
   cacheKey(artifact: Artifact, variables?: Variables, options?: LiteRequestOptions): string;
-  generationOf(artifactHash: string): number;
   invalidate(artifact?: Artifact<'query'>): void;
   clearCache(): void;
   retain(handle: { dispose(): void }): () => void;
@@ -157,14 +156,6 @@ interface InFlightEntry {
 
 type ClientLifecycle = 'active' | 'disposed';
 
-/** `true` when an error represents an aborted fetch. */
-export function isLiteAbortError(error: unknown): boolean {
-  return (
-    (error instanceof Error && error.name === 'AbortError') ||
-    (isRecord(error) && error['name'] === 'AbortError')
-  );
-}
-
 /** Extracts valid GraphQL response errors from a thrown rejection, or wraps the error message. */
 export function normalizeLiteErrors(error: unknown): readonly GraphQLResponseError[] {
   if (Array.isArray(error)) {
@@ -192,17 +183,6 @@ export function normalizeLiteErrors(error: unknown): readonly GraphQLResponseErr
     return [{ message: error['message'] }];
   }
   return [{ message: String(error) }];
-}
-
-function hashHeaderSignature(input: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < input.length; i += 1) {
-    const code = input.charCodeAt(i);
-    h1 = Math.imul(h1 ^ code, 0x01000193);
-    h2 = Math.imul(h2 ^ code, 0x85ebca6b);
-  }
-  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 function mergeScalarCodecs(
@@ -402,7 +382,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
         source: 'network',
       };
     } catch (error) {
-      if (isLiteAbortError(error) || controller.signal.aborted) {
+      if (controller.signal.aborted) {
         throw error;
       }
       return {
@@ -519,34 +499,31 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     }
 
     const genAtStart = generationOf(artifact.hash);
-    const useDedupe = policy !== 'NetworkOnly';
-    if (useDedupe) {
+    const fetchAndSettle = (controller: AbortController): Promise<LiteQueryResult<TData>> => {
+      const seq = ++writeSeq;
+      return runNetwork<TData>(artifact, marshalled, queryOptions, controller).then((result) =>
+        controller.signal.aborted
+          ? result
+          : settleNetworkResult(artifact, marshalled, queryOptions, key, result, genAtStart, seq),
+      );
+    };
+
+    if (policy !== 'NetworkOnly') {
       let existingFlight = inFlight.get(key);
       if (existingFlight === undefined) {
-        const seq = ++writeSeq;
         const controller = new AbortController();
-        const promise = runNetwork<TData>(artifact, marshalled, queryOptions, controller).then(
+        const clearFlight = (): void => {
+          if (inFlight.get(key) === created) {
+            inFlight.delete(key);
+          }
+        };
+        const promise = fetchAndSettle(controller).then(
           (result) => {
-            if (inFlight.get(key) === created) {
-              inFlight.delete(key);
-            }
-            if (!controller.signal.aborted) {
-              return settleNetworkResult(
-                artifact,
-                marshalled,
-                queryOptions,
-                key,
-                result,
-                genAtStart,
-                seq,
-              );
-            }
+            clearFlight();
             return result;
           },
           (error: unknown) => {
-            if (inFlight.get(key) === created) {
-              inFlight.delete(key);
-            }
+            clearFlight();
             throw error;
           },
         );
@@ -568,26 +545,13 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
       }
     }
 
-    const seq = ++writeSeq;
     const controller = new AbortController();
     const onAbort = (): void => {
       controller.abort();
     };
     queryOptions?.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const result = await runNetwork<TData>(artifact, marshalled, queryOptions, controller);
-      if (!controller.signal.aborted) {
-        return settleNetworkResult(
-          artifact,
-          marshalled,
-          queryOptions,
-          key,
-          result,
-          genAtStart,
-          seq,
-        );
-      }
-      return result;
+      return await fetchAndSettle(controller);
     } finally {
       queryOptions?.signal?.removeEventListener('abort', onAbort);
     }
@@ -690,9 +654,6 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     }
     lifecycle = 'disposed';
     clearGeneration += 1;
-    for (const entry of inFlight.values()) {
-      entry.controller.abort();
-    }
     inFlight.clear();
     for (const controller of Array.from(activeControllers)) {
       controller.abort();
@@ -714,7 +675,6 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     mutate,
     subscribe,
     cacheKey,
-    generationOf,
     invalidate,
     clearCache,
     retain,

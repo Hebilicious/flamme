@@ -36,6 +36,7 @@ import {
   useLiteClient,
   type LiteCachePolicy,
   type LiteClient,
+  type LiteQueryResult,
   type LiteRequestOptions,
 } from './client.js';
 
@@ -138,9 +139,18 @@ export function useQuery<A extends Artifact<'query'>>(
   let nextRequestId = 0;
   let inFlightPromise: Promise<void> = Promise.resolve();
   let hasFetched = false;
-  let currentKey = client.cacheKey(document, initialVars, requestOptions);
   let lastVarsSignature = stableStringify(initialVars);
   let unsubscribeCache: (() => void) | null = null;
+
+  function applyResult(result: LiteQueryResult<TData>, fetching = false): void {
+    view.value = {
+      data: result.data,
+      errors: result.errors,
+      fetching,
+      stale: result.stale,
+      source: result.source,
+    };
+  }
 
   function enabled(): boolean {
     return toValue(options?.enabled) ?? true;
@@ -168,20 +178,27 @@ export function useQuery<A extends Artifact<'query'>>(
 
   function subscribeCacheKey(key: string): void {
     unsubscribeCache?.();
-    currentKey = key;
     unsubscribeCache = client.subscribe(key, () => {
       if (state.kind === 'disposed') {
         return;
       }
-      const next = client.readQuery<TData>(document, variablesRef.value ?? {}, requestOptions);
-      view.value = {
-        data: next.data,
-        errors: next.errors,
-        fetching: state.kind === 'fetching',
-        stale: next.stale,
-        source: next.source,
-      };
+      applyResult(
+        client.readQuery<TData>(document, variablesRef.value ?? {}, requestOptions),
+        state.kind === 'fetching',
+      );
     });
+  }
+
+  function syncVariables(next: Variables | null): boolean {
+    const nextVars = next ?? {};
+    const nextSignature = stableStringify(nextVars);
+    if (nextSignature === lastVarsSignature) {
+      return false;
+    }
+    lastVarsSignature = nextSignature;
+    variablesRef.value = next;
+    subscribeCacheKey(client.cacheKey(document, nextVars, requestOptions));
+    return true;
   }
 
   function execute(policyOverride?: LiteCachePolicy, isAuto = false): Promise<void> {
@@ -205,37 +222,19 @@ export function useQuery<A extends Artifact<'query'>>(
     }
 
     if (isAuto && !fetchOnMount && !hasFetched) {
-      view.value = {
-        data: seed.data,
-        errors: seed.errors,
-        fetching: false,
-        stale: seed.stale,
-        source: seed.source,
-      };
+      applyResult(seed);
       return Promise.resolve();
     }
 
     if (policy === 'CacheOnly') {
       abortActive();
-      view.value = {
-        data: seed.data,
-        errors: seed.errors,
-        fetching: false,
-        stale: seed.stale,
-        source: seed.source,
-      };
+      applyResult(seed);
       return Promise.resolve();
     }
 
     if (policy === 'CacheOrNetwork' && seed.data !== null && !seed.stale) {
       abortActive();
-      view.value = {
-        data: seed.data,
-        errors: seed.errors,
-        fetching: false,
-        stale: false,
-        source: 'cache',
-      };
+      applyResult({ ...seed, stale: false, source: 'cache' });
       return Promise.resolve();
     }
 
@@ -266,7 +265,6 @@ export function useQuery<A extends Artifact<'query'>>(
       source: visibleSource,
     };
 
-    const genAtStart = client.generationOf(document.hash);
     const networkPolicy: LiteCachePolicy = policy === 'CacheAndNetwork' ? 'NetworkOnly' : policy;
     const settled = client
       .query<TData>(document, {
@@ -282,28 +280,7 @@ export function useQuery<A extends Artifact<'query'>>(
             return undefined;
           }
           state = { kind: 'idle' };
-          if (client.generationOf(document.hash) !== genAtStart) {
-            const fresh = client.readQuery<TData>(
-              document,
-              variablesRef.value ?? {},
-              requestOptions,
-            );
-            view.value = {
-              data: fresh.data,
-              errors: fresh.errors,
-              fetching: false,
-              stale: fresh.stale,
-              source: fresh.source,
-            };
-            return undefined;
-          }
-          view.value = {
-            data: outcome.data,
-            errors: outcome.errors,
-            fetching: false,
-            stale: outcome.stale,
-            source: outcome.source,
-          };
+          applyResult(outcome);
           return undefined;
         },
         (error: unknown) => {
@@ -311,28 +288,12 @@ export function useQuery<A extends Artifact<'query'>>(
             return undefined;
           }
           state = { kind: 'idle' };
-          if (client.generationOf(document.hash) !== genAtStart) {
-            const fresh = client.readQuery<TData>(
-              document,
-              variablesRef.value ?? {},
-              requestOptions,
-            );
-            view.value = {
-              data: fresh.data,
-              errors: fresh.errors,
-              fetching: false,
-              stale: fresh.stale,
-              source: fresh.source,
-            };
-            return undefined;
-          }
-          view.value = {
+          applyResult({
             data: null,
             errors: normalizeLiteErrors(error),
-            fetching: false,
             stale: false,
             source: 'network',
-          };
+          });
           return undefined;
         },
       );
@@ -341,23 +302,14 @@ export function useQuery<A extends Artifact<'query'>>(
     return settled;
   }
 
-  subscribeCacheKey(currentKey);
+  subscribeCacheKey(client.cacheKey(document, initialVars, requestOptions));
 
   const stopVariables = watch(
     () => (variables === undefined ? null : readVariables(variables)),
     (next) => {
-      if (state.kind === 'disposed') {
-        return;
+      if (state.kind !== 'disposed' && syncVariables(next)) {
+        void execute(undefined, true);
       }
-      const nextVars = next ?? {};
-      const nextSignature = stableStringify(nextVars);
-      if (nextSignature === lastVarsSignature) {
-        return;
-      }
-      lastVarsSignature = nextSignature;
-      variablesRef.value = next;
-      subscribeCacheKey(client.cacheKey(document, nextVars, requestOptions));
-      void execute(undefined, true);
     },
     { deep: true, flush: 'pre' },
   );
@@ -376,14 +328,7 @@ export function useQuery<A extends Artifact<'query'>>(
         return;
       }
       if (variables !== undefined) {
-        const latest = readVariables(variables);
-        const latestVars = latest ?? {};
-        const latestSignature = stableStringify(latestVars);
-        if (latestSignature !== lastVarsSignature) {
-          lastVarsSignature = latestSignature;
-          variablesRef.value = latest;
-          subscribeCacheKey(client.cacheKey(document, latestVars, requestOptions));
-        }
+        syncVariables(readVariables(variables));
       }
       void execute(undefined, true);
     },

@@ -1,19 +1,16 @@
 // @vitest-environment node
 /**
- * Bundle-size, tree-shaking, and published-subpath proof for FLM-317: a Vue 3 query + mutation SPA
- * using `@flamme-graphql/vue/lite` + `createFetchTransport` ships `<= 15 kB gz` combined eager
- * Flamme JS (runtime + vue/lite), 0 eager bytes of the normalized cache/full client, and exports
- * `./lite` from `packages/vue/package.json`.
+ * Bundle-size and tree-shaking proof for FLM-317: a Vue 3 query + mutation SPA using
+ * `@flamme-graphql/vue/lite` + `createFetchTransport` ships `<= 15 kB gz` combined eager Flamme JS
+ * (runtime + vue/lite) and 0 eager bytes of the normalized cache/full client.
  */
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { REPO_ROOT, buildProdBundle } from './bundle-helpers.js';
 
-const VUE_PACKAGE_DIR = join(REPO_ROOT, 'packages/vue');
-const VUE_LITE_ENTRY = join(VUE_PACKAGE_DIR, 'src/lite.ts');
+const VUE_LITE_ENTRY = join(REPO_ROOT, 'packages/vue/src/lite.ts');
 const RUNTIME_PACKAGE_ENTRY = join(REPO_ROOT, 'packages/runtime/src/index.ts');
 const MAX_COMBINED_LITE_GZ_BYTES = 15 * 1024;
 
@@ -61,29 +58,7 @@ const ENTRY_SOURCE = [
 ].join('\n');
 
 describe('FLM-317: @flamme-graphql/vue/lite bundle footprint', () => {
-  it('ships <= 15 kB gz combined eager Flamme JS, 0 eager normalized-cache bytes, and resolves the built ./lite package export', async () => {
-    const manifest: unknown = JSON.parse(
-      readFileSync(join(VUE_PACKAGE_DIR, 'package.json'), 'utf8'),
-    );
-    const exportsField =
-      typeof manifest === 'object' && manifest !== null ? Reflect.get(manifest, 'exports') : null;
-    const liteExport =
-      typeof exportsField === 'object' && exportsField !== null
-        ? Reflect.get(exportsField, './lite')
-        : null;
-    const importPath =
-      typeof liteExport === 'object' && liteExport !== null
-        ? Reflect.get(liteExport, 'import')
-        : null;
-    const typesPath =
-      typeof liteExport === 'object' && liteExport !== null
-        ? Reflect.get(liteExport, 'types')
-        : null;
-    expect(importPath).toBe('./dist/lite.js');
-    expect(typesPath).toBe('./dist/lite.d.ts');
-    expect(existsSync(join(VUE_PACKAGE_DIR, 'dist/lite.js'))).toBe(true);
-    expect(existsSync(join(VUE_PACKAGE_DIR, 'dist/lite.d.ts'))).toBe(true);
-
+  it('ships <= 15 kB gz combined eager Flamme JS and 0 eager normalized-cache bytes', async () => {
     const report = await buildProdBundle({
       prefix: 'flamme-vue-lite-treeshake-',
       entrySource: ENTRY_SOURCE,

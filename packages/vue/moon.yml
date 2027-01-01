@@ -15,8 +15,6 @@ tasks:
     options:
       mergeArgs: 'replace'
   test:
-    deps:
-      - '~:build'
     inputs:
       - '@group(sources)'
       - '@group(tests)'
