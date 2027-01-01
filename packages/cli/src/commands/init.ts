@@ -404,7 +404,13 @@ function findDirectPropertyValue(
       continue;
     }
     const valStart = skipJsonSpace(text, i + 1);
+    if (valStart >= objectEnd) {
+      return lastValueEnd === undefined ? {} : { lastValueEnd };
+    }
     const valEnd = skipJsonValue(text, valStart, objectEnd);
+    if (valEnd <= valStart) {
+      return lastValueEnd === undefined ? {} : { lastValueEnd };
+    }
     if (key === propertyName) {
       return { found: { start: valStart, end: valEnd, keyIndex: keyStart } };
     }
@@ -424,6 +430,9 @@ function appendJsonArrayEntry(
   indentUnit: string,
 ): string {
   const closeBracket = arrayEnd - 1;
+  if (closeBracket <= arrayStart || text.charCodeAt(closeBracket) !== 93) {
+    return text;
+  }
   let i = arrayStart + 1;
   let lastElemEnd: number | undefined;
   while (i < closeBracket) {
@@ -436,6 +445,9 @@ function appendJsonArrayEntry(
       continue;
     }
     const elemEnd = skipJsonValue(text, i, closeBracket);
+    if (elemEnd <= i) {
+      return text;
+    }
     if (text.charCodeAt(i) === 34 && text.slice(i + 1, elemEnd - 1) === entry) {
       return text;
     }

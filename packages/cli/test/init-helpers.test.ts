@@ -220,5 +220,8 @@ describe('addVolarPluginEntry', () => {
     expect(withCommentPreserved).toContain('/* temporarily disabled */');
     expect(withCommentPreserved).toContain(`"${INIT_VOLAR_PLUGIN}"`);
     expect(addVolarPluginEntry(withCommentPreserved)).toBe(withCommentPreserved);
+
+    const malformedArray = '{"vueCompilerOptions":{"plugins":[}}';
+    expect(addVolarPluginEntry(malformedArray)).toBe(malformedArray);
   });
 });
