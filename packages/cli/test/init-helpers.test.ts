@@ -214,5 +214,11 @@ describe('addVolarPluginEntry', () => {
     expect(updatedArray).not.toContain('// keep this comment,');
     expect(updatedArray).toContain(`"${INIT_VOLAR_PLUGIN}"`);
     expect(addVolarPluginEntry(updatedArray)).toBe(updatedArray);
+
+    const commentOnlyArray = `{\n  "vueCompilerOptions": {\n    "plugins": [/* temporarily disabled */]\n  }\n}\n`;
+    const withCommentPreserved = addVolarPluginEntry(commentOnlyArray);
+    expect(withCommentPreserved).toContain('/* temporarily disabled */');
+    expect(withCommentPreserved).toContain(`"${INIT_VOLAR_PLUGIN}"`);
+    expect(addVolarPluginEntry(withCommentPreserved)).toBe(withCommentPreserved);
   });
 });

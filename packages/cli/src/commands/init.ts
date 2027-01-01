@@ -463,9 +463,17 @@ function appendJsonArrayEntry(
   const literal = `"${entry}"`;
   const multiline = text.slice(arrayStart, arrayEnd).includes('\n');
   if (lastElemEnd === undefined) {
-    return multiline
-      ? `${text.slice(0, arrayStart + 1)}\n${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`
-      : `${text.slice(0, arrayStart + 1)}${literal}${text.slice(closeBracket)}`;
+    const interior = text.slice(arrayStart + 1, closeBracket);
+    if (interior.trim().length === 0) {
+      return multiline
+        ? `${text.slice(0, arrayStart + 1)}\n${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`
+        : `${text.slice(0, arrayStart + 1)}${literal}${text.slice(closeBracket)}`;
+    }
+    if (multiline) {
+      const prefix = interior.endsWith('\n') ? interior : `${interior.trimEnd()}\n`;
+      return `${text.slice(0, arrayStart + 1)}${prefix}${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`;
+    }
+    return `${text.slice(0, arrayStart + 1)}${interior.trimEnd()} ${literal}${text.slice(closeBracket)}`;
   }
 
   const afterLast = skipJsonSpace(text, lastElemEnd);

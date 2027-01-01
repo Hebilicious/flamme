@@ -25,7 +25,7 @@ pnpm add -D @flamme-graphql/vite @flamme-graphql/content-mapper @flamme-graphql/
 
 # Vue 3.5 + TypeScript 5.x / 6.x (vue-tsc / Volar)
 pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue vue-router graphql
-pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core vue-tsc typescript
+pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core vue-tsc typescript@^5.9.0
 ```
 
 ::: tip Optional packages
