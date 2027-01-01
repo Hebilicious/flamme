@@ -394,20 +394,12 @@ function walkCovered(
           ? null
           : listsCap.readKnownListIds(
               {
-                config: cache.config,
                 storage: cache.storage,
-                get lists() {
-                  return cache.lists;
-                },
                 listsIfLoaded: listsCap.getManagerIfLoaded({
                   cache,
                   markRecordsDirty: () => {},
                   markDirty: () => [],
-                  notifyClear: () => {},
                 }),
-                stale: cache.stale,
-                fragments: new Map(),
-                staleTime: cache.config.staleTime ?? 'infinite',
               },
               spec.list.name,
             );

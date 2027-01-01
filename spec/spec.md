@@ -1,9 +1,11 @@
 # `flamme` — design specification
 
-Status: definitive design for the PoC at `apps/pokedex`. Binding decisions live in `spec/decisions.md`
-(cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y). Every claim about
-Houdini's behaviour is sourced from `research/*.md` with a report-section anchor. Terms that carry a
-precise meaning in this document are defined in `spec/glossary.md`.
+Status: frozen v1/alpha point-in-time design archive (originally drafted for the PoC at `apps/pokedex`).
+Live behavior, APIs, CLI/MCP capabilities, and error codes are owned by `apps/docs/content/`,
+`packages/cli/src/acidcatgen/flamme.acidcat.json`, and the source code. Binding decisions live in
+`spec/decisions.md` (cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y).
+Every claim about Houdini's behaviour is sourced from `research/*.md` with a report-section anchor.
+Terms that carry a precise meaning in this document are defined in `spec/glossary.md`.
 
 Conventions used below:
 
@@ -1939,8 +1941,8 @@ semantic and never sorted.
 ├── ambient.d.ts          # module declarations for .gql/.graphql imports (by basename or shortest unique trailing path)
 ├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
 ├── runtime/
-│   ├── index.ts          # re-export of @flamme-graphql/runtime + generated cacheKeys/defaultKeys/
-│   │                     #   snapshotScope/runtimeCapabilities/capabilities constants and version stamps
+│   ├── index.ts          # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
+│   │                     #   and the compiler/runtime version stamps
 │   └── selection.ts      # zero-dependency compact selection helpers (`_sel`, `_sf`) imported by artifacts
 ├── artifacts/
 │   ├── Info.ts
@@ -2472,26 +2474,6 @@ not re-declared here.
 
 `createClient(config)` is the constructor function equivalent and is what the Vue plugin calls. `Client`
 never touches `window`, so it runs under Node unchanged (REQ-3.4, REQ-2.9).
-
-Optional `Cache` and `Client` subsystems sit behind modular capability hooks (`CacheCapabilities` /
-`RuntimeCapabilities`): SSR snapshot/streaming serialization (`snapshotCapability`,
-`packages/runtime/src/cache/snapshot.ts`), `@loading` frame synthesis (`loadingCapability`), `@defer`/`@stream`
-(`deferReadCapability`, `clientDeferCapability`), `@required` bubbling (`requiredReadCapability`), `@list`
-(`listsCapability`), `@paginate` (`pagesCapability`, `clientPagesCapability`), `@optimisticKey`
-(`optimisticCapability`), custom scalar codecs (`scalarsCapability`), embedded value-object merging
-(`embeddedMergeCapability`), fragment refetch/missing-field recovery (`clientRefetchCapability`),
-subscriptions (`clientSubscriptionsCapability`), and focus/reconnect refresh (`windowRefetchCapability`).
-Direct `new Cache()`, `new Client()`, and `createClient()` default to every capability enabled for backward
-compatibility, while `createModularCache()` and `createModularClient()` start with no optional capabilities
-installed.
-
-The Rust compiler analyzes every compiled document and `flamme.config.ts` to emit `runtimeCapabilities`
-(a boolean manifest of detected GraphQL features) and `capabilities` (a pre-wired `RuntimeCapabilities`
-object containing only the detected hooks) in `.flamme/runtime/index.ts` and `virtual:flamme/runtime`.
-During browser production builds, `@flamme-graphql/vite` combines that manifest with a source scan for
-runtime-only features (`snapshot`, `windowRefetch`, `apq`) and injects compile-time `FLAMME_CAP_*`
-defines so Rollup and Rolldown statically drop unused `Client` and `Cache` subsystems without manual
-configuration (configurable or opt-out via `flamme({ capabilities })`).
 
 ### 5.2 The plugin pipeline
 
@@ -4978,7 +4960,7 @@ flamme callCapability <id> [input]                                           # c
 | `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), quick-fix code actions (`textDocument/codeAction`), and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` tools plus the bundled offline `flamme` downstream skill (`options.mcp.skills: ["flamme"]`, `skill://flamme/SKILL.md` and `skill://flamme/references/<topic>.md`) over MCP stdio (MCP revision `2026-07-28` `server/discover`, `resources/list`, `resources/read`, and `io.modelcontextprotocol/skills` `skills/list` / `skills/get`) |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

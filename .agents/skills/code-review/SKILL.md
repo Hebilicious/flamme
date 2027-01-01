@@ -1,6 +1,8 @@
 ---
 name: code-review
 description: "Review Implementation work before it leaves the authoring session: before every human QA handoff. Use at `$implement`'s Review state."
+metadata:
+  internal: true
 ---
 
 # Code review

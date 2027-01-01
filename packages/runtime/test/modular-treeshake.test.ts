@@ -23,16 +23,7 @@ import { Cache, createModularCache } from '../src/cache.js';
 import { deferReadCapability } from '../src/cache/read-defer.js';
 import { loadingCapability } from '../src/cache/read-loading.js';
 import { requiredReadCapability } from '../src/cache/read-required.js';
-import {
-  hasSerializedCacheChanges,
-  hydrateCache,
-  hydrateCacheJSON,
-  hydrateCacheMissing,
-  serializeCache,
-  serializeCacheChanges,
-  serializeCacheJSON,
-  snapshotCapability,
-} from '../src/cache/snapshot.js';
+import { snapshotCapability } from '../src/cache/snapshot.js';
 import { Client, createClient, createModularClient } from '../src/index.js';
 import { isClientDeferredReference } from '../src/deferred-lite.js';
 import { isPending } from '../src/loading.js';
@@ -311,26 +302,26 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
       selection,
       data: { user: { id: '1', name: 'Ada' } },
     });
-    expect(hasSerializedCacheChanges(withSnap)).toBe(true);
-    const changes = serializeCacheChanges(withSnap);
+    expect(withSnap.hasSerializedChanges()).toBe(true);
+    const changes = withSnap.serializeChanges();
     expect(changes.full).toBe(true);
-    const snapshot = serializeCache(withSnap);
-    const encoded = serializeCacheJSON(withSnap);
+    const snapshot = withSnap.serialize();
+    const encoded = withSnap.serializeJSON();
 
     const target = createModularCache({ capabilities: { snapshot: snapshotCapability } });
-    hydrateCache(target, snapshot);
+    target.hydrate(snapshot);
     expect(target.read<{ user: { id: string; name: string } }>({ selection }).data).toEqual({
       user: { id: '1', name: 'Ada' },
     });
 
     const jsonTarget = createModularCache({ capabilities: { snapshot: snapshotCapability } });
-    hydrateCacheJSON(jsonTarget, encoded);
+    jsonTarget.hydrateJSON(encoded);
     expect(jsonTarget.read<{ user: { id: string; name: string } }>({ selection }).data).toEqual({
       user: { id: '1', name: 'Ada' },
     });
 
     const missingTarget = createModularCache({ capabilities: { snapshot: snapshotCapability } });
-    hydrateCacheMissing(missingTarget, snapshot);
+    missingTarget.hydrateMissing(snapshot);
     expect(missingTarget.read<{ user: { id: string; name: string } }>({ selection }).data).toEqual({
       user: { id: '1', name: 'Ada' },
     });

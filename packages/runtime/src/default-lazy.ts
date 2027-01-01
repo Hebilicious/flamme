@@ -110,36 +110,8 @@ function mergePending<T>(batches: readonly PendingBatch<T>[] | undefined): Recor
 
 const pendingLists = new WeakMap<Cache, PendingBatch<SerializedList>[]>();
 
-function loadedLists(): ListsCapability | null {
-  return loaded?.listsCapability ?? null;
-}
-
-function loadedPages(): PagesCapability | null {
-  return loaded?.pagesCapability ?? null;
-}
-
-function loadedOptimistic(): OptimisticCapability | null {
-  return loaded?.optimisticCapability ?? null;
-}
-
-function loadedClientDefer(): ClientDeferCapability | null {
-  return loaded?.clientDeferCapability ?? null;
-}
-
-function loadedClientPages(): ClientPagesCapability | null {
-  return loaded?.clientPagesCapability ?? null;
-}
-
-function loadedClientRefetch(): ClientRefetchCapability | null {
-  return loaded?.clientRefetchCapability ?? null;
-}
-
-function loadedWindowRefetch(): WindowRefetchCapability | null {
-  return loaded?.windowRefetchCapability ?? null;
-}
-
 function listsCap(host: CacheCapabilityHost): ListsCapability | null {
-  const cap = loadedLists();
+  const cap = loaded?.listsCapability ?? null;
   if (cap === null) {
     return null;
   }
@@ -234,7 +206,7 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
     if (!artifactHasLists(artifact)) {
       return;
     }
-    const cap = loadedLists();
+    const cap = loaded?.listsCapability ?? null;
     if (cap === null) {
       throw new Error(LIST_UNLOADED_MSG);
     }
@@ -245,15 +217,15 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
   listNameOf,
   listIDOf,
   readKnownListIds: (ctx, name, top) => {
-    const cap = loadedLists();
+    const cap = loaded?.listsCapability ?? null;
     return cap !== null ? cap.readKnownListIds(ctx, name, top) : storedIds(ctx.storage, name, top);
   },
   readListField: (...a) => {
-    const cap = loadedLists();
+    const cap = loaded?.listsCapability ?? null;
     return cap !== null ? cap.readListField(...a) : readFallbackList(...a);
   },
   readInlineListField: (helpers, spec, value, ownerId, prev) => {
-    const cap = loadedLists();
+    const cap = loaded?.listsCapability ?? null;
     if (cap !== null) {
       return cap.readInlineListField(helpers, spec, value, ownerId, prev);
     }
@@ -283,23 +255,23 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
     return readFallbackList(helpers, spec, ownerId, prev);
   },
   recordConnectionList: (...a) => {
-    loadedLists()?.recordConnectionList(...a);
+    loaded?.listsCapability?.recordConnectionList(...a);
   },
   seedMembership: (...a) => {
-    loadedLists()?.seedMembership(...a);
+    loaded?.listsCapability?.seedMembership(...a);
   },
   reconcileOffsetPage: (...a) => {
-    loadedLists()?.reconcileOffsetPage(...a);
+    loaded?.listsCapability?.reconcileOffsetPage(...a);
   },
   forgetSite: (...a) => {
-    loadedLists()?.forgetSite(...a);
+    loaded?.listsCapability?.forgetSite(...a);
   },
   forgetEmbeddedLists: (...a) => {
-    loadedLists()?.forgetEmbeddedLists(...a);
+    loaded?.listsCapability?.forgetEmbeddedLists(...a);
   },
-  mergeDirection: (...a) => loadedLists()?.mergeDirection(...a) ?? null,
-  mergeScalar: (h, s, b, v) => loadedLists()?.mergeScalar(h, s, b, v) ?? v,
-  mergeLinkArray: (h, s, b, t) => loadedLists()?.mergeLinkArray(h, s, b, t) ?? [...t],
+  mergeDirection: (...a) => loaded?.listsCapability?.mergeDirection(...a) ?? null,
+  mergeScalar: (h, s, b, v) => loaded?.listsCapability?.mergeScalar(h, s, b, v) ?? v,
+  mergeLinkArray: (h, s, b, t) => loaded?.listsCapability?.mergeLinkArray(h, s, b, t) ?? [...t],
   removeRecord: (h, ...r) => {
     listsCap(h)?.removeRecord(h, ...r);
   },
@@ -347,14 +319,14 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
   },
   clear: (host) => {
     pendingLists.delete(host.cache);
-    loadedLists()?.clear(host);
+    loaded?.listsCapability?.clear(host);
   },
 });
 
 const pendingPages = new WeakMap<Cache, PendingBatch<SerializedPage>[]>();
 
 function pagesCap(host: CacheCapabilityHost): PagesCapability | null {
-  const cap = loadedPages();
+  const cap = loaded?.pagesCapability ?? null;
   if (cap === null) {
     return null;
   }
@@ -415,14 +387,14 @@ export const lazyPagesCapability: PagesCapability = /* @__PURE__ */ Object.freez
   },
   clear: (host) => {
     pendingPages.delete(host.cache);
-    loadedPages()?.clear(host);
+    loaded?.pagesCapability?.clear(host);
   },
 });
 
 /** Lazy `@optimisticKey` capability facade for browser production builds. */
 export const lazyOptimisticCapability: OptimisticCapability =
   /* @__PURE__ */ Object.freeze<OptimisticCapability>({
-    remapOptimistic: (...a) => loadedOptimistic()?.remapOptimistic(...a) ?? false,
+    remapOptimistic: (...a) => loaded?.optimisticCapability?.remapOptimistic(...a) ?? false,
     prepareAndStamp: (artifact, optimistic, apply, waitBeforeApply) => {
       if (!hasOptimisticKeys(artifact)) {
         if (waitBeforeApply !== undefined) {
@@ -434,7 +406,7 @@ export const lazyOptimisticCapability: OptimisticCapability =
         apply({ data: optimistic, sites: [] });
         return undefined;
       }
-      const existing = loadedOptimistic();
+      const existing = loaded?.optimisticCapability ?? null;
       if (existing !== null) {
         return existing.prepareAndStamp(artifact, optimistic, apply, waitBeforeApply);
       }
@@ -446,7 +418,7 @@ export const lazyOptimisticCapability: OptimisticCapability =
       );
     },
     remapKeys: (...a) => {
-      loadedOptimistic()?.remapKeys(...a);
+      loaded?.optimisticCapability?.remapKeys(...a);
     },
   });
 
@@ -487,7 +459,7 @@ function drainAllPendingDefer(cap: ClientDeferCapability | null): void {
 }
 
 function deferCap(client: Client): ClientDeferCapability | null {
-  const cap = loadedClientDefer();
+  const cap = loaded?.clientDeferCapability ?? null;
   if (cap === null) {
     return null;
   }
@@ -542,8 +514,6 @@ function deferSub(client: Client, attach: (cap: ClientDeferCapability) => () => 
 export const lazyClientDeferCapability: ClientDeferCapability =
   /* @__PURE__ */ Object.freeze<ClientDeferCapability>({
     trackerIfActive: (c) => deferCap(c)?.trackerIfActive(c) ?? null,
-    getTrackerSync: (c) => deferCap(c)?.getTrackerSync(c) ?? null,
-    ensureTracker: async (c) => (await loadDefer(c)).ensureTracker(c),
     subscribeStreamed: (c, l) => deferSub(c, (cap) => cap.subscribeStreamed(c, l)),
     initialState: initialDeferredState,
     cacheInitialState: () => NO_DEFERRED,
@@ -649,12 +619,12 @@ export const lazyClientDeferCapability: ClientDeferCapability =
     clear: (c) => {
       pendingDefer.delete(c);
       pendingDeferClients.delete(c);
-      loadedClientDefer()?.clear(c);
+      loaded?.clientDeferCapability?.clear(c);
     },
     dispose: (c) => {
       pendingDefer.delete(c);
       pendingDeferClients.delete(c);
-      loadedClientDefer()?.dispose(c);
+      loaded?.clientDeferCapability?.dispose(c);
     },
   });
 
@@ -662,7 +632,7 @@ export const lazyClientDeferCapability: ClientDeferCapability =
 export const lazyClientPagesCapability: ClientPagesCapability =
   /* @__PURE__ */ Object.freeze<ClientPagesCapability>({
     readConnection: (c, a, v) => {
-      const existing = loadedClientPages();
+      const existing = loaded?.clientPagesCapability ?? null;
       return existing !== null
         ? existing.readConnection(c, a, v)
         : {
@@ -702,10 +672,10 @@ export const lazyClientRefetchCapability: ClientRefetchCapability =
       return cap.refetchFragment(c, ...r);
     },
     reset: (c) => {
-      loadedClientRefetch()?.reset(c);
+      loaded?.clientRefetchCapability?.reset(c);
     },
     dispose: (c) => {
-      loadedClientRefetch()?.dispose(c);
+      loaded?.clientRefetchCapability?.dispose(c);
     },
   });
 
@@ -740,7 +710,7 @@ export const lazyWindowRefetchCapability: WindowRefetchCapability =
           if (!wants()) {
             return;
           }
-          const existing = loadedWindowRefetch();
+          const existing = loaded?.windowRefetchCapability ?? null;
           if (existing !== null) {
             delegate = existing.create(options);
             delegate.sync();

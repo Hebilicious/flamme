@@ -104,16 +104,7 @@ export type {
   SnapshotCapability,
   WindowRefetchCapability,
 } from './capabilities.js';
-export {
-  hydrateCache,
-  hydrateCacheJSON,
-  hydrateCacheMissing,
-  hasSerializedCacheChanges,
-  serializeCache,
-  serializeCacheChanges,
-  serializeCacheJSON,
-  snapshotCapability,
-} from './cache/snapshot.js';
+export { snapshotCapability } from './cache/snapshot.js';
 export { loadingCapability } from './cache/read-loading.js';
 export { deferReadCapability } from './cache/read-defer.js';
 export { requiredReadCapability } from './cache/read-required.js';
