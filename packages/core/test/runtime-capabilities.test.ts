@@ -258,5 +258,12 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
         specs,
       ),
     ).toBe(false);
+    expect(
+      hasRuntimeModuleImport(
+        'src/CommentedScript.vue',
+        "<!-- <script>import '$flamme'</script> -->\n<template><div><!-- <script lang=\"ts\">import { cacheKeys } from 'virtual:flamme/runtime'</script> --></div></template>",
+        specs,
+      ),
+    ).toBe(false);
   });
 });

@@ -7,6 +7,8 @@
  */
 import { parseSync } from 'oxc-parser';
 
+import { analyzeVueSfc } from './sfc.js';
+
 /** The 14 runtime capabilities detected statically from GraphQL documents and `flamme.config.ts`. */
 export interface ProjectRuntimeCapabilities {
   readonly abstract: boolean;
@@ -113,6 +115,7 @@ export function mergeProjectRuntimeCapabilities(
 }
 
 const DECLARATION_FILE_RE = /\.d\.[cm]?ts$/u;
+const HTML_COMMENT_RE = /<!--[\s\S]*?-->/gu;
 const VUE_SCRIPT_BLOCK_RE = /<script\b([^>]*)>([\s\S]*?)<\/script>/giu;
 const SCRIPT_LANG_RE = /\blang\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/iu;
 
@@ -178,17 +181,28 @@ export function hasRuntimeModuleImport(
     return false;
   }
   if (relativePath.endsWith('.vue')) {
-    for (const match of source.matchAll(VUE_SCRIPT_BLOCK_RE)) {
-      const attrs = match[1] ?? '';
-      const script = match[2] ?? '';
-      const langMatch = SCRIPT_LANG_RE.exec(attrs);
-      const lang = (langMatch?.[1] ?? langMatch?.[2] ?? langMatch?.[3] ?? 'js').toLowerCase();
-      const ext = lang === 'ts' || lang === 'tsx' || lang === 'jsx' ? lang : 'js';
-      if (hasRuntimeModuleImportInScript(`${relativePath}.${ext}`, script, specifiers)) {
-        return true;
+    try {
+      const analysis = analyzeVueSfc(source, relativePath);
+      for (const block of analysis.scripts) {
+        if (hasRuntimeModuleImportInScript(`${relativePath}.${block.lang}`, block.content, specifiers)) {
+          return true;
+        }
       }
+      return false;
+    } catch {
+      const withoutComments = source.replace(HTML_COMMENT_RE, '');
+      for (const match of withoutComments.matchAll(VUE_SCRIPT_BLOCK_RE)) {
+        const attrs = match[1] ?? '';
+        const script = match[2] ?? '';
+        const langMatch = SCRIPT_LANG_RE.exec(attrs);
+        const lang = (langMatch?.[1] ?? langMatch?.[2] ?? langMatch?.[3] ?? 'js').toLowerCase();
+        const ext = lang === 'ts' || lang === 'tsx' || lang === 'jsx' ? lang : 'js';
+        if (hasRuntimeModuleImportInScript(`${relativePath}.${ext}`, script, specifiers)) {
+          return true;
+        }
+      }
+      return false;
     }
-    return false;
   }
   return hasRuntimeModuleImportInScript(relativePath, source, specifiers);
 }
