@@ -1,6 +1,8 @@
 ---
 name: testing
 description: Govern repository tests and evidence. Use for any task involving tests, fixtures, property tests, fuzzing, models, browser evidence, test infrastructure, performance, or verification.
+metadata:
+  internal: true
 ---
 
 # Testing

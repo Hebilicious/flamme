@@ -1,6 +1,8 @@
 ---
 name: no-comments
 description: "Spawn Comment Sicko to delete disallowed comments against AGENTS.md's strict comment rule (keeping only JSDoc/Rust doc blocks and tool directives), audit comment-only sweeps, and fix what deleted comments excused. Use before Review, when asked to remove or audit comments, or for a comment-only sweep."
+metadata:
+  internal: true
 ---
 
 # No comments
@@ -23,7 +25,7 @@ two kinds of comment are allowed, and nothing else:
 Every other comment (`//` explanations, `/* ... */` notes, commented-out code,
 section banners, change history, trailing inline comments) is deleted, never
 reworded. Code, names, types, and structure carry the meaning; a rule that needs
-prose belongs in `spec/spec.md` or `apps/docs/content/`, while declaration or
+prose belongs in `apps/docs/content/`, while declaration or
 module documentation belongs in a JSDoc or Rust doc block.
 
 ## Scope
@@ -105,8 +107,8 @@ is protected by the keep-list rather than skipping its whole file.
      delete a dead path, drop an unused parameter, use the real API, remove an
      unjustified suppression together with fixing the underlying bug, type
      error, or coverage gap, or rename the symbol so the deleted comment is
-     unnecessary. Move any public rule that needs prose to `spec/spec.md` or
-     `apps/docs/content/`, and put declaration or module documentation in a
+     unnecessary. Move any public rule that needs prose to `apps/docs/content/`,
+     and put declaration or module documentation in a
      JSDoc or Rust doc block. When a fix needs a new shape, sketch it once for
      the accepted set with [`$codebase-design`](../codebase-design/SKILL.md),
      then implement the smallest root-cause fix in scope and remove every

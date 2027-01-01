@@ -1,6 +1,8 @@
 ---
 name: blind-docs-eval
 description: Run repeatable, strictly blind multi-model evaluations of Flamme's live docs and `llms.txt` to track adoption readiness and progress after issues land. Use when asked to re-run the blind docs evals, evaluate `llms.txt` or docs quality from an external perspective, or measure progress across launch blockers.
+metadata:
+  internal: true
 ---
 
 # Blind docs eval

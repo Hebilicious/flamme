@@ -1,6 +1,8 @@
 ---
 name: show-me-your-work
 description: "Keep a decision log for long, unattended, or multi-phase work so a human can audit it afterwards. Use for hillclimbs, overnight or autonomous runs, and any task the human will review after stepping away."
+metadata:
+  internal: true
 ---
 
 # Show me your work
