@@ -16,7 +16,7 @@ For each removed comment (`git diff <base> -- <file>`; the original is
      `///`/`//!` doc block, or an allowed tool directive). Restore it cleanly
      within that allowed form.
    - **Document**: prose deleted because it used a disallowed `//` or `/* ... */`
-     form. Name its exact destination: `spec/spec.md` or `apps/docs/content/`
+     form. Name its exact destination: `apps/docs/content/`
      for a public rule that needs prose, or a declaration/module JSDoc or Rust
      `///`/`//!` doc block for declaration or module documentation.
    - **Encode**: a fact about Flamme's code that the code does not show, which

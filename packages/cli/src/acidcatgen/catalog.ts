@@ -5235,7 +5235,14 @@ export const application = {
       "surfaces": [
         "mcp"
       ],
-      "description": "The MCP server served by flamme mcp for coding agents."
+      "description": "The MCP server served by flamme mcp for coding agents.",
+      "options": {
+        "mcp": {
+          "skills": [
+            "flamme"
+          ]
+        }
+      }
     }
   }
 } as const;

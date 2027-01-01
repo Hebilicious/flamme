@@ -11,6 +11,7 @@ packages/core/native/
 packages/core/npm/*/*.node
 packages/core/npm/*/*.wasm
 packages/cli/native/
+packages/cli/src/generated/
 
 .vite/
 *.log

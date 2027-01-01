@@ -1,9 +1,11 @@
 # `flamme` — design specification
 
-Status: definitive design for the PoC at `apps/pokedex`. Binding decisions live in `spec/decisions.md`
-(cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y). Every claim about
-Houdini's behaviour is sourced from `research/*.md` with a report-section anchor. Terms that carry a
-precise meaning in this document are defined in `spec/glossary.md`.
+Status: frozen v1/alpha point-in-time design archive (originally drafted for the PoC at `apps/pokedex`).
+Live behavior, APIs, CLI/MCP capabilities, and error codes are owned by `apps/docs/content/`,
+`packages/cli/src/acidcatgen/flamme.acidcat.json`, and the source code. Binding decisions live in
+`spec/decisions.md` (cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y).
+Every claim about Houdini's behaviour is sourced from `research/*.md` with a report-section anchor.
+Terms that carry a precise meaning in this document are defined in `spec/glossary.md`.
 
 Conventions used below:
 
@@ -4958,7 +4960,7 @@ flamme callCapability <id> [input]                                           # c
 | `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
 | `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), quick-fix code actions (`textDocument/codeAction`), and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` tools plus the bundled offline `flamme` downstream skill (`options.mcp.skills: ["flamme"]`, `skill://flamme/SKILL.md` and `skill://flamme/references/<topic>.md`) over MCP stdio (MCP revision `2026-07-28` `server/discover`, `resources/list`, `resources/read`, and `io.modelcontextprotocol/skills` `skills/list` / `skills/get`) |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

@@ -1,6 +1,8 @@
 ---
 name: doc-review
 description: "Review Documentation work before its human QA handoff: skills, `AGENTS.md`, `CLAUDE.md`, `spec/`, ADRs, and comments. Use at `$implement`'s Doc-review state."
+metadata:
+  internal: true
 ---
 
 # Doc review
@@ -24,8 +26,9 @@ One reviewer, one lane, before the human sees the change.
    > that contradict another instruction, sit beside the one they should replace,
    > or leave a stale reference behind. Find wording an agent could misread, and
    > anything the request did not ask for. Check each new or changed doc against
-   > the rules of `AGENTS.md`: check `spec/spec.md` and `spec/glossary.md`, no
-   > unasked or unreviewed decisions and no code/spec duplication in
+   > the rules of `AGENTS.md`: check `apps/docs/content/` and `spec/glossary.md`
+   > (`spec/spec.md` is a frozen v1/alpha archive), no
+   > unasked or unreviewed decisions and no code/docs duplication in
    > `spec/decisions.md`, preserve captured research in `research/`, and verify
    > generated documentation against its source. Report each problem with its
    > file:line and evidence. No findings is a valid review.

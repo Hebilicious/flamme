@@ -1,10 +1,16 @@
 import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join, resolve as resolvePath } from 'node:path';
 import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { skill as parseSkill } from '@acid-cat/core-ts/skills';
+import { MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION_KEY } from '@acid-cat/spec-ts';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { run } from '../src/index.js';
+import { flammeSkill } from '../src/generated/skill-bundle.js';
 import { createFixture, type CliFixture } from './fixture.js';
 
 const execFileAsync = promisify(execFile);
@@ -413,6 +419,137 @@ describe('flamme mcp', () => {
       });
     } finally {
       process.stdout.write = originalWrite;
+    }
+  });
+
+  it('serves the bundled downstream flamme skill over MCP resources/list, resources/read, and skills/* offline', async () => {
+    const tmpBase = resolvePath(fileURLToPath(new URL('../../../.tmp', import.meta.url)));
+    await mkdir(tmpBase, { recursive: true });
+    const isolatedDir = await mkdtemp(join(tmpBase, 'flamme-mcp-skill-'));
+    const modernMeta = { [MCP_PROTOCOL_VERSION_KEY]: MCP_PROTOCOL_VERSION };
+    try {
+      const responses = await callMcp(isolatedDir, [
+        { jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: modernMeta } },
+        { jsonrpc: '2.0', id: 2, method: 'resources/list', params: { _meta: modernMeta } },
+        {
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'resources/read',
+          params: { _meta: modernMeta, uri: 'skill://flamme/SKILL.md' },
+        },
+        {
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'resources/read',
+          params: { _meta: modernMeta, uri: 'skill://flamme/references/getting-started.md' },
+        },
+        {
+          jsonrpc: '2.0',
+          id: 5,
+          method: 'resources/read',
+          params: { _meta: modernMeta, uri: 'skill://flamme/references/does-not-exist.md' },
+        },
+        { jsonrpc: '2.0', id: 6, method: 'skills/list', params: { _meta: modernMeta } },
+        {
+          jsonrpc: '2.0',
+          id: 7,
+          method: 'skills/get',
+          params: { _meta: modernMeta, uri: 'skill://flamme/SKILL.md' },
+        },
+      ]);
+
+      const discoverResult = responses.find((msg) => msg.id === 1)?.result;
+      expect(discoverResult?.['capabilities']).toMatchObject({
+        resources: {},
+        extensions: { 'io.modelcontextprotocol/skills': {} },
+      });
+
+      const resources = responses.find((msg) => msg.id === 2)?.result?.['resources'];
+      expect(Array.isArray(resources)).toBe(true);
+      expect(resources).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            uri: 'skill://flamme/SKILL.md',
+            name: 'flamme',
+            mimeType: 'text/markdown',
+          }),
+          expect.objectContaining({
+            uri: 'skill://flamme/references/getting-started.md',
+            name: 'references/getting-started.md',
+            mimeType: 'text/markdown',
+          }),
+          expect.objectContaining({
+            uri: 'skill://flamme/references/agents-and-ci.md',
+            name: 'references/agents-and-ci.md',
+            mimeType: 'text/markdown',
+          }),
+          expect.objectContaining({
+            uri: 'skill://flamme/references/fragments.md',
+            name: 'references/fragments.md',
+            mimeType: 'text/markdown',
+          }),
+        ]),
+      );
+
+      const skillDir = resolvePath(
+        fileURLToPath(new URL('../../../skills/flamme', import.meta.url)),
+      );
+      const diskSkillMd = await readFile(join(skillDir, 'SKILL.md'), 'utf8');
+      const bundledGettingStarted = flammeSkill.files['references/getting-started.md'];
+      expect(typeof bundledGettingStarted).toBe('string');
+      expect(bundledGettingStarted).toContain('# Getting started');
+
+      const parsedDiskSkill = parseSkill({ 'SKILL.md': diskSkillMd });
+      expect(parsedDiskSkill.frontmatter).toEqual(flammeSkill.frontmatter);
+
+      const skillRead = responses.find((msg) => msg.id === 3)?.result;
+      expect(skillRead).toMatchObject({
+        resultType: 'complete',
+        contents: [
+          {
+            uri: 'skill://flamme/SKILL.md',
+            mimeType: 'text/markdown',
+            text: diskSkillMd,
+          },
+        ],
+      });
+
+      const topicRead = responses.find((msg) => msg.id === 4)?.result;
+      expect(topicRead).toMatchObject({
+        resultType: 'complete',
+        contents: [
+          {
+            uri: 'skill://flamme/references/getting-started.md',
+            mimeType: 'text/markdown',
+            text: bundledGettingStarted,
+          },
+        ],
+      });
+
+      const missingRead = responses.find((msg) => msg.id === 5);
+      expect(missingRead?.error).toMatchObject({ code: -32602 });
+
+      const skillsList = responses.find((msg) => msg.id === 6)?.result?.['skills'];
+      expect(skillsList).toEqual([
+        expect.objectContaining({
+          uri: 'skill://flamme/SKILL.md',
+          frontmatter: expect.objectContaining({ name: 'flamme' }),
+          resources: expect.arrayContaining([
+            expect.objectContaining({
+              uri: 'skill://flamme/SKILL.md',
+              digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+            }),
+          ]),
+        }),
+      ]);
+
+      const skillGet = responses.find((msg) => msg.id === 7)?.result?.['skill'];
+      expect(skillGet).toMatchObject({
+        uri: 'skill://flamme/SKILL.md',
+        frontmatter: expect.objectContaining({ name: 'flamme' }),
+      });
+    } finally {
+      await rm(isolatedDir, { recursive: true, force: true });
     }
   });
 });

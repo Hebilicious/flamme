@@ -1,6 +1,8 @@
 ---
 name: statechart
 description: "Check a TLA+ model of a system that moves between states, such as a product flow, a protocol, or a service, using Rust's everystate, and draw it as a Mermaid statechart. Use for /statechart, or to show a bug as a path through states."
+metadata:
+  internal: true
 ---
 
 # Statechart

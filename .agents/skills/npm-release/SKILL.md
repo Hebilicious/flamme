@@ -2,6 +2,8 @@
 name: npm-release
 description: |
   Releases and publishes the npm packages of Flamme (`@flamme-graphql/*`): Kazix change notes and release pull requests (`kazix.pkl`), the `.github/workflows/release.yml` workflow, npm Trusted Publishing (OIDC) and SLSA provenance, adding a new npm package, fixing a failed publish, and handling npm 2FA with `npm-totp`. Use when releasing, when a release workflow fails, when adding or bootstrapping an npm package, when checking a trusted publisher, or when editing `kazix.pkl` or `.github/workflows/release.yml`.
+metadata:
+  internal: true
 ---
 
 # npm releases
