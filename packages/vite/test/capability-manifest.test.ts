@@ -26,7 +26,6 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'vue/server-renderer';
 
 import { flamme, type FlammePluginOptions } from '../src/index.js';
-import { createPluginState, runConfig, runConfigResolved } from '../src/actions.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TMP_ROOT = join(REPO_ROOT, '.tmp');
@@ -648,8 +647,11 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
           'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
           'src/main.ts': [
             "import { Client, isPending } from '@flamme-graphql/runtime';",
+            "import type { RuntimeCapabilities } from 'virtual:flamme/runtime';",
+            '// import("virtual:flamme/runtime")',
             'export async function runProbe() {',
-            '  const note = "virtual:flamme/runtime";',
+            '  const example = "import(\'virtual:flamme/runtime\')";',
+            '  const unusedType: RuntimeCapabilities | undefined = undefined;',
             '  const client = new Client({',
             "    fetch: async () => ({ data: { user: { id: '1', name: 'Direct' } } }),",
             '  });',
@@ -661,7 +663,7 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             '    },',
             '    loading: true,',
             '  }).data;',
-            '  return { note, loadingWorked: isPending(frame?.name) };',
+            '  return { example, hasType: unusedType === undefined, loadingWorked: isPending(frame?.name) };',
             '}',
           ].join('\n'),
         },
@@ -671,9 +673,31 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
       ).toBeGreaterThan(0);
       const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
       expect(await callProbe(mod, 'runProbe')).toEqual({
-        note: 'virtual:flamme/runtime',
+        example: "import('virtual:flamme/runtime')",
+        hasType: true,
         loadingWorked: true,
       });
+    });
+
+    await withProdDir('flamme-flm316-multiline-import-', async (dir) => {
+      const stats = await buildSpaFixture({
+        dir,
+        files: {
+          'schema.graphql': BASE_SCHEMA,
+          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+          'src/main.ts': [
+            "import { createClient } from '@flamme-graphql/runtime';",
+            'import {',
+            '  cacheKeys,',
+            '  defaultKeys,',
+            "} from 'virtual:flamme/runtime';",
+            "import UserQuery from './UserQuery.gql';",
+            'Reflect.set(globalThis, "__flammeMultiline", () => createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys }).query(UserQuery, { variables: { id: "1" } }));',
+          ].join('\n'),
+        },
+      });
+      expect(stats.allModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0).toBe(0);
+      expect(stats.allModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBe(0);
     });
 
     await withProdDir('flamme-flm316-pkg-hydrate-', async (dir) => {
@@ -723,40 +747,103 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
     });
   }, 60_000);
 
-  it('clears stale FLAMME_CAP_* defines when configResolved moves root to a different directory', async () => {
+  it('clears stale top-level and environment FLAMME_CAP_* defines when another plugin moves Vite root', async () => {
     await withProdDir('flamme-flm316-root-a-', async (dirA) => {
       await withProdDir('flamme-flm316-root-b-', async (dirB) => {
-        for (const dir of [dirA, dirB]) {
-          mkdirSync(join(dir, 'src'), { recursive: true });
-          writeFileSync(join(dir, 'schema.graphql'), BASE_SCHEMA, 'utf8');
-          writeFileSync(
-            join(dir, 'src/UserQuery.gql'),
-            'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
-            'utf8',
-          );
-          writeFileSync(
-            join(dir, 'src/main.ts'),
-            "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
-            'utf8',
-          );
-        }
-        const state = createPluginState({
-          config: { schemaPath: './schema.graphql', include: ['src/**/*.{ts,gql}'] },
-        });
-        const configResult = await runConfig(state, { root: dirA }, { command: 'build' });
-        const defines: Record<string, unknown> = { ...configResult.define };
-        expect(defines['FLAMME_CAP_LOADING']).toBe('false');
+        mkdirSync(join(dirA, 'src'), { recursive: true });
+        writeFileSync(join(dirA, 'schema.graphql'), BASE_SCHEMA, 'utf8');
+        writeFileSync(
+          join(dirA, 'src/UserQuery.gql'),
+          'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+          'utf8',
+        );
+        writeFileSync(
+          join(dirA, 'src/main.ts'),
+          "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+          'utf8',
+        );
 
-        await runConfigResolved(state, {
-          root: dirB,
-          command: 'build',
-          isProduction: true,
-          plugins: [],
-          logger: { warn: () => {}, info: () => {} },
-          define: defines,
+        mkdirSync(join(dirB, 'src'), { recursive: true });
+        writeFileSync(join(dirB, 'schema.graphql'), BASE_SCHEMA, 'utf8');
+        writeFileSync(
+          join(dirB, 'src/UserQuery.gql'),
+          'query UserQuery($id: ID!) @loading { user(id: $id) { id name @loading } }\n',
+          'utf8',
+        );
+        writeFileSync(
+          join(dirB, 'src/main.ts'),
+          [
+            "import { createClient, isPending } from '@flamme-graphql/runtime';",
+            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
+            "import UserQuery from './UserQuery.gql';",
+            'export async function runProbe() {',
+            '  const client = createClient({',
+            "    fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),",
+            '    keys: cacheKeys,',
+            '    defaultKeys,',
+            '  });',
+            "  const frame = client.cache.read<{ user?: { name?: unknown } }>({ selection: UserQuery.selection, variables: { id: '1' }, loading: true }).data;",
+            '  return { loadingWorked: isPending(frame?.user?.name) };',
+            '}',
+          ].join('\n'),
+          'utf8',
+        );
+
+        const result = await build({
+          root: dirA,
+          configFile: false,
+          logLevel: 'silent',
+          mode: 'production',
+          environments: {
+            client: {
+              define: { __CUSTOM_CLIENT_ENV__: '"yes"' },
+            },
+          },
+          plugins: [
+            {
+              name: 'flamme-workspace-resolve',
+              enforce: 'pre',
+              resolveId(id) {
+                if (id === '@flamme-graphql/runtime') {
+                  return RUNTIME_ENTRY;
+                }
+                return null;
+              },
+            },
+            ...flamme({
+              config: { schemaPath: './schema.graphql', include: ['src/**/*.{ts,gql}'] },
+            }),
+            {
+              name: 'move-root-to-b',
+              config() {
+                return { root: dirB };
+              },
+            },
+          ],
+          build: {
+            outDir: 'dist',
+            write: true,
+            minify: true,
+            modulePreload: false,
+            target: 'esnext',
+            rollupOptions: {
+              input: join(dirB, 'src/main.ts'),
+              preserveEntrySignatures: 'allow-extension',
+            },
+          },
         });
-        expect(defines['FLAMME_CAP_LOADING']).toBeUndefined();
-        expect(state.buildPreparation.status).toBe('idle');
+        const output = Array.isArray(result) ? result[0]! : result;
+        if (!('output' in output)) {
+          throw new Error('Expected RollupOutput from Vite build');
+        }
+        const entryChunk = output.output.find((item) => item.type === 'chunk' && item.isEntry);
+        if (entryChunk === undefined || entryChunk.type !== 'chunk') {
+          throw new Error('Expected entry chunk');
+        }
+        const mod: unknown = await import(
+          pathToFileURL(join(dirB, 'dist', entryChunk.fileName)).href
+        );
+        expect(await callProbe(mod, 'runProbe')).toEqual({ loadingWorked: true });
       });
     });
   }, 30_000);

@@ -64,6 +64,10 @@ export interface ResolvedConfigLike {
   readonly logger: { warn(message: string): void; info(message: string): void };
   /** Resolved compile-time defines, cleared if `root` moved after early `config()` preparation. */
   readonly define?: Record<string, unknown>;
+  /** Resolved Vite 6+/8 per-environment configs, whose `define` maps are also cleared on root move. */
+  readonly environments?: Readonly<
+    Record<string, { readonly define?: Record<string, unknown> } | undefined>
+  >;
 }
 
 /** Minimal resolver context used when remapping stale `config`-hook alias paths. */

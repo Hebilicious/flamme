@@ -43,13 +43,159 @@ const SOURCE_SCAN_EXCLUDE = [
 
 const SNAPSHOT_USAGE_RE =
   /\b(?:hydrate|hydrateJSON|hydrateMissing|hydrateCache|hydrateCacheJSON|hydrateCacheMissing|serialize|serializeJSON|serializeChanges|hasSerializedChanges|serializeCache|serializeCacheJSON|serializeCacheChanges|hasSerializedCacheChanges|applyStreamDelta|applyStreamPatch|createSsrStream|trackSsrStreamList|snapshotCapability|createSSRApp|createLocalStore|createLocal|FLAMME_STATE|__FLAMME_STATE__)\b|@flamme-graphql\/(?:local|nuxt)\b|\blocal\s*:/u;
-const VIRTUAL_RUNTIME_IMPORT_RE =
-  /(?:^|[;\n])\s*import\s+(?!type\b)(?:[^;\n'"]+\s+from\s+)?['"](?:virtual:flamme\/runtime|\$flamme(?:\/runtime)?)['"]|\bimport\s*\(\s*['"](?:virtual:flamme\/runtime|\$flamme(?:\/runtime)?)['"]\s*\)/mu;
 const DECLARATION_FILE_RE = /\.d\.[cm]?ts$/u;
+const VUE_SCRIPT_RE = /<script\b[^>]*>([\s\S]*?)<\/script>/giu;
+const VIRTUAL_RUNTIME_SPECIFIERS = new Set([
+  'virtual:flamme/runtime',
+  '$flamme',
+  '$flamme/runtime',
+]);
 const WINDOW_REFETCH_USAGE_RE =
   /\b(?:refetchOnFocus|refetchOnWindowFocus|refetchOnReconnect|windowRefetchCapability)\b/u;
 const APQ_USAGE_RE =
   /\b(?:persistedQueries|persistedQuery|preferGetForQueries|isPersistedQueryMiss)\b/u;
+
+type LexToken =
+  | { readonly kind: 'ident'; readonly value: string }
+  | { readonly kind: 'string'; readonly value: string }
+  | { readonly kind: 'punct'; readonly value: string };
+
+/** Minimal JS/TS lexer that skips comments and string bodies so import checks ignore non-code text. */
+function lexJsTokens(source: string): LexToken[] {
+  const tokens: LexToken[] = [];
+  let index = 0;
+  const len = source.length;
+  while (index < len) {
+    const ch = source[index]!;
+    if (ch <= ' ') {
+      index += 1;
+      continue;
+    }
+    if (ch === '/' && source[index + 1] === '/') {
+      index += 2;
+      while (index < len && source[index] !== '\n') {
+        index += 1;
+      }
+      continue;
+    }
+    if (ch === '/' && source[index + 1] === '*') {
+      index += 2;
+      while (index < len && !(source[index] === '*' && source[index + 1] === '/')) {
+        index += 1;
+      }
+      index += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      index += 1;
+      let value = '';
+      while (index < len && source[index] !== quote) {
+        if (source[index] === '\\' && index + 1 < len) {
+          value += source[index + 1]!;
+          index += 2;
+          continue;
+        }
+        value += source[index]!;
+        index += 1;
+      }
+      index += 1;
+      tokens.push({ kind: 'string', value });
+      continue;
+    }
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_' || ch === '$') {
+      const start = index;
+      index += 1;
+      while (index < len) {
+        const next = source[index]!;
+        if (
+          (next >= 'a' && next <= 'z') ||
+          (next >= 'A' && next <= 'Z') ||
+          (next >= '0' && next <= '9') ||
+          next === '_' ||
+          next === '$'
+        ) {
+          index += 1;
+        } else {
+          break;
+        }
+      }
+      tokens.push({ kind: 'ident', value: source.slice(start, index) });
+      continue;
+    }
+    tokens.push({ kind: 'punct', value: ch });
+    index += 1;
+  }
+  return tokens;
+}
+
+/** Syntax-aware check for non-type static or dynamic imports of `virtual:flamme/runtime` or `$flamme`. */
+function hasVirtualRuntimeImportInScript(script: string): boolean {
+  const tokens = lexJsTokens(script);
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    if (token.kind !== 'ident' || token.value !== 'import') {
+      continue;
+    }
+    const prev = i > 0 ? tokens[i - 1] : undefined;
+    if (prev?.kind === 'punct' && prev.value === '.') {
+      continue;
+    }
+    const next = tokens[i + 1];
+    if (next === undefined) {
+      break;
+    }
+    if (next.kind === 'punct' && next.value === '(') {
+      const arg = tokens[i + 2];
+      if (arg?.kind === 'string' && VIRTUAL_RUNTIME_SPECIFIERS.has(arg.value)) {
+        return true;
+      }
+      continue;
+    }
+    if (next.kind === 'string') {
+      if (VIRTUAL_RUNTIME_SPECIFIERS.has(next.value)) {
+        return true;
+      }
+      continue;
+    }
+    if (next.kind === 'ident' && next.value === 'type') {
+      const afterType = tokens[i + 2];
+      if (afterType === undefined || afterType.kind !== 'ident' || afterType.value !== 'from') {
+        continue;
+      }
+    }
+    for (let j = i + 1; j < tokens.length; j += 1) {
+      const cursor = tokens[j]!;
+      if (cursor.kind === 'punct' && cursor.value === ';') {
+        break;
+      }
+      if (cursor.kind === 'ident' && cursor.value === 'from') {
+        const spec = tokens[j + 1];
+        if (spec?.kind === 'string' && VIRTUAL_RUNTIME_SPECIFIERS.has(spec.value)) {
+          return true;
+        }
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+/** Checks whether a JS/TS/Vue source file imports `virtual:flamme/runtime` or `$flamme` at runtime. */
+function hasVirtualRuntimeImport(relativePath: string, source: string): boolean {
+  if (DECLARATION_FILE_RE.test(relativePath)) {
+    return false;
+  }
+  if (relativePath.endsWith('.vue')) {
+    for (const match of source.matchAll(VUE_SCRIPT_RE)) {
+      if (hasVirtualRuntimeImportInScript(match[1] ?? '')) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return hasVirtualRuntimeImportInScript(source);
+}
 
 const DEFINE_MAP: ReadonlyArray<readonly [keyof BuildRuntimeCapabilities, string]> = [
   ['snapshot', 'FLAMME_CAP_SNAPSHOT'],
@@ -159,11 +305,7 @@ async function detectSourceCapabilities(config: ResolvedConfig): Promise<{
     if (text === undefined) {
       continue;
     }
-    if (
-      !usesVirtualRuntime &&
-      !DECLARATION_FILE_RE.test(entry.relative) &&
-      VIRTUAL_RUNTIME_IMPORT_RE.test(text)
-    ) {
+    if (!usesVirtualRuntime && hasVirtualRuntimeImport(entry.relative, text)) {
       usesVirtualRuntime = true;
     }
     if (!snapshot && SNAPSHOT_USAGE_RE.test(text)) {

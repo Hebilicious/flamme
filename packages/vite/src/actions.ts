@@ -308,13 +308,21 @@ export async function runConfigResolved(
     (plugin) => plugin.name === 'vize' || plugin.name.startsWith('vize:'),
   );
   const resolvedRoot = resolve(config.root);
-  if (
-    state.buildPreparation.status === 'ready' &&
-    state.buildPreparation.root !== resolvedRoot &&
-    config.define !== undefined
-  ) {
-    for (const key of state.buildPreparation.injectedDefines) {
-      Reflect.deleteProperty(config.define, key);
+  if (state.buildPreparation.status === 'ready' && state.buildPreparation.root !== resolvedRoot) {
+    const staleKeys = state.buildPreparation.injectedDefines;
+    if (config.define !== undefined) {
+      for (const key of staleKeys) {
+        Reflect.deleteProperty(config.define, key);
+      }
+    }
+    if (config.environments !== undefined) {
+      for (const envConfig of Object.values(config.environments)) {
+        if (envConfig?.define !== undefined) {
+          for (const key of staleKeys) {
+            Reflect.deleteProperty(envConfig.define, key);
+          }
+        }
+      }
     }
   }
   if (
