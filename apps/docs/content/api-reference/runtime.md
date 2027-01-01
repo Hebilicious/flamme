@@ -877,9 +877,166 @@ type LoadingType = Pending;
 `class` · `src/client-full.ts`
 
 ```ts
-class Client extends CoreClient {
+class Client {
   constructor(config: ClientConfig);
-  static [Symbol.hasInstance](instance: unknown): boolean;
+  readonly cache: Cache;
+  readonly config: ResolvedClientConfig;
+  get epoch(): number;
+  observe<TData>(options: ObserveOptions<TData>): DocumentStore<TData>;
+  query<TData, TInput = unknown>(
+    artifact: Artifact<"query", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+      : [options: TypedQueryOptions<TInput>]
+  ): Promise<QueryResult<TData>>;
+  query<TData, TInput extends Variables>(
+    artifact: Artifact<"query", TData, TInput>,
+    options: Omit<QueryOptions<TInput>, "variables"> & {
+      readonly variables: TInput;
+    },
+  ): Promise<QueryResult<TData>>;
+  mutate<TData, TInput = unknown>(
+    artifact: Artifact<"mutation", TData, TInput>,
+    ...args: OptionalArtifactInput<TInput> extends true
+      ? [
+          options?: Omit<MutationOptions<ResolvedArtifactInput<TInput>>, "variables"> & {
+            readonly variables?: ResolvedArtifactInput<TInput>;
+          },
+        ]
+      : [options: MutationOptions<ResolvedArtifactInput<TInput>>]
+  ): Promise<QueryResult<TData>>;
+  mutate<TData, TInput extends Variables>(
+    artifact: Artifact<"mutation", TData, TInput>,
+    options: MutationOptions<TInput>,
+  ): Promise<QueryResult<TData>>;
+  subscribe: {
+    <TData, TInput = unknown>(
+      artifact: Artifact<"subscription", TData, TInput>,
+      options: TypedQueryOptions<TInput>,
+      handlers: SubscriptionHandlers<TData>,
+    ): () => void;
+    <TData, TInput extends Variables>(
+      artifact: Artifact<"subscription", TData, TInput>,
+      options: Omit<QueryOptions<TInput>, "variables"> & {
+        readonly variables: TInput;
+      },
+      handlers: SubscriptionHandlers<TData>,
+    ): () => void;
+    <TData, TInput = unknown>(
+      artifact: Artifact<"subscription", TData, TInput>,
+      ...args: OptionalArtifactInput<TInput> extends true
+        ? [options?: QueryOptions<ResolvedArtifactInput<TInput>>]
+        : [options: TypedQueryOptions<TInput>]
+    ): () => void;
+    <TData, TInput extends Variables>(
+      artifact: Artifact<"subscription", TData, TInput>,
+      options: Omit<QueryOptions<TInput>, "variables"> & {
+        readonly variables: TInput;
+      },
+    ): () => void;
+  };
+  readFragment<TData, TKey>(
+    artifact: Artifact<"fragment", TData, unknown, TKey>,
+    reference: FragmentReference | TKey | null | undefined,
+  ): QueryResult<TData>;
+  writeFragment<TData, TKey>(
+    artifact: Artifact<"fragment", TData, unknown, TKey>,
+    reference: FragmentReference | TKey | RecordId | null | undefined,
+    data: Partial<TData> | Readonly<Record<string, unknown>>,
+  ): void;
+  subscribeFragment<TData, TKey>(
+    artifact: Artifact<"fragment", TData, unknown, TKey>,
+    reference: FragmentReference | TKey | null | undefined,
+    listener: (result: QueryResult<TData>) => void,
+  ): () => void;
+  fragmentStatus(
+    fragmentName: string,
+    reference: FragmentReference | null | undefined,
+  ): FragmentStatus;
+  subscribeFragmentStatus(
+    fragmentName: string,
+    reference: FragmentReference,
+    listener: (status: FragmentStatus) => void,
+  ): () => void;
+  fragmentDeferredState(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference | null | undefined,
+  ): FragmentDeferredSnapshot;
+  subscribeFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+    listener: (snapshot: FragmentDeferredSnapshot) => void,
+  ): () => void;
+  fetchFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+  ): Promise<void>;
+  canRetryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference | null | undefined,
+    label: string,
+  ): boolean;
+  retryFragmentDeferred(
+    artifact: Artifact<"fragment">,
+    reference: FragmentReference,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
+  canRetryQueryDeferred(artifact: Artifact<"query">, variables: Variables, label: string): boolean;
+  retryQueryDeferred<TData>(
+    store: DocumentStore<TData>,
+    artifact: Artifact<"query", TData>,
+    variables: Variables,
+    label: string,
+    options?: {
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<void>;
+  serializePendingDeferred(): readonly SerializedDeferredOccurrence[];
+  hydratePendingDeferred(entries: readonly SerializedDeferredOccurrence[] | undefined): void;
+  createSsrStream(options?: SsrStreamOptions): SsrDeferredStream;
+  applyStreamPatch(patch: SerializedStreamPatch, options?: Omit<HydrateOptions, "merge">): void;
+  readQuery<TData>(artifact: Artifact<"query", TData>, variables: Variables): QueryResult<TData>;
+  readConnection<TData>(
+    artifact: Artifact<"query", TData>,
+    variables: Variables,
+  ): ConnectionSnapshot;
+  fetchNextPage(artifact: Artifact, variables: Variables): Promise<void>;
+  fetchPreviousPage(artifact: Artifact, variables: Variables): Promise<void>;
+  fetchFragmentPage(
+    companion: Artifact,
+    reference: FragmentReference,
+    direction: "forward" | "backward",
+    pageVariables: Variables,
+  ): Promise<void>;
+  fetchMissingFields<TKey = unknown>(
+    artifact: Artifact<ArtifactKind, unknown, unknown, TKey>,
+    reference: FragmentReference | TKey,
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly force?: boolean;
+      readonly cause?: RequestCause;
+    },
+  ): Promise<readonly GraphQLResponseError[]>;
+  refetchFragment(
+    companion: Artifact<"query">,
+    reference: FragmentReference,
+    variables?: Variables,
+    options?: {
+      readonly policy?: CachePolicy;
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<QueryResult>;
+  serialize(): SerializedCache;
+  serializeChanges(): SerializedChanges;
+  hasSerializedChanges(): boolean;
+  hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
+  hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
+  flushNow(): void;
+  retain(disposable: { dispose(): void }): void;
+  dispose(): void;
 }
 ```
 
@@ -2705,9 +2862,116 @@ interface FragmentStatus {
 `class` · `src/cache/full.ts`
 
 ```ts
-class Cache extends CoreCache {
+class Cache {
   constructor(config?: CacheConfig, clock?: () => number);
-  static [Symbol.hasInstance](instance: unknown): boolean;
+  readonly config: CacheConfig;
+  readonly storage: CoreStorage;
+  readonly subscriptions: CacheSubscriptions;
+  readonly stale: StaleManager;
+  readonly gc: GarbageCollector;
+  get scope(): string;
+  readonly lists: ListManager;
+  get onListenerError(): ((error: unknown, key: FragmentKey) => void) | undefined;
+  set onListenerError(hook: ((error: unknown, key: FragmentKey) => void) | undefined);
+  get epoch(): number;
+  read<TData>(options: ReadOptions): ReadResult<TData>;
+  detectPayloadOmissions(
+    selection: SubscriptionSelection,
+    data: unknown,
+    variables: Variables,
+    existingErrors?: readonly GraphQLResponseError[] | null,
+    options?: DetectPayloadOmissionsOptions,
+  ): readonly GraphQLResponseError[];
+  fieldRefs(options: {
+    readonly selection: SubscriptionSelection;
+    readonly parent?: RecordId;
+    readonly variables?: Variables;
+  }): readonly (readonly [RecordId, string])[];
+  write(options: WriteOptions): WriteResult;
+  subscribe(spec: SubscriptionSpec): () => void;
+  list(name: string): ListHandle;
+  refresh(recordId: RecordId | readonly RecordId[], options?: InvalidateOptions): void;
+  markRecordStale(recordId: RecordId): void;
+  markTypeStale(type: string, options?: InvalidateOptions): void;
+  modify(
+    recordId: RecordId,
+    fields: Readonly<Record<string, CacheFieldModifier>>,
+    options?: {
+      readonly layer?: CacheLayer;
+    },
+  ): void;
+  evictField(
+    recordId: RecordId,
+    fieldName: string,
+    predicate?: (fieldKey: string) => boolean,
+    options?: {
+      readonly layer?: CacheLayer;
+    },
+  ): boolean;
+  getFieldTime(recordId: RecordId, field: string): number | null;
+  delete(
+    recordId: RecordId,
+    options?: {
+      layer?: CacheLayer;
+    },
+  ): void;
+  createLayer(optimistic: boolean): CacheLayer;
+  clearLayer(
+    layer: CacheLayer,
+    options?: {
+      resolve?: boolean;
+    },
+  ): void;
+  remapOptimistic(from: RecordId, to: RecordId, layer: CacheLayer): boolean;
+  serialize(): SerializedCache;
+  serializeJSON(): string;
+  hydrateJSON(text: string, options?: HydrateOptions): void;
+  serializeChanges(): SerializedChanges;
+  hasSerializedChanges(): boolean;
+  hydrate(snapshot: SerializedCache, options?: HydrateOptions): void;
+  hydrateMissing(snapshot: SerializedCache, options?: Omit<HydrateOptions, "merge">): void;
+  trackSsrStreamList(
+    recordId: RecordId,
+    fieldKey: string,
+    options?: {
+      readonly browserOwned?: boolean;
+    },
+  ): void;
+  releaseSsrStreamList(recordId: RecordId, fieldKey: string): void;
+  clearSsrStreamLists(): void;
+  applyStreamDelta(delta: SsrStreamDeltaInput, options?: Omit<HydrateOptions, "merge">): void;
+  flush(): void;
+  registerFragment(name: string, selection: SubscriptionSelection): void;
+  fragmentSelection(name: string): SubscriptionSelection | undefined;
+  pageKey(artifact: Artifact, variables: Variables): PageKey | null;
+  page(key: PageKey): ConnectionSnapshot | null;
+  pageMode(key: PageKey): "SinglePage" | "Infinite" | null;
+  knownPages(key: PageKey): readonly ConnectionSnapshot[];
+  setPage(
+    key: PageKey,
+    page: ConnectionSnapshot,
+    mode: "SinglePage" | "Infinite",
+    pageVariables?: Variables,
+  ): void;
+  connection(artifact: Artifact, variables: Variables): ConnectionSnapshot | null;
+  capturePage(
+    artifact: Artifact,
+    variables: Variables,
+    pageVariables?: Variables,
+  ): ConnectionSnapshot | null;
+  adoptPage(
+    artifact: Artifact,
+    variables: Variables,
+    options: {
+      readonly direction: "forward" | "backward";
+      readonly pageVariables?: Variables;
+    },
+  ): boolean;
+  reset(): void;
+  clearData(): void;
+  get dataEpoch(): number;
+  onDataCleared(listener: () => void): () => void;
+  dispose(): void;
 }
 ```
 
