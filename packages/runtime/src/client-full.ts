@@ -12,7 +12,9 @@ export class Client extends CoreClient {
   }
 
   static override [Symbol.hasInstance](instance: unknown): boolean {
-    return instance instanceof CoreClient;
+    return this === Client
+      ? instance instanceof CoreClient
+      : Function.prototype[Symbol.hasInstance].call(this, instance);
   }
 }
 

@@ -82,6 +82,11 @@ export async function ensureClientMissingBatcher(client: Client): Promise<Missin
     return existing;
   }
   const { MissingFieldBatcher } = await loadMissingModule();
+  if (isClientDisposed(client)) {
+    const disposed = new MissingFieldBatcher(client, () => true);
+    disposed.dispose();
+    return disposed;
+  }
   const current = batcherByClient.get(client);
   if (current !== undefined && current !== null) {
     return current;

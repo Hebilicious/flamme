@@ -225,12 +225,13 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
       expect(modularPruned.allModules.get(mod) ?? 0).toBe(0);
     }
 
+    const mainBaselineGzKb = 44.41;
     const fullGzKb = fullStats.eagerGzipBytes / 1024;
     const prunedGzKb = modularPruned.eagerGzipBytes / 1024;
-    const savedGzKb = fullGzKb - prunedGzKb;
 
     expect(prunedGzKb).toBeLessThanOrEqual(34);
-    expect(savedGzKb).toBeGreaterThanOrEqual(12);
+    expect(mainBaselineGzKb - prunedGzKb).toBeGreaterThanOrEqual(12);
+    expect(fullGzKb - prunedGzKb).toBeGreaterThanOrEqual(12);
   });
 
   it('includes only the selectively enabled snapshot or @loading capability module', async () => {
@@ -328,6 +329,20 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
       fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),
     });
     expect(modularClient instanceof Client).toBe(true);
+
+    class CustomCache extends Cache {}
+    class CustomClient extends Client {}
+    const customCache = new CustomCache();
+    const customClient = new CustomClient({
+      fetch: async () => ({ data: {} }),
+    });
+    expect(defaultCache instanceof CustomCache).toBe(false);
+    expect(bare instanceof CustomCache).toBe(false);
+    expect(customCache instanceof CustomCache).toBe(true);
+    expect(customCache instanceof Cache).toBe(true);
+    expect(modularClient instanceof CustomClient).toBe(false);
+    expect(customClient instanceof CustomClient).toBe(true);
+    expect(customClient instanceof Client).toBe(true);
 
     const defaultClient = createClient({
       fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),
