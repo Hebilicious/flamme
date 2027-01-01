@@ -58,7 +58,6 @@ export interface LiteClientOptions {
 
 /** Options for {@link LiteClient.query}. */
 export interface LiteClientQueryOptions extends LiteRequestOptions {
-  /** Operation variables. */
   readonly variables?: Variables;
   /** Cache policy override. */
   readonly policy?: LiteCachePolicy;
@@ -68,9 +67,7 @@ export interface LiteClientQueryOptions extends LiteRequestOptions {
 
 /** Options for {@link LiteClient.mutate}. */
 export interface LiteClientMutationOptions extends LiteRequestOptions {
-  /** Operation variables. */
   readonly variables?: Variables;
-  /** Caller abort signal. */
   readonly signal?: AbortSignal;
 }
 
