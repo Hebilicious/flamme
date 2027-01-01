@@ -123,14 +123,8 @@ fn assert_documents(expected: &[serde_json::Value], actual: &[RawDocument]) {
         expected.len(),
         actual.len(),
         "document count differs\n  frozen: {:?}\n  rust:   {:?}",
-        expected
-            .iter()
-            .map(|document| &document["relativePath"])
-            .collect::<Vec<_>>(),
-        actual
-            .iter()
-            .map(|document| &document["relativePath"])
-            .collect::<Vec<_>>(),
+        expected.iter().map(|document| &document["relativePath"]).collect::<Vec<_>>(),
+        actual.iter().map(|document| &document["relativePath"]).collect::<Vec<_>>(),
     );
     for (index, (expected, actual)) in expected.iter().zip(actual.iter()).enumerate() {
         if expected == actual {
@@ -153,11 +147,7 @@ fn snapshot() -> &'static Extraction {
     SNAPSHOT.get_or_init(|| {
         let snapshots = frozen("extract_parity");
         let surface = extraction_from_json(&fixture("surface"), &snapshots["surface"]);
-        assert_eq!(
-            surface.inputs.len(),
-            60,
-            "the surface fixture discovers 60 files"
-        );
+        assert_eq!(surface.inputs.len(), 60, "the surface fixture discovers 60 files");
         surface
     })
 }
@@ -172,26 +162,15 @@ fn surface() -> (&'static Extraction, flamme_core::extract::ExtractResult) {
 #[test]
 fn surface_documents_match_the_frozen_expectation() {
     let (snapshot, result) = surface();
-    assert_eq!(
-        result.documents.len(),
-        34,
-        "the surface fixture extracts 34 documents"
-    );
+    assert_eq!(result.documents.len(), 34, "the surface fixture extracts 34 documents");
     assert_documents(&snapshot.documents, &result.documents);
 }
 
 #[test]
 fn surface_diagnostics_match_the_frozen_expectation() {
     let (snapshot, result) = surface();
-    assert_eq!(
-        diagnostic_keys(&snapshot.diagnostics),
-        diagnostic_keys(&result.diagnostics)
-    );
-    assert_eq!(
-        snapshot.diagnostics.len(),
-        36,
-        "the surface fixture reports 36 diagnostics"
-    );
+    assert_eq!(diagnostic_keys(&snapshot.diagnostics), diagnostic_keys(&result.diagnostics));
+    assert_eq!(snapshot.diagnostics.len(), 36, "the surface fixture reports 36 diagnostics");
 }
 
 #[test]
@@ -212,10 +191,7 @@ fn surface_imports_and_imported_names_match_the_frozen_expectation() {
         })
         .collect();
     assert_eq!(expected, actual, "gql imports differ");
-    assert_eq!(
-        snapshot.imported_names, result.imported_names,
-        "imported names differ"
-    );
+    assert_eq!(snapshot.imported_names, result.imported_names, "imported names differ");
     assert_eq!(result.imported_names, vec!["graphql", "gql", "*", "flamme"]);
 }
 
@@ -515,17 +491,11 @@ fn extraction_reports_the_expected_diagnostics() {
             expected.4,
             expected.5.to_string(),
         );
-        assert!(
-            keys.contains(&wanted),
-            "missing diagnostic {expected:?}\nactual: {keys:#?}"
-        );
+        assert!(keys.contains(&wanted), "missing diagnostic {expected:?}\nactual: {keys:#?}");
     }
     for diagnostic in &result.diagnostics {
         if diagnostic.severity == flamme_core::diagnostics::Severity::Warning {
-            assert_eq!(
-                diagnostic.hint.as_deref(),
-                Some("import { graphql } from '$flamme'")
-            );
+            assert_eq!(diagnostic.hint.as_deref(), Some("import { graphql } from '$flamme'"));
         }
     }
 }
@@ -536,73 +506,29 @@ fn page_modules_resolve_to_the_expected_documents() {
     let (_snapshot, result) = surface();
     let inputs: Vec<SourceFile> = snapshot().inputs.clone();
     let source_of = |relative: &str| -> &SourceFile {
-        inputs
-            .iter()
-            .find(|file| file.relative == relative)
-            .expect("the fixture file exists")
+        inputs.iter().find(|file| file.relative == relative).expect("the fixture file exists")
     };
     let document_name = |index: Option<usize>| -> Option<String> {
-        index
-            .and_then(|index| result.documents.get(index))
-            .map(|document| document.name.clone())
+        index.and_then(|index| result.documents.get(index)).map(|document| document.name.clone())
     };
     let resolve = |relative: &str| -> (Option<String>, Option<String>) {
         let resolution =
             resolve_page_module(&snapshot().config, source_of(relative), &result.documents);
-        (
-            document_name(resolution.document),
-            resolution.diagnostic.map(|entry| entry.code),
-        )
+        (document_name(resolution.document), resolution.diagnostic.map(|entry| entry.code))
     };
 
-    assert_eq!(
-        resolve("src/pages/ok/+page.ts"),
-        (Some("OkPage".into()), None)
-    );
-    assert_eq!(
-        resolve("src/pages/alias/+page.ts"),
-        (Some("AliasPage".into()), None)
-    );
-    assert_eq!(
-        resolve("src/pages/wrapped/+page.ts"),
-        (Some("WrappedPage".into()), None)
-    );
-    assert_eq!(
-        resolve("src/pages/imported/+page.ts"),
-        (Some("SharedPage".into()), None)
-    );
-    assert_eq!(
-        resolve("src/pages/probed/+page.ts"),
-        (Some("MoveDisplay".into()), None)
-    );
-    assert_eq!(
-        resolve("src/elsewhere/+page.ts"),
-        (None, Some("FLM1028".into()))
-    );
-    assert_eq!(
-        resolve("src/pages/named/+page.ts"),
-        (Some("Alpha".into()), None)
-    );
-    assert_eq!(
-        resolve("src/pages/missing/+page.ts"),
-        (None, Some("FLM1028".into()))
-    );
-    assert_eq!(
-        resolve("src/pages/bad/+page.ts"),
-        (None, Some("FLM1029".into()))
-    );
-    assert_eq!(
-        resolve("src/pages/typed/+page.ts"),
-        (None, Some("FLM1029".into()))
-    );
-    assert_eq!(
-        resolve("src/pages/reexport/+page.ts"),
-        (None, Some("FLM1029".into()))
-    );
-    assert_eq!(
-        resolve("src/pages/ambiguous/+page.ts"),
-        (None, Some("FLM1029".into()))
-    );
+    assert_eq!(resolve("src/pages/ok/+page.ts"), (Some("OkPage".into()), None));
+    assert_eq!(resolve("src/pages/alias/+page.ts"), (Some("AliasPage".into()), None));
+    assert_eq!(resolve("src/pages/wrapped/+page.ts"), (Some("WrappedPage".into()), None));
+    assert_eq!(resolve("src/pages/imported/+page.ts"), (Some("SharedPage".into()), None));
+    assert_eq!(resolve("src/pages/probed/+page.ts"), (Some("MoveDisplay".into()), None));
+    assert_eq!(resolve("src/elsewhere/+page.ts"), (None, Some("FLM1028".into())));
+    assert_eq!(resolve("src/pages/named/+page.ts"), (Some("Alpha".into()), None));
+    assert_eq!(resolve("src/pages/missing/+page.ts"), (None, Some("FLM1028".into())));
+    assert_eq!(resolve("src/pages/bad/+page.ts"), (None, Some("FLM1029".into())));
+    assert_eq!(resolve("src/pages/typed/+page.ts"), (None, Some("FLM1029".into())));
+    assert_eq!(resolve("src/pages/reexport/+page.ts"), (None, Some("FLM1029".into())));
+    assert_eq!(resolve("src/pages/ambiguous/+page.ts"), (None, Some("FLM1029".into())));
 
     let shared: Vec<&RawDocument> = result
         .documents
@@ -623,22 +549,12 @@ fn poc_documents_match_the_frozen_expectation() {
     let result = extract_project(&snapshot.config, &snapshot.inputs);
     assert_eq!(snapshot.documents.len(), 7);
     assert_documents(&snapshot.documents, &result.documents);
-    assert_eq!(
-        diagnostic_keys(&snapshot.diagnostics),
-        diagnostic_keys(&result.diagnostics)
-    );
+    assert_eq!(diagnostic_keys(&snapshot.diagnostics), diagnostic_keys(&result.diagnostics));
     assert!(result.diagnostics.is_empty());
     assert!(result.imports.is_empty());
-    assert_eq!(
-        result.imported_names,
-        vec!["graphql", "MoveDisplay", "SpeciesPreview", "SpriteInfo"]
-    );
+    assert_eq!(result.imported_names, vec!["graphql", "MoveDisplay", "SpeciesPreview", "SpriteInfo"]);
     let count = |kind: flamme_core::contract::ArtifactKind| {
-        result
-            .documents
-            .iter()
-            .filter(|document| document.kind == kind)
-            .count()
+        result.documents.iter().filter(|document| document.kind == kind).count()
     };
     assert_eq!(count(flamme_core::contract::ArtifactKind::Query), 2);
     assert_eq!(count(flamme_core::contract::ArtifactKind::Mutation), 1);
@@ -662,29 +578,23 @@ fn cooked_templates_and_offsets_match_the_frozen_expectation() {
         let expected = snapshot
             .documents
             .iter()
-            .find(|document| document["relativePath"] == relative && document["name"] == name)
+            .find(|document| {
+                document["relativePath"] == relative && document["name"] == name
+            })
             .unwrap_or_else(|| panic!("the snapshot has {relative}#{name}"));
         assert_eq!(document_facts(&find(relative, name)), *expected);
         expected.clone()
     };
 
     let escaped = fact("src/escapes.ts", "Escaped");
-    assert!(
-        escaped["raw"]
-            .as_str()
-            .expect("raw")
-            .contains("a\tb\\\\c`dAB$e")
-    );
+    assert!(escaped["raw"].as_str().expect("raw").contains("a\tb\\\\c`dAB$e"));
     let continued = fact("src/escapes.ts", "Continued");
     assert_eq!(continued["raw"], "query Continued { \tfavorites { id } }");
 
     let crlf = fact("src/crlf.ts", "Crlf");
     assert!(!crlf["raw"].as_str().expect("raw").contains('\r'));
     let offsets = crlf["sourceOffsets"].as_array().expect("offsets");
-    assert_eq!(
-        offsets.len(),
-        crlf["raw"].as_str().expect("raw").encode_utf16().count() + 1
-    );
+    assert_eq!(offsets.len(), crlf["raw"].as_str().expect("raw").encode_utf16().count() + 1);
 
     let emoji = fact("src/emoji.ts", "Emoji");
     let raw = emoji["raw"].as_str().expect("raw");
@@ -703,10 +613,8 @@ fn offset_span(document: &serde_json::Value) -> u64 {
 #[test]
 fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
     let sdl = "enum Status { ACTIVE }\ntype Query { status: Status! }\n";
-    let schema = flamme_core::request::SchemaInput {
-        sdl: sdl.into(),
-        file: "schema.graphql".into(),
-    };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
     let config = flamme_core::RustConfig {
         project_dir: "/project".into(),
         runtime_dir: "/project/.flamme".into(),
@@ -758,17 +666,9 @@ fn type_only_schema_imports_and_path_aliases_do_not_trigger_flm1017() {
         &schema,
         Default::default(),
     );
-    let codes: Vec<&str> = excluded
-        .diagnostics
-        .iter()
-        .map(|d| d.code.as_str())
-        .collect();
+    let codes: Vec<&str> = excluded.diagnostics.iter().map(|d| d.code.as_str()).collect();
     assert_eq!(codes, vec!["FLM1017"], "{:?}", excluded.diagnostics);
-    assert!(
-        excluded.diagnostics[0]
-            .message
-            .contains("src/other/Excluded.gql")
-    );
+    assert!(excluded.diagnostics[0].message.contains("src/other/Excluded.gql"));
 }
 
 #[test]
@@ -814,21 +714,14 @@ fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm10
         &schema,
         Default::default(),
     );
-    assert!(
-        compiled.diagnostics.is_empty(),
-        "{:?}",
-        compiled.diagnostics
-    );
+    assert!(compiled.diagnostics.is_empty(), "{:?}", compiled.diagnostics);
     for expected in [
         "artifacts/GetIssue.ts",
         "artifacts/IssueFields.ts",
         "artifacts/HistoryEntry.ts",
         "artifacts/HistoryAuthor.ts",
     ] {
-        assert!(
-            compiled.files.iter().any(|file| file.path == expected),
-            "missing {expected}"
-        );
+        assert!(compiled.files.iter().any(|file| file.path == expected), "missing {expected}");
     }
 
     let offset_check = support::compile_with(
@@ -850,14 +743,8 @@ fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm10
 
     let sdl_files = support::compile_with(
         &to_sources(&[
-            (
-                "src/typedefs.graphql",
-                "type Extra { id: ID! }\ntype Another { name: String! }\n",
-            ),
-            (
-                "src/two_ops.graphql",
-                "query A { issue { id } }\nquery B { issue { title } }\n",
-            ),
+            ("src/typedefs.graphql", "type Extra { id: ID! }\ntype Another { name: String! }\n"),
+            ("src/two_ops.graphql", "query A { issue { id } }\nquery B { issue { title } }\n"),
         ]),
         &config,
         &schema,
@@ -871,10 +758,7 @@ fn multi_definition_graphql_files_emit_named_exports_and_multi_type_sdl_is_flm10
     diag_codes.sort();
     assert_eq!(
         diag_codes,
-        vec![
-            ("src/two_ops.graphql", "FLM1064"),
-            ("src/typedefs.graphql", "FLM1065")
-        ],
+        vec![("src/two_ops.graphql", "FLM1064"), ("src/typedefs.graphql", "FLM1065")],
         "{:?}",
         sdl_files.diagnostics
     );

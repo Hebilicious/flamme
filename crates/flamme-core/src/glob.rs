@@ -85,10 +85,7 @@ pub(crate) fn compile_patterns<S: AsRef<str>>(patterns: &[S]) -> impl Fn(&str) -
         .map(|pattern| {
             let pattern = pattern.as_ref();
             let include = !pattern.starts_with('!');
-            (
-                include,
-                compile_glob(pattern.strip_prefix('!').unwrap_or(pattern)),
-            )
+            (include, compile_glob(pattern.strip_prefix('!').unwrap_or(pattern)))
         })
         .collect();
     move |path| {
@@ -156,10 +153,8 @@ impl DirPruner {
                 if trimmed.is_empty() {
                     continue;
                 }
-                let segments: Vec<SegmentMatcher> = trimmed
-                    .split('/')
-                    .map(SegmentMatcher::from_segment)
-                    .collect();
+                let segments: Vec<SegmentMatcher> =
+                    trimmed.split('/').map(SegmentMatcher::from_segment).collect();
                 compiled.push(segments);
             }
         }
@@ -349,14 +344,8 @@ mod tests {
 
     #[test]
     fn negated_patterns_subtract() {
-        assert!(!matches_any(
-            &["src/**/*.ts", "!src/skip/**"],
-            "src/skip/a.ts"
-        ));
-        assert!(matches_any(
-            &["src/**/*.ts", "!src/skip/**"],
-            "src/keep/a.ts"
-        ));
+        assert!(!matches_any(&["src/**/*.ts", "!src/skip/**"], "src/skip/a.ts"));
+        assert!(matches_any(&["src/**/*.ts", "!src/skip/**"], "src/keep/a.ts"));
     }
 
     #[test]

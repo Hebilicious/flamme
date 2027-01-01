@@ -24,8 +24,7 @@ const CHAIN_SCHEMA: &str =
     "type Query {\n  me: User!\n}\n\ntype User {\n  id: ID!\n  name: String!\n}\n";
 
 /// The schema a document nests through: `User.friends` refers to itself.
-const DEEP_SCHEMA: &str =
-    "type Query {\n  me: User!\n}\n\ntype User {\n  id: ID!\n  friends: [User!]!\n}\n";
+const DEEP_SCHEMA: &str = "type Query {\n  me: User!\n}\n\ntype User {\n  id: ID!\n  friends: [User!]!\n}\n";
 
 /// A scratch project directory with `src/` and `schema.graphql`, removed and rebuilt
 /// per test.
@@ -68,11 +67,7 @@ fn compile(root: &Path, schema: &str) -> CompileResponse {
 
 /// The codes of `response`, in diagnostic order.
 fn codes(response: &CompileResponse) -> Vec<&str> {
-    response
-        .diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.code.as_str())
-        .collect()
+    response.diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect()
 }
 
 /// `query Deep { me { friends { … id } } }` with exactly `depth` selection sets.
@@ -87,17 +82,11 @@ fn deep_document(depth: usize) -> String {
 /// One chain project: the operation that reaches the chain and `count` fragments,
 /// each spreading the next.
 fn write_chain(root: &Path, count: usize) {
-    fs::write(
-        root.join("src/Chain.gql"),
-        "query Chain {\n  me {\n    ...F1\n  }\n}\n",
-    )
-    .expect("write operation");
+    fs::write(root.join("src/Chain.gql"), "query Chain {\n  me {\n    ...F1\n  }\n}\n")
+        .expect("write operation");
     for level in 1..=count {
-        let body = if level == count {
-            "  id\n".to_string()
-        } else {
-            format!("  id\n  ...F{}\n", level + 1)
-        };
+        let body =
+            if level == count { "  id\n".to_string() } else { format!("  id\n  ...F{}\n", level + 1) };
         fs::write(
             root.join(format!("src/F{level}.gql")),
             format!("fragment F{level} on User {{\n{body}}}\n"),
@@ -116,17 +105,10 @@ fn write_chain(root: &Path, count: usize) {
 fn a_document_past_the_limit_is_reported_and_dropped() {
     let root = scratch("plain", DEEP_SCHEMA);
     fs::write(root.join("src/Deep.gql"), deep_document(200)).expect("write deep");
-    fs::write(
-        root.join("src/Sibling.gql"),
-        "query Sibling {\n  me {\n    id\n  }\n}\n",
-    )
-    .expect("write sibling");
+    fs::write(root.join("src/Sibling.gql"), "query Sibling {\n  me {\n    id\n  }\n}\n")
+        .expect("write sibling");
     let response = compile(&root, DEEP_SCHEMA);
-    assert_eq!(
-        codes(&response),
-        vec!["FLM1049"],
-        "the deep document is the only error"
-    );
+    assert_eq!(codes(&response), vec!["FLM1049"], "the deep document is the only error");
     let message = &response.diagnostics[0].message;
     assert!(
         message.contains("the document \"Deep\" nests 200 selection sets deep")
@@ -135,30 +117,14 @@ fn a_document_past_the_limit_is_reported_and_dropped() {
     );
     assert_eq!(
         response.diagnostics[0].hint.as_deref(),
-        Some(
-            "split the chain across fragments so no definition nests deeper than 128 selection sets."
-        )
+        Some("split the chain across fragments so no definition nests deeper than 128 selection sets.")
     );
-    let documents: Vec<&str> = response
-        .documents
-        .iter()
-        .map(|document| document.name.as_str())
-        .collect();
-    assert_eq!(
-        documents,
-        vec!["Sibling"],
-        "only the deep document left the run"
-    );
-    assert!(
-        response.artifacts.is_empty(),
-        "the run failed before the IR"
-    );
+    let documents: Vec<&str> =
+        response.documents.iter().map(|document| document.name.as_str()).collect();
+    assert_eq!(documents, vec!["Sibling"], "only the deep document left the run");
+    assert!(response.artifacts.is_empty(), "the run failed before the IR");
     assert!(response.files.is_empty(), "nothing is emitted");
-    let sources: Vec<&str> = response
-        .sources
-        .iter()
-        .map(|file| file.relative.as_str())
-        .collect();
+    let sources: Vec<&str> = response.sources.iter().map(|file| file.relative.as_str()).collect();
     assert_eq!(sources, vec!["src/Deep.gql", "src/Sibling.gql"]);
     dispose(&root);
 }
@@ -187,10 +153,7 @@ fn a_spread_chain_past_the_limit_is_reported_not_crashed() {
         deepest.contains("reaches 701 selection sets deep once its fragment spreads are expanded"),
         "{deepest}"
     );
-    assert!(
-        response.artifacts.is_empty(),
-        "no artifact survives the guard"
-    );
+    assert!(response.artifacts.is_empty(), "no artifact survives the guard");
     assert!(response.files.is_empty(), "nothing is emitted");
     dispose(&root);
 }

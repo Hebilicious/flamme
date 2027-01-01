@@ -10,8 +10,8 @@
 //! `readNextToken` is lazy: the parser only lexes a token when it advances over it,
 //! so a document whose tail is malformed fails at the same token as graphql-js.
 
-use super::SyntaxError;
 use super::ast::Loc;
+use super::SyntaxError;
 use crate::offsets::Offset;
 
 /// `TokenKind` in `language/tokenKind.js`.
@@ -194,11 +194,7 @@ pub(crate) fn get_location(body: &[u16], position: Offset) -> (u32, u32) {
     while index < length {
         let code = body[index];
         let matched = if code == 0x000d {
-            if index + 1 < length && body[index + 1] == 0x000a {
-                2
-            } else {
-                1
-            }
+            if index + 1 < length && body[index + 1] == 0x000a { 2 } else { 1 }
         } else if code == 0x000a {
             1
         } else {
@@ -244,22 +240,9 @@ impl Lexer {
     /// is lexed from its units and reported the way JavaScript reports it
     /// (`Invalid character within String: U+D83D.`).
     pub(crate) fn from_units(body: Vec<u16>) -> Self {
-        let start_of_file = Token {
-            kind: TokenKind::Sof,
-            start: 0,
-            end: 0,
-            line: 0,
-            column: 0,
-            value: None,
-        };
-        Self {
-            body,
-            tokens: vec![start_of_file],
-            cursor: 0,
-            last: 0,
-            line: 1,
-            line_start: 0,
-        }
+        let start_of_file =
+            Token { kind: TokenKind::Sof, start: 0, end: 0, line: 0, column: 0, value: None };
+        Self { body, tokens: vec![start_of_file], cursor: 0, last: 0, line: 1, line_start: 0 }
     }
 
     /// The source as UTF-16 code units, for building error locations.
@@ -316,9 +299,7 @@ impl Lexer {
     /// JavaScript out-of-range index reads. No character class or comparison in the
     /// lexer matches it, which is what `NaN` does there too.
     fn code_at(&self, position: Offset) -> u32 {
-        self.body
-            .get(position as usize)
-            .map_or(u32::MAX, |unit| u32::from(*unit))
+        self.body.get(position as usize).map_or(u32::MAX, |unit| u32::from(*unit))
     }
 
     /// `body.slice(start, end)` over UTF-16 code units.
@@ -356,11 +337,7 @@ impl Lexer {
             None => TokenKind::Eof.as_str().to_string(),
             Some(code) if (0x0020..=0x007e).contains(&code) => {
                 let character = char::from_u32(code).unwrap_or('\u{fffd}');
-                if character == '"' {
-                    "'\"'".to_string()
-                } else {
-                    format!("\"{character}\"")
-                }
+                if character == '"' { "'\"'".to_string() } else { format!("\"{character}\"") }
             }
             Some(code) => format!("U+{code:04X}"),
         }
@@ -382,14 +359,7 @@ impl Lexer {
     ) -> Token {
         let line = self.line;
         let column = 1 + start - self.line_start;
-        Token {
-            kind,
-            start,
-            end,
-            line,
-            column,
-            value,
-        }
+        Token { kind, start, end, line, column, value }
     }
 
     /// `readNextToken(lexer, start)`.
@@ -410,11 +380,7 @@ impl Lexer {
                     continue;
                 }
                 0x000d => {
-                    position += if self.code_at(position + 1) == 0x000a {
-                        2
-                    } else {
-                        1
-                    };
+                    position += if self.code_at(position + 1) == 0x000a { 2 } else { 1 };
                     self.line += 1;
                     self.line_start = position;
                     continue;
@@ -436,7 +402,8 @@ impl Lexer {
                     return Ok(self.create_token(TokenKind::ParenR, position, position + 1, None));
                 }
                 0x002e => {
-                    if self.code_at(position + 1) == 0x002e && self.code_at(position + 2) == 0x002e
+                    if self.code_at(position + 1) == 0x002e
+                        && self.code_at(position + 2) == 0x002e
                     {
                         return Ok(self.create_token(
                             TokenKind::Spread,
@@ -456,20 +423,10 @@ impl Lexer {
                     return Ok(self.create_token(TokenKind::At, position, position + 1, None));
                 }
                 0x005b => {
-                    return Ok(self.create_token(
-                        TokenKind::BracketL,
-                        position,
-                        position + 1,
-                        None,
-                    ));
+                    return Ok(self.create_token(TokenKind::BracketL, position, position + 1, None));
                 }
                 0x005d => {
-                    return Ok(self.create_token(
-                        TokenKind::BracketR,
-                        position,
-                        position + 1,
-                        None,
-                    ));
+                    return Ok(self.create_token(TokenKind::BracketR, position, position + 1, None));
                 }
                 0x007b => {
                     return Ok(self.create_token(TokenKind::BraceL, position, position + 1, None));
@@ -481,7 +438,8 @@ impl Lexer {
                     return Ok(self.create_token(TokenKind::BraceR, position, position + 1, None));
                 }
                 0x0022 => {
-                    if self.code_at(position + 1) == 0x0022 && self.code_at(position + 2) == 0x0022
+                    if self.code_at(position + 1) == 0x0022
+                        && self.code_at(position + 2) == 0x0022
                     {
                         return self.read_block_string(position);
                     }
@@ -501,10 +459,7 @@ impl Lexer {
                 "Unexpected single quote character ('), did you mean to use a double quote (\")?"
                     .to_string()
             } else if is_unicode_scalar_value(code) || self.is_supplementary_code_point(position) {
-                format!(
-                    "Unexpected character: {}.",
-                    self.print_code_point_at(position)
-                )
+                format!("Unexpected character: {}.", self.print_code_point_at(position))
             } else {
                 format!("Invalid character: {}.", self.print_code_point_at(position))
             };
@@ -596,11 +551,7 @@ impl Lexer {
         }
 
         let value = self.slice(start, position);
-        let kind = if is_float {
-            TokenKind::Float
-        } else {
-            TokenKind::Int
-        };
+        let kind = if is_float { TokenKind::Float } else { TokenKind::Int };
         Ok(self.create_token(kind, start, position, Some(value)))
     }
 
@@ -818,11 +769,8 @@ impl Lexer {
             if code == 0x000a || code == 0x000d {
                 current_line.push_str(&self.slice(chunk_start, position));
                 block_lines.push(std::mem::take(&mut current_line));
-                position += if code == 0x000d && self.code_at(position + 1) == 0x000a {
-                    2
-                } else {
-                    1
-                };
+                position +=
+                    if code == 0x000d && self.code_at(position + 1) == 0x000a { 2 } else { 1 };
                 chunk_start = position;
                 line_start = position;
                 continue;
@@ -889,11 +837,7 @@ fn dedent_block_string_lines(lines: &[String]) -> Vec<String> {
         .iter()
         .enumerate()
         .map(|(index, line)| {
-            if index == 0 {
-                line.clone()
-            } else {
-                slice_from_utf16(line, common_indent)
-            }
+            if index == 0 { line.clone() } else { slice_from_utf16(line, common_indent) }
         })
         .skip(start)
         .take(end.saturating_sub(start))
@@ -902,9 +846,7 @@ fn dedent_block_string_lines(lines: &[String]) -> Vec<String> {
 
 /// `leadingWhitespace(str)`: the count of leading `WhiteSpace` characters.
 fn leading_whitespace(text: &str) -> usize {
-    text.chars()
-        .take_while(|character| is_white_space(*character as u32))
-        .count()
+    text.chars().take_while(|character| is_white_space(*character as u32)).count()
 }
 
 /// `str.slice(start)` over UTF-16 code units.
@@ -923,9 +865,7 @@ fn js_len(text: &str) -> usize {
 
 /// `String.fromCodePoint(point)` for a code point already known to be a scalar value.
 fn scalar_to_string(point: i32) -> String {
-    char::from_u32(point as u32)
-        .unwrap_or('\u{fffd}')
-        .to_string()
+    char::from_u32(point as u32).unwrap_or('\u{fffd}').to_string()
 }
 
 /// `isWhiteSpace(code)`: tab or space.

@@ -97,9 +97,7 @@ pub struct SessionCache {
 impl SessionCache {
     /// The cached IR of `name`, when this state holds it.
     fn document(&self, name: &str) -> Option<&CachedIr> {
-        self.documents
-            .iter()
-            .find(|document| document.ir.name == name)
+        self.documents.iter().find(|document| document.ir.name == name)
     }
 
     /// Fragment name to its text, as the re-use decision compares them.
@@ -164,8 +162,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
 
     let index_options = SchemaIndexOptions::from_config(config);
-    let schema = match build_schema_index(&request.schema.sdl, &index_options, &request.schema.file)
-    {
+    let schema = match build_schema_index(&request.schema.sdl, &index_options, &request.schema.file) {
         Ok(schema) => schema,
         Err(error) => {
             return SessionOutcome {
@@ -197,15 +194,11 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             .collect(),
         None => walk_project(config, &mut extraction_diagnostics),
     };
-    let stamps: HashMap<&str, u64> = files
-        .iter()
-        .map(|file| (file.relative.as_str(), file.mtime_ns))
-        .collect();
+    let stamps: HashMap<&str, u64> =
+        files.iter().map(|file| (file.relative.as_str(), file.mtime_ns)).collect();
 
-    let previous: Option<SessionCache> = request
-        .cache
-        .as_deref()
-        .and_then(|json| serde_json::from_str(json).ok());
+    let previous: Option<SessionCache> =
+        request.cache.as_deref().and_then(|json| serde_json::from_str(json).ok());
     let changed: Option<HashSet<&str>> = request
         .options
         .files
@@ -216,11 +209,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let mut reused: HashMap<String, String> = HashMap::new();
     match (&previous, &changed) {
         (Some(previous), Some(changed)) => {
-            let cached: HashMap<&str, &CachedFile> = previous
-                .files
-                .iter()
-                .map(|file| (file.relative.as_str(), file))
-                .collect();
+            let cached: HashMap<&str, &CachedFile> =
+                previous.files.iter().map(|file| (file.relative.as_str(), file)).collect();
             let dependents: HashSet<&str> = previous
                 .files
                 .iter()
@@ -311,10 +301,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let (mut extracted, records) =
         extract_project_cached(config, &sources, &stale, &cached_residues);
     if let Some(composed) = request.route_documents {
-        let composed_paths: HashSet<&str> = composed
-            .iter()
-            .map(|document| document.relative.as_str())
-            .collect();
+        let composed_paths: HashSet<&str> =
+            composed.iter().map(|document| document.relative.as_str()).collect();
         for document in &mut extracted.documents {
             if composed_paths.contains(document.relative_path.as_str()) {
                 document.surface = crate::extract::DocumentSurface::Composed;
@@ -324,15 +312,17 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     extraction_diagnostics.extend(extracted.diagnostics.iter().cloned());
     diagnostics.extend(extraction_diagnostics.iter().cloned());
 
-    let expansion =
-        crate::depth::FragmentExpansion::new(extracted.documents.iter().filter_map(|document| {
-            match document.ast.definitions.first() {
+    let expansion = crate::depth::FragmentExpansion::new(
+        extracted
+            .documents
+            .iter()
+            .filter_map(|document| match document.ast.definitions.first() {
                 Some(Definition::Fragment(fragment)) => {
                     Some((fragment.name.value.as_str(), &fragment.selection_set))
                 }
                 _ => None,
-            }
-        }));
+            }),
+    );
     let mut too_deep: Vec<Diagnostic> = Vec::new();
     extracted.documents.retain(|document| {
         let depth = crate::depth::document_expansion_depth(&document.ast, &expansion);
@@ -419,10 +409,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
     let mut reused_ir = HashSet::new();
     let current_fragments = fragment_raws(&extracted.documents, &prepared.index);
     if !has_errors(&diagnostics) {
-        let previous_fragments = previous
-            .as_ref()
-            .map(SessionCache::fragment_map)
-            .unwrap_or_default();
+        let previous_fragments =
+            previous.as_ref().map(SessionCache::fragment_map).unwrap_or_default();
         let lists = list_fingerprint(&prepared.index);
         let resolve_queries = resolve_queries_fingerprint(config);
         let rebuild_everything = previous.as_ref().is_none_or(|previous| {
@@ -437,13 +425,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 (Some(previous), false) => previous.document(&document.name),
                 _ => None,
             };
-            if can_reuse(
-                document,
-                companion_index,
-                cached,
-                &previous_fragments,
-                &current_fragments,
-            ) {
+            if can_reuse(document, companion_index, cached, &previous_fragments, &current_fragments)
+            {
                 reused_ir.insert(document.name.as_str());
                 work.push((document, extracted.documents.as_slice(), cached));
             } else {
@@ -455,12 +438,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             .companions
             .iter()
             .map(|entry| &entry.document)
-            .chain(
-                companions
-                    .refetch_companions
-                    .iter()
-                    .map(|entry| &entry.document),
-            )
+            .chain(companions.refetch_companions.iter().map(|entry| &entry.document))
         {
             compiled.push(document.name.clone());
             work.push((document, all_documents.as_slice(), None));
@@ -471,14 +449,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                 ir.document = document.clone();
                 ir
             } else {
-                build_ir_with_types(
-                    document,
-                    sources,
-                    companion_index,
-                    &schema,
-                    config,
-                    Vec::new(),
-                )
+                build_ir_with_types(document, sources, companion_index, &schema, config, Vec::new())
             }
         });
         let mut built = built.into_iter();
@@ -494,9 +465,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                     crate::companion::set_paginated_field_key(&mut ir, &path, key);
                 }
             }
-            if let Some(fragment) = documents
-                .iter_mut()
-                .find(|entry| entry.name == companion.fragment)
+            if let Some(fragment) =
+                documents.iter_mut().find(|entry| entry.name == companion.fragment)
             {
                 fragment.pagination_companion = Some(companion.document.name.clone());
             }
@@ -507,9 +477,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
         for companion in &companions.refetch_companions {
             let mut ir = built.next().expect("one IR per refetch companion");
             ir.refetch_target = Some(companion.target.clone());
-            if let Some(fragment_doc) = documents
-                .iter()
-                .find(|entry| entry.name == companion.fragment)
+            if let Some(fragment_doc) =
+                documents.iter().find(|entry| entry.name == companion.fragment)
             {
                 if let (Some(key), Some(frag_path)) = (
                     crate::companion::paginated_field_key(fragment_doc),
@@ -520,9 +489,8 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
                     crate::companion::set_paginated_field_key(&mut ir, &full_path, &key);
                 }
             }
-            if let Some(fragment) = documents
-                .iter_mut()
-                .find(|entry| entry.name == companion.fragment)
+            if let Some(fragment) =
+                documents.iter_mut().find(|entry| entry.name == companion.fragment)
             {
                 fragment.refetch_companion = Some(companion.document.name.clone());
                 fragment.refetch_target = Some(companion.target.clone());
@@ -668,10 +636,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             lists: list_fingerprint(&prepared.index),
             defer: config.defer.clone(),
             resolve_queries: resolve_queries_fingerprint(config),
-            fragments: current_fragments
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
+            fragments: current_fragments.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             files: sources
                 .iter()
                 .map(|file| CachedFile {
@@ -684,11 +649,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents: documents
                 .iter()
                 .map(|ir| CachedIr {
-                    raw: raw_by_name
-                        .get(ir.name.as_str())
-                        .copied()
-                        .unwrap_or("")
-                        .to_string(),
+                    raw: raw_by_name.get(ir.name.as_str()).copied().unwrap_or("").to_string(),
                     ir: export_ir(ir.clone()),
                 })
                 .collect(),
@@ -707,10 +668,7 @@ pub fn compile_session(request: SessionRequest<'_>) -> SessionOutcome {
             documents: documents_out,
             imports,
             imported_names: extracted.imported_names.clone(),
-            ir_documents: request
-                .options
-                .include_ir
-                .then(|| documents.into_iter().map(export_ir).collect()),
+            ir_documents: request.options.include_ir.then(|| documents.into_iter().map(export_ir).collect()),
             ir_schema: if request.options.include_ir {
                 Some(crate::request::IrSchema {
                     possible_types: schema.possible_types.clone(),
@@ -827,9 +785,7 @@ fn milliseconds(nanoseconds: u64) -> f64 {
 /// A module removed during rollback must be present in the next response.
 fn artifact_on_disk(config: &RustConfig, name: &str) -> bool {
     let path = Path::new(&config.runtime_dir).join(artifact_module_path(name));
-    std::fs::metadata(path)
-        .map(|metadata| metadata.is_file())
-        .unwrap_or(false)
+    std::fs::metadata(path).map(|metadata| metadata.is_file()).unwrap_or(false)
 }
 
 /// Maps independent documents into output slots in source order.
@@ -844,10 +800,7 @@ pub(crate) fn ordered_map_with<T: Sync, R: Send, U>(
     map: impl Fn(&T) -> R + Sync,
     caller: impl FnOnce() -> U,
 ) -> (Vec<R>, U) {
-    let workers = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .min(8)
-        .min(items.len());
+    let workers = std::thread::available_parallelism().map_or(1, usize::from).min(8).min(items.len());
     let mut results: Vec<Option<R>> = std::iter::repeat_with(|| None).take(items.len()).collect();
     let jobs = std::sync::Mutex::new(items.iter().zip(&mut results));
     let work = || loop {
@@ -867,16 +820,11 @@ pub(crate) fn ordered_map_with<T: Sync, R: Send, U>(
         let extra = caller();
         work();
         for worker in handles {
-            worker
-                .join()
-                .unwrap_or_else(|error| std::panic::resume_unwind(error));
+            worker.join().unwrap_or_else(|error| std::panic::resume_unwind(error));
         }
         extra
     });
-    let results = results
-        .into_iter()
-        .map(|slot| slot.expect("one result per document"))
-        .collect();
+    let results = results.into_iter().map(|slot| slot.expect("one result per document")).collect();
     (results, extra)
 }
 
@@ -943,8 +891,7 @@ where
         .enumerate()
         .map(|(index, file)| (file.relative.as_str(), index))
         .collect();
-    results
-        .sort_by_key(|(relative, _)| order.get(relative.as_str()).copied().unwrap_or(usize::MAX));
+    results.sort_by_key(|(relative, _)| order.get(relative.as_str()).copied().unwrap_or(usize::MAX));
     results
 }
 
@@ -1135,20 +1082,12 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
 
     let matches = |rel: &str| {
         let is_external = rel == ".." || rel.starts_with("../");
-        let included = if is_external {
-            external_include(rel)
-        } else {
-            include(rel)
-        };
+        let included = if is_external { external_include(rel) } else { include(rel) };
         included && !exclude(rel)
     };
     let should_enter = |rel: &str| {
         let is_external = rel == ".." || rel.starts_with("../");
-        if is_external {
-            external_pruner.should_enter(rel)
-        } else {
-            in_root_pruner.should_enter(rel)
-        }
+        if is_external { external_pruner.should_enter(rel) } else { in_root_pruner.should_enter(rel) }
     };
 
     let mut walker = ProjectWalker {
@@ -1173,16 +1112,11 @@ fn walk_project(config: &RustConfig, diagnostics: &mut Vec<Diagnostic>) -> Vec<I
                 ) {
                     continue;
                 }
-                walker
-                    .diagnostics
-                    .push(create_diagnostic(DiagnosticInput::error(
-                        "FLM2001",
-                        format!(
-                            "Cannot read directory \"{}\"",
-                            to_posix(&target.to_string_lossy())
-                        ),
-                        SourceLocation::config(),
-                    )));
+                walker.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                    "FLM2001",
+                    format!("Cannot read directory \"{}\"", to_posix(&target.to_string_lossy())),
+                    SourceLocation::config(),
+                )));
                 continue;
             }
         };
@@ -1246,15 +1180,14 @@ where
         let entries = match std::fs::read_dir(&normalized_dir) {
             Ok(entries) => entries,
             Err(_) => {
-                self.diagnostics
-                    .push(create_diagnostic(DiagnosticInput::error(
-                        "FLM2001",
-                        format!(
-                            "Cannot read directory \"{}\"",
-                            to_posix(&normalized_dir.to_string_lossy())
-                        ),
-                        SourceLocation::config(),
-                    )));
+                self.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                    "FLM2001",
+                    format!(
+                        "Cannot read directory \"{}\"",
+                        to_posix(&normalized_dir.to_string_lossy())
+                    ),
+                    SourceLocation::config(),
+                )));
                 return;
             }
         };
@@ -1275,9 +1208,7 @@ where
                 Some(ft) if ft.is_dir() => (false, true, None),
                 Some(ft) if ft.is_symlink() => {
                     let absolute = normalized_dir.join(&name);
-                    let Ok(metadata) = std::fs::metadata(&absolute) else {
-                        continue;
-                    };
+                    let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
                     if metadata.is_dir() {
                         continue;
                     }
@@ -1285,9 +1216,7 @@ where
                 }
                 _ => {
                     let absolute = normalized_dir.join(&name);
-                    let Ok(metadata) = std::fs::metadata(&absolute) else {
-                        continue;
-                    };
+                    let Ok(metadata) = std::fs::metadata(&absolute) else { continue };
                     (metadata.is_file(), metadata.is_dir(), Some(metadata))
                 }
             };
@@ -1309,7 +1238,10 @@ where
 }
 
 /// Fragment name to its text as written, from the project index.
-fn fragment_raws(documents: &[RawDocument], index: &DocumentIndex) -> HashMap<String, String> {
+fn fragment_raws(
+    documents: &[RawDocument],
+    index: &DocumentIndex,
+) -> HashMap<String, String> {
     index
         .fragments
         .iter()
@@ -1366,12 +1298,8 @@ fn can_reuse(
     if cached.raw != document.raw {
         return false;
     }
-    let mut used: Vec<String> = cached
-        .ir
-        .fragment_selections
-        .iter()
-        .map(|(name, _)| name.clone())
-        .collect();
+    let mut used: Vec<String> =
+        cached.ir.fragment_selections.iter().map(|(name, _)| name.clone()).collect();
     if let Some(definition) = document.ast.definitions.first() {
         used.extend(transitive_spreads(definition, index));
     }
@@ -1413,10 +1341,7 @@ mod tests {
         let mut diagnostics = Vec::new();
         let found = walk_project(&config, &mut diagnostics);
         let relatives: Vec<&str> = found.iter().map(|file| file.relative.as_str()).collect();
-        assert_eq!(
-            relatives,
-            vec!["src/a.gql", "src/b.gql", "src/nested/c.gql"]
-        );
+        assert_eq!(relatives, vec!["src/a.gql", "src/b.gql", "src/nested/c.gql"]);
         assert!(diagnostics.is_empty(), "a readable tree reports nothing");
         assert!(found.iter().all(|file| file.size > 0 && file.mtime_ns > 0));
         let _ = std::fs::remove_dir_all(&root);
@@ -1465,11 +1390,7 @@ mod tests {
     /// every other file still gets its text and the walk order is kept.
     #[test]
     fn a_panicking_reader_is_an_error_not_empty_text() {
-        let files = [
-            input("src/a.gql", "/a"),
-            input("src/b.gql", "/panic"),
-            input("src/c.gql", "/c"),
-        ];
+        let files = [input("src/a.gql", "/a"), input("src/b.gql", "/panic"), input("src/c.gql", "/c")];
         let refs: Vec<&InputFile> = files.iter().collect();
         let results = read_all_with(&refs, |absolute| {
             if absolute == "/panic" {
@@ -1478,10 +1399,7 @@ mod tests {
             Ok(format!("text of {absolute}"))
         });
         assert_eq!(
-            results
-                .iter()
-                .map(|(relative, _)| relative.as_str())
-                .collect::<Vec<_>>(),
+            results.iter().map(|(relative, _)| relative.as_str()).collect::<Vec<_>>(),
             vec!["src/a.gql", "src/b.gql", "src/c.gql"],
             "every requested file has a result, in walk order"
         );
@@ -1498,11 +1416,7 @@ mod tests {
         let refs: Vec<&InputFile> = files.iter().collect();
         let mut results = vec![("src/a.gql".to_string(), Ok("text of /a".to_string()))];
         fill_unread(&refs, &mut results);
-        assert_eq!(
-            results.len(),
-            refs.len(),
-            "every requested file has a result"
-        );
+        assert_eq!(results.len(), refs.len(), "every requested file has a result");
         assert_eq!(results[1].1, Err(READER_PANIC.to_string()));
     }
 
@@ -1511,22 +1425,14 @@ mod tests {
         for size in [0, 1, 2, 7, 8, 9, 500] {
             let items: Vec<usize> = (0..size).collect();
             let (doubled, extra) = ordered_map_with(&items, |item| item * 2, || "caller");
-            assert_eq!(
-                doubled,
-                items.iter().map(|item| item * 2).collect::<Vec<_>>()
-            );
+            assert_eq!(doubled, items.iter().map(|item| item * 2).collect::<Vec<_>>());
             assert_eq!(extra, "caller");
         }
         let items: Vec<usize> = (0..500).collect();
         let panic = std::panic::catch_unwind(|| {
-            ordered_map(&items, |item| {
-                assert!(*item != 321, "document {item} failed")
-            })
+            ordered_map(&items, |item| assert!(*item != 321, "document {item} failed"))
         });
         let message = panic.expect_err("the panic reaches the caller");
-        assert_eq!(
-            message.downcast_ref::<String>().map(String::as_str),
-            Some("document 321 failed")
-        );
+        assert_eq!(message.downcast_ref::<String>().map(String::as_str), Some("document 321 failed"));
     }
 }

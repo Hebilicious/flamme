@@ -12,17 +12,17 @@
 //! [`parse_type_system_document`] keeps the type system definitions and rejects an
 //! executable one.
 
-use super::SyntaxError;
 use super::ast::{
     Argument, Definition, Directive, DirectiveDefinition, Document, EnumTypeDefinition,
-    EnumValueDefinition, Field, FieldDefinition, FragmentDefinition, FragmentSpread,
-    InlineFragment, InputObjectTypeDefinition, InputValueDefinition, InterfaceTypeDefinition,
-    ListType, Loc, Name, NamedType, NonNullType, ObjectField, ObjectTypeDefinition,
-    OperationDefinition, OperationType, OperationTypeDefinition, ScalarTypeDefinition,
-    SchemaDefinition, SchemaDocument, Selection, SelectionSet, TypeDefinition, TypeNode,
-    TypeSystemDefinition, UnionTypeDefinition, Value, Variable, VariableDefinition,
+    EnumValueDefinition, Field, FieldDefinition, FragmentDefinition, FragmentSpread, InlineFragment,
+    InputObjectTypeDefinition, InputValueDefinition, InterfaceTypeDefinition, ListType, Loc, Name,
+    NamedType, NonNullType, ObjectField, ObjectTypeDefinition, OperationDefinition, OperationType,
+    OperationTypeDefinition, ScalarTypeDefinition, SchemaDefinition, SchemaDocument, Selection,
+    SelectionSet, TypeDefinition, TypeNode, TypeSystemDefinition, UnionTypeDefinition, Value,
+    Variable, VariableDefinition,
 };
-use super::lexer::{Lexer, Token, TokenKind, syntax_error};
+use super::lexer::{syntax_error, Lexer, Token, TokenKind};
+use super::SyntaxError;
 use crate::offsets::Offset;
 
 /// Which half of `parseDefinition` a parser accepts.
@@ -145,19 +145,13 @@ struct Parser {
 impl Parser {
     /// `new Parser(source)`; the options object is always empty in this port.
     fn new(source: &str, mode: Mode) -> Self {
-        Self {
-            lexer: Lexer::new(source),
-            mode,
-        }
+        Self { lexer: Lexer::new(source), mode }
     }
 
     /// `new Parser(source)` over code units the caller already holds (see
     /// [`parse_document_units`]).
     fn new_units(units: &[u16], mode: Mode) -> Self {
-        Self {
-            lexer: Lexer::from_units(units.to_vec()),
-            mode,
-        }
+        Self { lexer: Lexer::from_units(units.to_vec()), mode }
     }
 
     /// `syntaxError(this._lexer.source, position, description)`.
@@ -192,10 +186,7 @@ impl Parser {
             self.lexer.advance()?;
             return Ok(token);
         }
-        Err(self.error(
-            token.start,
-            format!("Expected {}, found {}.", kind.desc(), token.desc()),
-        ))
+        Err(self.error(token.start, format!("Expected {}, found {}.", kind.desc(), token.desc())))
     }
 
     /// `this.expectOptionalToken(kind)`.
@@ -214,10 +205,7 @@ impl Parser {
             self.lexer.advance()?;
             return Ok(());
         }
-        Err(self.error(
-            token.start,
-            format!("Expected \"{value}\", found {}.", token.desc()),
-        ))
+        Err(self.error(token.start, format!("Expected \"{value}\", found {}.", token.desc())))
     }
 
     /// `this.expectOptionalKeyword(value)`.
@@ -313,11 +301,8 @@ impl Parser {
         }
 
         let has_description = self.peek_description();
-        let keyword_token = if has_description {
-            self.lexer.lookahead()?
-        } else {
-            self.lexer.token().clone()
-        };
+        let keyword_token =
+            if has_description { self.lexer.lookahead()? } else { self.lexer.token().clone() };
 
         if has_description && keyword_token.kind == TokenKind::BraceL {
             return Err(self.error(
@@ -332,9 +317,9 @@ impl Parser {
             match self.mode {
                 Mode::TypeSystem => {
                     let definition = match value.as_str() {
-                        "schema" => Some(TypeSystemDefinition::Schema(
-                            self.parse_schema_definition()?,
-                        )),
+                        "schema" => {
+                            Some(TypeSystemDefinition::Schema(self.parse_schema_definition()?))
+                        }
                         "scalar" => Some(TypeSystemDefinition::Type(TypeDefinition::Scalar(
                             self.parse_scalar_type_definition()?,
                         ))),
@@ -380,66 +365,50 @@ impl Parser {
                         return Ok(AnyDefinition::Executable(Definition::Fragment(definition)));
                     }
                     "schema" => {
-                        let definition =
-                            TypeSystemDefinition::Schema(self.parse_schema_definition()?);
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        let definition = TypeSystemDefinition::Schema(self.parse_schema_definition()?);
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "scalar" => {
                         let definition = TypeSystemDefinition::Type(TypeDefinition::Scalar(
                             self.parse_scalar_type_definition()?,
                         ));
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "type" => {
                         let definition = TypeSystemDefinition::Type(TypeDefinition::Object(
                             self.parse_object_type_definition()?,
                         ));
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "interface" => {
                         let definition = TypeSystemDefinition::Type(TypeDefinition::Interface(
                             self.parse_interface_type_definition()?,
                         ));
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "union" => {
                         let definition = TypeSystemDefinition::Type(TypeDefinition::Union(
                             self.parse_union_type_definition()?,
                         ));
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "enum" => {
                         let definition = TypeSystemDefinition::Type(TypeDefinition::Enum(
                             self.parse_enum_type_definition()?,
                         ));
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "input" => {
                         let definition = TypeSystemDefinition::Type(TypeDefinition::InputObject(
                             self.parse_input_object_type_definition()?,
                         ));
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     "directive" => {
-                        let definition =
-                            TypeSystemDefinition::Directive(self.parse_directive_definition()?);
-                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                            definition,
-                        )));
+                        let definition = TypeSystemDefinition::Directive(
+                            self.parse_directive_definition()?,
+                        );
+                        return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
                     }
                     _ => {}
                 },
@@ -461,9 +430,7 @@ impl Parser {
                 let AnyDefinition::TypeSystem(definition) = extension else {
                     unreachable!("an extension is a type system definition")
                 };
-                return Ok(AnyDefinition::Executable(Definition::TypeSystem(
-                    definition,
-                )));
+                return Ok(AnyDefinition::Executable(Definition::TypeSystem(definition)));
             }
         }
 
@@ -489,11 +456,7 @@ impl Parser {
 
         let description = self.parse_description_printed()?;
         let operation = self.parse_operation_type()?;
-        let name = if self.peek(TokenKind::Name) {
-            Some(self.parse_name()?)
-        } else {
-            None
-        };
+        let name = if self.peek(TokenKind::Name) { Some(self.parse_name()?) } else { None };
         let variable_definitions = self.parse_variable_definitions()?;
         let directives = self.parse_directives(false)?;
         let selection_set = self.parse_selection_set()?;
@@ -522,11 +485,7 @@ impl Parser {
 
     /// `this.parseVariableDefinitions()`.
     fn parse_variable_definitions(&mut self) -> Result<Vec<VariableDefinition>, SyntaxError> {
-        self.optional_many(
-            TokenKind::ParenL,
-            Self::parse_variable_definition,
-            TokenKind::ParenR,
-        )
+        self.optional_many(TokenKind::ParenL, Self::parse_variable_definition, TokenKind::ParenR)
     }
 
     /// `this.parseVariableDefinition()`.
@@ -557,29 +516,19 @@ impl Parser {
         let start = self.lexer.token().start;
         self.expect_token(TokenKind::Dollar)?;
         let name = self.parse_name()?;
-        Ok(Variable {
-            name,
-            loc: self.loc(start),
-        })
+        Ok(Variable { name, loc: self.loc(start) })
     }
 
     /// `this.parseSelectionSet()`.
     fn parse_selection_set(&mut self) -> Result<SelectionSet, SyntaxError> {
         let start = self.lexer.token().start;
         let selections = self.many(TokenKind::BraceL, Self::parse_selection, TokenKind::BraceR)?;
-        Ok(SelectionSet {
-            selections,
-            loc: self.loc(start),
-        })
+        Ok(SelectionSet { selections, loc: self.loc(start) })
     }
 
     /// `this.parseSelection()`.
     fn parse_selection(&mut self) -> Result<Selection, SyntaxError> {
-        if self.peek(TokenKind::Spread) {
-            self.parse_fragment()
-        } else {
-            self.parse_field()
-        }
+        if self.peek(TokenKind::Spread) { self.parse_fragment() } else { self.parse_field() }
     }
 
     /// `this.parseField()`.
@@ -593,11 +542,8 @@ impl Parser {
         };
         let arguments = self.parse_arguments(false)?;
         let directives = self.parse_directives(false)?;
-        let selection_set = if self.peek(TokenKind::BraceL) {
-            Some(self.parse_selection_set()?)
-        } else {
-            None
-        };
+        let selection_set =
+            if self.peek(TokenKind::BraceL) { Some(self.parse_selection_set()?) } else { None };
         Ok(Selection::Field(Field {
             alias,
             name,
@@ -611,11 +557,7 @@ impl Parser {
     /// `this.parseArguments(isConst)`.
     fn parse_arguments(&mut self, is_const: bool) -> Result<Vec<Argument>, SyntaxError> {
         if is_const {
-            self.optional_many(
-                TokenKind::ParenL,
-                Self::parse_const_argument,
-                TokenKind::ParenR,
-            )
+            self.optional_many(TokenKind::ParenL, Self::parse_const_argument, TokenKind::ParenR)
         } else {
             self.optional_many(TokenKind::ParenL, Self::parse_argument, TokenKind::ParenR)
         }
@@ -637,11 +579,7 @@ impl Parser {
         let name = self.parse_name()?;
         self.expect_token(TokenKind::Colon)?;
         let value = self.parse_value_literal(is_const)?;
-        Ok(Argument {
-            name,
-            value,
-            loc: self.loc(start),
-        })
+        Ok(Argument { name, value, loc: self.loc(start) })
     }
 
     /// `this.parseFragment()`: both `FragmentSpread` and `InlineFragment`.
@@ -662,11 +600,7 @@ impl Parser {
             }));
         }
 
-        let type_condition = if has_type_condition {
-            Some(self.parse_named_type()?)
-        } else {
-            None
-        };
+        let type_condition = if has_type_condition { Some(self.parse_named_type()?) } else { None };
         let directives = self.parse_directives(false)?;
         let selection_set = self.parse_selection_set()?;
         Ok(Selection::InlineFragment(InlineFragment {
@@ -734,21 +668,10 @@ impl Parser {
                 self.lexer.advance()?;
                 let value = token.value.clone().unwrap_or_default();
                 Ok(match value.as_str() {
-                    "true" => Value::BooleanValue {
-                        value: true,
-                        loc: self.loc(token.start),
-                    },
-                    "false" => Value::BooleanValue {
-                        value: false,
-                        loc: self.loc(token.start),
-                    },
-                    "null" => Value::NullValue {
-                        loc: self.loc(token.start),
-                    },
-                    _ => Value::EnumValue {
-                        value,
-                        loc: self.loc(token.start),
-                    },
+                    "true" => Value::BooleanValue { value: true, loc: self.loc(token.start) },
+                    "false" => Value::BooleanValue { value: false, loc: self.loc(token.start) },
+                    "null" => Value::NullValue { loc: self.loc(token.start) },
+                    _ => Value::EnumValue { value, loc: self.loc(token.start) },
                 })
             }
             TokenKind::Dollar => {
@@ -793,10 +716,7 @@ impl Parser {
             |parser| parser.parse_value_literal(is_const),
             TokenKind::BracketR,
         )?;
-        Ok(Value::ListValue {
-            values,
-            loc: self.loc(start),
-        })
+        Ok(Value::ListValue { values, loc: self.loc(start) })
     }
 
     /// `this.parseObject(isConst)`.
@@ -807,10 +727,7 @@ impl Parser {
             |parser| parser.parse_object_field(is_const),
             TokenKind::BraceR,
         )?;
-        Ok(Value::ObjectValue {
-            fields,
-            loc: self.loc(start),
-        })
+        Ok(Value::ObjectValue { fields, loc: self.loc(start) })
     }
 
     /// `this.parseObjectField(isConst)`.
@@ -819,11 +736,7 @@ impl Parser {
         let name = self.parse_name()?;
         self.expect_token(TokenKind::Colon)?;
         let value = self.parse_value_literal(is_const)?;
-        Ok(ObjectField {
-            name,
-            value,
-            loc: self.loc(start),
-        })
+        Ok(ObjectField { name, value, loc: self.loc(start) })
     }
 
     /// `this.parseDirectives(isConst)`.
@@ -846,11 +759,7 @@ impl Parser {
         self.expect_token(TokenKind::At)?;
         let name = self.parse_name()?;
         let arguments = self.parse_arguments(is_const)?;
-        Ok(Directive {
-            name,
-            arguments,
-            loc: self.loc(start),
-        })
+        Ok(Directive { name, arguments, loc: self.loc(start) })
     }
 
     /// `this.parseTypeReference()`.
@@ -859,10 +768,7 @@ impl Parser {
         let type_node = if self.expect_optional_token(TokenKind::BracketL)? {
             let inner_type = self.parse_type_reference()?;
             self.expect_token(TokenKind::BracketR)?;
-            TypeNode::List(ListType {
-                type_node: Box::new(inner_type),
-                loc: self.loc(start),
-            })
+            TypeNode::List(ListType { type_node: Box::new(inner_type), loc: self.loc(start) })
         } else {
             TypeNode::Named(self.parse_named_type()?)
         };
@@ -881,19 +787,13 @@ impl Parser {
     fn parse_named_type(&mut self) -> Result<NamedType, SyntaxError> {
         let start = self.lexer.token().start;
         let name = self.parse_name()?;
-        Ok(NamedType {
-            name,
-            loc: self.loc(start),
-        })
+        Ok(NamedType { name, loc: self.loc(start) })
     }
 
     /// `this.parseName()`.
     fn parse_name(&mut self) -> Result<Name, SyntaxError> {
         let token = self.expect_token(TokenKind::Name)?;
-        Ok(Name {
-            value: token.value.unwrap_or_default(),
-            loc: self.loc(token.start),
-        })
+        Ok(Name { value: token.value.unwrap_or_default(), loc: self.loc(token.start) })
     }
 
     /// `this.peekDescription()`.
@@ -930,11 +830,8 @@ impl Parser {
         let description = self.parse_description()?;
         self.expect_keyword("schema")?;
         let directives = self.parse_const_directives()?;
-        let operation_types = self.many(
-            TokenKind::BraceL,
-            Self::parse_operation_type_definition,
-            TokenKind::BraceR,
-        )?;
+        let operation_types =
+            self.many(TokenKind::BraceL, Self::parse_operation_type_definition, TokenKind::BraceR)?;
         Ok(SchemaDefinition {
             is_extension: false,
             description,
@@ -950,11 +847,7 @@ impl Parser {
         let operation = self.parse_operation_type()?;
         self.expect_token(TokenKind::Colon)?;
         let type_name = self.parse_named_type()?.name;
-        Ok(OperationTypeDefinition {
-            operation,
-            type_name,
-            loc: self.loc(start),
-        })
+        Ok(OperationTypeDefinition { operation, type_name, loc: self.loc(start) })
     }
 
     /// `this.parseScalarTypeDefinition()`.
@@ -1003,11 +896,7 @@ impl Parser {
 
     /// `this.parseFieldsDefinition()`.
     fn parse_fields_definition(&mut self) -> Result<Vec<FieldDefinition>, SyntaxError> {
-        self.optional_many(
-            TokenKind::BraceL,
-            Self::parse_field_definition,
-            TokenKind::BraceR,
-        )
+        self.optional_many(TokenKind::BraceL, Self::parse_field_definition, TokenKind::BraceR)
     }
 
     /// `this.parseFieldDefinition()`.
@@ -1031,11 +920,7 @@ impl Parser {
 
     /// `this.parseArgumentDefs()`.
     fn parse_argument_defs(&mut self) -> Result<Vec<InputValueDefinition>, SyntaxError> {
-        self.optional_many(
-            TokenKind::ParenL,
-            Self::parse_input_value_def,
-            TokenKind::ParenR,
-        )
+        self.optional_many(TokenKind::ParenL, Self::parse_input_value_def, TokenKind::ParenR)
     }
 
     /// `this.parseInputValueDef()`.
@@ -1140,27 +1025,16 @@ impl Parser {
         let description = self.parse_description()?;
         let name = self.parse_enum_value_name()?;
         let directives = self.parse_const_directives()?;
-        Ok(EnumValueDefinition {
-            description,
-            name,
-            directives,
-            loc: self.loc(start),
-        })
+        Ok(EnumValueDefinition { description, name, directives, loc: self.loc(start) })
     }
 
     /// `this.parseEnumValueName()`: a `Name` but not `true`, `false` or `null`.
     fn parse_enum_value_name(&mut self) -> Result<Name, SyntaxError> {
         let token = self.lexer.token().clone();
-        if matches!(
-            token.value.as_deref(),
-            Some("true") | Some("false") | Some("null")
-        ) {
+        if matches!(token.value.as_deref(), Some("true") | Some("false") | Some("null")) {
             return Err(self.error(
                 token.start,
-                format!(
-                    "{} is reserved and cannot be used for an enum value.",
-                    token.desc()
-                ),
+                format!("{} is reserved and cannot be used for an enum value.", token.desc()),
             ));
         }
         self.parse_name()
@@ -1188,11 +1062,7 @@ impl Parser {
 
     /// `this.parseInputFieldsDefinition()`.
     fn parse_input_fields_definition(&mut self) -> Result<Vec<InputValueDefinition>, SyntaxError> {
-        self.optional_many(
-            TokenKind::BraceL,
-            Self::parse_input_value_def,
-            TokenKind::BraceR,
-        )
+        self.optional_many(TokenKind::BraceL, Self::parse_input_value_def, TokenKind::BraceR)
     }
 
     /// `this.parseTypeSystemExtension()`; `experimentalDirectivesOnDirectiveDefinitions`

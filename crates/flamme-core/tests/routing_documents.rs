@@ -11,9 +11,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use flamme_core::RustConfig;
 use flamme_core::offsets::to_posix;
 use flamme_core::request::{CompileOptions, CompileRequest, SchemaInput};
+use flamme_core::RustConfig;
 
 /// A schema with one keyed type, so the page queries compile cleanly.
 const SCHEMA: &str = "type Query {\n  species(id: Int!): Species\n}\n\ntype Species {\n  id: ID!\n  name: String!\n}\n";
@@ -50,10 +50,7 @@ fn request(root: &Path) -> CompileRequest {
             include: vec!["src/**/*.graphql".into()],
             ..RustConfig::default()
         },
-        schema: SchemaInput {
-            sdl: SCHEMA.into(),
-            file: "server/schema.graphql".into(),
-        },
+        schema: SchemaInput { sdl: SCHEMA.into(), file: "server/schema.graphql".into() },
         files: None,
         options: CompileOptions::default(),
         persisted_committed: None,
@@ -65,11 +62,7 @@ fn request(root: &Path) -> CompileRequest {
 
 /// The `FLM1010` code of one response, as a list.
 fn codes(response: &flamme_core::CompileResponse) -> Vec<&str> {
-    response
-        .diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.code.as_str())
-        .collect()
+    response.diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect()
 }
 
 /// Two `+page.graphql` documents in two directories are the routing convention's own
@@ -83,16 +76,9 @@ fn two_page_documents_with_the_graphql_extension_are_not_ambiguous() {
         "a legal project reports no FLM1010: {:?}",
         codes(&response)
     );
-    assert!(
-        response.diagnostics.is_empty(),
-        "and nothing else: {:?}",
-        codes(&response)
-    );
-    let mut names: Vec<&str> = response
-        .artifacts
-        .iter()
-        .map(|artifact| artifact.name.as_str())
-        .collect();
+    assert!(response.diagnostics.is_empty(), "and nothing else: {:?}", codes(&response));
+    let mut names: Vec<&str> =
+        response.artifacts.iter().map(|artifact| artifact.name.as_str()).collect();
     names.sort_unstable();
     assert_eq!(names, vec!["A", "B"], "both page documents compile");
     dispose(&root);
@@ -105,22 +91,12 @@ fn two_hand_written_documents_of_one_basename_disambiguate_in_ambient() {
     let root = scratch("hand-written");
     fs::create_dir_all(root.join("src/a")).expect("mkdir a");
     fs::create_dir_all(root.join("src/b")).expect("mkdir b");
-    fs::write(
-        root.join("src/a/Info.graphql"),
-        "query HandA {\n  species(id: 3) {\n    id\n  }\n}\n",
-    )
-    .expect("write a");
-    fs::write(
-        root.join("src/b/Info.graphql"),
-        "query HandB {\n  species(id: 4) {\n    id\n  }\n}\n",
-    )
-    .expect("write b");
+    fs::write(root.join("src/a/Info.graphql"), "query HandA {\n  species(id: 3) {\n    id\n  }\n}\n")
+        .expect("write a");
+    fs::write(root.join("src/b/Info.graphql"), "query HandB {\n  species(id: 4) {\n    id\n  }\n}\n")
+        .expect("write b");
     let response = flamme_core::compile_project(&request(&root));
-    assert!(
-        response.diagnostics.is_empty(),
-        "no FLM1010: {:?}",
-        codes(&response)
-    );
+    assert!(response.diagnostics.is_empty(), "no FLM1010: {:?}", codes(&response));
     let ambient = &response
         .files
         .iter()

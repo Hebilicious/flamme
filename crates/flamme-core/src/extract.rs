@@ -9,20 +9,21 @@ use std::collections::{HashMap, HashSet};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, ArrayAssignmentTarget, ArrayExpressionElement, ArrowFunctionExpression,
-    AssignmentTarget, AssignmentTargetMaybeDefault, AssignmentTargetProperty, BindingPattern,
-    BindingProperty, BindingRestElement, BlockStatement, CallExpression, ChainElement, Class,
-    ClassElement, Declaration, ExportDefaultDeclaration, ExportDefaultDeclarationKind,
-    ExportNamedDeclaration, Expression, ForStatementInit, ForStatementLeft, FormalParameters,
-    Function, FunctionBody, ImportDeclaration, ImportDeclarationSpecifier, JSXAttributeItem,
-    JSXAttributeValue, JSXChild, JSXElement, JSXExpression, JSXFragment, ModuleExportName,
-    ObjectAssignmentTarget, ObjectExpression, ObjectPropertyKind, Program, PropertyKey,
-    SimpleAssignmentTarget, Statement, TSEnumDeclaration, TSGlobalDeclaration,
+    Argument, ArrayAssignmentTarget, ArrayExpressionElement,
+    ArrowFunctionExpression, AssignmentTarget, AssignmentTargetMaybeDefault,
+    AssignmentTargetProperty, BindingPattern, BindingProperty, BindingRestElement, BlockStatement,
+    CallExpression, ChainElement, Class, ClassElement, Declaration, ExportDefaultDeclaration,
+    ExportDefaultDeclarationKind, ExportNamedDeclaration, Expression, FormalParameters,
+    ForStatementInit, ForStatementLeft, Function, FunctionBody, ImportDeclaration,
+    ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeValue, JSXChild, JSXElement,
+    JSXExpression, JSXFragment, ModuleExportName, ObjectAssignmentTarget, ObjectExpression,
+    ObjectPropertyKind, Program, PropertyKey, SimpleAssignmentTarget, Statement,
+    TaggedTemplateExpression, TemplateLiteral, TSEnumDeclaration, TSGlobalDeclaration,
     TSImportEqualsDeclaration, TSIndexSignature, TSLiteral, TSMethodSignature, TSModuleDeclaration,
     TSModuleDeclarationBody, TSModuleDeclarationName, TSModuleReference, TSPropertySignature,
     TSSignature, TSTupleElement, TSType, TSTypeAliasDeclaration, TSTypeName,
     TSTypeParameterDeclaration, TSTypeParameterInstantiation, TSTypeQueryExprName,
-    TaggedTemplateExpression, TemplateLiteral, VariableDeclaration, VariableDeclarator,
+    VariableDeclaration, VariableDeclarator,
 };
 
 use oxc_parser::{ParseOptions, Parser};
@@ -229,11 +230,7 @@ fn normalize(path: &str) -> String {
         }
     }
     let joined = segments.join("/");
-    if absolute {
-        format!("/{joined}")
-    } else {
-        joined
-    }
+    if absolute { format!("/{joined}") } else { joined }
 }
 
 /// `path.resolve(base, specifier)`; `base` is always absolute here.
@@ -283,8 +280,7 @@ pub(crate) fn extname(path: &str) -> String {
     let (Some(start_dot), Some(end)) = (start_dot, end) else {
         return String::new();
     };
-    if pre_dot_state == 0
-        || (pre_dot_state == 1 && start_dot == end - 1 && start_dot == start_part + 1)
+    if pre_dot_state == 0 || (pre_dot_state == 1 && start_dot == end - 1 && start_dot == start_part + 1)
     {
         return String::new();
     }
@@ -382,12 +378,7 @@ struct Cooked {
 impl Cooked {
     /// The candidate this cooked text makes, at `offset`.
     fn into_candidate(self, offset: Offset) -> Candidate {
-        Candidate {
-            text: self.text,
-            units: self.units,
-            offset,
-            source_offsets: self.source_offsets,
-        }
+        Candidate { text: self.text, units: self.units, offset, source_offsets: self.source_offsets }
     }
 }
 
@@ -565,11 +556,7 @@ fn cook_template(slice: &str, start: Offset) -> Cooked {
         index += 2;
     }
     offsets.push(start + source.len() as u32);
-    Cooked {
-        text: String::from_utf16_lossy(&units),
-        units,
-        source_offsets: offsets,
-    }
+    Cooked { text: String::from_utf16_lossy(&units), units, source_offsets: offsets }
 }
 
 /// Unescapes a template quasi the way the reference implementation does.
@@ -640,11 +627,7 @@ impl ScanResult {
 
     /// The binding of one local name, the last write winning.
     pub(crate) fn binding(&self, name: &str) -> Option<&ScanBinding> {
-        self.bindings
-            .iter()
-            .rev()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value)
+        self.bindings.iter().rev().find(|(key, _)| key == name).map(|(_, value)| value)
     }
 
     fn set_binding(&mut self, name: &str, binding: ScanBinding) {
@@ -751,9 +734,7 @@ macro_rules! inherited_expression_arms {
                         $scanner.walk_argument(argument);
                     }
                 }
-                ChainElement::TSNonNullExpression(inner) => {
-                    $scanner.walk_expression(&inner.expression)
-                }
+                ChainElement::TSNonNullExpression(inner) => $scanner.walk_expression(&inner.expression),
                 ChainElement::ComputedMemberExpression(member) => {
                     $scanner.walk_expression(&member.object);
                     $scanner.walk_expression(&member.expression);
@@ -915,9 +896,7 @@ macro_rules! ts_type_arms {
                         $scanner.walk_expression(expression);
                     }
                 }
-                TSLiteral::UnaryExpression(expression) => {
-                    $scanner.walk_expression(&expression.argument)
-                }
+                TSLiteral::UnaryExpression(expression) => $scanner.walk_expression(&expression.argument),
                 _ => {}
             },
             $enum::TSMappedType(node) => {
@@ -956,9 +935,7 @@ macro_rules! ts_type_arms {
                 }
                 $scanner.walk_type_arguments(node.type_arguments.as_deref());
             }
-            $enum::TSTypeReference(node) => {
-                $scanner.walk_type_arguments(node.type_arguments.as_deref())
-            }
+            $enum::TSTypeReference(node) => $scanner.walk_type_arguments(node.type_arguments.as_deref()),
             $enum::TSParenthesizedType(node) => $scanner.walk_ts_type(&node.type_annotation),
             $enum::JSDocNullableType(node) => $scanner.walk_ts_type(&node.type_annotation),
             $enum::JSDocNonNullableType(node) => $scanner.walk_ts_type(&node.type_annotation),
@@ -982,7 +959,9 @@ macro_rules! assignment_target_arms {
                 $scanner.walk_expression(&node.expression);
                 $scanner.walk_ts_type(&node.type_annotation);
             }
-            $enum::TSNonNullExpression(node) => $scanner.walk_expression(&node.expression),
+            $enum::TSNonNullExpression(node) => {
+                $scanner.walk_expression(&node.expression)
+            }
             $enum::TSTypeAssertion(node) => {
                 $scanner.walk_expression(&node.expression);
                 $scanner.walk_ts_type(&node.type_annotation);
@@ -991,8 +970,12 @@ macro_rules! assignment_target_arms {
                 $scanner.walk_expression(&node.object);
                 $scanner.walk_expression(&node.expression);
             }
-            $enum::StaticMemberExpression(node) => $scanner.walk_expression(&node.object),
-            $enum::PrivateFieldExpression(node) => $scanner.walk_expression(&node.object),
+            $enum::StaticMemberExpression(node) => {
+                $scanner.walk_expression(&node.object)
+            }
+            $enum::PrivateFieldExpression(node) => {
+                $scanner.walk_expression(&node.object)
+            }
             $enum::ArrayAssignmentTarget(node) => $scanner.walk_array_assignment(node),
             $enum::ObjectAssignmentTarget(node) => $scanner.walk_object_assignment(node),
             #[allow(unreachable_patterns)]
@@ -1013,13 +996,11 @@ impl<'a> CodeScanner<'a> {
     }
 
     fn push_error(&mut self, code: &str, message: String, offset: Offset) {
-        self.result
-            .diagnostics
-            .push(create_diagnostic(DiagnosticInput::error(
-                code,
-                message,
-                location_at(self.source, self.relative_path, offset, 1),
-            )));
+        self.result.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+            code,
+            message,
+            location_at(self.source, self.relative_path, offset, 1),
+        )));
     }
 
     fn visit_import(&mut self, node: &ImportDeclaration<'_>) {
@@ -1045,10 +1026,9 @@ impl<'a> CodeScanner<'a> {
                     },
                     specifier.local.name.as_str().to_string(),
                 ),
-                ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => (
-                    "default".to_string(),
-                    specifier.local.name.as_str().to_string(),
-                ),
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => {
+                    ("default".to_string(), specifier.local.name.as_str().to_string())
+                }
                 ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => {
                     ("*".to_string(), specifier.local.name.as_str().to_string())
                 }
@@ -1110,11 +1090,7 @@ impl<'a> CodeScanner<'a> {
             let exported = module_export_name(&entry.exported);
             let local = module_export_name(&entry.local);
             if !exported.is_empty() && !local.is_empty() {
-                self.result.exports.push(ScanExport {
-                    name: exported,
-                    local,
-                    offset: at,
-                });
+                self.result.exports.push(ScanExport { name: exported, local, offset: at });
             }
         }
     }
@@ -1203,9 +1179,7 @@ impl<'a> CodeScanner<'a> {
         };
         self.declarations.push(DocDeclaration {
             name,
-            init_start: init
-                .map(|init| i64::from(self.start_of(init)))
-                .unwrap_or(-1),
+            init_start: init.map(|init| i64::from(self.start_of(init))).unwrap_or(-1),
             alias,
             document,
         });
@@ -1272,10 +1246,7 @@ impl<'a> CodeScanner<'a> {
         let at = self.start_of(node);
         self.push_error(
             "FLM1066",
-            format!(
-                "{}: graphql(…) must be called with exactly one static string.",
-                self.relative_path
-            ),
+            format!("{}: graphql(…) must be called with exactly one static string.", self.relative_path),
             at,
         );
     }
@@ -1671,7 +1642,9 @@ impl<'a> CodeScanner<'a> {
 
     fn walk_array_element(&mut self, element: &ArrayExpressionElement<'_>) {
         match element {
-            ArrayExpressionElement::SpreadElement(spread) => self.walk_expression(&spread.argument),
+            ArrayExpressionElement::SpreadElement(spread) => {
+                self.walk_expression(&spread.argument)
+            }
             ArrayExpressionElement::Elision(_) => {}
             other => inherited_expression_arms!(self, ArrayExpressionElement, other),
         }
@@ -1714,7 +1687,9 @@ impl<'a> CodeScanner<'a> {
                         self.walk_jsx_expression(&container.expression);
                     }
                     Some(JSXAttributeValue::Element(element)) => self.walk_jsx_element(element),
-                    Some(JSXAttributeValue::Fragment(fragment)) => self.walk_jsx_fragment(fragment),
+                    Some(JSXAttributeValue::Fragment(fragment)) => {
+                        self.walk_jsx_fragment(fragment)
+                    }
                 },
                 JSXAttributeItem::SpreadAttribute(attribute) => {
                     self.walk_expression(&attribute.argument)
@@ -1963,18 +1938,12 @@ fn declared_names(declaration: &Declaration<'_>) -> Vec<String> {
             })
             .filter(|name| !name.is_empty())
             .collect(),
-        Declaration::FunctionDeclaration(node) => node
-            .id
-            .as_ref()
-            .map(|id| id.name.as_str().to_string())
-            .into_iter()
-            .collect(),
-        Declaration::ClassDeclaration(node) => node
-            .id
-            .as_ref()
-            .map(|id| id.name.as_str().to_string())
-            .into_iter()
-            .collect(),
+        Declaration::FunctionDeclaration(node) => {
+            node.id.as_ref().map(|id| id.name.as_str().to_string()).into_iter().collect()
+        }
+        Declaration::ClassDeclaration(node) => {
+            node.id.as_ref().map(|id| id.name.as_str().to_string()).into_iter().collect()
+        }
         Declaration::TSTypeAliasDeclaration(node) => vec![node.id.name.as_str().to_string()],
         Declaration::TSInterfaceDeclaration(node) => vec![node.id.name.as_str().to_string()],
         Declaration::TSEnumDeclaration(node) => vec![node.id.name.as_str().to_string()],
@@ -2047,10 +2016,7 @@ pub(crate) fn scan_code_with_extensions(
         _ => SourceType::jsx(),
     };
     let parsed = Parser::new(&allocator, code, source_type)
-        .with_options(ParseOptions {
-            preserve_parens: false,
-            ..ParseOptions::default()
-        })
+        .with_options(ParseOptions { preserve_parens: false, ..ParseOptions::default() })
         .parse();
     let failure = parsed
         .errors
@@ -2069,24 +2035,17 @@ pub(crate) fn scan_code_with_extensions(
         let message = match failure.labels.as_ref().and_then(|labels| labels.first()) {
             Some(label) => {
                 let code_text = SourceText::new(code);
-                let where_ = location_at(
-                    &code_text,
-                    relative_path,
-                    code_text.to_utf16(label.offset()),
-                    1,
-                );
+                let where_ =
+                    location_at(&code_text, relative_path, code_text.to_utf16(label.offset()), 1);
                 format!("{} ({}:{})", failure.message, where_.line, where_.column)
             }
             None => failure.message.to_string(),
         };
-        scanner
-            .result
-            .diagnostics
-            .push(create_diagnostic(DiagnosticInput::error(
-                "FLM1069",
-                format!("{relative_path}: cannot parse the script block: {message}"),
-                location_at(source, relative_path, offset, 1),
-            )));
+        scanner.result.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+            "FLM1069",
+            format!("{relative_path}: cannot parse the script block: {message}"),
+            location_at(source, relative_path, offset, 1),
+        )));
         return scanner.result;
     }
 
@@ -2097,10 +2056,7 @@ pub(crate) fn scan_code_with_extensions(
     let declarations = std::mem::take(&mut scanner.declarations);
     for declaration in declarations {
         if declaration.document {
-            let index = scanner
-                .candidate_at
-                .get(&(declaration.init_start as Offset))
-                .copied();
+            let index = scanner.candidate_at.get(&(declaration.init_start as Offset)).copied();
             scanner.result.set_binding(
                 &declaration.name,
                 match index {
@@ -2125,15 +2081,8 @@ pub(crate) fn scan_code_with_extensions(
 /// A candidate whose text is already the source text (a `.gql` file).
 fn plain_candidate(text: &str, start: Offset) -> Candidate {
     let units: Vec<u16> = text.encode_utf16().collect();
-    let source_offsets = (0..=units.len() as u32)
-        .map(|index| start + index)
-        .collect();
-    Candidate {
-        text: text.to_string(),
-        units,
-        offset: start,
-        source_offsets,
-    }
+    let source_offsets = (0..=units.len() as u32).map(|index| start + index).collect();
+    Candidate { text: text.to_string(), units, offset: start, source_offsets }
 }
 
 /// The document name of one candidate's cooked code units, or the empty string when
@@ -2141,11 +2090,9 @@ fn plain_candidate(text: &str, start: Offset) -> Candidate {
 pub(crate) fn document_name_of(units: &[u16], text: &str) -> String {
     match crate::graphql::parse_document_units(units, text) {
         Ok(document) => match document.definitions.first() {
-            Some(Definition::Operation(operation)) => operation
-                .name
-                .as_ref()
-                .map(|name| name.value.clone())
-                .unwrap_or_default(),
+            Some(Definition::Operation(operation)) => {
+                operation.name.as_ref().map(|name| name.value.clone()).unwrap_or_default()
+            }
             Some(Definition::Fragment(fragment)) => fragment.name.value.clone(),
             Some(Definition::TypeSystem(_)) | None => String::new(),
         },
@@ -2169,11 +2116,9 @@ fn kind_of(definition: &Definition) -> Option<ArtifactKind> {
 /// The name of one parsed definition.
 fn name_of(definition: &Definition) -> String {
     match definition {
-        Definition::Operation(operation) => operation
-            .name
-            .as_ref()
-            .map(|name| name.value.clone())
-            .unwrap_or_default(),
+        Definition::Operation(operation) => {
+            operation.name.as_ref().map(|name| name.value.clone()).unwrap_or_default()
+        }
         Definition::Fragment(fragment) => fragment.name.value.clone(),
         Definition::TypeSystem(_) => String::new(),
     }
@@ -2232,11 +2177,7 @@ fn documents_from_candidate(
             return Vec::new();
         }
     };
-    if ast
-        .definitions
-        .iter()
-        .any(|definition| kind_of(definition).is_none())
-    {
+    if ast.definitions.iter().any(|definition| kind_of(definition).is_none()) {
         let where_ = location_at(source, relative_path, candidate.offset, 1);
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
             "FLM1065",
@@ -2278,16 +2219,8 @@ fn documents_from_candidate(
         };
         let name = name_of(definition);
         let text_length = SourceText::new(&candidate.text).utf16_len() as usize;
-        let start = candidate
-            .source_offsets
-            .first()
-            .copied()
-            .unwrap_or(candidate.offset);
-        let end = candidate
-            .source_offsets
-            .get(text_length)
-            .copied()
-            .unwrap_or(candidate.offset);
+        let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
+        let end = candidate.source_offsets.get(text_length).copied().unwrap_or(candidate.offset);
         return vec![RawDocument {
             name,
             kind,
@@ -2319,16 +2252,8 @@ fn documents_from_candidate(
             continue;
         };
         let name = name_of(definition);
-        let start = sub_candidate
-            .source_offsets
-            .first()
-            .copied()
-            .unwrap_or(sub_candidate.offset);
-        let end = sub_candidate
-            .source_offsets
-            .last()
-            .copied()
-            .unwrap_or(sub_candidate.offset);
+        let start = sub_candidate.source_offsets.first().copied().unwrap_or(sub_candidate.offset);
+        let end = sub_candidate.source_offsets.last().copied().unwrap_or(sub_candidate.offset);
         out.push(RawDocument {
             name,
             kind,
@@ -2460,9 +2385,8 @@ fn surface_name(surface: DocumentSurface) -> &'static str {
 /// The AST of a cached document: its `raw` re-parsed, which reproduces the tree
 /// the original parse produced (`raw` is the printer's output for the parsed AST).
 fn cached_ast(raw: &str) -> crate::graphql::ast::Document {
-    crate::graphql::parse_document(raw).unwrap_or(crate::graphql::ast::Document {
-        definitions: Vec::new(),
-    })
+    crate::graphql::parse_document(raw)
+        .unwrap_or(crate::graphql::ast::Document { definitions: Vec::new() })
 }
 
 impl FileResidue {
@@ -2545,11 +2469,7 @@ impl CachedFileResidue {
                 .collect(),
             imported_names: self.imported_names.clone(),
             dependencies: self.dependencies.clone(),
-            source: if self.usable {
-                Some(SourceText::new(self.text.clone()))
-            } else {
-                None
-            },
+            source: if self.usable { Some(SourceText::new(self.text.clone())) } else { None },
         }
     }
 }
@@ -2570,9 +2490,7 @@ fn specifier_is_document(extensions: &[String], specifier: &str) -> bool {
     } else {
         extensions.to_vec()
     };
-    candidates
-        .iter()
-        .any(|extension| lower.ends_with(extension.as_str()))
+    candidates.iter().any(|extension| lower.ends_with(extension.as_str()))
 }
 
 /// True for a directory name wrapped in parentheses: a route group (`(types)`).
@@ -2599,11 +2517,7 @@ fn group_of_page_file<'a>(relative: &'a str, page_documents: &[String]) -> Optio
         return None;
     }
     let last = directory.rsplit('/').next().unwrap_or(directory);
-    if is_group_directory(last) {
-        Some(directory)
-    } else {
-        None
-    }
+    if is_group_directory(last) { Some(directory) } else { None }
 }
 
 /// `FLM1050`: a page file inside a parenthesised directory, which declares no page.
@@ -2651,10 +2565,7 @@ fn resolve_script_target(
     if relative.starts_with("..") || is_absolute(&relative) {
         diagnostics.push(create_diagnostic(DiagnosticInput::error(
             "FLM1070",
-            format!(
-                "{}: src=\"{src}\" resolves outside the project.",
-                entry.relative
-            ),
+            format!("{}: src=\"{src}\" resolves outside the project.", entry.relative),
             location_at(source, &entry.relative, offset, 1),
         )));
         return None;
@@ -2717,21 +2628,19 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
         let analysis = match analyze_vue_sfc(&entry.text, &entry.absolute) {
             Ok(analysis) => analysis,
             Err(error) => {
-                residue
-                    .diagnostics
-                    .push(create_diagnostic(DiagnosticInput::error(
-                        "FLM1069",
-                        format!(
-                            "{}: cannot parse the single file component: {}",
-                            entry.relative, error.message
-                        ),
-                        SourceLocation {
-                            file: entry.relative.clone(),
-                            line: error.line,
-                            column: error.column,
-                            length: 1,
-                        },
-                    )));
+                residue.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                    "FLM1069",
+                    format!(
+                        "{}: cannot parse the single file component: {}",
+                        entry.relative, error.message
+                    ),
+                    SourceLocation {
+                        file: entry.relative.clone(),
+                        line: error.line,
+                        column: error.column,
+                        length: 1,
+                    },
+                )));
                 return residue;
             }
         };
@@ -2798,16 +2707,14 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 let text = match read {
                     Ok(text) => text,
                     Err(message) => {
-                        residue
-                            .diagnostics
-                            .push(create_diagnostic(DiagnosticInput::error(
-                                "FLM1070",
-                                format!(
-                                    "{}: cannot read <script src=\"{src}\">: {message}",
-                                    entry.relative
-                                ),
-                                location_at(&source, &entry.relative, block.offset, 1),
-                            )));
+                        residue.diagnostics.push(create_diagnostic(DiagnosticInput::error(
+                            "FLM1070",
+                            format!(
+                                "{}: cannot read <script src=\"{src}\">: {message}",
+                                entry.relative
+                            ),
+                            location_at(&source, &entry.relative, block.offset, 1),
+                        )));
                         continue;
                     }
                 };
@@ -2827,13 +2734,9 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                 &block.lang,
                 &config.routing.document_extensions(),
             );
-            residue
-                .diagnostics
-                .extend(scanned.diagnostics.iter().cloned());
+            residue.diagnostics.extend(scanned.diagnostics.iter().cloned());
             residue.imports.extend(scanned.imports.iter().cloned());
-            residue
-                .imported_names
-                .extend(scanned.imported_names.iter().cloned());
+            residue.imported_names.extend(scanned.imported_names.iter().cloned());
             for candidate in &scanned.candidates {
                 let document = documents_from_candidate(
                     candidate,
@@ -2849,11 +2752,9 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
                     continue;
                 };
                 if document.kind == ArtifactKind::Query {
-                    residue.diagnostics.push(inline_query_diagnostic(
-                        &document,
-                        config,
-                        &target_source,
-                    ));
+                    residue
+                        .diagnostics
+                        .push(inline_query_diagnostic(&document, config, &target_source));
                     continue;
                 }
                 residue.documents.push(document);
@@ -2884,13 +2785,9 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             lang,
             &config.routing.document_extensions(),
         );
-        residue
-            .diagnostics
-            .extend(scanned.diagnostics.iter().cloned());
+        residue.diagnostics.extend(scanned.diagnostics.iter().cloned());
         residue.imports.extend(scanned.imports.iter().cloned());
-        residue
-            .imported_names
-            .extend(scanned.imported_names.iter().cloned());
+        residue.imported_names.extend(scanned.imported_names.iter().cloned());
         for candidate in &scanned.candidates {
             let document = documents_from_candidate(
                 candidate,
@@ -2905,9 +2802,7 @@ fn extract_file(config: &RustConfig, entry: &SourceFile, files: &[SourceFile]) -
             push_document(&mut residue.documents, document);
         }
         for offset in &scanned.unbound {
-            residue
-                .diagnostics
-                .push(unbound_tag_diagnostic(&entry.relative, &source, *offset));
+            residue.diagnostics.push(unbound_tag_diagnostic(&entry.relative, &source, *offset));
         }
     }
 
@@ -3001,10 +2896,7 @@ pub fn extract_project_cached(
         imports.extend(residue.imports.iter().cloned());
         imported_names.extend(residue.imported_names.iter().cloned());
         for document in &residue.documents {
-            let key = format!(
-                "{}#{}#{}",
-                document.relative_path, document.offset, document.name
-            );
+            let key = format!("{}#{}#{}", document.relative_path, document.offset, document.name);
             if !seen.insert(key) {
                 continue;
             }
@@ -3033,10 +2925,13 @@ pub fn extract_project_cached(
         let Some(role) = crate::page_module::page_module_role_for(config, &entry.relative) else {
             continue;
         };
-        let sibling =
-            crate::page_module::colocated_documents_for_module(config, &entry.relative, role)
-                .into_iter()
-                .find(|candidate| file_set.contains(candidate.as_str()));
+        let sibling = crate::page_module::colocated_documents_for_module(
+            config,
+            &entry.relative,
+            role,
+        )
+        .into_iter()
+        .find(|candidate| file_set.contains(candidate.as_str()));
         if let Some(sibling) = sibling {
             diagnostics.push(create_diagnostic(DiagnosticInput::error(
                 "FLM1030",
@@ -3067,9 +2962,8 @@ pub fn extract_project_cached(
         let included = !lexical
             && crate::glob::matches_any(&config.include, &relative_target)
             && !crate::glob::matches_any(&config.exclude, &relative_target);
-        let has_document = documents
-            .iter()
-            .any(|document| document.relative_path == relative_target);
+        let has_document =
+            documents.iter().any(|document| document.relative_path == relative_target);
         if included && has_document {
             continue;
         }
@@ -3160,22 +3054,9 @@ pub struct GraphQLBlock {
 impl GraphQLBlock {
     fn from_candidate(candidate: Candidate) -> Self {
         let text_len = SourceText::new(&candidate.text).utf16_len() as usize;
-        let start = candidate
-            .source_offsets
-            .first()
-            .copied()
-            .unwrap_or(candidate.offset);
-        let end = candidate
-            .source_offsets
-            .get(text_len)
-            .copied()
-            .unwrap_or(start);
-        Self {
-            text: candidate.text,
-            start,
-            end,
-            source_offsets: candidate.source_offsets,
-        }
+        let start = candidate.source_offsets.first().copied().unwrap_or(candidate.offset);
+        let end = candidate.source_offsets.get(text_len).copied().unwrap_or(start);
+        Self { text: candidate.text, start, end, source_offsets: candidate.source_offsets }
     }
 }
 
@@ -3186,10 +3067,7 @@ pub fn extract_graphql_blocks(config: &RustConfig, entry: &SourceFile) -> Vec<Gr
     let extension = extname(&entry.relative).to_lowercase();
 
     if config.routing.has_document_extension(&extension) {
-        return vec![GraphQLBlock::from_candidate(plain_candidate(
-            &entry.text,
-            0,
-        ))];
+        return vec![GraphQLBlock::from_candidate(plain_candidate(&entry.text, 0))];
     }
 
     let mut blocks = Vec::new();
@@ -3304,31 +3182,18 @@ mod tests {
         let body = "query A { species(id: 1) { name(arg: \"\\uD83D\") } }";
         let result = cooked(body);
         assert_eq!(result.units.len(), body.encode_utf16().count() - 5);
-        assert!(
-            result.units.contains(&0xd83d),
-            "the lone surrogate survives as a unit"
-        );
+        assert!(result.units.contains(&0xd83d), "the lone surrogate survives as a unit");
         assert_eq!(result.text, text_of(&result.units));
         assert_eq!(result.text.matches('\u{fffd}').count(), 1);
         assert_eq!(result.source_offsets.len(), result.units.len() + 1);
         let error = crate::graphql::parse_document_units(&result.units, &result.text)
             .expect_err("a lone surrogate cannot lex");
-        assert_eq!(
-            error.message,
-            "Syntax Error: Invalid character within String: U+D83D."
-        );
-        assert_eq!(
-            (error.line, error.column),
-            (1, 39),
-            "the lexer reports the surrogate's own position"
-        );
+        assert_eq!(error.message, "Syntax Error: Invalid character within String: U+D83D.");
+        assert_eq!((error.line, error.column), (1, 39), "the lexer reports the surrogate's own position");
         let trailing = cooked("query A { f(arg: \"\\uDE00\") }");
         let error = crate::graphql::parse_document_units(&trailing.units, &trailing.text)
             .expect_err("a lone trailing surrogate cannot lex");
-        assert_eq!(
-            error.message,
-            "Syntax Error: Invalid character within String: U+DE00."
-        );
+        assert_eq!(error.message, "Syntax Error: Invalid character within String: U+DE00.");
     }
 
     #[test]
@@ -3342,30 +3207,18 @@ mod tests {
     #[test]
     fn a_braced_surrogate_escape_cooks_to_its_code_unit() {
         let result = cooked("query A { f(arg: \"\\u{D83D}\") }");
-        assert_eq!(
-            result.units.iter().filter(|unit| **unit == 0xd83d).count(),
-            1
-        );
+        assert_eq!(result.units.iter().filter(|unit| **unit == 0xd83d).count(), 1);
         assert_eq!(result.text.matches('\u{fffd}').count(), 1);
         let error = crate::graphql::parse_document_units(&result.units, &result.text)
             .expect_err("a lone surrogate cannot lex");
-        assert_eq!(
-            error.message,
-            "Syntax Error: Invalid character within String: U+D83D."
-        );
+        assert_eq!(error.message, "Syntax Error: Invalid character within String: U+D83D.");
     }
 
     #[test]
     fn an_escape_past_the_unicode_range_keeps_its_backslash() {
         let cases = [
-            (
-                "\\u{110000}",
-                "Syntax Error: Invalid Unicode escape sequence: \"\\u{110000}\".",
-            ),
-            (
-                "\\u{-1}",
-                "Syntax Error: Invalid Unicode escape sequence: \"\\u{-\".",
-            ),
+            ("\\u{110000}", "Syntax Error: Invalid Unicode escape sequence: \"\\u{110000}\"."),
+            ("\\u{-1}", "Syntax Error: Invalid Unicode escape sequence: \"\\u{-\"."),
             (
                 "\\u{FFFFFFFFFF}",
                 "Syntax Error: Invalid Unicode escape sequence: \"\\u{FFFFFFFF\".",
@@ -3390,14 +3243,7 @@ mod tests {
     #[test]
     fn the_semantic_pass_reports_a_duplicate_declaration() {
         let code = "import { graphql } from '$flamme'\nconst a = 1;\nconst a = 2;\n";
-        let result = scan_code(
-            code,
-            "/p/src/A.ts",
-            "src/A.ts",
-            0,
-            &SourceText::new(code),
-            "ts",
-        );
+        let result = scan_code(code, "/p/src/A.ts", "src/A.ts", 0, &SourceText::new(code), "ts");
         assert_eq!(result.diagnostics.len(), 1);
         let diagnostic = &result.diagnostics[0];
         assert_eq!(diagnostic.code, "FLM1069");
@@ -3405,23 +3251,13 @@ mod tests {
             diagnostic.message,
             "src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)"
         );
-        assert_eq!(
-            (diagnostic.location.line, diagnostic.location.column),
-            (1, 1)
-        );
+        assert_eq!((diagnostic.location.line, diagnostic.location.column), (1, 1));
     }
 
     #[test]
     fn the_semantic_pass_reports_a_top_level_break() {
         let code = "break;\n";
-        let result = scan_code(
-            code,
-            "/p/src/A.ts",
-            "src/A.ts",
-            0,
-            &SourceText::new(code),
-            "ts",
-        );
+        let result = scan_code(code, "/p/src/A.ts", "src/A.ts", 0, &SourceText::new(code), "ts");
         assert_eq!(result.diagnostics.len(), 1);
         assert_eq!(
             result.diagnostics[0].message,
@@ -3438,18 +3274,10 @@ mod tests {
             "import { graphql } from '$flamme'\nconst a = 1;\nconst a = 2;\nexport const q = graphql`query A { a }`\n",
         );
         let result = extract_project(&config(&root, &["src/**/*.ts"]), &[file]);
-        assert!(
-            result.documents.is_empty(),
-            "the document must not be extracted"
-        );
+        assert!(result.documents.is_empty(), "the document must not be extracted");
         assert_eq!(
-            result
-                .diagnostics
-                .first()
-                .map(|entry| entry.message.as_str()),
-            Some(
-                "src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)"
-            )
+            result.diagnostics.first().map(|entry| entry.message.as_str()),
+            Some("src/A.ts: cannot parse the script block: Identifier `a` has already been declared (2:7)")
         );
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -3466,10 +3294,7 @@ mod tests {
             diagnostic.message,
             "src/A.ts:2:64 cannot parse the document: Syntax Error: Invalid character within String: U+D83D."
         );
-        assert_eq!(
-            (diagnostic.location.line, diagnostic.location.column),
-            (2, 64)
-        );
+        assert_eq!((diagnostic.location.line, diagnostic.location.column), (2, 64));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3504,11 +3329,7 @@ mod tests {
         let config = config(&root, &["src/**/*.vue"]);
         let result = extract_project(&config, &[vue]);
         assert_eq!(
-            result
-                .documents
-                .iter()
-                .map(|entry| entry.name.as_str())
-                .collect::<Vec<_>>(),
+            result.documents.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(),
             vec!["CompFields"]
         );
         assert_eq!(
@@ -3532,11 +3353,7 @@ mod tests {
         std::fs::write(root.join("src/Comp.ts"), source).expect("write the target");
         let result = extract_project(&config(&root, &["src/**/*.vue"]), &[vue]);
         assert_eq!(
-            result
-                .documents
-                .iter()
-                .map(|entry| entry.name.as_str())
-                .collect::<Vec<_>>(),
+            result.documents.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(),
             vec!["CompFields"]
         );
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
@@ -3560,10 +3377,7 @@ mod tests {
                 to_posix(&root.to_string_lossy())
             )
         );
-        assert_eq!(
-            (diagnostic.location.line, diagnostic.location.column),
-            (1, 35)
-        );
+        assert_eq!((diagnostic.location.line, diagnostic.location.column), (1, 35));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -3575,11 +3389,7 @@ mod tests {
             "src/pages/index/+page.ts",
             "import Q from './Q'\nexport const Page = Q\n",
         );
-        let document = input(
-            &root,
-            "src/pages/index/Q.gqlx",
-            "query Index { species(id: 1) { id } }\n",
-        );
+        let document = input(&root, "src/pages/index/Q.gqlx", "query Index { species(id: 1) { id } }\n");
         let mut config = config(&root, &["src/**/*.{ts,gqlx}"]);
         config.routing.document_extensions = vec![".gql".into(), ".graphql".into(), ".gqlx".into()];
         let result = extract_project(&config, &[module, document]);
@@ -3607,11 +3417,7 @@ mod tests {
         assert_eq!(result.documents.len(), 1);
         assert_eq!(result.documents[0].name, "SpriteInfo");
         assert_eq!(result.documents[0].surface, DocumentSurface::SfcFragment);
-        assert!(
-            result.diagnostics.iter().any(|d| d.code == "FLM1027"),
-            "{:?}",
-            result.diagnostics
-        );
+        assert!(result.diagnostics.iter().any(|d| d.code == "FLM1027"), "{:?}", result.diagnostics);
 
         let blocks = extract_graphql_blocks(&cfg, &ok_vue);
         assert_eq!(blocks.len(), 1);

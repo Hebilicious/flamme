@@ -66,10 +66,7 @@ fn expectations() -> &'static Expectations {
                 .expect("the state has a file map")
                 .iter()
                 .map(|(path, contents)| {
-                    (
-                        path.clone(),
-                        contents.as_str().expect("contents").to_string(),
-                    )
+                    (path.clone(), contents.as_str().expect("contents").to_string())
                 })
                 .collect()
         };
@@ -168,11 +165,7 @@ fn cold(name: &str) -> Session {
         None,
         None,
     ));
-    Session {
-        root,
-        runtime,
-        first,
-    }
+    Session { root, runtime, first }
 }
 
 #[test]
@@ -184,32 +177,17 @@ fn a_walked_run_matches_the_frozen_tree_and_diagnostics() {
         vec!["SpeciesFields", "Parent", "Sibling"],
         "a cold run compiles every document, in extraction order"
     );
-    assert_eq!(
-        tree_of(&session.first),
-        expectations().cold_files,
-        "cold tree"
-    );
+    assert_eq!(tree_of(&session.first), expectations().cold_files, "cold tree");
     assert_eq!(
         diagnostic_keys(&session.first.diagnostics),
         diagnostic_keys(&expectations().cold_diagnostics),
         "cold diagnostics"
     );
-    let sources: Vec<&str> = session
-        .first
-        .sources
-        .iter()
-        .map(|file| file.relative.as_str())
-        .collect();
-    assert_eq!(
-        sources,
-        vec!["src/Frag.gql", "src/Parent.gql", "src/Sibling.gql"]
-    );
+    let sources: Vec<&str> =
+        session.first.sources.iter().map(|file| file.relative.as_str()).collect();
+    assert_eq!(sources, vec!["src/Frag.gql", "src/Parent.gql", "src/Sibling.gql"]);
     assert!(
-        session
-            .first
-            .sources
-            .iter()
-            .all(|file| !file.text.is_empty()),
+        session.first.sources.iter().all(|file| !file.text.is_empty()),
         "the walk reads what it returns"
     );
     dispose(&session.root);
@@ -218,11 +196,7 @@ fn a_walked_run_matches_the_frozen_tree_and_diagnostics() {
 #[test]
 fn a_second_run_with_the_cache_rebuilds_nothing_and_emits_nothing_new() {
     let session = cold("cache");
-    let cache = session
-        .first
-        .cache_state
-        .clone()
-        .expect("the cold run caches");
+    let cache = session.first.cache_state.clone().expect("the cold run caches");
     write_tree(&session.runtime, &tree_of(&session.first));
     let second = flamme_core::compile_project(&request(
         &expectations().config,
@@ -232,45 +206,27 @@ fn a_second_run_with_the_cache_rebuilds_nothing_and_emits_nothing_new() {
         Some(&cache),
         Some(Vec::new()),
     ));
-    assert!(
-        second.compiled.is_empty(),
-        "nothing changed, so nothing is rebuilt"
-    );
+    assert!(second.compiled.is_empty(), "nothing changed, so nothing is rebuilt");
     assert_eq!(
         diagnostic_keys(&second.diagnostics),
         diagnostic_keys(&expectations().cold_diagnostics)
     );
     for file in &second.files {
         let on_disk = fs::read_to_string(session.runtime.join(&file.path)).expect("on disk");
-        assert_eq!(
-            on_disk, file.contents,
-            "a re-emitted file keeps its bytes: {}",
-            file.path
-        );
+        assert_eq!(on_disk, file.contents, "a re-emitted file keeps its bytes: {}", file.path);
     }
     assert!(
-        second
-            .files
-            .iter()
-            .all(|file| !file.path.starts_with("artifacts/")),
+        second.files.iter().all(|file| !file.path.starts_with("artifacts/")),
         "every artifact is re-used and already on disk"
     );
-    assert_eq!(
-        second.artifacts.len(),
-        3,
-        "the response still describes every document"
-    );
+    assert_eq!(second.artifacts.len(), 3, "the response still describes every document");
     dispose(&session.root);
 }
 
 #[test]
 fn an_edited_fragment_rebuilds_it_and_its_parent_only() {
     let session = cold("edit");
-    let cache = session
-        .first
-        .cache_state
-        .clone()
-        .expect("the cold run caches");
+    let cache = session.first.cache_state.clone().expect("the cold run caches");
     write_tree(&session.runtime, &tree_of(&session.first));
     let edited = "fragment SpeciesFields on Species {\n  id\n  name\n  flavor\n}\n".to_string();
     fs::write(session.root.join("src/Frag.gql"), &edited).expect("write edit");
@@ -282,11 +238,7 @@ fn an_edited_fragment_rebuilds_it_and_its_parent_only() {
         Some(&cache),
         Some(vec!["src/Frag.gql".to_string()]),
     ));
-    assert_eq!(
-        second.compiled,
-        vec!["SpeciesFields", "Parent"],
-        "the fragment and its parent"
-    );
+    assert_eq!(second.compiled, vec!["SpeciesFields", "Parent"], "the fragment and its parent");
     let fresh = &expectations().edited_files;
     let mut incremental: BTreeMap<String, String> = fs::read_dir(session.runtime.join("artifacts"))
         .expect("artifacts")
@@ -301,11 +253,7 @@ fn an_edited_fragment_rebuilds_it_and_its_parent_only() {
         incremental.insert(file.path.clone(), file.contents.clone());
     }
     for (path, expected) in fresh {
-        assert_eq!(
-            incremental.get(path),
-            Some(expected),
-            "incremental tree: {path}"
-        );
+        assert_eq!(incremental.get(path), Some(expected), "incremental tree: {path}");
     }
     assert_eq!(
         diagnostic_keys(&second.diagnostics),
@@ -317,17 +265,10 @@ fn an_edited_fragment_rebuilds_it_and_its_parent_only() {
 #[test]
 fn an_unchanged_file_is_never_read_again() {
     let session = cold("unread");
-    let cache = session
-        .first
-        .cache_state
-        .clone()
-        .expect("the cold run caches");
+    let cache = session.first.cache_state.clone().expect("the cold run caches");
     write_tree(&session.runtime, &tree_of(&session.first));
     let target = session.root.join("src/Sibling.gql");
-    let stamp = fs::metadata(&target)
-        .expect("stat")
-        .modified()
-        .expect("mtime");
+    let stamp = fs::metadata(&target).expect("stat").modified().expect("mtime");
     let original = fs::read_to_string(&target).expect("read");
     let poisoned = original.replace("Sibling", "PoisonX");
     assert_eq!(poisoned.len(), original.len(), "the poison keeps the size");
@@ -351,42 +292,24 @@ fn an_unchanged_file_is_never_read_again() {
         Some(&cache),
         Some(vec!["src/Frag.gql".to_string()]),
     ));
-    assert_eq!(
-        second.compiled,
-        vec!["SpeciesFields", "Parent"],
-        "the sibling is untouched"
-    );
-    let artifact_names: Vec<&str> = second
-        .artifacts
-        .iter()
-        .map(|artifact| artifact.name.as_str())
-        .collect();
+    assert_eq!(second.compiled, vec!["SpeciesFields", "Parent"], "the sibling is untouched");
+    let artifact_names: Vec<&str> =
+        second.artifacts.iter().map(|artifact| artifact.name.as_str()).collect();
     assert_eq!(artifact_names, vec!["SpeciesFields", "Parent", "Sibling"]);
     let reused: Vec<&str> = artifact_names
         .iter()
         .copied()
         .filter(|name| !second.compiled.iter().any(|compiled| compiled == name))
         .collect();
-    assert_eq!(
-        reused,
-        vec!["Sibling"],
-        "the sibling was served from the cache"
-    );
+    assert_eq!(reused, vec!["Sibling"], "the sibling was served from the cache");
     let sibling_source = second
         .sources
         .iter()
         .find(|file| file.relative == "src/Sibling.gql")
         .expect("the sibling is a source");
-    assert_eq!(
-        sibling_source.text, SIBLING,
-        "the poisoned bytes were never read"
-    );
-    let sibling =
-        fs::read_to_string(session.runtime.join("artifacts/Sibling.ts")).expect("artifact");
-    assert!(
-        sibling.contains("Sibling"),
-        "the artifact still carries the cached document"
-    );
+    assert_eq!(sibling_source.text, SIBLING, "the poisoned bytes were never read");
+    let sibling = fs::read_to_string(session.runtime.join("artifacts/Sibling.ts")).expect("artifact");
+    assert!(sibling.contains("Sibling"), "the artifact still carries the cached document");
     assert!(!sibling.contains("PoisonX"));
     dispose(&session.root);
 }
@@ -394,11 +317,7 @@ fn an_unchanged_file_is_never_read_again() {
 #[test]
 fn a_rewrite_the_change_set_misses_is_still_re_read() {
     let session = cold("missed");
-    let cache = session
-        .first
-        .cache_state
-        .clone()
-        .expect("the cold run caches");
+    let cache = session.first.cache_state.clone().expect("the cold run caches");
     write_tree(&session.runtime, &tree_of(&session.first));
     let target = session.root.join("src/Sibling.gql");
     fs::write(&target, SIBLING.replace("    id\n", "    id\n    name\n")).expect("write");
@@ -422,11 +341,7 @@ fn a_rewrite_the_change_set_misses_is_still_re_read() {
 #[test]
 fn a_deleted_file_drops_its_document() {
     let session = cold("delete");
-    let cache = session
-        .first
-        .cache_state
-        .clone()
-        .expect("the cold run caches");
+    let cache = session.first.cache_state.clone().expect("the cold run caches");
     write_tree(&session.runtime, &tree_of(&session.first));
     fs::remove_file(session.root.join("src/Sibling.gql")).expect("remove");
     let second = flamme_core::compile_project(&request(
@@ -437,29 +352,17 @@ fn a_deleted_file_drops_its_document() {
         Some(&cache),
         Some(vec!["src/Sibling.gql".to_string()]),
     ));
-    let names: Vec<&str> = second
-        .artifacts
-        .iter()
-        .map(|artifact| artifact.name.as_str())
-        .collect();
-    assert_eq!(
-        names,
-        vec!["SpeciesFields", "Parent"],
-        "the deleted document is gone"
-    );
+    let names: Vec<&str> = second.artifacts.iter().map(|artifact| artifact.name.as_str()).collect();
+    assert_eq!(names, vec!["SpeciesFields", "Parent"], "the deleted document is gone");
     assert!(
-        second
-            .files
-            .iter()
-            .all(|file| file.path != "artifacts/Sibling.ts"),
+        second.files.iter().all(|file| file.path != "artifacts/Sibling.ts"),
         "its artifact is not re-emitted"
     );
     assert_eq!(
         diagnostic_keys(&second.diagnostics),
         diagnostic_keys(&expectations().sibling_deleted_diagnostics)
     );
-    let cache: SessionCache =
-        serde_json::from_str(&second.cache_state.expect("cache")).expect("json");
+    let cache: SessionCache = serde_json::from_str(&second.cache_state.expect("cache")).expect("json");
     assert_eq!(cache.files.len(), 2, "the deleted file left the cache");
     dispose(&session.root);
 }
@@ -467,11 +370,7 @@ fn a_deleted_file_drops_its_document() {
 #[test]
 fn a_non_utf8_file_is_read_the_way_node_reads_it() {
     let session = cold("utf8");
-    let cache = session
-        .first
-        .cache_state
-        .clone()
-        .expect("the cold run caches");
+    let cache = session.first.cache_state.clone().expect("the cold run caches");
     fs::write(
         session.root.join("src/Sibling.gql"),
         b"query Sibling { species(id: 2) { id } }\n# \xff\n",
@@ -486,16 +385,8 @@ fn a_non_utf8_file_is_read_the_way_node_reads_it() {
         Some(vec!["src/Sibling.gql".to_string()]),
     ));
     assert!(second.compiled.contains(&"Sibling".to_string()));
-    let text = &second
-        .sources
-        .iter()
-        .find(|file| file.relative == "src/Sibling.gql")
-        .expect("source")
-        .text;
-    assert!(
-        text.contains('\u{fffd}'),
-        "the invalid byte is replaced, not fatal"
-    );
+    let text = &second.sources.iter().find(|file| file.relative == "src/Sibling.gql").expect("source").text;
+    assert!(text.contains('\u{fffd}'), "the invalid byte is replaced, not fatal");
     dispose(&session.root);
 }
 
@@ -505,23 +396,9 @@ fn a_non_utf8_file_is_read_the_way_node_reads_it() {
 fn the_filesystem_reports_a_settable_modification_time() {
     let root = scratch("stamp");
     let file = root.join("src/Sibling.gql");
-    let stamp: SystemTime = fs::metadata(&file)
-        .expect("stat")
-        .modified()
-        .expect("mtime");
-    fs::File::options()
-        .write(true)
-        .open(&file)
-        .expect("open")
-        .set_modified(stamp)
-        .expect("set");
-    assert_eq!(
-        fs::metadata(&file)
-            .expect("stat")
-            .modified()
-            .expect("mtime"),
-        stamp
-    );
+    let stamp: SystemTime = fs::metadata(&file).expect("stat").modified().expect("mtime");
+    fs::File::options().write(true).open(&file).expect("open").set_modified(stamp).expect("set");
+    assert_eq!(fs::metadata(&file).expect("stat").modified().expect("mtime"), stamp);
     dispose(&root);
 }
 
@@ -560,15 +437,9 @@ fn session_with(name: &str, save_cache: bool) -> (PathBuf, SessionOutcome) {
 fn save_cache_false_builds_and_serializes_no_state() {
     let (root, outcome) = session_with("save-cache-off", false);
     assert!(outcome.cache.is_none(), "no state is built");
-    assert!(
-        outcome.response.cache_state.is_none(),
-        "and none is serialized"
-    );
+    assert!(outcome.response.cache_state.is_none(), "and none is serialized");
     let json = serde_json::to_string(&outcome.response).expect("serialize the response");
-    assert!(
-        !json.contains("cacheState"),
-        "the response carries no cache key at all"
-    );
+    assert!(!json.contains("cacheState"), "the response carries no cache key at all");
     assert_eq!(
         tree_of(&outcome.response),
         expectations().cold_files,
@@ -586,11 +457,7 @@ fn save_cache_false_builds_and_serializes_no_state() {
 fn save_cache_true_still_reports_the_state() {
     let (root, outcome) = session_with("save-cache-on", true);
     assert!(outcome.cache.is_some(), "the state is built");
-    let state = outcome
-        .response
-        .cache_state
-        .as_deref()
-        .expect("the state is serialized");
+    let state = outcome.response.cache_state.as_deref().expect("the state is serialized");
     let parsed: SessionCache = serde_json::from_str(state).expect("the state parses back");
     assert_eq!(parsed.documents.len(), 3, "every document's IR is in it");
     dispose(&root);

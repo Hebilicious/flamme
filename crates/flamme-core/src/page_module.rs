@@ -24,9 +24,8 @@ pub const DEFAULT_LAYOUT_DOCUMENT_FILE: &str = "+layout.gql";
 pub const PAGE_EXPORT_NAME: &str = "Page";
 
 /// Extensions an import specifier may resolve to, in the order they are tried.
-const MODULE_EXTENSIONS: [&str; 10] = [
-    ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".gql", ".graphql",
-];
+const MODULE_EXTENSIONS: [&str; 10] =
+    [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".gql", ".graphql"];
 
 /// Resolution depth limit for alias chains and re-exports.
 const MAX_DEPTH: usize = 8;
@@ -77,28 +76,15 @@ pub fn colocated_documents_for_module(
     role: &str,
 ) -> Vec<String> {
     if !config.routing.is_nuxt() {
-        let dir = relative_path
-            .rfind('/')
-            .map(|at| &relative_path[..at])
-            .unwrap_or("");
+        let dir = relative_path.rfind('/').map(|at| &relative_path[..at]).unwrap_or("");
         return config
             .routing
             .document_file_names(role)
             .into_iter()
-            .map(|name| {
-                if dir.is_empty() {
-                    name
-                } else {
-                    format!("{dir}/{name}")
-                }
-            })
+            .map(|name| if dir.is_empty() { name } else { format!("{dir}/{name}") })
             .collect();
     }
-    let suffix = if role == "page" {
-        NUXT_PAGE_MODULE_SUFFIX
-    } else {
-        NUXT_LAYOUT_MODULE_SUFFIX
-    };
+    let suffix = if role == "page" { NUXT_PAGE_MODULE_SUFFIX } else { NUXT_LAYOUT_MODULE_SUFFIX };
     let stem = relative_path.strip_suffix(suffix).unwrap_or(relative_path);
     let marker = if role == "page" { ".page" } else { ".layout" };
     config
@@ -116,10 +102,7 @@ pub fn routing_pages_prefix(config: &RustConfig) -> String {
         "src/pages".to_string()
     } else {
         let posix = to_posix(value);
-        let without_dot = posix
-            .strip_prefix("./")
-            .map(str::to_string)
-            .unwrap_or(posix);
+        let without_dot = posix.strip_prefix("./").map(str::to_string).unwrap_or(posix);
         without_dot.trim_end_matches('/').to_string()
     };
     if directory.is_empty() || directory.starts_with('/') || directory.starts_with("..") {
@@ -136,10 +119,7 @@ pub fn routing_layouts_prefix(config: &RustConfig) -> Option<String> {
     let raw = match config.routing.layouts_dir.as_deref() {
         Some(value) if !value.trim().is_empty() => {
             let posix = to_posix(value.trim());
-            let without_dot = posix
-                .strip_prefix("./")
-                .map(str::to_string)
-                .unwrap_or(posix);
+            let without_dot = posix.strip_prefix("./").map(str::to_string).unwrap_or(posix);
             without_dot.trim_end_matches('/').to_string()
         }
         _ => {
@@ -164,11 +144,7 @@ pub fn routing_document_name(config: &RustConfig, role: &str) -> String {
     } else {
         config.routing.layout_document_file.as_str()
     };
-    let fallback = if role == "page" {
-        DEFAULT_PAGE_DOCUMENT_FILE
-    } else {
-        DEFAULT_LAYOUT_DOCUMENT_FILE
-    };
+    let fallback = if role == "page" { DEFAULT_PAGE_DOCUMENT_FILE } else { DEFAULT_LAYOUT_DOCUMENT_FILE };
     if value.is_empty() || value.contains('/') {
         fallback.to_string()
     } else {
@@ -186,9 +162,7 @@ pub fn resolve_page_module_document(
     relative_path: &str,
     documents: &[RawDocument],
 ) -> Option<usize> {
-    documents
-        .iter()
-        .position(|document| document.relative_path == relative_path)
+    documents.iter().position(|document| document.relative_path == relative_path)
 }
 
 /// A resolution attempt over one binding, with the reason it failed.
@@ -201,10 +175,7 @@ struct Attempt {
 
 impl Attempt {
     fn failure(detail: impl Into<String>) -> Self {
-        Self {
-            document: None,
-            detail: detail.into(),
-        }
+        Self { document: None, detail: detail.into() }
     }
 }
 
@@ -229,18 +200,10 @@ pub(crate) fn resolve_page_module_source(
 
     let text = crate::offsets::SourceText::new(source);
     let scanned = scan_code(source, file, relative_path, 0, &text, "ts");
-    if scanned
-        .diagnostics
-        .iter()
-        .any(|entry| entry.severity == Severity::Error)
-    {
+    if scanned.diagnostics.iter().any(|entry| entry.severity == Severity::Error) {
         return crate::extract::PageModuleResolution::default();
     }
-    let Some(exported) = scanned
-        .exports
-        .iter()
-        .find(|entry| entry.name == PAGE_EXPORT_NAME)
-    else {
+    let Some(exported) = scanned.exports.iter().find(|entry| entry.name == PAGE_EXPORT_NAME) else {
         return crate::extract::PageModuleResolution {
             document: None,
             diagnostic: Some(problem(
@@ -257,20 +220,10 @@ pub(crate) fn resolve_page_module_source(
     let local = exported.local.clone();
     let offset = exported.offset;
     let mut seen = Vec::new();
-    let attempt = resolve_binding(
-        &scanned,
-        &local,
-        file,
-        documents,
-        document_extensions,
-        &mut seen,
-        0,
-    );
+    let attempt =
+        resolve_binding(&scanned, &local, file, documents, document_extensions, &mut seen, 0);
     if let Some(document) = attempt.document {
-        return crate::extract::PageModuleResolution {
-            document: Some(document),
-            diagnostic: None,
-        };
+        return crate::extract::PageModuleResolution { document: Some(document), diagnostic: None };
     }
     crate::extract::PageModuleResolution {
         document: None,
@@ -329,16 +282,9 @@ fn resolve_binding(
             let document = documents
                 .iter()
                 .position(|entry| entry.name == document_name && entry.file == file)
-                .or_else(|| {
-                    documents
-                        .iter()
-                        .position(|entry| entry.name == document_name)
-                });
+                .or_else(|| documents.iter().position(|entry| entry.name == document_name));
             match document {
-                Some(document) => Attempt {
-                    document: Some(document),
-                    detail: String::new(),
-                },
+                Some(document) => Attempt { document: Some(document), detail: String::new() },
                 None => Attempt::failure(format!(
                     "the graphql`…` tag bound to \"{name}\" declares no document"
                 )),
@@ -356,11 +302,9 @@ fn resolve_binding(
                 depth + 1,
             )
         }
-        ScanBinding::Import {
-            specifier,
-            imported,
-            ..
-        } => follow_import(specifier, imported, file, documents, document_extensions),
+        ScanBinding::Import { specifier, imported, .. } => {
+            follow_import(specifier, imported, file, documents, document_extensions)
+        }
         ScanBinding::Other => Attempt::failure(format!(
             "\"{name}\" is bound to a value that is not a document"
         )),
@@ -386,10 +330,7 @@ fn follow_import(
         return Attempt::failure(format!("\"{specifier}\" declares no document"));
     }
     if in_file.len() == 1 {
-        return Attempt {
-            document: in_file.first().copied(),
-            detail: String::new(),
-        };
+        return Attempt { document: in_file.first().copied(), detail: String::new() };
     }
     if imported == "default" {
         let operations: Vec<usize> = in_file
@@ -402,10 +343,7 @@ fn follow_import(
             })
             .collect();
         if operations.len() == 1 {
-            return Attempt {
-                document: operations.first().copied(),
-                detail: String::new(),
-            };
+            return Attempt { document: operations.first().copied(), detail: String::new() };
         }
     }
     let stem = imported.strip_suffix("Document").unwrap_or(imported);
@@ -419,10 +357,7 @@ fn follow_import(
         })
         .collect();
     if named.len() == 1 {
-        return Attempt {
-            document: named.first().copied(),
-            detail: String::new(),
-        };
+        return Attempt { document: named.first().copied(), detail: String::new() };
     }
     Attempt::failure(format!(
         "\"{specifier}\" declares {} documents ({}); import one by name",
@@ -457,11 +392,8 @@ fn specifier_candidates(
         crate::extract::resolve_path(&crate::extract::dirname(file), specifier)
     };
     let extension = crate::extract::extname(&base);
-    let stem = if extension.is_empty() {
-        base.clone()
-    } else {
-        base[..base.len() - extension.len()].to_string()
-    };
+    let stem =
+        if extension.is_empty() { base.clone() } else { base[..base.len() - extension.len()].to_string() };
     let mut out = vec![base];
     for candidate in MODULE_EXTENSIONS
         .iter()
@@ -488,14 +420,8 @@ mod tests {
     #[test]
     fn an_extensionless_specifier_probes_the_configured_document_extensions() {
         let candidates = specifier_candidates("/p/src/pages/index/+page.ts", "./Q", &gqlx());
-        assert!(
-            candidates.contains(&"/p/src/pages/index/Q.gqlx".to_string()),
-            "{candidates:?}"
-        );
-        assert_eq!(
-            candidates.first().map(String::as_str),
-            Some("/p/src/pages/index/Q")
-        );
+        assert!(candidates.contains(&"/p/src/pages/index/Q.gqlx".to_string()), "{candidates:?}");
+        assert_eq!(candidates.first().map(String::as_str), Some("/p/src/pages/index/Q"));
         assert!(candidates.contains(&"/p/src/pages/index/Q.ts".to_string()));
         assert!(candidates.contains(&"/p/src/pages/index/Q.gql".to_string()));
     }
@@ -504,32 +430,16 @@ mod tests {
     fn only_the_project_extensions_are_added() {
         let candidates = specifier_candidates("/p/src/pages/a/+page.ts", "./Q", &[".gqlx".into()]);
         assert!(candidates.contains(&"/p/src/pages/a/Q.gqlx".to_string()));
-        assert_eq!(
-            candidates
-                .iter()
-                .filter(|entry| entry.ends_with("Q.gql"))
-                .count(),
-            1
-        );
+        assert_eq!(candidates.iter().filter(|entry| entry.ends_with("Q.gql")).count(), 1);
     }
 
     #[test]
     fn a_specifier_with_its_own_extension_is_not_re_probed() {
         let candidates = specifier_candidates("/p/src/pages/a/+page.ts", "./Q.gqlx", &gqlx());
+        assert_eq!(candidates.first().map(String::as_str), Some("/p/src/pages/a/Q.gqlx"));
+        assert_eq!(candidates.len(), MODULE_EXTENSIONS.len() + 1, "one base plus every probe");
         assert_eq!(
-            candidates.first().map(String::as_str),
-            Some("/p/src/pages/a/Q.gqlx")
-        );
-        assert_eq!(
-            candidates.len(),
-            MODULE_EXTENSIONS.len() + 1,
-            "one base plus every probe"
-        );
-        assert_eq!(
-            candidates
-                .iter()
-                .filter(|entry| entry.as_str() == "/p/src/pages/a/Q.gqlx")
-                .count(),
+            candidates.iter().filter(|entry| entry.as_str() == "/p/src/pages/a/Q.gqlx").count(),
             1,
             "the written path is not duplicated by the probe"
         );

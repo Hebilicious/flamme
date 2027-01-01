@@ -12,8 +12,8 @@ use flamme_core::diagnostics::{Diagnostic, Severity};
 use flamme_core::extract::{DocumentSurface, RawDocument};
 use flamme_core::ir::build_ir;
 use flamme_core::offsets::{Offset, SourceText};
-use flamme_core::schema::{SchemaIndexOptions, build_schema_index};
-use flamme_core::validate::{ValidateOptions, prepare_project, validate_project};
+use flamme_core::schema::{build_schema_index, SchemaIndexOptions};
+use flamme_core::validate::{prepare_project, validate_project, ValidateOptions};
 
 /// A schema with a plain list, a connection and a `Node` type to hang a fragment on.
 const SCHEMA: &str = r#"
@@ -233,12 +233,10 @@ fn when_outside_a_list_operation_spread_is_rejected() {
         "unexpected message: {}",
         diagnostic.message
     );
-    assert!(
-        diagnostic
-            .hint
-            .as_deref()
-            .is_some_and(|hint| hint.contains("@include(if: $x)"))
-    );
+    assert!(diagnostic
+        .hint
+        .as_deref()
+        .is_some_and(|hint| hint.contains("@include(if: $x)")));
 }
 
 /// `@when`/`@when_not` on a field or an inline fragment have no meaning either.
@@ -250,11 +248,9 @@ fn when_on_a_field_is_rejected() {
         "query Q { users @when(status: \"active\") { id } }",
     );
     let diagnostic = only(vec![query], "FLM1040");
-    assert!(
-        diagnostic
-            .message
-            .contains("only supported on a list operation spread")
-    );
+    assert!(diagnostic
+        .message
+        .contains("only supported on a list operation spread"));
 }
 
 /// `@allLists` sets the operation's `target` to `all`
@@ -387,10 +383,7 @@ fn include_list_id_emits_typed_id_on_lists_and_connections() {
     let schema = build_schema_index(SCHEMA, &SchemaIndexOptions::default(), "schema.graphql")
         .expect("schema");
     let (artifacts, diagnostics) = compile(vec![query]);
-    assert!(
-        diagnostics.is_empty(),
-        "unexpected diagnostics: {diagnostics:?}"
-    );
+    assert!(diagnostics.is_empty(), "unexpected diagnostics: {diagnostics:?}");
     let emitted = flamme_core::emit::emit_artifact(
         &artifacts[0],
         &schema,
@@ -496,11 +489,9 @@ fn list_id_outside_a_list_spread_is_rejected() {
         "query Q { users { ...UserFields @listID(value: \"User:1::All\") } }\nfragment UserFields on User { id }",
     );
     let diagnostic = only(vec![query], "FLM1045");
-    assert!(
-        diagnostic
-            .message
-            .contains("only supported on a list operation spread")
-    );
+    assert!(diagnostic
+        .message
+        .contains("only supported on a list operation spread"));
 }
 
 /// Houdini: "Paginated fields cannot be inside of lists. Please move this field into

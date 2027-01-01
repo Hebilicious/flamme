@@ -388,15 +388,8 @@ fn an_offset_list_in_single_page_mode_carries_no_merge_direction() {
     let document = ir_of(
         "query Q($limit: Int = 5) { plain(limit: $limit, offset: 0) @paginate(mode: SinglePage, name: \"P\") { id name } }",
     );
-    let plain = document
-        .selection
-        .fields
-        .get("plain")
-        .expect("the field is selected");
-    let pagination = plain
-        .pagination
-        .as_ref()
-        .expect("a paginated field carries the spec");
+    let plain = document.selection.fields.get("plain").expect("the field is selected");
+    let pagination = plain.pagination.as_ref().expect("a paginated field carries the spec");
     assert_eq!(pagination.mode, "SinglePage");
     assert_eq!(pagination.method, "offset");
     assert_eq!(
@@ -529,17 +522,13 @@ fn upsert_is_recognised_as_a_list_operation_spread() {
 /// (`packages/core/src/ir.ts:1380-1405`).
 #[test]
 fn a_bare_paginate_records_the_resolved_mode() {
-    let document =
-        ir_of("query Q { moves(first: 1) @paginate(name: \"M\") { edges { node { id } } } }");
+    let document = ir_of("query Q { moves(first: 1) @paginate(name: \"M\") { edges { node { id } } } }");
     let moves = document.selection.fields.get("moves").expect("selected");
     let resolved = moves
         .pagination
         .as_ref()
         .expect("a paginated field carries the spec");
-    assert_eq!(
-        resolved.mode, "Infinite",
-        "the config default resolves the mode"
-    );
+    assert_eq!(resolved.mode, "Infinite", "the config default resolves the mode");
     let mode = moves
         .directives
         .as_ref()
@@ -590,13 +579,10 @@ fn an_explicit_paginate_mode_is_recorded_verbatim() {
 /// injected `edges` is internal.
 #[test]
 fn a_nodes_only_connection_gets_the_edges_tree_injected() {
-    let document =
-        ir_of("query Q { moves(first: 1) @paginate(name: \"M\") { nodes { id name } } }");
-    let moves = document
-        .selection
-        .fields
-        .get("moves")
-        .expect("the field is selected");
+    let document = ir_of(
+        "query Q { moves(first: 1) @paginate(name: \"M\") { nodes { id name } } }",
+    );
+    let moves = document.selection.fields.get("moves").expect("the field is selected");
     let connection = moves
         .selection
         .as_ref()
@@ -634,10 +620,7 @@ fn a_nodes_only_connection_gets_the_edges_tree_injected() {
         "the injected edges are in `raw`: {raw}"
     );
     assert!(raw.contains("nodes{"), "the user's selection stays: {raw}");
-    assert!(
-        !raw.contains("@paginate"),
-        "the directive is stripped: {raw}"
-    );
+    assert!(!raw.contains("@paginate"), "the directive is stripped: {raw}");
 }
 
 /// A connection that already selects `edges` is not repaired twice.

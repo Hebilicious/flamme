@@ -117,10 +117,7 @@ pub fn emit_props_module(documents: &[IrDocument], options: &EmitPropsOptions) -
     lines.extend(MODULE_DOC.iter().map(|line| (*line).to_string()));
     if sorted.is_empty() {
         lines.push(String::new());
-        lines.push(
-            "// This project declares no fragments, so there are no prop descriptors to emit."
-                .into(),
-        );
+        lines.push("// This project declares no fragments, so there are no prop descriptors to emit.".into());
         return format!("{}\n", lines.join("\n"));
     }
 
@@ -139,10 +136,7 @@ pub fn emit_props_module(documents: &[IrDocument], options: &EmitPropsOptions) -
         if !modules.contains_key(&path) {
             order.push(path.clone());
         }
-        modules
-            .entry(path)
-            .or_default()
-            .push(format!("{}$key", fragment.name));
+        modules.entry(path).or_default().push(format!("{}$key", fragment.name));
     }
     lines.push(String::new());
     lines.push("import type { PropType } from 'vue'".into());
@@ -151,11 +145,7 @@ pub fn emit_props_module(documents: &[IrDocument], options: &EmitPropsOptions) -
     for path in &order {
         let mut names = modules.get(path).cloned().unwrap_or_default();
         names.sort_by(|a, b| compare_names(a, b));
-        lines.push(format!(
-            "import type {{ {} }} from '{}'",
-            names.join(", "),
-            path
-        ));
+        lines.push(format!("import type {{ {} }} from '{}'", names.join(", "), path));
     }
     for fragment in &sorted {
         lines.extend(fragment_block(fragment));

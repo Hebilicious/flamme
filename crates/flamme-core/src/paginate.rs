@@ -107,15 +107,12 @@ fn print_argument(argument: &Argument) -> String {
 pub fn print_key_argument(node: &Argument) -> String {
     fn key_value(value: &Value) -> Value {
         match value {
-            Value::EnumValue { value, loc } => Value::StringValue {
-                value: value.clone(),
-                block: false,
-                loc: *loc,
-            },
-            Value::ListValue { values, loc } => Value::ListValue {
-                values: values.iter().map(key_value).collect(),
-                loc: *loc,
-            },
+            Value::EnumValue { value, loc } => {
+                Value::StringValue { value: value.clone(), block: false, loc: *loc }
+            }
+            Value::ListValue { values, loc } => {
+                Value::ListValue { values: values.iter().map(key_value).collect(), loc: *loc }
+            }
             Value::ObjectValue { fields, loc } => Value::ObjectValue {
                 fields: fields
                     .iter()
@@ -129,11 +126,7 @@ pub fn print_key_argument(node: &Argument) -> String {
             other => other.clone(),
         }
     }
-    format!(
-        "{}: {}",
-        node.name.value,
-        print_value(&key_value(&node.value))
-    )
+    format!("{}: {}", node.name.value, print_value(&key_value(&node.value)))
 }
 
 /// The stage-argument plan of one field.
@@ -185,10 +178,7 @@ fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
             argument: name.to_string(),
             type_name: page_argument_type(name).to_string(),
         });
-        plan.literals.push((
-            name.to_string(),
-            value_node_to_graphql_value(&argument.value),
-        ));
+        plan.literals.push((name.to_string(), value_node_to_graphql_value(&argument.value)));
     }
     for name in accepted {
         match bound.get(name) {
@@ -225,17 +215,11 @@ mod tests {
     }
 
     fn variable(value: &str) -> Value {
-        Value::Variable(crate::graphql::ast::Variable {
-            name: name(value),
-            loc: None,
-        })
+        Value::Variable(crate::graphql::ast::Variable { name: name(value), loc: None })
     }
 
     fn int(value: &str) -> Value {
-        Value::IntValue {
-            value: value.to_string(),
-            loc: None,
-        }
+        Value::IntValue { value: value.to_string(), loc: None }
     }
 
     fn field(arguments: Vec<Argument>) -> Field {
@@ -250,18 +234,11 @@ mod tests {
     }
 
     fn argument(name_value: &str, value: Value) -> Argument {
-        Argument {
-            name: name(name_value),
-            value,
-            loc: None,
-        }
+        Argument { name: name(name_value), value, loc: None }
     }
 
     fn binding_names(plan: &CursorArgumentPlan) -> Vec<&str> {
-        plan.bindings
-            .iter()
-            .map(|binding| binding.name.as_str())
-            .collect()
+        plan.bindings.iter().map(|binding| binding.name.as_str()).collect()
     }
 
     #[test]
@@ -269,19 +246,11 @@ mod tests {
         let plan = cursor_argument_plan(&field(Vec::new()));
         assert_eq!(
             plan.arguments,
-            [
-                "first: $first",
-                "after: $after",
-                "last: $last",
-                "before: $before"
-            ]
+            ["first: $first", "after: $after", "last: $last", "before: $before"]
         );
         assert_eq!(binding_names(&plan), ["first", "after", "last", "before"]);
         assert_eq!(
-            plan.bindings
-                .iter()
-                .map(|binding| binding.type_name.as_str())
-                .collect::<Vec<_>>(),
+            plan.bindings.iter().map(|binding| binding.type_name.as_str()).collect::<Vec<_>>(),
             ["Int", "String", "Int", "String"]
         );
         assert!(plan.literals.is_empty());

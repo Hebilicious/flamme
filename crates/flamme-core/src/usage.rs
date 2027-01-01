@@ -22,9 +22,7 @@ use crate::ir::root_type_of;
 use crate::naming::compare_names;
 use crate::offsets::{Offset, SourceText, location_at_indexed};
 use crate::request::SchemaInput;
-use crate::schema::{
-    SchemaIndex, SchemaIndexOptions, SchemaTypeKind, build_schema_index, type_ref_string,
-};
+use crate::schema::{SchemaIndex, SchemaIndexOptions, SchemaTypeKind, build_schema_index, type_ref_string};
 use crate::session::load_source_files;
 use crate::validate::{
     DocumentIndex, ValidateOptions, collect_spread_names, deprecation_reason, document_location,
@@ -420,11 +418,7 @@ fn filter_entries(
 /// Seeds one `UsageEntry` per user-defined schema coordinate.
 fn seed_schema_entries(
     schema: &SchemaIndex,
-) -> (
-    Vec<UsageEntry>,
-    HashMap<(String, String), usize>,
-    Vec<String>,
-) {
+) -> (Vec<UsageEntry>, HashMap<(String, String), usize>, Vec<String>) {
     let enum_deprecations = collect_enum_deprecations(schema);
     let user_sdl_len = SourceText::new(&schema.sdl).utf16_len();
 
@@ -540,10 +534,7 @@ fn collect_directive_arguments(schema: &SchemaIndex) -> HashMap<(&str, &str), &T
     for def in &schema.document.definitions {
         if let TypeSystemDefinition::Directive(dir) = def {
             for arg in &dir.arguments {
-                map.insert(
-                    (dir.name.value.as_str(), arg.name.value.as_str()),
-                    &arg.type_node,
-                );
+                map.insert((dir.name.value.as_str(), arg.name.value.as_str()), &arg.type_node);
             }
         }
     }
@@ -577,10 +568,7 @@ impl<'a> DocumentUsageExtractor<'a> {
     }
 
     /// Extracts `(used_coordinates, used_types)` for one standalone GraphQL document.
-    pub(crate) fn extract(
-        &self,
-        document: &Document,
-    ) -> (HashSet<(String, String)>, HashSet<String>) {
+    pub(crate) fn extract(&self, document: &Document) -> (HashSet<(String, String)>, HashSet<String>) {
         let mut fragments: HashMap<&str, &FragmentDefinition> = HashMap::new();
         for def in &document.definitions {
             if let Definition::Fragment(frag) = def {
@@ -606,10 +594,7 @@ pub(crate) fn collect_enum_deprecations(schema: &SchemaIndex) -> HashMap<(String
         if let TypeSystemDefinition::Type(TypeDefinition::Enum(enum_def)) = def {
             for val in &enum_def.values {
                 if let Some(reason) = deprecation_reason(&val.directives) {
-                    map.insert(
-                        (enum_def.name.value.clone(), val.name.value.clone()),
-                        reason,
-                    );
+                    map.insert((enum_def.name.value.clone(), val.name.value.clone()), reason);
                 }
             }
         }
@@ -723,18 +708,12 @@ impl<'a> UsageCollector<'a> {
 
     fn record_fragment_spread(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
         let span = self.reference_span(doc, loc);
-        self.fragment_spreads
-            .entry(name.to_string())
-            .or_default()
-            .push(span);
+        self.fragment_spreads.entry(name.to_string()).or_default().push(span);
     }
 
     fn record_type_reference(&mut self, name: &str, doc: &RawDocument, loc: Option<Loc>) {
         let span = self.reference_span(doc, loc);
-        self.type_references
-            .entry(name.to_string())
-            .or_default()
-            .push(span);
+        self.type_references.entry(name.to_string()).or_default().push(span);
     }
 
     fn record(
@@ -746,10 +725,7 @@ impl<'a> UsageCollector<'a> {
         alias: Option<String>,
         operations: &[String],
     ) {
-        let Some(&idx) = self
-            .lookup
-            .get(&(parent_type.to_string(), member.to_string()))
-        else {
+        let Some(&idx) = self.lookup.get(&(parent_type.to_string(), member.to_string())) else {
             return;
         };
         let (where_, end_line, end_column) = self.span_of(doc, loc);
@@ -1004,13 +980,7 @@ fn walk_selection_set(
                     Some(cond) => {
                         let cond_loc = cond.name.loc.or(inline.loc);
                         sink.record_type_reference(&cond.name.value, cond_loc);
-                        record_union_condition(
-                            schema,
-                            parent_type,
-                            &cond.name.value,
-                            cond_loc,
-                            sink,
-                        );
+                        record_union_condition(schema, parent_type, &cond.name.value, cond_loc, sink);
                         cond.name.value.as_str()
                     }
                     None => parent_type,
@@ -1021,17 +991,13 @@ fn walk_selection_set(
                 walk_directives(schema, directive_args, &spread.directives, sink);
                 let spread_loc = spread.name.loc.or(spread.loc);
                 sink.record_fragment_spread(&spread.name.value, spread_loc);
-                if let Some(condition) = sink
-                    .fragment_type_condition(&spread.name.value)
-                    .map(str::to_string)
-                {
+                if let Some(condition) = sink.fragment_type_condition(&spread.name.value).map(str::to_string) {
                     record_union_condition(schema, parent_type, &condition, spread_loc, sink);
                 }
                 if !spread.arguments.is_empty() {
                     for arg in &spread.arguments {
-                        if let Some(var_type) = sink
-                            .fragment_var_type(&spread.name.value, &arg.name.value)
-                            .cloned()
+                        if let Some(var_type) =
+                            sink.fragment_var_type(&spread.name.value, &arg.name.value).cloned()
                         {
                             walk_value(schema, &arg.value, &var_type, sink);
                         }
@@ -1076,10 +1042,7 @@ fn walk_value(
                 }
             }
         }
-        Value::EnumValue {
-            value: enum_val,
-            loc,
-        } => {
+        Value::EnumValue { value: enum_val, loc } => {
             let enum_name = expected_type.named_type().name.value.as_str();
             if schema.type_kind(enum_name) == Some(SchemaTypeKind::Enum) {
                 sink.record_coordinate(enum_name, enum_val, *loc, None);
@@ -1397,14 +1360,10 @@ fn values_compatible(a: &Value, b: &Value) -> bool {
     }
     match (a, b) {
         (Value::ObjectValue { fields: fa, .. }, Value::ObjectValue { fields: fb, .. }) => {
-            let map_a: BTreeMap<&str, &Value> = fa
-                .iter()
-                .map(|f| (f.name.value.as_str(), &f.value))
-                .collect();
-            let map_b: BTreeMap<&str, &Value> = fb
-                .iter()
-                .map(|f| (f.name.value.as_str(), &f.value))
-                .collect();
+            let map_a: BTreeMap<&str, &Value> =
+                fa.iter().map(|f| (f.name.value.as_str(), &f.value)).collect();
+            let map_b: BTreeMap<&str, &Value> =
+                fb.iter().map(|f| (f.name.value.as_str(), &f.value)).collect();
             maps_compatible(&map_a, &map_b)
         }
         (Value::ListValue { values: la, .. }, Value::ListValue { values: lb, .. }) => {
@@ -1491,20 +1450,11 @@ mod tests {
 
     fn build_from_sources(sdl: &str, files: Vec<SourceFile>, include_overlaps: bool) -> UsageIndex {
         let cfg = base_config();
-        let schema = build_schema_index(
-            sdl,
-            &SchemaIndexOptions::from_config(&cfg),
-            "schema.graphql",
-        )
-        .expect("schema");
+        let schema = build_schema_index(sdl, &SchemaIndexOptions::from_config(&cfg), "schema.graphql")
+            .expect("schema");
         let extracted = extract_project(&cfg, &files);
         let prepared = prepare_project(&cfg, &schema, &extracted.documents);
-        UsageIndex::build(
-            &schema,
-            &extracted.documents,
-            &prepared.index,
-            include_overlaps,
-        )
+        UsageIndex::build(&schema, &extracted.documents, &prepared.index, include_overlaps)
     }
 
     const TEST_SCHEMA: &str = r#"
@@ -1585,10 +1535,7 @@ input SearchFilter {
         assert_eq!(species_name.sites[0].operations, vec!["GetSpecies"]);
 
         let species_id = find("Species.id");
-        assert!(
-            !species_id.used,
-            "compiler-injected key id must not count as authored usage"
-        );
+        assert!(!species_id.used, "compiler-injected key id must not count as authored usage");
 
         let species_old = find("Species.oldName");
         assert!(species_old.used);
@@ -1625,18 +1572,9 @@ input SearchFilter {
         let index = build_from_sources(
             TEST_SCHEMA,
             vec![
-                source(
-                    "src/A.gql",
-                    "query A { favorites { name } species(id: 1) { name } }\n",
-                ),
-                source(
-                    "src/B.gql",
-                    "query B { favorites { name } species(id: 2) { name } }\n",
-                ),
-                source(
-                    "src/C.gql",
-                    "query C($id: Int!) { species(id: $id) { name } }\n",
-                ),
+                source("src/A.gql", "query A { favorites { name } species(id: 1) { name } }\n"),
+                source("src/B.gql", "query B { favorites { name } species(id: 2) { name } }\n"),
+                source("src/C.gql", "query C($id: Int!) { species(id: $id) { name } }\n"),
                 source(
                     "src/D.gql",
                     "query D { search(filter: { query: \"a\", region: KANTO }) { ... on Species { name } } }\n",
@@ -1664,10 +1602,7 @@ input SearchFilter {
             .find(|o| o.field == "search")
             .expect("canonicalized object args overlap");
         assert_eq!(search.equality, OverlapEquality::Exact);
-        assert_eq!(
-            search.canonical_args,
-            "filter: {query: \"a\", region: KANTO}"
-        );
+        assert_eq!(search.canonical_args, "filter: {query: \"a\", region: KANTO}");
 
         assert!(
             index
@@ -1708,10 +1643,7 @@ input SearchFilter {
         let prepared = prepare_project(&cfg, &schema, &docs);
         let index = UsageIndex::build(&schema, &docs, &prepared.index, false);
         assert_eq!(index.documents, 1);
-        assert!(
-            index.overlaps.is_empty(),
-            "overlaps skipped when not requested"
-        );
+        assert!(index.overlaps.is_empty(), "overlaps skipped when not requested");
         let entry = index
             .entries
             .iter()
@@ -1722,16 +1654,12 @@ input SearchFilter {
     }
 
     #[test]
-    fn tracks_directive_arguments_multi_hop_fragments_and_rejects_incompatible_nested_object_overlaps()
-     {
+    fn tracks_directive_arguments_multi_hop_fragments_and_rejects_incompatible_nested_object_overlaps() {
         let schema_sdl = format!("directive @regionTag(region: Region!) on FIELD\n{TEST_SCHEMA}");
         let index = build_from_sources(
             &schema_sdl,
             vec![
-                source(
-                    "src/Inner.gql",
-                    "fragment Inner on Species { name @regionTag(region: HOENN) }\n",
-                ),
+                source("src/Inner.gql", "fragment Inner on Species { name @regionTag(region: HOENN) }\n"),
                 source("src/Outer.gql", "fragment Outer on Species { ...Inner }\n"),
                 source(
                     "src/Q1.gql",
@@ -1750,15 +1678,8 @@ input SearchFilter {
             .iter()
             .find(|e| e.coordinate == "Region.HOENN")
             .expect("Region.HOENN");
-        assert!(
-            hoenn.used,
-            "enum literal inside custom directive must be indexed"
-        );
-        assert_eq!(
-            hoenn.operations,
-            vec!["Q1"],
-            "multi-hop fragment reaches Q1"
-        );
+        assert!(hoenn.used, "enum literal inside custom directive must be indexed");
+        assert_eq!(hoenn.operations, vec!["Q1"], "multi-hop fragment reaches Q1");
 
         assert!(
             index.overlaps.iter().all(|o| o.field != "search"),

@@ -1252,8 +1252,7 @@ fn emit_document_module(
     }
     if body.text.contains("__FlammeMerge<") {
         header.push_line("type __FlammeOptionalKeys<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[keyof T];");
-        header
-            .push_line("type __FlammeRequiredKeys<T> = Exclude<keyof T, __FlammeOptionalKeys<T>>;");
+        header.push_line("type __FlammeRequiredKeys<T> = Exclude<keyof T, __FlammeOptionalKeys<T>>;");
         header.push_line("type __FlammeIsEmptyObj<T> = [keyof T] extends [never] ? true : string extends keyof T ? true : false;");
         header.push_line("type __FlammeIsAbstract<T> = \"%other\" extends (T extends { readonly __typename: infer N } ? N : never) ? true : false;");
         header.push_line("type __FlammeBranchOf<T, K extends string> = __FlammeIsAbstract<T> extends true ? ([Extract<T, { readonly __typename: K }>] extends [never] ? Omit<Extract<T, { readonly __typename: \"%other\" }>, \"__typename\"> & { readonly __typename: K } : Extract<T, { readonly __typename: K }>) : Omit<T, \"__typename\"> & { readonly __typename: K };");
@@ -4207,43 +4206,15 @@ extend union Search = Post
         assert!(res.diagnostics.is_empty());
         let schema_block = object_block_after(&res.text, "export interface __FlammeSchema");
         let query_block = object_block_after(schema_block, "readonly Query:");
-        assert_eq!(
-            query_block.matches("readonly _:").count(),
-            1,
-            "{query_block}"
-        );
-        assert_eq!(
-            query_block.matches("readonly ping:").count(),
-            1,
-            "{query_block}"
-        );
-        assert_eq!(
-            query_block.matches("readonly pong:").count(),
-            1,
-            "{query_block}"
-        );
+        assert_eq!(query_block.matches("readonly _:").count(), 1, "{query_block}");
+        assert_eq!(query_block.matches("readonly ping:").count(), 1, "{query_block}");
+        assert_eq!(query_block.matches("readonly pong:").count(), 1, "{query_block}");
         let node_block = object_block_after(schema_block, "readonly Node:");
-        assert_eq!(
-            node_block.matches("readonly id:").count(),
-            1,
-            "{node_block}"
-        );
-        assert_eq!(
-            node_block.matches("readonly label:").count(),
-            1,
-            "{node_block}"
-        );
+        assert_eq!(node_block.matches("readonly id:").count(), 1, "{node_block}");
+        assert_eq!(node_block.matches("readonly label:").count(), 1, "{node_block}");
         let post_block = object_block_after(schema_block, "readonly Post:");
-        assert_eq!(
-            post_block.matches("readonly id:").count(),
-            1,
-            "{post_block}"
-        );
-        assert_eq!(
-            post_block.matches("readonly title:").count(),
-            1,
-            "{post_block}"
-        );
+        assert_eq!(post_block.matches("readonly id:").count(), 1, "{post_block}");
+        assert_eq!(post_block.matches("readonly title:").count(), 1, "{post_block}");
         assert!(
             schema_block.contains("readonly Search: __FlammeSchema[\"Post\"];"),
             "union members must be deduplicated:\n{schema_block}"

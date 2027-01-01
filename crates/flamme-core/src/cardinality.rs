@@ -199,10 +199,7 @@ pub fn multiply_bounds(
         (CardinalityBoundKind::Literal, CardinalityBoundKind::Literal) => {
             let a = outer.value.unwrap_or(0);
             let b = inner.value.unwrap_or(0);
-            match a
-                .checked_mul(b)
-                .filter(|&product| product <= MAX_SAFE_INTEGER)
-            {
+            match a.checked_mul(b).filter(|&product| product <= MAX_SAFE_INTEGER) {
                 Some(product) => CardinalityBound::literal(product, None),
                 None => CardinalityBound::unbounded(),
             }
@@ -213,10 +210,7 @@ pub fn multiply_bounds(
         ) => {
             let a = outer.value.unwrap_or(0);
             let b = inner.value.unwrap_or(0);
-            match a
-                .checked_mul(b)
-                .filter(|&product| product <= MAX_SAFE_INTEGER)
-            {
+            match a.checked_mul(b).filter(|&product| product <= MAX_SAFE_INTEGER) {
                 Some(product) => CardinalityBound::default_bound(product, None, None),
                 None => CardinalityBound::unbounded(),
             }
@@ -225,9 +219,7 @@ pub fn multiply_bounds(
 }
 
 /// Entry point for NAPI/WASI cardinality analysis of one printed or authored GraphQL document.
-pub fn analyze_cardinality_request(
-    request: &CardinalityRequest,
-) -> Result<DocumentCardinality, String> {
+pub fn analyze_cardinality_request(request: &CardinalityRequest) -> Result<DocumentCardinality, String> {
     let schema = build_schema_index(
         &request.schema_sdl,
         &SchemaIndexOptions::default(),
@@ -296,11 +288,7 @@ pub fn analyze_document_cardinality(
 fn select_root_definition<'a>(
     document: &'a Document,
     target_name: Option<&str>,
-) -> Option<(
-    String,
-    &'a SelectionSet,
-    &'a [crate::graphql::ast::VariableDefinition],
-)> {
+) -> Option<(String, &'a SelectionSet, &'a [crate::graphql::ast::VariableDefinition])> {
     if let Some(name) = target_name {
         for def in &document.definitions {
             match def {
@@ -723,14 +711,12 @@ type Item {
     fn distinguishes_literal_default_paginate_variable_and_unbounded_bounds() {
         let literal = analyze("query Q { items(limit: 10) { id } }");
         assert_eq!(literal.lists.len(), 1);
-        assert_eq!(
-            literal.lists[0].effective_bound.kind,
-            CardinalityBoundKind::Literal
-        );
+        assert_eq!(literal.lists[0].effective_bound.kind, CardinalityBoundKind::Literal);
         assert_eq!(literal.lists[0].effective_bound.value, Some(10));
 
-        let paginated_authored =
-            analyze("query Q { species(first: 50) @paginate { edges { node { id } } } }");
+        let paginated_authored = analyze(
+            "query Q { species(first: 50) @paginate { edges { node { id } } } }",
+        );
         assert_eq!(paginated_authored.lists.len(), 1);
         assert!(paginated_authored.lists[0].connection);
         assert_eq!(
@@ -750,17 +736,11 @@ type Item {
         assert_eq!(paginated_lowered.lists[0].effective_bound.value, Some(50));
 
         let variable = analyze("query Q($n: Int!) { items(limit: $n) { id } }");
-        assert_eq!(
-            variable.lists[0].effective_bound.kind,
-            CardinalityBoundKind::Variable
-        );
+        assert_eq!(variable.lists[0].effective_bound.kind, CardinalityBoundKind::Variable);
         assert_eq!(variable.lists[0].effective_bound.value, None);
 
         let unbounded = analyze("query Q { allSpecies { id } }");
-        assert_eq!(
-            unbounded.lists[0].effective_bound.kind,
-            CardinalityBoundKind::Unbounded
-        );
+        assert_eq!(unbounded.lists[0].effective_bound.kind, CardinalityBoundKind::Unbounded);
         assert_eq!(unbounded.unbounded_count, 1);
 
         let nested_matrix = analyze("query Q { matrix(limit: 5) }");
@@ -775,29 +755,24 @@ type Item {
     fn multiplies_nested_bounds_honestly() {
         let lit_x_lit = analyze("query Q { items(limit: 10) { subItems(limit: 20) { id } } }");
         assert_eq!(lit_x_lit.max_depth, 2);
-        assert_eq!(
-            lit_x_lit.lists[1].effective_bound.kind,
-            CardinalityBoundKind::Literal
-        );
+        assert_eq!(lit_x_lit.lists[1].effective_bound.kind, CardinalityBoundKind::Literal);
         assert_eq!(lit_x_lit.lists[1].effective_bound.value, Some(200));
 
-        let lit_x_default =
-            analyze("query Q($sub: Int = 5) { items(limit: 10) { subItems(limit: $sub) { id } } }");
-        assert_eq!(
-            lit_x_default.lists[1].effective_bound.kind,
-            CardinalityBoundKind::Default
+        let lit_x_default = analyze(
+            "query Q($sub: Int = 5) { items(limit: 10) { subItems(limit: $sub) { id } } }",
         );
+        assert_eq!(lit_x_default.lists[1].effective_bound.kind, CardinalityBoundKind::Default);
         assert_eq!(lit_x_default.lists[1].effective_bound.value, Some(50));
 
-        let lit_x_var =
-            analyze("query Q($sub: Int!) { items(limit: 10) { subItems(limit: $sub) { id } } }");
-        assert_eq!(
-            lit_x_var.lists[1].effective_bound.kind,
-            CardinalityBoundKind::Variable
+        let lit_x_var = analyze(
+            "query Q($sub: Int!) { items(limit: 10) { subItems(limit: $sub) { id } } }",
         );
+        assert_eq!(lit_x_var.lists[1].effective_bound.kind, CardinalityBoundKind::Variable);
         assert_eq!(lit_x_var.lists[1].effective_bound.value, None);
 
-        let lit_x_unbounded = analyze("query Q { species(first: 10) { edges { node { tags } } } }");
+        let lit_x_unbounded = analyze(
+            "query Q { species(first: 10) { edges { node { tags } } } }",
+        );
         assert_eq!(lit_x_unbounded.lists.len(), 2);
         assert_eq!(
             lit_x_unbounded.lists[0].effective_bound.kind,
@@ -831,10 +806,7 @@ type Item {
             variable_defaults: HashMap::new(),
         })
         .expect("omitted");
-        assert_eq!(
-            omitted.lists[0].effective_bound.kind,
-            CardinalityBoundKind::Default
-        );
+        assert_eq!(omitted.lists[0].effective_bound.kind, CardinalityBoundKind::Default);
         assert_eq!(omitted.lists[0].effective_bound.value, Some(10));
 
         let explicit_null = analyze_cardinality_request(&CardinalityRequest {
@@ -851,9 +823,7 @@ type Item {
 
         let overflow = analyze_cardinality_request(&CardinalityRequest {
             schema_sdl: sdl.to_string(),
-            document_raw:
-                "query Q { items(limit: 2147483647) { subItems(limit: 2147483647) { id } } }"
-                    .to_string(),
+            document_raw: "query Q { items(limit: 2147483647) { subItems(limit: 2147483647) { id } } }".to_string(),
             document_name: None,
             variable_defaults: HashMap::new(),
         })

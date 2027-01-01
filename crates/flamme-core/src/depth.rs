@@ -117,11 +117,7 @@ impl FragmentExpansion {
                 }
                 None => {
                     index.insert(name.to_string(), nodes.len());
-                    nodes.push(SpreadNode {
-                        name: name.to_string(),
-                        plain,
-                        edges,
-                    });
+                    nodes.push(SpreadNode { name: name.to_string(), plain, edges });
                 }
             }
         }
@@ -220,18 +216,13 @@ fn spread_edges(root: &SelectionSet) -> (usize, Vec<(String, usize)>) {
 /// A component that is a single fragment with no spread back into itself is measured
 /// exactly; a component holding a cycle gets an upper bound, because the compiler's
 /// `inlining` guard lets a path visit each of its fragments at most once.
-fn expansion_depths(
-    nodes: &[SpreadNode],
-    index: &HashMap<String, usize>,
-) -> HashMap<String, usize> {
+fn expansion_depths(nodes: &[SpreadNode], index: &HashMap<String, usize>) -> HashMap<String, usize> {
     let mut depths: Vec<usize> = vec![0; nodes.len()];
     for component in strongly_connected(nodes, index) {
         let cyclic = component.len() > 1
             || component.iter().any(|member| {
                 nodes[*member].edges.iter().any(|(target, _)| {
-                    index
-                        .get(target)
-                        .is_some_and(|position| component.contains(position))
+                    index.get(target).is_some_and(|position| component.contains(position))
                 })
             });
         let mut plain = 1;
@@ -254,9 +245,7 @@ fn expansion_depths(
         }
         let value = if cyclic {
             plain.max(outside).saturating_add(
-                component
-                    .len()
-                    .saturating_mul(plain.saturating_add(inside).saturating_add(1)),
+                component.len().saturating_mul(plain.saturating_add(inside).saturating_add(1)),
             )
         } else {
             plain.max(outside)
@@ -487,10 +476,8 @@ mod tests {
 
     /// A project's fragments, measured once, and the documents they were parsed from.
     fn expansion_of(sources: &[&str]) -> (Vec<Document>, FragmentExpansion) {
-        let documents: Vec<Document> = sources
-            .iter()
-            .map(|source| parse_document(source).expect("parses"))
-            .collect();
+        let documents: Vec<Document> =
+            sources.iter().map(|source| parse_document(source).expect("parses")).collect();
         let expansion = FragmentExpansion::new(documents.iter().filter_map(|document| {
             match document.definitions.first() {
                 Some(Definition::Fragment(fragment)) => {
@@ -540,10 +527,7 @@ mod tests {
     fn a_long_chain_is_measured_without_recursing() {
         let mut sources: Vec<String> = vec!["query Chain { me { ...F0 } }".to_string()];
         for level in 0..MAX_PARSE_NESTING {
-            sources.push(format!(
-                "fragment F{level} on User {{ id ...F{} }}",
-                level + 1
-            ));
+            sources.push(format!("fragment F{level} on User {{ id ...F{} }}", level + 1));
         }
         sources.push(format!("fragment F{MAX_PARSE_NESTING} on User {{ id }}"));
         let borrowed: Vec<&str> = sources.iter().map(String::as_str).collect();
@@ -567,3 +551,4 @@ mod tests {
         assert_eq!(scan_nesting("{ {{{", 2), Some((3, 3)));
     }
 }
+

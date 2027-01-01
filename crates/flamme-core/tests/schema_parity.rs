@@ -32,20 +32,13 @@ fn snapshots() -> &'static serde_json::Value {
 #[test]
 fn schema_index_matches_the_frozen_expectation() {
     let snapshot = Frozen::from_json(&fixture("schema"), &snapshots()["schema"]);
-    assert!(
-        snapshot.diagnostics.is_empty(),
-        "the fixture schema is valid: {:?}",
-        snapshot.diagnostics
-    );
+    assert!(snapshot.diagnostics.is_empty(), "the fixture schema is valid: {:?}", snapshot.diagnostics);
     let schema_graphql = snapshot
         .files
         .get("schema.graphql")
         .expect("the snapshot emitted schema.graphql");
 
-    assert_eq!(
-        &merge_directive_definitions(&snapshot.schema.sdl),
-        schema_graphql
-    );
+    assert_eq!(&merge_directive_definitions(&snapshot.schema.sdl), schema_graphql);
     assert!(!has_directive_definition(&snapshot.schema.sdl, "key"));
     let indexed_sdl = index_sdl_for(&snapshot.schema.sdl);
     assert!(indexed_sdl.contains(INDEX_KEY_DIRECTIVE));
@@ -60,108 +53,60 @@ fn schema_index_matches_the_frozen_expectation() {
     assert!(!index.has_key_directive);
     assert_eq!(index.diagnostics.len(), 1, "{:?}", index.diagnostics);
     assert_eq!(index.diagnostics[0].code, "FLM1082");
-    assert!(
-        index.diagnostics[0]
-            .message
-            .contains("types.League.keys names \"slug\"")
-    );
-    assert_eq!(
-        index.hash,
-        frozen_schema_hash(text_of(&snapshot, "manifest.json"))
-    );
+    assert!(index.diagnostics[0].message.contains("types.League.keys names \"slug\""));
+    assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
 
     assert_eq!(&emit_schema_file(&index), schema_graphql);
     assert_eq!(
         &emit_enums(&index),
-        snapshot
-            .files
-            .get("graphql/enums.ts")
-            .expect("the snapshot emitted graphql/enums.ts")
+        snapshot.files.get("graphql/enums.ts").expect("the snapshot emitted graphql/enums.ts")
     );
     assert_eq!(
         &emit_inputs(&index, &snapshot.config),
-        snapshot
-            .files
-            .get("graphql/inputs.ts")
-            .expect("the snapshot emitted graphql/inputs.ts")
+        snapshot.files.get("graphql/inputs.ts").expect("the snapshot emitted graphql/inputs.ts")
     );
     assert_eq!(
         &emit_runtime_index(&index, &snapshot.config),
-        snapshot
-            .files
-            .get("runtime/index.ts")
-            .expect("the snapshot emitted runtime/index.ts")
+        snapshot.files.get("runtime/index.ts").expect("the snapshot emitted runtime/index.ts")
     );
 
     assert_eq!(
         frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")),
         BTreeMap::from([
-            (
-                "Gym".to_string(),
-                vec!["name".to_string(), "leader".to_string()]
-            ),
+            ("Gym".to_string(), vec!["name".to_string(), "leader".to_string()]),
             ("League".to_string(), vec!["name".to_string()]),
             ("Species".to_string(), vec!["id".to_string()]),
-            (
-                "Trainer".to_string(),
-                vec!["id".to_string(), "name".to_string()]
-            ),
+            ("Trainer".to_string(), vec!["id".to_string(), "name".to_string()]),
         ])
     );
     assert_eq!(
         string_map(&index.key_fields),
         BTreeMap::from([
             ("Badge".to_string(), vec!["id".to_string()]),
-            (
-                "Gym".to_string(),
-                vec!["name".to_string(), "leader".to_string()]
-            ),
+            ("Gym".to_string(), vec!["name".to_string(), "leader".to_string()]),
             ("League".to_string(), vec!["name".to_string()]),
             ("Node".to_string(), vec!["id".to_string()]),
             ("Species".to_string(), vec!["id".to_string()]),
-            (
-                "Trainer".to_string(),
-                vec!["id".to_string(), "name".to_string()]
-            ),
+            ("Trainer".to_string(), vec!["id".to_string(), "name".to_string()]),
         ])
     );
-    assert_eq!(
-        frozen_enums(text_of(&snapshot, "graphql/enums.ts")),
-        string_map(&index.enums)
-    );
+    assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
     assert_eq!(
         frozen_inputs(text_of(&snapshot, "graphql/inputs.ts")),
         input_shapes(&index)
     );
 
-    assert_eq!(
-        index.possible_types_of("Node"),
-        ["Species", "Trainer", "Gym", "League"]
-    );
-    assert_eq!(
-        index.possible_types_of("SearchResult"),
-        ["Species", "Trainer", "Gym"]
-    );
+    assert_eq!(index.possible_types_of("Node"), ["Species", "Trainer", "Gym", "League"]);
+    assert_eq!(index.possible_types_of("SearchResult"), ["Species", "Trainer", "Gym"]);
     assert_eq!(index.possible_types_of("Species"), ["Species"]);
     assert!(index.is_composite("SearchResult"));
     assert!(index.is_leaf("Region"));
-    assert_eq!(
-        index.enum_values("Region"),
-        ["Kanto", "Johto", "Hoenn", "Sinnoh"]
-    );
+    assert_eq!(index.enum_values("Region"), ["Kanto", "Johto", "Hoenn", "Sinnoh"]);
     assert_eq!(
         index.named_type("Badge").map(|entry| {
-            entry
-                .fields
-                .iter()
-                .map(|field| field.name.clone())
-                .collect::<Vec<_>>()
+            entry.fields.iter().map(|field| field.name.clone()).collect::<Vec<_>>()
         }),
-        Some(vec![
-            "id".to_string(),
-            "name".to_string(),
-            "extra".to_string()
-        ])
+        Some(vec!["id".to_string(), "name".to_string(), "extra".to_string()])
     );
     assert_eq!(index.key_fields_for_type("Badge"), ["id"]);
     assert_eq!(index.schema_key_fields.get("Badge").map(Vec::len), Some(0));
@@ -171,15 +116,10 @@ fn schema_index_matches_the_frozen_expectation() {
         Some("Region".to_string())
     );
     assert_eq!(
-        index
-            .argument_type("Query", "search", "filter")
-            .map(type_ref_string),
+        index.argument_type("Query", "search", "filter").map(type_ref_string),
         Some("SearchFilter".to_string())
     );
-    assert_eq!(
-        index.type_kind("SearchFilter"),
-        Some(flamme_core::schema::SchemaTypeKind::InputObject)
-    );
+    assert_eq!(index.type_kind("SearchFilter"), Some(flamme_core::schema::SchemaTypeKind::InputObject));
 }
 
 #[test]
@@ -189,18 +129,12 @@ fn poc_schema_index_matches_the_frozen_expectation() {
         .files
         .get("schema.graphql")
         .expect("the snapshot emitted schema.graphql");
-    assert_eq!(
-        &merge_directive_definitions(&snapshot.schema.sdl),
-        schema_graphql
-    );
+    assert_eq!(&merge_directive_definitions(&snapshot.schema.sdl), schema_graphql);
 
     let Some(index) = index_the_fixture(&snapshot, "poc") else {
         return;
     };
-    assert_eq!(
-        index.hash,
-        frozen_schema_hash(text_of(&snapshot, "manifest.json"))
-    );
+    assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
     assert_eq!(
         frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")),
         BTreeMap::new()
@@ -209,14 +143,8 @@ fn poc_schema_index_matches_the_frozen_expectation() {
         string_map(&index.key_fields),
         BTreeMap::from([("Species".to_string(), vec!["id".to_string()])])
     );
-    assert_eq!(
-        frozen_enums(text_of(&snapshot, "graphql/enums.ts")),
-        string_map(&index.enums)
-    );
-    assert_eq!(
-        frozen_inputs(text_of(&snapshot, "graphql/inputs.ts")),
-        input_shapes(&index)
-    );
+    assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
+    assert_eq!(frozen_inputs(text_of(&snapshot, "graphql/inputs.ts")), input_shapes(&index));
     assert!(index.is_embedded("SpeciesMove"));
     assert_eq!(index.key_fields_for_type("Species"), ["id"]);
     assert!(!index.has_key_directive);
@@ -225,11 +153,7 @@ fn poc_schema_index_matches_the_frozen_expectation() {
 #[test]
 fn a_schema_that_declares_the_compiler_directives_matches_the_frozen_expectation() {
     let snapshot = Frozen::from_json(&fixture("schema-declared"), &snapshots()["schema-declared"]);
-    assert!(
-        snapshot.diagnostics.is_empty(),
-        "the fixture schema is valid: {:?}",
-        snapshot.diagnostics
-    );
+    assert!(snapshot.diagnostics.is_empty(), "the fixture schema is valid: {:?}", snapshot.diagnostics);
     let schema_graphql = text_of(&snapshot, "schema.graphql");
 
     let mut base = snapshot.schema.sdl.clone();
@@ -249,32 +173,14 @@ fn a_schema_that_declares_the_compiler_directives_matches_the_frozen_expectation
     assert!(index.has_key_directive);
     assert_eq!(index.index_sdl, merged);
     assert!(!index.index_sdl.contains(INDEX_KEY_DIRECTIVE));
-    assert_eq!(
-        index.hash,
-        frozen_schema_hash(text_of(&snapshot, "manifest.json"))
-    );
-    assert_eq!(
-        frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")),
-        string_map(&index.key_fields)
-    );
-    assert_eq!(
-        frozen_enums(text_of(&snapshot, "graphql/enums.ts")),
-        string_map(&index.enums)
-    );
+    assert_eq!(index.hash, frozen_schema_hash(text_of(&snapshot, "manifest.json")));
+    assert_eq!(frozen_cache_keys(text_of(&snapshot, "runtime/index.ts")), string_map(&index.key_fields));
+    assert_eq!(frozen_enums(text_of(&snapshot, "graphql/enums.ts")), string_map(&index.enums));
     assert_eq!(
         index.enum_values("CachePolicy"),
-        [
-            "CacheOrNetwork",
-            "NetworkOnly",
-            "CacheAndNetwork",
-            "CacheOnly",
-            "SessionOnly"
-        ]
+        ["CacheOrNetwork", "NetworkOnly", "CacheAndNetwork", "CacheOnly", "SessionOnly"]
     );
-    assert_eq!(
-        index.enum_values("PaginateMode"),
-        ["SinglePage", "Infinite", "Windowed"]
-    );
+    assert_eq!(index.enum_values("PaginateMode"), ["SinglePage", "Infinite", "Windowed"]);
     assert_eq!(index.enum_values("DedupeMatchMode"), ["variables", "all"]);
     assert_eq!(index.key_fields_for_type("Wallet"), ["id"]);
 }
@@ -292,21 +198,13 @@ fn schema_key_diagnostics_match_the_frozen_expectation() {
         .filter(|diagnostic| diagnostic.code == "FLM1015")
         .map(diagnostic_key)
         .collect();
-    assert_eq!(
-        expected.len(),
-        2,
-        "the fixture reports both FLM1015 rules: {:#?}",
-        snapshot.diagnostics
-    );
+    assert_eq!(expected.len(), 2, "the fixture reports both FLM1015 rules: {:#?}", snapshot.diagnostics);
 
     let Some(index) = index_the_fixture(&snapshot, "schema-keys") else {
         return;
     };
     assert_eq!(diagnostic_keys(&index.diagnostics), expected);
-    assert_eq!(
-        index.schema_key_fields.get("Species").map(Vec::len),
-        Some(0)
-    );
+    assert_eq!(index.schema_key_fields.get("Species").map(Vec::len), Some(0));
     assert_eq!(
         index.schema_key_fields.get("Trainer").map(Vec::as_slice),
         Some(&["home".to_string()][..])
@@ -333,18 +231,12 @@ fn index_the_fixture(snapshot: &Frozen, name: &str) -> Option<SchemaIndex> {
 
 /// One generated file's text.
 fn text_of<'a>(snapshot: &'a Frozen, path: &str) -> &'a str {
-    snapshot
-        .files
-        .get(path)
-        .unwrap_or_else(|| panic!("the snapshot emitted {path}"))
+    snapshot.files.get(path).unwrap_or_else(|| panic!("the snapshot emitted {path}"))
 }
 
 /// A `JsObject` record as a sorted map, for comparison with a parsed file.
 fn string_map(object: &flamme_core::js::JsObject<Vec<String>>) -> BTreeMap<String, Vec<String>> {
-    object
-        .iter()
-        .map(|(key, value)| (key.to_string(), value.clone()))
-        .collect()
+    object.iter().map(|(key, value)| (key.to_string(), value.clone())).collect()
 }
 
 /// The input objects as `name → field → is the field nullable`.
@@ -411,14 +303,9 @@ fn frozen_enums(text: &str) -> BTreeMap<String, Vec<String>> {
             continue;
         }
         if let Some(rest) = line.strip_prefix("  | ") {
-            let name = current
-                .clone()
-                .expect("an enum value follows its enum type");
+            let name = current.clone().expect("an enum value follows its enum type");
             let value: String = serde_json::from_str(rest).expect("a JSON string literal");
-            enums
-                .get_mut(&name)
-                .expect("the enum was declared")
-                .push(value);
+            enums.get_mut(&name).expect("the enum was declared").push(value);
         }
     }
     enums

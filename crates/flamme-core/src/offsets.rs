@@ -68,11 +68,7 @@ impl SourceText {
             }
             utf16_len += units;
         }
-        Self {
-            text,
-            irregular,
-            utf16_len,
-        }
+        Self { text, irregular, utf16_len }
     }
 
     /// The text.
@@ -88,14 +84,8 @@ impl SourceText {
     /// Converts a byte offset into a UTF-16 offset.
     pub fn to_utf16(&self, byte_offset: usize) -> Offset {
         let byte_offset = byte_offset.min(self.text.len()) as u32;
-        let count = self
-            .irregular
-            .partition_point(|entry| entry.byte_start < byte_offset);
-        let extra = if count == 0 {
-            0
-        } else {
-            self.irregular[count - 1].delta_through
-        };
+        let count = self.irregular.partition_point(|entry| entry.byte_start < byte_offset);
+        let extra = if count == 0 { 0 } else { self.irregular[count - 1].delta_through };
         byte_offset - extra
     }
 

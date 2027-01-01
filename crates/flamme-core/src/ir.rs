@@ -13,23 +13,20 @@ use std::rc::Rc;
 use crate::config::RustConfig;
 use crate::contract::{
     ArtifactKind, CachePolicy, DeferredSpec, DirectiveSpec, FieldSpec, FragmentAliasSpec,
-    FragmentSpec, GraphQLValue, InputObject, IrDocument, ListOperation, ListSpec, ListWhen,
-    LoadingListSpec, LoadingSpec, PaginationSpec, RefetchSpec, SubscriptionSelection,
-    WhenCondition,
+    FragmentSpec, GraphQLValue,
+    InputObject, IrDocument, ListOperation, ListSpec, ListWhen, LoadingListSpec, LoadingSpec,
+    PaginationSpec, RefetchSpec, SubscriptionSelection, WhenCondition,
 };
 use crate::extract::RawDocument;
 use crate::fragment_arguments::{self, Aliasing, Bindings};
 use crate::graphql::ast::{
-    Argument, Definition, Directive, Field, FragmentDefinition, FragmentSpread,
-    OperationDefinition, OperationType, Selection, SelectionSet, TypeNode, Value,
-    VariableDefinition,
+    Argument, Definition, Directive, Field, FragmentDefinition, FragmentSpread, OperationDefinition,
+    OperationType, Selection, SelectionSet, TypeNode, Value, VariableDefinition,
 };
 use crate::graphql::{print_type_node, print_value};
 use crate::js::JsObject;
-use crate::paginate::{
-    CURSOR_ARGUMENTS, CursorArgumentPlan, page_argument_plan, print_key_argument,
-};
-use crate::schema::{SchemaIndex, SchemaTypeKind, list_depth, type_ref_string};
+use crate::paginate::{page_argument_plan, print_key_argument, CursorArgumentPlan, CURSOR_ARGUMENTS};
+use crate::schema::{list_depth, type_ref_string, SchemaIndex, SchemaTypeKind};
 use crate::validate::{
     DocumentIndex, PASS_THROUGH_DIRECTIVES, directive_string_argument, find_directive,
     list_fragment_action, value_node_to_graphql_value,
@@ -136,14 +133,7 @@ pub fn build_ir(
     schema: &SchemaIndex,
     config: &RustConfig,
 ) -> IrDocument {
-    build_ir_with_types(
-        document,
-        documents,
-        index,
-        schema,
-        config,
-        fragment_types(documents, index),
-    )
+    build_ir_with_types(document, documents, index, schema, config, fragment_types(documents, index))
 }
 
 pub(crate) fn fragment_types(
@@ -154,9 +144,7 @@ pub(crate) fn fragment_types(
     for entry in documents {
         if let Some(Definition::Fragment(node)) = entry.ast.definitions.first() {
             if index.fragments.contains_key(&node.name.value)
-                && !fragment_types
-                    .iter()
-                    .any(|(name, _)| name == &node.name.value)
+                && !fragment_types.iter().any(|(name, _)| name == &node.name.value)
             {
                 fragment_types.push((
                     node.name.value.clone(),
@@ -178,10 +166,7 @@ pub(crate) fn build_ir_with_types(
 ) -> IrDocument {
     let definition = match document.ast.definitions.first() {
         Some(definition) => definition,
-        None => panic!(
-            "Document \"{}\" has no operation or fragment definition.",
-            document.name
-        ),
+        None => panic!("Document \"{}\" has no operation or fragment definition.", document.name),
     };
     let is_fragment = matches!(definition, Definition::Fragment(_));
     let mut state = State {
@@ -339,19 +324,12 @@ pub(crate) fn build_ir_with_types(
         wire_documents,
         index,
         schema,
-        if state.paginated.is_empty() {
-            &[]
-        } else {
-            &state.paginated
-        },
+        if state.paginated.is_empty() { &[] } else { &state.paginated },
         &state.injected_variables,
     );
 
-    let paginated_paths: Vec<Vec<String>> = state
-        .paginated
-        .iter()
-        .map(|entry| entry.path.clone())
-        .collect();
+    let paginated_paths: Vec<Vec<String>> =
+        state.paginated.iter().map(|entry| entry.path.clone()).collect();
     let is_query = document.kind == ArtifactKind::Query;
     IrDocument {
         name: document.name.clone(),
@@ -362,22 +340,11 @@ pub(crate) fn build_ir_with_types(
         source: document.relative_path.clone(),
         root_type,
         selection,
-        input: build_input(
-            definition,
-            schema,
-            &state.injected_variables,
-            &state.synthesized,
-        ),
-        refetch: paginated
-            .as_ref()
-            .map(|entry| refetch_of(entry, &document.name)),
+        input: build_input(definition, schema, &state.injected_variables, &state.synthesized),
+        refetch: paginated.as_ref().map(|entry| refetch_of(entry, &document.name)),
         plugin_data: build_plugin_data(definition),
         enable_loading_state: loading.map(str::to_string),
-        policy: if is_query {
-            Some(policy_of(definition, config))
-        } else {
-            None
-        },
+        policy: if is_query { Some(policy_of(definition, config)) } else { None },
         partial: if is_query {
             Some(partial_of(definition))
         } else if document.kind == ArtifactKind::Fragment && partial_of(definition) {
@@ -396,11 +363,7 @@ pub(crate) fn build_ir_with_types(
         refetch_companion: None,
         refetch_target: None,
         client_deferred_companions: Vec::new(),
-        optimistic_keys: if state.optimistic_keys {
-            Some(true)
-        } else {
-            None
-        },
+        optimistic_keys: if state.optimistic_keys { Some(true) } else { None },
         injected_keys: state.injected_keys.clone(),
         fragment_types,
         fragment_selections,
@@ -455,10 +418,7 @@ fn definition_variable_defaults(definition: &Definition) -> Vec<(String, Value)>
 /// A type system definition has none; the extraction rejects such a document before
 /// the IR is built, and the shared empty set keeps the signature total.
 fn definition_selection_set(definition: &Definition) -> &SelectionSet {
-    static EMPTY: SelectionSet = SelectionSet {
-        selections: Vec::new(),
-        loc: None,
-    };
+    static EMPTY: SelectionSet = SelectionSet { selections: Vec::new(), loc: None };
     match definition {
         Definition::Operation(node) => &node.selection_set,
         Definition::Fragment(node) => &node.selection_set,
@@ -504,11 +464,7 @@ fn schema_root_type(schema: &SchemaIndex, operation: OperationType) -> String {
         OperationType::Mutation => "Mutation",
         OperationType::Subscription => "Subscription",
     };
-    if schema.named_type(default).is_some() {
-        default.to_string()
-    } else {
-        "Query".to_string()
-    }
+    if schema.named_type(default).is_some() { default.to_string() } else { "Query".to_string() }
 }
 
 /// `documentLoading`: `@loading` on the definition, or on any nested selection.
@@ -516,11 +472,7 @@ fn document_loading(definition: &Definition) -> Option<&'static str> {
     if find_directive(definition_directives(definition), "loading").is_some() {
         return Some("global");
     }
-    if has_loading(definition_selection_set(definition)) {
-        Some("local")
-    } else {
-        None
-    }
+    if has_loading(definition_selection_set(definition)) { Some("local") } else { None }
 }
 
 /// True when any selection of the set, at any depth, carries `@loading`.
@@ -555,9 +507,7 @@ fn selection_directives(selection: &Selection) -> &[Directive] {
 /// The cache policy a query artifact carries.
 fn policy_of(definition: &Definition, config: &RustConfig) -> CachePolicy {
     let directive = find_directive(definition_directives(definition), "cache");
-    let value = directive
-        .and_then(|directive| directive.argument("policy"))
-        .map(|entry| &entry.value);
+    let value = directive.and_then(|directive| directive.argument("policy")).map(|entry| &entry.value);
     let text = match value {
         Some(Value::EnumValue { value, .. }) => Some(value.as_str()),
         _ => None,
@@ -693,13 +643,7 @@ fn build_input(
         defaults.insert(synthesis.name.clone(), value_from_ast(&synthesis.default));
         derived.insert(synthesis.name.clone(), synthesis.source.clone());
     }
-    InputObject {
-        fields,
-        types,
-        defaults,
-        runtime_scalars: JsObject::new(),
-        derived,
-    }
+    InputObject { fields, types, defaults, runtime_scalars: JsObject::new(), derived }
 }
 
 /// Records the input object type a variable's type names, and every nested input object type
@@ -709,7 +653,11 @@ fn collect_input_types(
     schema: &SchemaIndex,
     types: &mut JsObject<JsObject<String>>,
 ) {
-    fn visit_named(type_name: &str, schema: &SchemaIndex, types: &mut JsObject<JsObject<String>>) {
+    fn visit_named(
+        type_name: &str,
+        schema: &SchemaIndex,
+        types: &mut JsObject<JsObject<String>>,
+    ) {
         if types.contains_key(type_name) {
             return;
         }
@@ -801,10 +749,7 @@ fn typename_spec() -> FieldSpec {
 
 /// An explicitly authored or visible `__typename` spec (`visible: true`).
 fn visible_typename_spec() -> FieldSpec {
-    FieldSpec {
-        visible: Some(true),
-        ..typename_spec()
-    }
+    FieldSpec { visible: Some(true), ..typename_spec() }
 }
 
 /// The concat key of a selection path, `path.join('.')`.
@@ -824,10 +769,7 @@ fn key_of(path: &[String], name: &str) -> String {
 
 /// A JavaScript `Map.get` over an association list.
 fn map_get<'a, T>(entries: &'a [(String, T)], key: &str) -> Option<&'a T> {
-    entries
-        .iter()
-        .find(|(name, _)| name == key)
-        .map(|(_, value)| value)
+    entries.iter().find(|(name, _)| name == key).map(|(_, value)| value)
 }
 
 /// A JavaScript `Map.set`: an existing key keeps its position, a new one appends.
@@ -882,11 +824,7 @@ impl State<'_> {
             let auto_visible = self.config.default_fragment_masking == "disable";
             fields.insert(
                 TYPENAME,
-                if auto_visible {
-                    visible_typename_spec()
-                } else {
-                    typename_spec()
-                },
+                if auto_visible { visible_typename_spec() } else { typename_spec() },
             );
         }
 
@@ -894,12 +832,7 @@ impl State<'_> {
             match selection {
                 Selection::Field(node) => {
                     let alias = context.aliasing.as_deref().and_then(|aliasing| {
-                        fragment_arguments::field_alias(
-                            node,
-                            &context.parent_type,
-                            aliasing,
-                            self.schema,
-                        )
+                        fragment_arguments::field_alias(node, &context.parent_type, aliasing, self.schema)
                     });
                     let response_key = alias.unwrap_or_else(|| node.response_key().to_string());
                     let spec = self.build_field(node, context, &response_key);
@@ -912,9 +845,8 @@ impl State<'_> {
                     let name = node.name.value.clone();
                     if let Some((list, action)) = list_fragment_action(&name) {
                         let path_key = key(&context.path);
-                        let mut operations = map_get(&self.operations, &path_key)
-                            .cloned()
-                            .unwrap_or_default();
+                        let mut operations =
+                            map_get(&self.operations, &path_key).cloned().unwrap_or_default();
                         let list_target = directive_string_argument(
                             find_directive(&node.directives, "listTarget"),
                             "name",
@@ -944,8 +876,7 @@ impl State<'_> {
                         continue;
                     };
                     let fragment = fragment.clone();
-                    let declared =
-                        fragment_arguments::declared_arguments(&fragment).unwrap_or_default();
+                    let declared = fragment_arguments::declared_arguments(&fragment).unwrap_or_default();
                     let bindings = (!declared.is_empty()).then(|| {
                         Rc::new(fragment_arguments::resolve_bindings(
                             &declared,
@@ -960,10 +891,7 @@ impl State<'_> {
                     let aliasing = match &bindings {
                         Some(bindings) if alias.is_some() || context.aliasing.is_some() => {
                             Some(Rc::new(Aliasing {
-                                names: declared
-                                    .iter()
-                                    .map(|argument| argument.name.clone())
-                                    .collect(),
+                                names: declared.iter().map(|argument| argument.name.clone()).collect(),
                                 suffix: fragment_arguments::clone_suffix(
                                     &fragment_arguments::clone_name(&name, bindings, true),
                                 ),
@@ -975,9 +903,7 @@ impl State<'_> {
                         .as_deref()
                         .map(fragment_arguments::binding_arguments)
                         .unwrap_or_default();
-                    let unbound = bindings
-                        .as_deref()
-                        .and_then(fragment_arguments::unbound_names);
+                    let unbound = bindings.as_deref().and_then(fragment_arguments::unbound_names);
                     let argument_defaults = bindings
                         .as_deref()
                         .map(|bindings| fragment_arguments::variable_defaults(&declared, bindings))
@@ -1020,11 +946,7 @@ impl State<'_> {
                         let spec = FragmentSpec {
                             arguments: arguments.clone(),
                             loading: if loading { Some(true) } else { None },
-                            when: if when.is_empty() {
-                                None
-                            } else {
-                                Some(when_conditions(&when))
-                            },
+                            when: if when.is_empty() { None } else { Some(when_conditions(&when)) },
                             defer: defer.clone(),
                             directives: conditions.clone(),
                             unbound: unbound.clone(),
@@ -1046,11 +968,8 @@ impl State<'_> {
                             bindings: bindings.clone(),
                             aliasing,
                         };
-                        let nested_fragments = if alias.is_some() {
-                            &mut alias_fragments
-                        } else {
-                            target_fragments
-                        };
+                        let nested_fragments =
+                            if alias.is_some() { &mut alias_fragments } else { target_fragments };
                         inline_fragment(
                             target_fields,
                             nested_fragments,
@@ -1124,8 +1043,7 @@ impl State<'_> {
                             ..context.clone()
                         },
                     );
-                    let inline_conditions =
-                        conditions_of(&node.directives, context.bindings.as_deref());
+                    let inline_conditions = conditions_of(&node.directives, context.bindings.as_deref());
                     let nested = match &inline_defer {
                         None => raw,
                         Some(spec) => mark_deferred_selection(&raw, spec),
@@ -1201,10 +1119,7 @@ impl State<'_> {
                         Some(_) => Some(true),
                     },
                     loading: if context.cascade {
-                        Some(LoadingSpec {
-                            kind: "value".to_string(),
-                            list: None,
-                        })
+                        Some(LoadingSpec { kind: "value".to_string(), list: None })
                     } else {
                         None
                     },
@@ -1231,10 +1146,7 @@ impl State<'_> {
                 );
                 ordered.insert(name, spec);
             }
-            let mut result = SubscriptionSelection {
-                fields: ordered,
-                ..Default::default()
-            };
+            let mut result = SubscriptionSelection { fields: ordered, ..Default::default() };
             if !fragments.is_empty() {
                 result.fragments = fragments;
             }
@@ -1247,10 +1159,7 @@ impl State<'_> {
             fields.insert(TYPENAME, merged);
         }
         let abstract_fields = abstract_fields_of(&fields, &fragments, &aliases, &branches);
-        let mut result = SubscriptionSelection {
-            fields,
-            ..Default::default()
-        };
+        let mut result = SubscriptionSelection { fields, ..Default::default() };
         if !fragments.is_empty() {
             result.fragments = fragments;
         }
@@ -1262,12 +1171,7 @@ impl State<'_> {
     }
 
     /// One field of a selection set.
-    fn build_field(
-        &mut self,
-        node: &Field,
-        context: &Context,
-        response_key: &str,
-    ) -> Option<FieldSpec> {
+    fn build_field(&mut self, node: &Field, context: &Context, response_key: &str) -> Option<FieldSpec> {
         let schema = self.schema;
         if node.name.value == TYPENAME {
             return Some(FieldSpec {
@@ -1275,16 +1179,10 @@ impl State<'_> {
                 ..visible_typename_spec()
             });
         }
-        let field_type = schema
-            .field_type(&context.parent_type, &node.name.value)?
-            .clone();
+        let field_type = schema.field_type(&context.parent_type, &node.name.value)?.clone();
         let named = named_type_of(&field_type).to_string();
-        let path: Vec<String> = context
-            .path
-            .iter()
-            .cloned()
-            .chain([response_key.to_string()])
-            .collect();
+        let path: Vec<String> =
+            context.path.iter().cloned().chain([response_key.to_string()]).collect();
         let loading_directive = find_directive(&node.directives, "loading");
         let paginate_directive = find_directive(&node.directives, "paginate");
         let list_directive = find_directive(&node.directives, "list");
@@ -1355,10 +1253,7 @@ impl State<'_> {
                             ..Default::default()
                         }),
                         loading: if cascade {
-                            Some(LoadingSpec {
-                                kind: "continue".to_string(),
-                                list: None,
-                            })
+                            Some(LoadingSpec { kind: "continue".to_string(), list: None })
                         } else {
                             None
                         },
@@ -1407,17 +1302,9 @@ impl State<'_> {
             .bindings
             .as_deref()
             .map(|bindings| fragment_arguments::resolved_field(node, bindings));
-        let directives = recorded_directives(
-            bound_node.as_ref().unwrap_or(node),
-            resolved_mode.as_deref(),
-        );
-        let updates = updates_for(
-            self,
-            &path,
-            child.as_ref(),
-            &node.name.value,
-            pagination.as_ref(),
-        );
+        let directives = recorded_directives(bound_node.as_ref().unwrap_or(node), resolved_mode.as_deref());
+        let updates =
+            updates_for(self, &path, child.as_ref(), &node.name.value, pagination.as_ref());
         let args = node.arguments.clone();
         let operations = map_get(&self.operations, &key(&path)).cloned();
         let abstract_field = !schema.possible_types_of(&named).is_empty();
@@ -1438,20 +1325,10 @@ impl State<'_> {
             modifiers: type_ref_string(&field_type),
             key_raw: match context.bindings.as_deref() {
                 Some(bindings) => fragment_arguments::bind_key_raw(
-                    &key_raw_for(
-                        &node.name.value,
-                        pagination.as_ref(),
-                        &args,
-                        cursor_plan.as_ref(),
-                    ),
+                    &key_raw_for(&node.name.value, pagination.as_ref(), &args, cursor_plan.as_ref()),
                     bindings,
                 ),
-                None => key_raw_for(
-                    &node.name.value,
-                    pagination.as_ref(),
-                    &args,
-                    cursor_plan.as_ref(),
-                ),
+                None => key_raw_for(&node.name.value, pagination.as_ref(), &args, cursor_plan.as_ref()),
             },
             selection: child,
             visible: Some(true),
@@ -1477,10 +1354,7 @@ impl State<'_> {
         let filter_args = bound_node.as_ref().map_or(&args, |bound| &bound.arguments);
         if spec.list.is_some() && !filter_args.is_empty() {
             spec.filters = Some(JsObject::from_pairs(filter_args.iter().map(|argument| {
-                (
-                    argument.name.value.clone(),
-                    value_node_to_graphql_value(&argument.value),
-                )
+                (argument.name.value.clone(), value_node_to_graphql_value(&argument.value))
             })));
         }
         if !directives.is_empty() {
@@ -1490,11 +1364,8 @@ impl State<'_> {
             spec.defer = Some(stream);
         }
         if abstract_field {
-            if let Some(abstract_fields) = spec
-                .selection
-                .as_ref()
-                .map(|child| child.abstract_fields.clone())
-                .filter(|fields| !fields.is_empty())
+            if let Some(abstract_fields) =
+                spec.selection.as_ref().map(|child| child.abstract_fields.clone()).filter(|fields| !fields.is_empty())
             {
                 spec.abstract_ = Some(true);
                 spec.abstract_fields = Some(abstract_fields);
@@ -1580,7 +1451,8 @@ impl State<'_> {
                 TypeNode::Named(_) => break,
             }
         }
-        let cursor = element.and_then(|node| schema.field_type(named_type_of(node), "cursor"));
+        let cursor =
+            element.and_then(|node| schema.field_type(named_type_of(node), "cursor"));
         Some(PaginationSpec {
             path: path.to_vec(),
             method: method.to_string(),
@@ -1663,16 +1535,9 @@ impl State<'_> {
                     },
                     modifiers: type_ref_string(field_type),
                     key_raw: name.clone(),
-                    nullable: if is_non_null_type(field_type) {
-                        None
-                    } else {
-                        Some(true)
-                    },
+                    nullable: if is_non_null_type(field_type) { None } else { Some(true) },
                     loading: if cascade {
-                        Some(LoadingSpec {
-                            kind: "value".to_string(),
-                            list: None,
-                        })
+                        Some(LoadingSpec { kind: "value".to_string(), list: None })
                     } else {
                         None
                     },
@@ -1680,11 +1545,7 @@ impl State<'_> {
                     ..Default::default()
                 },
             );
-            map_set(
-                &mut self.injected_keys,
-                key_of(path, name),
-                type_name.to_string(),
-            );
+            map_set(&mut self.injected_keys, key_of(path, name), type_name.to_string());
         }
         SubscriptionSelection {
             fields: with_injections(selection.fields, &injections),
@@ -1733,10 +1594,7 @@ fn injected_edges(
         node_path.push("edges".to_string());
         node_path.push("node".to_string());
         let node_selection = state.inject_keys(
-            SubscriptionSelection {
-                fields: node_fields,
-                ..Default::default()
-            },
+            SubscriptionSelection { fields: node_fields, ..Default::default() },
             &node_name,
             &node_path,
             cascade,
@@ -1747,11 +1605,7 @@ fn injected_edges(
                 type_name: node_name,
                 modifiers: type_ref_string(node_type),
                 key_raw: "node".to_string(),
-                nullable: if is_non_null_type(node_type) {
-                    None
-                } else {
-                    Some(true)
-                },
+                nullable: if is_non_null_type(node_type) { None } else { Some(true) },
                 selection: Some(node_selection),
                 visible: Some(false),
                 ..Default::default()
@@ -1762,20 +1616,10 @@ fn injected_edges(
         type_name: edge_name,
         modifiers: type_ref_string(edges_type),
         key_raw: "edges".to_string(),
-        nullable: if is_non_null_type(edges_type) {
-            None
-        } else {
-            Some(true)
-        },
-        selection: Some(SubscriptionSelection {
-            fields,
-            ..Default::default()
-        }),
+        nullable: if is_non_null_type(edges_type) { None } else { Some(true) },
+        selection: Some(SubscriptionSelection { fields, ..Default::default() }),
         loading: if cascade {
-            Some(LoadingSpec {
-                kind: "continue".to_string(),
-                list: None,
-            })
+            Some(LoadingSpec { kind: "continue".to_string(), list: None })
         } else {
             None
         },
@@ -1811,10 +1655,7 @@ fn page_info_field(
             _ => Some(true),
         },
         loading: if cascade {
-            Some(LoadingSpec {
-                kind: "value".to_string(),
-                list: None,
-            })
+            Some(LoadingSpec { kind: "value".to_string(), list: None })
         } else {
             None
         },
@@ -1829,11 +1670,7 @@ fn page_info_field(
 /// level, to the field that holds the selection, and that field is the one marked
 /// nullable.
 fn selection_has_required_child(selection: &SubscriptionSelection) -> bool {
-    if selection
-        .fields
-        .values()
-        .any(|spec| spec.required == Some(true))
-    {
+    if selection.fields.values().any(|spec| spec.required == Some(true)) {
         return true;
     }
     selection.abstract_fields.values().any(|branch| {
@@ -1963,22 +1800,13 @@ fn inline_fragment(
             abstract_fields: branch.abstract_fields.clone(),
             fragment_aliases: branch_aliases,
         };
-        merge_branch_targets(
-            branches,
-            &context.parent_type,
-            cond,
-            &contributed_branch,
-            state.schema,
-        );
+        merge_branch_targets(branches, &context.parent_type, cond, &contributed_branch, state.schema);
     }
 }
 
 /// The `@include`/`@skip` directives of a spread, with their `if:` seen through the bindings
 /// in scope: the artifact records them on the spread so a read can leave the reference out.
-fn spread_conditions(
-    node: &FragmentSpread,
-    scope: Option<&Bindings>,
-) -> Option<Vec<DirectiveSpec>> {
+fn spread_conditions(node: &FragmentSpread, scope: Option<&Bindings>) -> Option<Vec<DirectiveSpec>> {
     conditions_of(&node.directives, scope)
 }
 
@@ -1993,18 +1821,11 @@ fn conditions_of(directives: &[Directive], scope: Option<&Bindings>) -> Option<V
             arguments: JsObject::from_pairs(directive.arguments.iter().map(|argument| {
                 let value = fragment_arguments::resolve_value(&argument.value, scope)
                     .unwrap_or(Value::NullValue { loc: None });
-                (
-                    argument.name.value.clone(),
-                    value_node_to_graphql_value(&value),
-                )
+                (argument.name.value.clone(), value_node_to_graphql_value(&value))
             })),
         })
         .collect();
-    if directives.is_empty() {
-        None
-    } else {
-        Some(directives)
-    }
+    if directives.is_empty() { None } else { Some(directives) }
 }
 
 /// The marks one spread puts on the fields it contributes: its conditions,
@@ -2021,11 +1842,7 @@ fn mark_spread(
         directives.extend(when.iter().cloned());
         with_when.directives = Some(directives);
     }
-    let mut marked = if required {
-        as_required(&with_when)
-    } else {
-        with_when
-    };
+    let mut marked = if required { as_required(&with_when) } else { with_when };
     if let Some(defer) = defer {
         marked.defer = Some(defer.clone());
     }
@@ -2045,16 +1862,8 @@ fn when_directives_of(node: &FragmentSpread) -> Vec<DirectiveSpec> {
             continue;
         };
         let mut arguments = JsObject::new();
-        arguments.insert(
-            "argument",
-            GraphQLValue::StringValue {
-                value: value.clone(),
-            },
-        );
-        result.push(DirectiveSpec {
-            name: name.to_string(),
-            arguments,
-        });
+        arguments.insert("argument", GraphQLValue::StringValue { value: value.clone() });
+        result.push(DirectiveSpec { name: name.to_string(), arguments });
     }
     result
 }
@@ -2096,7 +1905,11 @@ fn list_when_of(node: &FragmentSpread) -> Option<ListWhen> {
             }
         }
     }
-    if when.is_empty() { None } else { Some(when) }
+    if when.is_empty() {
+        None
+    } else {
+        Some(when)
+    }
 }
 
 /// The position of a generated list insert (§7.10).
@@ -2128,11 +1941,8 @@ fn updates_for(
             };
         }
     }
-    let parent: &[String] = if path.is_empty() {
-        &[]
-    } else {
-        &path[..path.len() - 1]
-    };
+    let parent: &[String] =
+        if path.is_empty() { &[] } else { &path[..path.len() - 1] };
     let infinite = state
         .paginated
         .iter()
@@ -2255,21 +2065,12 @@ fn recorded_directives(node: &Field, resolved_mode: Option<&str>) -> Vec<Directi
                     value: resolved_mode.unwrap_or("SinglePage").to_string(),
                 },
             );
-            result.push(DirectiveSpec {
-                name: name.to_string(),
-                arguments,
-            });
+            result.push(DirectiveSpec { name: name.to_string(), arguments });
         } else if name == "include" || name == "skip" || name == "stream" {
             let arguments = JsObject::from_pairs(directive.arguments.iter().map(|argument| {
-                (
-                    argument.name.value.clone(),
-                    value_node_to_graphql_value(&argument.value),
-                )
+                (argument.name.value.clone(), value_node_to_graphql_value(&argument.value))
             }));
-            result.push(DirectiveSpec {
-                name: name.to_string(),
-                arguments,
-            });
+            result.push(DirectiveSpec { name: name.to_string(), arguments });
         }
     }
     result
@@ -2285,9 +2086,7 @@ fn loading_spec(
     if !cascade && directive.is_none() {
         return None;
     }
-    let count = directive
-        .and_then(|directive| directive.argument("count"))
-        .map(|entry| &entry.value);
+    let count = directive.and_then(|directive| directive.argument("count")).map(|entry| &entry.value);
     let literal = match count {
         Some(Value::IntValue { value, .. }) => Some(parse_js_number(value) as i64),
         _ => None,
@@ -2302,10 +2101,7 @@ fn loading_spec(
     };
     Some(LoadingSpec {
         kind: kind.to_string(),
-        list: literal.map(|count| LoadingListSpec {
-            depth: list_depth(field_type) as i64,
-            count,
-        }),
+        list: literal.map(|count| LoadingListSpec { depth: list_depth(field_type) as i64, count }),
     })
 }
 
@@ -2349,22 +2145,16 @@ fn merge_field_spec(existing: Option<&FieldSpec>, spec: &FieldSpec) -> FieldSpec
             base.fields.insert(TYPENAME, promoted);
         }
         let mut combined: JsObject<SubscriptionSelection> = JsObject::new();
-        for side in [
-            existing.abstract_fields.as_ref(),
-            spec.abstract_fields.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
+        for side in [existing.abstract_fields.as_ref(), spec.abstract_fields.as_ref()]
+            .into_iter()
+            .flatten()
         {
             for (name, branch) in side.iter() {
                 if name == "%other" {
                     continue;
                 }
                 let current = combined.get(name).cloned().unwrap_or_else(|| base.clone());
-                combined.insert(
-                    name.to_string(),
-                    merge_selection(&current, &without_typename(branch)),
-                );
+                combined.insert(name.to_string(), merge_selection(&current, &without_typename(branch)));
             }
         }
         combined.insert("%other", base.clone());
@@ -2414,21 +2204,14 @@ fn merge_field_directives(existing: &FieldSpec, spec: &FieldSpec) -> Option<Vec<
     } else {
         &right
     };
-    let is_condition =
-        |directive: &DirectiveSpec| matches!(directive.name.as_str(), "include" | "skip");
+    let is_condition = |directive: &DirectiveSpec| matches!(directive.name.as_str(), "include" | "skip");
     let same_visibility = (existing.visible == Some(true)) == (spec.visible == Some(true));
     let both_undeferred = existing.defer.is_none() && spec.defer.is_none();
     let passthrough: Vec<DirectiveSpec> = if same_visibility && both_undeferred {
-        let left_conds: Vec<DirectiveSpec> = left
-            .iter()
-            .filter(|directive| is_condition(directive))
-            .cloned()
-            .collect();
-        let right_conds: Vec<DirectiveSpec> = right
-            .iter()
-            .filter(|directive| is_condition(directive))
-            .cloned()
-            .collect();
+        let left_conds: Vec<DirectiveSpec> =
+            left.iter().filter(|directive| is_condition(directive)).cloned().collect();
+        let right_conds: Vec<DirectiveSpec> =
+            right.iter().filter(|directive| is_condition(directive)).cloned().collect();
         let kept_conds = if !left_conds.is_empty() && left_conds == right_conds {
             left_conds
         } else {
@@ -2440,26 +2223,16 @@ fn merge_field_directives(existing: &FieldSpec, spec: &FieldSpec) -> Option<Vec<
             .cloned();
         kept_conds.into_iter().chain(non_cond).collect()
     } else {
-        base.iter()
-            .filter(|directive| !is_when_directive(directive))
-            .cloned()
-            .collect()
+        base.iter().filter(|directive| !is_when_directive(directive)).cloned().collect()
     };
-    let left_when: Vec<&DirectiveSpec> = left
-        .iter()
-        .filter(|directive| is_when_directive(directive))
-        .collect();
-    let right_when: Vec<&DirectiveSpec> = right
-        .iter()
-        .filter(|directive| is_when_directive(directive))
-        .collect();
+    let left_when: Vec<&DirectiveSpec> =
+        left.iter().filter(|directive| is_when_directive(directive)).collect();
+    let right_when: Vec<&DirectiveSpec> =
+        right.iter().filter(|directive| is_when_directive(directive)).collect();
     let when: Vec<DirectiveSpec> = if left_when.is_empty() || right_when.is_empty() {
         Vec::new()
     } else {
-        dedupe_by(
-            left_when.into_iter().chain(right_when).cloned(),
-            when_directive_key,
-        )
+        dedupe_by(left_when.into_iter().chain(right_when).cloned(), when_directive_key)
     };
     if passthrough.is_empty() && when.is_empty() {
         return None;
@@ -2537,12 +2310,7 @@ fn merge_selection(
             fragment_aliases.insert(name.to_string(), spec.clone());
         }
     }
-    SubscriptionSelection {
-        fields,
-        fragments,
-        abstract_fields: JsObject::new(),
-        fragment_aliases,
-    }
+    SubscriptionSelection { fields, fragments, abstract_fields: JsObject::new(), fragment_aliases }
 }
 
 /// Applies `@include`/`@skip` conditions from an enclosing inline fragment across a selection tree.
@@ -2581,17 +2349,9 @@ fn apply_selection_conditions(
     }
     let mut abstract_fields: JsObject<SubscriptionSelection> = JsObject::new();
     for (name, branch) in source.abstract_fields.iter() {
-        abstract_fields.insert(
-            name.to_string(),
-            apply_selection_conditions(branch, Some(conds)),
-        );
+        abstract_fields.insert(name.to_string(), apply_selection_conditions(branch, Some(conds)));
     }
-    SubscriptionSelection {
-        fields,
-        fragments,
-        abstract_fields,
-        fragment_aliases,
-    }
+    SubscriptionSelection { fields, fragments, abstract_fields, fragment_aliases }
 }
 
 /// True when `condition` narrows an abstract `parent_type` (interface or union) to a subtype,
@@ -2605,10 +2365,9 @@ pub(crate) fn is_narrowing_type_condition(
         return false;
     }
     match schema.type_kind(parent_type) {
-        Some(SchemaTypeKind::Interface) => !schema
-            .interfaces_of(parent_type)
-            .iter()
-            .any(|iface| iface == condition),
+        Some(SchemaTypeKind::Interface) => {
+            !schema.interfaces_of(parent_type).iter().any(|iface| iface == condition)
+        }
         Some(SchemaTypeKind::Union) => true,
         _ => false,
     }
@@ -2633,11 +2392,7 @@ fn applicable_concrete_types(
         .filter(|name| parent_types.iter().any(|candidate| candidate == *name))
         .cloned()
         .collect();
-    if filtered.is_empty() {
-        cond_types.to_vec()
-    } else {
-        filtered
-    }
+    if filtered.is_empty() { cond_types.to_vec() } else { filtered }
 }
 
 /// Records `selection` (including any nested `abstract_fields`) into `branches` keyed by
@@ -2776,9 +2531,7 @@ fn with_injections(
 
 /// The `if:` argument of a `@defer`/`@stream`, serialized; absent means `true`.
 fn defer_if_argument(directive: &Directive) -> Option<GraphQLValue> {
-    directive
-        .argument("if")
-        .map(|entry| value_node_to_graphql_value(&entry.value))
+    directive.argument("if").map(|entry| value_node_to_graphql_value(&entry.value))
 }
 
 /// The explicit `label:` of a `@defer`/`@stream`.
@@ -3028,7 +2781,10 @@ fn collect_used_variables(
             }
         }
     }
-    fn visit_selection(selection_set: &SelectionSet, used: &mut std::collections::HashSet<String>) {
+    fn visit_selection(
+        selection_set: &SelectionSet,
+        used: &mut std::collections::HashSet<String>,
+    ) {
         for selection in &selection_set.selections {
             match selection {
                 Selection::Field(field) => {
@@ -3079,11 +2835,7 @@ fn mark_deferred_selection(
 ) -> SubscriptionSelection {
     let mut fields: JsObject<FieldSpec> = JsObject::new();
     for (name, spec) in selection.fields.iter() {
-        let spec = if name == TYPENAME {
-            spec.clone()
-        } else {
-            as_deferred(spec, metadata)
-        };
+        let spec = if name == TYPENAME { spec.clone() } else { as_deferred(spec, metadata) };
         fields.insert(name.to_string(), spec);
     }
     let mut abstract_fields: JsObject<SubscriptionSelection> = JsObject::new();
@@ -3314,16 +3066,10 @@ pub fn print_companion_clone(
 /// A type system definition has no root selection; the extraction rejects such a
 /// document before any IR is printed, and the shared empty set keeps the match total.
 fn print_definition(definition: &Definition, state: &PrintState, source_order: bool) -> String {
-    static EMPTY: SelectionSet = SelectionSet {
-        selections: Vec::new(),
-        loc: None,
-    };
+    static EMPTY: SelectionSet = SelectionSet { selections: Vec::new(), loc: None };
     let (header, root, selection_set, is_fragment) = match definition {
         Definition::Fragment(node) => (
-            format!(
-                "fragment {} on {}",
-                node.name.value, node.type_condition.name.value
-            ),
+            format!("fragment {} on {}", node.name.value, node.type_condition.name.value),
             node.type_condition.name.value.clone(),
             &node.selection_set,
             true,
@@ -3397,10 +3143,7 @@ fn print_variables(definition: &OperationDefinition, state: &PrintState) -> Stri
         let Some(variable) = map_get(state.injected_variables, name) else {
             continue;
         };
-        if variables
-            .iter()
-            .any(|entry| entry.variable.name.value == *name)
-        {
+        if variables.iter().any(|entry| entry.variable.name.value == *name) {
             continue;
         }
         let value = match &variable.value {
@@ -3418,11 +3161,7 @@ fn print_variables(definition: &OperationDefinition, state: &PrintState) -> Stri
 
 /// One variable definition, as graphql-js prints it.
 fn print_variable_definition(node: &VariableDefinition) -> String {
-    let mut text = format!(
-        "${}: {}",
-        node.variable.name.value,
-        print_type_node(&node.type_node)
-    );
+    let mut text = format!("${}: {}", node.variable.name.value, print_type_node(&node.type_node));
     if let Some(default) = &node.default_value {
         text.push_str(&format!(" = {}", print_value(default)));
     }
@@ -3524,19 +3263,12 @@ fn print_selections(
             .iter()
             .any(|entry| entry.path == parent_path && entry.mode == "SinglePage");
     let is_page_info = options.path.last().is_some_and(|name| name == "pageInfo")
-        && state
-            .paginated
-            .iter()
-            .any(|entry| entry.path == parent_path);
+        && state.paginated.iter().any(|entry| entry.path == parent_path);
 
     for selection in &selection_set.selections {
         match selection {
             Selection::FragmentSpread(node) => {
-                if state
-                    .list_fragments
-                    .iter()
-                    .any(|name| name == &node.name.value)
-                {
+                if state.list_fragments.iter().any(|name| name == &node.name.value) {
                     continue;
                 }
                 entries.push(Entry {
@@ -3546,10 +3278,7 @@ fn print_selections(
                 });
             }
             Selection::InlineFragment(node) => {
-                let condition = node
-                    .type_condition
-                    .as_ref()
-                    .map(|entry| entry.name.value.clone());
+                let condition = node.type_condition.as_ref().map(|entry| entry.name.value.clone());
                 let inner = print_selections(
                     &node.selection_set,
                     state,
@@ -3582,21 +3311,13 @@ fn print_selections(
                 let response_key = node.response_key().to_string();
                 present.push(response_key.clone());
                 let text = print_field(node, state, options, &response_key);
-                entries.push(Entry {
-                    name: response_key,
-                    text,
-                    spread: false,
-                });
+                entries.push(Entry { name: response_key, text, spread: false });
             }
         }
     }
 
     if is_edge && !present.iter().any(|name| name == "cursor") {
-        entries.push(Entry {
-            name: "cursor".to_string(),
-            text: "cursor".to_string(),
-            spread: false,
-        });
+        entries.push(Entry { name: "cursor".to_string(), text: "cursor".to_string(), spread: false });
     }
     if is_page_info {
         for name in ["endCursor", "hasNextPage", "hasPreviousPage", "startCursor"] {
@@ -3654,11 +3375,7 @@ fn print_selections(
             {
                 continue;
             }
-            entries.push(Entry {
-                name: name.to_string(),
-                text: name.to_string(),
-                spread: false,
-            });
+            entries.push(Entry { name: name.to_string(), text: name.to_string(), spread: false });
             present.push(name.to_string());
         }
     }
@@ -3672,11 +3389,7 @@ fn print_selections(
         });
     }
 
-    let ordered = if options.source_order {
-        entries
-    } else {
-        sort_entries(entries)
-    };
+    let ordered = if options.source_order { entries } else { sort_entries(entries) };
     let mut out = String::new();
     for entry in &ordered {
         if !out.is_empty() && !out.ends_with('}') && !entry.text.starts_with("...") {
@@ -3713,12 +3426,7 @@ fn print_field(
     options: &PrintOptions,
     response_key: &str,
 ) -> String {
-    let path: Vec<String> = options
-        .path
-        .iter()
-        .cloned()
-        .chain([response_key.to_string()])
-        .collect();
+    let path: Vec<String> = options.path.iter().cloned().chain([response_key.to_string()]).collect();
     let paginated_here = state.paginated.iter().find(|entry| entry.path == path);
     let args: Vec<String> = match paginated_here {
         Some(entry) => page_argument_plan(node, &entry.method).arguments,
@@ -3736,19 +3444,13 @@ fn print_field(
     let head = format!(
         "{alias}{}{}{}",
         node.name.value,
-        if args.is_empty() {
-            String::new()
-        } else {
-            format!("({})", args.join(", "))
-        },
+        if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) },
         directives,
     );
     let Some(selection_set) = &node.selection_set else {
         return head;
     };
-    let named = state
-        .schema
-        .field_type(&options.parent_type, &node.name.value);
+    let named = state.schema.field_type(&options.parent_type, &node.name.value);
     let inner = print_selections(
         selection_set,
         state,
@@ -3783,16 +3485,11 @@ fn leaf_key_fields<'a>(schema: &'a SchemaIndex, type_name: &str) -> Vec<&'a str>
 
 /// True when `selection_set` already selects `name` directly or inside an inline fragment.
 fn selection_set_has_field(selection_set: &SelectionSet, name: &str) -> bool {
-    selection_set
-        .selections
-        .iter()
-        .any(|selection| match selection {
-            Selection::Field(field) => field.response_key() == name,
-            Selection::InlineFragment(inline) => {
-                selection_set_has_field(&inline.selection_set, name)
-            }
-            Selection::FragmentSpread(_) => false,
-        })
+    selection_set.selections.iter().any(|selection| match selection {
+        Selection::Field(field) => field.response_key() == name,
+        Selection::InlineFragment(inline) => selection_set_has_field(&inline.selection_set, name),
+        Selection::FragmentSpread(_) => false,
+    })
 }
 
 /// A fragment spread without its compiler-only directives.
@@ -3926,10 +3623,7 @@ mod tests {
         let mut config = RustConfig::default();
         config.types.insert(
             "Singleton".to_string(),
-            TypeConfig {
-                keys: Some(vec![TYPENAME.to_string()]),
-                ..Default::default()
-            },
+            TypeConfig { keys: Some(vec![TYPENAME.to_string()]), ..Default::default() },
         );
         let schema_sdl = r#"
             interface Node { id: ID! }
@@ -4031,18 +3725,9 @@ mod tests {
             response.diagnostics
         );
         let ir = response.ir_documents.as_ref().expect("ir_documents");
-        let status_query = ir
-            .iter()
-            .find(|doc| doc.name == "StatusQuery")
-            .expect("StatusQuery");
-        let translate = ir
-            .iter()
-            .find(|doc| doc.name == "Translate")
-            .expect("Translate");
-        let fragment = ir
-            .iter()
-            .find(|doc| doc.name == "StateStatus")
-            .expect("StateStatus");
+        let status_query = ir.iter().find(|doc| doc.name == "StatusQuery").expect("StatusQuery");
+        let translate = ir.iter().find(|doc| doc.name == "Translate").expect("Translate");
+        let fragment = ir.iter().find(|doc| doc.name == "StateStatus").expect("StateStatus");
         let fragment_file = response
             .files
             .iter()
@@ -4063,9 +3748,9 @@ mod tests {
             fragment.raw
         );
         assert!(
-            fragment_file.contents.contains(
-                "export const _r = \"fragment StateStatus on SystemState{__typename id status}\""
-            ),
+            fragment_file
+                .contents
+                .contains("export const _r = \"fragment StateStatus on SystemState{__typename id status}\""),
             "fragment _r must include injected id: {}",
             fragment_file.contents
         );
@@ -4084,11 +3769,7 @@ mod tests {
         assert!(field_has(&status_query.selection, "composite", "number"));
         assert!(!field_has(&status_query.selection, "embedded", "id"));
         assert!(!field_has(&status_query.selection, "singleton", "id"));
-        assert!(!field_has(
-            &status_query.selection,
-            "nodeWithInlineKey",
-            "id"
-        ));
+        assert!(!field_has(&status_query.selection, "nodeWithInlineKey", "id"));
         assert!(field_has(&status_query.selection, "nodeWithoutKey", "id"));
         let translate_article = translate
             .selection

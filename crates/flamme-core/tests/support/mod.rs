@@ -23,17 +23,12 @@ use flamme_core::request::{CompileOptions, CompileRequest, CompileResponse, Sche
 
 /// The repository root.
 pub fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("repo root")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("repo root")
 }
 
 /// A fixture project directory under `crates/flamme-core/tests/fixtures`.
 pub fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
 }
 
 /// Re-anchors a frozen path under `/<fixture>/` onto `project` in the current checkout.
@@ -54,13 +49,10 @@ pub fn reanchor_fixture_path(project: &Path, text: &str) -> String {
 /// Each suite assembles its own file out of the TypeScript runs it needs; the keys name
 /// the fixture and the mode, so a test reads the snapshot it compares against.
 pub fn frozen(suite: &str) -> serde_json::Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/frozen")
-        .join(format!("{suite}.json"));
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/frozen").join(format!("{suite}.json"));
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("{} is missing: {error}", path.display()));
-    serde_json::from_str(&text)
-        .unwrap_or_else(|error| panic!("{} is not JSON: {error}", path.display()))
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{} is not JSON: {error}", path.display()))
 }
 
 /// One frozen compiler run: the resolved config, the schema, the inputs it compiled,
@@ -86,17 +78,15 @@ impl Frozen {
     /// text, which is what the run under test has to compile.
     pub fn from_json(project: &Path, value: &serde_json::Value) -> Frozen {
         let mut config_value = value["config"].clone();
-        config_value["projectDir"] =
-            serde_json::Value::String(project.to_string_lossy().replace('\\', "/"));
+        config_value["projectDir"] = serde_json::Value::String(
+            project.to_string_lossy().replace('\\', "/"),
+        );
         let config: RustConfig =
             serde_json::from_value(config_value).expect("resolved config deserializes");
         let schema: SchemaInput = if value["schema"].is_object() {
             serde_json::from_value(value["schema"].clone()).expect("schema deserializes")
         } else {
-            SchemaInput {
-                sdl: String::new(),
-                file: String::new(),
-            }
+            SchemaInput { sdl: String::new(), file: String::new() }
         };
         let mut inputs_value = value["inputs"].clone();
         for input in inputs_value.as_array_mut().expect("inputs is an array") {
@@ -116,23 +106,12 @@ impl Frozen {
         }
         let diagnostics: Vec<Diagnostic> =
             serde_json::from_value(value["diagnostics"].clone()).expect("diagnostics deserialize");
-        Frozen {
-            config,
-            schema,
-            inputs,
-            files,
-            diagnostics,
-        }
+        Frozen { config, schema, inputs, files, diagnostics }
     }
 }
 
 /// Compiles a fixture with the Rust compiler, from the frozen run's own inputs.
-pub fn compile_with(
-    inputs: &[SourceFile],
-    config: &RustConfig,
-    schema: &SchemaInput,
-    options: CompileOptions,
-) -> CompileResponse {
+pub fn compile_with(inputs: &[SourceFile], config: &RustConfig, schema: &SchemaInput, options: CompileOptions) -> CompileResponse {
     flamme_core::compile(&CompileRequest {
         route_documents: None,
         config: config.clone(),
@@ -148,11 +127,7 @@ pub fn compile_with(
 
 /// The generated tree of a response, keyed by path relative to `runtimeDir`.
 pub fn tree_of(response: &CompileResponse) -> BTreeMap<String, String> {
-    response
-        .files
-        .iter()
-        .map(|file| (file.path.clone(), file.contents.clone()))
-        .collect()
+    response.files.iter().map(|file| (file.path.clone(), file.contents.clone())).collect()
 }
 
 /// The comparable tuple of one diagnostic: code, severity, file, line, column, message.
@@ -168,9 +143,7 @@ pub fn diagnostic_key(diagnostic: &Diagnostic) -> (String, String, String, u32, 
 }
 
 /// Every diagnostic of a slice, as comparable tuples.
-pub fn diagnostic_keys(
-    diagnostics: &[Diagnostic],
-) -> Vec<(String, String, String, u32, u32, String)> {
+pub fn diagnostic_keys(diagnostics: &[Diagnostic]) -> Vec<(String, String, String, u32, u32, String)> {
     diagnostics.iter().map(diagnostic_key).collect()
 }
 
@@ -178,11 +151,7 @@ pub fn diagnostic_keys(
 ///
 /// `extra_args` carries the mode (`--check`, `--persisted`) exactly as the frozen
 /// snapshot was taken with it.
-pub fn compile_frozen(
-    project: &Path,
-    extra_args: &[&str],
-    expected: &serde_json::Value,
-) -> (Frozen, CompileResponse) {
+pub fn compile_frozen(project: &Path, extra_args: &[&str], expected: &serde_json::Value) -> (Frozen, CompileResponse) {
     let frozen = Frozen::from_json(project, expected);
     let options = CompileOptions {
         check: extra_args.contains(&"--check"),
@@ -198,11 +167,7 @@ pub fn compile_frozen(
 /// Asserts that a fresh Rust compile of `project` reproduces one frozen run.
 ///
 /// Returns `(tree, diagnostics)` for tests that want to assert more.
-pub fn assert_frozen(
-    project: &Path,
-    extra_args: &[&str],
-    expected: &serde_json::Value,
-) -> (BTreeMap<String, String>, Vec<Diagnostic>) {
+pub fn assert_frozen(project: &Path, extra_args: &[&str], expected: &serde_json::Value) -> (BTreeMap<String, String>, Vec<Diagnostic>) {
     let (frozen, response) = compile_frozen(project, extra_args, expected);
     assert_matches(project, &frozen, &response);
     (tree_of(&response), response.diagnostics)
@@ -215,8 +180,7 @@ pub fn assert_matches(project: &Path, frozen: &Frozen, response: &CompileRespons
     let expected_paths: Vec<&String> = frozen.files.keys().collect();
     let rust_paths: Vec<&String> = tree.keys().collect();
     assert_eq!(
-        expected_paths,
-        rust_paths,
+        expected_paths, rust_paths,
         "generated tree paths differ for {}",
         project.display()
     );

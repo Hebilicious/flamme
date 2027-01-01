@@ -89,11 +89,7 @@ pub fn canonical_value(value: &GraphQLValue) -> String {
         GraphQLValue::NullValue => "{\"kind\":\"NullValue\"}".into(),
         GraphQLValue::ListValue { values } => format!(
             "{{\"kind\":\"ListValue\",\"values\":[{}]}}",
-            values
-                .iter()
-                .map(canonical_value)
-                .collect::<Vec<_>>()
-                .join(",")
+            values.iter().map(canonical_value).collect::<Vec<_>>().join(",")
         ),
         GraphQLValue::ObjectValue { fields } => canonical_fields(fields),
     }
@@ -101,11 +97,7 @@ pub fn canonical_value(value: &GraphQLValue) -> String {
 
 /// One scalar value in canonical form.
 fn scalar(kind: &str, value: &str) -> String {
-    format!(
-        "{{\"kind\":{},\"value\":{}}}",
-        json_string(kind),
-        json_string(value)
-    )
+    format!("{{\"kind\":{},\"value\":{}}}", json_string(kind), json_string(value))
 }
 
 /// JSON string escaping identical to `JSON.stringify` for the characters that can
@@ -132,10 +124,7 @@ pub fn json_string(text: &str) -> String {
 
 /// The artifact name of a fragment-argument clone (`<Name>_<6 base36 chars>`).
 pub fn clone_fragment_name(name: &str, args: &crate::js::JsObject<GraphQLValue>) -> String {
-    format!(
-        "{name}_{}",
-        base36(fnv1a32(&canonical_json(&CanonicalInput::Fields(args))), 6)
-    )
+    format!("{name}_{}", base36(fnv1a32(&canonical_json(&CanonicalInput::Fields(args))), 6))
 }
 
 /// The artifact module path relative to the generated directory (`artifacts/<Name>.ts`).
@@ -160,54 +149,11 @@ pub fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// Reserved words and contextual names `export type X` / `export { default as X }` reject.
 const RESERVED_TYPE_NAMES: &[&str] = &[
-    "break",
-    "case",
-    "catch",
-    "class",
-    "const",
-    "continue",
-    "debugger",
-    "default",
-    "delete",
-    "do",
-    "else",
-    "enum",
-    "export",
-    "extends",
-    "false",
-    "finally",
-    "for",
-    "function",
-    "if",
-    "import",
-    "in",
-    "instanceof",
-    "new",
-    "null",
-    "return",
-    "super",
-    "switch",
-    "this",
-    "throw",
-    "true",
-    "try",
-    "typeof",
-    "var",
-    "void",
-    "while",
-    "with",
-    "let",
-    "static",
-    "yield",
-    "await",
-    "implements",
-    "interface",
-    "package",
-    "private",
-    "protected",
-    "public",
-    "arguments",
-    "eval",
+    "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do",
+    "else", "enum", "export", "extends", "false", "finally", "for", "function", "if", "import",
+    "in", "instanceof", "new", "null", "return", "super", "switch", "this", "throw", "true", "try",
+    "typeof", "var", "void", "while", "with", "let", "static", "yield", "await", "implements",
+    "interface", "package", "private", "protected", "public", "arguments", "eval",
 ];
 
 /// True when `name` is safe to emit verbatim as an exported type alias and binding.
