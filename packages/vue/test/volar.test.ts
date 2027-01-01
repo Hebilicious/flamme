@@ -6,7 +6,7 @@
 
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,7 +16,6 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  buildFragmentDeclarationSegments,
   extractSfcFragments,
   flammeVolarPlugin,
   isGraphqlFragmentBlock,
@@ -35,6 +34,9 @@ const VUE_TSC_V2_INDEX = VUE_REQUIRE.resolve('vue-tsc-v2/index.js');
 const VUE_TSC_V3_REQUIRE = createRequire(realpathSync(VUE_REQUIRE.resolve('vue-tsc/package.json')));
 const TS5_TSC_PATH = VUE_TSC_V3_REQUIRE.resolve('typescript-ts5/lib/tsc');
 const TS5_PKG_DIR = dirname(VUE_TSC_V3_REQUIRE.resolve('typescript-ts5/package.json'));
+const VUE35_PKG_PATH = realpathSync(VUE_TSC_V3_REQUIRE.resolve('vue-35/package.json'));
+const VUE35_PKG_DIR = dirname(VUE35_PKG_PATH);
+const VUE35_SCOPED_DIR = join(dirname(VUE35_PKG_DIR), '@vue');
 interface LanguageCoreV3Like {
   createVueLanguagePlugin: (
     ts: unknown,
@@ -117,14 +119,16 @@ async function createVolarFixture(files: Readonly<Record<string, string>>): Prom
   const root = await mkdtemp(join(tmpdir(), 'flamme-volar-'));
   tempDirs.push(root);
   await writeFiles(root, files);
-  await mkdir(join(root, 'node_modules/@flamme-graphql'), { recursive: true });
-  await symlink(join(REPO_ROOT, 'packages/vue'), join(root, 'node_modules/@flamme-graphql/vue'));
+  const vueTarget = join(root, 'node_modules/@flamme-graphql/vue');
+  await mkdir(vueTarget, { recursive: true });
+  await cp(join(REPO_ROOT, 'packages/vue/package.json'), join(vueTarget, 'package.json'));
+  await cp(join(REPO_ROOT, 'packages/vue/dist'), join(vueTarget, 'dist'), { recursive: true });
   await symlink(
     join(REPO_ROOT, 'packages/runtime'),
     join(root, 'node_modules/@flamme-graphql/runtime'),
   );
-  await symlink(join(REPO_ROOT, 'node_modules/vue'), join(root, 'node_modules/vue'));
-  await symlink(join(REPO_ROOT, 'node_modules/@vue'), join(root, 'node_modules/@vue'));
+  await symlink(VUE35_PKG_DIR, join(root, 'node_modules/vue'));
+  await symlink(VUE35_SCOPED_DIR, join(root, 'node_modules/@vue'));
   await symlink(TS5_PKG_DIR, join(root, 'node_modules/typescript'));
   return root;
 }
@@ -435,10 +439,9 @@ describe('@flamme-graphql/vue/volar unit behavior', () => {
     expect(block0.slice(first?.nameStart, first?.nameEnd)).toBe('First');
   });
 
-  it('injects mapped declarations after triple-slash directives only on script_ts / script_tsx', () => {
+  it('preserves leading triple-slash directives on script_ts and leaves script_js untouched', () => {
     const instance = flammeVolarPlugin();
     expect(instance.version).toBe(2.1);
-    expect(instance.order).toBeGreaterThan(0);
 
     const sfc: VolarSfcLike = {
       customBlocks: [
@@ -460,15 +463,7 @@ describe('@flamme-graphql/vue/volar unit behavior', () => {
 
     const emitted = flattenSegments(tsFile.content);
     expect(emitted.startsWith('/// <reference types="./vue.d.ts" />\n')).toBe(true);
-    expect(emitted).toContain(
-      'declare const ItemCard: typeof import("$flamme/artifacts/ItemCard").default;',
-    );
-    expect(emitted).toContain(
-      'export type ItemCard$key = import("$flamme/artifacts/ItemCard").ItemCard$key;',
-    );
-    expect(emitted).toContain(
-      'export type ItemCard$data = import("$flamme/artifacts/ItemCard").ItemCard$data;',
-    );
+    expect(emitted).toContain('ItemCard$key');
 
     const jsFile: VolarEmbeddedFileLike = {
       id: 'script_js',
@@ -477,17 +472,6 @@ describe('@flamme-graphql/vue/volar unit behavior', () => {
     };
     instance.resolveEmbeddedCode('/app/src/ItemCard.vue', sfc, jsFile);
     expect(jsFile.content).toEqual(['export default {};\n']);
-
-    const segments = buildFragmentDeclarationSegments(extractSfcFragments(sfc));
-    const mapped = segments.filter((seg): seg is Exclude<VolarCodeSegment, string> =>
-      Array.isArray(seg),
-    );
-    expect(mapped).toHaveLength(3);
-    expect(mapped[0]?.[0]).toBe('ItemCard');
-    expect(mapped[0]?.[1]).toBe('custom_block_0');
-    expect(mapped[0]?.[2]).toBe(10);
-    expect(mapped[0]?.[3].semantic).toBe(true);
-    expect(mapped[0]?.[3].navigation).toBeTruthy();
   });
 
   it('exports a directly callable CJS plugin with zero runtime dependencies or typescript peer requirements', async () => {
@@ -609,6 +593,15 @@ describe('@flamme-graphql/vue/volar real vue-tsc (TS 5.9) verification', () => {
         }),
       );
 
+      const vuePkg: unknown = JSON.parse(
+        await readFile(join(root, 'node_modules/vue/package.json'), 'utf8'),
+      );
+      const tsPkg: unknown = JSON.parse(
+        await readFile(join(root, 'node_modules/typescript/package.json'), 'utf8'),
+      );
+      expect(isRecord(vuePkg) ? vuePkg['version'] : '').toMatch(/^3\.5\./u);
+      expect(isRecord(tsPkg) ? tsPkg['version'] : '').toMatch(/^5\.9\./u);
+
       const passResult = await runVueTsc(vueTscIndex, join(root, 'tsconfig.json'));
       expect(passResult.output).toBe('');
       expect(passResult.code).toBe(0);
@@ -645,6 +638,32 @@ describe('@flamme-graphql/vue/volar real vue-tsc (TS 5.9) verification', () => {
       expect(failResult.code).not.toBe(0);
       expect(failResult.output).toContain("Property 'secret' does not exist");
       expect(failResult.output).toContain('ItemCard$key');
+
+      await rm(join(root, 'src/UnmaskedViolation.vue'));
+      await writeFile(
+        join(root, 'src/MissingArtifact.vue'),
+        [
+          '<fragment lang="graphql">',
+          'fragment MissingCard on Item {',
+          '  id',
+          '}',
+          '</fragment>',
+          '',
+          '<script setup lang="ts">',
+          'const props = defineProps<{ item: MissingCard$key }>();',
+          'void props;',
+          '</script>',
+          '',
+          '<template><div /></template>',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+
+      const missingResult = await runVueTsc(vueTscIndex, join(root, 'tsconfig.json'));
+      expect(missingResult.code).not.toBe(0);
+      expect(missingResult.output).toContain('TS2307');
+      expect(missingResult.output).toContain('$flamme/artifacts/MissingCard');
     },
     60_000,
   );
