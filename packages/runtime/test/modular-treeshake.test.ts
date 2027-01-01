@@ -525,11 +525,12 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
       const artifact = queryArtifact();
       const store = retryClient.observe({ artifact, variables: { id: '1' } });
       const stopObserving = store.subscribe(() => undefined);
+      await expect(
+        freshLazy.lazyListsCapability.ensureLoaded(retryClient.cache),
+      ).rejects.toBeInstanceOf(Error);
+      await Promise.resolve();
       await store.send({ variables: { id: '1' } });
       expect(store.state.data).toEqual({ user: { id: '1', name: 'Initial' } });
-      await vi.waitFor(() => {
-        expect(failNextLoad).toBe(false);
-      });
       expect(listeners.get('focus')?.size ?? 0).toBe(0);
 
       replyName = 'RefreshedAfterRecovery';
