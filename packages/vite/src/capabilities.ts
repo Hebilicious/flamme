@@ -89,9 +89,10 @@ export async function collectCompilerCapabilities(
     config.clients === undefined
       ? [join(config.runtimeDir, 'runtime/index.ts')]
       : clientsOf(config).map((client) => join(config.runtimeDir, client.name, 'runtime/index.ts'));
-  for (const file of diskCandidates) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- tiny bounded list of client manifests
-    const content = await readFile(file, 'utf8').catch(() => undefined);
+  const diskContents = await Promise.all(
+    diskCandidates.map((file) => readFile(file, 'utf8').catch(() => undefined)),
+  );
+  for (const content of diskContents) {
     if (content !== undefined) {
       const parsed = parseRuntimeCapabilities(content);
       if (parsed !== undefined) {
