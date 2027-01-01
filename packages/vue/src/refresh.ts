@@ -39,11 +39,14 @@ type PollState =
   | { readonly status: 'in_flight'; readonly requestId: number }
   | { readonly status: 'disposed' };
 
-function normalizeInterval(value: number | null | undefined): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    return null;
-  }
-  return value;
+function normalizeConfig(input: QueryRefreshConfig): QueryRefreshConfig {
+  const value = input.pollInterval;
+  return {
+    enabled: input.enabled,
+    pollInterval: typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null,
+    refetchOnFocus: input.refetchOnFocus,
+    refetchOnReconnect: input.refetchOnReconnect,
+  };
 }
 
 function isDocumentHidden(): boolean {
@@ -59,14 +62,10 @@ export function createQueryRefreshController(
   initial: QueryRefreshConfig,
   onRefetch: (reason?: QueryRefreshReason) => Promise<void> | undefined,
 ): QueryRefreshController {
-  let config: QueryRefreshConfig = {
-    enabled: initial.enabled,
-    pollInterval: normalizeInterval(initial.pollInterval),
-    refetchOnFocus: initial.refetchOnFocus,
-    refetchOnReconnect: initial.refetchOnReconnect,
-  };
+  let config = normalizeConfig(initial);
   let poll: PollState = { status: 'stopped' };
   let nextRequestId = 0;
+  const hasWindow = typeof window !== 'undefined';
   const listeners = new Map<string, () => void>();
 
   function clearTimer(): void {
@@ -86,7 +85,7 @@ export function createQueryRefreshController(
     if (poll.status === 'disposed') {
       return;
     }
-    if (typeof window === 'undefined' || !config.enabled || config.pollInterval === null) {
+    if (!hasWindow || !config.enabled || config.pollInterval === null) {
       clearTimer();
       poll = { status: 'stopped' };
       return;
@@ -148,7 +147,7 @@ export function createQueryRefreshController(
   }
 
   function syncListeners(): void {
-    if (poll.status === 'disposed' || typeof window === 'undefined') {
+    if (poll.status === 'disposed' || !hasWindow) {
       return;
     }
     setListener(
@@ -185,12 +184,7 @@ export function createQueryRefreshController(
       if (poll.status === 'disposed') {
         return;
       }
-      config = {
-        enabled: next.enabled,
-        pollInterval: normalizeInterval(next.pollInterval),
-        refetchOnFocus: next.refetchOnFocus,
-        refetchOnReconnect: next.refetchOnReconnect,
-      };
+      config = normalizeConfig(next);
       syncListeners();
       reconcilePoll();
     },
