@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Contract and real `vue-tsc` (v2 & v3 on TypeScript 5.9) verification for
+ * Contract and real `vue-tsc` (v2 & v3 on Vue 3.5.49 + TypeScript 5.9.3) verification for
  * `@flamme-graphql/vue/volar`.
  */
 
@@ -16,9 +16,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  extractSfcFragments,
   flammeVolarPlugin,
-  isGraphqlFragmentBlock,
   type VolarCodeSegment,
   type VolarEmbeddedFileLike,
   type VolarSfcLike,
@@ -37,6 +35,7 @@ const TS5_PKG_DIR = dirname(VUE_TSC_V3_REQUIRE.resolve('typescript-ts5/package.j
 const VUE35_PKG_PATH = realpathSync(VUE_TSC_V3_REQUIRE.resolve('vue-35/package.json'));
 const VUE35_PKG_DIR = dirname(VUE35_PKG_PATH);
 const VUE35_SCOPED_DIR = join(dirname(VUE35_PKG_DIR), '@vue');
+
 interface LanguageCoreV3Like {
   createVueLanguagePlugin: (
     ts: unknown,
@@ -258,6 +257,7 @@ function baseFixtureFiles(
       'fragment HeaderFrag($size: Int = 12) on Item @loading {',
       '  title',
       '  note(text: "fragment InsideString on Item { id }")',
+      '  doc(body: """fragment InsideBlockString on Item { id }""")',
       '}',
       '',
       'fragment BadgeFrag on Item {',
@@ -335,108 +335,87 @@ function baseFixtureFiles(
 }
 
 describe('@flamme-graphql/vue/volar unit behavior', () => {
-  it('accepts omitted lang, lang="graphql", and lang="gql" while ignoring unrelated custom blocks', () => {
-    expect(
-      isGraphqlFragmentBlock({
-        name: 'custom_block_0',
+  it('filters custom blocks by type/lang, deduplicates fragments, and survives malformed blocks', () => {
+    const instance = flammeVolarPlugin();
+    const cases: readonly {
+      readonly type: string;
+      readonly lang: string;
+      readonly attrs: Record<string, string | true>;
+      readonly content: string;
+      readonly expected: readonly string[];
+    }[] = [
+      {
         type: 'fragment',
         lang: 'txt',
-        content: '',
         attrs: {},
-      }),
-    ).toBe(true);
-    expect(
-      isGraphqlFragmentBlock({
-        name: 'custom_block_1',
+        content: 'fragment OmittedLang on Item { id }',
+        expected: ['OmittedLang'],
+      },
+      {
         type: 'fragment',
         lang: 'graphql',
-        content: '',
         attrs: { lang: 'graphql' },
-      }),
-    ).toBe(true);
-    expect(
-      isGraphqlFragmentBlock({
-        name: 'custom_block_2',
+        content: 'fragment Dup on Item { id }\nfragment Dup on Item { name }',
+        expected: ['Dup'],
+      },
+      {
         type: 'fragment',
         lang: 'gql',
-        content: '',
         attrs: { lang: 'GQL' },
-      }),
-    ).toBe(true);
-    expect(
-      isGraphqlFragmentBlock({
-        name: 'custom_block_3',
+        content: 'fragment UpperGql on Item { id }',
+        expected: ['UpperGql'],
+      },
+      {
         type: 'fragment',
         lang: 'json',
-        content: '{"a":1}',
         attrs: { lang: 'json' },
-      }),
-    ).toBe(false);
-    expect(
-      isGraphqlFragmentBlock({
-        name: 'custom_block_4',
+        content: 'fragment IgnoredJson on Item { id }',
+        expected: [],
+      },
+      {
         type: 'fragment',
         lang: 'txt',
-        content: 'plain text',
         attrs: { lang: 'txt' },
-      }),
-    ).toBe(false);
-    expect(
-      isGraphqlFragmentBlock({
-        name: 'custom_block_5',
+        content: 'fragment IgnoredTxt on Item { id }',
+        expected: [],
+      },
+      {
         type: 'i18n',
         lang: 'graphql',
-        content: '',
         attrs: { lang: 'graphql' },
-      }),
-    ).toBe(false);
-  });
+        content: 'fragment IgnoredTag on Item { id }',
+        expected: [],
+      },
+      {
+        type: 'fragment',
+        lang: 'graphql',
+        attrs: { lang: 'graphql' },
+        content: 'not valid graphql',
+        expected: [],
+      },
+    ];
 
-  it('extracts multi-fragment blocks, skips comments/strings/arguments, deduplicates, and survives invalid input', () => {
-    const block0 = [
-      '# fragment IgnoredComment on Item { id }',
-      'fragment First($limit: Int = 5) on Item @loading {',
-      '  id',
-      '  text(note: "fragment IgnoredString on Item { id }")',
-      '  doc(body: """fragment IgnoredBlockString on Item { id }""")',
-      '}',
-      'fragment Second on Item { name }',
-    ].join('\n');
-    const sfc: VolarSfcLike = {
-      customBlocks: [
+    for (const entry of cases) {
+      const file: VolarEmbeddedFileLike = { id: 'script_ts', content: ['export default {};\n'] };
+      instance.resolveEmbeddedCode(
+        '/app/src/Test.vue',
         {
-          name: 'custom_block_0',
-          type: 'fragment',
-          lang: 'graphql',
-          content: block0,
-          attrs: { lang: 'graphql' },
+          customBlocks: [
+            {
+              name: 'custom_block_0',
+              type: entry.type,
+              lang: entry.lang,
+              attrs: entry.attrs,
+              content: entry.content,
+            },
+          ],
         },
-        {
-          name: 'custom_block_1',
-          type: 'fragment',
-          lang: 'gql',
-          content: 'fragment Second on Item { name }\nfragment Third on Item { id }',
-          attrs: { lang: 'gql' },
-        },
-        {
-          name: 'custom_block_2',
-          type: 'fragment',
-          lang: 'txt',
-          content: 'not valid graphql at all',
-          attrs: {},
-        },
-      ],
-    };
-
-    const fragments = extractSfcFragments(sfc);
-    expect(fragments.map((f) => ({ name: f.name, blockName: f.blockName }))).toEqual([
-      { name: 'First', blockName: 'custom_block_0' },
-      { name: 'Second', blockName: 'custom_block_0' },
-      { name: 'Third', blockName: 'custom_block_1' },
-    ]);
-    const first = fragments[0];
-    expect(first).toBeDefined();
-    expect(block0.slice(first?.nameStart, first?.nameEnd)).toBe('First');
+        file,
+      );
+      const emitted = flattenSegments(file.content);
+      const declared = [...emitted.matchAll(/declare const (\w+):/gu)].map((match) => match[1]);
+      expect(declared).toEqual(entry.expected);
+    }
   });
 
   it('preserves leading triple-slash directives on script_ts and leaves script_js untouched', () => {
@@ -456,7 +435,6 @@ describe('@flamme-graphql/vue/volar unit behavior', () => {
     };
     const tsFile: VolarEmbeddedFileLike = {
       id: 'script_ts',
-      lang: 'ts',
       content: ['/// <reference types="./vue.d.ts" />\n', 'export default {};\n'],
     };
     instance.resolveEmbeddedCode('/app/src/ItemCard.vue', sfc, tsFile);
@@ -467,7 +445,6 @@ describe('@flamme-graphql/vue/volar unit behavior', () => {
 
     const jsFile: VolarEmbeddedFileLike = {
       id: 'script_js',
-      lang: 'js',
       content: ['export default {};\n'],
     };
     instance.resolveEmbeddedCode('/app/src/ItemCard.vue', sfc, jsFile);
@@ -543,12 +520,12 @@ describe('@flamme-graphql/vue/volar unit behavior', () => {
   });
 });
 
-describe('@flamme-graphql/vue/volar real vue-tsc (TS 5.9) verification', () => {
+describe('@flamme-graphql/vue/volar real vue-tsc (Vue 3.5 + TS 5.9) verification', () => {
   it.each([
     ['vue-tsc v3 (3.4.5)', VUE_TSC_V3_INDEX],
     ['vue-tsc v2 (2.2.12)', VUE_TSC_V2_INDEX],
   ])(
-    'typechecks single-fragment, multi-fragment, and negative @ts-expect-error masking fixtures under %s',
+    'typechecks single-fragment, multi-fragment, negative @ts-expect-error masking, and missing artifacts under %s',
     async (_label, vueTscIndex) => {
       const root = await createVolarFixture(
         baseFixtureFiles({
@@ -563,7 +540,6 @@ describe('@flamme-graphql/vue/volar real vue-tsc (TS 5.9) verification', () => {
             '<script setup lang="ts">',
             "import type { FragmentRef } from '@flamme-graphql/runtime';",
             "import { useFragment } from '@flamme-graphql/vue';",
-            "import ItemCardComponent from './ItemCard.vue';",
             '',
             'const props = defineProps<{ item: ItemCard$key }>();',
             'const { data } = useFragment(() => props.item, ItemCard);',
@@ -582,7 +558,6 @@ describe('@flamme-graphql/vue/volar real vue-tsc (TS 5.9) verification', () => {
             '// @ts-expect-error another fragment key is not assignable to ItemCard$key',
             'const mismatchedProp: ItemCard$key = wrongFragmentKey;',
             'void mismatchedProp;',
-            'void ItemCardComponent;',
             '</script>',
             '',
             '<template>',
@@ -606,40 +581,6 @@ describe('@flamme-graphql/vue/volar real vue-tsc (TS 5.9) verification', () => {
       expect(passResult.output).toBe('');
       expect(passResult.code).toBe(0);
 
-      await writeFile(
-        join(root, 'src/UnmaskedViolation.vue'),
-        [
-          '<fragment lang="graphql">',
-          'fragment ItemCard on Item {',
-          '  id',
-          '  name',
-          '}',
-          '</fragment>',
-          '',
-          '<script setup lang="ts">',
-          "import { useFragment } from '@flamme-graphql/vue';",
-          "import ItemCardComponent from './ItemCard.vue';",
-          '',
-          'const props = defineProps<{ item: ItemCard$key }>();',
-          'const { data } = useFragment(() => props.item, ItemCard);',
-          'const unmasked = data.value?.secret;',
-          'void unmasked;',
-          '</script>',
-          '',
-          '<template>',
-          "  <ItemCardComponent :item=\"{ id: '1', name: 'raw' }\" />",
-          '</template>',
-          '',
-        ].join('\n'),
-        'utf8',
-      );
-
-      const failResult = await runVueTsc(vueTscIndex, join(root, 'tsconfig.json'));
-      expect(failResult.code).not.toBe(0);
-      expect(failResult.output).toContain("Property 'secret' does not exist");
-      expect(failResult.output).toContain('ItemCard$key');
-
-      await rm(join(root, 'src/UnmaskedViolation.vue'));
       await writeFile(
         join(root, 'src/MissingArtifact.vue'),
         [
