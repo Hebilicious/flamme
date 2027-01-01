@@ -279,22 +279,12 @@ function installClient(app: App, client: Client, onUnmount?: () => void): void {
 
 /** Collects the `ClientConfig` fields an options object actually carries (exactOptionalPropertyTypes). */
 function clientConfigOf(
-  options: ClientEntry & Partial<FlammeOptions>,
+  options: ClientEntry,
   fetch: TransportFn,
   plugins: readonly ClientPlugin[] | undefined,
   name: string | undefined,
 ): ClientConfig {
-  const {
-    client: _client,
-    createClient: _createClient,
-    clients: _clients,
-    defaultClient: _defaultClient,
-    devtools: _devtools,
-    hydrate: _hydrate,
-    local: _local,
-    name: _name,
-    ...rest
-  } = options;
+  const { client: _client, hydrate: _hydrate, local: _local, name: _name, ...rest } = options;
   return {
     ...rest,
     fetch,
