@@ -25,7 +25,7 @@ pnpm exec flamme impact <next-schema> [--manifest <path>] [--fail-on <level>] # 
 pnpm exec flamme diff [--base <ref>] [--markdown] [--fail-on <level>] # diff operations and static list cardinality against a git merge-base or persisted.json
 pnpm exec flamme init [--dry-run]            # scaffold flamme.config.ts, tsconfig extends, .gitignore
 pnpm exec flamme lsp --stdio                 # run the GraphQL Language Server over stdio
-pnpm exec flamme mcp                         # serve Flamme capabilities as an MCP server over stdio
+pnpm exec flamme mcp                         # serve Flamme tools and offline skill resources over MCP stdio
 pnpm exec flamme listCatalog                 # list capabilities and their command usage
 pnpm exec flamme callCapability <id> [input] # call a capability by ID with optional JSON input
 ```

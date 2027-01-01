@@ -2,6 +2,8 @@
 description: |
   Stacked pull requests: split multi-part work into branches with one pull request each, record the chain with gh stack, link them on GitHub, and keep every branch up to date by merging up, never rebasing. Use when creating a stack or adding a layer, after part of a stack lands, when dropping or moving a layer, when a lower branch changes or main moves under a stack, when a merge-up hits a conflict, or whenever a user mentions a stack, branch layers, or dependent PRs.
 name: gh-stack
+metadata:
+  internal: true
 ---
 
 # Stacks

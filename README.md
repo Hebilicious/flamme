@@ -136,6 +136,7 @@ For one-shot requests outside Vue, [the runtime core entry](packages/runtime/REA
 ## Documentation and benchmarks
 
 - **Documentation site:** [flamme.hebilicious.workers.dev](https://flamme.hebilicious.workers.dev) (source in [apps/docs/content/](apps/docs/content/), including [Getting started](apps/docs/content/getting-started.md) and [API reference](apps/docs/content/api-reference.md))
+- **Agent skill:** [skills/flamme](skills/flamme/SKILL.md) (install with `npx skills add Hebilicious/flamme`, or consume offline through `flamme mcp` `resources/list` / `resources/read`)
 - **Benchmarks:** [Client benchmark results](apps/docs/content/client-benchmarks.md) and harness under [benchmarks/clients/](benchmarks/clients/)
 - **Specification:** [spec/spec.md](spec/spec.md), [spec/glossary.md](spec/glossary.md), and [spec/decisions.md](spec/decisions.md)
 - **Example apps:** [apps/pokedex](apps/pokedex), [apps/storefront](apps/storefront), and the dogfooded documentation app in [apps/docs](apps/docs)

@@ -1,5 +1,6 @@
 ---
 title: "Editor setup and LSP"
+description: "Configure TypeScript 7.1 content mappers and the Rust-backed flamme lsp GraphQL language server in VS Code, Neovim, and other editors."
 group: "Operating"
 order: 7
 slug: "editor-setup"
