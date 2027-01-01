@@ -1500,7 +1500,7 @@ interface VolarLanguagePluginInstance {
   readonly version: 2.1;
   readonly name: string;
   readonly order: number;
-  readonly requiredCompilerOptions: readonly string[];
+  requiredCompilerOptions: string[];
   resolveEmbeddedCode(
     fileName: string,
     sfc: VolarSfcLike,

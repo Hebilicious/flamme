@@ -175,17 +175,32 @@ async function planConfig(root: string): Promise<InitChange | undefined> {
   return { path: INIT_CONFIG_FILE, kind: 'create', before: '', after: INIT_CONFIG_TEMPLATE };
 }
 
-/** Parses the first `<major>[.<minor>]` version pair from a semver range string. */
-function parseMajorMinor(
-  range: string,
-): { readonly major: number; readonly minor: number } | undefined {
-  const match = /(\d+)(?:\.(\d+))?/u.exec(range);
-  if (match === null) {
+/** Classifies a TypeScript exact version or semver range as `< 7.1`, `>= 7.1`, or unknown. */
+function classifyTypeScriptRange(range: string): 'lt71' | 'gte71' | undefined {
+  const trimmed = range.trim();
+  if (trimmed.length === 0) {
     return undefined;
   }
-  const major = Number(match[1]);
-  const minor = match[2] === undefined ? 0 : Number(match[2]);
-  return Number.isNaN(major) || Number.isNaN(minor) ? undefined : { major, minor };
+  const upperOnly = /^<(=)?\s*(\d+)(?:\.(\d+))?/u.exec(trimmed);
+  if (upperOnly !== null) {
+    const inclusive = upperOnly[1] === '=';
+    const major = Number(upperOnly[2]);
+    const minor = upperOnly[3] === undefined ? 0 : Number(upperOnly[3]);
+    if (major < 7 || (major === 7 && (inclusive ? minor === 0 : minor <= 1))) {
+      return 'lt71';
+    }
+    return undefined;
+  }
+  const lower = /(?:^|[\s~^>=])(\d+)(?:\.(\d+))?/u.exec(trimmed);
+  if (lower === null) {
+    return undefined;
+  }
+  const major = Number(lower[1]);
+  const minor = lower[2] === undefined ? 0 : Number(lower[2]);
+  if (Number.isNaN(major) || Number.isNaN(minor)) {
+    return undefined;
+  }
+  return major > 7 || (major === 7 && minor >= 1) ? 'gte71' : 'lt71';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -209,23 +224,23 @@ function dependencyMap(pkg: Record<string, unknown>): Record<string, string> {
 }
 
 /**
- * Returns `true` when `pkg` and optional `existingTsconfig` describe a Vue project
- * using `vue-tsc` / TypeScript < 7.1 (so `flamme init` should wire `@flamme-graphql/vue/volar`).
+ * Returns `true` when `pkg`, optional `existingTsconfig`, and optional installed
+ * `typescript` version describe a Vue project using `vue-tsc` / TypeScript < 7.1
+ * (so `flamme init` should wire `@flamme-graphql/vue/volar`).
  */
 export function isVolarVueProject(
   pkg: Record<string, unknown> | undefined,
   existingTsconfig?: string,
+  installedTsVersion?: string,
 ): boolean {
   if (existingTsconfig !== undefined && existingTsconfig.includes('@vue/content-mapper')) {
     return false;
   }
   const deps = pkg === undefined ? {} : dependencyMap(pkg);
-  const tsRange = deps['typescript'];
-  const tsVersion = tsRange === undefined ? undefined : parseMajorMinor(tsRange);
-  const hasTs71OrNewer =
-    tsVersion !== undefined &&
-    (tsVersion.major > 7 || (tsVersion.major === 7 && tsVersion.minor >= 1));
-  if (hasTs71OrNewer) {
+  const tsClass =
+    (installedTsVersion === undefined ? undefined : classifyTypeScriptRange(installedTsVersion)) ??
+    (deps['typescript'] === undefined ? undefined : classifyTypeScriptRange(deps['typescript']));
+  if (tsClass === 'gte71') {
     return false;
   }
   if (deps['@vue/content-mapper'] !== undefined && deps['vue-tsc'] === undefined) {
@@ -244,7 +259,7 @@ export function isVolarVueProject(
     return false;
   }
   return (
-    tsVersion !== undefined ||
+    tsClass === 'lt71' ||
     deps['vue-tsc'] !== undefined ||
     (existingTsconfig !== undefined && existingTsconfig.includes('vueCompilerOptions'))
   );
@@ -395,6 +410,75 @@ function findDirectPropertyValue(
   return lastValueEnd === undefined ? {} : { lastValueEnd };
 }
 
+/** Appends `entry` to a JSON/JSONC array using token boundaries so comments and commas in strings stay valid. */
+function appendJsonArrayEntry(
+  text: string,
+  arrayStart: number,
+  arrayEnd: number,
+  entry: string,
+  arrayIndent: string,
+  indentUnit: string,
+): string {
+  const closeBracket = arrayEnd - 1;
+  let i = arrayStart + 1;
+  let lastElemEnd: number | undefined;
+  while (i < closeBracket) {
+    i = skipJsonSpace(text, i);
+    if (i >= closeBracket) {
+      break;
+    }
+    const ch = text.charCodeAt(i);
+    if (ch === 44) {
+      i += 1;
+      continue;
+    }
+    let elemEnd: number;
+    if (ch === 34) {
+      elemEnd = skipJsonString(text, i);
+      if (text.slice(i + 1, elemEnd - 1) === entry) {
+        return text;
+      }
+    } else if (ch === 123) {
+      elemEnd = skipJsonBalanced(text, i, 123, 125);
+    } else if (ch === 91) {
+      elemEnd = skipJsonBalanced(text, i, 91, 93);
+    } else {
+      let cursor = i;
+      while (
+        cursor < closeBracket &&
+        text.charCodeAt(cursor) !== 44 &&
+        text.charCodeAt(cursor) !== 47
+      ) {
+        cursor += 1;
+      }
+      elemEnd = cursor;
+      while (elemEnd > i && /[ \t\r\n]/u.test(text[elemEnd - 1] ?? '')) {
+        elemEnd -= 1;
+      }
+    }
+    lastElemEnd = elemEnd;
+    i = elemEnd;
+  }
+
+  const literal = `"${entry}"`;
+  const multiline = text.slice(arrayStart, arrayEnd).includes('\n');
+  if (lastElemEnd === undefined) {
+    return multiline
+      ? `${text.slice(0, arrayStart + 1)}\n${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`
+      : `${text.slice(0, arrayStart + 1)}${literal}${text.slice(closeBracket)}`;
+  }
+
+  const afterLast = skipJsonSpace(text, lastElemEnd);
+  const hasTrailingComma = afterLast < closeBracket && text.charCodeAt(afterLast) === 44;
+  const insertPos = hasTrailingComma ? afterLast + 1 : lastElemEnd;
+  if (!multiline) {
+    const separator = hasTrailingComma ? ' ' : ', ';
+    return `${text.slice(0, insertPos)}${separator}${literal}${text.slice(insertPos)}`;
+  }
+  const itemIndent = `${arrayIndent}${indentUnit}`;
+  return `${text.slice(0, insertPos)}${hasTrailingComma ? '' : ','}\n${itemIndent}${literal}${text.slice(insertPos)}`;
+}
+
 /**
  * Adds `plugin` to `vueCompilerOptions.plugins` in a tsconfig, creating the
  * `vueCompilerOptions` block or its `plugins` array when missing, and leaving
@@ -431,13 +515,11 @@ export function addVolarPluginEntry(text: string, plugin = INIT_VOLAR_PLUGIN): s
 
   const plugins = findDirectPropertyValue(text, vueOptions.start, vueOptions.end, 'plugins').found;
   if (plugins !== undefined) {
-    const rawArray = text.slice(plugins.start, plugins.end);
-    if (!rawArray.startsWith('[') || rawArray.includes(`"${plugin}"`)) {
+    if (text.charCodeAt(plugins.start) !== 91) {
       return text;
     }
     const arrayIndent = lineIndent(text, plugins.keyIndex);
-    const replacement = extendArray(rawArray, plugin, arrayIndent);
-    return `${text.slice(0, plugins.start)}${replacement}${text.slice(plugins.end)}`;
+    return appendJsonArrayEntry(text, plugins.start, plugins.end, plugin, arrayIndent, indent);
   }
 
   const blockIndent = lineIndent(text, vueOptions.keyIndex);
@@ -449,9 +531,9 @@ export function addVolarPluginEntry(text: string, plugin = INIT_VOLAR_PLUGIN): s
   return `${text.slice(0, vueOptions.start + 1)}\n${propIndent}"plugins": ["${plugin}"],${rest}`;
 }
 
-/** Reads and parses `package.json` from `root`, returning `undefined` when absent or invalid. */
-async function readPackageJson(root: string): Promise<Record<string, unknown> | undefined> {
-  const raw = await readOptional(join(root, 'package.json'));
+/** Reads and parses a JSON object from `path`, returning `undefined` when absent or invalid. */
+async function readJsonObject(path: string): Promise<Record<string, unknown> | undefined> {
+  const raw = await readOptional(path);
   if (raw === undefined) {
     return undefined;
   }
@@ -465,11 +547,16 @@ async function readPackageJson(root: string): Promise<Record<string, unknown> | 
 
 /** Plans the tsconfig edit: created, or extended in place (plus Volar plugin for TS < 7.1 Vue). */
 async function planTsconfig(root: string): Promise<InitChange | undefined> {
-  const [existing, pkg] = await Promise.all([
+  const [existing, pkg, installedTsPkg] = await Promise.all([
     readOptional(join(root, INIT_TSCONFIG_FILE)),
-    readPackageJson(root),
+    readJsonObject(join(root, 'package.json')),
+    readJsonObject(join(root, 'node_modules/typescript/package.json')),
   ]);
-  const useVolar = isVolarVueProject(pkg, existing);
+  const installedTsVersion =
+    installedTsPkg !== undefined && typeof installedTsPkg['version'] === 'string'
+      ? installedTsPkg['version']
+      : undefined;
+  const useVolar = isVolarVueProject(pkg, existing, installedTsVersion);
   if (existing === undefined) {
     return {
       path: INIT_TSCONFIG_FILE,

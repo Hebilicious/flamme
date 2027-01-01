@@ -127,6 +127,29 @@ describe('isVolarVueProject', () => {
     );
   });
 
+  it('handles upper-bound ranges like <7.1 and installed node_modules typescript versions', () => {
+    expect(
+      isVolarVueProject({
+        dependencies: { vue: '^3.5.13' },
+        devDependencies: { typescript: '<7.1' },
+      }),
+    ).toBe(true);
+    expect(
+      isVolarVueProject(
+        { dependencies: { vue: '^3.5.13' }, devDependencies: { typescript: 'catalog:' } },
+        undefined,
+        '5.9.3',
+      ),
+    ).toBe(true);
+    expect(
+      isVolarVueProject(
+        { dependencies: { vue: '^3.5.13' }, devDependencies: { typescript: 'catalog:' } },
+        undefined,
+        '7.1.2',
+      ),
+    ).toBe(false);
+  });
+
   it('returns false for TypeScript 7.1+ content-mapper projects and non-Vue projects', () => {
     expect(
       isVolarVueProject({
@@ -168,11 +191,28 @@ describe('addVolarPluginEntry', () => {
     });
   });
 
-  it('handles trailing line comments inside tsconfig.json without corrupting JSONC', () => {
+  it('handles trailing line comments and strings with commas inside vueCompilerOptions.plugins without corrupting JSONC', () => {
     const before = `{\n  "compilerOptions": {\n    "strict": true\n  }\n  // trailing note\n}\n`;
     const after = addVolarPluginEntry(before);
     expect(after).toContain(`"plugins": ["${INIT_VOLAR_PLUGIN}"]`);
     expect(after).toContain('// trailing note');
     expect(after).not.toContain('// trailing note,');
+
+    const withArrayComment = [
+      '{',
+      '  "vueCompilerOptions": {',
+      '    "plugins": [',
+      '      "other,plugin" // keep this comment',
+      '    ]',
+      '  }',
+      '}',
+      '',
+    ].join('\n');
+    const updatedArray = addVolarPluginEntry(withArrayComment);
+    expect(updatedArray).toContain('"other,plugin",');
+    expect(updatedArray).toContain('// keep this comment');
+    expect(updatedArray).not.toContain('// keep this comment,');
+    expect(updatedArray).toContain(`"${INIT_VOLAR_PLUGIN}"`);
+    expect(addVolarPluginEntry(updatedArray)).toBe(updatedArray);
   });
 });

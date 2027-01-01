@@ -5,7 +5,7 @@
 
 import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -29,6 +29,9 @@ const VUE_TSC_V3_INDEX = VUE_REQUIRE.resolve('vue-tsc/index.js');
 const VUE_TSC_V3_REQUIRE = createRequire(realpathSync(VUE_REQUIRE.resolve('vue-tsc/package.json')));
 const TS5_TSC_PATH = VUE_TSC_V3_REQUIRE.resolve('typescript-ts5/lib/tsc');
 const TS5_PKG_DIR = dirname(VUE_TSC_V3_REQUIRE.resolve('typescript-ts5/package.json'));
+const VUE35_PKG_PATH = realpathSync(VUE_TSC_V3_REQUIRE.resolve('vue-35/package.json'));
+const VUE35_PKG_DIR = dirname(VUE35_PKG_PATH);
+const VUE35_SCOPED_DIR = join(dirname(VUE35_PKG_DIR), '@vue');
 
 const tempDirs: string[] = [];
 
@@ -176,11 +179,10 @@ describe.runIf(coreIsBuilt)(
         ].join('\n'),
       });
 
-      await mkdir(join(root, 'node_modules/@flamme-graphql'), { recursive: true });
-      await symlink(
-        join(REPO_ROOT, 'packages/vue'),
-        join(root, 'node_modules/@flamme-graphql/vue'),
-      );
+      const vueTarget = join(root, 'node_modules/@flamme-graphql/vue');
+      await mkdir(vueTarget, { recursive: true });
+      await cp(join(REPO_ROOT, 'packages/vue/package.json'), join(vueTarget, 'package.json'));
+      await cp(join(REPO_ROOT, 'packages/vue/dist'), join(vueTarget, 'dist'), { recursive: true });
       await symlink(
         join(REPO_ROOT, 'packages/runtime'),
         join(root, 'node_modules/@flamme-graphql/runtime'),
@@ -189,9 +191,26 @@ describe.runIf(coreIsBuilt)(
         join(REPO_ROOT, 'packages/core'),
         join(root, 'node_modules/@flamme-graphql/core'),
       );
-      await symlink(join(REPO_ROOT, 'node_modules/vue'), join(root, 'node_modules/vue'));
-      await symlink(join(REPO_ROOT, 'node_modules/@vue'), join(root, 'node_modules/@vue'));
+      await symlink(VUE35_PKG_DIR, join(root, 'node_modules/vue'));
+      await symlink(VUE35_SCOPED_DIR, join(root, 'node_modules/@vue'));
       await symlink(TS5_PKG_DIR, join(root, 'node_modules/typescript'));
+
+      const installedVue: unknown = JSON.parse(
+        await readFile(join(root, 'node_modules/vue/package.json'), 'utf8'),
+      );
+      const installedTs: unknown = JSON.parse(
+        await readFile(join(root, 'node_modules/typescript/package.json'), 'utf8'),
+      );
+      expect(
+        typeof installedVue === 'object' && installedVue !== null
+          ? Reflect.get(installedVue, 'version')
+          : '',
+      ).toMatch(/^3\.5\./u);
+      expect(
+        typeof installedTs === 'object' && installedTs !== null
+          ? Reflect.get(installedTs, 'version')
+          : '',
+      ).toMatch(/^5\.9\./u);
 
       const out: string[] = [];
       const err: string[] = [];
