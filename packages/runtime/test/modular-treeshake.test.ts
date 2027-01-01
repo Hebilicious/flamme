@@ -482,12 +482,13 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
     expect(streamedCalls).toBeGreaterThan(0);
 
     vi.resetModules();
-    let attempts = 0;
-    let createCalls = 0;
-    let syncCalls = 0;
+    const { windowRefetchCapability: realWindowRefetch } = await import(
+      '../src/client-window-refetch.js'
+    );
+    let failNextLoad = true;
     vi.doMock('../src/default-lazy-bundle.js', () => {
-      attempts += 1;
-      if (attempts === 1) {
+      if (failNextLoad) {
+        failNextLoad = false;
         throw new Error('transient chunk network error');
       }
       return {
@@ -497,45 +498,54 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
         clientDeferCapability: null,
         clientPagesCapability: null,
         clientRefetchCapability: null,
-        windowRefetchCapability: {
-          create: () => {
-            createCalls += 1;
-            return {
-              sync: () => {
-                syncCalls += 1;
-              },
-              dispose: () => undefined,
-            };
-          },
-        },
+        windowRefetchCapability: realWindowRefetch,
       };
     });
+    const listeners = new Map<string, Set<() => void>>();
     const prevWindow: unknown = Reflect.get(globalThis, 'window');
-    Reflect.set(globalThis, 'window', {});
+    Reflect.set(globalThis, 'window', {
+      addEventListener: (event: string, listener: () => void) => {
+        const set = listeners.get(event) ?? new Set<() => void>();
+        set.add(listener);
+        listeners.set(event, set);
+      },
+      removeEventListener: (event: string, listener: () => void) => {
+        listeners.get(event)?.delete(listener);
+      },
+    });
     try {
       const freshLazy = await import('../src/default-lazy.js');
-      const retryClient = createModularClient({
-        fetch: async () => ({ data: {} }),
+      const { createModularClient: createRetryClient } = await import('../src/index.js');
+      let replyName = 'Initial';
+      const retryClient = createRetryClient({
+        fetch: async () => ({ data: { user: { id: '1', name: replyName } } }),
         refetchOnFocus: true,
+        capabilities: { windowRefetch: freshLazy.lazyWindowRefetchCapability },
       });
-      const coordinator = freshLazy.lazyWindowRefetchCapability.create({
-        client: retryClient,
-        stores: new Set(),
-        storePolicies: new WeakMap(),
-      });
-      coordinator.sync();
+      const artifact = queryArtifact();
+      const store = retryClient.observe({ artifact, variables: { id: '1' } });
+      const stopObserving = store.subscribe(() => undefined);
+      await store.send({ variables: { id: '1' } });
+      expect(store.state.data).toEqual({ user: { id: '1', name: 'Initial' } });
       await vi.waitFor(() => {
-        expect(attempts).toBe(1);
+        expect(failNextLoad).toBe(false);
       });
-      expect(createCalls).toBe(0);
+      expect(listeners.get('focus')?.size ?? 0).toBe(0);
 
-      coordinator.sync();
+      replyName = 'RefreshedAfterRecovery';
+      const store2 = retryClient.observe({ artifact, variables: { id: '2' } });
+      const stopObserving2 = store2.subscribe(() => undefined);
       await vi.waitFor(() => {
-        expect(syncCalls).toBe(1);
+        expect(listeners.get('focus')?.size ?? 0).toBeGreaterThan(0);
       });
-      expect(attempts).toBe(2);
-      expect(createCalls).toBe(1);
-      coordinator.dispose();
+      for (const listener of listeners.get('focus') ?? []) {
+        listener();
+      }
+      await vi.waitFor(() => {
+        expect(store.state.data).toEqual({ user: { id: '1', name: 'RefreshedAfterRecovery' } });
+      });
+      stopObserving();
+      stopObserving2();
       retryClient.dispose();
     } finally {
       vi.doUnmock('../src/default-lazy-bundle.js');
