@@ -65,10 +65,18 @@ async function loadBundle(enabled: boolean, name: string): Promise<typeof LazyBu
   if (loaded !== null) {
     return loaded;
   }
-  pendingLoad ??= import('./default-lazy-bundle.js').then((mod) => {
-    loaded = mod;
-    return mod;
-  });
+  pendingLoad ??= import('./default-lazy-bundle.js').then(
+    (mod) => {
+      loaded = mod;
+      pendingLoad = null;
+      drainAllPendingDefer(mod.clientDeferCapability);
+      return mod;
+    },
+    (error: unknown) => {
+      pendingLoad = null;
+      throw error;
+    },
+  );
   return pendingLoad;
 }
 
@@ -443,11 +451,48 @@ export const lazyOptimisticCapability: OptimisticCapability =
   });
 
 const pendingDefer = new WeakMap<Client, Array<(cap: ClientDeferCapability) => void>>();
+const pendingDeferClients = new Set<Client>();
 
 function enqueueDefer(client: Client, op: (cap: ClientDeferCapability) => void): void {
   const ops = pendingDefer.get(client) ?? [];
   ops.push(op);
   pendingDefer.set(client, ops);
+  pendingDeferClients.add(client);
+}
+
+function flushDeferFor(client: Client, cap: ClientDeferCapability): void {
+  pendingDeferClients.delete(client);
+  const ops = pendingDefer.get(client);
+  if (ops === undefined) {
+    return;
+  }
+  pendingDefer.delete(client);
+  if (isClientDisposed(client)) {
+    return;
+  }
+  for (const op of ops) {
+    op(cap);
+  }
+}
+
+function drainAllPendingDefer(cap: ClientDeferCapability | null): void {
+  if (cap === null || pendingDeferClients.size === 0) {
+    return;
+  }
+  const clients = [...pendingDeferClients];
+  pendingDeferClients.clear();
+  for (const client of clients) {
+    flushDeferFor(client, cap);
+  }
+}
+
+function deferCap(client: Client): ClientDeferCapability | null {
+  const cap = loadedClientDefer();
+  if (cap === null) {
+    return null;
+  }
+  flushDeferFor(client, cap);
+  return cap;
 }
 
 async function loadDefer(client: Client): Promise<ClientDeferCapability> {
@@ -455,20 +500,12 @@ async function loadDefer(client: Client): Promise<ClientDeferCapability> {
   if (cap === null) {
     throw new Error('Deferred capability is disabled on this build.');
   }
-  const ops = pendingDefer.get(client);
-  if (ops !== undefined) {
-    pendingDefer.delete(client);
-    if (!isClientDisposed(client)) {
-      for (const op of ops) {
-        op(cap);
-      }
-    }
-  }
+  flushDeferFor(client, cap);
   return cap;
 }
 
 function deferSub(client: Client, attach: (cap: ClientDeferCapability) => () => void): () => void {
-  const existing = loadedClientDefer();
+  const existing = deferCap(client);
   if (existing !== null) {
     return attach(existing);
   }
@@ -489,15 +526,15 @@ function deferSub(client: Client, attach: (cap: ClientDeferCapability) => () => 
 /** Lazy client `@defer` / `@stream` capability facade for browser production builds. */
 export const lazyClientDeferCapability: ClientDeferCapability =
   /* @__PURE__ */ Object.freeze<ClientDeferCapability>({
-    trackerIfActive: (c) => loadedClientDefer()?.trackerIfActive(c) ?? null,
-    getTrackerSync: (c) => loadedClientDefer()?.getTrackerSync(c) ?? null,
+    trackerIfActive: (c) => deferCap(c)?.trackerIfActive(c) ?? null,
+    getTrackerSync: (c) => deferCap(c)?.getTrackerSync(c) ?? null,
     ensureTracker: async (c) => (await loadDefer(c)).ensureTracker(c),
     subscribeStreamed: (c, l) => deferSub(c, (cap) => cap.subscribeStreamed(c, l)),
     initialState: initialDeferredState,
     cacheInitialState: () => NO_DEFERRED,
     activeClientSpecs: activeClientDeferredSpecs,
     fragmentDeferredState: (client, artifact, ref) => {
-      const existing = loadedClientDefer();
+      const existing = deferCap(client);
       if (existing !== null) {
         return existing.fragmentDeferredState(client, artifact, ref);
       }
@@ -528,8 +565,7 @@ export const lazyClientDeferCapability: ClientDeferCapability =
         await cap.fetchFragmentDeferred(c, ...r);
       }
     },
-    canRetryFragmentDeferred: (...a) =>
-      loadedClientDefer()?.canRetryFragmentDeferred(...a) ?? false,
+    canRetryFragmentDeferred: (c, ...r) => deferCap(c)?.canRetryFragmentDeferred(c, ...r) ?? false,
     retryFragmentDeferred: async (c, a, r, l, opts) => {
       if (opts?.signal?.aborted === true) {
         return;
@@ -539,7 +575,7 @@ export const lazyClientDeferCapability: ClientDeferCapability =
         await cap.retryFragmentDeferred(c, a, r, l, opts);
       }
     },
-    canRetryQueryDeferred: (...a) => loadedClientDefer()?.canRetryQueryDeferred(...a) ?? false,
+    canRetryQueryDeferred: (c, ...r) => deferCap(c)?.canRetryQueryDeferred(c, ...r) ?? false,
     retryQueryDeferred: async (c, s, a, v, l, opts) => {
       if (opts?.signal?.aborted === true) {
         return;
@@ -549,12 +585,12 @@ export const lazyClientDeferCapability: ClientDeferCapability =
         await cap.retryQueryDeferred(c, s, a, v, l, opts);
       }
     },
-    serializePendingDeferred: (c) => loadedClientDefer()?.serializePendingDeferred(c) ?? [],
+    serializePendingDeferred: (c) => deferCap(c)?.serializePendingDeferred(c) ?? [],
     hydratePendingDeferred: (client, entries) => {
       if (entries === undefined || entries.length === 0) {
         return;
       }
-      const existing = loadedClientDefer();
+      const existing = deferCap(client);
       if (existing !== null) {
         existing.hydratePendingDeferred(client, entries);
         return;
@@ -582,7 +618,7 @@ export const lazyClientDeferCapability: ClientDeferCapability =
       if (typeof patch !== 'object' || patch === null || patch.v !== 2) {
         return;
       }
-      const existing = loadedClientDefer();
+      const existing = deferCap(client);
       if (existing !== null) {
         existing.applyStreamPatch(client, patch, options);
         return;
@@ -597,10 +633,12 @@ export const lazyClientDeferCapability: ClientDeferCapability =
     },
     clear: (c) => {
       pendingDefer.delete(c);
+      pendingDeferClients.delete(c);
       loadedClientDefer()?.clear(c);
     },
     dispose: (c) => {
       pendingDefer.delete(c);
+      pendingDeferClients.delete(c);
       loadedClientDefer()?.dispose(c);
     },
   });
@@ -699,13 +737,17 @@ export const lazyWindowRefetchCapability: WindowRefetchCapability =
           loading = true;
           void loadBundle(CAP_WINDOW_REFETCH, 'Window refetch')
             .then((b) => {
+              loading = false;
               if (!disposed && b.windowRefetchCapability !== null) {
                 delegate = b.windowRefetchCapability.create(options);
                 delegate.sync();
               }
               return undefined;
             })
-            .catch(() => undefined);
+            .catch(() => {
+              loading = false;
+              return undefined;
+            });
         },
         dispose(): void {
           disposed = true;
