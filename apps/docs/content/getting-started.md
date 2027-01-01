@@ -13,7 +13,10 @@ Set up Flamme with Vue, Vite, and TypeScript content mappers and run your first 
 
 ## 1. Install the packages
 
-Flamme supports Vue 3.5+ (`^3.5.0 || ^3.6.0-rc.0`, with Vue 3.6 required for Vapor mode), Vue Router 5 (`^5.7.0`, optional when filesystem routing is unused), TypeScript 7.1 (`^7.1.2`), and Node 24+.
+Flamme supports Vue 3.5+ (`^3.5.0 || ^3.6.0-rc.0`, with Vue 3.6 required for Vapor mode), Vue Router 5 (`^5.7.0`, optional when filesystem routing is unused), Node 24+, and two TypeScript setups:
+
+- **TypeScript 7.1 (`^7.1.2`):** zero-codegen typing via `@vue/content-mapper` and `@flamme-graphql/content-mapper`.
+- **TypeScript 5.x / 6.x (`vue-tsc` v2 & v3):** `<fragment lang="graphql">` typing via `@flamme-graphql/vue/volar` plus `flamme generate`.
 
 ```bash
 pnpm add @flamme-graphql/vue @flamme-graphql/runtime @flamme-graphql/router vue@rc vue-router graphql
@@ -81,6 +84,24 @@ Run type checking directly with TypeScript:
 
 ```bash
 pnpm exec tsc --runExternalCode --noEmit
+```
+
+### Using Vue 3.5 with TypeScript 5.x / 6.x (`vue-tsc`)
+
+On TypeScript 5.x or 6.x, skip `@vue/content-mapper` and `@flamme-graphql/content-mapper`. Run `flamme init` to extend `./.flamme/tsconfig.json` and register `@flamme-graphql/vue/volar` under `vueCompilerOptions.plugins`, then generate artifacts and run `vue-tsc`:
+
+```json:tsconfig.json
+{
+  "extends": ["./.flamme/tsconfig.json"],
+  "vueCompilerOptions": {
+    "plugins": ["@flamme-graphql/vue/volar"]
+  }
+}
+```
+
+```bash
+pnpm exec flamme generate
+pnpm exec vue-tsc --noEmit
 ```
 
 Flamme loads `flamme.config.ts` (or `flamme.config.json` / `graphql.config.ts`) natively in Node without a build step, resolving your schema in order from `schemaPath`, `schema`, `url`, or `./schema.graphql` (failing with `FLM2001` if none exists).

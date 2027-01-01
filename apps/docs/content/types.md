@@ -43,6 +43,21 @@ How the two mappers work together in memory:
 
 For tools that cannot invoke content mappers yet, run `flamme generate --declarations` to emit `*.d.gql.ts` sidecars from the same Rust emitter, or `flamme generate` to materialize `.flamme/` on disk.
 
+## Vue 3.5 and TypeScript 5.x / 6.x (`vue-tsc` / Volar)
+
+If your project uses `vue-tsc` (v2 or v3) on TypeScript 5.x or 6.x, `@flamme-graphql/vue/volar` types `<fragment>`, `<fragment lang="graphql">`, and `<fragment lang="gql">` SFC blocks (single or multi-fragment) without TypeScript 7.1:
+
+```json:tsconfig.json
+{
+  "extends": ["./.flamme/tsconfig.json"],
+  "vueCompilerOptions": {
+    "plugins": ["@flamme-graphql/vue/volar"]
+  }
+}
+```
+
+Run `flamme init` on a TS < 7.1 Vue project to configure both fields automatically, run `flamme generate` to emit `$flamme/artifacts/<Name>`, and run `vue-tsc --noEmit` to enforce fragment masking and `$key` prop checks.
+
 ## Quick import cheat sheet
 
 | What you need                        | Import                                                                | From                     |
