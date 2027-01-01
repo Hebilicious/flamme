@@ -102,8 +102,36 @@ function mergePending<T>(batches: readonly PendingBatch<T>[] | undefined): Recor
 
 const pendingLists = new WeakMap<Cache, PendingBatch<SerializedList>[]>();
 
+function loadedLists(): ListsCapability | null {
+  return loaded?.listsCapability ?? null;
+}
+
+function loadedPages(): PagesCapability | null {
+  return loaded?.pagesCapability ?? null;
+}
+
+function loadedOptimistic(): OptimisticCapability | null {
+  return loaded?.optimisticCapability ?? null;
+}
+
+function loadedClientDefer(): ClientDeferCapability | null {
+  return loaded?.clientDeferCapability ?? null;
+}
+
+function loadedClientPages(): ClientPagesCapability | null {
+  return loaded?.clientPagesCapability ?? null;
+}
+
+function loadedClientRefetch(): ClientRefetchCapability | null {
+  return loaded?.clientRefetchCapability ?? null;
+}
+
+function loadedWindowRefetch(): WindowRefetchCapability | null {
+  return loaded?.windowRefetchCapability ?? null;
+}
+
 function listsCap(host: CacheCapabilityHost): ListsCapability | null {
-  const cap = loaded?.listsCapability ?? null;
+  const cap = loadedLists();
   if (cap === null) {
     return null;
   }
@@ -191,31 +219,35 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
     if (artifact !== undefined && !artifactHasLists(artifact)) {
       return;
     }
-    await (await loadBundle(CAP_LISTS, 'Lists')).listsCapability.ensureLoaded(cache, artifact);
+    await (await loadBundle(CAP_LISTS, 'Lists')).listsCapability?.ensureLoaded(cache, artifact);
   },
   artifactHasLists,
   applyOperations: (cache, artifact, data, variables, layer) => {
     if (!artifactHasLists(artifact)) {
       return;
     }
-    if (loaded === null) {
+    const cap = loadedLists();
+    if (cap === null) {
       throw new Error(LIST_UNLOADED_MSG);
     }
-    loaded.listsCapability.applyOperations(cache, artifact, data, variables, layer);
+    cap.applyOperations(cache, artifact, data, variables, layer);
   },
   listRecordId,
   listIdsField: LIST_IDS_FIELD,
   listNameOf,
   listIDOf,
-  readKnownListIds: (ctx, name, top) =>
-    loaded !== null
-      ? loaded.listsCapability.readKnownListIds(ctx, name, top)
-      : storedIds(ctx.storage, name, top),
-  readListField: (...a) =>
-    loaded !== null ? loaded.listsCapability.readListField(...a) : readFallbackList(...a),
+  readKnownListIds: (ctx, name, top) => {
+    const cap = loadedLists();
+    return cap !== null ? cap.readKnownListIds(ctx, name, top) : storedIds(ctx.storage, name, top);
+  },
+  readListField: (...a) => {
+    const cap = loadedLists();
+    return cap !== null ? cap.readListField(...a) : readFallbackList(...a);
+  },
   readInlineListField: (helpers, spec, value, ownerId, prev) => {
-    if (loaded !== null) {
-      return loaded.listsCapability.readInlineListField(helpers, spec, value, ownerId, prev);
+    const cap = loadedLists();
+    if (cap !== null) {
+      return cap.readInlineListField(helpers, spec, value, ownerId, prev);
     }
     if (spec.list === undefined) {
       return MISSING;
@@ -243,25 +275,23 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
     return readFallbackList(helpers, spec, ownerId, prev);
   },
   recordConnectionList: (...a) => {
-    loaded?.listsCapability.recordConnectionList(...a);
+    loadedLists()?.recordConnectionList(...a);
   },
   seedMembership: (...a) => {
-    loaded?.listsCapability.seedMembership(...a);
+    loadedLists()?.seedMembership(...a);
   },
   reconcileOffsetPage: (...a) => {
-    loaded?.listsCapability.reconcileOffsetPage(...a);
+    loadedLists()?.reconcileOffsetPage(...a);
   },
   forgetSite: (...a) => {
-    loaded?.listsCapability.forgetSite(...a);
+    loadedLists()?.forgetSite(...a);
   },
   forgetEmbeddedLists: (...a) => {
-    loaded?.listsCapability.forgetEmbeddedLists(...a);
+    loadedLists()?.forgetEmbeddedLists(...a);
   },
-  mergeDirection: (...a) => loaded?.listsCapability.mergeDirection(...a) ?? null,
-  mergeScalar: (h, s, b, v) =>
-    loaded !== null ? loaded.listsCapability.mergeScalar(h, s, b, v) : v,
-  mergeLinkArray: (h, s, b, t) =>
-    loaded !== null ? loaded.listsCapability.mergeLinkArray(h, s, b, t) : [...t],
+  mergeDirection: (...a) => loadedLists()?.mergeDirection(...a) ?? null,
+  mergeScalar: (h, s, b, v) => loadedLists()?.mergeScalar(h, s, b, v) ?? v,
+  mergeLinkArray: (h, s, b, t) => loadedLists()?.mergeLinkArray(h, s, b, t) ?? [...t],
   removeRecord: (h, ...r) => {
     listsCap(h)?.removeRecord(h, ...r);
   },
@@ -303,20 +333,20 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
     void loadBundle(CAP_LISTS, 'Lists')
       .then((bundle) => {
         listsCap(host);
-        return bundle.listsCapability.ensureLoaded(host.cache);
+        return bundle.listsCapability?.ensureLoaded(host.cache);
       })
       .catch(() => undefined);
   },
   clear: (host) => {
     pendingLists.delete(host.cache);
-    loaded?.listsCapability.clear(host);
+    loadedLists()?.clear(host);
   },
 });
 
 const pendingPages = new WeakMap<Cache, PendingBatch<SerializedPage>[]>();
 
 function pagesCap(host: CacheCapabilityHost): PagesCapability | null {
-  const cap = loaded?.pagesCapability ?? null;
+  const cap = loadedPages();
   if (cap === null) {
     return null;
   }
@@ -333,7 +363,7 @@ function pagesCap(host: CacheCapabilityHost): PagesCapability | null {
 /** Lazy `@paginate` cache page capability facade for browser production builds. */
 export const lazyPagesCapability: PagesCapability = /* @__PURE__ */ Object.freeze<PagesCapability>({
   ensureLoaded: async (cache) => {
-    await (await loadBundle(CAP_PAGINATE, 'Pagination')).pagesCapability.ensureLoaded(cache);
+    await (await loadBundle(CAP_PAGINATE, 'Pagination')).pagesCapability?.ensureLoaded(cache);
   },
   pageKey: (h, ...r) => pagesCap(h)?.pageKey(h, ...r) ?? null,
   page: (h, k) => pagesCap(h)?.page(h, k) ?? null,
@@ -377,14 +407,14 @@ export const lazyPagesCapability: PagesCapability = /* @__PURE__ */ Object.freez
   },
   clear: (host) => {
     pendingPages.delete(host.cache);
-    loaded?.pagesCapability.clear(host);
+    loadedPages()?.clear(host);
   },
 });
 
 /** Lazy `@optimisticKey` capability facade for browser production builds. */
 export const lazyOptimisticCapability: OptimisticCapability =
   /* @__PURE__ */ Object.freeze<OptimisticCapability>({
-    remapOptimistic: (...a) => loaded?.optimisticCapability.remapOptimistic(...a) ?? false,
+    remapOptimistic: (...a) => loadedOptimistic()?.remapOptimistic(...a) ?? false,
     prepareAndStamp: (artifact, optimistic, apply, waitBeforeApply) => {
       if (!hasOptimisticKeys(artifact)) {
         if (waitBeforeApply !== undefined) {
@@ -396,23 +426,19 @@ export const lazyOptimisticCapability: OptimisticCapability =
         apply({ data: optimistic, sites: [] });
         return undefined;
       }
-      if (loaded !== null) {
-        return loaded.optimisticCapability.prepareAndStamp(
-          artifact,
-          optimistic,
-          apply,
-          waitBeforeApply,
-        );
+      const existing = loadedOptimistic();
+      if (existing !== null) {
+        return existing.prepareAndStamp(artifact, optimistic, apply, waitBeforeApply);
       }
       return Promise.all([
         waitBeforeApply ?? Promise.resolve(),
         loadBundle(CAP_OPTIMISTIC, 'Optimistic'),
       ]).then(([, bundle]) =>
-        bundle.optimisticCapability.prepareAndStamp(artifact, optimistic, apply),
+        bundle.optimisticCapability?.prepareAndStamp(artifact, optimistic, apply),
       );
     },
     remapKeys: (...a) => {
-      loaded?.optimisticCapability.remapKeys(...a);
+      loadedOptimistic()?.remapKeys(...a);
     },
   });
 
@@ -426,6 +452,9 @@ function enqueueDefer(client: Client, op: (cap: ClientDeferCapability) => void):
 
 async function loadDefer(client: Client): Promise<ClientDeferCapability> {
   const cap = (await loadBundle(CAP_DEFER, 'Deferred')).clientDeferCapability;
+  if (cap === null) {
+    throw new Error('Deferred capability is disabled on this build.');
+  }
   const ops = pendingDefer.get(client);
   if (ops !== undefined) {
     pendingDefer.delete(client);
@@ -439,8 +468,9 @@ async function loadDefer(client: Client): Promise<ClientDeferCapability> {
 }
 
 function deferSub(client: Client, attach: (cap: ClientDeferCapability) => () => void): () => void {
-  if (loaded !== null) {
-    return attach(loaded.clientDeferCapability);
+  const existing = loadedClientDefer();
+  if (existing !== null) {
+    return attach(existing);
   }
   let active = true;
   let unsub: (() => void) | null = null;
@@ -459,16 +489,17 @@ function deferSub(client: Client, attach: (cap: ClientDeferCapability) => () => 
 /** Lazy client `@defer` / `@stream` capability facade for browser production builds. */
 export const lazyClientDeferCapability: ClientDeferCapability =
   /* @__PURE__ */ Object.freeze<ClientDeferCapability>({
-    trackerIfActive: (c) => loaded?.clientDeferCapability.trackerIfActive(c) ?? null,
-    getTrackerSync: (c) => loaded?.clientDeferCapability.getTrackerSync(c) ?? null,
+    trackerIfActive: (c) => loadedClientDefer()?.trackerIfActive(c) ?? null,
+    getTrackerSync: (c) => loadedClientDefer()?.getTrackerSync(c) ?? null,
     ensureTracker: async (c) => (await loadDefer(c)).ensureTracker(c),
     subscribeStreamed: (c, l) => deferSub(c, (cap) => cap.subscribeStreamed(c, l)),
     initialState: initialDeferredState,
     cacheInitialState: () => NO_DEFERRED,
     activeClientSpecs: activeClientDeferredSpecs,
     fragmentDeferredState: (client, artifact, ref) => {
-      if (loaded !== null) {
-        return loaded.clientDeferCapability.fragmentDeferredState(client, artifact, ref);
+      const existing = loadedClientDefer();
+      if (existing !== null) {
+        return existing.fragmentDeferredState(client, artifact, ref);
       }
       const specs = artifact.deferred;
       if (specs === undefined || specs.length === 0 || ref === null || ref === undefined) {
@@ -498,7 +529,7 @@ export const lazyClientDeferCapability: ClientDeferCapability =
       }
     },
     canRetryFragmentDeferred: (...a) =>
-      loaded?.clientDeferCapability.canRetryFragmentDeferred(...a) ?? false,
+      loadedClientDefer()?.canRetryFragmentDeferred(...a) ?? false,
     retryFragmentDeferred: async (c, a, r, l, opts) => {
       if (opts?.signal?.aborted === true) {
         return;
@@ -508,8 +539,7 @@ export const lazyClientDeferCapability: ClientDeferCapability =
         await cap.retryFragmentDeferred(c, a, r, l, opts);
       }
     },
-    canRetryQueryDeferred: (...a) =>
-      loaded?.clientDeferCapability.canRetryQueryDeferred(...a) ?? false,
+    canRetryQueryDeferred: (...a) => loadedClientDefer()?.canRetryQueryDeferred(...a) ?? false,
     retryQueryDeferred: async (c, s, a, v, l, opts) => {
       if (opts?.signal?.aborted === true) {
         return;
@@ -519,13 +549,14 @@ export const lazyClientDeferCapability: ClientDeferCapability =
         await cap.retryQueryDeferred(c, s, a, v, l, opts);
       }
     },
-    serializePendingDeferred: (c) => loaded?.clientDeferCapability.serializePendingDeferred(c) ?? [],
+    serializePendingDeferred: (c) => loadedClientDefer()?.serializePendingDeferred(c) ?? [],
     hydratePendingDeferred: (client, entries) => {
       if (entries === undefined || entries.length === 0) {
         return;
       }
-      if (loaded !== null) {
-        loaded.clientDeferCapability.hydratePendingDeferred(client, entries);
+      const existing = loadedClientDefer();
+      if (existing !== null) {
+        existing.hydratePendingDeferred(client, entries);
         return;
       }
       for (const e of entries) {
@@ -551,8 +582,9 @@ export const lazyClientDeferCapability: ClientDeferCapability =
       if (typeof patch !== 'object' || patch === null || patch.v !== 2) {
         return;
       }
-      if (loaded !== null) {
-        loaded.clientDeferCapability.applyStreamPatch(client, patch, options);
+      const existing = loadedClientDefer();
+      if (existing !== null) {
+        existing.applyStreamPatch(client, patch, options);
         return;
       }
       enqueueDefer(client, (cap) => {
@@ -565,37 +597,39 @@ export const lazyClientDeferCapability: ClientDeferCapability =
     },
     clear: (c) => {
       pendingDefer.delete(c);
-      loaded?.clientDeferCapability.clear(c);
+      loadedClientDefer()?.clear(c);
     },
     dispose: (c) => {
       pendingDefer.delete(c);
-      loaded?.clientDeferCapability.dispose(c);
+      loadedClientDefer()?.dispose(c);
     },
   });
 
 /** Lazy client `@paginate` capability facade for browser production builds. */
 export const lazyClientPagesCapability: ClientPagesCapability =
   /* @__PURE__ */ Object.freeze<ClientPagesCapability>({
-    readConnection: (c, a, v) =>
-      loaded !== null
-        ? loaded.clientPagesCapability.readConnection(c, a, v)
+    readConnection: (c, a, v) => {
+      const existing = loadedClientPages();
+      return existing !== null
+        ? existing.readConnection(c, a, v)
         : {
             path: a.refetch?.path ?? [],
             ids: [],
             edges: [],
             pageInfo: { ...NULL_PAGE_INFO },
             complete: false,
-          },
+          };
+    },
     fetchPage: async (c, ...r) => {
       const b = await loadBundle(CAP_PAGINATE, 'Pagination');
       if (!isClientDisposed(c)) {
-        await b.clientPagesCapability.fetchPage(c, ...r);
+        await b.clientPagesCapability?.fetchPage(c, ...r);
       }
     },
     fetchFragmentPage: async (c, ...r) => {
       const b = await loadBundle(CAP_PAGINATE, 'Pagination');
       if (!isClientDisposed(c)) {
-        await b.clientPagesCapability.fetchFragmentPage(c, ...r);
+        await b.clientPagesCapability?.fetchFragmentPage(c, ...r);
       }
     },
   });
@@ -604,16 +638,21 @@ export const lazyClientPagesCapability: ClientPagesCapability =
 export const lazyClientRefetchCapability: ClientRefetchCapability =
   /* @__PURE__ */ Object.freeze<ClientRefetchCapability>({
     fetchMissingFields: async (c, ...r) => {
-      const b = await loadBundle(CAP_REFETCH, 'Refetch');
-      return isClientDisposed(c) ? [] : b.clientRefetchCapability.fetchMissingFields(c, ...r);
+      const cap = (await loadBundle(CAP_REFETCH, 'Refetch')).clientRefetchCapability;
+      return isClientDisposed(c) || cap === null ? [] : cap.fetchMissingFields(c, ...r);
     },
-    refetchFragment: async (c, ...r) =>
-      (await loadBundle(CAP_REFETCH, 'Refetch')).clientRefetchCapability.refetchFragment(c, ...r),
+    refetchFragment: async (c, ...r) => {
+      const cap = (await loadBundle(CAP_REFETCH, 'Refetch')).clientRefetchCapability;
+      if (cap === null) {
+        throw new Error('Refetch capability is disabled on this build.');
+      }
+      return cap.refetchFragment(c, ...r);
+    },
     reset: (c) => {
-      loaded?.clientRefetchCapability.reset(c);
+      loadedClientRefetch()?.reset(c);
     },
     dispose: (c) => {
-      loaded?.clientRefetchCapability.dispose(c);
+      loadedClientRefetch()?.dispose(c);
     },
   });
 
@@ -648,8 +687,9 @@ export const lazyWindowRefetchCapability: WindowRefetchCapability =
           if (!wants()) {
             return;
           }
-          if (loaded !== null) {
-            delegate = loaded.windowRefetchCapability.create(options);
+          const existing = loadedWindowRefetch();
+          if (existing !== null) {
+            delegate = existing.create(options);
             delegate.sync();
             return;
           }
@@ -659,7 +699,7 @@ export const lazyWindowRefetchCapability: WindowRefetchCapability =
           loading = true;
           void loadBundle(CAP_WINDOW_REFETCH, 'Window refetch')
             .then((b) => {
-              if (!disposed) {
+              if (!disposed && b.windowRefetchCapability !== null) {
                 delegate = b.windowRefetchCapability.create(options);
                 delegate.sync();
               }
