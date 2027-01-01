@@ -35,6 +35,9 @@ import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from './
 import { requiredNullError } from './required.js';
 import { stableStringify } from './requests.js';
 
+declare const FLAMME_CAP_REFETCH: boolean | undefined;
+const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
+
 /**
  * Sets up deferred tracking announcements for an incremental response and consumes either server
  * patches or client-mode `@defer` companions after `cachePlugin.afterNetwork` commits the initial
@@ -67,7 +70,9 @@ export async function prepareIncrementalTracking(
   }
   const announced = announcedDeferredOccurrences(ctx.artifact, ctx.variables, targets);
   tracker.announce(deferredRequestId, announced);
-  void loadMissingModule();
+  if (CAP_REFETCH) {
+    void loadMissingModule();
+  }
   return { targets, deferredRequestId };
 }
 

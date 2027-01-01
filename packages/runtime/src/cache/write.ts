@@ -345,10 +345,26 @@ function writeArrayField(
     writeRecord(state, selectionForWrite(spec, entry.type), target, entry.single);
   }
 
-  const merged =
-    CAP_LISTS && state.lists !== null && spec.updates !== undefined && state.applyUpdates.length > 0
-      ? state.lists.mergeLinkArray(listsWriteHelpers(state), spec, before, targets)
-      : [...targets];
+  let merged: (RecordId | null)[];
+  if (
+    CAP_LISTS &&
+    state.lists !== null &&
+    spec.updates !== undefined &&
+    state.applyUpdates.length > 0
+  ) {
+    merged = state.lists.mergeLinkArray(listsWriteHelpers(state), spec, before, targets);
+  } else if (CAP_PAGINATE && spec.updates !== undefined && state.applyUpdates.length > 0) {
+    const dir = pageMergeDirection(spec, state.applyUpdates);
+    const prev = before.found && before.link && Array.isArray(before.value) ? before.value : null;
+    merged =
+      dir === null || prev === null
+        ? [...targets]
+        : dir === 'append'
+          ? [...prev, ...targets]
+          : [...targets, ...prev];
+  } else {
+    merged = [...targets];
+  }
   state.context.storage.setLink(recordId, fieldKey, merged, state.layer);
   mark(state, recordId, fieldKey, before);
 
@@ -600,7 +616,9 @@ function mergeInlineArray(
   const direction =
     CAP_LISTS && state.lists !== null && spec.updates !== undefined && state.applyUpdates.length > 0
       ? state.lists.mergeDirection(listsWriteHelpers(state), spec)
-      : null;
+      : CAP_PAGINATE
+        ? pageMergeDirection(spec, state.applyUpdates)
+        : null;
   if (direction !== null) {
     return direction === 'append' ? [...previous, ...value] : [...value, ...previous];
   }
@@ -619,6 +637,21 @@ function mergeInlineArray(
     recordId,
     fieldKey,
   );
+}
+
+function pageMergeDirection(
+  spec: FieldSpec,
+  applyUpdates: readonly ('append' | 'prepend')[],
+): 'append' | 'prepend' | null {
+  if (spec.updates === undefined || applyUpdates.length === 0) {
+    return null;
+  }
+  for (const dir of applyUpdates) {
+    if (spec.updates.includes(dir)) {
+      return dir;
+    }
+  }
+  return null;
 }
 
 /** Marshals optimistic scalar leaves back to wire format so storage stays JSON-safe. */
