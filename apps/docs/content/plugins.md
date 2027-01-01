@@ -1,5 +1,6 @@
 ---
 title: "Plugins"
+description: "Extend Flamme through CompilerPlugin, ClientPlugin, and FlammeVitePlugin hooks with ordered execution and virtual file emission."
 group: "Operating"
 order: 3
 slug: "plugins"

@@ -1,0 +1,8 @@
+{
+  "summary": "Publish downstream flamme agent skill and serve bundled skill resources offline from flamme mcp.",
+  "kind": "feature",
+  "changes": {
+    "cli": "minor",
+    "tooling": "patch"
+  }
+}

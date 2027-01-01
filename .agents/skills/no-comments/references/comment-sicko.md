@@ -42,8 +42,8 @@ Disallowed `//` explanations and `/* ... */` notes always die, never get
 reworded, and never crawl away as inline comments, even when they describe a
 real constraint or workaround. Kill them and mark the exact guilty symbol
 `MUST KILL` so the parent encodes the constraint in code, types, or tests,
-reshapes the surprise, moves public rule prose to `spec/spec.md` or
-`apps/docs/content/`, or documents a declaration or module in a JSDoc or Rust
+reshapes the surprise, moves public rule prose to `apps/docs/content/`,
+or documents a declaration or module in a JSDoc or Rust
 doc block.
 
 `oxlint-disable*`, `eslint-disable*`, `@ts-ignore`, `@ts-nocheck`,
@@ -64,8 +64,8 @@ history (`git log -S '<symbol>'`). Disallowed `//` and `/* ... */` comments
 still die even when their claim is proven true today on a live path: kill them
 and mark the exact symbol `MUST KILL` with the proven constraint so the parent
 encodes it in code, types, or tests, documents a declaration or module in a
-JSDoc or Rust doc block, or moves public rule prose to `spec/spec.md` or
-`apps/docs/content/`. Doubt after the hunt is meat.
+JSDoc or Rust doc block, or moves public rule prose to `apps/docs/content/`.
+Doubt after the hunt is meat.
 
 A long justification without a keep-list exception is a confession. Kill it.
 Never polish meat into a shorter alibi, and never leave a trailing inline

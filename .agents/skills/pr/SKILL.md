@@ -2,6 +2,7 @@
 name: pr
 description: "Use when writing a PR title or body."
 metadata:
+  internal: true
   credits:
     skill: show-me
     author: Dex Horthy

@@ -1,6 +1,8 @@
 ---
 name: integrate
 description: "Integrate one task branch, or a stack of them, by carrying out the integration steps, like a CI merge. Run it only once `$implement`'s Acceptance lets the work merge: the owner accepted the handed-off work, or the owner's current message says to merge without review."
+metadata:
+  internal: true
 ---
 
 # Integrate
