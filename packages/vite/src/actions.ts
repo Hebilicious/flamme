@@ -217,9 +217,7 @@ export async function runConfig(
   env?: ConfigEnvLike,
 ): Promise<UserConfig> {
   state.root = resolve(userConfig.root ?? process.cwd());
-  state.buildPrepared = false;
-  state.pendingWarnings = [];
-  state.pendingPrepareError = undefined;
+  state.buildPreparation = { status: 'idle' };
   try {
     state.config = await loadProjectConfig(state.root, state.options);
     state.configError = undefined;
@@ -239,19 +237,19 @@ export async function runConfig(
     userConfig.build?.ssr !== true &&
     typeof userConfig.build?.ssr !== 'string';
   if (isBrowserBuild && state.config !== undefined && state.configError === undefined) {
+    const warnings: string[] = [];
     state.warn = (message) => {
-      state.pendingWarnings.push(message);
+      warnings.push(message);
     };
     try {
       await prepare(state);
-      state.buildPrepared = true;
+      state.buildPreparation = { status: 'ready', root: state.root, warnings };
     } catch (error) {
-      state.pendingPrepareError = error;
-      state.buildPrepared = true;
+      state.buildPreparation = { status: 'failed', root: state.root, warnings, error };
     } finally {
       state.warn = undefined;
     }
-    if (state.pendingPrepareError === undefined) {
+    if (state.buildPreparation.status === 'ready') {
       const resolvedDefines = await resolveBuildCapabilityDefines({
         config: state.config,
         emittedFiles: state.emittedFiles,
@@ -274,6 +272,7 @@ export async function runConfig(
 async function resolveConfigForRoot(state: PluginState, root: string): Promise<void> {
   state.root = resolve(root);
   state.lazyPreparation = { status: 'idle' };
+  state.buildPreparation = { status: 'idle' };
   try {
     state.config = await loadProjectConfig(state.root, state.options);
     state.configError = undefined;
@@ -317,7 +316,7 @@ export async function runConfigResolved(
   state.vizeVersion = choice.vizeVersion;
   state.analyzerReason = choice.reason;
   config.logger.info(`flamme: SFC analyzer: ${choice.analyzer.name} (${choice.reason})`);
-  if (!state.buildPrepared) {
+  if (state.buildPreparation.status !== 'ready' || state.buildPreparation.root !== state.root) {
     await ensureRoutes(state);
   }
 }
@@ -681,23 +680,21 @@ export async function runBuildStart(state: PluginState, context: ErrorContextLik
     return;
   }
   state.warn = (message) => context.warn(message);
-  if (state.buildPrepared) {
-    state.buildPrepared = false;
-    const pendingError = state.pendingPrepareError;
-    state.pendingPrepareError = undefined;
-    const pendingWarnings = state.pendingWarnings;
-    state.pendingWarnings = [];
-    for (const warning of pendingWarnings) {
+  const prepared = state.buildPreparation;
+  if (prepared.status !== 'idle' && prepared.root === state.root) {
+    state.buildPreparation = { status: 'idle' };
+    for (const warning of prepared.warnings) {
       context.warn(warning);
     }
-    if (pendingError !== undefined) {
-      if (pendingError instanceof CompileError) {
-        context.error(formatCompileError(pendingError));
+    if (prepared.status === 'failed') {
+      if (prepared.error instanceof CompileError) {
+        context.error(formatCompileError(prepared.error));
       }
-      throw pendingError;
+      throw prepared.error;
     }
     return;
   }
+  state.buildPreparation = { status: 'idle' };
   try {
     await prepare(state);
   } catch (error) {

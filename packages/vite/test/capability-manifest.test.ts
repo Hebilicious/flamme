@@ -6,12 +6,13 @@
  * 1. A Vue 3 SPA using `@flamme-graphql/vite` + `virtual:flamme/runtime` + `@flamme-graphql/vue`
  *    (queries, mutations, fragments; no `@loading`/`@defer`/`@paginate`/`@list`/`@required`/SSR)
  *    ships <= 30 kB gz combined eager `@flamme-graphql/runtime` + `@flamme-graphql/vue` with zero
- *    manual configuration.
+ *    manual configuration, installs via `app.use(flamme.plugin)`, and renders live data.
  * 2. Adding `@loading`, `@defer`, `@paginate`, or `@required` to any document automatically
  *    includes only that capability in the emitted runtime wiring and passes runtime behavior tests
  *    against the built Vite 8 production bundle.
- * 3. Direct `new Client()` / `createFlamme()` without `@flamme-graphql/vite` defines (or with
- *    `capabilities: false`) retains 100% full default capabilities.
+ * 3. Direct `new Client()` / `createFlamme()` without `virtual:flamme/runtime` (and `capabilities:
+ *    false`) retains full default capabilities; unconfigured embedded objects preserve sibling
+ *    fields; and `@flamme-graphql/local` / `@flamme-graphql/nuxt` dependencies preserve snapshots.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +23,7 @@ import { gzipSync } from 'node:zlib';
 import vue from '@vitejs/plugin-vue';
 import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
+import { renderToString } from 'vue/server-renderer';
 
 import { flamme, type FlammePluginOptions } from '../src/index.js';
 
@@ -31,10 +33,16 @@ const RUNTIME_ENTRY = join(REPO_ROOT, 'packages/runtime/src/index.ts');
 const VUE_ENTRY = join(REPO_ROOT, 'packages/vue/src/index.ts');
 
 const BASE_SCHEMA = `
+type UserMeta {
+  front: String
+  back: String
+}
+
 type User {
   id: ID!
   name: String!
   bio: String
+  meta: UserMeta
 }
 
 type Post {
@@ -102,6 +110,7 @@ async function buildSpaFixture(params: {
   readonly pluginOptions?: FlammePluginOptions;
   readonly writeOutput?: boolean;
   readonly externalVue?: boolean;
+  readonly splitRuntimeVue?: boolean;
 }): Promise<BuiltBundleStats> {
   for (const [relPath, content] of Object.entries(params.files)) {
     const absPath = join(params.dir, relPath);
@@ -109,6 +118,7 @@ async function buildSpaFixture(params: {
     writeFileSync(absPath, content, 'utf8');
   }
   const external = params.externalVue === false ? [] : ['vue'];
+  const useManualChunk = params.splitRuntimeVue === true;
   const result = await build({
     root: params.dir,
     configFile: false,
@@ -141,22 +151,16 @@ async function buildSpaFixture(params: {
       outDir: 'dist',
       write: params.writeOutput === true,
       minify: true,
+      modulePreload: false,
       target: 'esnext',
-      ...(params.writeOutput === true
-        ? {
-            lib: {
-              entry: join(params.dir, 'src/main.ts'),
-              formats: ['es' as const],
-              fileName: () => 'entry.mjs',
-            },
-          }
-        : {}),
       rollupOptions: {
-        ...(params.writeOutput === true ? {} : { input: join(params.dir, 'src/main.ts') }),
-        external,
+        input: join(params.dir, 'src/main.ts'),
         ...(params.writeOutput === true
-          ? {}
-          : {
+          ? { preserveEntrySignatures: 'allow-extension' as const }
+          : {}),
+        external,
+        ...(useManualChunk
+          ? {
               output: {
                 manualChunks(id) {
                   const normalized = id.replaceAll('\\', '/');
@@ -169,7 +173,8 @@ async function buildSpaFixture(params: {
                   return undefined;
                 },
               },
-            }),
+            }
+          : {}),
       },
     },
   });
@@ -229,19 +234,39 @@ async function buildSpaFixture(params: {
   };
 }
 
-function callProbe(mod: unknown, name: string): Promise<unknown> {
+function callProbe(mod: unknown, name: string, ...args: unknown[]): Promise<unknown> {
   const fn: unknown = typeof mod === 'object' && mod !== null ? Reflect.get(mod, name) : undefined;
   if (typeof fn !== 'function') {
     throw new Error(`Built bundle did not export ${name}`);
   }
-  return Promise.resolve(Reflect.apply(fn, undefined, []));
+  return Promise.resolve(Reflect.apply(fn, undefined, args));
+}
+
+function mockSpaFetch(): Promise<Response> {
+  return Promise.resolve(
+    new Response(JSON.stringify({ data: { user: { id: '1', name: 'Ada' } } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }),
+  );
+}
+
+function isRenderableApp(value: unknown): value is Parameters<typeof renderToString>[0] {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof Reflect.get(value, 'use') === 'function' &&
+    typeof Reflect.get(value, 'mount') === 'function'
+  );
 }
 
 describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavior', () => {
-  it('ships <= 30 kB gz combined eager @flamme-graphql/runtime + @flamme-graphql/vue for a Vue 3 SPA with zero manual config', async () => {
+  it('ships <= 30 kB gz combined eager @flamme-graphql/runtime + @flamme-graphql/vue for a Vue 3 SPA and installs cleanly', async () => {
     await withProdDir('flamme-flm316-spa-', async (dir) => {
       const stats = await buildSpaFixture({
         dir,
+        writeOutput: true,
+        splitRuntimeVue: true,
         files: {
           'schema.graphql': BASE_SCHEMA,
           'src/UserCard.gql': 'fragment UserCard on User { id name }\n',
@@ -256,26 +281,26 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             "import UserQuery from './UserQuery.gql';",
             "import RenameUser from './RenameUser.gql';",
             "import UserCard from './UserCard.gql';",
-            'function boot(id: string) {',
-            '  const flammePlugin = createFlamme({',
-            "    fetch: createFetchTransport({ url: '/graphql' }),",
+            'export async function boot(fetchImpl?: typeof fetch) {',
+            '  const flammeApp = createFlamme({',
+            "    fetch: createFetchTransport({ url: '/graphql', ...(fetchImpl ? { fetch: fetchImpl } : {}) }),",
             '    keys: cacheKeys,',
             '    mergeTypes: cacheMerge,',
             '    defaultKeys,',
             '    scope: snapshotScope,',
             '  });',
+            "  await flammeApp.client.query(UserQuery, { variables: { id: '1' } });",
             '  const app = createApp({',
             '    setup() {',
-            '      const q = useQuery(UserQuery, () => ({ id }));',
+            "      const q = useQuery(UserQuery, () => ({ id: '1' }), { policy: 'CacheOnly' });",
             '      const m = useMutation(RenameUser);',
-            '      const f = useFragment(UserCard, () => q.data.value?.user);',
-            "      return () => h('div', [f.data.value?.name, m.fetching.value]);",
+            '      const f = useFragment(() => q.data.value?.user, UserCard);',
+            "      return () => h('div', [f.data.value?.name ?? 'missing', String(m.fetching.value)]);",
             '    },',
             '  });',
-            '  app.use(flammePlugin);',
-            '  return app;',
+            '  app.use(flammeApp.plugin);',
+            '  return { app, flammeApp, RenameUser, UserCard, UserQuery };',
             '}',
-            'Reflect.set(globalThis, "__flammeSpa316", boot);',
           ].join('\n'),
         },
       });
@@ -292,11 +317,24 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
         'packages/runtime/src/cache/lists-capability.ts',
         'packages/runtime/src/cache/page-store.ts',
         'packages/runtime/src/cache/optimistic-capability.ts',
+        'packages/runtime/src/cache/write-merge.ts',
         'packages/runtime/src/client-subscriptions.ts',
         'packages/runtime/src/client-window-refetch.ts',
       ]) {
         expect(stats.allModules.get(pruned) ?? 0).toBe(0);
       }
+
+      const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
+      const booted = await callProbe(mod, 'boot', mockSpaFetch);
+      if (typeof booted !== 'object' || booted === null) {
+        throw new Error('Expected booted app object');
+      }
+      const app: unknown = Reflect.get(booted, 'app');
+      if (!isRenderableApp(app)) {
+        throw new Error('Expected Vue App instance');
+      }
+      const html = await renderToString(app);
+      expect(html).toContain('Ada');
     });
   }, 60_000);
 
@@ -525,8 +563,44 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
     });
   }, 60_000);
 
-  it('auto-preserves snapshot capability when app source calls hydrate() and supports capabilities: false opt-out', async () => {
-    await withProdDir('flamme-flm316-snapshot-', async (dir) => {
+  it('preserves unconfigured embedded sibling fields, direct new Client() defaults without virtual:flamme/runtime, and integration-owned hydration', async () => {
+    await withProdDir('flamme-flm316-embedded-', async (dir) => {
+      const stats = await buildSpaFixture({
+        dir,
+        writeOutput: true,
+        files: {
+          'schema.graphql': BASE_SCHEMA,
+          'src/FullMeta.gql':
+            'query FullMeta($id: ID!) { user(id: $id) { id meta { front back } } }\n',
+          'src/FrontMeta.gql':
+            'query FrontMeta($id: ID!) { user(id: $id) { id meta { front } } }\n',
+          'src/main.ts': [
+            "import { createClient } from '@flamme-graphql/runtime';",
+            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
+            "import FullMeta from './FullMeta.gql';",
+            "import FrontMeta from './FrontMeta.gql';",
+            'export async function runProbe() {',
+            '  let step = 0;',
+            '  const client = createClient({',
+            '    fetch: async () => {',
+            '      step += 1;',
+            "      return step === 1 ? { data: { user: { id: '1', meta: { front: 'f', back: 'b' } } } } : { data: { user: { id: '1', meta: { front: 'f' } } } };",
+            '    },',
+            '    keys: cacheKeys,',
+            '    defaultKeys,',
+            '  });',
+            "  await client.query(FullMeta, { variables: { id: '1' } });",
+            "  await client.query(FrontMeta, { variables: { id: '1' }, policy: 'NetworkOnly' });",
+            "  return client.readQuery(FullMeta, { id: '1' }).data?.user?.meta ?? null;",
+            '}',
+          ].join('\n'),
+        },
+      });
+      const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
+      expect(await callProbe(mod, 'runProbe')).toEqual({ front: 'f', back: 'b' });
+    });
+
+    await withProdDir('flamme-flm316-direct-client-', async (dir) => {
       const stats = await buildSpaFixture({
         dir,
         writeOutput: true,
@@ -534,36 +608,49 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
           'schema.graphql': BASE_SCHEMA,
           'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
           'src/main.ts': [
-            "import { createClient } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
+            "import { Client } from '@flamme-graphql/runtime';",
             "import UserQuery from './UserQuery.gql';",
             'export async function runProbe() {',
-            '  const server = createClient({',
-            "    fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),",
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
+            '  const client = new Client({',
+            "    fetch: async () => ({ data: { user: { id: '1', name: 'Direct' } } }),",
             '  });',
-            "  await server.query(UserQuery, { variables: { id: '1' } });",
-            '  const json = server.cache.serializeJSON();',
-            '  const browser = createClient({',
-            '    fetch: async () => ({ data: {} }),',
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
-            '  });',
-            '  browser.cache.hydrateJSON(json);',
-            "  return { name: browser.readQuery(UserQuery, { id: '1' }).data?.user?.name ?? null };",
+            "  await client.query(UserQuery, { variables: { id: '1' } });",
+            '  const snap = client.serialize();',
+            '  const restored = new Client({ fetch: async () => ({ data: {} }) });',
+            '  restored.hydrate(snap);',
+            "  return { name: restored.readQuery(UserQuery, { id: '1' }).data?.user?.name ?? null };",
             '}',
           ].join('\n'),
         },
       });
-
       expect(stats.eagerModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBeGreaterThan(
         0,
       );
-
       const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
-      const outcome = await callProbe(mod, 'runProbe');
-      expect(outcome).toEqual({ name: 'Ada' });
+      expect(await callProbe(mod, 'runProbe')).toEqual({ name: 'Direct' });
+    });
+
+    await withProdDir('flamme-flm316-pkg-hydrate-', async (dir) => {
+      const stats = await buildSpaFixture({
+        dir,
+        files: {
+          'package.json': JSON.stringify({
+            name: 'local-consumer',
+            dependencies: { '@flamme-graphql/local': '0.0.0' },
+          }),
+          'schema.graphql': BASE_SCHEMA,
+          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+          'src/main.ts': [
+            "import { createClient } from '@flamme-graphql/runtime';",
+            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
+            "import UserQuery from './UserQuery.gql';",
+            'Reflect.set(globalThis, "__flammePkgHydrate", () => createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys }).query(UserQuery, { variables: { id: "1" } }));',
+          ].join('\n'),
+        },
+      });
+      expect(stats.eagerModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBeGreaterThan(
+        0,
+      );
     });
 
     await withProdDir('flamme-flm316-optout-', async (dir) => {
@@ -575,8 +662,9 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
           'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
           'src/main.ts': [
             "import { createClient } from '@flamme-graphql/runtime';",
+            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
             "import UserQuery from './UserQuery.gql';",
-            'Reflect.set(globalThis, "__flammeOptOut", () => createClient({ fetch: async () => ({ data: {} }) }).query(UserQuery, { variables: { id: "1" } }));',
+            'Reflect.set(globalThis, "__flammeOptOut", () => createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys }).query(UserQuery, { variables: { id: "1" } }));',
           ].join('\n'),
         },
       });

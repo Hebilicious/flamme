@@ -42,7 +42,8 @@ const SOURCE_SCAN_EXCLUDE = [
 ] as const;
 
 const SNAPSHOT_USAGE_RE =
-  /\b(?:hydrate|hydrateJSON|hydrateMissing|hydrateCache|hydrateCacheJSON|hydrateCacheMissing|serialize|serializeJSON|serializeChanges|hasSerializedChanges|serializeCache|serializeCacheJSON|serializeCacheChanges|hasSerializedCacheChanges|applyStreamDelta|applyStreamPatch|createSsrStream|trackSsrStreamList|snapshotCapability|createSSRApp|FLAMME_STATE|__FLAMME_STATE__)\b/u;
+  /\b(?:hydrate|hydrateJSON|hydrateMissing|hydrateCache|hydrateCacheJSON|hydrateCacheMissing|serialize|serializeJSON|serializeChanges|hasSerializedChanges|serializeCache|serializeCacheJSON|serializeCacheChanges|hasSerializedCacheChanges|applyStreamDelta|applyStreamPatch|createSsrStream|trackSsrStreamList|snapshotCapability|createSSRApp|createLocalStore|createLocal|FLAMME_STATE|__FLAMME_STATE__)\b|@flamme-graphql\/(?:local|nuxt)\b|\blocal\s*:/u;
+const VIRTUAL_RUNTIME_RE = /['"`](?:virtual:flamme\/runtime|\$flamme(?:\/runtime)?)['"`]/u;
 const WINDOW_REFETCH_USAGE_RE =
   /\b(?:refetchOnFocus|refetchOnWindowFocus|refetchOnReconnect|windowRefetchCapability)\b/u;
 const APQ_USAGE_RE =
@@ -103,13 +104,40 @@ export async function collectCompilerCapabilities(
   return manifests.length > 0 ? mergeProjectRuntimeCapabilities(manifests) : undefined;
 }
 
-/** Scans project source files for runtime-only capability usage (`snapshot`, `windowRefetch`, `apq`). */
+/** Checks whether `package.json` depends on an integration package that hydrates internally. */
+async function hasHydratingPackageDependency(projectDir: string): Promise<boolean> {
+  const raw = await readFile(join(projectDir, 'package.json'), 'utf8').catch(() => undefined);
+  if (raw === undefined) {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return false;
+    }
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies']) {
+      const bag: unknown = Reflect.get(parsed, field);
+      if (typeof bag === 'object' && bag !== null) {
+        if ('@flamme-graphql/nuxt' in bag || '@flamme-graphql/local' in bag) {
+          return true;
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/** Scans project source files for runtime-only capability usage (`snapshot`, `windowRefetch`, `apq`) and `virtual:flamme/runtime` imports. */
 async function detectSourceCapabilities(config: ResolvedConfig): Promise<{
+  readonly usesVirtualRuntime: boolean;
   readonly snapshot: boolean;
   readonly windowRefetch: boolean;
   readonly apq: boolean;
 }> {
-  let snapshot = false;
+  let usesVirtualRuntime = false;
+  let snapshot = await hasHydratingPackageDependency(config.projectDir);
   let windowRefetch = false;
   let apq = false;
   const exclude = [...SOURCE_SCAN_EXCLUDE, ...config.exclude];
@@ -121,13 +149,16 @@ async function detectSourceCapabilities(config: ResolvedConfig): Promise<{
     'flamme.config.ts',
   );
   for (const entry of files) {
-    if (snapshot && windowRefetch && apq) {
+    if (usesVirtualRuntime && snapshot && windowRefetch && apq) {
       break;
     }
     // oxlint-disable-next-line eslint/no-await-in-loop -- early-exit short-circuit scan
     const text = await readFile(entry.absolute, 'utf8').catch(() => undefined);
     if (text === undefined) {
       continue;
+    }
+    if (!usesVirtualRuntime && VIRTUAL_RUNTIME_RE.test(text)) {
+      usesVirtualRuntime = true;
     }
     if (!snapshot && SNAPSHOT_USAGE_RE.test(text)) {
       snapshot = true;
@@ -139,7 +170,7 @@ async function detectSourceCapabilities(config: ResolvedConfig): Promise<{
       apq = true;
     }
   }
-  return { snapshot, windowRefetch, apq };
+  return { usesVirtualRuntime, snapshot, windowRefetch, apq };
 }
 
 /** Resolves the effective `FLAMME_CAP_*` Vite `define` map for a browser production build. */
@@ -157,9 +188,14 @@ export async function resolveBuildCapabilityDefines(params: {
     return {};
   }
   const sourceCaps = await detectSourceCapabilities(params.config);
+  if (!sourceCaps.usesVirtualRuntime && params.option === undefined) {
+    return {};
+  }
   const effective: BuildRuntimeCapabilities = {
     ...compilerCaps,
-    ...sourceCaps,
+    snapshot: sourceCaps.snapshot,
+    windowRefetch: sourceCaps.windowRefetch,
+    apq: sourceCaps.apq,
     ...params.option,
   };
   const defines: Record<string, string> = {};

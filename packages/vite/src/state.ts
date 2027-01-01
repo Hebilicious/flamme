@@ -32,6 +32,17 @@ export type PreparationState =
   | { readonly status: 'preparing'; readonly promise: Promise<void> }
   | { readonly status: 'ready' };
 
+/** Explicit lifecycle state for early browser-build preparation in `config()`. */
+export type BuildPreparationState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'ready'; readonly root: string; readonly warnings: readonly string[] }
+  | {
+      readonly status: 'failed';
+      readonly root: string;
+      readonly warnings: readonly string[];
+      readonly error: unknown;
+    };
+
 /** Shared plugin state, created by {@link createPluginState}. */
 export interface PluginState {
   /** The user's plugin options. */
@@ -86,12 +97,8 @@ export interface PluginState {
   injectedRuntimeDir: string | undefined;
   /** Lazy preparation lifecycle for serve hosts without `configureServer` (such as Vitest). */
   lazyPreparation: PreparationState;
-  /** `true` when browser build `config()` already ran codegen to resolve capability defines. */
-  buildPrepared: boolean;
-  /** Warnings captured during early `config()` preparation, replayed in `buildStart`. */
-  pendingWarnings: string[];
-  /** Error thrown during early `config()` preparation, rethrown in `buildStart`. */
-  pendingPrepareError: unknown;
+  /** Early browser-build preparation state, scoped to the root it prepared for. */
+  buildPreparation: BuildPreparationState;
 }
 
 /** Creates the shared state for one `flamme()` call. */
@@ -119,9 +126,7 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     runner: undefined,
     injectedRuntimeDir: undefined,
     lazyPreparation: { status: 'idle' },
-    buildPrepared: false,
-    pendingWarnings: [],
-    pendingPrepareError: undefined,
+    buildPreparation: { status: 'idle' },
   };
 }
 

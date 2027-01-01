@@ -3671,12 +3671,13 @@ fn named_input_type(type_str: &str) -> &str {
 
 fn scan_selection_capabilities(
     selection: &SubscriptionSelection,
+    schema: &SchemaIndex,
     caps: &mut ProjectRuntimeCapabilities,
 ) {
     if !selection.abstract_fields.is_empty() {
         caps.abstract_types = true;
         for branch in selection.abstract_fields.values() {
-            scan_selection_capabilities(branch, caps);
+            scan_selection_capabilities(branch, schema, caps);
         }
     }
     if !selection.fragment_aliases.is_empty() {
@@ -3745,14 +3746,17 @@ fn scan_selection_capabilities(
             caps.directives = true;
         }
         if let Some(sub) = &field.selection {
-            scan_selection_capabilities(sub, caps);
+            if schema.is_embedded(&field.type_name) {
+                caps.embedded_merge = true;
+            }
+            scan_selection_capabilities(sub, schema, caps);
         }
         if let Some(branches) = &field.abstract_fields {
             if !branches.is_empty() {
                 caps.abstract_types = true;
             }
             for branch in branches.values() {
-                scan_selection_capabilities(branch, caps);
+                scan_selection_capabilities(branch, schema, caps);
             }
         }
     }
@@ -3761,6 +3765,7 @@ fn scan_selection_capabilities(
 /// Analyzes every compiled document and config entry to detect which runtime capabilities are used.
 pub fn detect_runtime_capabilities(
     documents: &[IrDocument],
+    schema: &SchemaIndex,
     config: &RustConfig,
 ) -> ProjectRuntimeCapabilities {
     let mut caps = ProjectRuntimeCapabilities {
@@ -3814,9 +3819,9 @@ pub fn detect_runtime_capabilities(
         {
             caps.uploads = true;
         }
-        scan_selection_capabilities(&document.selection, &mut caps);
+        scan_selection_capabilities(&document.selection, schema, &mut caps);
         for (_, selection) in &document.fragment_selections {
-            scan_selection_capabilities(selection, &mut caps);
+            scan_selection_capabilities(selection, schema, &mut caps);
         }
     }
     caps
@@ -3835,7 +3840,7 @@ pub fn emit_runtime_index_for_documents(
 ) -> String {
     let keys = emitted_cache_keys(schema, config);
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
-    let caps = detect_runtime_capabilities(documents, config);
+    let caps = detect_runtime_capabilities(documents, schema, config);
     let mut runtime_scalars: Vec<(&str, &crate::config::ScalarConfig)> = config
         .scalars
         .iter()

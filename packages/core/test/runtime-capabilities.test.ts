@@ -2,9 +2,9 @@
 /**
  * Compiler capability manifest detection tests for FLM-316.
  *
- * Verifies that `crates/flamme-core/src/emit.rs` emits accurate `runtimeCapabilities` and
- * `capabilities` wiring in `.flamme/runtime/index.ts` based on the actual directives, document
- * kinds, and config options present in the compiled project.
+ * Verifies that `crates/flamme-core/src/emit.rs` emits accurate `runtimeCapabilities` flags in
+ * `.flamme/runtime/index.ts` for every directive, document kind, embedded composite selection, and
+ * config entry, and imports only the corresponding capability hooks.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -19,14 +19,16 @@ import { compileFixture } from './harness.js';
 const BASE_SCHEMA = `
 scalar Upload
 
-interface Node {
-  id: ID!
+type UserMeta {
+  front: String
+  back: String
 }
 
 type User {
   id: ID!
   name: String!
   bio: String
+  meta: UserMeta
   posts(first: Int, after: String): PostConnection!
 }
 
@@ -84,8 +86,20 @@ async function compileDocs(
   }
 }
 
+function importedCapabilityNames(runtimeIndex: string): readonly string[] {
+  const match = /import\s*\{([^}]+)\}\s*from\s*'@flamme-graphql\/runtime'/u.exec(runtimeIndex);
+  if (match === null) {
+    return [];
+  }
+  return (match[1] ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !part.startsWith('type '))
+    .toSorted();
+}
+
 describe('FLM-316: compiler-detected runtime capability manifest', () => {
-  it('emits all-false capabilities and empty hook wiring for a plain query+mutation+fragment project', async () => {
+  it('emits all-false capabilities and no value capability imports for a plain query+mutation+fragment project', async () => {
     const runtimeIndex = await compileDocs({
       'src/UserCard.gql': 'fragment UserCard on User { id name }',
       'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { ...UserCard } }',
@@ -94,12 +108,7 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
     });
 
     expect(parseRuntimeCapabilities(runtimeIndex)).toEqual(EMPTY_PROJECT_RUNTIME_CAPABILITIES);
-    expect(runtimeIndex).toContain(
-      "import type { RuntimeCapabilities } from '@flamme-graphql/runtime'",
-    );
-    expect(runtimeIndex).toContain(
-      'export const capabilities: RuntimeCapabilities = /* @__PURE__ */ Object.freeze({})',
-    );
+    expect(importedCapabilityNames(runtimeIndex)).toEqual([]);
   });
 
   it('enables only loadingCapability when a document uses @loading', async () => {
@@ -112,11 +121,7 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
       ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
       loading: true,
     });
-    expect(runtimeIndex).toContain('loadingCapability');
-    expect(runtimeIndex).toContain('loading: loadingCapability,');
-    expect(runtimeIndex).not.toContain('deferReadCapability');
-    expect(runtimeIndex).not.toContain('pagesCapability');
-    expect(runtimeIndex).not.toContain('requiredReadCapability');
+    expect(importedCapabilityNames(runtimeIndex)).toEqual(['loadingCapability']);
   });
 
   it('enables only defer capabilities when a document uses @defer', async () => {
@@ -130,14 +135,13 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
       ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
       defer: true,
     });
-    expect(runtimeIndex).toContain('clientDeferCapability');
-    expect(runtimeIndex).toContain('deferReadCapability');
-    expect(runtimeIndex).not.toContain('loadingCapability');
-    expect(runtimeIndex).not.toContain('pagesCapability');
-    expect(runtimeIndex).not.toContain('requiredReadCapability');
+    expect(importedCapabilityNames(runtimeIndex)).toEqual([
+      'clientDeferCapability',
+      'deferReadCapability',
+    ]);
   });
 
-  it('enables only pagination capabilities when a document uses @paginate', async () => {
+  it('enables pagination and embedded merge capabilities when a document paginates an embedded connection', async () => {
     const runtimeIndex = await compileDocs({
       'src/PostsQuery.gql':
         'query PostsQuery { posts(first: 10) @paginate { edges { node { id title } } } }',
@@ -145,13 +149,26 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
 
     expect(parseRuntimeCapabilities(runtimeIndex)).toEqual({
       ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
+      embeddedMerge: true,
       paginate: true,
     });
-    expect(runtimeIndex).toContain('clientPagesCapability');
-    expect(runtimeIndex).toContain('pagesCapability');
-    expect(runtimeIndex).not.toContain('loadingCapability');
-    expect(runtimeIndex).not.toContain('deferReadCapability');
-    expect(runtimeIndex).not.toContain('requiredReadCapability');
+    expect(importedCapabilityNames(runtimeIndex)).toEqual([
+      'clientPagesCapability',
+      'embeddedMergeCapability',
+      'pagesCapability',
+    ]);
+  });
+
+  it('enables embeddedMerge when any document selects an unconfigured embedded composite object', async () => {
+    const runtimeIndex = await compileDocs({
+      'src/UserMeta.gql': 'query UserMeta($id: ID!) { user(id: $id) { id meta { front back } } }',
+    });
+
+    expect(parseRuntimeCapabilities(runtimeIndex)).toEqual({
+      ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
+      embeddedMerge: true,
+    });
+    expect(importedCapabilityNames(runtimeIndex)).toEqual(['embeddedMergeCapability']);
   });
 
   it('enables only requiredReadCapability when a document uses @required', async () => {
@@ -163,11 +180,7 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
       ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
       required: true,
     });
-    expect(runtimeIndex).toContain('requiredReadCapability');
-    expect(runtimeIndex).toContain('required: requiredReadCapability,');
-    expect(runtimeIndex).not.toContain('loadingCapability');
-    expect(runtimeIndex).not.toContain('deferReadCapability');
-    expect(runtimeIndex).not.toContain('pagesCapability');
+    expect(importedCapabilityNames(runtimeIndex)).toEqual(['requiredReadCapability']);
   });
 
   it('detects @list, subscriptions, Upload inputs, directives, and @as aliases independently', async () => {
@@ -190,13 +203,17 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
     expect(parseRuntimeCapabilities(runtimeIndex)).toEqual({
       ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
       directives: true,
+      embeddedMerge: true,
       fragmentAliases: true,
       lists: true,
       subscriptions: true,
       uploads: true,
     });
-    expect(runtimeIndex).toContain('listsCapability');
-    expect(runtimeIndex).toContain('clientSubscriptionsCapability');
+    expect(importedCapabilityNames(runtimeIndex)).toEqual([
+      'clientSubscriptionsCapability',
+      'embeddedMergeCapability',
+      'listsCapability',
+    ]);
   });
 
   it('merges per-client manifests with logical OR', () => {
