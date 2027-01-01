@@ -18,10 +18,10 @@ use std::sync::OnceLock;
 
 use flamme_core::graphql::ast;
 use flamme_core::graphql::{
-    parse_document, parse_type, parse_type_system_document, print_document, print_type_node,
-    print_value, Definition,
+    Definition, parse_document, parse_type, parse_type_system_document, print_document,
+    print_type_node, print_value,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// The fixture directory.
 fn fixtures() -> PathBuf {
@@ -45,7 +45,11 @@ fn fixture_dir(directory: &str) -> Vec<Fixture> {
     entries
         .into_iter()
         .map(|entry| Fixture {
-            name: entry.file_name().expect("file name").to_string_lossy().into_owned(),
+            name: entry
+                .file_name()
+                .expect("file name")
+                .to_string_lossy()
+                .into_owned(),
             text: std::fs::read_to_string(&entry)
                 .unwrap_or_else(|error| panic!("read {}: {error}", entry.display())),
         })
@@ -56,8 +60,8 @@ fn fixture_dir(directory: &str) -> Vec<Fixture> {
 fn report() -> &'static Value {
     static REPORT: OnceLock<Value> = OnceLock::new();
     REPORT.get_or_init(|| {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/frozen/graphql_frontend.json");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/frozen/graphql_frontend.json");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("{} is missing: {error}", path.display()));
         serde_json::from_str(&text).expect("the frozen report is JSON")
@@ -66,13 +70,19 @@ fn report() -> &'static Value {
 
 /// One report section, keyed by fixture name.
 fn section(name: &str) -> &'static serde_json::Map<String, Value> {
-    report().get(name).and_then(Value::as_object).unwrap_or_else(|| panic!("report section {name}"))
+    report()
+        .get(name)
+        .and_then(Value::as_object)
+        .unwrap_or_else(|| panic!("report section {name}"))
 }
 
 /// The section's entry for a fixture, failing loudly when the names disagree.
 fn entry(section_name: &str, fixture: &Fixture) -> &'static Value {
     section(section_name).get(&fixture.name).unwrap_or_else(|| {
-        panic!("the frozen report has no {section_name} entry for {}", fixture.name)
+        panic!(
+            "the frozen report has no {section_name} entry for {}",
+            fixture.name
+        )
     })
 }
 
@@ -98,7 +108,10 @@ fn fixture_entries(section_name: &str, directory: &str) -> Vec<(Fixture, &'stati
 /// `{ message, line, column }` of a frozen syntax error.
 fn frozen_error(value: &Value) -> (String, i64, i64) {
     let error = value.get("error").expect("an error field");
-    assert!(!error.is_null(), "graphql-js accepted a fixture this test expects it to reject");
+    assert!(
+        !error.is_null(),
+        "graphql-js accepted a fixture this test expects it to reject"
+    );
     (
         error["message"].as_str().expect("message").to_string(),
         error["line"].as_i64().expect("line"),
@@ -133,7 +146,11 @@ fn printed_documents_round_trip() {
         let document = parse_document(&first)
             .unwrap_or_else(|error| panic!("{}: reparse: {error}", fixture.name));
         let second = print_document(&document);
-        assert_eq!(first, second, "{} is not stable under a round trip", fixture.name);
+        assert_eq!(
+            first, second,
+            "{} is not stable under a round trip",
+            fixture.name
+        );
         assert_eq!(
             second,
             expected["reprinted"].as_str().expect("reprinted"),
@@ -173,8 +190,8 @@ fn type_references_print_like_graphql_js() {
             fixture.name,
             expected["error"]
         );
-        let type_node = parse_type(&fixture.text)
-            .unwrap_or_else(|error| panic!("{}: {error}", fixture.name));
+        let type_node =
+            parse_type(&fixture.text).unwrap_or_else(|error| panic!("{}: {error}", fixture.name));
         assert_eq!(
             print_type_node(&type_node),
             expected["printed"].as_str().expect("printed"),
@@ -262,7 +279,11 @@ fn named(kind: &str, description: &Option<String>, name: Option<&str>) -> Value 
 fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
     match definition {
         ast::TypeSystemDefinition::Schema(node) => {
-            let kind = if node.is_extension { "SchemaExtension" } else { "SchemaDefinition" };
+            let kind = if node.is_extension {
+                "SchemaExtension"
+            } else {
+                "SchemaDefinition"
+            };
             json!({
                 "kind": kind,
                 "description": description_of(&node.description),
@@ -281,7 +302,11 @@ fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
         ast::TypeSystemDefinition::Type(node) => {
             let (kind, description, name, interfaces, directives, fields) = match node {
                 ast::TypeDefinition::Scalar(node) => (
-                    if node.is_extension { "ScalarTypeExtension" } else { "ScalarTypeDefinition" },
+                    if node.is_extension {
+                        "ScalarTypeExtension"
+                    } else {
+                        "ScalarTypeDefinition"
+                    },
                     &node.description,
                     &node.name,
                     None,
@@ -289,7 +314,11 @@ fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
                     None,
                 ),
                 ast::TypeDefinition::Object(node) => (
-                    if node.is_extension { "ObjectTypeExtension" } else { "ObjectTypeDefinition" },
+                    if node.is_extension {
+                        "ObjectTypeExtension"
+                    } else {
+                        "ObjectTypeDefinition"
+                    },
                     &node.description,
                     &node.name,
                     Some(&node.interfaces),
@@ -309,7 +338,11 @@ fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
                     Some(FieldList::Fields(&node.fields)),
                 ),
                 ast::TypeDefinition::Union(node) => (
-                    if node.is_extension { "UnionTypeExtension" } else { "UnionTypeDefinition" },
+                    if node.is_extension {
+                        "UnionTypeExtension"
+                    } else {
+                        "UnionTypeDefinition"
+                    },
                     &node.description,
                     &node.name,
                     None,
@@ -317,7 +350,11 @@ fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
                     Some(FieldList::UnionTypes(&node.types)),
                 ),
                 ast::TypeDefinition::Enum(node) => (
-                    if node.is_extension { "EnumTypeExtension" } else { "EnumTypeDefinition" },
+                    if node.is_extension {
+                        "EnumTypeExtension"
+                    } else {
+                        "EnumTypeDefinition"
+                    },
                     &node.description,
                     &node.name,
                     None,
@@ -339,8 +376,12 @@ fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
             };
             let mut shape = named(kind, description, Some(&name.value));
             if let Some(interfaces) = interfaces {
-                shape["interfaces"] =
-                    json!(interfaces.iter().map(|node| &node.name.value).collect::<Vec<_>>());
+                shape["interfaces"] = json!(
+                    interfaces
+                        .iter()
+                        .map(|node| &node.name.value)
+                        .collect::<Vec<_>>()
+                );
             }
             shape["directives"] = directives_of(directives);
             match fields {
@@ -349,17 +390,20 @@ fn definition_shape(definition: &ast::TypeSystemDefinition) -> Value {
                         Value::Array(fields.iter().map(field_shape).collect::<Vec<Value>>());
                 }
                 Some(FieldList::UnionTypes(types)) => {
-                    shape["types"] =
-                        json!(types.iter().map(|node| &node.name.value).collect::<Vec<_>>());
+                    shape["types"] = json!(
+                        types
+                            .iter()
+                            .map(|node| &node.name.value)
+                            .collect::<Vec<_>>()
+                    );
                 }
                 Some(FieldList::EnumValues(values)) => {
                     shape["values"] =
                         Value::Array(values.iter().map(enum_value_shape).collect::<Vec<Value>>());
                 }
                 Some(FieldList::InputFields(fields)) => {
-                    shape["fields"] = Value::Array(
-                        fields.iter().map(input_value_shape).collect::<Vec<Value>>(),
-                    );
+                    shape["fields"] =
+                        Value::Array(fields.iter().map(input_value_shape).collect::<Vec<Value>>());
                 }
                 None => {}
             }
@@ -418,7 +462,12 @@ fn locations_match_the_frozen_report_in_utf16_units() {
         let document = parse_document(&fixture.text)
             .unwrap_or_else(|error| panic!("{}: {error}", fixture.name));
         let locs = collect_locs(&document);
-        assert_eq!(Value::Array(locs), expected["locs"], "{}: locations", fixture.name);
+        assert_eq!(
+            Value::Array(locs),
+            expected["locs"],
+            "{}: locations",
+            fixture.name
+        );
         assert_eq!(
             print_document(&document),
             expected["printed"].as_str().expect("printed"),
@@ -438,19 +487,32 @@ fn collect_locs(document: &ast::Document) -> Vec<Value> {
                 push_loc(
                     &mut out,
                     "OperationDefinition",
-                    node.name.as_ref().map(|name| name.value.clone()).unwrap_or_default(),
+                    node.name
+                        .as_ref()
+                        .map(|name| name.value.clone())
+                        .unwrap_or_default(),
                     node.loc,
                 );
                 for variable_definition in &node.variable_definitions {
                     collect_variable_definition(variable_definition, &mut out);
                 }
                 for directive in &node.directives {
-                    push_loc(&mut out, "Directive", directive.name.value.clone(), directive.loc);
+                    push_loc(
+                        &mut out,
+                        "Directive",
+                        directive.name.value.clone(),
+                        directive.loc,
+                    );
                 }
                 collect_selection_set(&node.selection_set, &mut out);
             }
             ast::Definition::Fragment(node) => {
-                push_loc(&mut out, "FragmentDefinition", node.name.value.clone(), node.loc);
+                push_loc(
+                    &mut out,
+                    "FragmentDefinition",
+                    node.name.value.clone(),
+                    node.loc,
+                );
                 push_loc(
                     &mut out,
                     "NamedType",
@@ -458,7 +520,12 @@ fn collect_locs(document: &ast::Document) -> Vec<Value> {
                     node.type_condition.loc,
                 );
                 for directive in &node.directives {
-                    push_loc(&mut out, "Directive", directive.name.value.clone(), directive.loc);
+                    push_loc(
+                        &mut out,
+                        "Directive",
+                        directive.name.value.clone(),
+                        directive.loc,
+                    );
                 }
                 collect_selection_set(&node.selection_set, &mut out);
             }
@@ -473,13 +540,28 @@ fn collect_locs(document: &ast::Document) -> Vec<Value> {
 /// One `VariableDefinition` and everything under it.
 fn collect_variable_definition(node: &ast::VariableDefinition, out: &mut Vec<Value>) {
     push_loc(out, "VariableDefinition", String::new(), node.loc);
-    push_loc(out, "Variable", node.variable.name.value.clone(), node.variable.loc);
-    push_loc(out, node.type_node.kind(), print_type_node(&node.type_node), node.type_node.loc());
+    push_loc(
+        out,
+        "Variable",
+        node.variable.name.value.clone(),
+        node.variable.loc,
+    );
+    push_loc(
+        out,
+        node.type_node.kind(),
+        print_type_node(&node.type_node),
+        node.type_node.loc(),
+    );
     if let Some(default_value) = &node.default_value {
         collect_value(default_value, out);
     }
     for directive in &node.directives {
-        push_loc(out, "Directive", directive.name.value.clone(), directive.loc);
+        push_loc(
+            out,
+            "Directive",
+            directive.name.value.clone(),
+            directive.loc,
+        );
     }
 }
 
@@ -495,7 +577,12 @@ fn collect_selection_set(node: &ast::SelectionSet, out: &mut Vec<Value>) {
                     collect_value(&argument.value, out);
                 }
                 for directive in &node.directives {
-                    push_loc(out, "Directive", directive.name.value.clone(), directive.loc);
+                    push_loc(
+                        out,
+                        "Directive",
+                        directive.name.value.clone(),
+                        directive.loc,
+                    );
                 }
                 if let Some(selection_set) = &node.selection_set {
                     collect_selection_set(selection_set, out);
@@ -504,7 +591,12 @@ fn collect_selection_set(node: &ast::SelectionSet, out: &mut Vec<Value>) {
             ast::Selection::FragmentSpread(node) => {
                 push_loc(out, "FragmentSpread", node.name.value.clone(), node.loc);
                 for directive in &node.directives {
-                    push_loc(out, "Directive", directive.name.value.clone(), directive.loc);
+                    push_loc(
+                        out,
+                        "Directive",
+                        directive.name.value.clone(),
+                        directive.loc,
+                    );
                 }
             }
             ast::Selection::InlineFragment(node) => {
@@ -515,7 +607,12 @@ fn collect_selection_set(node: &ast::SelectionSet, out: &mut Vec<Value>) {
                     .unwrap_or_default();
                 push_loc(out, "InlineFragment", label, node.loc);
                 for directive in &node.directives {
-                    push_loc(out, "Directive", directive.name.value.clone(), directive.loc);
+                    push_loc(
+                        out,
+                        "Directive",
+                        directive.name.value.clone(),
+                        directive.loc,
+                    );
                 }
                 collect_selection_set(&node.selection_set, out);
             }
@@ -533,7 +630,12 @@ fn collect_value(value: &ast::Value, out: &mut Vec<Value>) {
             push_loc(out, "StringValue", value.clone(), *loc);
         }
         ast::Value::BooleanValue { value, loc } => {
-            push_loc(out, "BooleanValue", if *value { "true" } else { "false" }.to_string(), *loc);
+            push_loc(
+                out,
+                "BooleanValue",
+                if *value { "true" } else { "false" }.to_string(),
+                *loc,
+            );
         }
         ast::Value::NullValue { loc } => push_loc(out, "NullValue", String::new(), *loc),
         ast::Value::EnumValue { value, loc } => push_loc(out, "EnumValue", value.clone(), *loc),
@@ -610,7 +712,10 @@ fn the_executable_entry_point_parses_what_the_pipeline_rejects() {
 fn descriptions_on_executable_definitions_round_trip() {
     let source = "\"a described query\" query Q { a }";
     let document = parse_document(source).expect("parses");
-    assert_eq!(print_document(&document), "\"a described query\"\nquery Q {\n  a\n}");
+    assert_eq!(
+        print_document(&document),
+        "\"a described query\"\nquery Q {\n  a\n}"
+    );
 
     let source = "query Q($doc: String = a \"\"\"\n  desc\n\"\"\" $y: Int = 1) { a }";
     let document = parse_document(source).expect("parses");

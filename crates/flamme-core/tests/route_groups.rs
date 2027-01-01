@@ -10,9 +10,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use flamme_core::RustConfig;
 use flamme_core::offsets::to_posix;
 use flamme_core::request::{CompileOptions, CompileRequest, SchemaInput};
-use flamme_core::RustConfig;
 
 /// A schema with one keyed type, so the queries below compile cleanly.
 const SCHEMA: &str = "type Query {\n  species(id: Int!): Species\n}\n\ntype Species {\n  id: ID!\n  name: String!\n}\n";
@@ -21,7 +21,8 @@ const SCHEMA: &str = "type Query {\n  species(id: Int!): Species\n}\n\ntype Spec
 const PAGE: &str = "query Info($id: Int! = 1) {\n  species(id: $id) {\n    id\n  }\n}\n";
 
 /// A second selection, written the way the group form wrote it.
-const GROUP_PAGE: &str = "query SpeciesTypes($id: Int! = 1) {\n  species(id: $id) {\n    name\n  }\n}\n";
+const GROUP_PAGE: &str =
+    "query SpeciesTypes($id: Int! = 1) {\n  species(id: $id) {\n    name\n  }\n}\n";
 
 /// A scratch project with a page, its document and the files one test adds.
 fn scratch(name: &str, files: &[(&str, &str)]) -> PathBuf {
@@ -52,7 +53,10 @@ fn request(root: &Path) -> CompileRequest {
             include: vec!["src/**/*".into()],
             ..RustConfig::default()
         },
-        schema: SchemaInput { sdl: SCHEMA.into(), file: "server/schema.graphql".into() },
+        schema: SchemaInput {
+            sdl: SCHEMA.into(),
+            file: "server/schema.graphql".into(),
+        },
         files: None,
         options: CompileOptions::default(),
         persisted_committed: None,
@@ -64,14 +68,22 @@ fn request(root: &Path) -> CompileRequest {
 
 /// Every diagnostic code of one response, in order.
 fn codes(response: &flamme_core::CompileResponse) -> Vec<&str> {
-    response.diagnostics.iter().map(|diagnostic| diagnostic.code.as_str()).collect()
+    response
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.code.as_str())
+        .collect()
 }
 
 /// The `FLM1050` diagnostics of one response.
 fn group_diagnostics(
     response: &flamme_core::CompileResponse,
 ) -> Vec<&flamme_core::diagnostics::Diagnostic> {
-    response.diagnostics.iter().filter(|diagnostic| diagnostic.code == "FLM1050").collect()
+    response
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "FLM1050")
+        .collect()
 }
 
 /// A page document directly inside a parenthesised directory is `FLM1050`, at
@@ -81,22 +93,47 @@ fn a_page_document_inside_a_group_is_flm1050() {
     let root = scratch(
         "document",
         &[
-            ("src/pages/[[id]].vue", "<template><RouterView /></template>\n"),
+            (
+                "src/pages/[[id]].vue",
+                "<template><RouterView /></template>\n",
+            ),
             ("src/pages/[[id]]/+page.gql", PAGE),
             ("src/pages/[[id]]/(types)/+page.gql", GROUP_PAGE),
         ],
     );
     let response = flamme_core::compile_project(&request(&root));
-    assert_eq!(codes(&response), vec!["FLM1050"], "the group document is the only error");
+    assert_eq!(
+        codes(&response),
+        vec!["FLM1050"],
+        "the group document is the only error"
+    );
     let diagnostic = group_diagnostics(&response)[0];
-    assert_eq!(diagnostic.location.file, "src/pages/[[id]]/(types)/+page.gql");
-    assert_eq!((diagnostic.location.line, diagnostic.location.column), (1, 1));
+    assert_eq!(
+        diagnostic.location.file,
+        "src/pages/[[id]]/(types)/+page.gql"
+    );
+    assert_eq!(
+        (diagnostic.location.line, diagnostic.location.column),
+        (1, 1)
+    );
     let message = &diagnostic.message;
-    assert!(message.contains("src/pages/[[id]]/(types)/+page.gql"), "names the file: {message}");
-    assert!(message.contains("(types)"), "names the group directory: {message}");
+    assert!(
+        message.contains("src/pages/[[id]]/(types)/+page.gql"),
+        "names the file: {message}"
+    );
+    assert!(
+        message.contains("(types)"),
+        "names the group directory: {message}"
+    );
     let hint = diagnostic.hint.as_deref().expect("a hint");
-    assert!(hint.contains("useFragment"), "the hint names the fragment replacement: {hint}");
-    assert!(hint.contains("useQuery"), "the hint names the component-owned query: {hint}");
+    assert!(
+        hint.contains("useFragment"),
+        "the hint names the fragment replacement: {hint}"
+    );
+    assert!(
+        hint.contains("useQuery"),
+        "the hint names the component-owned query: {hint}"
+    );
     dispose(&root);
 }
 
@@ -107,9 +144,15 @@ fn a_page_component_inside_a_group_is_flm1050() {
     let root = scratch(
         "component",
         &[
-            ("src/pages/[[id]].vue", "<template><RouterView /></template>\n"),
+            (
+                "src/pages/[[id]].vue",
+                "<template><RouterView /></template>\n",
+            ),
             ("src/pages/[[id]]/+page.gql", PAGE),
-            ("src/pages/[[id]]/(types)/+page.vue", "<template><ul /></template>\n"),
+            (
+                "src/pages/[[id]]/(types)/+page.vue",
+                "<template><ul /></template>\n",
+            ),
         ],
     );
     let response = flamme_core::compile_project(&request(&root));
@@ -127,7 +170,10 @@ fn a_page_module_inside_a_group_is_flm1050() {
     let root = scratch(
         "module",
         &[
-            ("src/pages/[[id]].vue", "<template><RouterView /></template>\n"),
+            (
+                "src/pages/[[id]].vue",
+                "<template><RouterView /></template>\n",
+            ),
             ("src/pages/[[id]]/+page.gql", PAGE),
             (
                 "src/pages/[[id]]/(types)/+page.ts",
@@ -137,7 +183,10 @@ fn a_page_module_inside_a_group_is_flm1050() {
     );
     let response = flamme_core::compile_project(&request(&root));
     assert_eq!(codes(&response), vec!["FLM1050"]);
-    assert_eq!(group_diagnostics(&response)[0].location.file, "src/pages/[[id]]/(types)/+page.ts");
+    assert_eq!(
+        group_diagnostics(&response)[0].location.file,
+        "src/pages/[[id]]/(types)/+page.ts"
+    );
     dispose(&root);
 }
 
@@ -148,19 +197,48 @@ fn a_group_may_declare_a_layout_and_hold_pages_below_it() {
     let root = scratch(
         "layout",
         &[
-            ("src/pages/+layout.vue", "<template><RouterView /></template>\n"),
-            ("src/pages/index.vue", "<template><h1>Home</h1></template>\n"),
-            ("src/pages/(shell)/+layout.vue", "<template><main><slot /></main></template>\n"),
-            ("src/pages/(shell)/+layout.gql", "query Chrome {\n  species(id: 1) {\n    id\n  }\n}\n"),
-            ("src/pages/(shell)/about/+page.vue", "<template><h1>About</h1></template>\n"),
-            ("src/pages/(shell)/about/+page.gql", "query About {\n  species(id: 2) {\n    id\n  }\n}\n"),
+            (
+                "src/pages/+layout.vue",
+                "<template><RouterView /></template>\n",
+            ),
+            (
+                "src/pages/index.vue",
+                "<template><h1>Home</h1></template>\n",
+            ),
+            (
+                "src/pages/(shell)/+layout.vue",
+                "<template><main><slot /></main></template>\n",
+            ),
+            (
+                "src/pages/(shell)/+layout.gql",
+                "query Chrome {\n  species(id: 1) {\n    id\n  }\n}\n",
+            ),
+            (
+                "src/pages/(shell)/about/+page.vue",
+                "<template><h1>About</h1></template>\n",
+            ),
+            (
+                "src/pages/(shell)/about/+page.gql",
+                "query About {\n  species(id: 2) {\n    id\n  }\n}\n",
+            ),
         ],
     );
     let response = flamme_core::compile_project(&request(&root));
-    assert_eq!(codes(&response), Vec::<&str>::new(), "a group layout is legal");
-    let mut names: Vec<&str> =
-        response.artifacts.iter().map(|artifact| artifact.name.as_str()).collect();
+    assert_eq!(
+        codes(&response),
+        Vec::<&str>::new(),
+        "a group layout is legal"
+    );
+    let mut names: Vec<&str> = response
+        .artifacts
+        .iter()
+        .map(|artifact| artifact.name.as_str())
+        .collect();
     names.sort_unstable();
-    assert_eq!(names, vec!["About", "Chrome"], "the layout and the page documents compile");
+    assert_eq!(
+        names,
+        vec!["About", "Chrome"],
+        "the layout and the page documents compile"
+    );
     dispose(&root);
 }

@@ -53,7 +53,10 @@ fn raw_document(entry: &Value) -> RawDocument {
         kind: serde_json::from_value(entry["kind"].clone()).expect("kind"),
         raw: text,
         file: entry["file"].as_str().expect("file").to_string(),
-        relative_path: entry["relativePath"].as_str().expect("relativePath").to_string(),
+        relative_path: entry["relativePath"]
+            .as_str()
+            .expect("relativePath")
+            .to_string(),
         surface,
         offset: offset("offset"),
         start: offset("start"),
@@ -73,7 +76,10 @@ fn raw_document(entry: &Value) -> RawDocument {
 fn ir_json(document: &IrDocument) -> Value {
     let mut out = Map::new();
     out.insert("name".into(), Value::String(document.name.clone()));
-    out.insert("kind".into(), Value::String(document.kind.as_str().to_string()));
+    out.insert(
+        "kind".into(),
+        Value::String(document.kind.as_str().to_string()),
+    );
     out.insert("raw".into(), Value::String(document.raw.clone()));
     out.insert("hash".into(), Value::String(document.hash.clone()));
     out.insert("rootType".into(), Value::String(document.root_type.clone()));
@@ -81,7 +87,10 @@ fn ir_json(document: &IrDocument) -> Value {
     out.insert("input".into(), to_json(&document.input));
     out.insert("refetch".into(), optional_json(&document.refetch));
     out.insert("pluginData".into(), to_json(&document.plugin_data));
-    out.insert("enableLoadingState".into(), optional_json(&document.enable_loading_state));
+    out.insert(
+        "enableLoadingState".into(),
+        optional_json(&document.enable_loading_state),
+    );
     out.insert(
         "policy".into(),
         match document.policy {
@@ -106,8 +115,14 @@ fn ir_json(document: &IrDocument) -> Value {
             None => Value::Null,
         },
     );
-    out.insert("injectedKeys".into(), pairs_json(&document.injected_keys, Value::String));
-    out.insert("fragmentTypes".into(), pairs_json(&document.fragment_types, Value::String));
+    out.insert(
+        "injectedKeys".into(),
+        pairs_json(&document.injected_keys, Value::String),
+    );
+    out.insert(
+        "fragmentTypes".into(),
+        pairs_json(&document.fragment_types, Value::String),
+    );
     out.insert(
         "fragmentSelections".into(),
         to_json(&JsObject::from_pairs(
@@ -132,27 +147,23 @@ fn selection_json(selection: &SubscriptionSelection) -> Value {
     if !selection.abstract_fields.is_empty() {
         out.insert(
             "abstractFields".into(),
-            to_json(&JsObject::from_pairs(
-                selection
-                    .abstract_fields
-                    .iter()
-                    .map(|(name, branch)| (name.to_string(), selection_json(branch))),
-            )),
+            to_json(&JsObject::from_pairs(selection.abstract_fields.iter().map(
+                |(name, branch)| (name.to_string(), selection_json(branch)),
+            ))),
         );
     }
     Value::Object(out)
 }
 
 /// An association list as a JavaScript object: index-like keys first.
-fn pairs_json<T>(
-    pairs: &[(String, T)],
-    convert: impl Fn(T) -> Value + Copy,
-) -> Value
+fn pairs_json<T>(pairs: &[(String, T)], convert: impl Fn(T) -> Value + Copy) -> Value
 where
     T: Serialize + Clone,
 {
     to_json(&JsObject::from_pairs(
-        pairs.iter().map(|(name, value)| (name.clone(), convert(value.clone()))),
+        pairs
+            .iter()
+            .map(|(name, value)| (name.clone(), convert(value.clone()))),
     ))
 }
 
@@ -172,7 +183,11 @@ fn runtime_names(value: Value) -> Value {
             entries
                 .into_iter()
                 .map(|(key, entry)| {
-                    let key = if key == "abstract_" { "abstract".to_string() } else { key };
+                    let key = if key == "abstract_" {
+                        "abstract".to_string()
+                    } else {
+                        key
+                    };
                     (key, runtime_names(entry))
                 })
                 .collect(),
@@ -215,7 +230,11 @@ fn canonical(value: &Value, mode: Mode) -> String {
         Value::String(text) => serde_json::to_string(text).expect("a string serializes"),
         Value::Array(items) => format!(
             "[{}]",
-            items.iter().map(|item| canonical(item, Mode::Spec)).collect::<Vec<_>>().join(",")
+            items
+                .iter()
+                .map(|item| canonical(item, Mode::Spec))
+                .collect::<Vec<_>>()
+                .join(",")
         ),
         Value::Object(entries) => {
             let mut pairs: Vec<(&String, &Value)> = entries.iter().collect();
@@ -260,8 +279,8 @@ fn canonical(value: &Value, mode: Mode) -> String {
 fn rust_documents(snapshot: &Value) -> (Vec<String>, Vec<IrDocument>) {
     let config: RustConfig = serde_json::from_value(snapshot["config"].clone())
         .expect("the resolved config deserializes");
-    let schema_input: SchemaInput = serde_json::from_value(snapshot["schema"].clone())
-        .expect("the schema input deserializes");
+    let schema_input: SchemaInput =
+        serde_json::from_value(snapshot["schema"].clone()).expect("the schema input deserializes");
     let schema = build_schema_index(
         &schema_input.sdl,
         &SchemaIndexOptions::from_config(&config),
@@ -275,7 +294,10 @@ fn rust_documents(snapshot: &Value) -> (Vec<String>, Vec<IrDocument>) {
         .map(raw_document)
         .collect();
     let prepared = prepare_project(&config, &schema, &documents);
-    let names = documents.iter().map(|document| document.name.clone()).collect();
+    let names = documents
+        .iter()
+        .map(|document| document.name.clone())
+        .collect();
     let built = documents
         .iter()
         .map(|document| {
@@ -297,7 +319,10 @@ fn assert_ir_parity(name: &str) {
         .filter(|entry| entry["severity"] == "error")
         .map(|entry| entry["code"].as_str().unwrap_or("?").to_string())
         .collect();
-    assert!(errors.is_empty(), "{name} must validate cleanly, got errors: {errors:?}");
+    assert!(
+        errors.is_empty(),
+        "{name} must validate cleanly, got errors: {errors:?}"
+    );
 
     let (names, built) = rust_documents(&snapshot);
     let expected = snapshot["ir"].as_array().expect("ir is an array");
@@ -362,7 +387,10 @@ fn ir_features_tree_matches_the_frozen_expectation() {
         &[],
         &snapshots["ir_features_tree"],
     );
-    assert!(tree.contains_key("artifacts/PagedNull.ts"), "the tree has artifacts");
+    assert!(
+        tree.contains_key("artifacts/PagedNull.ts"),
+        "the tree has artifacts"
+    );
     assert_eq!(diagnostics.len(), 2, "the fixture's two @required warnings");
 }
 

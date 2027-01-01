@@ -116,10 +116,18 @@ pub enum GraphQLValue {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SubscriptionSelection {
     /// Fields by response key.
-    #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
     pub fields: JsObject<FieldSpec>,
     /// Fragment spreads by fragment name.
-    #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
     pub fragments: JsObject<FragmentSpec>,
     /// Inline fragments on abstract types, keyed by the concrete type condition.
     #[serde(
@@ -173,7 +181,11 @@ pub struct FieldSpec {
     #[serde(rename = "abstract", default, skip_serializing_if = "Option::is_none")]
     pub abstract_: Option<bool>,
     /// An abstract field with at least one direct child made non-null by `@required`.
-    #[serde(rename = "abstractHasRequired", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "abstractHasRequired",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub abstract_has_required: Option<bool>,
     /// Directives kept in the artifact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -197,7 +209,11 @@ pub struct FieldSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operations: Option<Vec<ListOperation>>,
     /// `@optimisticKey` on this field.
-    #[serde(rename = "optimisticKey", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "optimisticKey",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub optimistic_key: Option<bool>,
     /// `@stream` on this list field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -262,7 +278,11 @@ pub struct FragmentAliasSpec {
     )]
     pub defaults: JsObject<GraphQLValue>,
     /// The entries the fragment's own spreads contribute to the reference's marker.
-    #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
     pub fragments: JsObject<FragmentSpec>,
 }
 
@@ -296,7 +316,11 @@ pub struct DeferredSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fragment: Option<String>,
     /// `@stream(initialCount: n)`.
-    #[serde(rename = "initialCount", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "initialCount",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub initial_count: Option<i64>,
     /// `true` when compiled under `defer: 'client'` so the client fetches this fragment via its companion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -352,7 +376,11 @@ pub struct ListSpec {
     pub type_name: String,
     /// `@includeListID` on the list-declaring field: the read stamps the opaque list id on the
     /// value it returns (`packages/runtime/src/cache/read.ts`).
-    #[serde(rename = "includeListID", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "includeListID",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub include_list_id: Option<bool>,
 }
 
@@ -388,7 +416,11 @@ pub struct ListOperation {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ListWhen {
     /// `@when(...)`: the list must match every entry.
-    #[serde(default, skip_serializing_if = "JsObject::is_empty", deserialize_with = "de_object")]
+    #[serde(
+        default,
+        skip_serializing_if = "JsObject::is_empty",
+        deserialize_with = "de_object"
+    )]
     pub must: JsObject<GraphQLValue>,
     /// `@when_not(...)`: the list must match none of them.
     #[serde(
@@ -435,7 +467,11 @@ pub struct PaginationSpec {
     #[serde(rename = "supportsBackward")]
     pub supports_backward: bool,
     /// The cursor scalar type.
-    #[serde(rename = "cursorType", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "cursorType",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub cursor_type: Option<String>,
 }
 
@@ -558,17 +594,33 @@ pub struct IrDocument {
     pub deferred: Option<Vec<DeferredSpec>>,
     /// The companion query a paginated fragment's pages are sent as
     /// (`<FragmentName>_Pagination_Query`), when one was generated.
-    #[serde(rename = "paginationCompanion", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "paginationCompanion",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub pagination_companion: Option<String>,
     /// The companion query a `Node` / `@refetchable` fragment refetches through
     /// (`<FragmentName>_Refetch_Query` or custom `queryName`), when one was generated.
-    #[serde(rename = "refetchCompanion", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "refetchCompanion",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub refetch_companion: Option<String>,
     /// Target metadata describing how to re-resolve this fragment's owner record.
-    #[serde(rename = "refetchTarget", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "refetchTarget",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub refetch_target: Option<RefetchTargetSpec>,
     /// Client-mode `@defer` companions referenced by this query (`(fragment_name, companion_name)`).
-    #[serde(rename = "clientDeferredCompanions", default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        rename = "clientDeferredCompanions",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub client_deferred_companions: Vec<(String, String)>,
     /// `true` when a field of the document is marked `@optimisticKey`.
     pub optimistic_keys: Option<bool>,
@@ -600,7 +652,9 @@ fn placeholder_document() -> crate::extract::RawDocument {
         start: 0,
         end: 0,
         source_offsets: Vec::new(),
-        ast: crate::graphql::ast::Document { definitions: Vec::new() },
+        ast: crate::graphql::ast::Document {
+            definitions: Vec::new(),
+        },
         source: crate::offsets::SourceText::new(""),
     }
 }

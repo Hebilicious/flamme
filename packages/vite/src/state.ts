@@ -86,6 +86,12 @@ export interface PluginState {
   injectedRuntimeDir: string | undefined;
   /** Lazy preparation lifecycle for serve hosts without `configureServer` (such as Vitest). */
   lazyPreparation: PreparationState;
+  /** `true` when browser build `config()` already ran codegen to resolve capability defines. */
+  buildPrepared: boolean;
+  /** Warnings captured during early `config()` preparation, replayed in `buildStart`. */
+  pendingWarnings: string[];
+  /** Error thrown during early `config()` preparation, rethrown in `buildStart`. */
+  pendingPrepareError: unknown;
 }
 
 /** Creates the shared state for one `flamme()` call. */
@@ -113,6 +119,9 @@ export function createPluginState(options: FlammePluginOptions = {}): PluginStat
     runner: undefined,
     injectedRuntimeDir: undefined,
     lazyPreparation: { status: 'idle' },
+    buildPrepared: false,
+    pendingWarnings: [],
+    pendingPrepareError: undefined,
   };
 }
 

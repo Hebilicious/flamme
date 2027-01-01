@@ -57,7 +57,9 @@ impl FailOnLevel {
         match self {
             FailOnLevel::None => false,
             FailOnLevel::Breaking => severity == ImpactSeverity::Breaking,
-            FailOnLevel::Risk => matches!(severity, ImpactSeverity::Breaking | ImpactSeverity::Risk),
+            FailOnLevel::Risk => {
+                matches!(severity, ImpactSeverity::Breaking | ImpactSeverity::Risk)
+            }
             FailOnLevel::Deprecated => matches!(
                 severity,
                 ImpactSeverity::Breaking | ImpactSeverity::Risk | ImpactSeverity::Deprecated
@@ -222,7 +224,9 @@ pub fn analyze_impact(request: &ImpactRequest) -> ImpactResponse {
         &request.current_schema.file,
     ) {
         Ok(schema) => schema,
-        Err(error) => return schema_error_response(request, &request.current_schema.file, error.message),
+        Err(error) => {
+            return schema_error_response(request, &request.current_schema.file, error.message);
+        }
     };
     let next_schema = match build_schema_index(
         &request.next_schema.sdl,
@@ -230,12 +234,16 @@ pub fn analyze_impact(request: &ImpactRequest) -> ImpactResponse {
         &request.next_schema.file,
     ) {
         Ok(schema) => schema,
-        Err(error) => return schema_error_response(request, &request.next_schema.file, error.message),
+        Err(error) => {
+            return schema_error_response(request, &request.next_schema.file, error.message);
+        }
     };
 
     let current_validator = match PlainValidator::new(&current_schema) {
         Ok(v) => v,
-        Err(message) => return schema_error_response(request, &request.current_schema.file, message),
+        Err(message) => {
+            return schema_error_response(request, &request.current_schema.file, message);
+        }
     };
     let next_validator = match PlainValidator::new(&next_schema) {
         Ok(v) => v,
@@ -589,13 +597,21 @@ fn parse_manifests(manifests: &[ImpactManifestInput]) -> Result<Vec<RawManifestO
                     manifest.path
                 ));
             };
-            let Some(name) = entry_obj.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+            let Some(name) = entry_obj
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+            else {
                 return Err(format!(
                     "Malformed manifest \"{}\": operations[{idx}] is missing a non-empty \"name\" string.",
                     manifest.path
                 ));
             };
-            let Some(body) = entry_obj.get("body").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) else {
+            let Some(body) = entry_obj
+                .get("body")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+            else {
                 return Err(format!(
                     "Malformed manifest \"{}\": operations[{idx}] (\"{name}\") is missing a non-empty \"body\" string.",
                     manifest.path
@@ -770,7 +786,14 @@ fn diff_schemas(current: &SchemaIndex, next: &SchemaIndex) -> Vec<RawSchemaChang
                 );
             }
             SchemaTypeKind::Enum => {
-                diff_enum(name, cur_ty, next_ty, &cur_enum_dep, &next_enum_dep, &mut changes);
+                diff_enum(
+                    name,
+                    cur_ty,
+                    next_ty,
+                    &cur_enum_dep,
+                    &next_enum_dep,
+                    &mut changes,
+                );
             }
             SchemaTypeKind::Union => {
                 diff_union(name, cur_ty, next_ty, &mut changes);
@@ -880,7 +903,13 @@ fn diff_object_or_interface(
             out.push(change);
         }
 
-        diff_arguments(type_name, field_name, &cur_f.arguments, &next_f.arguments, out);
+        diff_arguments(
+            type_name,
+            field_name,
+            &cur_f.arguments,
+            &next_f.arguments,
+            out,
+        );
         diff_deprecation(
             &coord,
             "field-deprecated",
@@ -948,10 +977,8 @@ fn diff_arguments(
                 MatchTarget::Coordinate(type_name.to_string(), field_name.to_string()),
             );
             if sev != ImpactSeverity::Safe {
-                change = change.with_error_tokens(vec![
-                    format!("\"{arg_name}\""),
-                    format!("\"{next_t}\""),
-                ]);
+                change = change
+                    .with_error_tokens(vec![format!("\"{arg_name}\""), format!("\"{next_t}\"")]);
             }
             if sev == ImpactSeverity::Breaking {
                 change = change.requiring_validation_error();
@@ -1070,10 +1097,8 @@ fn diff_input_object(
                 MatchTarget::Coordinate(type_name.to_string(), (*field_name).to_string()),
             );
             if sev != ImpactSeverity::Safe {
-                change = change.with_error_tokens(vec![
-                    format!("\"{field_name}\""),
-                    format!("\"{next_t}\""),
-                ]);
+                change = change
+                    .with_error_tokens(vec![format!("\"{field_name}\""), format!("\"{next_t}\"")]);
             }
             out.push(change);
         }
@@ -1275,7 +1300,9 @@ fn classify_output_type_change(
         return (
             ImpactSeverity::Risk,
             "output-nullability-widened",
-            format!("Field \"{coord}\" widened output nullability from \"{cur_str}\" to \"{next_str}\"."),
+            format!(
+                "Field \"{coord}\" widened output nullability from \"{cur_str}\" to \"{next_str}\"."
+            ),
         );
     }
     (
@@ -1288,7 +1315,9 @@ fn classify_output_type_change(
 /// True when `next` is strictly non-null-narrower than `cur` with identical named type and list structure.
 fn is_output_narrowing(cur: &TypeNode, next: &TypeNode) -> bool {
     match (cur, next) {
-        (TypeNode::NonNull(c), TypeNode::NonNull(n)) => is_output_narrowing(&c.type_node, &n.type_node),
+        (TypeNode::NonNull(c), TypeNode::NonNull(n)) => {
+            is_output_narrowing(&c.type_node, &n.type_node)
+        }
         (c, TypeNode::NonNull(n)) => is_same_or_narrower(c, &n.type_node),
         (TypeNode::List(c), TypeNode::List(n)) => is_output_narrowing(&c.type_node, &n.type_node),
         _ => false,
@@ -1299,7 +1328,9 @@ fn is_same_or_narrower(cur: &TypeNode, next: &TypeNode) -> bool {
     match (cur, next) {
         (TypeNode::Named(c), TypeNode::Named(n)) => c.name.value == n.name.value,
         (TypeNode::List(c), TypeNode::List(n)) => is_same_or_narrower(&c.type_node, &n.type_node),
-        (TypeNode::NonNull(c), TypeNode::NonNull(n)) => is_same_or_narrower(&c.type_node, &n.type_node),
+        (TypeNode::NonNull(c), TypeNode::NonNull(n)) => {
+            is_same_or_narrower(&c.type_node, &n.type_node)
+        }
         (c, TypeNode::NonNull(n)) => is_same_or_narrower(c, &n.type_node),
         _ => false,
     }
@@ -1329,7 +1360,10 @@ fn user_type_map(schema: &SchemaIndex) -> BTreeMap<String, &SchemaType> {
             continue;
         }
         if ty.kind == SchemaTypeKind::Scalar
-            && matches!(ty.name.as_str(), "Int" | "Float" | "String" | "Boolean" | "ID")
+            && matches!(
+                ty.name.as_str(),
+                "Int" | "Float" | "String" | "Boolean" | "ID"
+            )
         {
             continue;
         }
@@ -1626,9 +1660,18 @@ enum Region {
             .to_string(),
         };
 
-        let response = run_in_memory(BASE_SDL, next_sdl, files, vec![manifest], FailOnLevel::Breaking);
+        let response = run_in_memory(
+            BASE_SDL,
+            next_sdl,
+            files,
+            vec![manifest],
+            FailOnLevel::Breaking,
+        );
 
-        assert!(!response.ok, "removing Species.unusedField breaks deployed LegacyAppQuery");
+        assert!(
+            !response.ok,
+            "removing Species.unusedField breaks deployed LegacyAppQuery"
+        );
         assert_eq!(response.summary.deployed_operations, 1);
         assert_eq!(response.summary.deployed_only_operations, 1);
 
@@ -1742,7 +1785,7 @@ enum Region {
 
     #[test]
     fn unused_optional_argument_and_interface_removal_are_safe_and_deprecated_argument_reports_exact_site()
-    {
+     {
         let cur_sdl = r#"
 interface Named {
   name: String!
@@ -1774,7 +1817,13 @@ type Species {
             "query UseLegacy {\n  clean: species(id: 1) { name }\n  dep: species(legacyTag: \"kanto\") { name }\n  named { name }\n}\n",
         )];
 
-        let dep_gate = run_in_memory(cur_sdl, next_sdl, files.clone(), vec![], FailOnLevel::Deprecated);
+        let dep_gate = run_in_memory(
+            cur_sdl,
+            next_sdl,
+            files.clone(),
+            vec![],
+            FailOnLevel::Deprecated,
+        );
         assert!(!dep_gate.ok);
         assert_eq!(dep_gate.summary.breaking, 0);
         assert_eq!(dep_gate.summary.deprecated, 1);
@@ -1799,7 +1848,9 @@ type Species {
         let dep_arg = dep_gate
             .changes
             .iter()
-            .find(|c| c.coordinate == "Query.species(legacyTag:)" && c.kind == "argument-deprecated")
+            .find(|c| {
+                c.coordinate == "Query.species(legacyTag:)" && c.kind == "argument-deprecated"
+            })
             .expect("argument-deprecated change");
         assert_eq!(dep_arg.severity, ImpactSeverity::Deprecated);
         assert_eq!(
@@ -1861,7 +1912,7 @@ type Species {
 
     #[test]
     fn co_occurring_breaking_and_risk_changes_keep_distinct_severities_and_plain_manifest_validation()
-    {
+     {
         let next_sdl = r#"
 type Query {
   species(id: Int! = 1): Species
@@ -1895,7 +1946,13 @@ enum Region {
             .to_string(),
         };
 
-        let response = run_in_memory(BASE_SDL, next_sdl, files, vec![manifest], FailOnLevel::Breaking);
+        let response = run_in_memory(
+            BASE_SDL,
+            next_sdl,
+            files,
+            vec![manifest],
+            FailOnLevel::Breaking,
+        );
         assert!(!response.ok);
 
         let removed = response

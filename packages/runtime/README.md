@@ -92,6 +92,27 @@ Uniform scalar records share a field header. Heterogeneous data falls back to th
 JSON snapshot. Both paths include only committed data. Escape `<` as `\\u003c` before
 embedding JSON in an HTML script element. Keep using `serialize()` for a snapshot object.
 
+## Modular capabilities and build pruning
+
+Optional runtime subsystems live behind modular capability hooks: SSR snapshot and streaming
+serialization (`snapshotCapability`, plus standalone `serializeCache`, `serializeCacheJSON`,
+`hydrateCache`, `hydrateCacheJSON`, `hydrateCacheMissing`, `serializeCacheChanges`,
+`hasSerializedCacheChanges`), `@loading` frames (`loadingCapability`), `@defer`/`@stream`
+(`deferReadCapability`, `clientDeferCapability`), `@required` bubbling (`requiredReadCapability`),
+`@list` (`listsCapability`), `@paginate` (`pagesCapability`, `clientPagesCapability`),
+`@optimisticKey` (`optimisticCapability`), custom scalar codecs (`scalarsCapability`), embedded
+value merging (`embeddedMergeCapability`), fragment refetch (`clientRefetchCapability`), GraphQL
+subscriptions (`clientSubscriptionsCapability`), and window focus/reconnect refresh
+(`windowRefetchCapability`).
+
+Direct `new Cache()`, `new Client()`, and `createClient()` calls keep every capability enabled
+by default for backward compatibility. To compose only the features an app needs, use
+`createModularCache({ capabilities })` or `createModularClient({ fetch, capabilities })`, or pass
+the compiler-generated `capabilities` object exported by `virtual:flamme/runtime`. During a
+browser production build with `@flamme-graphql/vite`, Flamme reads the compiler's
+`runtimeCapabilities` manifest automatically and drops unused subsystems from `Client` and
+`Cache` with no manual configuration (override or disable with `flamme({ capabilities })`).
+
 ## Testing without a server
 
 Import `createMockClient`, `mockFragment`, and `requestLog` from `@flamme-graphql/runtime/testing` to test queries, `@defer` incremental payloads, async-generator subscriptions, strict fragment seeding, and causal request traces without a network server. This subpath sets `sideEffects: false` and contributes 0 bytes to production bundles. See [Testing](../../apps/docs/content/testing.md).

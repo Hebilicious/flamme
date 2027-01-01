@@ -14,8 +14,8 @@ pub mod visit;
 pub use ast::{
     Argument, Definition, Directive, Document, Field, FragmentDefinition, FragmentSpread,
     InlineFragment, Loc, Name, NamedType, NonNullType, ObjectField, OperationDefinition,
-    OperationType, SchemaDocument, Selection, SelectionSet, TypeDefinition, TypeNode, TypeSystemDefinition,
-    Value, Variable, VariableDefinition,
+    OperationType, SchemaDocument, Selection, SelectionSet, TypeDefinition, TypeNode,
+    TypeSystemDefinition, Value, Variable, VariableDefinition,
 };
 
 /// A GraphQL syntax error, shaped like the `GraphQLError` the oracle reports.
@@ -34,7 +34,12 @@ pub struct SyntaxError {
 impl SyntaxError {
     /// Builds a syntax error.
     pub fn new(message: impl Into<String>, line: u32, column: u32, loc: Option<Loc>) -> Self {
-        Self { message: message.into(), line, column, loc }
+        Self {
+            message: message.into(),
+            line,
+            column,
+            loc,
+        }
     }
 }
 

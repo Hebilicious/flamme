@@ -12,8 +12,7 @@ use super::ast::{
 
 /// Prints a document, `print(document)`.
 pub fn print_document(document: &Document) -> String {
-    let definitions: Vec<String> =
-        document.definitions.iter().map(print_definition).collect();
+    let definitions: Vec<String> = document.definitions.iter().map(print_definition).collect();
     join(&definitions, "\n\n")
 }
 
@@ -23,7 +22,11 @@ pub fn print_value(value: &Value) -> String {
         Value::Variable(node) => format!("${}", node.name.value),
         Value::IntValue { value, .. } | Value::FloatValue { value, .. } => value.clone(),
         Value::StringValue { value, block, .. } => {
-            if *block { print_block_string(value) } else { print_string(value) }
+            if *block {
+                print_block_string(value)
+            } else {
+                print_string(value)
+            }
         }
         Value::BooleanValue { value, .. } => if *value { "true" } else { "false" }.to_string(),
         Value::NullValue { .. } => "null".to_string(),
@@ -60,12 +63,19 @@ fn print_definition(definition: &Definition) -> String {
         Definition::Fragment(node) => {
             let name = &node.name.value;
             let type_condition = print_type_node(&TypeNode::Named(node.type_condition.clone()));
-            let variable_definitions: Vec<String> =
-                node.variable_definitions.iter().map(print_variable_definition).collect();
+            let variable_definitions: Vec<String> = node
+                .variable_definitions
+                .iter()
+                .map(print_variable_definition)
+                .collect();
             let directives: Vec<String> = node.directives.iter().map(print_directive).collect();
             let selection_set = print_selection_set(&node.selection_set);
             let mut out = String::new();
-            out.push_str(&wrap("", node.description.as_deref().unwrap_or_default(), "\n"));
+            out.push_str(&wrap(
+                "",
+                node.description.as_deref().unwrap_or_default(),
+                "\n",
+            ));
             out.push_str(&format!(
                 "fragment {name}{}",
                 wrap("(", &join(&variable_definitions, ", "), ")")
@@ -83,8 +93,11 @@ fn print_definition(definition: &Definition) -> String {
 
 /// `OperationDefinition` in the reducer, description prefix included.
 fn print_operation_definition(node: &OperationDefinition) -> String {
-    let variable_definitions: Vec<String> =
-        node.variable_definitions.iter().map(print_variable_definition).collect();
+    let variable_definitions: Vec<String> = node
+        .variable_definitions
+        .iter()
+        .map(print_variable_definition)
+        .collect();
     let var_defs = if has_multiline_items(&variable_definitions) {
         wrap("(\n", &join(&variable_definitions, "\n"), "\n)")
     } else {
@@ -95,7 +108,13 @@ fn print_operation_definition(node: &OperationDefinition) -> String {
         &[
             node.operation.as_str().to_string(),
             join(
-                &[node.name.as_ref().map(|name| name.value.clone()).unwrap_or_default(), var_defs],
+                &[
+                    node.name
+                        .as_ref()
+                        .map(|name| name.value.clone())
+                        .unwrap_or_default(),
+                    var_defs,
+                ],
                 "",
             ),
             join(&directives, " "),
@@ -118,7 +137,11 @@ fn print_operation_definition(node: &OperationDefinition) -> String {
 fn print_variable_definition(node: &super::ast::VariableDefinition) -> String {
     let variable = format!("${}", node.variable.name.value);
     let type_node = print_type_node(&node.type_node);
-    let default_value = node.default_value.as_ref().map(print_value).unwrap_or_default();
+    let default_value = node
+        .default_value
+        .as_ref()
+        .map(print_value)
+        .unwrap_or_default();
     let directives: Vec<String> = node.directives.iter().map(print_directive).collect();
     format!(
         "{}{variable}: {type_node}{}{}",
@@ -140,7 +163,11 @@ fn print_selection(selection: &Selection) -> String {
         Selection::Field(node) => {
             let prefix = wrap(
                 "",
-                &node.alias.as_ref().map(|alias| alias.value.clone()).unwrap_or_default(),
+                &node
+                    .alias
+                    .as_ref()
+                    .map(|alias| alias.value.clone())
+                    .unwrap_or_default(),
                 ": ",
             ) + &node.name.value;
             let arguments: Vec<String> = node.arguments.iter().map(print_argument).collect();
@@ -149,8 +176,11 @@ fn print_selection(selection: &Selection) -> String {
                 args_line = prefix + &wrap("(\n", &indent(&join(&arguments, "\n")), "\n)");
             }
             let directives: Vec<String> = node.directives.iter().map(print_directive).collect();
-            let selection_set =
-                node.selection_set.as_ref().map(print_selection_set).unwrap_or_default();
+            let selection_set = node
+                .selection_set
+                .as_ref()
+                .map(print_selection_set)
+                .unwrap_or_default();
             join(&[args_line, join(&directives, " "), selection_set], " ")
         }
         Selection::FragmentSpread(node) => {
@@ -191,13 +221,20 @@ fn print_argument(node: &super::ast::Argument) -> String {
 /// `Directive` in the reducer.
 fn print_directive(node: &super::ast::Directive) -> String {
     let arguments: Vec<String> = node.arguments.iter().map(print_argument).collect();
-    format!("@{}{}", node.name.value, wrap("(", &join(&arguments, ", "), ")"))
+    format!(
+        "@{}{}",
+        node.name.value,
+        wrap("(", &join(&arguments, ", "), ")")
+    )
 }
 
 /// `join(maybeArray, separator)`: falsy items are dropped.
 fn join(items: &[String], separator: &str) -> String {
-    let present: Vec<&str> =
-        items.iter().filter(|item| !item.is_empty()).map(String::as_str).collect();
+    let present: Vec<&str> = items
+        .iter()
+        .filter(|item| !item.is_empty())
+        .map(String::as_str)
+        .collect();
     present.join(separator)
 }
 
@@ -263,7 +300,9 @@ fn print_block_string(value: &str) -> String {
     let lines = split_lines(&escaped_value);
     let is_single_line = lines.len() == 1;
     let force_leading_new_line = lines.len() > 1
-        && lines[1..].iter().all(|line| line.is_empty() || is_white_space(first_code_unit(line)));
+        && lines[1..]
+            .iter()
+            .all(|line| line.is_empty() || is_white_space(first_code_unit(line)));
     let has_trailing_triple_quotes = escaped_value.ends_with("\\\"\"\"");
     let has_trailing_quote = value.ends_with('"') && !has_trailing_triple_quotes;
     let has_trailing_slash = value.ends_with('\\');
@@ -295,7 +334,11 @@ fn split_lines(text: &str) -> Vec<&str> {
         match bytes[index] {
             b'\r' => {
                 lines.push(&text[start..index]);
-                index += if index + 1 < bytes.len() && bytes[index + 1] == b'\n' { 2 } else { 1 };
+                index += if index + 1 < bytes.len() && bytes[index + 1] == b'\n' {
+                    2
+                } else {
+                    1
+                };
                 start = index;
             }
             b'\n' => {
@@ -313,7 +356,9 @@ fn split_lines(text: &str) -> Vec<&str> {
 /// `string.charCodeAt(0)`, with `u32::MAX` standing in for the `NaN` an empty string
 /// reads. No whitespace character equals it, which is what `NaN` does there too.
 fn first_code_unit(text: &str) -> u32 {
-    text.chars().next().map_or(u32::MAX, |character| character as u32)
+    text.chars()
+        .next()
+        .map_or(u32::MAX, |character| character as u32)
 }
 
 /// `isWhiteSpace(code)`: tab or space.

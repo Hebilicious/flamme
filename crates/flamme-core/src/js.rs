@@ -52,7 +52,10 @@ impl<V> Default for JsObject<V> {
 impl<V> JsObject<V> {
     /// An empty map.
     pub fn new() -> Self {
-        Self { entries: Vec::new(), index: None }
+        Self {
+            entries: Vec::new(),
+            index: None,
+        }
     }
 
     /// Number of keys.
@@ -79,7 +82,8 @@ impl<V> JsObject<V> {
 
     /// Mutable access to the stored value for `key`.
     pub fn get_mut(&mut self, key: &str) -> Option<&mut V> {
-        self.position(key).map(|position| &mut self.entries[position].1)
+        self.position(key)
+            .map(|position| &mut self.entries[position].1)
     }
 
     /// True when `key` is present.
@@ -115,11 +119,17 @@ impl<V> JsObject<V> {
 
     /// Every entry in JavaScript own-key order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &V)> {
-        let mut indices: Vec<_> =
-            self.entries.iter().filter(|(key, _)| is_index_key(key)).collect();
+        let mut indices: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(key, _)| is_index_key(key))
+            .collect();
         indices.sort_by_key(|(key, _)| key.parse::<u32>().unwrap_or(0));
         let rest = self.entries.iter().filter(|(key, _)| !is_index_key(key));
-        indices.into_iter().chain(rest).map(|(key, value)| (key.as_str(), value))
+        indices
+            .into_iter()
+            .chain(rest)
+            .map(|(key, value)| (key.as_str(), value))
     }
 
     /// Every value in JavaScript own-key order.
@@ -134,7 +144,9 @@ impl<V> JsObject<V> {
 
     /// Every entry in insertion order, without reordering.
     pub fn insertion_order(&self) -> impl Iterator<Item = (&str, &V)> {
-        self.entries.iter().map(|(key, value)| (key.as_str(), value))
+        self.entries
+            .iter()
+            .map(|(key, value)| (key.as_str(), value))
     }
 
     /// Builds from an iterator of pairs, later duplicates winning in place.
@@ -154,7 +166,9 @@ impl<V: PartialEq> PartialEq for JsObject<V> {
         if self.len() != other.len() {
             return false;
         }
-        self.entries.iter().all(|(key, value)| other.get(key) == Some(value))
+        self.entries
+            .iter()
+            .all(|(key, value)| other.get(key) == Some(value))
     }
 }
 
@@ -218,9 +232,14 @@ mod tests {
             for number in 0..size {
                 object.insert(format!("key{number}"), number + 100);
             }
-            let expected: Vec<_> = (0..size).map(|number| (format!("key{number}"), number + 100)).collect();
+            let expected: Vec<_> = (0..size)
+                .map(|number| (format!("key{number}"), number + 100))
+                .collect();
             let copy = object.clone();
-            let entries: Vec<_> = copy.iter().map(|(key, value)| (key.to_string(), *value)).collect();
+            let entries: Vec<_> = copy
+                .iter()
+                .map(|(key, value)| (key.to_string(), *value))
+                .collect();
             assert_eq!(entries, expected);
             for (key, value) in &expected {
                 assert_eq!(copy.get(key), Some(value));

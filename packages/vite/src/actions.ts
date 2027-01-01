@@ -25,8 +25,10 @@ import {
 import type { UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
+import { resolveBuildCapabilityDefines } from './capabilities.js';
 import { formatCompileError, planRoutesFor, runCodegen, type CodegenRun } from './codegen.js';
 import type {
+  ConfigEnvLike,
   DevServerLike,
   ErrorContextLike,
   HotUpdateLike,
@@ -208,12 +210,16 @@ function readinessHelpersOf(moduleText: string | undefined): readonly string[] {
   return names;
 }
 
-/** The `config` hook: aliases, watcher ignores and the generated tsconfig. */
+/** The `config` hook: aliases, watcher ignores, generated tsconfig, and build capability defines. */
 export async function runConfig(
   state: PluginState,
   userConfig: UserConfigLike,
+  env?: ConfigEnvLike,
 ): Promise<UserConfig> {
   state.root = resolve(userConfig.root ?? process.cwd());
+  state.buildPrepared = false;
+  state.pendingWarnings = [];
+  state.pendingPrepareError = undefined;
   try {
     state.config = await loadProjectConfig(state.root, state.options);
     state.configError = undefined;
@@ -226,9 +232,41 @@ export async function runConfig(
   if (!isVirtualMode(state) && state.configError === undefined) {
     await writeTsconfig(runtimeDir);
   }
+  let define: Record<string, string> | undefined;
+  const isBrowserBuild =
+    env?.command === 'build' &&
+    env.isSsrBuild !== true &&
+    userConfig.build?.ssr !== true &&
+    typeof userConfig.build?.ssr !== 'string';
+  if (isBrowserBuild && state.config !== undefined && state.configError === undefined) {
+    state.warn = (message) => {
+      state.pendingWarnings.push(message);
+    };
+    try {
+      await prepare(state);
+      state.buildPrepared = true;
+    } catch (error) {
+      state.pendingPrepareError = error;
+      state.buildPrepared = true;
+    } finally {
+      state.warn = undefined;
+    }
+    if (state.pendingPrepareError === undefined) {
+      const resolvedDefines = await resolveBuildCapabilityDefines({
+        config: state.config,
+        emittedFiles: state.emittedFiles,
+        option: state.options.capabilities,
+        existingDefine: userConfig.define,
+      });
+      if (Object.keys(resolvedDefines).length > 0) {
+        define = resolvedDefines;
+      }
+    }
+  }
   return {
     resolve: { alias: injectAliases(userConfig, runtimeDir) },
     server: { watch: { ignored: ignoredGlobs(userConfig) } },
+    ...(define === undefined ? {} : { define }),
   };
 }
 
@@ -279,7 +317,9 @@ export async function runConfigResolved(
   state.vizeVersion = choice.vizeVersion;
   state.analyzerReason = choice.reason;
   config.logger.info(`flamme: SFC analyzer: ${choice.analyzer.name} (${choice.reason})`);
-  await ensureRoutes(state);
+  if (!state.buildPrepared) {
+    await ensureRoutes(state);
+  }
 }
 
 /**
@@ -641,6 +681,23 @@ export async function runBuildStart(state: PluginState, context: ErrorContextLik
     return;
   }
   state.warn = (message) => context.warn(message);
+  if (state.buildPrepared) {
+    state.buildPrepared = false;
+    const pendingError = state.pendingPrepareError;
+    state.pendingPrepareError = undefined;
+    const pendingWarnings = state.pendingWarnings;
+    state.pendingWarnings = [];
+    for (const warning of pendingWarnings) {
+      context.warn(warning);
+    }
+    if (pendingError !== undefined) {
+      if (pendingError instanceof CompileError) {
+        context.error(formatCompileError(pendingError));
+      }
+      throw pendingError;
+    }
+    return;
+  }
   try {
     await prepare(state);
   } catch (error) {

@@ -336,10 +336,7 @@ fn record_changed(
     });
 }
 
-fn detect_regression(
-    before: &DocumentCardinality,
-    after: &DocumentCardinality,
-) -> Option<String> {
+fn detect_regression(before: &DocumentCardinality, after: &DocumentCardinality) -> Option<String> {
     if after.unbounded_count > before.unbounded_count {
         return Some(format!(
             "Unbounded list count increased from {} to {}.",
@@ -485,7 +482,10 @@ type Item {
     fn ignores_whitespace_only_edits_and_pure_route_renames() {
         let resp = run_diff(
             vec![
-                ("ListItems", "query ListItems { items(limit: 10) { id name } }"),
+                (
+                    "ListItems",
+                    "query ListItems { items(limit: 10) { id name } }",
+                ),
                 ("Route__old", "query Route__old { items(limit: 5) { id } }"),
             ],
             vec![
@@ -553,7 +553,10 @@ type Item {
                 DiffFailOn::Any,
                 false,
             );
-            assert!(resp.ok, "formatting variant should produce zero diff: {variant}");
+            assert!(
+                resp.ok,
+                "formatting variant should produce zero diff: {variant}"
+            );
             assert_eq!(resp.summary.unchanged, 1);
             assert!(resp.operations.is_empty());
         }

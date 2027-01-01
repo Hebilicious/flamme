@@ -157,9 +157,7 @@ fn get_namespace(tag: &str, parent: &OpenElement) -> u8 {
         {
             ns = 0;
         }
-    } else if parent.ns == 1
-        && matches!(parent.tag.as_str(), "foreignObject" | "desc" | "title")
-    {
+    } else if parent.ns == 1 && matches!(parent.tag.as_str(), "foreignObject" | "desc" | "title") {
         ns = 0;
     }
     if ns == 0 {
@@ -178,7 +176,10 @@ fn find_byte(bytes: &[u8], needle: u8, from: usize) -> Option<usize> {
     if from >= bytes.len() {
         return None;
     }
-    bytes[from..].iter().position(|byte| *byte == needle).map(|at| from + at)
+    bytes[from..]
+        .iter()
+        .position(|byte| *byte == needle)
+        .map(|at| from + at)
 }
 
 /// A byte search for `needle` from `from` (inclusive).
@@ -204,7 +205,11 @@ impl<'a> Scanner<'a> {
     /// Builds one error at a byte offset, in the tokenizer's line/column form.
     fn error(&self, message: impl Into<String>, byte_offset: usize) -> SfcParseError {
         let (line, column) = self.position(byte_offset);
-        SfcParseError { message: message.into(), line, column }
+        SfcParseError {
+            message: message.into(),
+            line,
+            column,
+        }
     }
 
     /// The tokenizer's `getPos`: only `\n` starts a line, and a position on a
@@ -326,7 +331,8 @@ impl<'a> Scanner<'a> {
         let mut at = from;
         while let Some(lt) = find_byte(self.bytes, b'<', at) {
             if lt + sequence.len() <= self.bytes.len()
-                && (0..sequence.len()).all(|index| (self.bytes[lt + index] | 0x20) == sequence[index])
+                && (0..sequence.len())
+                    .all(|index| (self.bytes[lt + index] | 0x20) == sequence[index])
             {
                 return Some((lt, lt + sequence.len()));
             }
@@ -408,8 +414,9 @@ impl<'a> Scanner<'a> {
                     end += 1;
                 }
                 let name = self.source[name_start..end].to_ascii_lowercase();
-                let Some(index) =
-                    stack.iter().position(|open| open.tag.to_ascii_lowercase() == name)
+                let Some(index) = stack
+                    .iter()
+                    .position(|open| open.tag.to_ascii_lowercase() == name)
                 else {
                     return Err(self.error("Invalid end tag.", lt));
                 };
@@ -423,7 +430,9 @@ impl<'a> Scanner<'a> {
                     return Ok((lt, next));
                 }
                 stack.remove(0);
-                pos = find_byte(self.bytes, b'>', end).map(|close| close + 1).unwrap_or(self.bytes.len());
+                pos = find_byte(self.bytes, b'>', end)
+                    .map(|close| close + 1)
+                    .unwrap_or(self.bytes.len());
                 continue;
             }
             if !self.bytes.get(lt + 1).copied().is_some_and(is_tag_start) {
@@ -448,7 +457,15 @@ impl<'a> Scanner<'a> {
                         value == "text/html" || value == "application/xhtml+xml"
                     })
             });
-            stack.insert(0, OpenElement { tag: tag.name, start: lt, ns, html_encoding });
+            stack.insert(
+                0,
+                OpenElement {
+                    tag: tag.name,
+                    start: lt,
+                    ns,
+                    html_encoding,
+                },
+            );
             pos = tag.next;
         }
         Err(self.error("Element is missing end tag.", stack[0].start))
@@ -476,11 +493,21 @@ impl<'a> Scanner<'a> {
                 return Err(self.error("Unexpected EOF in tag.", self.bytes.len()));
             };
             if byte == b'>' {
-                return Ok(Some(OpenTag { name, attrs, self_closing: false, next: index + 1 }));
+                return Ok(Some(OpenTag {
+                    name,
+                    attrs,
+                    self_closing: false,
+                    next: index + 1,
+                }));
             }
             if byte == b'/' {
                 if self.bytes.get(index + 1) == Some(&b'>') {
-                    return Ok(Some(OpenTag { name, attrs, self_closing: true, next: index + 2 }));
+                    return Ok(Some(OpenTag {
+                        name,
+                        attrs,
+                        self_closing: true,
+                        next: index + 2,
+                    }));
                 }
                 return Err(self.error("Illegal '/' in tags.", index));
             }
@@ -523,7 +550,8 @@ impl<'a> Scanner<'a> {
                     }
                     Some(_) => {
                         let value_start = index;
-                        while index < self.bytes.len() && !is_end_of_tag_section(self.bytes[index]) {
+                        while index < self.bytes.len() && !is_end_of_tag_section(self.bytes[index])
+                        {
                             if matches!(self.bytes[index], b'"' | b'\'' | b'<' | b'=' | b'`') {
                                 return Err(self.error(
                                     "Unquoted attribute value cannot contain U+0022 (\"), U+0027 ('), U+003C (<), U+003D (=), and U+0060 (`).",
@@ -548,7 +576,11 @@ impl<'a> Scanner<'a> {
                 if attrs.iter().any(|attr| attr.name == attr_name) {
                     return Err(self.error("Duplicate attribute.", attr_start));
                 }
-                attrs.push(Attr { name: attr_name, value, start: attr_start });
+                attrs.push(Attr {
+                    name: attr_name,
+                    value,
+                    start: attr_start,
+                });
             }
         }
     }
@@ -565,7 +597,11 @@ struct OpenTag {
 
 /// The compiler's `blockLang`: only the four known languages are kept.
 fn block_lang(attrs: &[Attr]) -> String {
-    match attrs.iter().find(|attr| attr.name == "lang").and_then(|attr| attr.value.as_deref()) {
+    match attrs
+        .iter()
+        .find(|attr| attr.name == "lang")
+        .and_then(|attr| attr.value.as_deref())
+    {
         Some("ts") => "ts".to_string(),
         Some("tsx") => "tsx".to_string(),
         Some("js") => "js".to_string(),
@@ -576,7 +612,11 @@ fn block_lang(attrs: &[Attr]) -> String {
 
 /// Scans one `.vue` file into its script blocks.
 pub fn analyze_vue_sfc(source: &str, filename: &str) -> Result<SfcAnalysis, SfcParseError> {
-    let scanner = Scanner { source, bytes: source.as_bytes(), map: SourceText::new(source) };
+    let scanner = Scanner {
+        source,
+        bytes: source.as_bytes(),
+        map: SourceText::new(source),
+    };
     let elements = scanner.scan_root()?;
 
     let mut has_template = false;
@@ -723,21 +763,27 @@ mod tests {
     #[test]
     fn cdata_in_template_content_is_reported_at_its_angle_bracket() {
         let error = error_of("<template>\n  <![CDATA[ x ]]>\n</template>\n").expect("an error");
-        assert_eq!(error.message, "CDATA section is allowed only in XML context.");
+        assert_eq!(
+            error.message,
+            "CDATA section is allowed only in XML context."
+        );
         assert_eq!((error.line, error.column), (2, 3));
     }
 
     #[test]
     fn cdata_outside_a_template_is_reported() {
         let error = error_of(&with_script("<![CDATA[ y ]]>\n")).expect("an error");
-        assert_eq!(error.message, "CDATA section is allowed only in XML context.");
+        assert_eq!(
+            error.message,
+            "CDATA section is allowed only in XML context."
+        );
         assert_eq!((error.line, error.column), (5, 1));
     }
 
     #[test]
     fn cdata_at_the_very_start_of_the_file_is_reported() {
-        let error = error_of("<![CDATA[ z ]]>\n<script setup lang=\"ts\"></script>\n")
-            .expect("an error");
+        let error =
+            error_of("<![CDATA[ z ]]>\n<script setup lang=\"ts\"></script>\n").expect("an error");
         assert_eq!((error.line, error.column), (1, 1));
     }
 
@@ -754,7 +800,10 @@ mod tests {
     #[test]
     fn cdata_that_is_not_closed_is_reported_at_the_sequence() {
         let error = error_of("<template>\n  <![CDATA[ x\n</template>\n").expect("an error");
-        assert_eq!(error.message, "CDATA section is allowed only in XML context.");
+        assert_eq!(
+            error.message,
+            "CDATA section is allowed only in XML context."
+        );
         assert_eq!((error.line, error.column), (2, 3));
     }
 
@@ -802,15 +851,16 @@ mod tests {
             let error = analyze_vue_sfc(&source, "src/Comp.vue")
                 .err()
                 .unwrap_or_else(|| panic!("{body} is an HTML context"));
-            assert_eq!(error.message, "CDATA section is allowed only in XML context.", "{body}");
+            assert_eq!(
+                error.message, "CDATA section is allowed only in XML context.",
+                "{body}"
+            );
         }
     }
 
     #[test]
     fn cdata_inside_a_comment_or_an_attribute_is_not_reported() {
-        assert!(
-            analyze_vue_sfc("<template><!-- <![CDATA[ --></template>\n", "C.vue").is_ok()
-        );
+        assert!(analyze_vue_sfc("<template><!-- <![CDATA[ --></template>\n", "C.vue").is_ok());
         assert!(
             analyze_vue_sfc(
                 "<template><div title=\"<![CDATA[\">ok</div></template>\n",
@@ -832,7 +882,11 @@ mod tests {
         let analysis = analyze_vue_sfc(source, "src/Species.vue").expect("valid sfc");
         assert_eq!(analysis.fragments.len(), 3);
         assert_eq!(analysis.fragments[0].lang.as_deref(), Some("graphql"));
-        assert!(analysis.fragments[0].content.contains("fragment A on Species"));
+        assert!(
+            analysis.fragments[0]
+                .content
+                .contains("fragment A on Species")
+        );
         assert_eq!(analysis.fragments[1].lang.as_deref(), Some("gql"));
         assert_eq!(analysis.fragments[2].lang, None);
     }

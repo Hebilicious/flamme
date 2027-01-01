@@ -441,7 +441,10 @@ fn a_fragment_on_a_non_node_type_cannot_paginate() {
             "src/PlantLeaves.gql",
             "fragment PlantLeaves on Plant { leaves(first: 1) @paginate(name: \"Plant_Leaves\") { edges { node { id } } } }",
         ),
-        ("src/LeafQuery.gql", "query LeafQuery { plant { ...PlantLeaves } }"),
+        (
+            "src/LeafQuery.gql",
+            "query LeafQuery { plant { ...PlantLeaves } }",
+        ),
     ]);
     assert_eq!(codes(&response), vec!["FLM1047".to_string()]);
     assert!(

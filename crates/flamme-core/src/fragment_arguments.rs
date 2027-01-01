@@ -33,7 +33,7 @@ use crate::graphql::ast::{
 };
 use crate::js::JsObject;
 use crate::schema::{SchemaIndex, SchemaTypeKind};
-use crate::validate::{find_directive, value_node_to_graphql_value, DocumentIndex};
+use crate::validate::{DocumentIndex, find_directive, value_node_to_graphql_value};
 
 /// The directive that names a second binding of a fragment on one record.
 pub const AS: &str = "as";
@@ -100,7 +100,10 @@ fn parse_type_at(text: &[char], at: &mut usize) -> Option<TypeNode> {
             return None;
         }
         *at += 1;
-        TypeNode::List(ListType { type_node: Box::new(element), loc: None })
+        TypeNode::List(ListType {
+            type_node: Box::new(element),
+            loc: None,
+        })
     } else {
         let start = *at;
         while let Some(character) = text.get(*at) {
@@ -115,20 +118,29 @@ fn parse_type_at(text: &[char], at: &mut usize) -> Option<TypeNode> {
         if first.is_ascii_digit() {
             return None;
         }
-        TypeNode::Named(NamedType { name: Name::synthetic(name), loc: None })
+        TypeNode::Named(NamedType {
+            name: Name::synthetic(name),
+            loc: None,
+        })
     };
     skip_spaces(text, at);
     if text.get(*at) == Some(&'!') {
         *at += 1;
         skip_spaces(text, at);
-        return Some(TypeNode::NonNull(NonNullType { type_node: Box::new(inner), loc: None }));
+        return Some(TypeNode::NonNull(NonNullType {
+            type_node: Box::new(inner),
+            loc: None,
+        }));
     }
     Some(inner)
 }
 
 /// Advances past spaces.
 fn skip_spaces(text: &[char], at: &mut usize) {
-    while text.get(*at).is_some_and(|character| character.is_whitespace()) {
+    while text
+        .get(*at)
+        .is_some_and(|character| character.is_whitespace())
+    {
         *at += 1;
     }
 }
@@ -150,7 +162,10 @@ pub fn resolve_bindings(
     declared
         .iter()
         .map(|argument| {
-            let given = spread.arguments.iter().find(|entry| entry.name.value == argument.name);
+            let given = spread
+                .arguments
+                .iter()
+                .find(|entry| entry.name.value == argument.name);
             let value = match given {
                 Some(given) => {
                     resolve_value(&given.value, scope).or_else(|| argument.default.clone())
@@ -251,7 +266,8 @@ pub fn resolve_value(value: &Value, scope: Option<&Bindings>) -> Option<Value> {
             values: values
                 .iter()
                 .map(|entry| {
-                    resolve_value(entry, Some(scope)).unwrap_or(Value::NullValue { loc: entry.loc() })
+                    resolve_value(entry, Some(scope))
+                        .unwrap_or(Value::NullValue { loc: entry.loc() })
                 })
                 .collect(),
             loc: *loc,
@@ -260,8 +276,10 @@ pub fn resolve_value(value: &Value, scope: Option<&Bindings>) -> Option<Value> {
             fields: fields
                 .iter()
                 .filter_map(|field| {
-                    resolve_value(&field.value, Some(scope))
-                        .map(|value| ObjectField { value, ..field.clone() })
+                    resolve_value(&field.value, Some(scope)).map(|value| ObjectField {
+                        value,
+                        ..field.clone()
+                    })
                 })
                 .collect(),
             loc: *loc,
@@ -329,14 +347,19 @@ pub fn variable_defaults(
 /// sets them to `undefined` over the parent's variables, so a parent variable that shares a name
 /// never leaks into the fragment's cache keys.
 pub fn unbound_names(bindings: &Bindings) -> Option<Vec<String>> {
-    let names: Vec<String> =
-        bindings.iter().filter(|(_, value)| value.is_none()).map(|(name, _)| name.clone()).collect();
+    let names: Vec<String> = bindings
+        .iter()
+        .filter(|(_, value)| value.is_none())
+        .map(|(name, _)| name.clone())
+        .collect();
     if names.is_empty() { None } else { Some(names) }
 }
 
 /// The canonical text of a binding, which is what two spreads are compared by.
 pub fn binding_key(bindings: &Bindings) -> String {
-    crate::naming::canonical_json(&crate::naming::CanonicalInput::Fields(&binding_arguments(bindings)))
+    crate::naming::canonical_json(&crate::naming::CanonicalInput::Fields(&binding_arguments(
+        bindings,
+    )))
 }
 
 /// A binding as a reader writes it: `(locale: "ja")`, every value the spread resolves to.
@@ -344,7 +367,9 @@ pub fn binding_text(bindings: &Bindings) -> String {
     let bound: Vec<String> = bindings
         .iter()
         .filter_map(|(name, value)| {
-            value.as_ref().map(|value| format!("{name}: {}", crate::graphql::print_value(value)))
+            value
+                .as_ref()
+                .map(|value| format!("{name}: {}", crate::graphql::print_value(value)))
         })
         .collect();
     format!("({})", bound.join(", "))
@@ -362,7 +387,14 @@ pub fn clone_name(fragment: &str, bindings: &Bindings, aliased: bool) -> String 
 
 /// The six hash characters of a clone name, which an aliased clone suffixes its fields with.
 pub fn clone_suffix(clone: &str) -> String {
-    clone.chars().rev().take(6).collect::<Vec<char>>().into_iter().rev().collect()
+    clone
+        .chars()
+        .rev()
+        .take(6)
+        .collect::<Vec<char>>()
+        .into_iter()
+        .rev()
+        .collect()
 }
 
 /// The alias name a spread's `@as(name:)` carries, when it is a string literal.
@@ -395,7 +427,10 @@ pub fn field_alias(
     aliasing: &Aliasing,
     schema: &SchemaIndex,
 ) -> Option<String> {
-    let own = field.arguments.iter().any(|argument| value_uses(&argument.value, &aliasing.names));
+    let own = field
+        .arguments
+        .iter()
+        .any(|argument| value_uses(&argument.value, &aliasing.names));
     let nested = field
         .selection_set
         .as_ref()
@@ -417,7 +452,9 @@ pub fn value_uses(value: &Value, names: &[String]) -> bool {
     match value {
         Value::Variable(variable) => names.iter().any(|name| name == &variable.name.value),
         Value::ListValue { values, .. } => values.iter().any(|entry| value_uses(entry, names)),
-        Value::ObjectValue { fields, .. } => fields.iter().any(|field| value_uses(&field.value, names)),
+        Value::ObjectValue { fields, .. } => {
+            fields.iter().any(|field| value_uses(&field.value, names))
+        }
         _ => false,
     }
 }
@@ -427,13 +464,20 @@ pub fn value_uses(value: &Value, names: &[String]) -> bool {
 fn selection_set_uses(set: &SelectionSet, names: &[String]) -> bool {
     set.selections.iter().any(|selection| match selection {
         Selection::Field(field) => {
-            field.arguments.iter().any(|argument| value_uses(&argument.value, names))
-                || field.selection_set.as_ref().is_some_and(|nested| selection_set_uses(nested, names))
+            field
+                .arguments
+                .iter()
+                .any(|argument| value_uses(&argument.value, names))
+                || field
+                    .selection_set
+                    .as_ref()
+                    .is_some_and(|nested| selection_set_uses(nested, names))
         }
         Selection::InlineFragment(inline) => selection_set_uses(&inline.selection_set, names),
-        Selection::FragmentSpread(spread) => {
-            spread.arguments.iter().any(|argument| value_uses(&argument.value, names))
-        }
+        Selection::FragmentSpread(spread) => spread
+            .arguments
+            .iter()
+            .any(|argument| value_uses(&argument.value, names)),
     })
 }
 
@@ -445,10 +489,17 @@ pub fn resolved_field(field: &Field, scope: &Bindings) -> Field {
             .arguments
             .iter()
             .filter_map(|argument| {
-                resolve_value(&argument.value, Some(scope)).map(|value| Argument { value, ..argument.clone() })
+                resolve_value(&argument.value, Some(scope)).map(|value| Argument {
+                    value,
+                    ..argument.clone()
+                })
             })
             .collect(),
-        directives: field.directives.iter().map(|directive| resolved_directive(directive, Some(scope))).collect(),
+        directives: field
+            .directives
+            .iter()
+            .map(|directive| resolved_directive(directive, Some(scope)))
+            .collect(),
         ..field.clone()
     }
 }
@@ -459,21 +510,33 @@ pub fn resolved_field(field: &Field, scope: &Bindings) -> Field {
 pub fn selection_set_reads(set: &SelectionSet, name: &str) -> bool {
     let names = [name.to_string()];
     let directives_read = |directives: &[Directive]| {
-        directives
-            .iter()
-            .any(|directive| directive.arguments.iter().any(|argument| value_uses(&argument.value, &names)))
+        directives.iter().any(|directive| {
+            directive
+                .arguments
+                .iter()
+                .any(|argument| value_uses(&argument.value, &names))
+        })
     };
     set.selections.iter().any(|selection| match selection {
         Selection::Field(field) => {
-            field.arguments.iter().any(|argument| value_uses(&argument.value, &names))
+            field
+                .arguments
+                .iter()
+                .any(|argument| value_uses(&argument.value, &names))
                 || directives_read(&field.directives)
-                || field.selection_set.as_ref().is_some_and(|nested| selection_set_reads(nested, name))
+                || field
+                    .selection_set
+                    .as_ref()
+                    .is_some_and(|nested| selection_set_reads(nested, name))
         }
         Selection::InlineFragment(inline) => {
             directives_read(&inline.directives) || selection_set_reads(&inline.selection_set, name)
         }
         Selection::FragmentSpread(spread) => {
-            spread.arguments.iter().any(|argument| value_uses(&argument.value, &names))
+            spread
+                .arguments
+                .iter()
+                .any(|argument| value_uses(&argument.value, &names))
                 || directives_read(&spread.directives)
         }
     })
@@ -489,8 +552,9 @@ fn resolved_directive(directive: &Directive, scope: Option<&Bindings>) -> Direct
             .arguments
             .iter()
             .map(|argument| Argument {
-                value: resolve_value(&argument.value, scope)
-                    .unwrap_or(Value::NullValue { loc: argument.value.loc() }),
+                value: resolve_value(&argument.value, scope).unwrap_or(Value::NullValue {
+                    loc: argument.value.loc(),
+                }),
                 ..argument.clone()
             })
             .collect(),
@@ -515,9 +579,9 @@ pub fn value_uses_any_variable(value: &Value) -> bool {
     match value {
         Value::Variable(_) => true,
         Value::ListValue { values, .. } => values.iter().any(value_uses_any_variable),
-        Value::ObjectValue { fields, .. } => {
-            fields.iter().any(|field| value_uses_any_variable(&field.value))
-        }
+        Value::ObjectValue { fields, .. } => fields
+            .iter()
+            .any(|field| value_uses_any_variable(&field.value)),
         _ => false,
     }
 }
@@ -647,7 +711,8 @@ pub fn needs_resolution(
                 }
                 Selection::InlineFragment(inline) => pending.push(&inline.selection_set),
                 Selection::FragmentSpread(spread) => {
-                    if !spread.arguments.is_empty() || find_directive(&spread.directives, AS).is_some()
+                    if !spread.arguments.is_empty()
+                        || find_directive(&spread.directives, AS).is_some()
                     {
                         return true;
                     }
@@ -695,7 +760,9 @@ pub fn resolve_definition(
         Definition::Operation(node) => {
             let root_type = crate::ir::root_type_of(
                 match node.operation {
-                    crate::graphql::ast::OperationType::Query => crate::contract::ArtifactKind::Query,
+                    crate::graphql::ast::OperationType::Query => {
+                        crate::contract::ArtifactKind::Query
+                    }
                     crate::graphql::ast::OperationType::Mutation => {
                         crate::contract::ArtifactKind::Mutation
                     }
@@ -706,11 +773,14 @@ pub fn resolve_definition(
                 schema,
             );
             let mut rewritten = node.clone();
-            rewritten.selection_set = resolver.rewrite_set(&node.selection_set, &root_type, None, None);
+            rewritten.selection_set =
+                resolver.rewrite_set(&node.selection_set, &root_type, None, None);
             let fragments = &resolver.fragments;
             let still_read = |name: &str| {
                 selection_set_reads(&rewritten.selection_set, name)
-                    || fragments.iter().any(|fragment| selection_set_reads(&fragment.definition.selection_set, name))
+                    || fragments.iter().any(|fragment| {
+                        selection_set_reads(&fragment.definition.selection_set, name)
+                    })
             };
             let replaced: Vec<String> = resolver
                 .synthesized
@@ -744,7 +814,9 @@ pub fn resolve_definition(
         Definition::Fragment(node) => Some(node.name.value.clone()),
         _ => None,
     };
-    resolver.fragments.retain(|fragment| Some(&fragment.name) != own_name.as_ref());
+    resolver
+        .fragments
+        .retain(|fragment| Some(&fragment.name) != own_name.as_ref());
     resolver.fragments.sort_by(|a, b| a.name.cmp(&b.name));
     let mut conflicts = Vec::new();
     let root_set = match &root {
@@ -803,18 +875,24 @@ impl Resolver<'_> {
                         .as_ref()
                         .map(|condition| condition.name.value.clone())
                         .unwrap_or_else(|| parent_type.to_string());
-                    rewritten.directives =
-                        inline.directives.iter().map(|directive| resolved_directive(directive, scope)).collect();
+                    rewritten.directives = inline
+                        .directives
+                        .iter()
+                        .map(|directive| resolved_directive(directive, scope))
+                        .collect();
                     rewritten.selection_set =
                         self.rewrite_set(&inline.selection_set, &condition, scope, aliasing);
                     Selection::InlineFragment(rewritten)
                 }
-                Selection::FragmentSpread(spread) => {
-                    Selection::FragmentSpread(self.rewrite_spread(spread, scope, aliasing.is_some()))
-                }
+                Selection::FragmentSpread(spread) => Selection::FragmentSpread(
+                    self.rewrite_spread(spread, scope, aliasing.is_some()),
+                ),
             });
         }
-        SelectionSet { selections, loc: set.loc }
+        SelectionSet {
+            selections,
+            loc: set.loc,
+        }
     }
 
     /// One field: arguments and directives through the scope, the alias, the nested set.
@@ -831,16 +909,24 @@ impl Resolver<'_> {
                 .arguments
                 .iter()
                 .filter_map(|argument| {
-                    resolve_value(&argument.value, scope)
-                        .map(|value| Argument { value, ..argument.clone() })
+                    resolve_value(&argument.value, scope).map(|value| Argument {
+                        value,
+                        ..argument.clone()
+                    })
                 })
                 .collect();
         }
-        rewritten.directives =
-            field.directives.iter().map(|directive| resolved_directive(directive, scope)).collect();
+        rewritten.directives = field
+            .directives
+            .iter()
+            .map(|directive| resolved_directive(directive, scope))
+            .collect();
         if let Some(aliasing) = aliasing {
             if let Some(alias) = field_alias(field, parent_type, aliasing, self.schema) {
-                let loc = field.alias.as_ref().map_or(field.name.loc, |alias| alias.loc);
+                let loc = field
+                    .alias
+                    .as_ref()
+                    .map_or(field.name.loc, |alias| alias.loc);
                 rewritten.alias = Some(Name { value: alias, loc });
             }
         }
@@ -864,8 +950,11 @@ impl Resolver<'_> {
     ) -> FragmentSpread {
         let mut rewritten = spread.clone();
         rewritten.arguments = Vec::new();
-        rewritten.directives =
-            spread.directives.iter().map(|directive| resolved_directive(directive, scope)).collect();
+        rewritten.directives = spread
+            .directives
+            .iter()
+            .map(|directive| resolved_directive(directive, scope))
+            .collect();
         let name = spread.name.value.clone();
         let Some(entry) = self.index.fragments.get(&name) else {
             return rewritten;
@@ -907,16 +996,31 @@ impl Resolver<'_> {
         );
         self.synthesized = synthesized;
         let clone = clone_name(&name, &bindings, aliased);
-        rewritten.name = Name { value: clone.clone(), loc: spread.name.loc };
-        self.clones
-            .insert(clone.clone(), (name.clone(), binding_key(&bindings), binding_text(&bindings)));
+        rewritten.name = Name {
+            value: clone.clone(),
+            loc: spread.name.loc,
+        };
+        self.clones.insert(
+            clone.clone(),
+            (
+                name.clone(),
+                binding_key(&bindings),
+                binding_text(&bindings),
+            ),
+        );
         if self.done.insert(clone.clone()) {
             let aliasing = aliased.then(|| Aliasing {
-                names: declared.iter().map(|argument| argument.name.clone()).collect(),
+                names: declared
+                    .iter()
+                    .map(|argument| argument.name.clone())
+                    .collect(),
                 suffix: clone_suffix(&clone),
             });
             let mut definition = fragment.clone();
-            definition.name = Name { value: clone.clone(), loc: fragment.name.loc };
+            definition.name = Name {
+                value: clone.clone(),
+                loc: fragment.name.loc,
+            };
             definition.variable_definitions = Vec::new();
             definition.selection_set = self.rewrite_set(
                 &fragment.selection_set,
@@ -952,7 +1056,9 @@ impl Resolver<'_> {
                         self.find_conflicts(nested, conflicts);
                     }
                 }
-                Selection::InlineFragment(inline) => self.descend_conflicts(&inline.selection_set, conflicts),
+                Selection::InlineFragment(inline) => {
+                    self.descend_conflicts(&inline.selection_set, conflicts)
+                }
                 Selection::FragmentSpread(_) => {}
             }
         }
@@ -980,7 +1086,9 @@ impl Resolver<'_> {
                     }
                     let printed = &spread.name.value;
                     let (original, binding, text) = match self.clones.get(printed) {
-                        Some((original, binding, text)) => (original.clone(), binding.clone(), text.clone()),
+                        Some((original, binding, text)) => {
+                            (original.clone(), binding.clone(), text.clone())
+                        }
                         None => (printed.clone(), "{}".to_string(), "()".to_string()),
                     };
                     let loc = origin.or(spread.loc);
@@ -1006,11 +1114,21 @@ impl Resolver<'_> {
                     if visiting.iter().any(|name| name == printed) {
                         continue;
                     }
-                    let Some(resolved) = self.fragments.iter().find(|fragment| &fragment.name == printed) else {
+                    let Some(resolved) = self
+                        .fragments
+                        .iter()
+                        .find(|fragment| &fragment.name == printed)
+                    else {
                         continue;
                     };
                     visiting.push(printed.clone());
-                    self.collect_slots(&resolved.definition.selection_set, loc, slots, conflicts, visiting);
+                    self.collect_slots(
+                        &resolved.definition.selection_set,
+                        loc,
+                        slots,
+                        conflicts,
+                        visiting,
+                    );
                     visiting.pop();
                 }
             }
@@ -1064,7 +1182,11 @@ pub fn binding_problem(
     if literal_fits(schema, declared, value) {
         None
     } else {
-        Some(format!("{} is not a \"{}\"", crate::graphql::print_value(value), declared.to_type_string()))
+        Some(format!(
+            "{} is not a \"{}\"",
+            crate::graphql::print_value(value),
+            declared.to_type_string()
+        ))
     }
 }
 
@@ -1081,7 +1203,9 @@ fn variable_flows(found: &TypeNode, found_default: bool, expected: &TypeNode) ->
         (TypeNode::List(found), TypeNode::List(expected)) => {
             variable_flows(&found.type_node, false, &expected.type_node)
         }
-        (TypeNode::Named(found), TypeNode::Named(expected)) => found.name.value == expected.name.value,
+        (TypeNode::Named(found), TypeNode::Named(expected)) => {
+            found.name.value == expected.name.value
+        }
         _ => false,
     }
 }
@@ -1090,14 +1214,15 @@ fn variable_flows(found: &TypeNode, found_default: bool, expected: &TypeNode) ->
 pub fn literal_fits(schema: &SchemaIndex, expected: &TypeNode, value: &Value) -> bool {
     match expected {
         TypeNode::NonNull(inner) => {
-            !matches!(value, Value::NullValue { .. }) && literal_fits(schema, &inner.type_node, value)
+            !matches!(value, Value::NullValue { .. })
+                && literal_fits(schema, &inner.type_node, value)
         }
         _ if matches!(value, Value::NullValue { .. }) => true,
         _ if matches!(value, Value::Variable(_)) => true,
         TypeNode::List(inner) => match value {
-            Value::ListValue { values, .. } => {
-                values.iter().all(|entry| literal_fits(schema, &inner.type_node, entry))
-            }
+            Value::ListValue { values, .. } => values
+                .iter()
+                .all(|entry| literal_fits(schema, &inner.type_node, entry)),
             single => literal_fits(schema, &inner.type_node, single),
         },
         TypeNode::Named(named) => named_literal_fits(schema, &named.name.value, value),
@@ -1114,12 +1239,16 @@ fn named_literal_fits(schema: &SchemaIndex, name: &str, value: &Value) -> bool {
         "ID" => matches!(value, Value::StringValue { .. } | Value::IntValue { .. }),
         _ => match schema.type_kind(name) {
             Some(SchemaTypeKind::Enum) => match value {
-                Value::EnumValue { value, .. } => schema.enum_values(name).iter().any(|entry| entry == value),
+                Value::EnumValue { value, .. } => {
+                    schema.enum_values(name).iter().any(|entry| entry == value)
+                }
                 _ => false,
             },
             Some(SchemaTypeKind::InputObject) => match value {
                 Value::ObjectValue { fields, .. } => {
-                    let Some(declared) = schema.input_fields(name) else { return false };
+                    let Some(declared) = schema.input_fields(name) else {
+                        return false;
+                    };
                     let known = fields.iter().all(|field| {
                         declared.get(&field.name.value).is_some_and(|type_text| {
                             parse_type_text(type_text)
@@ -1127,7 +1256,8 @@ fn named_literal_fits(schema: &SchemaIndex, name: &str, value: &Value) -> bool {
                         })
                     });
                     let complete = declared.iter().all(|(field, type_text)| {
-                        !type_text.ends_with('!') || fields.iter().any(|entry| &entry.name.value == field)
+                        !type_text.ends_with('!')
+                            || fields.iter().any(|entry| &entry.name.value == field)
                     });
                     known && complete
                 }

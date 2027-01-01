@@ -134,9 +134,17 @@ impl Default for RoutingConfig {
 /// One extension in its canonical spelling: lowercased and dotted (`gql` -> `.gql`).
 fn normalize_document_extension(value: &str) -> Option<String> {
     let trimmed = value.trim().to_ascii_lowercase();
-    let dotted = if trimmed.starts_with('.') { trimmed } else { format!(".{trimmed}") };
+    let dotted = if trimmed.starts_with('.') {
+        trimmed
+    } else {
+        format!(".{trimmed}")
+    };
     let rest = dotted.strip_prefix('.')?;
-    if rest.is_empty() || !rest.chars().all(|character| character.is_ascii_alphanumeric()) {
+    if rest.is_empty()
+        || !rest
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric())
+    {
         return None;
     }
     Some(dotted)
@@ -168,15 +176,29 @@ impl RoutingConfig {
     /// `document_file` supplies the stem and each configured extension one name (`+page.gql` ->
     /// `+page.gql`, `+page.graphql`); mirrors `documentFileNames` in `packages/core/src/config.ts`.
     pub fn document_file_names(&self, role: &str) -> Vec<String> {
-        let value = if role == "page" { &self.document_file } else { &self.layout_document_file };
-        let fallback =
-            if role == "page" { DEFAULT_PAGE_DOCUMENT_FILE } else { DEFAULT_LAYOUT_DOCUMENT_FILE };
-        let name = if value.is_empty() || value.contains('/') { fallback } else { value.as_str() };
+        let value = if role == "page" {
+            &self.document_file
+        } else {
+            &self.layout_document_file
+        };
+        let fallback = if role == "page" {
+            DEFAULT_PAGE_DOCUMENT_FILE
+        } else {
+            DEFAULT_LAYOUT_DOCUMENT_FILE
+        };
+        let name = if value.is_empty() || value.contains('/') {
+            fallback
+        } else {
+            value.as_str()
+        };
         let stem = match name.rfind('.') {
             Some(at) if at > 0 => &name[..at],
             _ => name,
         };
-        self.document_extensions().iter().map(|extension| format!("{stem}{extension}")).collect()
+        self.document_extensions()
+            .iter()
+            .map(|extension| format!("{stem}{extension}"))
+            .collect()
     }
 
     /// `true` when the pages directory is a Nuxt `pages/` tree, whose page documents sit beside the
@@ -217,7 +239,9 @@ impl RoutingConfig {
     /// `true` when `path`'s extension is one of the configured document extensions.
     pub fn has_document_extension(&self, path: &str) -> bool {
         let lower = path.to_ascii_lowercase();
-        self.document_extensions().iter().any(|extension| lower.ends_with(extension))
+        self.document_extensions()
+            .iter()
+            .any(|extension| lower.ends_with(extension))
     }
 }
 
@@ -328,7 +352,8 @@ fn default_fragment_ownership() -> String {
 /// not by `config.exclude`. Port of `isIncluded` in `extract.ts`: `resolveConfig`
 /// has already substituted `<runtimeDir>` in the exclude globs.
 pub fn is_included(config: &RustConfig, path: &str) -> bool {
-    crate::glob::matches_any(&config.include, path) && !crate::glob::matches_any(&config.exclude, path)
+    crate::glob::matches_any(&config.include, path)
+        && !crate::glob::matches_any(&config.exclude, path)
 }
 
 #[cfg(test)]
@@ -338,7 +363,10 @@ mod tests {
     #[test]
     fn document_extensions_default_to_both_spellings() {
         let routing = RoutingConfig::default();
-        assert_eq!(routing.document_extensions(), vec![".gql".to_string(), ".graphql".to_string()]);
+        assert_eq!(
+            routing.document_extensions(),
+            vec![".gql".to_string(), ".graphql".to_string()]
+        );
         assert_eq!(
             routing.document_file_names("page"),
             vec!["+page.gql".to_string(), "+page.graphql".to_string()]
@@ -357,13 +385,19 @@ mod tests {
             document_extensions: vec!["GQL".into(), ".graphql".into(), "graphql".into()],
             ..RoutingConfig::default()
         };
-        assert_eq!(routing.document_extensions(), vec![".gql".to_string(), ".graphql".to_string()]);
+        assert_eq!(
+            routing.document_extensions(),
+            vec![".gql".to_string(), ".graphql".to_string()]
+        );
 
         let narrowed = RoutingConfig {
             document_extensions: vec![".gql".into()],
             ..RoutingConfig::default()
         };
-        assert_eq!(narrowed.document_file_names("page"), vec!["+page.gql".to_string()]);
+        assert_eq!(
+            narrowed.document_file_names("page"),
+            vec!["+page.gql".to_string()]
+        );
         assert!(!narrowed.has_document_extension("src/pages/index/+page.graphql"));
 
         let custom = RoutingConfig {
@@ -371,7 +405,10 @@ mod tests {
             document_extensions: vec![".graphqls".into()],
             ..RoutingConfig::default()
         };
-        assert_eq!(custom.document_file_names("page"), vec!["query.graphqls".to_string()]);
+        assert_eq!(
+            custom.document_file_names("page"),
+            vec!["query.graphqls".to_string()]
+        );
     }
 
     #[test]

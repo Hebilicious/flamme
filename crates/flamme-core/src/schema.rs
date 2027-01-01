@@ -167,7 +167,10 @@ pub struct SchemaIndex {
 impl SchemaIndex {
     /// The key fields used for a type: schema `@key`, then `config.types`, then `defaultKeys`.
     pub fn key_fields_for_type(&self, type_name: &str) -> &[String] {
-        self.key_fields.get(type_name).map(Vec::as_slice).unwrap_or(&[])
+        self.key_fields
+            .get(type_name)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// `true` when the type has no available key field and is therefore stored inline.
@@ -177,7 +180,9 @@ impl SchemaIndex {
 
     /// The indexed type, or `None` when the schema has no such type.
     pub fn named_type(&self, name: &str) -> Option<&SchemaType> {
-        self.type_positions.get(name).map(|position| &self.types[*position])
+        self.type_positions
+            .get(name)
+            .map(|position| &self.types[*position])
     }
 
     /// The kind of a type, or `None` when it is unknown.
@@ -189,25 +194,42 @@ impl SchemaIndex {
     /// interface, or the field is unknown (the oracle's `fieldType`).
     pub fn field_type(&self, type_name: &str, field: &str) -> Option<&TypeNode> {
         let entry = self.named_type(type_name)?;
-        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
+        if !matches!(
+            entry.kind,
+            SchemaTypeKind::Object | SchemaTypeKind::Interface
+        ) {
             return None;
         }
-        entry.fields.iter().find(|entry| entry.name == field).map(|entry| &entry.type_node)
+        entry
+            .fields
+            .iter()
+            .find(|entry| entry.name == field)
+            .map(|entry| &entry.type_node)
     }
 
     /// The declared type of a field's argument.
     pub fn argument_type(&self, type_name: &str, field: &str, argument: &str) -> Option<&TypeNode> {
         let entry = self.named_type(type_name)?;
-        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
+        if !matches!(
+            entry.kind,
+            SchemaTypeKind::Object | SchemaTypeKind::Interface
+        ) {
             return None;
         }
         let field = entry.fields.iter().find(|entry| entry.name == field)?;
-        field.arguments.iter().find(|entry| entry.name == argument).map(|entry| &entry.type_node)
+        field
+            .arguments
+            .iter()
+            .find(|entry| entry.name == argument)
+            .map(|entry| &entry.type_node)
     }
 
     /// True when the named type is a scalar or an enum.
     pub fn is_leaf(&self, name: &str) -> bool {
-        matches!(self.type_kind(name), Some(SchemaTypeKind::Scalar | SchemaTypeKind::Enum))
+        matches!(
+            self.type_kind(name),
+            Some(SchemaTypeKind::Scalar | SchemaTypeKind::Enum)
+        )
     }
 
     /// True when the named type is an object, interface or union.
@@ -220,7 +242,10 @@ impl SchemaIndex {
 
     /// The possible concrete types of a composite type.
     pub fn possible_types_of(&self, name: &str) -> &[String] {
-        self.possible_types.get(name).map(Vec::as_slice).unwrap_or(&[])
+        self.possible_types
+            .get(name)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// The values of an enum.
@@ -235,7 +260,9 @@ impl SchemaIndex {
 
     /// The interface names a type implements.
     pub fn interfaces_of(&self, name: &str) -> &[String] {
-        self.named_type(name).map(|entry| entry.interfaces.as_slice()).unwrap_or(&[])
+        self.named_type(name)
+            .map(|entry| entry.interfaces.as_slice())
+            .unwrap_or(&[])
     }
 }
 
@@ -254,7 +281,11 @@ impl Default for SchemaIndexOptions {
     /// What `buildSchemaIndex(sdl)` uses when it is called without options:
     /// no scalars, no per-type keys, and `defaultKeys: ['id']`.
     fn default() -> Self {
-        Self { scalars: JsObject::new(), types: JsObject::new(), default_keys: vec!["id".into()] }
+        Self {
+            scalars: JsObject::new(),
+            types: JsObject::new(),
+            default_keys: vec!["id".into()],
+        }
     }
 }
 
@@ -321,20 +352,14 @@ fn matches_name(text: &str, name: &str) -> bool {
 fn is_js_space(character: char) -> bool {
     matches!(
         character,
-        ' ' | '\t'
-            | '\n'
-            | '\u{000b}'
-            | '\u{000c}'
-            | '\r'
-            | '\u{00a0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202f}'
-            | '\u{205f}'
-            | '\u{3000}'
-            | '\u{feff}'
+        ' ' | '\t' | '\n' | '\u{000b}' | '\u{000c}' | '\r' | '\u{00a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
     )
 }
 
@@ -353,14 +378,18 @@ fn scan_declared_names(sdl: &str) -> (HashSet<&str>, HashSet<&str>) {
         if let Some(after) = rest.strip_prefix("directive")
             && let Some(after) = strip_required_space(after).and_then(|s| s.strip_prefix('@'))
         {
-            let end = after.find(|c: char| !is_word_character(c)).unwrap_or(after.len());
+            let end = after
+                .find(|c: char| !is_word_character(c))
+                .unwrap_or(after.len());
             if end > 0 {
                 directives.insert(&after[..end]);
             }
         } else if let Some(after) = rest.strip_prefix("enum")
             && let Some(after) = strip_required_space(after)
         {
-            let end = after.find(|c: char| !is_word_character(c)).unwrap_or(after.len());
+            let end = after
+                .find(|c: char| !is_word_character(c))
+                .unwrap_or(after.len());
             if end > 0 {
                 enums.insert(&after[..end]);
             }
@@ -375,7 +404,11 @@ fn scan_declared_names(sdl: &str) -> (HashSet<&str>, HashSet<&str>) {
 
 /// Adds missing compiler definitions in one pass, returning the merged SDL and whether `@key` was present.
 fn merge_with_key_flag(sdl: &str) -> (String, bool) {
-    let text = if sdl.ends_with('\n') { sdl.to_string() } else { format!("{sdl}\n") };
+    let text = if sdl.ends_with('\n') {
+        sdl.to_string()
+    } else {
+        format!("{sdl}\n")
+    };
     let (directives, enums) = scan_declared_names(&text);
     let has_key = directives.contains("key");
     let missing: Vec<&str> = SCHEMA_DIRECTIVE_DEFINITIONS
@@ -424,8 +457,10 @@ fn definition_name(definition: &str) -> String {
         } else {
             continue;
         };
-        let name: String =
-            after.chars().take_while(|character| is_word_character(*character)).collect();
+        let name: String = after
+            .chars()
+            .take_while(|character| is_word_character(*character))
+            .collect();
         if !name.is_empty() {
             return name;
         }
@@ -490,7 +525,10 @@ fn index_document(
     let mut key_fields: JsObject<Vec<String>> = JsObject::new();
     for slot in &slots {
         let entry = &slot.schema_type;
-        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
+        if !matches!(
+            entry.kind,
+            SchemaTypeKind::Object | SchemaTypeKind::Interface
+        ) {
             continue;
         }
         let from_schema =
@@ -503,8 +541,10 @@ fn index_document(
                 .find(|field| field.name == name)
                 .is_some_and(|field| is_leaf_named_type(&field.type_node, &slots, &positions))
         };
-        let invalid: Vec<&String> =
-            from_schema.iter().filter(|name| !leaf(name.as_str())).collect();
+        let invalid: Vec<&String> = from_schema
+            .iter()
+            .filter(|name| !leaf(name.as_str()))
+            .collect();
         if !invalid.is_empty() {
             diagnostics.push(
                 DiagnosticInput::error(
@@ -523,16 +563,23 @@ fn index_document(
                 .build(),
             );
         }
-        let schema_leaf: Vec<String> =
-            from_schema.iter().filter(|name| leaf(name.as_str())).cloned().collect();
-        let configured_keys =
-            options.types.get(&entry.name).and_then(|config| config.keys.as_ref());
+        let schema_leaf: Vec<String> = from_schema
+            .iter()
+            .filter(|name| leaf(name.as_str()))
+            .cloned()
+            .collect();
+        let configured_keys = options
+            .types
+            .get(&entry.name)
+            .and_then(|config| config.keys.as_ref());
         let is_known_key = |name: &str| {
             name == "__typename" || entry.fields.iter().any(|field| field.name == name)
         };
         if let Some(configured_keys) = configured_keys {
-            let unknown: Vec<&String> =
-                configured_keys.iter().filter(|name| !is_known_key(name.as_str())).collect();
+            let unknown: Vec<&String> = configured_keys
+                .iter()
+                .filter(|name| !is_known_key(name.as_str()))
+                .collect();
             if !unknown.is_empty() {
                 diagnostics.push(
                     DiagnosticInput::warning(
@@ -566,7 +613,12 @@ fn index_document(
                 .cloned()
                 .collect()
         } else {
-            options.default_keys.iter().filter(|name| leaf(name.as_str())).cloned().collect()
+            options
+                .default_keys
+                .iter()
+                .filter(|name| leaf(name.as_str()))
+                .cloned()
+                .collect()
         };
         if !candidate.is_empty() {
             key_fields.insert(entry.name.clone(), candidate);
@@ -599,11 +651,18 @@ fn index_document(
         }
     }
 
-    let user_utf16_len = if sdl.is_ascii() { sdl.len() } else { sdl.encode_utf16().count() };
+    let user_utf16_len = if sdl.is_ascii() {
+        sdl.len()
+    } else {
+        sdl.encode_utf16().count()
+    };
     let mut declared_directives: HashSet<String> = HashSet::new();
     let mut declared_enums: HashSet<String> = HashSet::new();
     for definition in &document.definitions {
-        if definition.loc().is_some_and(|loc| (loc.start as usize) >= user_utf16_len) {
+        if definition
+            .loc()
+            .is_some_and(|loc| (loc.start as usize) >= user_utf16_len)
+        {
             continue;
         }
         match definition {
@@ -694,7 +753,10 @@ fn build_type_map(
         }
         let (schema_type, base_directives) = describe_type(node);
         positions.insert(schema_type.name.clone(), slots.len());
-        slots.push(TypeSlot { schema_type, base_directives });
+        slots.push(TypeSlot {
+            schema_type,
+            base_directives,
+        });
     }
 
     for definition in &document.definitions {
@@ -708,11 +770,16 @@ fn build_type_map(
             continue;
         };
         merge_extension(&mut slots[position].schema_type, node);
-        slots[position].schema_type.directives.extend(directives_of(node).iter().cloned());
+        slots[position]
+            .schema_type
+            .directives
+            .extend(directives_of(node).iter().cloned());
     }
 
-    let sdl_names: Vec<String> =
-        slots.iter().map(|slot| slot.schema_type.name.clone()).collect();
+    let sdl_names: Vec<String> = slots
+        .iter()
+        .map(|slot| slot.schema_type.name.clone())
+        .collect();
 
     for name in STANDARD_SCALAR_NAMES {
         if positions.contains_key(*name) {
@@ -864,13 +931,19 @@ fn describe_type(node: &TypeDefinition) -> (SchemaType, Vec<Directive>) {
         }
         TypeDefinition::Union(node) => {
             schema_type.kind = SchemaTypeKind::Union;
-            schema_type.union_types =
-                node.types.iter().map(|entry| entry.name.value.clone()).collect();
+            schema_type.union_types = node
+                .types
+                .iter()
+                .map(|entry| entry.name.value.clone())
+                .collect();
         }
         TypeDefinition::Enum(node) => {
             schema_type.kind = SchemaTypeKind::Enum;
-            schema_type.enum_values =
-                node.values.iter().map(|entry| entry.name.value.clone()).collect();
+            schema_type.enum_values = node
+                .values
+                .iter()
+                .map(|entry| entry.name.value.clone())
+                .collect();
         }
         TypeDefinition::InputObject(node) => {
             schema_type.kind = SchemaTypeKind::InputObject;
@@ -933,7 +1006,10 @@ fn merge_extension(target: &mut SchemaType, node: &TypeDefinition) {
 
 /// The names of an implemented-interfaces list.
 fn interface_names(interfaces: &[NamedType]) -> Vec<String> {
-    interfaces.iter().map(|entry| entry.name.value.clone()).collect()
+    interfaces
+        .iter()
+        .map(|entry| entry.name.value.clone())
+        .collect()
 }
 
 /// The directives of a type definition, whatever its kind.
@@ -1014,8 +1090,10 @@ fn schema_keys_of(
     text: &SourceText,
     file: &str,
 ) -> Result<Vec<String>, SchemaError> {
-    let directives: Vec<&Directive> =
-        base_directives.iter().filter(|directive| directive.name.value == "key").collect();
+    let directives: Vec<&Directive> = base_directives
+        .iter()
+        .filter(|directive| directive.name.value == "key")
+        .collect();
     if directives.is_empty() {
         return Ok(Vec::new());
     }
@@ -1158,8 +1236,10 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
         let offset = node.loc().map(|loc| loc.start).unwrap_or(Offset::MAX);
         match defined_kinds.get(name) {
             None => {
-                let candidates: Vec<String> =
-                    defined_order.iter().map(|name| (*name).to_string()).collect();
+                let candidates: Vec<String> = defined_order
+                    .iter()
+                    .map(|name| (*name).to_string())
+                    .collect();
                 errors.push((
                     offset,
                     RULE_POSSIBLE_TYPE_EXTENSIONS,
@@ -1188,7 +1268,10 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
             if !node.is_extension {
                 directive_locations.insert(
                     node.name.value.clone(),
-                    node.locations.iter().map(|location| location.value.clone()).collect(),
+                    node.locations
+                        .iter()
+                        .map(|location| location.value.clone())
+                        .collect(),
                 );
             }
         }
@@ -1241,17 +1324,19 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
                     &mut errors,
                 );
             }
-            TypeSystemDefinition::Directive(_) => {
-            }
+            TypeSystemDefinition::Directive(_) => {}
         }
     }
 
-    let mut type_names: Vec<String> =
-        STANDARD_TYPE_NAMES.iter().map(|name| (*name).to_string()).collect();
+    let mut type_names: Vec<String> = STANDARD_TYPE_NAMES
+        .iter()
+        .map(|name| (*name).to_string())
+        .collect();
     type_names.extend(defined_order.iter().map(|name| (*name).to_string()));
     for definition in &document.definitions {
         for (offset, name) in type_references(definition) {
-            if STANDARD_TYPE_NAMES.contains(&name.as_str()) || defined_kinds.contains_key(name.as_str())
+            if STANDARD_TYPE_NAMES.contains(&name.as_str())
+                || defined_kinds.contains_key(name.as_str())
             {
                 continue;
             }
@@ -1271,7 +1356,10 @@ fn validate_sdl(document: &SchemaDocument) -> Result<(), SchemaError> {
     }
     errors.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
     let messages: Vec<String> = errors.into_iter().map(|(_, _, message)| message).collect();
-    Err(SchemaError::new(format!("Invalid schema: {}", messages.join("\n\n"))))
+    Err(SchemaError::new(format!(
+        "Invalid schema: {}",
+        messages.join("\n\n")
+    )))
 }
 
 /// The directives graphql-js declares itself, none of them repeatable.
@@ -1289,7 +1377,13 @@ fn specified_directive_locations() -> HashMap<String, Vec<String>> {
         ("skip", &["FIELD", "FRAGMENT_SPREAD", "INLINE_FRAGMENT"]),
         (
             "deprecated",
-            &["FIELD_DEFINITION", "ARGUMENT_DEFINITION", "INPUT_FIELD_DEFINITION", "ENUM_VALUE", "DIRECTIVE_DEFINITION"],
+            &[
+                "FIELD_DEFINITION",
+                "ARGUMENT_DEFINITION",
+                "INPUT_FIELD_DEFINITION",
+                "ENUM_VALUE",
+                "DIRECTIVE_DEFINITION",
+            ],
         ),
         ("specifiedBy", &["SCALAR"]),
         ("oneOf", &["INPUT_OBJECT"]),
@@ -1297,7 +1391,10 @@ fn specified_directive_locations() -> HashMap<String, Vec<String>> {
     locations
         .into_iter()
         .map(|(name, entries)| {
-            (name.to_string(), entries.iter().map(|entry| (*entry).to_string()).collect())
+            (
+                name.to_string(),
+                entries.iter().map(|entry| (*entry).to_string()).collect(),
+            )
         })
         .collect()
 }
@@ -1403,7 +1500,10 @@ fn check_unique_directives(
 fn type_references(definition: &TypeSystemDefinition) -> Vec<(Offset, String)> {
     let mut found: Vec<(Offset, String)> = Vec::new();
     let mut push = |node: &NamedType| {
-        found.push((node.loc.map(|loc| loc.start).unwrap_or(Offset::MAX), node.name.value.clone()));
+        found.push((
+            node.loc.map(|loc| loc.start).unwrap_or(Offset::MAX),
+            node.name.value.clone(),
+        ));
     };
     match definition {
         TypeSystemDefinition::Schema(node) => {
@@ -1461,7 +1561,10 @@ fn push_fields(
 
 /// `didYouMean(suggestions)`: ` Did you mean "A", "B", or "C"?`, or the empty string.
 fn did_you_mean(suggestions: &[String]) -> String {
-    let quoted: Vec<String> = suggestions.iter().map(|entry| format!("\"{entry}\"")).collect();
+    let quoted: Vec<String> = suggestions
+        .iter()
+        .map(|entry| format!("\"{entry}\""))
+        .collect();
     match quoted.len() {
         0 => String::new(),
         1 => format!(" Did you mean {}?", quoted[0]),
@@ -1491,7 +1594,11 @@ fn suggestion_list(input: &str, options: &[String]) -> Vec<String> {
             found.push((option.clone(), distance));
         }
     }
-    found.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| natural_compare(&left.0, &right.0)));
+    found.sort_by(|left, right| {
+        left.1
+            .cmp(&right.1)
+            .then_with(|| natural_compare(&left.0, &right.0))
+    });
     found.into_iter().map(|(name, _)| name).collect()
 }
 
@@ -1516,7 +1623,11 @@ impl LexicalDistance {
     fn new(input: &str) -> Self {
         let input_lower_case = input.to_lowercase();
         let input_array = string_to_array(&input_lower_case);
-        Self { input: input.to_string(), input_lower_case, input_array }
+        Self {
+            input: input.to_string(),
+            input_lower_case,
+            input_array,
+        }
     }
 
     fn measure(&self, option: &str, threshold: i64) -> Option<i64> {
@@ -1537,8 +1648,11 @@ impl LexicalDistance {
         if a_length as i64 - b_length as i64 > threshold {
             return None;
         }
-        let mut rows: [Vec<i64>; 3] =
-            [vec![0; b_length + 1], vec![0; b_length + 1], vec![0; b_length + 1]];
+        let mut rows: [Vec<i64>; 3] = [
+            vec![0; b_length + 1],
+            vec![0; b_length + 1],
+            vec![0; b_length + 1],
+        ];
         for (index, cell) in rows[0].iter_mut().enumerate() {
             *cell = index as i64;
         }
@@ -1550,8 +1664,9 @@ impl LexicalDistance {
             let mut smallest_cell = current_row[0];
             for j in 1..=b_length {
                 let cost = i64::from(a[i - 1] != b[j - 1]);
-                let mut current_cell =
-                    (up_row[j] + 1).min(current_row[j - 1] + 1).min(up_row[j - 1] + cost);
+                let mut current_cell = (up_row[j] + 1)
+                    .min(current_row[j - 1] + 1)
+                    .min(up_row[j - 1] + cost);
                 if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
                     current_cell = current_cell.min(double_row[j - 2] + 1);
                 }
@@ -1634,7 +1749,10 @@ mod tests {
     const POC_SCHEMA: &str = include_str!("../tests/fixtures/poc/server/schema.graphql");
 
     fn named(name: &str) -> TypeNode {
-        TypeNode::Named(NamedType { name: Name::synthetic(name), loc: None })
+        TypeNode::Named(NamedType {
+            name: Name::synthetic(name),
+            loc: None,
+        })
     }
 
     fn non_null(inner: TypeNode) -> TypeNode {
@@ -1729,8 +1847,16 @@ mod tests {
     }
 
     fn index(schema: &SchemaDocument, options: &SchemaIndexOptions) -> SchemaIndex {
-        index_document("sdl", "sdl", String::new(), false, schema, options, "schema.graphql")
-            .expect("index builds")
+        index_document(
+            "sdl",
+            "sdl",
+            String::new(),
+            false,
+            schema,
+            options,
+            "schema.graphql",
+        )
+        .expect("index builds")
     }
 
     fn build(schema: &SchemaDocument) -> SchemaIndex {
@@ -1755,7 +1881,10 @@ mod tests {
     fn merge_appends_every_definition_to_a_bare_schema() {
         let merged = merge_directive_definitions(POC_SCHEMA);
         assert!(POC_SCHEMA.ends_with('\n'));
-        let expected = format!("{POC_SCHEMA}\n{}\n", SCHEMA_DIRECTIVE_DEFINITIONS.join("\n"));
+        let expected = format!(
+            "{POC_SCHEMA}\n{}\n",
+            SCHEMA_DIRECTIVE_DEFINITIONS.join("\n")
+        );
         assert_eq!(merged, expected);
         assert!(merged.contains(PLAIN_KEY_DIRECTIVE));
         assert!(!has_directive_definition(POC_SCHEMA, "key"));
@@ -1786,11 +1915,16 @@ mod tests {
     fn merge_skips_a_schema_that_declares_cache() {
         let sdl = "directive @cache(policy: CachePolicy) on QUERY\n\ntype Query { id: ID! }\n";
         let merged = merge_directive_definitions(sdl);
-        assert!(!merged.contains(
-            "directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION"
-        ));
-        assert!(merged
-            .contains("enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }"));
+        assert!(
+            !merged.contains(
+                "directive @cache(policy: CachePolicy) on QUERY | MUTATION | SUBSCRIPTION"
+            )
+        );
+        assert!(
+            merged.contains(
+                "enum CachePolicy { CacheOrNetwork NetworkOnly CacheAndNetwork CacheOnly }"
+            )
+        );
     }
 
     #[test]
@@ -1816,9 +1950,15 @@ mod tests {
             "\n  directive   @key(fields: [String!]!) on OBJECT",
             "key"
         ));
-        assert!(!has_directive_definition("# directive @key on OBJECT", "key"));
+        assert!(!has_directive_definition(
+            "# directive @key on OBJECT",
+            "key"
+        ));
         assert!(!has_directive_definition("type A { b: String }", "key"));
-        assert!(!has_directive_definition("directive @keys on OBJECT", "key"));
+        assert!(!has_directive_definition(
+            "directive @keys on OBJECT",
+            "key"
+        ));
     }
 
     #[test]
@@ -1851,7 +1991,11 @@ mod tests {
         });
         assert_eq!(
             schema_keys_of(&entry, &[string], &mut diagnostics, &text, "schema.graphql").unwrap(),
-            vec!["id".to_string(), "name".to_string(), "pokedexNumber".to_string()]
+            vec![
+                "id".to_string(),
+                "name".to_string(),
+                "pokedexNumber".to_string()
+            ]
         );
         assert!(diagnostics.is_empty());
     }
@@ -1860,8 +2004,15 @@ mod tests {
     fn schema_keys_drop_list_entries_that_are_not_strings() {
         let mixed = Value::ListValue {
             values: vec![
-                Value::IntValue { value: "1".into(), loc: None },
-                Value::StringValue { value: "id".into(), block: false, loc: None },
+                Value::IntValue {
+                    value: "1".into(),
+                    loc: None,
+                },
+                Value::StringValue {
+                    value: "id".into(),
+                    block: false,
+                    loc: None,
+                },
             ],
             loc: None,
         };
@@ -1882,12 +2033,20 @@ mod tests {
     #[test]
     fn schema_keys_report_more_than_one_directive() {
         let entry = empty_type("Species", SchemaTypeKind::Object);
-        let directives =
-            vec![key_directive(string_values(&["id"])), key_directive(string_values(&["name"]))];
+        let directives = vec![
+            key_directive(string_values(&["id"])),
+            key_directive(string_values(&["name"])),
+        ];
         let text = SourceText::new("");
         let mut diagnostics = Vec::new();
-        let keys =
-            schema_keys_of(&entry, &directives, &mut diagnostics, &text, "schema.graphql").unwrap();
+        let keys = schema_keys_of(
+            &entry,
+            &directives,
+            &mut diagnostics,
+            &text,
+            "schema.graphql",
+        )
+        .unwrap();
         assert!(keys.is_empty());
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "FLM1015");
@@ -1900,11 +2059,20 @@ mod tests {
     #[test]
     fn schema_keys_reject_a_non_string_argument() {
         let entry = empty_type("Species", SchemaTypeKind::Object);
-        let directive = key_directive(Value::IntValue { value: "1".into(), loc: None });
+        let directive = key_directive(Value::IntValue {
+            value: "1".into(),
+            loc: None,
+        });
         let text = SourceText::new("");
         let mut diagnostics = Vec::new();
-        let error = schema_keys_of(&entry, &[directive], &mut diagnostics, &text, "schema.graphql")
-            .expect_err("throws");
+        let error = schema_keys_of(
+            &entry,
+            &[directive],
+            &mut diagnostics,
+            &text,
+            "schema.graphql",
+        )
+        .expect_err("throws");
         assert_eq!(
             error.message,
             "@key on type \"Species\" must take a list of field names or a whitespace-separated \
@@ -1914,22 +2082,36 @@ mod tests {
 
     #[test]
     fn keys_follow_schema_then_config_then_defaults() {
-        let query =
-            object("Query", Vec::new(), Vec::new(), vec![field("id", non_null(named("ID")))]);
+        let query = object(
+            "Query",
+            Vec::new(),
+            Vec::new(),
+            vec![field("id", non_null(named("ID")))],
+        );
         let item = object(
             "Item",
             Vec::new(),
             vec![key_directive(string_values(&["id"]))],
-            vec![field("id", non_null(named("ID"))), field("name", named("String"))],
+            vec![
+                field("id", non_null(named("ID"))),
+                field("name", named("String")),
+            ],
         );
         let configured = object(
             "Configured",
             Vec::new(),
             Vec::new(),
-            vec![field("id", non_null(named("ID"))), field("slug", named("String"))],
+            vec![
+                field("id", non_null(named("ID"))),
+                field("slug", named("String")),
+            ],
         );
-        let plain =
-            object("Plain", Vec::new(), Vec::new(), vec![field("id", non_null(named("ID")))]);
+        let plain = object(
+            "Plain",
+            Vec::new(),
+            Vec::new(),
+            vec![field("id", non_null(named("ID")))],
+        );
         let schema = document(vec![
             key_definition(),
             TypeSystemDefinition::Type(query),
@@ -1938,9 +2120,13 @@ mod tests {
             TypeSystemDefinition::Type(plain),
         ]);
         let mut options = SchemaIndexOptions::default();
-        options
-            .types
-            .insert("Configured", TypeConfig { keys: Some(vec!["slug".into()]), ..TypeConfig::default() });
+        options.types.insert(
+            "Configured",
+            TypeConfig {
+                keys: Some(vec!["slug".into()]),
+                ..TypeConfig::default()
+            },
+        );
         let indexed = index(&schema, &options);
         assert_eq!(indexed.key_fields_for_type("Item"), ["id"]);
         assert_eq!(indexed.key_fields_for_type("Configured"), ["slug"]);
@@ -1949,19 +2135,29 @@ mod tests {
             indexed.schema_key_fields.get("Item").map(Vec::as_slice),
             Some(&["id".to_string()][..])
         );
-        assert_eq!(indexed.schema_key_fields.get("Plain").map(Vec::len), Some(0));
+        assert_eq!(
+            indexed.schema_key_fields.get("Plain").map(Vec::len),
+            Some(0)
+        );
         assert!(indexed.diagnostics.is_empty());
     }
 
     #[test]
     fn a_schema_key_naming_a_composite_field_is_flm1015() {
-        let child =
-            object("Child", Vec::new(), Vec::new(), vec![field("id", non_null(named("ID")))]);
+        let child = object(
+            "Child",
+            Vec::new(),
+            Vec::new(),
+            vec![field("id", non_null(named("ID")))],
+        );
         let parent = object(
             "Parent",
             Vec::new(),
             vec![key_directive(string_values(&["child"]))],
-            vec![field("child", named("Child")), field("id", non_null(named("ID")))],
+            vec![
+                field("child", named("Child")),
+                field("id", non_null(named("ID"))),
+            ],
         );
         let schema = document(vec![
             key_definition(),
@@ -1990,8 +2186,7 @@ mod tests {
             vec![key_directive(string_values(&["tags"]))],
             vec![field("tags", tags), field("id", non_null(named("ID")))],
         );
-        let schema =
-            document(vec![key_definition(), TypeSystemDefinition::Type(item)]);
+        let schema = document(vec![key_definition(), TypeSystemDefinition::Type(item)]);
         let indexed = build(&schema);
         assert!(indexed.diagnostics.is_empty(), "{:?}", indexed.diagnostics);
         assert_eq!(indexed.key_fields_for_type("Item"), ["tags"]);
@@ -1999,8 +2194,12 @@ mod tests {
 
     #[test]
     fn typename_singleton_keys_are_preserved_and_unknown_configured_keys_warn() {
-        let wizard =
-            object("Wizard", Vec::new(), Vec::new(), vec![field("step", non_null(named("Int")))]);
+        let wizard = object(
+            "Wizard",
+            Vec::new(),
+            Vec::new(),
+            vec![field("step", non_null(named("Int")))],
+        );
         let settings = object(
             "Settings",
             Vec::new(),
@@ -2033,7 +2232,10 @@ mod tests {
         assert!(!indexed.is_embedded("Wizard"));
         assert_eq!(indexed.diagnostics.len(), 2, "{:?}", indexed.diagnostics);
         assert_eq!(indexed.diagnostics[0].code, "FLM1082");
-        assert_eq!(indexed.diagnostics[0].severity, crate::diagnostics::Severity::Warning);
+        assert_eq!(
+            indexed.diagnostics[0].severity,
+            crate::diagnostics::Severity::Warning
+        );
         assert_eq!(
             indexed.diagnostics[0].message,
             "types.Wizard.keys names \"bogus\", which is not a field of \"Wizard\"."
@@ -2058,7 +2260,10 @@ mod tests {
         }));
         let species = object(
             "Species",
-            vec![NamedType { name: Name::synthetic("Node"), loc: None }],
+            vec![NamedType {
+                name: Name::synthetic("Node"),
+                loc: None,
+            }],
             Vec::new(),
             vec![field("id", non_null(named("ID")))],
         );
@@ -2109,16 +2314,26 @@ mod tests {
                 ],
                 loc: None,
             }));
-        let union =
-            TypeSystemDefinition::Type(TypeDefinition::Union(crate::graphql::ast::UnionTypeDefinition {
+        let union = TypeSystemDefinition::Type(TypeDefinition::Union(
+            crate::graphql::ast::UnionTypeDefinition {
                 is_extension: false,
                 description: None,
                 name: Name::synthetic("Result"),
                 directives: Vec::new(),
-                types: vec![NamedType { name: Name::synthetic("Species"), loc: None }],
+                types: vec![NamedType {
+                    name: Name::synthetic("Species"),
+                    loc: None,
+                }],
                 loc: None,
-            }));
-        let schema = document(vec![node, TypeSystemDefinition::Type(species), kind, filter, union]);
+            },
+        ));
+        let schema = document(vec![
+            node,
+            TypeSystemDefinition::Type(species),
+            kind,
+            filter,
+            union,
+        ]);
         let indexed = build(&schema);
         assert_eq!(indexed.possible_types_of("Species"), ["Species"]);
         assert_eq!(indexed.possible_types_of("Node"), ["Species"]);
@@ -2127,7 +2342,10 @@ mod tests {
         let fields = indexed.input_fields("Filter").expect("input object");
         assert_eq!(fields.get("kind").map(String::as_str), Some("Kind"));
         assert_eq!(fields.get("limit").map(String::as_str), Some("Int"));
-        assert_eq!(indexed.named_type("Int").map(|entry| entry.kind), Some(SchemaTypeKind::Scalar));
+        assert_eq!(
+            indexed.named_type("Int").map(|entry| entry.kind),
+            Some(SchemaTypeKind::Scalar)
+        );
         assert!(indexed.is_leaf("Kind"));
         assert!(indexed.is_composite("Result"));
         assert!(!indexed.is_composite("Filter"));
@@ -2136,13 +2354,20 @@ mod tests {
 
     #[test]
     fn extensions_merge_into_the_base_type() {
-        let base =
-            object("Species", Vec::new(), Vec::new(), vec![field("id", non_null(named("ID")))]);
+        let base = object(
+            "Species",
+            Vec::new(),
+            Vec::new(),
+            vec![field("id", non_null(named("ID")))],
+        );
         let extension = TypeDefinition::Object(ObjectTypeDefinition {
             is_extension: true,
             description: None,
             name: Name::synthetic("Species"),
-            interfaces: vec![NamedType { name: Name::synthetic("Node"), loc: None }],
+            interfaces: vec![NamedType {
+                name: Name::synthetic("Node"),
+                loc: None,
+            }],
             directives: Vec::new(),
             fields: vec![field("name", named("String"))],
             loc: None,
@@ -2164,7 +2389,11 @@ mod tests {
         let indexed = build(&schema);
         let species = indexed.named_type("Species").expect("Species");
         assert_eq!(
-            species.fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>(),
+            species
+                .fields
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect::<Vec<_>>(),
             ["id", "name"]
         );
         assert_eq!(indexed.interfaces_of("Species"), ["Node"]);
@@ -2173,14 +2402,27 @@ mod tests {
 
     #[test]
     fn an_unknown_type_reference_is_rejected() {
-        let query = object("Query", Vec::new(), Vec::new(), vec![field("a", named("Missing"))]);
+        let query = object(
+            "Query",
+            Vec::new(),
+            Vec::new(),
+            vec![field("a", named("Missing"))],
+        );
         let schema = document(vec![TypeSystemDefinition::Type(query)]);
-        assert_eq!(rejects(&schema), "Invalid schema: Unknown type \"Missing\".");
+        assert_eq!(
+            rejects(&schema),
+            "Invalid schema: Unknown type \"Missing\"."
+        );
     }
 
     #[test]
     fn a_typo_suggests_the_close_type() {
-        let query = object("Query", Vec::new(), Vec::new(), vec![field("a", named("Strng"))]);
+        let query = object(
+            "Query",
+            Vec::new(),
+            Vec::new(),
+            vec![field("a", named("Strng"))],
+        );
         let schema = document(vec![TypeSystemDefinition::Type(query)]);
         assert_eq!(
             rejects(&schema),
@@ -2190,10 +2432,22 @@ mod tests {
 
     #[test]
     fn duplicate_type_names_and_broken_extensions_are_rejected() {
-        let first = object("Query", Vec::new(), Vec::new(), vec![field("a", named("Int"))]);
-        let second = object("Query", Vec::new(), Vec::new(), vec![field("b", named("Int"))]);
-        let schema =
-            document(vec![TypeSystemDefinition::Type(first), TypeSystemDefinition::Type(second)]);
+        let first = object(
+            "Query",
+            Vec::new(),
+            Vec::new(),
+            vec![field("a", named("Int"))],
+        );
+        let second = object(
+            "Query",
+            Vec::new(),
+            Vec::new(),
+            vec![field("b", named("Int"))],
+        );
+        let schema = document(vec![
+            TypeSystemDefinition::Type(first),
+            TypeSystemDefinition::Type(second),
+        ]);
         assert_eq!(
             rejects(&schema),
             "Invalid schema: There can be only one type named \"Query\"."
@@ -2229,7 +2483,10 @@ mod tests {
         let query = object(
             "Query",
             Vec::new(),
-            vec![key_directive(string_values(&["id"])), key_directive(string_values(&["name"]))],
+            vec![
+                key_directive(string_values(&["id"])),
+                key_directive(string_values(&["name"])),
+            ],
             vec![field("id", non_null(named("ID")))],
         );
         let schema = document(vec![
@@ -2244,8 +2501,11 @@ mod tests {
 
     #[test]
     fn an_unknown_directive_is_rejected() {
-        let unknown =
-            Directive { name: Name::synthetic("nope"), arguments: Vec::new(), loc: None };
+        let unknown = Directive {
+            name: Name::synthetic("nope"),
+            arguments: Vec::new(),
+            loc: None,
+        };
         let query = object(
             "Query",
             Vec::new(),
@@ -2253,7 +2513,10 @@ mod tests {
             vec![field("id", non_null(named("ID")))],
         );
         let schema = document(vec![TypeSystemDefinition::Type(query)]);
-        assert_eq!(rejects(&schema), "Invalid schema: Unknown directive \"@nope\".");
+        assert_eq!(
+            rejects(&schema),
+            "Invalid schema: Unknown directive \"@nope\"."
+        );
     }
 
     #[test]
@@ -2270,8 +2533,11 @@ mod tests {
 
     #[test]
     fn the_specified_directives_are_accepted_at_their_locations() {
-        let deprecated =
-            || Directive { name: Name::synthetic("deprecated"), arguments: Vec::new(), loc: None };
+        let deprecated = || Directive {
+            name: Name::synthetic("deprecated"),
+            arguments: Vec::new(),
+            loc: None,
+        };
         let mut marked = field("id", non_null(named("ID")));
         marked.directives = vec![deprecated()];
         let query = object("Query", Vec::new(), Vec::new(), vec![marked]);

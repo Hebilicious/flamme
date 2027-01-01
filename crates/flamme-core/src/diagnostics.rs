@@ -41,12 +41,22 @@ impl Default for SourceLocation {
 impl SourceLocation {
     /// The location the run-level failures are reported at (`flamme.config.ts:1:1`).
     pub fn config() -> Self {
-        Self { file: "flamme.config.ts".into(), line: 1, column: 1, length: 1 }
+        Self {
+            file: "flamme.config.ts".into(),
+            line: 1,
+            column: 1,
+            length: 1,
+        }
     }
 
     /// A document-level location: the top of the document's source file.
     pub fn document(source: &str) -> Self {
-        Self { file: source.to_string(), line: 1, column: 1, length: 1 }
+        Self {
+            file: source.to_string(),
+            line: 1,
+            column: 1,
+            length: 1,
+        }
     }
 }
 
@@ -150,7 +160,10 @@ impl DiagnosticInput {
 
     /// A diagnostic input with a warning severity.
     pub fn warning(code: &str, message: impl Into<String>, location: SourceLocation) -> Self {
-        Self { severity: Some(Severity::Warning), ..Self::error(code, message, location) }
+        Self {
+            severity: Some(Severity::Warning),
+            ..Self::error(code, message, location)
+        }
     }
 
     /// Attaches secondary locations.
@@ -192,7 +205,9 @@ pub fn create_diagnostic(input: DiagnosticInput) -> Diagnostic {
 
 /// True when at least one diagnostic has `severity: 'error'`.
 pub fn has_errors(diagnostics: &[Diagnostic]) -> bool {
-    diagnostics.iter().any(|diagnostic| diagnostic.severity == Severity::Error)
+    diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == Severity::Error)
 }
 
 /// Stable-sorts diagnostics by `(file, line, column, code)` so CI output is diffable.
@@ -207,7 +222,9 @@ pub fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
 
 /// One-line rendering used by `CompileError` and by the CLI.
 pub fn format_diagnostic(diagnostic: &Diagnostic) -> String {
-    let SourceLocation { file, line, column, .. } = &diagnostic.location;
+    let SourceLocation {
+        file, line, column, ..
+    } = &diagnostic.location;
     let hint = match &diagnostic.hint {
         Some(hint) => format!("\n  hint: {hint}"),
         None => String::new(),
@@ -216,7 +233,10 @@ pub fn format_diagnostic(diagnostic: &Diagnostic) -> String {
         .related
         .as_ref()
         .map(|entries| {
-            entries.iter().map(|entry| format!("\n  {}", entry.message)).collect::<String>()
+            entries
+                .iter()
+                .map(|entry| format!("\n  {}", entry.message))
+                .collect::<String>()
         })
         .unwrap_or_default();
     format!(
@@ -238,7 +258,11 @@ pub fn severity_name(severity: Severity) -> &'static str {
 
 /// Joins diagnostics into one multi-line string.
 pub fn format_diagnostics(diagnostics: &[Diagnostic]) -> String {
-    diagnostics.iter().map(format_diagnostic).collect::<Vec<_>>().join("\n")
+    diagnostics
+        .iter()
+        .map(format_diagnostic)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The failure a schema cannot be loaded, parsed or indexed: `FLM2002`.
@@ -251,7 +275,9 @@ pub struct SchemaError {
 impl SchemaError {
     /// Builds the error.
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into() }
+        Self {
+            message: message.into(),
+        }
     }
 }
 

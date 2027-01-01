@@ -45,8 +45,12 @@ fn run_validate_with(
         include: vec!["src/**/*.{gql,vue,ts}".to_string()],
         ..RustConfig::default()
     };
-    let schema = build_schema_index(SCHEMA, &SchemaIndexOptions::from_config(&config), "schema.graphql")
-        .expect("valid schema");
+    let schema = build_schema_index(
+        SCHEMA,
+        &SchemaIndexOptions::from_config(&config),
+        "schema.graphql",
+    )
+    .expect("valid schema");
     let source_files: Vec<SourceFile> = files
         .into_iter()
         .map(|(rel, text)| SourceFile {
@@ -76,7 +80,8 @@ fn run_validate(files: Vec<(&str, &str)>) -> Vec<flamme_core::diagnostics::Diagn
 
 #[test]
 fn emits_verified_utf16_fixes_for_flm1071_and_flm1077_and_never_strips_flm1072() {
-    let gql_src = "mutation Toggle($id: Int!) @cache(policy: NetworkOnly) {\n  toggle(id: $id) { id }\n}\n";
+    let gql_src =
+        "mutation Toggle($id: Int!) @cache(policy: NetworkOnly) {\n  toggle(id: $id) { id }\n}\n";
     let vue_src = concat!(
         "<template><div>🔥 Pokémon</div></template>",
         "<fragment lang=\"graphql\">fragment Card on Species @cache(policy: CacheOnly) {\n",
@@ -133,7 +138,10 @@ fn emits_verified_utf16_fixes_for_flm1071_and_flm1077_and_never_strips_flm1072()
         .iter()
         .find(|d| d.code == "FLM1077" && d.location.file == "src/partial.ts")
         .expect("FLM1077 on partial.ts");
-    let partial_fix = partial_diag.fix.as_ref().expect("FLM1077 fix on partial.ts");
+    let partial_fix = partial_diag
+        .fix
+        .as_ref()
+        .expect("FLM1077 fix on partial.ts");
     assert_eq!(
         apply_fix(ts_src, partial_fix),
         "import { graphql } from '$flamme';\nexport const PartialQ = graphql(`\n  query PartialQ @partial {\n    species(id: 1) { id ...Card }\n  }\n`);\n"

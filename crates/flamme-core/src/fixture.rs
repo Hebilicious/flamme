@@ -173,7 +173,10 @@ pub fn generate_fixture(request: &FixtureRequest) -> FixtureResponse {
     available.sort_by(|a, b| compare_names(a, b));
     available.dedup();
 
-    if diagnostics.iter().any(|diag| diag.severity == Severity::Error) {
+    if diagnostics
+        .iter()
+        .any(|diag| diag.severity == Severity::Error)
+    {
         return FixtureResponse {
             available,
             diagnostics,
@@ -181,10 +184,9 @@ pub fn generate_fixture(request: &FixtureRequest) -> FixtureResponse {
         };
     }
 
-    let target = authored_docs
-        .iter()
-        .copied()
-        .find(|doc| doc.name == request.name && (!request.fragment || doc.kind == ArtifactKind::Fragment));
+    let target = authored_docs.iter().copied().find(|doc| {
+        doc.name == request.name && (!request.fragment || doc.kind == ArtifactKind::Fragment)
+    });
 
     let Some(target) = target else {
         return FixtureResponse {
@@ -337,18 +339,33 @@ impl<'a> FixtureGenerator<'a> {
         self.type_stack.push(concrete_type.clone());
         let mut object = Map::new();
         if abstract_type {
-            object.insert("__typename".to_string(), Value::String(concrete_type.clone()));
+            object.insert(
+                "__typename".to_string(),
+                Value::String(concrete_type.clone()),
+            );
         }
 
         let mut visited_frags = HashSet::new();
-        self.populate_selection(&concrete_type, selection, &mut object, depth, &mut visited_frags);
+        self.populate_selection(
+            &concrete_type,
+            selection,
+            &mut object,
+            depth,
+            &mut visited_frags,
+        );
 
         if let Some(branch) = selection
             .abstract_fields
             .get(&concrete_type)
             .or_else(|| selection.abstract_fields.get("%other"))
         {
-            self.populate_selection(&concrete_type, branch, &mut object, depth, &mut visited_frags);
+            self.populate_selection(
+                &concrete_type,
+                branch,
+                &mut object,
+                depth,
+                &mut visited_frags,
+            );
         }
 
         if let Some(branches) = field_abstract_fields
@@ -356,7 +373,13 @@ impl<'a> FixtureGenerator<'a> {
                 .get(&concrete_type)
                 .or_else(|| branches.get("%other"))
         {
-            self.populate_selection(&concrete_type, branch, &mut object, depth, &mut visited_frags);
+            self.populate_selection(
+                &concrete_type,
+                branch,
+                &mut object,
+                depth,
+                &mut visited_frags,
+            );
         }
 
         self.type_stack.pop();
@@ -382,7 +405,10 @@ impl<'a> FixtureGenerator<'a> {
                 continue;
             };
             if key == "__typename" {
-                object.insert("__typename".to_string(), Value::String(concrete_type.to_string()));
+                object.insert(
+                    "__typename".to_string(),
+                    Value::String(concrete_type.to_string()),
+                );
                 continue;
             }
             self.path.push(key.to_string());
@@ -694,7 +720,8 @@ impl<'a> FixtureGenerator<'a> {
             TypeNode::List(inner) => {
                 let named = inner.type_node.named_type().name.value.as_str();
                 if depth >= HARD_MAX_DEPTH
-                    || input_stack.iter().filter(|t| t.as_str() == named).count() >= MAX_TYPE_REVISIT
+                    || input_stack.iter().filter(|t| t.as_str() == named).count()
+                        >= MAX_TYPE_REVISIT
                 {
                     return Value::Array(Vec::new());
                 }
@@ -716,7 +743,10 @@ impl<'a> FixtureGenerator<'a> {
                     if depth >= HARD_MAX_DEPTH {
                         return Value::Null;
                     }
-                    let visits = input_stack.iter().filter(|t| t.as_str() == type_name).count();
+                    let visits = input_stack
+                        .iter()
+                        .filter(|t| t.as_str() == type_name)
+                        .count();
                     if !non_null && visits >= MAX_TYPE_REVISIT {
                         return Value::Null;
                     }
@@ -899,7 +929,11 @@ input SpeciesFilter {
             })
             .collect();
         let extraction = extract_project(config, &sources);
-        assert!(extraction.diagnostics.is_empty(), "{:?}", extraction.diagnostics);
+        assert!(
+            extraction.diagnostics.is_empty(),
+            "{:?}",
+            extraction.diagnostics
+        );
         let prepared = prepare_project(config, &schema, &extraction.documents);
         let validated = validate_project(&ValidateOptions {
             config,
@@ -919,7 +953,13 @@ input SpeciesFilter {
             .iter()
             .find(|doc| doc.name == name && (!fragment || doc.kind == ArtifactKind::Fragment))
             .unwrap();
-        let ir = build_ir(target, &extraction.documents, &prepared.index, &schema, config);
+        let ir = build_ir(
+            target,
+            &extraction.documents,
+            &prepared.index,
+            &schema,
+            config,
+        );
         (ir, schema)
     }
 
@@ -990,7 +1030,13 @@ input SpeciesFilter {
                 .unwrap()
                 .starts_with("https://example.invalid/")
         );
-        assert!(species["totalSeen"].as_str().unwrap().parse::<u64>().is_ok());
+        assert!(
+            species["totalSeen"]
+                .as_str()
+                .unwrap()
+                .parse::<u64>()
+                .is_ok()
+        );
         assert!(species["color"].as_str().unwrap().starts_with("HexColor_"));
         assert!(species["timestampCount"].as_i64().unwrap() >= 1);
         assert!(species["jsonFlag"].is_boolean());
@@ -1003,7 +1049,14 @@ input SpeciesFilter {
             .collect();
         assert_eq!(
             scalar_names,
-            vec!["BigInt", "DateTime", "HexColor", "JsonFlag", "TimestampCount", "URL"]
+            vec![
+                "BigInt",
+                "DateTime",
+                "HexColor",
+                "JsonFlag",
+                "TimestampCount",
+                "URL"
+            ]
         );
         assert_eq!(
             first
@@ -1071,8 +1124,7 @@ input SpeciesFilter {
             Some("Species")
         );
 
-        let trainer_fix =
-            generate_ir_fixture(&ir, &schema, &config, Some("Trainer"), 1).unwrap();
+        let trainer_fix = generate_ir_fixture(&ir, &schema, &config, Some("Trainer"), 1).unwrap();
         assert_eq!(
             trainer_fix.data["__typename"],
             Value::String("Trainer".to_string())
@@ -1121,7 +1173,10 @@ input SpeciesFilter {
         assert!(edge["node"]["element"].is_string());
         assert!(edge["node"]["color"].is_string());
         assert!(conn["pageInfo"]["hasNextPage"].is_boolean());
-        assert_eq!(fixture.variables.as_ref().unwrap()["first"], Value::from(10));
+        assert_eq!(
+            fixture.variables.as_ref().unwrap()["first"],
+            Value::from(10)
+        );
     }
 
     #[test]

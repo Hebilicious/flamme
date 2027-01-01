@@ -1939,8 +1939,8 @@ semantic and never sorted.
 ├── ambient.d.ts          # module declarations for .gql/.graphql imports (by basename or shortest unique trailing path)
 ├── index.ts              # export * from './runtime/index'; artifact barrel; typed graphql()
 ├── runtime/
-│   ├── index.ts          # re-export of @flamme-graphql/runtime + the generated cacheKeys/defaultKeys constants
-│   │                     #   and the compiler/runtime version stamps
+│   ├── index.ts          # re-export of @flamme-graphql/runtime + generated cacheKeys/defaultKeys/
+│   │                     #   snapshotScope/runtimeCapabilities/capabilities constants and version stamps
 │   └── selection.ts      # zero-dependency compact selection helpers (`_sel`, `_sf`) imported by artifacts
 ├── artifacts/
 │   ├── Info.ts
@@ -2472,6 +2472,26 @@ not re-declared here.
 
 `createClient(config)` is the constructor function equivalent and is what the Vue plugin calls. `Client`
 never touches `window`, so it runs under Node unchanged (REQ-3.4, REQ-2.9).
+
+Optional `Cache` and `Client` subsystems sit behind modular capability hooks (`CacheCapabilities` /
+`RuntimeCapabilities`): SSR snapshot/streaming serialization (`snapshotCapability`,
+`packages/runtime/src/cache/snapshot.ts`), `@loading` frame synthesis (`loadingCapability`), `@defer`/`@stream`
+(`deferReadCapability`, `clientDeferCapability`), `@required` bubbling (`requiredReadCapability`), `@list`
+(`listsCapability`), `@paginate` (`pagesCapability`, `clientPagesCapability`), `@optimisticKey`
+(`optimisticCapability`), custom scalar codecs (`scalarsCapability`), embedded value-object merging
+(`embeddedMergeCapability`), fragment refetch/missing-field recovery (`clientRefetchCapability`),
+subscriptions (`clientSubscriptionsCapability`), and focus/reconnect refresh (`windowRefetchCapability`).
+Direct `new Cache()`, `new Client()`, and `createClient()` default to every capability enabled for backward
+compatibility, while `createModularCache()` and `createModularClient()` start with no optional capabilities
+installed.
+
+The Rust compiler analyzes every compiled document and `flamme.config.ts` to emit `runtimeCapabilities`
+(a boolean manifest of detected GraphQL features) and `capabilities` (a pre-wired `RuntimeCapabilities`
+object containing only the detected hooks) in `.flamme/runtime/index.ts` and `virtual:flamme/runtime`.
+During browser production builds, `@flamme-graphql/vite` combines that manifest with a source scan for
+runtime-only features (`snapshot`, `windowRefetch`, `apq`) and injects compile-time `FLAMME_CAP_*`
+defines so Rollup and Rolldown statically drop unused `Client` and `Cache` subsystems without manual
+configuration (configurable or opt-out via `flamme({ capabilities })`).
 
 ### 5.2 The plugin pipeline
 

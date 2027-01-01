@@ -45,7 +45,7 @@ pub use contract::{ArtifactKind, CachePolicy, GraphQLValue, IrDocument};
 pub use diagnostics::{Diagnostic, Severity, SourceLocation};
 pub use generate::{compile, compile_project};
 pub use request::{
-    CompileOptions, CompileRequest, CompileResponse, CompiledArtifact, ExtractedDocument,
-    OutFile, SchemaInput,
+    CompileOptions, CompileRequest, CompileResponse, CompiledArtifact, ExtractedDocument, OutFile,
+    SchemaInput,
 };
 pub use session::{SessionCache, SessionOutcome, SessionRequest, compile_session};

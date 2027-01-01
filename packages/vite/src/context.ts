@@ -34,6 +34,20 @@ export interface UserConfigLike {
   readonly resolve?: { readonly alias?: AliasOptions };
   /** Server options; read defensively for `watch.ignored`. */
   readonly server?: unknown;
+  /** Build options; checked to skip browser-only pruning during SSR builds. */
+  readonly build?: { readonly ssr?: boolean | string };
+  /** User-supplied compile-time defines, preserved over compiler-detected defaults. */
+  readonly define?: Readonly<Record<string, unknown>>;
+}
+
+/** The slice of Vite's `ConfigEnv` the `config` hook reads. */
+export interface ConfigEnvLike {
+  /** Whether Vite is building or serving. */
+  readonly command: 'build' | 'serve';
+  /** Active Vite mode (`development`, `production`, …). */
+  readonly mode?: string;
+  /** `true` when Vite is running an SSR build. */
+  readonly isSsrBuild?: boolean;
 }
 
 /** The slice of `ResolvedConfig` the `configResolved` hook reads. */

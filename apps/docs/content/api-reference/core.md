@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 183
+exports: 188
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -938,6 +938,63 @@ const version = "0.0.0";
 
 ```ts
 function emitTsconfig(): string;
+```
+
+### `EMPTY_PROJECT_RUNTIME_CAPABILITIES`
+
+`const` · `src/runtime-capabilities.ts`
+
+```ts
+const EMPTY_PROJECT_RUNTIME_CAPABILITIES: ProjectRuntimeCapabilities;
+```
+
+### `PROJECT_RUNTIME_CAPABILITY_KEYS`
+
+`const` · `src/runtime-capabilities.ts`
+
+```ts
+const PROJECT_RUNTIME_CAPABILITY_KEYS: readonly (keyof ProjectRuntimeCapabilities)[];
+```
+
+### `mergeProjectRuntimeCapabilities`
+
+`function` · `src/runtime-capabilities.ts`
+
+```ts
+function mergeProjectRuntimeCapabilities(
+  manifests: readonly ProjectRuntimeCapabilities[],
+): ProjectRuntimeCapabilities;
+```
+
+### `parseRuntimeCapabilities`
+
+`function` · `src/runtime-capabilities.ts`
+
+```ts
+function parseRuntimeCapabilities(source: string): ProjectRuntimeCapabilities | undefined;
+```
+
+### `ProjectRuntimeCapabilities`
+
+`interface` · `src/runtime-capabilities.ts`
+
+```ts
+interface ProjectRuntimeCapabilities {
+  readonly abstract: boolean;
+  readonly defer: boolean;
+  readonly directives: boolean;
+  readonly embeddedMerge: boolean;
+  readonly fragmentAliases: boolean;
+  readonly lists: boolean;
+  readonly loading: boolean;
+  readonly optimistic: boolean;
+  readonly paginate: boolean;
+  readonly refetch: boolean;
+  readonly required: boolean;
+  readonly scalars: boolean;
+  readonly subscriptions: boolean;
+  readonly uploads: boolean;
+}
 ```
 
 ### `declarationSidecarPath`

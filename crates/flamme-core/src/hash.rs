@@ -34,6 +34,9 @@ mod tests {
 
     #[test]
     fn sha256_of_empty_is_known() {
-        assert_eq!(hash_document(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(
+            hash_document(""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
     }
 }

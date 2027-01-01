@@ -9,11 +9,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use flamme_core::RustConfig;
 use flamme_core::diagnostics::{Diagnostic, Severity, SourceLocation};
 use flamme_core::extract::SourceFile;
 use flamme_core::offsets::to_posix;
 use flamme_core::request::{CompileOptions, CompileRequest, SchemaInput};
-use flamme_core::RustConfig;
 
 /// A schema with one field, so a project with one query compiles cleanly.
 const SCHEMA: &str = "type Query {\n  ok: Boolean!\n}\n";
@@ -47,7 +47,10 @@ fn request(root: &Path, files: Option<Vec<SourceFile>>) -> CompileRequest {
             include: vec!["src/**/*.gql".into()],
             ..RustConfig::default()
         },
-        schema: SchemaInput { sdl: SCHEMA.into(), file: "server/schema.graphql".into() },
+        schema: SchemaInput {
+            sdl: SCHEMA.into(),
+            file: "server/schema.graphql".into(),
+        },
         files,
         options: CompileOptions::default(),
         persisted_committed: None,
@@ -72,7 +75,11 @@ fn a_request_that_carries_files_is_rejected() {
             mtime_ms: 0.0,
         }]),
     ));
-    assert_eq!(response.diagnostics.len(), 1, "the rejection is the only diagnostic");
+    assert_eq!(
+        response.diagnostics.len(),
+        1,
+        "the rejection is the only diagnostic"
+    );
     let diagnostic = &response.diagnostics[0];
     assert_eq!(diagnostic.code, "FLM2011");
     assert_eq!(diagnostic.severity, Severity::Error);
@@ -81,8 +88,14 @@ fn a_request_that_carries_files_is_rejected() {
         "the compileProject entry point walks the project; \"files\" must be absent"
     );
     assert_eq!(diagnostic.location, SourceLocation::config());
-    assert!(response.sources.is_empty(), "a rejected request walks nothing");
-    assert!(response.files.is_empty(), "a rejected request emits nothing");
+    assert!(
+        response.sources.is_empty(),
+        "a rejected request walks nothing"
+    );
+    assert!(
+        response.files.is_empty(),
+        "a rejected request emits nothing"
+    );
     dispose(&root);
 }
 
@@ -91,14 +104,29 @@ fn a_request_that_carries_files_is_rejected() {
 fn a_request_without_files_still_walks() {
     let root = scratch("files-absent");
     let response = flamme_core::compile_project(&request(&root, None));
-    let relatives: Vec<&str> = response.sources.iter().map(|file| file.relative.as_str()).collect();
-    assert_eq!(relatives, vec!["src/A.gql"], "the walk found the project's one file");
+    let relatives: Vec<&str> = response
+        .sources
+        .iter()
+        .map(|file| file.relative.as_str())
+        .collect();
     assert_eq!(
-        response.artifacts.iter().map(|artifact| artifact.name.as_str()).collect::<Vec<_>>(),
+        relatives,
+        vec!["src/A.gql"],
+        "the walk found the project's one file"
+    );
+    assert_eq!(
+        response
+            .artifacts
+            .iter()
+            .map(|artifact| artifact.name.as_str())
+            .collect::<Vec<_>>(),
         vec!["A"]
     );
     assert!(
-        response.diagnostics.iter().all(|diagnostic| diagnostic.code != "FLM2011"),
+        response
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code != "FLM2011"),
         "the walk ran: {:?}",
         response.diagnostics
     );
@@ -124,18 +152,28 @@ fn an_unreadable_directory_reports_the_stable_message() {
     }
 
     let response = flamme_core::compile_project(&request(&root, None));
-    let found: Vec<&Diagnostic> =
-        response.diagnostics.iter().filter(|entry| entry.code == "FLM2001").collect();
+    let found: Vec<&Diagnostic> = response
+        .diagnostics
+        .iter()
+        .filter(|entry| entry.code == "FLM2001")
+        .collect();
     assert_eq!(found.len(), 1, "one unreadable directory, one diagnostic");
     assert_eq!(found[0].severity, Severity::Error);
     assert_eq!(found[0].location, SourceLocation::config());
     assert_eq!(
         found[0].message,
-        format!("Cannot read directory \"{}\"", to_posix(&locked.to_string_lossy())),
+        format!(
+            "Cannot read directory \"{}\"",
+            to_posix(&locked.to_string_lossy())
+        ),
         "the message is the TypeScript walk's message, byte for byte"
     );
     assert_eq!(
-        response.sources.iter().map(|file| file.relative.as_str()).collect::<Vec<_>>(),
+        response
+            .sources
+            .iter()
+            .map(|file| file.relative.as_str())
+            .collect::<Vec<_>>(),
         vec!["src/A.gql"]
     );
 
@@ -156,10 +194,16 @@ fn compile_project_discovers_sibling_parent_globs_matching_walk_files() {
     fs::write(app_dir.join("src/Local.gql"), "query Local { ok }\n").expect("write local");
     fs::write(shared_src.join("Shared.gql"), "query Shared { ok }\n").expect("write shared");
     fs::write(shared_src.join("Unmatched.ts"), "export const x = 1;\n").expect("write unmatched");
-    fs::write(shared_src.join(".hidden/Secret.gql"), "query Secret { ok }\n")
-        .expect("write secret");
-    fs::write(shared_src.join("node_modules/dep/Ignored.gql"), "query Ignored { ok }\n")
-        .expect("write ignored");
+    fs::write(
+        shared_src.join(".hidden/Secret.gql"),
+        "query Secret { ok }\n",
+    )
+    .expect("write secret");
+    fs::write(
+        shared_src.join("node_modules/dep/Ignored.gql"),
+        "query Ignored { ok }\n",
+    )
+    .expect("write ignored");
 
     let req = CompileRequest {
         route_documents: None,
@@ -174,7 +218,10 @@ fn compile_project_discovers_sibling_parent_globs_matching_walk_files() {
             exclude: vec!["**/node_modules/**".into()],
             ..RustConfig::default()
         },
-        schema: SchemaInput { sdl: SCHEMA.into(), file: "schema.graphql".into() },
+        schema: SchemaInput {
+            sdl: SCHEMA.into(),
+            file: "schema.graphql".into(),
+        },
         files: None,
         options: CompileOptions::default(),
         persisted_committed: None,
@@ -183,8 +230,16 @@ fn compile_project_discovers_sibling_parent_globs_matching_walk_files() {
         sources: None,
     };
     let response = flamme_core::compile_project(&req);
-    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
-    let relatives: Vec<&str> = response.sources.iter().map(|f| f.relative.as_str()).collect();
+    assert!(
+        response.diagnostics.is_empty(),
+        "{:?}",
+        response.diagnostics
+    );
+    let relatives: Vec<&str> = response
+        .sources
+        .iter()
+        .map(|f| f.relative.as_str())
+        .collect();
     assert_eq!(relatives, vec!["../shared/src/Shared.gql", "src/Local.gql"]);
     let names: Vec<&str> = response.artifacts.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, vec!["Shared", "Local"]);
@@ -196,8 +251,7 @@ fn compile_project_discovers_sibling_parent_globs_matching_walk_files() {
 fn compile_project_prunes_unrelated_sibling_directories_against_include_prefixes() {
     use std::os::unix::fs::PermissionsExt;
 
-    let workspace =
-        std::env::temp_dir().join(format!("flamme-entry-prune-{}", std::process::id()));
+    let workspace = std::env::temp_dir().join(format!("flamme-entry-prune-{}", std::process::id()));
     let _ = fs::remove_dir_all(&workspace);
     let common_src = workspace.join("packages/common/src");
     let unrelated = workspace.join("packages/unrelated");
@@ -220,7 +274,10 @@ fn compile_project_prunes_unrelated_sibling_directories_against_include_prefixes
             include: vec!["packages/common/src/**/*.gql".into()],
             ..RustConfig::default()
         },
-        schema: SchemaInput { sdl: SCHEMA.into(), file: "schema.graphql".into() },
+        schema: SchemaInput {
+            sdl: SCHEMA.into(),
+            file: "schema.graphql".into(),
+        },
         files: None,
         options: CompileOptions::default(),
         persisted_committed: None,
@@ -236,7 +293,11 @@ fn compile_project_prunes_unrelated_sibling_directories_against_include_prefixes
         "unrelated sibling directory should be pruned before readdir: {:?}",
         response.diagnostics
     );
-    let relatives: Vec<&str> = response.sources.iter().map(|f| f.relative.as_str()).collect();
+    let relatives: Vec<&str> = response
+        .sources
+        .iter()
+        .map(|f| f.relative.as_str())
+        .collect();
     assert_eq!(relatives, vec!["packages/common/src/App.gql"]);
     dispose(&workspace);
 }

@@ -91,7 +91,10 @@ pub fn build_persisted_manifest(documents: &[IrDocument], compiler: &str) -> Per
 pub fn emit_persisted_manifest(documents: &[IrDocument], compiler: &str) -> String {
     let operations = manifest_operations(documents);
     let manifest = Json::Obj(vec![
-        ("format".into(), Json::Str("flamme-persisted-query-manifest".into())),
+        (
+            "format".into(),
+            Json::Str("flamme-persisted-query-manifest".into()),
+        ),
         ("version".into(), Json::Int(1)),
         ("idRule".into(), Json::Str(PERSISTED_ID_RULE.into())),
         ("compiler".into(), Json::Str(compiler.to_string())),
@@ -140,7 +143,12 @@ pub fn persisted_id_drift(
     };
     let mut drift: Vec<(String, String)> = Vec::new();
     for (name, id) in &expected {
-        if parsed.iter().find(|(key, _)| key == name).map(|(_, value)| value) != Some(id) {
+        if parsed
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+            != Some(id)
+        {
             drift.push((name.clone(), id.clone()));
         }
     }
@@ -159,8 +167,12 @@ pub fn persisted_manifest_diagnostic(
     file: &str,
     committed: Option<&str>,
 ) -> Option<Diagnostic> {
-    let location =
-        SourceLocation { file: file.to_string(), line: 1, column: 1, length: 1 };
+    let location = SourceLocation {
+        file: file.to_string(),
+        line: 1,
+        column: 1,
+        length: 1,
+    };
     let hint = "run `flamme generate --persisted` and commit the result";
     let Some(committed) = committed else {
         return Some(create_diagnostic(DiagnosticInput {
@@ -177,8 +189,11 @@ pub fn persisted_manifest_diagnostic(
     if drift.is_empty() {
         return None;
     }
-    let names =
-        drift.iter().map(|(name, _)| format!("\"{name}\"")).collect::<Vec<_>>().join(", ");
+    let names = drift
+        .iter()
+        .map(|(name, _)| format!("\"{name}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
     Some(create_diagnostic(DiagnosticInput {
         code: "FLM1025".into(),
         severity: Some(Severity::Error),

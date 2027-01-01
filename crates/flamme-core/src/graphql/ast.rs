@@ -39,7 +39,10 @@ pub struct Name {
 impl Name {
     /// A synthesized name with no location.
     pub fn synthetic(value: impl Into<String>) -> Self {
-        Self { value: value.into(), loc: None }
+        Self {
+            value: value.into(),
+            loc: None,
+        }
     }
 }
 
@@ -281,7 +284,9 @@ pub struct Directive {
 impl Directive {
     /// The argument with this name.
     pub fn argument(&self, name: &str) -> Option<&Argument> {
-        self.arguments.iter().find(|argument| argument.name.value == name)
+        self.arguments
+            .iter()
+            .find(|argument| argument.name.value == name)
     }
 }
 
