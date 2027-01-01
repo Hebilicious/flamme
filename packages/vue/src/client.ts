@@ -277,6 +277,41 @@ function installClient(app: App, client: Client, onUnmount?: () => void): void {
   }
 }
 
+type MutableClientConfig = { -readonly [K in keyof ClientConfig]: ClientConfig[K] };
+type ForwardedConfigKey = Exclude<
+  keyof ClientConfig & keyof FlammeClientOptions,
+  'fetch' | 'plugins'
+>;
+
+const FORWARDED_CONFIG_KEYS: readonly ForwardedConfigKey[] = [
+  'subscribe',
+  'cache',
+  'cachePolicy',
+  'keys',
+  'defaultKeys',
+  'mergeTypes',
+  'scalars',
+  'staleTime',
+  'gc',
+  'refetchOnFocus',
+  'refetchOnReconnect',
+  'fetchMissing',
+  'schemaHash',
+  'scope',
+  'persistedQueries',
+];
+
+function assignDefined<K extends ForwardedConfigKey>(
+  target: MutableClientConfig,
+  source: Pick<ClientConfig, K>,
+  key: K,
+): void {
+  const value = source[key];
+  if (value !== undefined) {
+    target[key] = value;
+  }
+}
+
 /** Collects the `ClientConfig` fields an options object actually carries (exactOptionalPropertyTypes). */
 function clientConfigOf(
   options: FlammeClientOptions,
@@ -284,36 +319,17 @@ function clientConfigOf(
   plugins: readonly ClientPlugin[] | undefined,
   name: string | undefined,
 ): ClientConfig {
-  const config: Record<string, unknown> = { fetch };
+  const config: MutableClientConfig = { fetch };
   if (name !== undefined) {
-    config['name'] = name;
+    config.name = name;
   }
   if (plugins !== undefined) {
-    config['plugins'] = plugins;
+    config.plugins = plugins;
   }
-  for (const key of [
-    'subscribe',
-    'cache',
-    'cachePolicy',
-    'keys',
-    'defaultKeys',
-    'mergeTypes',
-    'scalars',
-    'staleTime',
-    'gc',
-    'refetchOnFocus',
-    'refetchOnReconnect',
-    'fetchMissing',
-    'schemaHash',
-    'scope',
-    'persistedQueries',
-  ] as const) {
-    if (options[key] !== undefined) {
-      config[key] = options[key];
-    }
+  for (const key of FORWARDED_CONFIG_KEYS) {
+    assignDefined(config, options, key);
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every copied key matches ClientConfig by construction
-  return config as unknown as ClientConfig;
+  return config;
 }
 
 /** Resolves the `LocalFirst` store for one client from `createFlamme`'s `local` option, or `null`. */
