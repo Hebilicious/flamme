@@ -1,9 +1,4 @@
-/**
- * Modular window `focus` / `online` auto-refetch coordinator capability.
- *
- * Extracted from `client.ts` so SPAs that do not use `refetchOnFocus` or `refetchOnReconnect` ship
- * 0 bytes of window event listener coordination.
- */
+/** Modular window `focus` / `online` auto-refetch coordinator capability. */
 import type { WindowRefetchCapability, WindowRefetchCoordinator } from './capabilities.js';
 import type { RequestCause } from './causality.js';
 import type { CoreClient } from './client.js';

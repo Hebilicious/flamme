@@ -1,9 +1,4 @@
-/**
- * `@loading` frame synthesis and loading-view merging capability (§7.1, §7.2, D3).
- *
- * Extracted from `cache/read.ts` and `reader.ts` so SPAs that never use `@loading` bundle 0 bytes
- * of frame synthesis, placeholder list generation, and `Pending` sentinel checks.
- */
+/** `@loading` frame synthesis and loading-view merging capability (§7.1, §7.2, D3). */
 import type {
   FieldSpec,
   FragmentAliasSpec,

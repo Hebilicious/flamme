@@ -1,9 +1,4 @@
-/**
- * Modular client-side GraphQL subscription plugin capability (§8.6).
- *
- * Extracted from `client.ts` so SPAs without subscriptions ship 0 bytes of subscription plugin
- * plumbing or dynamic `./plugins/subscription.js` imports.
- */
+/** Modular client-side GraphQL subscription plugin capability (§8.6). */
 import type { ClientSubscriptionsCapability } from './capabilities.js';
 import type { ClientPlugin } from './pipeline.js';
 import { requestStateOf } from './pipeline.js';

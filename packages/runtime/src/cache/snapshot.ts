@@ -1,10 +1,6 @@
 /**
  * Modular SSR snapshot, compact JSON encoding, incremental delta serialization, and SSR `@stream`
  * list delta application (`packages/runtime/src/cache/snapshot.ts`, §6.10).
- *
- * Extracted from `Cache`'s eager hot path so SPA builds that never serialize or hydrate snapshots
- * ship 0 bytes of snapshot validation, UTF-8 byte-budget accounting, compact JSON codecs, or SSR
- * stream list ownership tracking.
  */
 import type { RecordId } from '../artifact.js';
 import type { Cache, CacheConfig } from '../cache.js';

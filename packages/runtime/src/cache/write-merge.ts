@@ -1,10 +1,4 @@
-/**
- * Modular heuristic merging for unkeyed embedded objects and arrays (§4.5.1).
- *
- * Extracted from `cache/write.ts` so SPAs whose GraphQL schema has no unkeyed embedded object types
- * (or modular builds without `embeddedMergeCapability`) ship 0 bytes of embedded-object
- * fingerprinting and positional array merge heuristics.
- */
+/** Modular heuristic merging for unkeyed embedded objects and arrays (§4.5.1). */
 import type {
   FieldSpec,
   FragmentSpec,

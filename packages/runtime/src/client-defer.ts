@@ -1,10 +1,6 @@
 /**
  * Modular client-side `@defer` / `@stream` tracking, retry, incremental runner, and streaming SSR
  * capability (§7.13).
- *
- * Extracted from `client.ts`, `plugins/cache.ts`, `plugins/query.ts`, and `lifecycle.ts` so SPAs
- * without `@defer`/`@stream` ship 0 bytes of deferred tracker plumbing, incremental runners, or
- * dynamic `./deferred-tracker.js` / `./incremental-runner.js` imports.
  */
 import type { Artifact, DeferredStatus, FragmentReference, Variables } from './artifact.js';
 import type { ClientDeferCapability } from './capabilities.js';

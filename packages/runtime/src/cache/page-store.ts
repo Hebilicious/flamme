@@ -1,9 +1,4 @@
-/**
- * Modular `@paginate` page table and record-pinning capability for `Cache` (§6.8, §6.10).
- *
- * Extracted from `cache/index.ts` so SPAs without `@paginate` ship 0 bytes of page entry tracking,
- * page snapshot conversion, and dynamic `./pages.js` imports.
- */
+/** Modular `@paginate` page table and record-pinning capability for `Cache` (§6.8, §6.10). */
 import type { Artifact, RecordId, Variables } from '../artifact.js';
 import type { Cache, CacheLayer, ConnectionSnapshot } from '../cache.js';
 import type { CacheCapabilityHost, PagesCapability } from '../capabilities.js';

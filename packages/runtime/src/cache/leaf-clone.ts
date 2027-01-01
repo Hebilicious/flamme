@@ -1,9 +1,6 @@
 /**
  * Deep structural equality and defensive cloning for opaque custom scalar leaves (`Date`, `RegExp`,
  * `Map`, `Set`, `ArrayBuffer`, typed-array views, symbol keys, and non-plain prototypes).
- *
- * Extracted from `cache/read.ts` behind `scalarsCapability` so SPAs with no custom scalar codecs
- * use a tiny plain-JSON cloner and ship 0 bytes of exotic built-in cloning logic.
  */
 
 function defineOwnLeafProperty(target: object, key: PropertyKey, value: unknown): void {

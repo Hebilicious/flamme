@@ -1,9 +1,4 @@
-/**
- * Modular custom-scalar codec and rich leaf-cloning capability.
- *
- * Extracted behind `CacheCapabilities.scalars` so SPAs with no custom scalar codecs ship 0 bytes of
- * `scalars.ts` and `cache/leaf-clone.ts`.
- */
+/** Modular custom-scalar codec and rich leaf-cloning capability. */
 import type { ScalarsCapability } from '../capabilities.js';
 import {
   marshalScalarValue,
