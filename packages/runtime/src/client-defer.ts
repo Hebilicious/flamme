@@ -173,8 +173,6 @@ export function subscribeClientStreamedDeferred(client: Client, listener: () => 
 export const clientDeferCapability: ClientDeferCapability =
   /* @__PURE__ */ Object.freeze<ClientDeferCapability>({
     trackerIfActive: clientDeferredTrackerIfActive,
-    getTrackerSync: getDeferredTrackerSync,
-    ensureTracker: ensureClientDeferredTracker,
     subscribeStreamed: subscribeClientStreamedDeferred,
     initialState: initialDeferredState,
     cacheInitialState: (client: Client, artifact: Artifact, variables: Variables) =>

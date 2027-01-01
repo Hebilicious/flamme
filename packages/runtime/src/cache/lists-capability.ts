@@ -167,11 +167,12 @@ function getManager(host: CacheCapabilityHost): ListManager {
 }
 
 function readKnownListIds(
-  context: ReadContext,
+  context: Pick<ReadContext, 'storage' | 'listsIfLoaded'> & { readonly lists?: ListManager },
   name: string,
   top?: CacheLayer,
 ): readonly RecordId[] | null {
-  const lists = context.listsIfLoaded === undefined ? context.lists : context.listsIfLoaded;
+  const lists =
+    context.listsIfLoaded === undefined ? (context.lists ?? null) : context.listsIfLoaded;
   if (lists !== null) {
     return lists.knownIds(name, top);
   }

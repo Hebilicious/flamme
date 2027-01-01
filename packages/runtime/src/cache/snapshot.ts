@@ -570,64 +570,6 @@ export const snapshotCapability: SnapshotCapability =
     clear: clearHostSsrStreamLists,
   });
 
-function standaloneHost(cache: Cache): CacheCapabilityHost {
-  return {
-    cache,
-    markRecordsDirty: (records) => {
-      cache.subscriptions.markDirty([...cache.subscriptions.keysForRecords(records)]);
-    },
-    markDirty: (keys) => {
-      const list = [...keys];
-      cache.subscriptions.markDirty(list);
-      return list;
-    },
-    notifyClear: () => {},
-  };
-}
-
-/** Standalone tree-shakeable snapshot serializer for a `Cache` instance (§6.10). */
-export function serializeCache(cache: Cache): SerializedCache {
-  return serializeHost(standaloneHost(cache));
-}
-
-/** Standalone tree-shakeable compact JSON snapshot encoder for a `Cache` instance. */
-export function serializeCacheJSON(cache: Cache): string {
-  return serializeHostJSON(standaloneHost(cache));
-}
-
-/** Standalone tree-shakeable snapshot hydrator for a `Cache` instance (§6.10). */
-export function hydrateCache(
-  cache: Cache,
-  snapshot: SerializedCache,
-  options?: HydrateOptions,
-): void {
-  hydrateHost(standaloneHost(cache), snapshot, options);
-}
-
-/** Standalone tree-shakeable compact JSON snapshot hydrator for a `Cache` instance. */
-export function hydrateCacheJSON(cache: Cache, text: string, options?: HydrateOptions): void {
-  hydrateHostJSON(standaloneHost(cache), text, options);
-}
-
-/** Standalone tree-shakeable preserve-existing hydrator for a `Cache` instance (§6.10). */
-export function hydrateCacheMissing(
-  cache: Cache,
-  snapshot: SerializedCache,
-  options?: Omit<HydrateOptions, 'merge'>,
-): void {
-  hydrateHostMissing(standaloneHost(cache), snapshot, options);
-}
-
-/** Standalone tree-shakeable incremental delta serializer for a `Cache` instance (§6.10). */
-export function serializeCacheChanges(cache: Cache): SerializedChanges {
-  return serializeHostChanges(standaloneHost(cache));
-}
-
-/** Standalone tree-shakeable check for pending serialized cache changes. */
-export function hasSerializedCacheChanges(cache: Cache): boolean {
-  return hasHostSerializedChanges(standaloneHost(cache));
-}
-
 function validateSnapshot(
   snapshot: unknown,
   expectedScope: string,

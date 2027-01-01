@@ -58,7 +58,6 @@ export interface CacheCapabilityHost {
   readonly cache: Cache;
   readonly markRecordsDirty: (records: Iterable<RecordId>) => void;
   readonly markDirty: (keys: Iterable<string>) => string[];
-  readonly notifyClear: () => void;
 }
 
 /** Input payload shape accepted by `Cache.applyStreamDelta`. */
@@ -214,7 +213,7 @@ export interface ListsCapability {
   readonly listIdsField: string;
   readonly listNameOf: (recordId: RecordId) => string | null;
   readonly readKnownListIds: (
-    context: ReadContext,
+    context: Pick<ReadContext, 'storage' | 'listsIfLoaded'> & { readonly lists?: ListManager },
     name: string,
     top?: CacheLayer,
   ) => readonly RecordId[] | null;
@@ -391,8 +390,6 @@ export interface OptimisticCapability {
 /** Optional client-side `@defer` / `@stream` tracking, retry, and incremental runner capability. */
 export interface ClientDeferCapability {
   readonly trackerIfActive: (client: Client) => DeferredOccurrenceTracker | null;
-  readonly getTrackerSync: (client: Client) => DeferredOccurrenceTracker | null;
-  readonly ensureTracker: (client: Client) => Promise<DeferredOccurrenceTracker>;
   readonly subscribeStreamed: (client: Client, listener: () => void) => () => void;
   readonly initialState: (
     artifact: Artifact,
@@ -488,7 +485,6 @@ export interface ClientPagesCapability {
     artifact: Artifact,
     variables: Variables,
     direction: 'forward' | 'backward',
-    member?: string,
   ) => Promise<void>;
   readonly fetchFragmentPage: (
     client: Client,

@@ -99,10 +99,6 @@ const IDLE_FRAGMENT_DEFERRED: FragmentDeferredSnapshot = /* @__PURE__ */ Object.
   errors: null,
 });
 
-function disabledCap(name: string): Error {
-  return new Error(`Capability "${name}" is disabled.`);
-}
-
 export interface TransportRequest {
   /** `artifact.raw` — the operation plus its transitive fragments, already printed. */
   readonly query: string;
@@ -1012,7 +1008,7 @@ if (CAP_PAGINATE) {
       if (cap === null) {
         throw missingCapabilityError('paginate', 'Client.fetchNextPage');
       }
-      await cap.fetchPage(this, artifact, variables, 'forward', 'fetchNextPage');
+      await cap.fetchPage(this, artifact, variables, 'forward');
     },
     async fetchPreviousPage(
       this: CoreClient,
@@ -1024,7 +1020,7 @@ if (CAP_PAGINATE) {
       if (cap === null) {
         throw missingCapabilityError('paginate', 'Client.fetchPreviousPage');
       }
-      await cap.fetchPage(this, artifact, variables, 'backward', 'fetchPreviousPage');
+      await cap.fetchPage(this, artifact, variables, 'backward');
     },
     async fetchFragmentPage(
       this: CoreClient,
@@ -1329,10 +1325,7 @@ export function pluginsFor(client: CoreClient, kind: ArtifactKind): readonly Cli
   } else if (kind === 'fragment') {
     kindPlug = fragmentPlugin();
   } else if (kind === 'subscription') {
-    if (!CAP_SUBSCRIPTIONS) {
-      throw disabledCap('subscriptions');
-    }
-    const subCap = clientCapabilitiesOf(client).subscriptions;
+    const subCap = CAP_SUBSCRIPTIONS ? clientCapabilitiesOf(client).subscriptions : null;
     if (subCap === null) {
       throw missingCapabilityError('subscriptions', 'pluginsFor(subscription)');
     }

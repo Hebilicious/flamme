@@ -108,11 +108,6 @@ export class CoreCache {
         this.#markRecordsDirty(records);
       },
       markDirty: (keys) => this.#markDirty(keys),
-      notifyClear: () => {
-        for (const listener of Array.from(this.#clearListeners)) {
-          listener();
-        }
-      },
     };
     cacheHosts.set(this, this.#host);
     cacheReadContexts.set(this, () => this.#readContext());
