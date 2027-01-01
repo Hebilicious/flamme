@@ -111,7 +111,7 @@ export function createQueryRefreshController(
         poll = { status: isDocumentHidden() ? 'paused' : 'stopped' };
         return;
       }
-      const pending = triggerRefetch(DEV ? 'poll' : undefined);
+      const pending = DEV ? triggerRefetch('poll') : triggerRefetch();
       if (pending === undefined) {
         poll = { status: 'stopped' };
         reconcilePoll();
@@ -159,19 +159,19 @@ export function createQueryRefreshController(
           return;
         }
         if (!isDocumentHidden() && config.refetchOnFocus) {
-          void triggerRefetch(DEV ? 'focus' : undefined);
+          void (DEV ? triggerRefetch('focus') : triggerRefetch());
         }
         reconcilePoll();
       },
     );
     setListener('focus', config.enabled && config.refetchOnFocus, window, () => {
       if (poll.status !== 'disposed' && !isDocumentHidden()) {
-        void triggerRefetch(DEV ? 'focus' : undefined);
+        void (DEV ? triggerRefetch('focus') : triggerRefetch());
       }
     });
     setListener('online', config.enabled && config.refetchOnReconnect, window, () => {
       if (poll.status !== 'disposed') {
-        void triggerRefetch(DEV ? 'reconnect' : undefined);
+        void (DEV ? triggerRefetch('reconnect') : triggerRefetch());
       }
     });
   }

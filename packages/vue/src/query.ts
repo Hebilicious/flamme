@@ -554,11 +554,11 @@ export function useQuery<A extends Artifact<'query'>>(
   const offsets =
     artifact.refetch !== undefined && method === 'offset' ? offsetHandlers(document, client) : null;
   const connection = computed<ConnectionSnapshot | null>(() => {
-    const activeVars = data.value === null ? variablesRef.value : variablesRef.value;
-    if (artifact.refetch === undefined || activeVars === null) {
+    const currentVariables = data.value === null ? variablesRef.value : variablesRef.value;
+    if (artifact.refetch === undefined || currentVariables === null) {
       return null;
     }
-    return client.readConnection<TData>(document, activeVars);
+    return client.readConnection<TData>(document, currentVariables);
   });
   const pageInfo = computed<PageInfo | null>(() => {
     const info = connection.value?.pageInfo;
