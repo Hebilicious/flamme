@@ -22,7 +22,10 @@ import { requestStateOf } from '../pipeline.js';
 import type { TransportRequest } from '../client.js';
 import { FlammeRuntimeError, NetworkError } from '../errors.js';
 import { isPersistedQueryMiss } from '../network/transport.js';
-import { wireVariablesOf } from '../variables.js';
+import { wireVariablesOf } from '../variables-core.js';
+
+declare const FLAMME_CAP_APQ: boolean | undefined;
+const CAP_APQ: boolean = typeof FLAMME_CAP_APQ === 'undefined' || FLAMME_CAP_APQ;
 
 /** `true` when a signal rejected the request (either the client aborted it or the transport did). */
 export function isAbortError(error: unknown, signal: AbortSignal): boolean {
@@ -42,7 +45,7 @@ export function fetchPlugin(): ClientPlugin {
         return;
       }
 
-      const persisted = ctx.client.config.persistedQueries;
+      const persisted = CAP_APQ ? ctx.client.config.persistedQueries : undefined;
       const request: TransportRequest = {
         query: ctx.artifact.raw,
         operationName: ctx.artifact.name,
@@ -51,24 +54,25 @@ export function fetchPlugin(): ClientPlugin {
         artifact: ctx.artifact,
         ...(ctx.context === undefined ? {} : { context: ctx.context }),
         ...(ctx.headers === undefined ? {} : { headers: ctx.headers }),
-        ...(persisted === undefined
-          ? {}
-          : {
+        ...(CAP_APQ && persisted !== undefined
+          ? {
               persistedQuery: {
                 mode: 'apq' as const,
                 hash: ctx.artifact.hash,
                 sendDocument: false,
                 retryOnNotFound: persisted.retryOnNotFound,
               },
-            }),
+            }
+          : {}),
       };
       const transport = state.fetcher ?? ctx.client.config.fetch;
       state.fetched = true;
 
       try {
         let response = await transport(request, ctx.signal);
-        const spec = request.persistedQuery;
+        const spec = CAP_APQ ? request.persistedQuery : undefined;
         if (
+          CAP_APQ &&
           spec !== undefined &&
           !spec.sendDocument &&
           spec.retryOnNotFound &&

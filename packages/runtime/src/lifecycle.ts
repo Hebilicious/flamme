@@ -21,7 +21,8 @@ import type {
 import type { Client, QueryOptions, TransportResponse } from './client.js';
 import type { ClientPlugin, RequestContext } from './pipeline.js';
 import { cleanupPlugins, createRequestContext, requestStateOf, runPipeline } from './pipeline.js';
-import type { QueryResult } from './result.js';
+import { cacheCapabilitiesOf, clientCapabilitiesOf, isLoadingFrameFor } from './capabilities.js';
+import { NO_DEFERRED, type QueryResult } from './result.js';
 import {
   dedupeConfigOf,
   requestKey,
@@ -30,14 +31,8 @@ import {
   type InFlightRequest,
   type RequestRegistry,
 } from './requests.js';
-import { isLoadingFrame } from './loading.js';
 import { applyOperations } from './plugins/mutation.js';
 import { recordTransportFailure } from './plugins/fetch.js';
-import { ensureCacheLists } from './cache/index.js';
-import { ensureCachePages } from './cache/page-handlers.js';
-import { artifactHasLists } from './cache/list-keys.js';
-import { NO_DEFERRED } from './deferred-lite.js';
-import { syncCacheDeferredState } from './sync-fallbacks.js';
 
 declare const process: { readonly env?: { readonly NODE_ENV?: string } };
 
@@ -51,9 +46,18 @@ const DEV: boolean =
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
 
-const BROWSER_PROD =
-  (import.meta as ViteImportMeta).env?.PROD === true &&
-  (import.meta as ViteImportMeta).env?.SSR === false;
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_SUBSCRIPTIONS: boolean | undefined;
+
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+const CAP_SUBSCRIPTIONS: boolean =
+  typeof FLAMME_CAP_SUBSCRIPTIONS === 'undefined' || FLAMME_CAP_SUBSCRIPTIONS;
 import {
   ROOT_RECORD,
   readDocument,
@@ -62,13 +66,12 @@ import {
   resolveExposedData,
 } from './reader.js';
 import { sameVariables } from './cache/read.js';
-import { buildRequest, marshalInputs } from './variables.js';
+import { buildRequest, marshalInputsWith } from './variables-core.js';
 import {
   isClientDisposed,
   emptyResult,
   clientRequests,
   clientFragmentStatus,
-  clientDeferredTrackerIfActive,
   pluginsFor,
 } from './client.js';
 import {
@@ -178,24 +181,35 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         options.artifact,
         options.variables ?? {},
         options.client.config.scalars,
+        cacheCapabilitiesOf(options.client.cache).scalars,
       );
-    const queryKey = `${options.artifact.hash}::${stableStringify(this.#variables)}`;
-    const tracker = clientDeferredTrackerIfActive(options.client);
-    const trackedDeferred =
-      tracker?.statusForQuery(options.client.cache, options.artifact, this.#variables, queryKey) ??
-      null;
-    const deferred =
-      trackedDeferred?.deferred ??
-      (!BROWSER_PROD &&
-      options.artifact.deferred !== undefined &&
-      options.artifact.deferred.length > 0
-        ? syncCacheDeferredState(options.client.cache, options.artifact, this.#variables)
-        : NO_DEFERRED);
-    const hasNext = trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending');
+    const deferCap = CAP_DEFER ? clientCapabilitiesOf(options.client).clientDefer : null;
+    const tracker = CAP_DEFER ? (deferCap?.trackerIfActive(options.client) ?? null) : null;
+    const queryKey =
+      !CAP_DEFER || tracker === null
+        ? ''
+        : `${options.artifact.hash}::${stableStringify(this.#variables)}`;
+    const trackedDeferred = !CAP_DEFER
+      ? null
+      : (tracker?.statusForQuery(
+          options.client.cache,
+          options.artifact,
+          this.#variables,
+          queryKey,
+        ) ?? null);
+    const deferred = !CAP_DEFER
+      ? NO_DEFERRED
+      : (trackedDeferred?.deferred ??
+        (deferCap === null
+          ? NO_DEFERRED
+          : deferCap.cacheInitialState(options.client, options.artifact, this.#variables)));
+    const hasNext = !CAP_DEFER
+      ? false
+      : (trackedDeferred?.hasNext ?? Object.values(deferred).includes('pending'));
     const initial = options.initialValue ?? null;
     if (
       initial !== null &&
-      !isLoadingFrame(initial) &&
+      (!CAP_LOADING || !isLoadingFrameFor(options.client.cache, initial)) &&
       options.client.cache.storage.layers.length === 1
     ) {
       this.#retainedData = initial;
@@ -222,7 +236,12 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     artifact: Artifact<'mutation', T>,
     inputs: Variables,
   ): Promise<QueryResult<T>> {
-    const variables = marshalInputs(artifact, inputs, client.config.scalars);
+    const variables = marshalInputsWith(
+      artifact,
+      inputs,
+      client.config.scalars,
+      cacheCapabilitiesOf(client.cache).scalars,
+    );
     const requests = clientRequests(client);
     const controller = new AbortController();
     const entry = requests.create<T>(requestKey(artifact, variables), 1, controller);
@@ -236,16 +255,18 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       const transport = client.config.fetch;
       response = await transport(buildRequest(artifact, variables), controller.signal);
       if (
+        (CAP_LISTS || CAP_PAGINATE) &&
         response.data !== undefined &&
         response.data !== null &&
         !isClientDisposed(client) &&
         epoch === cache.dataEpoch
       ) {
-        if (artifactHasLists(artifact)) {
-          await ensureCacheLists(cache);
+        const cacheCaps = cacheCapabilitiesOf(cache);
+        if (CAP_LISTS && cacheCaps.lists !== null) {
+          await cacheCaps.lists.ensureLoaded(cache, artifact);
         }
-        if (artifact.refetch !== undefined) {
-          await ensureCachePages(cache);
+        if (CAP_PAGINATE && cacheCaps.pages !== null && artifact.refetch !== undefined) {
+          await cacheCaps.pages.ensureLoaded(cache);
         }
       }
     } catch (error) {
@@ -262,70 +283,17 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       response.errors?.length
     ) {
       const store = new DefaultLifecycle<T>(
-        {
-          client,
-          artifact,
-          requests,
-          plugins: pluginsFor(client, 'mutation'),
-        },
+        { client, artifact, requests, plugins: pluginsFor(client, 'mutation') },
         variables,
       );
-      let lastResult = store.result;
-      let leaderReleased = false;
-      const releaseLeader = (): void => {
-        if (store.#controller === controller) {
-          store.#controller = null;
-        }
-        if (!leaderReleased) {
-          leaderReleased = true;
-          requests.detach(entry);
-          requests.release(entry);
-        }
-      };
-      const ctx = store.#buildContext({
-        options: {},
-        controller,
-        requestId: ++store.#requestId,
-        setup: false,
-        policy: 'NetworkOnly',
-        resolved: variables,
-        send: {},
-        entry,
-        releaseLeader,
-        onCommitResult: (next) => {
-          lastResult = next;
-        },
-      });
-      store.#context = ctx;
-      const state = requestStateOf(ctx);
-      state.epoch = epoch;
-      state.shouldFetch = true;
-      state.fetched = true;
-      state.response = response;
-      if (response === null)
-        recordTransportFailure(state, failure, controller.signal, artifact.name);
-      const before = store.result;
-      try {
-        ctx.commit({ fetching: true, variables, errors: null });
-        const error = await store.#complete(
-          runPipeline(store.#plugins, ctx, { setup: true }),
-          entry,
-          store.#requestId,
-          store.#generation,
-          before,
-          releaseLeader,
-          () => lastResult,
-        );
-        if (error !== undefined) throw error;
-        return store.result;
-      } finally {
-        store.dispose();
-      }
+      return store.#resumeMutate(controller, entry, epoch, response, failure, variables);
     }
     try {
       writeDocument(cache, artifact, response.data, variables);
-      applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
-      if (artifact.refetch !== undefined) {
+      if (CAP_LISTS) {
+        applyOperations(cache, artifact, response.data, variables, cache.storage.baseLayer());
+      }
+      if (CAP_PAGINATE && artifact.refetch !== undefined) {
         cache.capturePage(artifact, variables);
       }
       const read = readDocument<T>(cache, artifact, variables);
@@ -412,11 +380,16 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
 
     const artifact = this.#artifact;
     const send = options.sendOptions ?? {};
-    const pageRequest = send.cacheParams?.disableSubscriptions === true;
+    const pageRequest = CAP_PAGINATE && send.cacheParams?.disableSubscriptions === true;
     const setup = options.setup === true;
     const resolved = this.#resending
       ? variables
-      : resolveInputVariables(artifact, variables, client.config.scalars);
+      : resolveInputVariables(
+          artifact,
+          variables,
+          client.config.scalars,
+          cacheCapabilitiesOf(client.cache).scalars,
+        );
     const fallback = artifact.kind === 'mutation' ? 'NetworkOnly' : client.config.cachePolicy;
     const policy = resolveCachePolicy(options.policy, artifact, fallback);
     if (!this.#resending) {
@@ -498,18 +471,8 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         abortReason: undefined,
       };
     }
+    const releaseLeader = this.#makeReleaseLeader(entry, controller, joined);
     let lastResult = this.#result;
-    let leaderReleased = false;
-    const releaseLeader = (): void => {
-      if (this.#controller === controller) {
-        this.#controller = null;
-      }
-      if (entry !== null && !joined && !leaderReleased) {
-        leaderReleased = true;
-        this.#requests?.detach(entry);
-        this.#requests?.release(entry);
-      }
-    };
     const ctx = this.#buildContext({
       options,
       controller,
@@ -530,7 +493,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     });
     this.#context = ctx;
     const state = requestStateOf(ctx);
-    this.#observeFirstPayload(entry, requestId, generation, options);
+    if (CAP_DEFER) {
+      this.#observeFirstPayload(entry, requestId, generation, options);
+    }
 
     if (
       !setup &&
@@ -636,13 +601,16 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     const read = readDocument<TData>(this.#client.cache, this.#artifact, this.#variables, {
       previous: this.#result.data,
     });
+    const loadingCap = CAP_LOADING ? cacheCapabilitiesOf(this.#client.cache).loading : null;
     const exposed = resolveExposedData({
       read,
       partialAllowed: this.#artifact.partial === true,
-      allowLoadingFrame: this.#artifact.enableLoadingState !== undefined && this.#result.fetching,
+      allowLoadingFrame:
+        CAP_LOADING && this.#artifact.enableLoadingState !== undefined && this.#result.fetching,
       retained: this.#retainedData,
       optimistic: this.#client.cache.storage.layers.length > 1,
       artifactName: this.#artifact.name,
+      ...(CAP_LOADING && loadingCap !== null ? { isLoadingFrame: loadingCap.isLoadingFrame } : {}),
     });
     this.#retainedData = exposed.nextRetained;
     this.commitResult({
@@ -671,16 +639,19 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     this.#controller = null;
     this.#subscription?.();
     this.#subscription = null;
-    this.#stopFirstPayload?.();
-    this.#stopFirstPayload = null;
+    if (CAP_DEFER) {
+      this.#stopFirstPayload?.();
+      this.#stopFirstPayload = null;
+    }
     cleanupPlugins(this.#plugins, this.#context);
     this.#context = null;
     this.#listeners.clear();
-    if (this.#result.fetching || isLoadingFrame(this.#result.data)) {
+    const loadingFrame = CAP_LOADING && isLoadingFrameFor(this.#client.cache, this.#result.data);
+    if (this.#result.fetching || loadingFrame) {
       this.#result = freezeResult({
         ...this.#result,
         fetching: false,
-        ...(isLoadingFrame(this.#result.data) ? { data: null } : {}),
+        ...(loadingFrame ? { data: null } : {}),
       });
     }
   }
@@ -714,6 +685,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     generation: number,
     options: QueryOptions,
   ): void {
+    if (!CAP_DEFER) {
+      return;
+    }
     this.#stopFirstPayload?.();
     this.#stopFirstPayload = null;
     const observer = options.onFirstPayload;
@@ -726,6 +700,76 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       }
       observer(result);
     });
+  }
+
+  #makeReleaseLeader(
+    entry: InFlightRequest<TData> | null,
+    controller: AbortController,
+    joined: boolean,
+  ): () => void {
+    let released = false;
+    return () => {
+      if (this.#controller === controller) {
+        this.#controller = null;
+      }
+      if (entry !== null && !joined && !released) {
+        released = true;
+        this.#requests?.detach(entry);
+        this.#requests?.release(entry);
+      }
+    };
+  }
+
+  async #resumeMutate(
+    controller: AbortController,
+    entry: InFlightRequest<TData>,
+    epoch: number,
+    response: TransportResponse | null,
+    failure: unknown,
+    variables: Variables,
+  ): Promise<QueryResult<TData>> {
+    let lastResult = this.#result;
+    const releaseLeader = this.#makeReleaseLeader(entry, controller, false);
+    const ctx = this.#buildContext({
+      options: {},
+      controller,
+      requestId: ++this.#requestId,
+      setup: false,
+      policy: 'NetworkOnly',
+      resolved: variables,
+      send: {},
+      entry,
+      releaseLeader,
+      onCommitResult: (next) => {
+        lastResult = next;
+      },
+    });
+    this.#context = ctx;
+    const state = requestStateOf(ctx);
+    state.epoch = epoch;
+    state.shouldFetch = true;
+    state.fetched = true;
+    state.response = response;
+    if (response === null) {
+      recordTransportFailure(state, failure, controller.signal, this.#artifact.name);
+    }
+    const before = this.#result;
+    try {
+      ctx.commit({ fetching: true, variables, errors: null });
+      const error = await this.#complete(
+        runPipeline(this.#plugins, ctx, { setup: true }),
+        entry,
+        this.#requestId,
+        this.#generation,
+        before,
+        releaseLeader,
+        () => lastResult,
+      );
+      if (error !== undefined) throw error;
+      return this.#result;
+    } finally {
+      this.dispose();
+    }
   }
 
   #buildContext(init: {
@@ -788,7 +832,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         }
         if (entry !== null && entry.controller === init.controller) {
           entry.joins.publish(patch);
-          if (patch.hasNext === true) {
+          if (CAP_DEFER && patch.hasNext === true) {
             entry.publishFirstPayload(next);
           }
         }
@@ -840,15 +884,15 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       setRetainedData: (value) => {
         this.#retainedData = value;
       },
-      ...(this.#onSubscriptionOpen === undefined
-        ? {}
-        : { onSubscriptionOpen: this.#onSubscriptionOpen }),
-      ...(this.#onSubscriptionClose === undefined
-        ? {}
-        : { onSubscriptionClose: this.#onSubscriptionClose }),
-      ...(this.#onSubscriptionPayload === undefined
-        ? {}
-        : { onSubscriptionPayload: this.#onSubscriptionPayload }),
+      ...(CAP_SUBSCRIPTIONS && this.#onSubscriptionOpen !== undefined
+        ? { onSubscriptionOpen: this.#onSubscriptionOpen }
+        : {}),
+      ...(CAP_SUBSCRIPTIONS && this.#onSubscriptionClose !== undefined
+        ? { onSubscriptionClose: this.#onSubscriptionClose }
+        : {}),
+      ...(CAP_SUBSCRIPTIONS && this.#onSubscriptionPayload !== undefined
+        ? { onSubscriptionPayload: this.#onSubscriptionPayload }
+        : {}),
     });
   }
 
@@ -913,8 +957,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       shared = entry.result;
     } finally {
       leave();
-      this.#stopFirstPayload?.();
-      this.#stopFirstPayload = null;
+      if (CAP_DEFER) {
+        this.#stopFirstPayload?.();
+        this.#stopFirstPayload = null;
+      }
       releaseJoin();
     }
     if (shared !== null && requestId === this.#requestId && generation === this.#generation) {
@@ -1010,8 +1056,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
         errors,
       });
     }
-    this.#stopFirstPayload?.();
-    this.#stopFirstPayload = null;
+    if (CAP_DEFER) {
+      this.#stopFirstPayload?.();
+      this.#stopFirstPayload = null;
+    }
     return failure;
   }
 
@@ -1049,13 +1097,15 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
       previous: this.#result.data,
       ...(state.layer === null ? {} : { layer: state.layer }),
     });
+    const loadingCap = CAP_LOADING ? cacheCapabilitiesOf(this.#client.cache).loading : null;
     const exposed = resolveExposedData({
       read,
       partialAllowed: this.#artifact.partial === true,
-      allowLoadingFrame: this.#artifact.enableLoadingState !== undefined && fetching,
+      allowLoadingFrame: CAP_LOADING && this.#artifact.enableLoadingState !== undefined && fetching,
       retained: this.#retainedData,
       optimistic: this.#client.cache.storage.layers.length > 1,
       artifactName: this.#artifact.name,
+      ...(CAP_LOADING && loadingCap !== null ? { isLoadingFrame: loadingCap.isLoadingFrame } : {}),
     });
     this.#retainedData = exposed.nextRetained;
     if (exposed.data !== null || read.hasData) {
@@ -1193,7 +1243,11 @@ function mergeResult<TData>(
   current: QueryResult<TData>,
   patch: Partial<QueryResult<TData>>,
 ): QueryResult<TData> {
-  if (patch.deferred !== undefined && !sameDeferred(current.deferred, patch.deferred)) {
+  if (
+    CAP_DEFER &&
+    patch.deferred !== undefined &&
+    !sameDeferred(current.deferred, patch.deferred)
+  ) {
     return freezeResult({ ...current, ...patch });
   }
   for (const key of RESULT_KEYS) {
@@ -1249,14 +1303,17 @@ function resolveInputVariables<TData>(
   artifact: Artifact<ArtifactKind, TData>,
   variables: Variables,
   scalars: Client['config']['scalars'],
+  scalarsCap: ReturnType<typeof cacheCapabilitiesOf>['scalars'],
 ): Variables {
   const keepStripped =
+    CAP_DEFER &&
     artifact.deferred?.some((spec) => spec.client === true) === true &&
     artifact.stripVariables.length > 0;
-  return marshalInputs(
+  return marshalInputsWith(
     artifact,
     variables,
     scalars,
+    scalarsCap,
     keepStripped ? { keepStripped: true } : undefined,
   );
 }

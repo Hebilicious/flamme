@@ -7,13 +7,12 @@
  */
 import type { Artifact } from './artifact.js';
 import type { GraphQLResponseError } from './client.js';
+import { ensureClientDeferredTracker, getDeferredTrackerSync } from './client-defer.js';
 import {
-  ensureClientDeferredTracker,
   ensureClientMissingBatcher,
-  getDeferredTrackerSync,
   getMissingBatcherSync,
   loadMissingModule,
-} from './client.js';
+} from './client-refetch.js';
 import { DEV, devWarn } from './dev.js';
 import { FlammeRuntimeError, NetworkError } from './errors.js';
 import {

@@ -1,15 +1,15 @@
 /**
- * The `Cache` facade (§6): the only cache object the rest of the runtime touches.
+ * The lean `CoreCache` facade (§6): storage, subscriptions, staleness, GC, and capability hooks.
  *
- * It owns the storage, the subscription registry, the list manager, the stale manager, the garbage
- * collector and the page table, and wires them together so every mutation funnels through one place:
- * mutate the storage, then mark the exact keys that changed dirty, then (on the next microtask, or
- * on `flush()`) rebuild their snapshots and notify.
+ * Optional subsystems (SSR snapshots & streaming deltas, `@loading` frames, `@defer` read hooks,
+ * `@required` bubbling, `@list` management, `@paginate` page tracking, and `@optimisticKey`
+ * remapping) are attached via `CacheConfig.capabilities` so modular SPAs ship 0 bytes of unused
+ * capability code. Direct `new Cache(config)` construction wraps `CoreCache` with full default
+ * capabilities (`./full.js`) so all existing callers keep 100% identical behavior.
  */
 import type {
   Artifact,
   FragmentKey,
-  ListSpec,
   RecordId,
   SubscriptionSelection,
   Variables,
@@ -28,158 +28,54 @@ import type {
   WriteResult,
 } from '../cache.js';
 import {
-  SnapshotLimitExceededError,
-  SnapshotVersionMismatchError,
-  type SnapshotLimitKey,
-} from '../errors.js';
-import {
-  checkSnapshotScope,
-  computeSnapshotScope,
-  DEFAULT_SNAPSHOT_LIMITS,
-  type HydrateOptions,
-  type PageKey,
-  type SerializedCache,
-  type SerializedChanges,
-  type SerializedList,
-  type SerializedPage,
-  type SerializedRecordFields,
-  type SerializedRecordLinks,
-  type SnapshotLimits,
-} from '../serialize.js';
-import type { SerializedStreamListPatch } from '../ssr-stream.js';
-import { GarbageCollector } from './gc.js';
-
-type ViteImportMeta = ImportMeta & {
-  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
-};
-
-const BROWSER_PROD =
-  (import.meta as ViteImportMeta).env?.PROD === true &&
-  (import.meta as ViteImportMeta).env?.SSR === false;
-import type { ReadContext, WriteContext } from './internal.js';
-import { fieldNameOf, isRecord } from './keys.js';
-import { LIST_IDS_FIELD, listNameOf, listRecordId } from './list-keys.js';
-import type * as ListsModule from './lists.js';
-import type { ListManager } from './lists.js';
-import type { KnownPage, PageEntry } from './pages.js';
-import { fromSerializedPage, toSerializedPage } from './page-lite.js';
-import { getPagesSync } from './page-handlers.js';
-import { syncListsModule, syncOptimisticModule } from '../sync-fallbacks.js';
-import type * as OptimisticModule from '../optimistic.js';
-import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
-import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
+  cacheCapabilitiesOf,
+  missingCapabilityError,
+  resolveModularCacheCapabilities,
+  setCacheCapabilities,
+  type CacheCapabilityHost,
+  type ResolvedCacheCapabilities,
+  type SsrStreamDeltaInput,
+} from '../capabilities.js';
 import type { GraphQLResponseError } from '../client.js';
+import { detectPayloadOmissions, type DetectPayloadOmissionsOptions } from '../omissions.js';
+import type { HydrateOptions, PageKey, SerializedCache, SerializedChanges } from '../serialize.js';
+import { GarbageCollector } from './gc.js';
+import type { ReadContext, WriteContext } from './internal.js';
+import { fieldNameOf } from './keys.js';
+import type { ListManager } from './lists.js';
+import { collectFieldRefs, readForSubscription, readSelection } from './read.js';
 import { StaleManager } from './stale.js';
-import { InMemoryStorage, isLinkTarget } from './storage.js';
+import { CoreStorage, isLinkTarget } from './core-storage.js';
 import { CacheSubscriptions } from './subscriptions.js';
 import { writeSelection } from './write.js';
 
-/** The version stamped into every snapshot; a different major is refused by `hydrate` (§6.10). */
-const COMPILER_VERSION = '0.0.0';
+declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC: boolean | undefined;
+declare const FLAMME_CAP_REFETCH: boolean | undefined;
 
-/**
- * The `v` a snapshot must carry. `2` since an enum literal in a field key is written as a JSON string
- * (`name(format: "Slug")`): a version-1 snapshot spells those keys `name(format: Slug)`, and every
- * read would silently miss them, so it is refused instead (§6.10).
- */
-const SNAPSHOT_VERSION = 2;
+const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+const CAP_OPTIMISTIC: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC === 'undefined' || FLAMME_CAP_OPTIMISTIC;
+const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
 
-/** The default clock: only time-based staleness and `fetchedAt` read it. */
 function systemClock(): number {
   return Date.now();
 }
 
-/** The mutable inner map for one record, created on demand (the rename of §7.14 needs it). */
-function recordMap<V>(table: Map<string, Map<string, V>>, recordId: string): Map<string, V> {
-  const existing = table.get(recordId);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const created = new Map<string, V>();
-  table.set(recordId, created);
-  return created;
-}
-
-/** Distinguishes absent fields, `null`, empty lists, and populated lists for SSR stream ownership. */
-function serializeSsrListField(resolved: {
-  readonly found: boolean;
-  readonly value: unknown;
-}): string {
-  return resolved.found ? `present:${JSON.stringify(resolved.value)}` : 'absent';
-}
-
 /**
- * Explicit ownership state for one `(recordId, fieldKey)` list while receiving incremental SSR
- * `@stream` chunks on the browser:
+ * The core normalized cache without eager imports of optional subsystems.
  *
- * - `ssr-owned`: the base-layer list matches `serialized` (the initial SSR snapshot or the last
- *   accepted SSR chunk), so subsequent chunks may splice into it.
- * - `browser-owned`: a committed browser write diverged from the SSR-owned list; every remaining
- *   chunk for this occurrence is ignored until the occurrence settles or the SSR stream ends.
+ * Use `createModularCache(config)` for capability-trimmed bundles, or `new Cache(config)` for
+ * backward-compatible full defaults.
  */
-type SsrStreamListOwnership =
-  | { readonly state: 'ssr-owned'; readonly serialized: string }
-  | { readonly state: 'browser-owned' };
-
-let loadedListsMod: typeof ListsModule | null = null;
-let loadedOptimisticMod: typeof OptimisticModule | null = null;
-
-/** Returns the `@list` module synchronously when already loaded or outside browser prod. */
-export function getListsModuleSync(): typeof ListsModule | null {
-  if (loadedListsMod !== null) {
-    return loadedListsMod;
-  }
-  if (!BROWSER_PROD) {
-    loadedListsMod = syncListsModule();
-    return loadedListsMod;
-  }
-  return null;
-}
-
-/** Ensures `cache`'s `ListManager` is loaded and hydrated before a `@list` write or mutation runs. */
-export async function ensureCacheLists(cache: Cache): Promise<ListManager> {
-  if (loadedListsMod === null) {
-    loadedListsMod = await import('./lists.js');
-  }
-  return cache.lists;
-}
-
-/** Returns the `@optimisticKey` module synchronously when already loaded or outside browser prod. */
-export function getOptimisticSync(): typeof OptimisticModule | null {
-  if (loadedOptimisticMod !== null) {
-    return loadedOptimisticMod;
-  }
-  if (!BROWSER_PROD) {
-    loadedOptimisticMod = syncOptimisticModule();
-    return loadedOptimisticMod;
-  }
-  return null;
-}
-
-/** Loads `../optimistic.js` on demand before stamping `@optimisticKey` payloads in browser prod. */
-export async function ensureOptimisticModule(): Promise<typeof OptimisticModule> {
-  const existing = getOptimisticSync();
-  if (existing !== null) {
-    return existing;
-  }
-  loadedOptimisticMod = await import('../optimistic.js');
-  return loadedOptimisticMod;
-}
-
-/** The normalized cache: storage, subscriptions, lists, staleness, GC and pages behind one facade. */
-export class Cache {
+export class CoreCache {
   readonly config: CacheConfig;
-  /** Compatibility scope stamped into serialized snapshots and checked by `hydrate`. */
-  readonly scope: string;
   /** The layered record store; exposed so a caller can build a layer and read it back (§6.2). */
-  readonly storage = new InMemoryStorage();
-  #dataEpoch = 0;
-  readonly #clearListeners = new Set<() => void>();
-  #lists: ListManager | null = null;
-  #pendingHydrateLists: Array<{
-    readonly mode: 'replace' | 'preserve';
-    readonly entries: Readonly<Record<string, SerializedList>>;
-  }> = [];
+  readonly storage: CoreStorage;
   /** The refcounted subscription registry behind `subscribe` (§6.6). */
   readonly subscriptions: CacheSubscriptions;
   /** The stale manager behind `markRecordStale`/`refresh`/`getFieldTime` (§6.9). */
@@ -187,73 +83,39 @@ export class Cache {
   /** The garbage collector behind the record budget (§6.11). */
   readonly gc: GarbageCollector;
 
-  /** The named-list manager behind `list(name)` (§6.7), instantiated lazily on first `@list` use. */
-  get lists(): ListManager {
-    if (this.#lists !== null) {
-      return this.#lists;
-    }
-    const mod = getListsModuleSync();
-    if (mod === null) {
-      throw new Error(
-        'ListManager has not been loaded yet. Lists load automatically on the first @list query or mutation.',
-      );
-    }
-    return this.#installListManager(mod);
-  }
-
-  /**
-   * Optional sink for a listener that threw during a flush (§6.6): the flush always finishes and
-   * every other listener still runs. Without a sink the failures are reported once through
-   * `console.error`; install one to route them to an error reporter (C2).
-   *
-   * The registry owns the value; this is a forwarding accessor so `cache.onListenerError = …`
-   * reaches it without the facade having to install a hook that would suppress the fallback.
-   */
-  get onListenerError(): ((error: unknown, key: FragmentKey) => void) | undefined {
-    return this.subscriptions.onListenerError;
-  }
-
-  set onListenerError(hook: ((error: unknown, key: FragmentKey) => void) | undefined) {
-    this.subscriptions.onListenerError = hook;
-  }
-
-  /** Fragment name → selection, so a spread's fields can be written (§6.4). */
+  #dataEpoch = 0;
+  readonly #clearListeners = new Set<() => void>();
   readonly #fragments = new Map<string, SubscriptionSelection>();
   #fragmentsVersion = 0;
-  /** One entry per page key: the current page plus every page seen for it (§6.8, property 6). */
-  readonly #pages = new Map<PageKey, PageEntry>();
-  /**
-   * Explicit SSR list ownership keyed by `${recordId}\0${fieldKey}` while a `@stream` list is
-   * receiving incremental SSR chunks on the browser, so committed browser writes permanently revoke
-   * SSR write authority until that occurrence settles.
-   */
-  readonly #ssrStreamLists = new Map<string, SsrStreamListOwnership>();
-  /**
-   * List names whose **registration** changed since the previous {@link Cache.serializeChanges}.
-   *
-   * Membership changes arrive through the storage (the `List:<name>` record), but a registration
-   * alone changes the snapshot's `lists` section, so it is tracked here (§6.10).
-   */
-  readonly #dirtyLists = new Set<string>();
-  /** Page keys whose serialized entry changed since the previous `serializeChanges()`. */
-  readonly #dirtyPages = new Set<PageKey>();
-  /** The records one page's snapshot points at, so a record's existence change can find it. */
-  readonly #recordsByPage = new Map<PageKey, Set<RecordId>>();
-  /** The reverse of {@link #recordsByPage}: a record → the pages whose snapshot points at it. */
-  readonly #pagesByRecord = new Map<RecordId, Set<PageKey>>();
   readonly #mergeTypes: ReadonlySet<string>;
+  readonly #capabilities: ResolvedCacheCapabilities;
+  readonly #host: CacheCapabilityHost;
+  #scope: string | undefined;
 
-  constructor(config: CacheConfig, clock: () => number = systemClock) {
+  constructor(config: CacheConfig = {}, clock: () => number = systemClock) {
     this.config = config;
     this.#mergeTypes = new Set(config.mergeTypes);
-    this.scope =
-      config.scope ??
-      computeSnapshotScope({
-        ...(config.keys === undefined ? {} : { keys: config.keys }),
-        ...(config.defaultKeys === undefined ? {} : { defaultKeys: config.defaultKeys }),
-        ...(config.schemaHash === undefined ? {} : { schemaHash: config.schemaHash }),
-        version: SNAPSHOT_VERSION,
-      });
+    this.#capabilities = resolveModularCacheCapabilities(config.capabilities);
+    const mergeListLinks = CAP_LISTS ? this.#capabilities.lists?.mergeListLinks : undefined;
+    this.storage =
+      (CAP_SNAPSHOT ? this.#capabilities.snapshot?.createStorage(mergeListLinks) : undefined) ??
+      new CoreStorage(mergeListLinks);
+    this.#scope = config.scope;
+    setCacheCapabilities(this, this.#capabilities);
+    this.#host = {
+      cache: this,
+      markRecordsDirty: (records) => {
+        this.#markRecordsDirty(records);
+      },
+      markDirty: (keys) => this.#markDirty(keys),
+      notifyClear: () => {
+        for (const listener of Array.from(this.#clearListeners)) {
+          listener();
+        }
+      },
+    };
+    cacheHosts.set(this, this.#host);
+    cacheReadContexts.set(this, () => this.#readContext());
     this.stale = new StaleManager({
       clock,
       typeIndex: () => this.storage.typeIndex,
@@ -271,6 +133,28 @@ export class Cache {
         config.gc?.onEvict?.(records);
       },
     });
+  }
+
+  /** Compatibility scope stamped into serialized snapshots and checked by `hydrate`. */
+  get scope(): string {
+    if (this.#scope === undefined) {
+      this.#scope = CAP_SNAPSHOT
+        ? (this.#capabilities.snapshot?.computeScope(this.config) ?? '')
+        : '';
+    }
+    return this.#scope;
+  }
+
+  /** The named-list manager behind `list(name)` (§6.7), instantiated lazily on first `@list` use. */
+  declare readonly lists: ListManager;
+
+  /** Optional sink for a listener that threw during a flush (§6.6). */
+  get onListenerError(): ((error: unknown, key: FragmentKey) => void) | undefined {
+    return this.subscriptions.onListenerError;
+  }
+
+  set onListenerError(hook: ((error: unknown, key: FragmentKey) => void) | undefined) {
+    this.subscriptions.onListenerError = hook;
   }
 
   /** Monotonic; bumped once per notification flush (§6.6). */
@@ -307,26 +191,22 @@ export class Cache {
 
   /**
    * Resolves every `(recordId, fieldKey)` pair referenced by reading a selection against the
-   * current cache, including fields selected through spread fragments. Used by persistence layers
-   * to track per-field lifetimes and eviction ownership.
+   * current cache, including fields selected through spread fragments.
    */
-  fieldRefs(options: {
+  declare fieldRefs: (options: {
     readonly selection: SubscriptionSelection;
     readonly parent?: RecordId;
     readonly variables?: Variables;
-  }): readonly (readonly [RecordId, string])[] {
-    return collectFieldRefs(this.#readContext(), {
-      selection: options.selection,
-      parent: options.parent ?? '_ROOT_',
-      variables: options.variables ?? {},
-    });
-  }
+  }) => readonly (readonly [RecordId, string])[];
 
   /** Writes a payload into a layer, then marks the exact keys whose fields changed dirty. */
   write(options: WriteOptions): WriteResult {
     const outcome = writeSelection(this.#writeContext(), options);
-    if (options.layer === undefined || options.layer === this.storage.baseLayer()) {
-      this.#syncSsrStreamOwnership();
+    if (
+      CAP_SNAPSHOT &&
+      (options.layer === undefined || options.layer === this.storage.baseLayer())
+    ) {
+      this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
     }
     const dirty = this.#markDirty(this.subscriptions.keysForChanges(outcome.changes));
     if (this.storage.knownRecords().size > this.gc.maxRecords) {
@@ -341,9 +221,7 @@ export class Cache {
   }
 
   /** The imperative handle for a registered list; an unknown name is FLM4003. */
-  list(name: string): ListHandle {
-    return this.lists.list(name);
-  }
+  declare list: (name: string) => ListHandle;
 
   /**
    * Marks the records and every key that reads them dirty, bypassing the field test (rule 7).
@@ -416,8 +294,8 @@ export class Cache {
       this.stale.markFresh(recordId, field, layer.id);
       changes.push([recordId, field]);
     }
-    if (layer === this.storage.baseLayer()) {
-      this.#syncSsrStreamOwnership();
+    if (CAP_SNAPSHOT && layer === this.storage.baseLayer()) {
+      this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
     }
     this.#markDirty(this.subscriptions.keysForChanges(changes));
   }
@@ -455,8 +333,8 @@ export class Cache {
     if (changes.length === 0) {
       return false;
     }
-    if (layer === this.storage.baseLayer()) {
-      this.#syncSsrStreamOwnership();
+    if (CAP_SNAPSHOT && layer === this.storage.baseLayer()) {
+      this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
     }
     this.#markDirty(this.subscriptions.keysForChanges(changes));
     return true;
@@ -467,18 +345,15 @@ export class Cache {
     return this.stale.getFieldTime(recordId, field);
   }
 
-  /**
-   * Deletes a record: every key touching it becomes dirty, because fields disappeared (rule 3).
-   *
-   * With no explicit layer this is a confirmed deletion and lands in the base layer, matching the
-   * writer's rule: only a mutation's optimistic operations belong to `topLayer()`.
-   */
+  /** Deletes a record and marks every key touching it dirty. */
   delete(recordId: RecordId, options: { layer?: CacheLayer } = {}): void {
     const layer = options.layer ?? this.storage.baseLayer();
     this.storage.deleteRecord(recordId, layer);
-    this.#lists?.remove(recordId, layer);
-    if (layer === this.storage.baseLayer()) {
-      this.#syncSsrStreamOwnership();
+    if (CAP_LISTS) {
+      this.#capabilities.lists?.removeRecord(this.#host, recordId, layer);
+    }
+    if (CAP_SNAPSHOT && layer === this.storage.baseLayer()) {
+      this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
     }
     this.stale.markRecordStale(recordId);
     this.#markRecordsDirty([recordId]);
@@ -489,18 +364,16 @@ export class Cache {
     return this.storage.createLayer(optimistic);
   }
 
-  /**
-   * Merges a layer down (`resolve: true`) or drops it (`resolve: false`, the default). A rollback
-   * marks the layer's records stale so a later `CacheOrNetwork` read refetches, and refuses an
-   * out-of-order rollback so mutation B cannot resurrect mutation A's optimistic values.
-   */
+  /** Merges a layer down (`resolve: true`) or drops it (`resolve: false`, the default). */
   clearLayer(layer: CacheLayer, options: { resolve?: boolean } = {}): void {
     if (this.storage.isDetached(layer)) {
       return;
     }
     if (options.resolve === true) {
       this.storage.resolveLayer(layer);
-      this.#syncSsrStreamOwnership();
+      if (CAP_SNAPSHOT) {
+        this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
+      }
       this.#markRecordsDirty(recordsOf(layer));
       return;
     }
@@ -518,549 +391,51 @@ export class Cache {
     this.#markRecordsDirty(affected);
   }
 
-  /**
-   * Renames one record to another inside an open layer, rewriting every reference (§7.14).
-   *
-   * `@optimisticKey` writes an optimistic record under a generated id because the server has not
-   * assigned one yet. When the confirmation arrives with the real id, this is the move: the
-   * temporary record's fields (and its own links) go to the real id, every link array or link value
-   * in the layer that pointed at the temporary id is rewritten, and the temporary record is removed.
-   * Confirmed values already written under the real id are never overwritten.
-   *
-   * Returns `false` when the layer holds no temporary record to move. The references are rewritten
-   * anyway, which is the point of reporting it: the caller gets a warning and the cache keeps no
-   * dangling generated id behind.
-   */
-  remapOptimistic(from: RecordId, to: RecordId, layer: CacheLayer): boolean {
-    if (from === to || this.storage.isDetached(layer)) {
-      return false;
-    }
-    const fields = layer.fields.get(from);
-    const links = layer.links.get(from);
-    const found = !layer.deleted.has(from) && (fields !== undefined || links !== undefined);
+  /** Renames one record to another inside an open layer, rewriting every reference (§7.14). */
+  declare remapOptimistic: (from: RecordId, to: RecordId, layer: CacheLayer) => boolean;
 
-    if (fields !== undefined) {
-      const target = recordMap(layer.fields, to);
-      for (const [field, value] of fields) {
-        if (!target.has(field)) {
-          target.set(field, value);
-        }
-      }
-      layer.fields.delete(from);
-    }
-    if (links !== undefined) {
-      const target = recordMap(layer.links, to);
-      for (const [field, value] of links) {
-        if (!target.has(field)) {
-          target.set(field, value);
-        }
-      }
-      layer.links.delete(from);
-    }
-
-    for (const linkMap of layer.links.values()) {
-      for (const [field, value] of linkMap) {
-        if (value === from) {
-          linkMap.set(field, to);
-          continue;
-        }
-        if (Array.isArray(value) && value.includes(from)) {
-          linkMap.set(
-            field,
-            value.map((id) => (id === from ? to : id)),
-          );
-        }
-      }
-    }
-    for (const fieldMap of layer.fields.values()) {
-      for (const [field, value] of fieldMap) {
-        if (value === from) {
-          fieldMap.set(field, to);
-        }
-      }
-    }
-    layer.deleted.delete(from);
-    if (layer === this.storage.baseLayer()) {
-      this.storage.markDirty([...layer.fields.keys(), ...layer.links.keys(), from, to]);
-    }
-    this.#markRecordsDirty([from, to]);
-    return found;
-  }
-
-  /**
-   * The one wire format: the base layer's two tables plus lists, pages and `fetchedAt` (§6.10).
-   *
-   * Every part is **base-layer only** (rule 6): the record/link tables come from `storage.serialize`,
-   * list membership resolves at the base layer, and a page whose records exist only in an open
-   * optimistic layer is left out, so an unresolved layer can never put a dangling id on the wire.
-   */
-  serialize(): SerializedCache {
-    return serializeRecords(this.storage, this.#metadata());
-  }
-
-  #metadata(): SnapshotMetadata {
-    const base = this.storage.baseLayer();
-    return {
-      scope: this.scope,
-      lists: this.#serializeLists(base),
-      pages: this.#serializePages(base),
-      fetchedAt: this.stale.fetchedAt(base.id),
-    };
-  }
+  /** The one wire format: the base layer's tables plus lists, pages and `fetchedAt` (§6.10). */
+  declare serialize: () => SerializedCache;
 
   /** Encodes a base snapshot for SSR, sharing field names across uniform scalar rows. */
-  serializeJSON(): string {
-    return encodeRecords(this.storage, this.#metadata());
-  }
+  declare serializeJSON: () => string;
 
-  /** Restores a serializeJSON payload or an ordinary JSON snapshot after full validation. */
-  hydrateJSON(text: string, options: HydrateOptions = {}): void {
-    this.#applyValidated(
-      decodeRecords(text, this.scope, this.config.scope !== undefined, options.limits),
-      options.merge ?? 'preserve',
-    );
-  }
+  /** Restores a `serializeJSON` payload or an ordinary JSON snapshot after full validation. */
+  declare hydrateJSON: (text: string, options?: HydrateOptions) => void;
 
-  /**
-   * The changes since the previous drain, in {@link Cache.serialize}'s shape (§6.10).
-   *
-   * A consumer that keeps the previous snapshot can replace only these entries instead of walking
-   * the whole cache, which is what keeps a durable write proportional to what changed. The change
-   * sets are **drained**: one change is reported once, and a `full` result carries the whole
-   * snapshot so a consumer can never miss one. {@link Cache.hasSerializedChanges} answers the same
-   * question without draining.
-   */
-  serializeChanges(): SerializedChanges {
-    const drained = this.storage.drainBaseChanges();
-    if (drained.full) {
-      const snapshot = this.serialize();
-      this.#dirtyLists.clear();
-      this.#dirtyPages.clear();
-      return { full: true, snapshot };
-    }
-    const base = this.storage.baseLayer();
+  /** The changes since the previous drain, in `Cache.serialize()`'s shape (§6.10). */
+  declare serializeChanges: () => SerializedChanges;
 
-    const lists = new Map<string, SerializedList | null>();
-    for (const recordId of drained.records.keys()) {
-      const name = listNameOf(recordId);
-      if (name !== null) {
-        lists.set(name, this.#serializeList(name, base));
-      }
-    }
-    for (const name of this.#dirtyLists) {
-      lists.set(name, this.#serializeList(name, base));
-    }
-    this.#dirtyLists.clear();
+  /** `true` when `Cache.serializeChanges` would report anything. */
+  declare hasSerializedChanges: () => boolean;
 
-    const dirtyPages = new Set(this.#dirtyPages);
-    this.#dirtyPages.clear();
-    for (const recordId of drained.existence) {
-      for (const key of this.#pagesByRecord.get(recordId) ?? []) {
-        dirtyPages.add(key);
-      }
-    }
-    const pages = new Map<PageKey, SerializedPage | null>();
-    for (const key of dirtyPages) {
-      pages.set(key, this.#serializePage(key, base));
-    }
+  /** Restores a validated snapshot into the base layer (§6.10). */
+  declare hydrate: (snapshot: SerializedCache, options?: HydrateOptions) => void;
 
-    return {
-      full: false,
-      v: SNAPSHOT_VERSION,
-      compiler: COMPILER_VERSION,
-      scope: this.scope,
-      records: drained.records,
-      links: drained.links,
-      lists,
-      pages,
-      fetchedAt: this.stale.fetchedAt(base.id),
-    };
-  }
+  /** Fills the cache from a snapshot without replacing records it already holds (§6.10). */
+  declare hydrateMissing: (
+    snapshot: SerializedCache,
+    options?: Omit<HydrateOptions, 'merge'>,
+  ) => void;
 
-  /** `true` when {@link Cache.serializeChanges} would report anything. */
-  hasSerializedChanges(): boolean {
-    return this.storage.hasChanges || this.#dirtyLists.size > 0 || this.#dirtyPages.size > 0;
-  }
-
-  /** The `lists` section: one entry per registered list, in registration order. */
-  #serializeLists(base: CacheLayer): Record<string, SerializedList> {
-    if (this.#lists === null) {
-      return {};
-    }
-    const lists: Record<string, SerializedList> = {};
-    for (const name of this.#lists.names) {
-      const entry = this.#serializeList(name, base);
-      if (entry !== null) {
-        lists[name] = entry;
-      }
-    }
-    return lists;
-  }
-
-  /** One list's serialized entry, or `null` when nothing registers the name. */
-  #serializeList(name: string, base: CacheLayer): SerializedList | null {
-    if (this.#lists === null) {
-      return null;
-    }
-    const spec = this.#lists.spec(name);
-    if (spec === null) {
-      return null;
-    }
-    const parents = this.#lists.parents(name);
-    return {
-      type: spec.type,
-      connection: spec.connection,
-      ids: [...this.#lists.ids(name, base)],
-      ...(parents === undefined ? {} : { parents }),
-    };
-  }
-
-  /** The `pages` section, keys sorted. */
-  #serializePages(base: CacheLayer): Record<PageKey, SerializedPage> {
-    const pages: Record<PageKey, SerializedPage> = {};
-    for (const key of [...this.#pages.keys()].toSorted()) {
-      const entry = this.#serializePage(key, base);
-      if (entry !== null) {
-        pages[key] = entry;
-      }
-    }
-    return pages;
-  }
-
-  /**
-   * One page's serialized entry, or `null` when it is not in the snapshot: no current page, or a
-   * current page that points at a record outside the base layer (rule 6, C1).
-   */
-  #serializePage(key: PageKey, base: CacheLayer): SerializedPage | null {
-    const entry = this.#pages.get(key);
-    if (entry === undefined || entry.current === null) {
-      return null;
-    }
-    if (!this.#pageIsBaseOnly(entry.current, base)) {
-      return null;
-    }
-    return toSerializedPage(entry.current, entry.mode);
-  }
-
-  /**
-   * Restores a snapshot: records, then links, then lists, then pages, then the timestamp (§6.10
-   * rule 4). The payload is validated completely (version, compiler major, scope, and size limits)
-   * before anything is written, leaving the cache untouched on any failure.
-   *
-   * `merge` defaults to `'preserve'` (keeps existing base entries and adds what is missing);
-   * `'replace'` resets the base layer. Optimistic layers are never touched in either mode.
-   */
-  hydrate(snapshot: SerializedCache, options: HydrateOptions = {}): void {
-    const limits = resolveLimits(options.limits);
-    const validated = validateSnapshot(
-      snapshot,
-      this.scope,
-      this.config.scope !== undefined,
-      limits,
-      { bytes: 0, maxBytes: limits.maxBytes },
-    );
-    this.#applyValidated(validated, options.merge ?? 'preserve');
-  }
-
-  #applyValidated(validated: ValidatedSnapshot, merge: 'preserve' | 'replace'): void {
-    if (merge === 'replace') {
-      this.#restoreReplace(validated);
-      return;
-    }
-    this.#restorePreserve(validated, 'field');
-  }
-
-  #restoreReplace(validated: ValidatedSnapshot): void {
-    this.storage.hydrate(validated.storage);
-    this.#lists?.resetBase();
-    this.#pendingHydrateLists = [];
-
-    const listEntries = Object.entries(validated.lists);
-    if (listEntries.length > 0) {
-      if (BROWSER_PROD && this.#lists === null && loadedListsMod === null) {
-        const base = this.storage.baseLayer();
-        for (const [name, entry] of listEntries) {
-          this.storage.setLink(listRecordId(name), LIST_IDS_FIELD, [...entry.ids], base);
-        }
-        this.#pendingHydrateLists.push({ mode: 'replace', entries: validated.lists });
-        void ensureCacheLists(this).catch(() => undefined);
-      } else {
-        this.#applyHydratedLists(this.lists, 'replace', validated.lists);
-      }
-    }
-
-    this.#pages.clear();
-    this.#clearPageTracking();
-    for (const [key, page] of Object.entries(validated.pages)) {
-      const hydrated = fromSerializedPage(page);
-      const entry = createPageEntry(hydrated, page.mode);
-      entry.known.set(pageSignature(null, null), {
-        snapshot: hydrated,
-        after: null,
-        before: null,
-      });
-      this.#pages.set(key, entry);
-      this.#trackPage(key);
-    }
-
-    this.stale.setSnapshotTime(validated.fetchedAt);
-  }
-
-  /**
-   * Fills the cache from a snapshot **without replacing** records it already holds (§6.10 rule 4).
-   * Entity records preserve whole records; the singleton `_ROOT_` record preserves existing query
-   * fields and links while filling missing root entries so persisted pages stay reachable offline.
-   */
-  hydrateMissing(snapshot: SerializedCache, options: Omit<HydrateOptions, 'merge'> = {}): void {
-    const limits = resolveLimits(options.limits);
-    const validated = validateSnapshot(
-      snapshot,
-      this.scope,
-      this.config.scope !== undefined,
-      limits,
-      { bytes: 0, maxBytes: limits.maxBytes },
-    );
-    const touched = new Set<RecordId>();
-    this.#restorePreserve(validated, 'record', touched, true);
-    if (touched.size > 0) {
-      this.#markRecordsDirty(touched);
-    }
-  }
-
-  #restorePreserve(
-    validated: ValidatedSnapshot,
-    granularity: 'field' | 'record',
-    touched?: Set<RecordId>,
-    updateSnapshotTime = touched === undefined,
-  ): void {
-    const base = this.storage.baseLayer();
-    const hadRecords = this.storage.knownRecords().size > 0;
-
-    const records: Record<RecordId, Record<string, unknown>> = {};
-    const links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
-    const mergeMissing = <V>(
-      target: Record<RecordId, Record<string, V>>,
-      source: Readonly<Record<RecordId, Record<string, V>>>,
-    ): void => {
-      for (const [recordId, fields] of Object.entries(source)) {
-        if (!this.storage.hasRecord(recordId, base)) {
-          target[recordId] = fields;
-          touched?.add(recordId);
-          continue;
-        }
-        if (granularity === 'record' && recordId !== '_ROOT_') {
-          continue;
-        }
-        const missing: Record<string, V> = {};
-        let hasMissing = false;
-        for (const [field, value] of Object.entries(fields)) {
-          if (!this.storage.has(recordId, field, base)) {
-            missing[field] = value;
-            hasMissing = true;
-          }
-        }
-        if (hasMissing) {
-          target[recordId] = missing;
-          touched?.add(recordId);
-        }
-      }
-    };
-    mergeMissing(records, validated.storage.records);
-    mergeMissing(links, validated.storage.links);
-    this.storage.fillMissing({ records, links });
-
-    const preserveListEntries = Object.entries(validated.lists);
-    if (preserveListEntries.length > 0) {
-      if (BROWSER_PROD && this.#lists === null && loadedListsMod === null) {
-        for (const [name, entry] of preserveListEntries) {
-          const id = listRecordId(name);
-          if (!this.storage.has(id, LIST_IDS_FIELD, base)) {
-            this.storage.setLink(id, LIST_IDS_FIELD, [...entry.ids], base);
-            touched?.add(id);
-          }
-        }
-        this.#pendingHydrateLists.push({ mode: 'preserve', entries: validated.lists });
-        void ensureCacheLists(this).catch(() => undefined);
-      } else {
-        this.#applyHydratedLists(this.lists, 'preserve', validated.lists, touched);
-      }
-    }
-
-    for (const [key, page] of Object.entries(validated.pages)) {
-      if (this.#pages.has(key)) {
-        continue;
-      }
-      const hydrated = fromSerializedPage(page);
-      const entry = createPageEntry(hydrated, page.mode);
-      entry.known.set(pageSignature(null, null), {
-        snapshot: hydrated,
-        after: null,
-        before: null,
-      });
-      this.#pages.set(key, entry);
-      this.#trackPage(key);
-    }
-
-    if (!hadRecords && updateSnapshotTime) {
-      this.stale.setSnapshotTime(validated.fetchedAt);
-    }
-  }
-
-  /**
-   * Transitions any SSR-owned `@stream` list whose base-layer value diverged to `'browser-owned'`
-   * as soon as a committed write, deletion, or resolved layer mutates it.
-   */
-  #syncSsrStreamOwnership(): void {
-    if (this.#ssrStreamLists.size === 0) {
-      return;
-    }
-    const base = this.storage.baseLayer();
-    for (const [key, ownership] of this.#ssrStreamLists) {
-      if (ownership.state !== 'ssr-owned') {
-        continue;
-      }
-      const sep = key.indexOf('\0');
-      const recordId = key.slice(0, sep);
-      const fieldKey = key.slice(sep + 1);
-      const resolved = this.storage.resolve(recordId, fieldKey, base);
-      if (serializeSsrListField(resolved) !== ownership.serialized) {
-        this.#ssrStreamLists.set(key, { state: 'browser-owned' });
-      }
-    }
-  }
-
-  /**
-   * Records the initial SSR base-layer list state for `(recordId, fieldKey)` so incoming `@stream`
-   * list chunks can detect committed browser mutations and avoid clobbering them. Pass
-   * `{ browserOwned: true }` when a browser write already occupied the field before SSR delivered it.
-   */
-  trackSsrStreamList(
+  /** Records initial SSR base-layer list state for incoming `@stream` list chunks. */
+  declare trackSsrStreamList: (
     recordId: RecordId,
     fieldKey: string,
     options?: { readonly browserOwned?: boolean },
-  ): void {
-    const key = `${recordId}\0${fieldKey}`;
-    if (this.#ssrStreamLists.has(key)) {
-      return;
-    }
-    if (options?.browserOwned === true) {
-      this.#ssrStreamLists.set(key, { state: 'browser-owned' });
-      return;
-    }
-    const base = this.storage.baseLayer();
-    const resolved = this.storage.resolve(recordId, fieldKey, base);
-    this.#ssrStreamLists.set(key, {
-      state: 'ssr-owned',
-      serialized: serializeSsrListField(resolved),
-    });
-  }
+  ) => void;
 
   /** Releases SSR stream ownership for one settled `(recordId, fieldKey)` list. */
-  releaseSsrStreamList(recordId: RecordId, fieldKey: string): void {
-    this.#ssrStreamLists.delete(`${recordId}\0${fieldKey}`);
-  }
+  declare releaseSsrStreamList: (recordId: RecordId, fieldKey: string) => void;
 
   /** Releases SSR stream ownership for every tracked list once the SSR stream ends. */
-  clearSsrStreamLists(): void {
-    this.#ssrStreamLists.clear();
-  }
+  declare clearSsrStreamLists: () => void;
 
-  /**
-   * Merges a validated streaming SSR delta (`records`, `links`, `lists`, `pages`, `streamItems`)
-   * into the base layer with preserve-existing-field semantics (never overwriting committed browser
-   * writes or touching optimistic layers), then marks touched records dirty for the caller to flush.
-   */
-  applyStreamDelta(
-    delta: {
-      readonly records?: Readonly<Record<RecordId, SerializedRecordFields>>;
-      readonly links?: Readonly<Record<RecordId, SerializedRecordLinks>>;
-      readonly lists?: Readonly<Record<string, SerializedList>>;
-      readonly pages?: Readonly<Record<PageKey, SerializedPage>>;
-      readonly streamItems?: readonly SerializedStreamListPatch[];
-      readonly fetchedAt?: number;
-    },
-    options: Omit<HydrateOptions, 'merge'> = {},
-  ): void {
-    const limits = resolveLimits(options.limits);
-    const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
-    const fetchedAt =
-      typeof delta.fetchedAt === 'number' && Number.isFinite(delta.fetchedAt)
-        ? delta.fetchedAt
-        : undefined;
-    const validated: ValidatedSnapshot = {
-      storage: {
-        records: delta.records === undefined ? {} : validateRecords(delta.records, limits, budget),
-        links: delta.links === undefined ? {} : validateLinks(delta.links, limits, budget),
-      },
-      lists: delta.lists === undefined ? {} : validateLists(delta.lists, limits, budget),
-      pages: delta.pages === undefined ? {} : validatePages(delta.pages, limits, budget),
-      fetchedAt: fetchedAt ?? 0,
-    };
-    const validatedStreamItems =
-      delta.streamItems === undefined
-        ? []
-        : validateStreamListPatches(delta.streamItems, limits, budget);
-    const touched = new Set<RecordId>();
-    this.#restorePreserve(validated, 'field', touched, false);
-    const base = this.storage.baseLayer();
-    for (const listPatch of validatedStreamItems) {
-      const ownershipKey = `${listPatch.recordId}\0${listPatch.fieldKey}`;
-      const ownership = this.#ssrStreamLists.get(ownershipKey);
-      if (ownership?.state === 'browser-owned') {
-        if (listPatch.done) {
-          this.#ssrStreamLists.delete(ownershipKey);
-        }
-        continue;
-      }
-      const resolved = this.storage.resolve(listPatch.recordId, listPatch.fieldKey, base);
-      if (ownership !== undefined && serializeSsrListField(resolved) !== ownership.serialized) {
-        if (listPatch.done) {
-          this.#ssrStreamLists.delete(ownershipKey);
-        } else {
-          this.#ssrStreamLists.set(ownershipKey, { state: 'browser-owned' });
-        }
-        continue;
-      }
-      if (
-        ownership === undefined &&
-        resolved.found &&
-        (!Array.isArray(resolved.value) || resolved.value.length > listPatch.index)
-      ) {
-        if (!listPatch.done) {
-          this.#ssrStreamLists.set(ownershipKey, { state: 'browser-owned' });
-        }
-        continue;
-      }
-      const current = resolved.found && Array.isArray(resolved.value) ? resolved.value : undefined;
-      const next = spliceStreamItems(current ?? [], listPatch.items, listPatch.index);
-      let written: readonly unknown[];
-      if (listPatch.storage === 'links') {
-        const nextLinks = next.filter(
-          (entry): entry is string | null => entry === null || typeof entry === 'string',
-        );
-        this.storage.setLink(listPatch.recordId, listPatch.fieldKey, nextLinks, base);
-        written = nextLinks;
-      } else {
-        this.storage.set(listPatch.recordId, listPatch.fieldKey, next, base);
-        written = next;
-      }
-      if (listPatch.done) {
-        this.#ssrStreamLists.delete(ownershipKey);
-      } else {
-        this.#ssrStreamLists.set(ownershipKey, {
-          state: 'ssr-owned',
-          serialized: serializeSsrListField({ found: true, value: written }),
-        });
-      }
-      touched.add(listPatch.recordId);
-    }
-    if (fetchedAt !== undefined) {
-      this.stale.setSnapshotTime(fetchedAt);
-    }
-    if (touched.size > 0) {
-      this.#markRecordsDirty(touched);
-    }
-  }
+  /** Merges a validated streaming SSR delta into the base layer without overwriting browser writes. */
+  declare applyStreamDelta: (
+    delta: SsrStreamDeltaInput,
+    options?: Omit<HydrateOptions, 'merge'>,
+  ) => void;
 
   /** Delivers pending notifications now instead of on the next microtask (§6.6). */
   flush(): void {
@@ -1081,221 +456,75 @@ export class Cache {
   }
 
   /** `<artifact name>.<path>|<root key raw>` for an artifact's paginated field, or `null` (§6.10). */
-  pageKey(artifact: Artifact, variables: Variables): PageKey | null {
-    if (artifact.refetch === undefined) {
-      return null;
-    }
-    return getPagesSync()?.pageKeyFor(artifact, variables) ?? null;
-  }
+  declare pageKey: (artifact: Artifact, variables: Variables) => PageKey | null;
 
   /** The current page snapshot for a page key, or `null`. */
-  page(key: PageKey): ConnectionSnapshot | null {
-    return this.#pages.get(key)?.current ?? null;
-  }
+  declare page: (key: PageKey) => ConnectionSnapshot | null;
 
   /** The pagination mode recorded for a page key, or `null`. */
-  pageMode(key: PageKey): 'SinglePage' | 'Infinite' | null {
-    return this.#pages.get(key)?.mode ?? null;
-  }
+  declare pageMode: (key: PageKey) => 'SinglePage' | 'Infinite' | null;
 
   /** Every page seen for a page key, in visit order (the SinglePage navigation cache). */
-  knownPages(key: PageKey): readonly ConnectionSnapshot[] {
-    const entry = this.#pages.get(key);
-    return entry === undefined ? [] : [...entry.known.values()].map((page) => page.snapshot);
-  }
+  declare knownPages: (key: PageKey) => readonly ConnectionSnapshot[];
 
   /** Records a page snapshot explicitly (the client's write path calls `capturePage` instead). */
-  setPage(
+  declare setPage: (
     key: PageKey,
     page: ConnectionSnapshot,
     mode: 'SinglePage' | 'Infinite',
     pageVariables?: Variables,
-  ): void {
-    const entry = this.#pageEntry(key, mode);
-    const cursors = cursorsOf(pageVariables ?? {});
-    entry.current = page;
-    entry.after = cursors.after;
-    entry.before = cursors.before;
-    entry.known.set(pageSignature(cursors.after, cursors.before), {
-      snapshot: page,
-      after: cursors.after,
-      before: cursors.before,
-    });
-    this.#trackPage(key);
-  }
+  ) => void;
 
   /** The current connection snapshot of an artifact's paginated field, read unmasked (§6.8). */
-  connection(artifact: Artifact, variables: Variables): ConnectionSnapshot | null {
-    if (artifact.refetch === undefined) {
-      return null;
-    }
-    return getPagesSync()?.buildConnection(this, artifact, variables) ?? null;
-  }
+  declare connection: (artifact: Artifact, variables: Variables) => ConnectionSnapshot | null;
 
   /** Rebuilds and stores the current page snapshot for an artifact's paginated field (§6.10). */
-  capturePage(
+  declare capturePage: (
     artifact: Artifact,
     variables: Variables,
-    pageVariables: Variables = variables,
-  ): ConnectionSnapshot | null {
-    if (artifact.refetch === undefined) {
-      return null;
-    }
-    const pages = getPagesSync();
-    if (pages === null) {
-      return null;
-    }
-    const connection = pages.buildConnection(this, artifact, variables);
-    const key = pages.pageKeyFor(artifact, variables);
-    if (connection === null || key === null) {
-      return null;
-    }
-    this.setPage(key, connection, artifact.refetch.mode, pageVariables);
-    return connection;
-  }
+    pageVariables?: Variables,
+  ) => ConnectionSnapshot | null;
 
-  /**
-   * Makes the page addressed by `pageVariables` the current page when it is already cached, and
-   * rebuilds the page snapshot. Returns `false` when nothing is cached there, so the caller fetches.
-   *
-   * In `SinglePage` mode each page is its own record, so adopting one *repoints* the parent's
-   * connection link at it: that is what makes a page replace rather than append (§6.8).
-   */
-  adoptPage(
+  /** Makes the page addressed by `pageVariables` the current page when it is already cached. */
+  declare adoptPage: (
     artifact: Artifact,
     variables: Variables,
     options: { readonly direction: 'forward' | 'backward'; readonly pageVariables?: Variables },
-  ): boolean {
-    if (artifact.refetch === undefined) {
-      return false;
-    }
-    const pages = getPagesSync();
-    if (pages === null) {
-      return false;
-    }
-    return pages.adoptPageEntry({
-      cache: this,
-      artifact,
-      variables,
-      options,
-      pageEntry: (key, mode) => this.#pageEntry(key, mode),
-      trackPage: (key) => this.#trackPage(key),
-      markRecordsDirty: (records) => this.#markRecordsDirty(records),
-    });
-  }
-  #pageEntry(key: PageKey, mode: 'SinglePage' | 'Infinite'): PageEntry {
-    let entry = this.#pages.get(key);
-    if (entry === undefined) {
-      entry = createPageEntry(null, mode);
-      this.#pages.set(key, entry);
-    }
-    return entry;
-  }
-
-  /** `true` when every record a page points at exists in the base layer (rule 6, C1). */
-  #pageIsBaseOnly(page: ConnectionSnapshot, base: CacheLayer): boolean {
-    for (const id of page.ids) {
-      if (!this.storage.hasRecord(id, base)) {
-        return false;
-      }
-    }
-    for (const edge of page.edges) {
-      if (!this.storage.hasRecord(edge.id, base)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /**
-   * Notes that a page's serialized entry may have changed, and re-indexes the records it points at.
-   *
-   * The reverse index is what makes the page check incremental: a page belongs in the snapshot only
-   * while every record it points at exists in the base layer (§6.10 rule 6), and a record that
-   * appears or vanishes has to re-open exactly the pages that reference it.
-   */
-  #trackPage(key: PageKey): void {
-    this.#dirtyPages.add(key);
-    const previous = this.#recordsByPage.get(key);
-    if (previous !== undefined) {
-      this.#recordsByPage.delete(key);
-      for (const recordId of previous) {
-        const keys = this.#pagesByRecord.get(recordId);
-        keys?.delete(key);
-        if (keys !== undefined && keys.size === 0) {
-          this.#pagesByRecord.delete(recordId);
-        }
-      }
-    }
-    const current = this.#pages.get(key)?.current ?? null;
-    if (current === null) {
-      return;
-    }
-    const records = new Set<RecordId>();
-    for (const id of current.ids) {
-      records.add(id);
-    }
-    for (const edge of current.edges) {
-      records.add(edge.id);
-    }
-    if (records.size === 0) {
-      return;
-    }
-    this.#recordsByPage.set(key, records);
-    for (const recordId of records) {
-      let keys = this.#pagesByRecord.get(recordId);
-      if (keys === undefined) {
-        keys = new Set();
-        this.#pagesByRecord.set(recordId, keys);
-      }
-      keys.add(key);
-    }
-  }
-
-  /** Forgets every page mark and the indexes behind them. */
-  #clearPageTracking(): void {
-    this.#dirtyPages.clear();
-    this.#recordsByPage.clear();
-    this.#pagesByRecord.clear();
-  }
+  ) => boolean;
 
   /** Drops every record, listener, list, page and fragment registration. */
   reset(): void {
     this.storage.reset();
-    this.#lists?.clear();
-    this.#pendingHydrateLists = [];
+    if (CAP_LISTS) {
+      this.#capabilities.lists?.clear(this.#host);
+    }
     this.subscriptions.clear();
     this.stale.clear();
     this.gc.clear();
-    this.#pages.clear();
-    this.#ssrStreamLists.clear();
+    if (CAP_PAGINATE) {
+      this.#capabilities.pages?.clear(this.#host);
+    }
+    if (CAP_SNAPSHOT) {
+      this.#capabilities.snapshot?.clear(this.#host);
+    }
     this.#fragments.clear();
-    this.#dirtyLists.clear();
-    this.#clearPageTracking();
   }
 
-  /**
-   * Forgets every record, list, page and freshness mark, but keeps the listeners: each one is told
-   * to re-read the emptied cache. The {@link Cache.onDataCleared} listeners run last: a client
-   * aborts its requests in flight and re-sends every query store that has a subscriber, a route
-   * loader re-runs its query, and an open subscription restarts, so what is on screen reloads for
-   * the next user instead of keeping its placeholders.
-   *
-   * This is the account switch: the previous user's data must not paint for the next user, while
-   * the components that are mounted stay subscribed. {@link Cache.reset} drops the listeners too,
-   * which suits a teardown but would leave a mounted component deaf.
-   */
+  /** Forgets every record, list, page and freshness mark while keeping live listeners subscribed. */
   clearData(): void {
     this.#dataEpoch += 1;
     this.storage.reset();
-    this.#lists?.clear();
-    this.#pendingHydrateLists = [];
+    if (CAP_LISTS) {
+      this.#capabilities.lists?.clear(this.#host);
+    }
     this.stale.clear();
     this.gc.clear();
-    this.#pages.clear();
-    this.#ssrStreamLists.clear();
-    this.#dirtyLists.clear();
-    this.#clearPageTracking();
+    if (CAP_PAGINATE) {
+      this.#capabilities.pages?.clear(this.#host);
+    }
+    if (CAP_SNAPSHOT) {
+      this.#capabilities.snapshot?.clear(this.#host);
+    }
     this.subscriptions.markAllDirty();
     this.flush();
     for (const listener of Array.from(this.#clearListeners)) {
@@ -1303,20 +532,12 @@ export class Cache {
     }
   }
 
-  /**
-   * The data epoch: how many times {@link Cache.clearData} has run.
-   *
-   * A request captures it when it starts, and every write path drops a payload whose request started
-   * in an earlier epoch: an answer meant for the previous user never reaches the next user's cache.
-   */
+  /** The data epoch: how many times `Cache.clearData` has run. */
   get dataEpoch(): number {
     return this.#dataEpoch;
   }
 
-  /**
-   * Runs `listener` after every {@link Cache.clearData}: the client aborts its requests in flight and
-   * an open subscription restarts under the new epoch. The returned function unregisters it.
-   */
+  /** Runs `listener` after every `Cache.clearData`. The returned function unregisters it. */
   onDataCleared(listener: () => void): () => void {
     this.#clearListeners.add(listener);
     return () => {
@@ -1329,63 +550,10 @@ export class Cache {
     this.reset();
   }
 
-  #installListManager(mod: typeof ListsModule): ListManager {
-    const manager = new mod.ListManager(this.storage, {
-      onChange: (refs) => {
-        this.#markDirty(this.subscriptions.keysForChanges(refs));
-      },
-      onRecordsChanged: (records) => {
-        this.#markRecordsDirty(records);
-      },
-      onRegister: (name) => {
-        this.#dirtyLists.add(name);
-      },
-      onConnectionInsert: (info) => {
-        mod.synthesizeConnectionEdge(this, info);
-      },
-      onConnectionRemove: (info) => {
-        mod.dropConnectionEdge(this, info);
-      },
-    });
-    this.#lists = manager;
-    if (this.#pendingHydrateLists.length > 0) {
-      const pending = this.#pendingHydrateLists;
-      this.#pendingHydrateLists = [];
-      for (const batch of pending) {
-        this.#applyHydratedLists(manager, batch.mode, batch.entries);
-      }
-    }
-    return manager;
-  }
-
-  #applyHydratedLists(
-    manager: ListManager,
-    mode: 'replace' | 'preserve',
-    entries: Readonly<Record<string, SerializedList>>,
-    touched?: Set<RecordId>,
-  ): void {
-    const base = this.storage.baseLayer();
-    for (const [name, list] of Object.entries(entries)) {
-      const spec: ListSpec = { name, type: list.type, connection: list.connection };
-      manager.register(name, spec);
-      if (list.parents !== undefined) {
-        manager.restoreParents(name, list.parents, mode);
-        if (touched !== undefined) {
-          for (const parentId of list.parents) {
-            touched.add(parentId);
-          }
-        }
-      }
-      if (mode === 'replace' || !this.storage.has(listRecordId(name), LIST_IDS_FIELD, base)) {
-        manager.seed(name, list.ids, base, { preservePositions: true });
-        touched?.add(listRecordId(name));
-      }
-    }
-  }
-
   #readContext(): ReadContext {
     const getLists = (): ListManager => this.lists;
-    const getListsIfLoaded = (): ListManager | null => this.#lists;
+    const getListsIfLoaded = (): ListManager | null =>
+      this.#capabilities.lists?.getManagerIfLoaded(this.#host) ?? null;
     return {
       config: this.config,
       storage: this.storage,
@@ -1399,6 +567,7 @@ export class Cache {
       fragments: this.#fragments,
       fragmentsVersion: this.#fragmentsVersion,
       staleTime: this.config.staleTime ?? 'infinite',
+      capabilities: this.#capabilities,
     };
   }
 
@@ -1423,69 +592,243 @@ export class Cache {
     this.subscriptions.markRefetch(this.subscriptions.keysForRecords(records));
   }
 
-  /** Everything a collection must never evict: roots, live subscriptions, lists and pages. */
   #pins(): ReadonlySet<RecordId> {
     const pins = new Set<RecordId>(['_ROOT_']);
     for (const recordId of this.subscriptions.pinnedRecords()) {
       pins.add(recordId);
     }
-    if (this.#lists !== null) {
-      for (const name of this.#lists.names) {
-        pins.add(`List:${name}`);
-        for (const id of this.#lists.ids(name)) {
-          pins.add(id);
-        }
-      }
+    if (CAP_LISTS) {
+      this.#capabilities.lists?.pinnedRecords(this.#host, pins);
     }
-    for (const entry of this.#pages.values()) {
-      for (const page of entry.known.values()) {
-        for (const id of page.snapshot.ids) {
-          pins.add(id);
-        }
-        for (const edge of page.snapshot.edges) {
-          pins.add(edge.id);
-        }
-      }
+    if (CAP_PAGINATE) {
+      this.#capabilities.pages?.pinnedRecords(this.#host, pins);
     }
     return pins;
   }
 
-  /** Drops evicted records from every layer and dirties every key that read them (§6.11). */
   #evict(records: readonly RecordId[]): void {
     for (const recordId of records) {
       for (const layer of this.storage.layers) {
         this.storage.deleteRecord(recordId, layer);
       }
       this.storage.forget(recordId);
-      this.#lists?.remove(recordId, this.storage.baseLayer());
-      this.#lists?.forgetParent(recordId);
+      if (CAP_LISTS) {
+        this.#capabilities.lists?.removeRecord(this.#host, recordId, this.storage.baseLayer());
+        this.#capabilities.lists?.forgetParent(this.#host, recordId);
+      }
       this.stale.forget(recordId);
     }
     this.#markRecordsDirty(records);
   }
 }
 
-function createPageEntry(
-  current: ConnectionSnapshot | null,
-  mode: 'SinglePage' | 'Infinite',
-): PageEntry {
-  return { current, after: null, before: null, mode, known: new Map<string, KnownPage>() };
+const cacheHosts = new WeakMap<CoreCache, CacheCapabilityHost>();
+const cacheReadContexts = new WeakMap<CoreCache, () => ReadContext>();
+
+function hostOf(cache: CoreCache): CacheCapabilityHost {
+  return cacheHosts.get(cache)!;
 }
 
-/** Pages are identified by the cursor arguments that produced them. */
-function pageSignature(after: string | null, before: string | null): string {
-  return `${after ?? ''}|${before ?? ''}`;
-}
-
-/** The cursor arguments a page was loaded with. */
-function cursorsOf(pageVariables: Variables): { after: string | null; before: string | null } {
-  return {
-    after: typeof pageVariables['after'] === 'string' ? pageVariables['after'] : null,
-    before: typeof pageVariables['before'] === 'string' ? pageVariables['before'] : null,
+if (CAP_LISTS) {
+  Object.defineProperty(CoreCache.prototype, 'lists', {
+    get(this: CoreCache): ListManager {
+      const cap = cacheCapabilitiesOf(this).lists;
+      if (cap === null) {
+        throw missingCapabilityError('lists', 'Cache.lists');
+      }
+      return cap.getManager(hostOf(this));
+    },
+    configurable: true,
+  });
+  CoreCache.prototype.list = function (this: CoreCache, name: string): ListHandle {
+    const cap = cacheCapabilitiesOf(this).lists;
+    if (cap === null) {
+      throw missingCapabilityError('lists', 'Cache.list');
+    }
+    return cap.listHandle(hostOf(this), name);
   };
 }
 
-/** Every record a layer wrote or deleted, for record-level invalidation. */
+if (CAP_REFETCH) {
+  CoreCache.prototype.fieldRefs = function (
+    this: CoreCache,
+    options: {
+      readonly selection: SubscriptionSelection;
+      readonly parent?: RecordId;
+      readonly variables?: Variables;
+    },
+  ): readonly (readonly [RecordId, string])[] {
+    return collectFieldRefs(cacheReadContexts.get(this)!(), {
+      selection: options.selection,
+      parent: options.parent ?? '_ROOT_',
+      variables: options.variables ?? {},
+    });
+  };
+}
+
+if (CAP_OPTIMISTIC) {
+  CoreCache.prototype.remapOptimistic = function (
+    this: CoreCache,
+    from: RecordId,
+    to: RecordId,
+    layer: CacheLayer,
+  ): boolean {
+    const cap = cacheCapabilitiesOf(this).optimistic;
+    if (cap === null) {
+      throw missingCapabilityError('optimistic', 'Cache.remapOptimistic');
+    }
+    return cap.remapOptimistic(hostOf(this), from, to, layer);
+  };
+}
+
+if (CAP_SNAPSHOT) {
+  Object.assign(CoreCache.prototype, {
+    serialize(this: CoreCache): SerializedCache {
+      const cap = cacheCapabilitiesOf(this).snapshot;
+      if (cap === null) {
+        throw missingCapabilityError('snapshot', 'Cache.serialize');
+      }
+      return cap.serialize(hostOf(this));
+    },
+    serializeJSON(this: CoreCache): string {
+      const cap = cacheCapabilitiesOf(this).snapshot;
+      if (cap === null) {
+        throw missingCapabilityError('snapshot', 'Cache.serializeJSON');
+      }
+      return cap.serializeJSON(hostOf(this));
+    },
+    hydrateJSON(this: CoreCache, text: string, options?: HydrateOptions): void {
+      const cap = cacheCapabilitiesOf(this).snapshot;
+      if (cap === null) {
+        throw missingCapabilityError('snapshot', 'Cache.hydrateJSON');
+      }
+      cap.hydrateJSON(hostOf(this), text, options);
+    },
+    serializeChanges(this: CoreCache): SerializedChanges {
+      const cap = cacheCapabilitiesOf(this).snapshot;
+      if (cap === null) {
+        throw missingCapabilityError('snapshot', 'Cache.serializeChanges');
+      }
+      return cap.serializeChanges(hostOf(this));
+    },
+    hasSerializedChanges(this: CoreCache): boolean {
+      return cacheCapabilitiesOf(this).snapshot?.hasSerializedChanges(hostOf(this)) ?? false;
+    },
+    hydrate(this: CoreCache, snapshot: SerializedCache, options?: HydrateOptions): void {
+      const cap = cacheCapabilitiesOf(this).snapshot;
+      if (cap === null) {
+        throw missingCapabilityError('snapshot', 'Cache.hydrate');
+      }
+      cap.hydrate(hostOf(this), snapshot, options);
+    },
+    hydrateMissing(
+      this: CoreCache,
+      snapshot: SerializedCache,
+      options?: Omit<HydrateOptions, 'merge'>,
+    ): void {
+      const cap = cacheCapabilitiesOf(this).snapshot;
+      if (cap === null) {
+        throw missingCapabilityError('snapshot', 'Cache.hydrateMissing');
+      }
+      cap.hydrateMissing(hostOf(this), snapshot, options);
+    },
+    trackSsrStreamList(
+      this: CoreCache,
+      recordId: RecordId,
+      fieldKey: string,
+      options?: { readonly browserOwned?: boolean },
+    ): void {
+      cacheCapabilitiesOf(this).snapshot?.trackSsrStreamList(
+        hostOf(this),
+        recordId,
+        fieldKey,
+        options,
+      );
+    },
+    releaseSsrStreamList(this: CoreCache, recordId: RecordId, fieldKey: string): void {
+      cacheCapabilitiesOf(this).snapshot?.releaseSsrStreamList(hostOf(this), recordId, fieldKey);
+    },
+    clearSsrStreamLists(this: CoreCache): void {
+      cacheCapabilitiesOf(this).snapshot?.clearSsrStreamLists(hostOf(this));
+    },
+    applyStreamDelta(
+      this: CoreCache,
+      delta: SsrStreamDeltaInput,
+      options?: Omit<HydrateOptions, 'merge'>,
+    ): void {
+      const cap = cacheCapabilitiesOf(this).snapshot;
+      if (cap === null) {
+        throw missingCapabilityError('snapshot', 'Cache.applyStreamDelta');
+      }
+      cap.applyStreamDelta(hostOf(this), delta, options);
+    },
+  });
+}
+
+if (CAP_PAGINATE) {
+  Object.assign(CoreCache.prototype, {
+    pageKey(this: CoreCache, artifact: Artifact, variables: Variables): PageKey | null {
+      return cacheCapabilitiesOf(this).pages?.pageKey(hostOf(this), artifact, variables) ?? null;
+    },
+    page(this: CoreCache, key: PageKey): ConnectionSnapshot | null {
+      return cacheCapabilitiesOf(this).pages?.page(hostOf(this), key) ?? null;
+    },
+    pageMode(this: CoreCache, key: PageKey): 'SinglePage' | 'Infinite' | null {
+      return cacheCapabilitiesOf(this).pages?.pageMode(hostOf(this), key) ?? null;
+    },
+    knownPages(this: CoreCache, key: PageKey): readonly ConnectionSnapshot[] {
+      return cacheCapabilitiesOf(this).pages?.knownPages(hostOf(this), key) ?? [];
+    },
+    setPage(
+      this: CoreCache,
+      key: PageKey,
+      page: ConnectionSnapshot,
+      mode: 'SinglePage' | 'Infinite',
+      pageVariables?: Variables,
+    ): void {
+      cacheCapabilitiesOf(this).pages?.setPage(hostOf(this), key, page, mode, pageVariables);
+    },
+    connection(
+      this: CoreCache,
+      artifact: Artifact,
+      variables: Variables,
+    ): ConnectionSnapshot | null {
+      return cacheCapabilitiesOf(this).pages?.connection(hostOf(this), artifact, variables) ?? null;
+    },
+    capturePage(
+      this: CoreCache,
+      artifact: Artifact,
+      variables: Variables,
+      pageVariables: Variables = variables,
+    ): ConnectionSnapshot | null {
+      return (
+        cacheCapabilitiesOf(this).pages?.capturePage(
+          hostOf(this),
+          artifact,
+          variables,
+          pageVariables,
+        ) ?? null
+      );
+    },
+    adoptPage(
+      this: CoreCache,
+      artifact: Artifact,
+      variables: Variables,
+      options: { readonly direction: 'forward' | 'backward'; readonly pageVariables?: Variables },
+    ): boolean {
+      return (
+        cacheCapabilitiesOf(this).pages?.adoptPage(hostOf(this), artifact, variables, options) ??
+        false
+      );
+    },
+  });
+}
+
+/** Creates a capability-trimmed `Cache` containing only the hooks supplied in `config.capabilities`. */
+export function createModularCache(config: CacheConfig = {}, clock?: () => number): CoreCache {
+  return new CoreCache(config, clock);
+}
+
 function recordsOf(layer: CacheLayer): RecordId[] {
   const records = new Set<RecordId>(layer.deleted);
   for (const recordId of layer.fields.keys()) {
@@ -1510,661 +853,4 @@ export function subscriptionsFor(context: ReadContext): CacheSubscriptions {
       }),
     lookup: (recordId, field) => context.storage.getLink(recordId, field),
   });
-}
-
-type SnapshotMetadata = Required<Pick<SerializedCache, 'scope' | 'lists' | 'pages' | 'fetchedAt'>>;
-
-export function serializeRecords(
-  storage: InMemoryStorage,
-  metadata: SnapshotMetadata,
-): SerializedCache {
-  return {
-    v: SNAPSHOT_VERSION,
-    compiler: COMPILER_VERSION,
-    scope: metadata.scope,
-    ...storage.serialize(storage.baseLayer()),
-    lists: metadata.lists,
-    pages: metadata.pages,
-    fetchedAt: metadata.fetchedAt,
-  };
-}
-
-export function encodeRecords(storage: InMemoryStorage, metadata: SnapshotMetadata): string {
-  const base = storage.baseLayer();
-  const rows: unknown[][] = [];
-  let columns: string[] | undefined;
-  for (const [id, fields] of base.fields) {
-    columns ??= [...fields.keys()];
-    if (fields.size !== columns.length || base.links.has(id))
-      return JSON.stringify(serializeRecords(storage, metadata));
-    const row: unknown[] = [id];
-    for (const key of columns) {
-      const value = fields.get(key);
-      if (
-        value !== null &&
-        typeof value !== 'string' &&
-        typeof value !== 'number' &&
-        typeof value !== 'boolean'
-      ) {
-        return JSON.stringify(serializeRecords(storage, metadata));
-      }
-      row.push(value);
-    }
-    rows.push(row);
-  }
-  if (!columns || rows.length < 2) return JSON.stringify(serializeRecords(storage, metadata));
-  const links: Record<string, unknown> = Object.create(null);
-  for (const [id, fields] of base.links) links[id] = Object.fromEntries(fields);
-
-  return JSON.stringify([
-    columns,
-    rows,
-    {
-      v: SNAPSHOT_VERSION,
-      compiler: COMPILER_VERSION,
-      scope: metadata.scope,
-      links,
-      lists: metadata.lists,
-      pages: metadata.pages,
-      fetchedAt: metadata.fetchedAt,
-    },
-  ]);
-}
-
-export function decodeRecords(
-  text: string,
-  scope: string,
-  requireScope: boolean,
-  options?: SnapshotLimits,
-): ValidatedSnapshot {
-  const limits = resolveLimits(options);
-  checkLimit('maxBytes', utf8ByteLength(text), limits.maxBytes);
-  const payload: unknown = JSON.parse(text);
-  const budget: PayloadBudget = { bytes: 0, maxBytes: limits.maxBytes };
-  if (!Array.isArray(payload))
-    return validateSnapshot(payload, scope, requireScope, limits, budget);
-  const [columns, rows, metadata] = payload;
-  if (
-    payload.length !== 3 ||
-    !Array.isArray(columns) ||
-    !columns.every((key): key is string => typeof key === 'string') ||
-    new Set(columns).size !== columns.length ||
-    !Array.isArray(rows) ||
-    !isRecord(metadata) ||
-    Object.hasOwn(metadata, 'records')
-  ) {
-    fail(SNAPSHOT_VERSION, 'invalid snapshot header');
-  }
-  checkLimit('maxRecords', rows.length, limits.maxRecords);
-  checkLimit('maxFieldsPerRecord', columns.length, limits.maxFieldsPerRecord);
-  for (const column of columns) {
-    checkLimit('maxStringLength', column.length, limits.maxStringLength);
-    chargeString(budget, column);
-  }
-  const records: ValidatedSnapshot['storage']['records'] = Object.create(null);
-  for (const row of rows) {
-    if (
-      !Array.isArray(row) ||
-      row.length !== columns.length + 1 ||
-      typeof row[0] !== 'string' ||
-      Object.hasOwn(records, row[0])
-    ) {
-      fail(SNAPSHOT_VERSION, 'invalid snapshot row');
-    }
-    checkLimit('maxStringLength', row[0].length, limits.maxStringLength);
-    chargeString(budget, row[0]);
-    const record: Record<string, unknown> = Object.create(null);
-    for (let i = 0; i < columns.length; i++) {
-      const cell = row[i + 1];
-      validateInlineValue(cell, limits, 0, budget);
-      record[columns[i]!] = cell;
-    }
-    records[row[0]] = record;
-  }
-
-  return validateSnapshot(metadata, scope, requireScope, limits, budget, records);
-}
-
-/** The validated pieces of a snapshot, ready to be applied. */
-interface ValidatedSnapshot {
-  readonly storage: {
-    readonly records: Record<RecordId, Record<string, unknown>>;
-    readonly links: Record<RecordId, Record<string, string | readonly (string | null)[] | null>>;
-  };
-  readonly lists: Record<string, SerializedList>;
-  readonly pages: Record<PageKey, SerializedPage>;
-  readonly fetchedAt: number;
-}
-
-interface PayloadBudget {
-  bytes: number;
-  readonly maxBytes: number;
-}
-
-function validateSnapshot(
-  snapshot: unknown,
-  expectedScope: string,
-  requireScope: boolean,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-  decoded?: ValidatedSnapshot['storage']['records'],
-): ValidatedSnapshot {
-  const root = asObject(snapshot);
-  if (root === null) {
-    fail(Number.NaN, 'the payload is not an object');
-  }
-  const version = root['v'];
-  if (version !== SNAPSHOT_VERSION) {
-    fail(
-      typeof version === 'number' ? version : Number.NaN,
-      `expected snapshot version ${SNAPSHOT_VERSION}`,
-    );
-  }
-  const compiler = root['compiler'];
-  if (typeof compiler !== 'string') {
-    fail(SNAPSHOT_VERSION, 'the payload has no compiler version');
-  }
-  if (major(compiler) !== major(COMPILER_VERSION)) {
-    fail(SNAPSHOT_VERSION, `the payload was built by compiler ${compiler}`);
-  }
-  chargeString(budget, compiler);
-  const scope = root['scope'];
-  if (scope !== undefined && typeof scope !== 'string') {
-    fail(SNAPSHOT_VERSION, 'the payload scope is not a string');
-  }
-  if (scope !== undefined) {
-    checkLimit('maxStringLength', scope.length, limits.maxStringLength);
-    chargeString(budget, scope);
-  }
-  const scopeError = checkSnapshotScope(scope, expectedScope, requireScope);
-  if (scopeError !== null) {
-    throw scopeError;
-  }
-
-  const records = decoded ?? validateRecords(root['records'], limits, budget);
-  const links = validateLinks(root['links'], limits, budget);
-  const lists = validateLists(root['lists'], limits, budget);
-  const pages = validatePages(root['pages'], limits, budget);
-  const fetchedAt = root['fetchedAt'];
-  if (typeof fetchedAt !== 'number' || !Number.isFinite(fetchedAt)) {
-    fail(SNAPSHOT_VERSION, 'the payload has no fetchedAt timestamp');
-  }
-  chargeBytes(budget, 16);
-
-  return { storage: { records, links }, lists, pages, fetchedAt };
-}
-
-function validateRecords(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-): Record<RecordId, Record<string, unknown>> {
-  const table = asObject(value);
-  if (table === null) {
-    fail(SNAPSHOT_VERSION, 'the records table is not an object');
-  }
-  const entries = Object.entries(table);
-  checkLimit('maxRecords', entries.length, limits.maxRecords);
-  chargeBytes(budget, 2);
-  const out: Record<RecordId, Record<string, unknown>> = Object.create(null);
-  for (const [recordId, fields] of entries) {
-    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
-    chargeString(budget, recordId);
-    const record = asObject(fields);
-    if (record === null) {
-      fail(SNAPSHOT_VERSION, `record "${recordId}" is not an object`);
-    }
-    const fieldEntries = Object.entries(record);
-    checkLimit('maxFieldsPerRecord', fieldEntries.length, limits.maxFieldsPerRecord);
-    chargeBytes(budget, 2);
-    for (const [fieldKey, fieldValue] of fieldEntries) {
-      checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
-      chargeString(budget, fieldKey);
-      validateInlineValue(fieldValue, limits, 0, budget);
-    }
-    out[recordId] = { ...record };
-  }
-  return out;
-}
-
-function validateLinks(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-): Record<RecordId, Record<string, string | readonly (string | null)[] | null>> {
-  const table = asObject(value);
-  if (table === null) {
-    fail(SNAPSHOT_VERSION, 'the links table is not an object');
-  }
-  const entries = Object.entries(table);
-  checkLimit('maxRecords', entries.length, limits.maxRecords);
-  chargeBytes(budget, 2);
-  const out: Record<RecordId, Record<string, string | readonly (string | null)[] | null>> = {};
-  for (const [recordId, fields] of entries) {
-    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
-    chargeString(budget, recordId);
-    const record = asObject(fields);
-    if (record === null) {
-      fail(SNAPSHOT_VERSION, `link record "${recordId}" is not an object`);
-    }
-    const fieldEntries = Object.entries(record);
-    checkLimit('maxFieldsPerRecord', fieldEntries.length, limits.maxFieldsPerRecord);
-    chargeBytes(budget, 2);
-    const links: Record<string, string | readonly (string | null)[] | null> = {};
-    for (const [field, target] of fieldEntries) {
-      checkLimit('maxStringLength', field.length, limits.maxStringLength);
-      chargeString(budget, field);
-      if (target === null) {
-        chargeBytes(budget, 4);
-        links[field] = null;
-      } else if (typeof target === 'string') {
-        checkLimit('maxStringLength', target.length, limits.maxStringLength);
-        chargeString(budget, target);
-        links[field] = target;
-      } else if (
-        Array.isArray(target) &&
-        target.every((entry) => entry === null || typeof entry === 'string')
-      ) {
-        checkLimit('maxCollectionLength', target.length, limits.maxCollectionLength);
-        chargeBytes(budget, 2);
-        for (const entry of target) {
-          if (entry === null) {
-            chargeBytes(budget, 4);
-            continue;
-          }
-          checkLimit('maxStringLength', entry.length, limits.maxStringLength);
-          chargeString(budget, entry);
-        }
-        links[field] = [...target];
-      } else {
-        fail(
-          SNAPSHOT_VERSION,
-          `link "${recordId}.${field}" is not a record id, an id array or null`,
-        );
-      }
-    }
-    out[recordId] = links;
-  }
-  return out;
-}
-
-function validateLists(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-): Record<string, SerializedList> {
-  const table = asObject(value);
-  if (table === null) {
-    fail(SNAPSHOT_VERSION, 'the lists table is not an object');
-  }
-  const entries = Object.entries(table);
-  checkLimit('maxLists', entries.length, limits.maxLists);
-  chargeBytes(budget, 2);
-  const out: Record<string, SerializedList> = {};
-  for (const [name, list] of entries) {
-    checkLimit('maxStringLength', name.length, limits.maxStringLength);
-    chargeString(budget, name);
-    const entry = asObject(list);
-    if (
-      entry === null ||
-      typeof entry['type'] !== 'string' ||
-      typeof entry['connection'] !== 'boolean'
-    ) {
-      fail(SNAPSHOT_VERSION, `list "${name}" has no type/connection`);
-    }
-    checkLimit('maxStringLength', entry['type'].length, limits.maxStringLength);
-    chargeString(budget, entry['type']);
-    chargeBytes(budget, 16);
-    const ids = entry['ids'];
-    if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
-      fail(SNAPSHOT_VERSION, `list "${name}" has no id array`);
-    }
-    checkLimit('maxCollectionLength', ids.length, limits.maxCollectionLength);
-    chargeBytes(budget, 2);
-    for (const id of ids) {
-      checkLimit('maxStringLength', id.length, limits.maxStringLength);
-      chargeString(budget, id);
-    }
-    let parents: readonly RecordId[] | undefined;
-    if (entry['parents'] !== undefined) {
-      const rawParents = entry['parents'];
-      if (!Array.isArray(rawParents) || !rawParents.every((id) => typeof id === 'string')) {
-        fail(SNAPSHOT_VERSION, `list "${name}" has an invalid parents array`);
-      }
-      checkLimit('maxCollectionLength', rawParents.length, limits.maxCollectionLength);
-      chargeBytes(budget, 2);
-      for (const id of rawParents) {
-        checkLimit('maxStringLength', id.length, limits.maxStringLength);
-        chargeString(budget, id);
-      }
-      parents = [...rawParents];
-    }
-    out[name] = {
-      type: entry['type'],
-      connection: entry['connection'],
-      ids: [...ids],
-      ...(parents === undefined ? {} : { parents }),
-    };
-  }
-  return out;
-}
-
-function validatePages(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-): Record<PageKey, SerializedPage> {
-  const table = asObject(value);
-  if (table === null) {
-    fail(SNAPSHOT_VERSION, 'the pages table is not an object');
-  }
-  const entries = Object.entries(table);
-  checkLimit('maxPages', entries.length, limits.maxPages);
-  chargeBytes(budget, 2);
-  const out: Record<PageKey, SerializedPage> = {};
-  for (const [key, page] of entries) {
-    checkLimit('maxStringLength', key.length, limits.maxStringLength);
-    chargeString(budget, key);
-    const entry = asObject(page);
-    if (entry === null) {
-      fail(SNAPSHOT_VERSION, `page "${key}" is not an object`);
-    }
-    const path = entry['path'];
-    if (!Array.isArray(path) || !path.every((step) => typeof step === 'string')) {
-      fail(SNAPSHOT_VERSION, `page "${key}" has no path`);
-    }
-    checkLimit('maxCollectionLength', path.length, limits.maxCollectionLength);
-    chargeBytes(budget, 2);
-    for (const step of path) {
-      checkLimit('maxStringLength', step.length, limits.maxStringLength);
-      chargeString(budget, step);
-    }
-    const edges = entry['edges'];
-    if (!Array.isArray(edges)) {
-      fail(SNAPSHOT_VERSION, `page "${key}" has no edges`);
-    }
-    checkLimit('maxCollectionLength', edges.length, limits.maxCollectionLength);
-    chargeBytes(budget, 2);
-    const parsedEdges: { cursor: string | null; id: RecordId }[] = [];
-    for (const edge of edges) {
-      const parsed = asObject(edge);
-      if (parsed === null || typeof parsed['id'] !== 'string') {
-        fail(SNAPSHOT_VERSION, `page "${key}" has an edge without an id`);
-      }
-      checkLimit('maxStringLength', parsed['id'].length, limits.maxStringLength);
-      chargeString(budget, parsed['id']);
-      const cursor = typeof parsed['cursor'] === 'string' ? parsed['cursor'] : null;
-      if (cursor !== null) {
-        checkLimit('maxStringLength', cursor.length, limits.maxStringLength);
-        chargeString(budget, cursor);
-      } else {
-        chargeBytes(budget, 4);
-      }
-      parsedEdges.push({ cursor, id: parsed['id'] });
-    }
-    const info = asObject(entry['pageInfo']);
-    if (info === null) {
-      fail(SNAPSHOT_VERSION, `page "${key}" has no pageInfo`);
-    }
-    const ids = entry['ids'];
-    const parsedIds =
-      Array.isArray(ids) && ids.every((id) => typeof id === 'string')
-        ? [...ids]
-        : parsedEdges.map((edge) => edge.id);
-    checkLimit('maxCollectionLength', parsedIds.length, limits.maxCollectionLength);
-    chargeBytes(budget, 2);
-    for (const id of parsedIds) {
-      checkLimit('maxStringLength', id.length, limits.maxStringLength);
-      chargeString(budget, id);
-    }
-    const startCursor = typeof info['startCursor'] === 'string' ? info['startCursor'] : null;
-    const endCursor = typeof info['endCursor'] === 'string' ? info['endCursor'] : null;
-    if (startCursor !== null) {
-      checkLimit('maxStringLength', startCursor.length, limits.maxStringLength);
-      chargeString(budget, startCursor);
-    }
-    if (endCursor !== null) {
-      checkLimit('maxStringLength', endCursor.length, limits.maxStringLength);
-      chargeString(budget, endCursor);
-    }
-    chargeBytes(budget, 32);
-    const mode = entry['mode'];
-    out[key] = {
-      path: [...path],
-      ids: parsedIds,
-      edges: parsedEdges,
-      pageInfo: {
-        startCursor,
-        endCursor,
-        hasNextPage: info['hasNextPage'] === true,
-        hasPreviousPage: info['hasPreviousPage'] === true,
-      },
-      complete: entry['complete'] === true,
-      mode: mode === 'Infinite' ? 'Infinite' : 'SinglePage',
-    };
-  }
-  return out;
-}
-
-function resolveLimits(limits: SnapshotLimits | undefined): Readonly<Required<SnapshotLimits>> {
-  if (limits === undefined) {
-    return DEFAULT_SNAPSHOT_LIMITS;
-  }
-  return {
-    maxBytes: limits.maxBytes ?? DEFAULT_SNAPSHOT_LIMITS.maxBytes,
-    maxRecords: limits.maxRecords ?? DEFAULT_SNAPSHOT_LIMITS.maxRecords,
-    maxFieldsPerRecord: limits.maxFieldsPerRecord ?? DEFAULT_SNAPSHOT_LIMITS.maxFieldsPerRecord,
-    maxLists: limits.maxLists ?? DEFAULT_SNAPSHOT_LIMITS.maxLists,
-    maxPages: limits.maxPages ?? DEFAULT_SNAPSHOT_LIMITS.maxPages,
-    maxCollectionLength: limits.maxCollectionLength ?? DEFAULT_SNAPSHOT_LIMITS.maxCollectionLength,
-    maxStringLength: limits.maxStringLength ?? DEFAULT_SNAPSHOT_LIMITS.maxStringLength,
-    maxDepth: limits.maxDepth ?? DEFAULT_SNAPSHOT_LIMITS.maxDepth,
-  };
-}
-
-function spliceStreamItems(
-  current: readonly unknown[],
-  items: readonly unknown[],
-  startIndex: number,
-): readonly unknown[] {
-  const list = [...current];
-  if (startIndex >= list.length) {
-    return [...list, ...items];
-  }
-  list.splice(Math.max(0, startIndex), items.length, ...items);
-  return list;
-}
-
-function validateStreamListPatches(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  budget: PayloadBudget,
-): readonly SerializedStreamListPatch[] {
-  if (!Array.isArray(value)) {
-    fail(SNAPSHOT_VERSION, 'the streamItems table is not an array');
-  }
-  checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
-  chargeBytes(budget, 2);
-  const out: SerializedStreamListPatch[] = [];
-  for (const entry of value) {
-    const patch = asObject(entry);
-    if (patch === null) {
-      fail(SNAPSHOT_VERSION, 'a streamItems entry is not an object');
-    }
-    const recordId = patch['recordId'];
-    const fieldKey = patch['fieldKey'];
-    const label = patch['label'];
-    const index = patch['index'];
-    const storage = patch['storage'];
-    const items = patch['items'];
-    const done = patch['done'];
-    const path = patch['path'];
-    if (
-      typeof recordId !== 'string' ||
-      typeof fieldKey !== 'string' ||
-      typeof label !== 'string' ||
-      typeof index !== 'number' ||
-      !Number.isInteger(index) ||
-      index < 0 ||
-      (storage !== 'links' && storage !== 'values') ||
-      !Array.isArray(items) ||
-      typeof done !== 'boolean' ||
-      !Array.isArray(path)
-    ) {
-      fail(SNAPSHOT_VERSION, 'a streamItems entry has an invalid shape');
-    }
-    checkLimit('maxStringLength', recordId.length, limits.maxStringLength);
-    checkLimit('maxStringLength', fieldKey.length, limits.maxStringLength);
-    checkLimit('maxStringLength', label.length, limits.maxStringLength);
-    checkLimit('maxCollectionLength', items.length, limits.maxCollectionLength);
-    chargeString(budget, recordId);
-    chargeString(budget, fieldKey);
-    chargeString(budget, label);
-    chargeBytes(budget, 2);
-    if (storage === 'links') {
-      for (const item of items) {
-        if (item === null) {
-          chargeBytes(budget, 4);
-          continue;
-        }
-        if (typeof item !== 'string') {
-          fail(
-            SNAPSHOT_VERSION,
-            `streamItems "${recordId}.${fieldKey}" links must be strings or null`,
-          );
-        }
-        checkLimit('maxStringLength', item.length, limits.maxStringLength);
-        chargeString(budget, item);
-      }
-    } else {
-      for (const item of items) {
-        validateInlineValue(item, limits, 0, budget);
-      }
-    }
-    out.push({
-      recordId,
-      fieldKey,
-      path: path.filter(
-        (step): step is string | number => typeof step === 'string' || typeof step === 'number',
-      ),
-      label,
-      ...(typeof patch['wireLabel'] === 'string' ? { wireLabel: patch['wireLabel'] } : {}),
-      ...(typeof patch['ownerFragment'] === 'string'
-        ? { ownerFragment: patch['ownerFragment'] }
-        : {}),
-      index,
-      storage,
-      items: [...items],
-      done,
-    });
-  }
-  return out;
-}
-
-function validateInlineValue(
-  value: unknown,
-  limits: Readonly<Required<SnapshotLimits>>,
-  depth: number,
-  budget: PayloadBudget,
-): void {
-  if (typeof value === 'string') {
-    checkLimit('maxStringLength', value.length, limits.maxStringLength);
-    chargeString(budget, value);
-    return;
-  }
-  if (value === null) {
-    chargeBytes(budget, 4);
-    return;
-  }
-  if (typeof value === 'boolean') {
-    chargeBytes(budget, value ? 4 : 5);
-    return;
-  }
-  if (typeof value === 'number') {
-    chargeBytes(budget, String(value).length);
-    return;
-  }
-  if (typeof value !== 'object') {
-    return;
-  }
-  const nextDepth = depth + 1;
-  checkLimit('maxDepth', nextDepth, limits.maxDepth);
-  if (Array.isArray(value)) {
-    checkLimit('maxCollectionLength', value.length, limits.maxCollectionLength);
-    chargeBytes(budget, 2);
-    for (const item of value) {
-      validateInlineValue(item, limits, nextDepth, budget);
-    }
-    return;
-  }
-  const entries = Object.entries(value);
-  checkLimit('maxFieldsPerRecord', entries.length, limits.maxFieldsPerRecord);
-  chargeBytes(budget, 2);
-  for (const [key, nested] of entries) {
-    checkLimit('maxStringLength', key.length, limits.maxStringLength);
-    chargeString(budget, key);
-    validateInlineValue(nested, limits, nextDepth, budget);
-  }
-}
-
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    if (code <= 0x7f) {
-      bytes += 1;
-    } else if (code <= 0x7ff) {
-      bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
-      const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else {
-        bytes += 3;
-      }
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
-}
-
-function chargeBytes(budget: PayloadBudget, delta: number): void {
-  budget.bytes += delta;
-  checkLimit('maxBytes', budget.bytes, budget.maxBytes);
-}
-
-function chargeString(budget: PayloadBudget, text: string): void {
-  chargeBytes(budget, utf8ByteLength(text) + 2);
-}
-
-function checkLimit(limit: SnapshotLimitKey, actual: number, max: number): void {
-  if (actual > max) {
-    throw new SnapshotLimitExceededError(
-      `Cannot hydrate the cache: snapshot exceeded ${limit} (${actual} > ${max}). The cache was left untouched.`,
-      limit,
-      actual,
-      max,
-      { hint: 'trim the serialized payload or pass higher hydrate({ limits }) bounds' },
-    );
-  }
-}
-
-function asObject(value: unknown): Record<string, unknown> | null {
-  return isRecord(value) ? value : null;
-}
-
-/** The leading `major` of a semver-ish version string, or the whole string when it has none. */
-function major(version: string): string {
-  return version.split('.')[0] ?? version;
-}
-
-/** Raises the one typed error `hydrate` has for a snapshot it cannot trust (§6.10 rule 7). */
-function fail(found: number, problem: string): never {
-  throw new SnapshotVersionMismatchError(
-    `Cannot hydrate the cache: ${problem}. The cache was left untouched.`,
-    found,
-    { hint: 'discard the payload and start from an empty cache, or regenerate it' },
-  );
 }

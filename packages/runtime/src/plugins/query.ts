@@ -1,21 +1,25 @@
 /**
  * `queryPlugin` (§5.2): the kind plugin for `query` artifacts.
- *
- * `end` installs the document's cache subscription exactly once, at the fragment granularity the
- * registry speaks: the key is `_ROOT_::<hash>` (with `::<variables>` appended when variables are
- * non-empty), the selection is the artifact's own, and the variables are read from the store at
- * message time. An `update` message re-reads the document and commits it; a `refetch` message
- * re-sends the store with `NetworkOnly`. A page request never installs a subscription
- * (`cacheParams.disableSubscriptions`), and a torn-down request does not install one at all.
  */
+import type { CacheMessage } from '../cache.js';
+import { cacheCapabilitiesOf, clientCapabilitiesOf } from '../capabilities.js';
+import { fragmentSubscriptionKey } from '../mask.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from '../reader.js';
-import { requiredNullError } from '../required.js';
-import { clientDeferredTrackerIfActive, subscribeClientStreamedDeferred } from '../client.js';
-import { fragmentSubscriptionKey } from '../mask.js';
 import { stableStringify } from '../requests.js';
-import type { CacheMessage } from '../cache.js';
+
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+declare const FLAMME_CAP_REQUIRED: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_SCALARS: boolean | undefined;
+
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+const CAP_REQUIRED: boolean = typeof FLAMME_CAP_REQUIRED === 'undefined' || FLAMME_CAP_REQUIRED;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+const CAP_SCALARS: boolean = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME_CAP_SCALARS;
 
 /** The document-scoped cache subscription: masked reads resolve updates into the store. */
 export function queryPlugin(): ClientPlugin {
@@ -23,10 +27,12 @@ export function queryPlugin(): ClientPlugin {
     name: 'queryPlugin',
     end: (ctx: RequestContext) => {
       const state = requestStateOf(ctx);
-      if (ctx.artifact.kind !== 'query' || state.pageRequest || state.aborted) {
+      if (ctx.artifact.kind !== 'query' || (CAP_PAGINATE && state.pageRequest) || state.aborted) {
         return;
       }
       const cache = ctx.client.cache;
+      const cacheCaps = cacheCapabilitiesOf(cache);
+      const deferCap = CAP_DEFER ? clientCapabilitiesOf(ctx.client).clientDefer : null;
       const artifact = ctx.artifact;
       const partialAllowed = artifact.partial === true;
       if (state.read !== null && state.read.hasData && !state.read.fetchPartial) {
@@ -34,11 +40,16 @@ export function queryPlugin(): ClientPlugin {
       }
 
       const syncFromCache = (fromStreamEvent: boolean): void => {
-        const tracker = clientDeferredTrackerIfActive(ctx.client);
-        const queryKey = `${artifact.hash}::${stableStringify(state.storeVariables)}`;
+        const tracker = CAP_DEFER ? (deferCap?.trackerIfActive(ctx.client) ?? null) : null;
+        const queryKey =
+          !CAP_DEFER || tracker === null
+            ? ''
+            : `${artifact.hash}::${stableStringify(state.storeVariables)}`;
         const queryDeferred =
-          tracker?.statusForQuery(cache, artifact, state.storeVariables, queryKey) ?? null;
-        const hydratedRequestId = tracker?.hydratedRequestId();
+          !CAP_DEFER || tracker === null
+            ? null
+            : tracker.statusForQuery(cache, artifact, state.storeVariables, queryKey);
+        const hydratedRequestId = CAP_DEFER ? tracker?.hydratedRequestId() : undefined;
         const read = readDocument<unknown>(cache, artifact, state.storeVariables, {
           previous: ctx.result.data,
           ...(state.layer === null ? {} : { layer: state.layer }),
@@ -54,8 +65,8 @@ export function queryPlugin(): ClientPlugin {
           !optimistic &&
           read.hasData &&
           read.fetchPartial &&
-          queryDeferred?.hasHydratedPending !== true &&
-          artifact.enableLoadingState === undefined &&
+          (!CAP_DEFER || queryDeferred?.hasHydratedPending !== true) &&
+          (!CAP_LOADING || artifact.enableLoadingState === undefined) &&
           !ctx.result.fetching &&
           ctx.client.config.enabled &&
           state.canAutoRefetch() &&
@@ -70,16 +81,27 @@ export function queryPlugin(): ClientPlugin {
           read,
           partialAllowed,
           allowLoadingFrame:
-            artifact.enableLoadingState !== undefined && (read.hasData || ctx.result.fetching),
+            CAP_LOADING &&
+            artifact.enableLoadingState !== undefined &&
+            (read.hasData || ctx.result.fetching),
           retained: state.getRetainedData(),
           optimistic,
           artifactName: artifact.name,
+          ...(CAP_LOADING && cacheCaps.loading !== null
+            ? { isLoadingFrame: cacheCaps.loading.isLoadingFrame }
+            : {}),
         });
         state.setRetainedData(exposed.nextRetained);
         const nextErrors =
-          read.requiredNullPath !== undefined && !read.partial
-            ? [requiredNullError(read.requiredNullPath)]
-            : !ctx.result.fetching && queryDeferred !== null && queryDeferred.errors !== null
+          CAP_REQUIRED &&
+          read.requiredNullPath !== undefined &&
+          !read.partial &&
+          cacheCaps.required !== null
+            ? [cacheCaps.required.nullError(read.requiredNullPath)]
+            : CAP_DEFER &&
+                !ctx.result.fetching &&
+                queryDeferred !== null &&
+                queryDeferred.errors !== null
               ? queryDeferred.errors
               : undefined;
         const nextPartial = reportPartial(read.partial, partialAllowed);
@@ -94,7 +116,7 @@ export function queryPlugin(): ClientPlugin {
           stale: read.stale,
           source: unchangedView ? ctx.result.source : read.partial ? 'partial' : 'cache',
           ...(nextErrors === undefined ? {} : { errors: nextErrors }),
-          ...(!ctx.result.fetching && queryDeferred !== null
+          ...(CAP_DEFER && !ctx.result.fetching && queryDeferred !== null
             ? { deferred: queryDeferred.deferred, hasNext: queryDeferred.hasNext }
             : {}),
         });
@@ -109,7 +131,7 @@ export function queryPlugin(): ClientPlugin {
         selection: artifact.selection,
         parentID: ROOT_RECORD,
         variables: () => state.storeVariables,
-        ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
+        ...(CAP_SCALARS && artifact.scalars !== undefined ? { scalars: artifact.scalars } : {}),
         onMessage: (message: CacheMessage) => {
           if (message.kind === 'refetch') {
             if (!state.canAutoRefetch()) {
@@ -124,8 +146,11 @@ export function queryPlugin(): ClientPlugin {
         },
       });
       const disposeStreamed =
-        artifact.deferred !== undefined && artifact.deferred.length > 0
-          ? subscribeClientStreamedDeferred(ctx.client, () => {
+        CAP_DEFER &&
+        deferCap !== null &&
+        artifact.deferred !== undefined &&
+        artifact.deferred.length > 0
+          ? deferCap.subscribeStreamed(ctx.client, () => {
               syncFromCache(true);
             })
           : null;
@@ -133,8 +158,8 @@ export function queryPlugin(): ClientPlugin {
         disposeCache();
         disposeStreamed?.();
       });
-      if (disposeStreamed !== null && !ctx.result.fetching) {
-        const tracker = clientDeferredTrackerIfActive(ctx.client);
+      if (CAP_DEFER && disposeStreamed !== null && !ctx.result.fetching && deferCap !== null) {
+        const tracker = deferCap.trackerIfActive(ctx.client);
         const queryKey = `${artifact.hash}::${stableStringify(state.storeVariables)}`;
         const latest =
           tracker?.statusForQuery(cache, artifact, state.storeVariables, queryKey) ?? null;

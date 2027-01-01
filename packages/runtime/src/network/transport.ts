@@ -30,6 +30,14 @@ import type {
 import { GraphQLHttpError, HttpError } from '../errors.js';
 import { INCREMENTAL_ACCEPT, isMultipart } from './accept.js';
 
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_UPLOADS: boolean | undefined;
+declare const FLAMME_CAP_APQ: boolean | undefined;
+
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_UPLOADS: boolean = typeof FLAMME_CAP_UPLOADS === 'undefined' || FLAMME_CAP_UPLOADS;
+const CAP_APQ: boolean = typeof FLAMME_CAP_APQ === 'undefined' || FLAMME_CAP_APQ;
+
 /** The `fetch` shape this transport needs; injected so tests never touch the network. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -69,29 +77,32 @@ export interface FetchTransportOptions {
    *   miss retries use HTTP POST.
    */
   readonly preferGetForQueries?: boolean | 'apq';
+  /** Enable multipart `@defer`/`@stream` transport support. Defaults to `true` unless pruned at build time. */
+  readonly incremental?: boolean;
 }
 
 /** Builds the `TransportFn` a `Client` is configured with. */
 export function createFetchTransport(options: FetchTransportOptions): TransportFn {
   const limit = options.bodyLimit ?? 2048;
+  const incrementalEnabled = options.incremental ?? CAP_DEFER;
   return async (request: TransportRequest, signal: AbortSignal): Promise<TransportResponse> => {
     const impl = options.fetch ?? defaultFetch();
-    const first = await send(impl, options, request, signal);
+    const first = await send(impl, options, request, signal, undefined, incrementalEnabled);
     await options.onResponse?.(first, request);
-    if (retryAllowed(request)) {
+    if (CAP_APQ && retryAllowed(request)) {
       const text = await safeText(first);
       if (isPersistedQueryMissText(text)) {
         const retryRequest: TransportRequest = {
           ...request,
           persistedQuery: { ...request.persistedQuery!, sendDocument: true },
         };
-        const retry = await send(impl, options, retryRequest, signal, true);
+        const retry = await send(impl, options, retryRequest, signal, true, incrementalEnabled);
         await options.onResponse?.(retry, retryRequest);
         return classify(retry, limit, await safeText(retry));
       }
       return classify(first, limit, text);
     }
-    if (isMultipart(first)) {
+    if (CAP_DEFER && incrementalEnabled && isMultipart(first)) {
       const { readTransportResponse } = await import('./incremental.js');
       return readTransportResponse(first, (response, text) => classify(response, limit, text));
     }
@@ -112,19 +123,23 @@ async function send(
   request: TransportRequest,
   signal: AbortSignal,
   document = request.persistedQuery?.sendDocument === true,
+  incrementalEnabled = true,
 ): Promise<Response> {
-  const spec = request.persistedQuery;
+  const spec = CAP_APQ ? request.persistedQuery : undefined;
   const { extensions: bodyExtensions, ...extra } = options.body ?? {};
   const extensions = {
     ...(isObject(bodyExtensions) ? bodyExtensions : {}),
     ...request.extensions,
-    ...(spec === undefined ? {} : { persistedQuery: { version: 1, sha256Hash: spec.hash } }),
+    ...(CAP_APQ && spec !== undefined
+      ? { persistedQuery: { version: 1, sha256Hash: spec.hash } }
+      : {}),
   };
   const persisted = Object.keys(extensions).length === 0 ? {} : { extensions };
-  const includeDocument = spec === undefined || document;
+  const includeDocument = !CAP_APQ || spec === undefined || document;
 
-  const extracted = extractFiles(request.variables);
-  const variables = extracted.files.size > 0 ? extracted.variables : request.variables;
+  const extracted = CAP_UPLOADS ? extractFiles(request.variables) : null;
+  const variables =
+    extracted !== null && extracted.files.size > 0 ? extracted.variables : request.variables;
   const payload = includeDocument
     ? {
         query: request.query,
@@ -141,9 +156,11 @@ async function send(
       };
 
   const hasServerIncremental =
+    CAP_DEFER &&
+    incrementalEnabled &&
     request.artifact.deferred !== undefined &&
     request.artifact.deferred.some((entry) => entry.client !== true);
-  const acceptHeader = hasServerIncremental ? { accept: INCREMENTAL_ACCEPT } : {};
+  const acceptHeader = CAP_DEFER && hasServerIncremental ? { accept: INCREMENTAL_ACCEPT } : {};
   const transportHeaders =
     typeof options.headers === 'function'
       ? await options.headers(request, signal)
@@ -151,7 +168,7 @@ async function send(
   const customHeaders = mergeHeaders(transportHeaders, request.headers);
   const url = typeof options.url === 'function' ? options.url(request) : options.url;
 
-  if (extracted.files.size > 0) {
+  if (CAP_UPLOADS && extracted !== null && extracted.files.size > 0) {
     return sendMultipart(
       impl,
       url,
@@ -197,9 +214,9 @@ function shouldUseGet(
     return false;
   }
   if (preferGet === true) {
-    return !includeDocument || request.persistedQuery === undefined;
+    return !CAP_APQ || !includeDocument || request.persistedQuery === undefined;
   }
-  if (preferGet === 'apq') {
+  if (CAP_APQ && preferGet === 'apq') {
     return request.persistedQuery !== undefined && !includeDocument;
   }
   return false;
@@ -309,22 +326,16 @@ function mergeHeaders(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const seen = new Map<string, string>();
-  const apply = (source: Readonly<Record<string, string>> | undefined): void => {
-    if (source === undefined) {
-      return;
-    }
+  for (const source of [base, override]) {
+    if (source === undefined) continue;
     for (const [key, value] of Object.entries(source)) {
       const lower = key.toLowerCase();
-      const previous = seen.get(lower);
-      if (previous !== undefined && previous !== key) {
-        delete out[previous];
-      }
+      const prev = seen.get(lower);
+      if (prev !== undefined && prev !== key) delete out[prev];
       seen.set(lower, key);
       out[key] = value;
     }
-  };
-  apply(base);
-  apply(override);
+  }
   return out;
 }
 
@@ -332,9 +343,7 @@ function mergeHeaders(
 function stripContentType(headers: Readonly<Record<string, string>>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
-    if (key.toLowerCase() !== 'content-type') {
-      out[key] = value;
-    }
+    if (key.toLowerCase() !== 'content-type') out[key] = value;
   }
   return out;
 }

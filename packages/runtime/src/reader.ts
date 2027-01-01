@@ -8,9 +8,27 @@
  */
 import type { Artifact, ArtifactKind, RecordId, Variables } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
-import { DEV, devWarn } from './dev.js';
+import { cacheCapabilitiesOf } from './capabilities.js';
 import { markCompleteSnapshot } from './complete.js';
-import { isLoadingFrame, markLoadingFrame, Pending } from './loading.js';
+import { devWarn } from './dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
+
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+declare const FLAMME_CAP_REQUIRED: boolean | undefined;
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_SCALARS: boolean | undefined;
+
+const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+const CAP_REQUIRED: boolean = typeof FLAMME_CAP_REQUIRED === 'undefined' || FLAMME_CAP_REQUIRED;
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_SCALARS: boolean = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME_CAP_SCALARS;
 
 /** Root fields live under this fixed record id (§6.1). */
 export const ROOT_RECORD: RecordId = '_ROOT_';
@@ -62,18 +80,18 @@ export function readDocument<TData>(
     selection: artifact.selection,
     parent,
     variables,
-    checkFetch: options.loading !== true,
+    checkFetch: !CAP_LOADING || options.loading !== true,
     ...(artifact.partial === true ? { partialDocument: true } : {}),
-    ...(options.deferredRequestId === undefined
-      ? {}
-      : { deferredRequestId: options.deferredRequestId }),
-    ...(options.deferredBasePath === undefined
-      ? {}
-      : { deferredBasePath: options.deferredBasePath }),
-    ...(options.loading === undefined ? {} : { loading: options.loading }),
+    ...(CAP_DEFER && options.deferredRequestId !== undefined
+      ? { deferredRequestId: options.deferredRequestId }
+      : {}),
+    ...(CAP_DEFER && options.deferredBasePath !== undefined
+      ? { deferredBasePath: options.deferredBasePath }
+      : {}),
+    ...(CAP_LOADING && options.loading !== undefined ? { loading: options.loading } : {}),
     ...(options.previous === undefined ? {} : { previous: options.previous }),
     ...(options.layer === undefined ? {} : { layer: options.layer }),
-    ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
+    ...(CAP_SCALARS && artifact.scalars !== undefined ? { scalars: artifact.scalars } : {}),
   });
   const stored: DocumentRead<TData> = {
     data: result.data,
@@ -81,12 +99,19 @@ export function readDocument<TData>(
     fetchPartial: result.fetchPartial ?? result.partial,
     stale: result.stale,
     hasData: result.hasData,
-    ...(result.requiredNullPath === undefined ? {} : { requiredNullPath: result.requiredNullPath }),
+    ...(CAP_REQUIRED && result.requiredNullPath !== undefined
+      ? { requiredNullPath: result.requiredNullPath }
+      : {}),
     ...(result.missingField === undefined ? {} : { missingField: result.missingField }),
-    ...(result.unannotatedMissing === true ? { unannotatedMissing: true } : {}),
+    ...(CAP_LOADING && result.unannotatedMissing === true ? { unannotatedMissing: true } : {}),
     optimisticTouched: result.optimisticTouched === true,
   };
+  if (!CAP_LOADING) {
+    return stored;
+  }
+  const loadingCap = cacheCapabilitiesOf(cache).loading;
   if (
+    loadingCap === null ||
     options.loading === true ||
     artifact.enableLoadingState === undefined ||
     result.requiredNullPath !== undefined
@@ -105,81 +130,8 @@ export function readDocument<TData>(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the merge preserves the read's shape
     data: (stored.data === null
       ? frame.data
-      : mergeLoadingView(stored.data, frame.data)) as TData | null,
+      : loadingCap.mergeLoadingView(stored.data, frame.data)) as TData | null,
   };
-}
-
-/**
- * Fills only the fields the stored read is missing with the frame's placeholders. Every key the
- * stored read produced keeps its identity (structural sharing survives), and the stored container
- * itself is returned when the frame adds nothing.
- *
- * A container that ends up holding a placeholder of its own **is** a frame; one whose pending-ness
- * lives only in a nested field is not. That is the `continue` consequence of §7.1: `isPending`
- * answers "is this level loading?" at the level being rendered.
- */
-function mergeLoadingView(stored: unknown, frame: unknown): unknown {
-  if (stored === undefined) {
-    return frame;
-  }
-  if (stored === null) {
-    return null;
-  }
-  if (frame === undefined || frame === null) {
-    return stored;
-  }
-  if (Array.isArray(stored) && Array.isArray(frame)) {
-    let changed = false;
-    const out: unknown[] = stored.slice();
-    const shared = Math.min(stored.length, frame.length);
-    for (let index = 0; index < shared; index += 1) {
-      const merged = mergeLoadingView(out[index], frame[index]);
-      if (merged !== out[index]) {
-        out[index] = merged;
-        changed = true;
-      }
-    }
-    return changed ? out : stored;
-  }
-  if (isPlainRecord(stored) && isPlainRecord(frame)) {
-    let changed = false;
-    const out: Record<string, unknown> = { ...stored };
-    for (const [key, value] of Object.entries(frame)) {
-      if (!(key in out)) {
-        out[key] = value;
-        changed = true;
-        continue;
-      }
-      const merged = mergeLoadingView(out[key], value);
-      if (merged !== out[key]) {
-        out[key] = merged;
-        changed = true;
-      }
-    }
-    if (!changed) {
-      return stored;
-    }
-    return hasDirectPlaceholder(out) ? markLoadingFrame(out) : out;
-  }
-  return stored;
-}
-
-/**
- * `true` when a container holds a `Pending` placeholder directly, or an array of `Pending`/frame
- * placeholders (from `@loading(count: n)`), which is what makes the container itself a frame.
- */
-function hasDirectPlaceholder(value: Record<string, unknown>): boolean {
-  return Object.values(value).some(
-    (entry) =>
-      entry instanceof Pending ||
-      (Array.isArray(entry) &&
-        entry.some((item) => item instanceof Pending || isLoadingFrame(item))),
-  );
-}
-
-/** `true` for an object created by an object literal (never an array, never a `Pending`). */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Writes a payload and its nested records through the artifact's selection. */
@@ -200,7 +152,7 @@ export function writeDocument(
     ...(options.layer === undefined ? {} : { layer: options.layer }),
     ...(options.applyUpdates === undefined ? {} : { applyUpdates: options.applyUpdates }),
     ...(options.optimistic === undefined ? {} : { optimistic: options.optimistic }),
-    ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
+    ...(CAP_SCALARS && artifact.scalars !== undefined ? { scalars: artifact.scalars } : {}),
   });
 }
 
@@ -212,12 +164,6 @@ export function reportPartial(partial: boolean, partialAllowed: boolean): boolea
 /**
  * Resolves the `data` a component receives from a cache read while enforcing holdback and
  * retention boundaries (FLM-130).
- *
- * Incomplete non-partial data is held back as `null` (or keeps `retained`, the last confirmed
- * non-optimistic complete snapshot for the same record/variables). Optimistic writes never update
- * `nextRetained` so rollback can never retain optimistic values, and an incomplete optimistic read
- * emits a DEV warning naming the missing field. A root-reaching `@required` null cascade clears
- * retained data so stale complete values never conceal it.
  */
 export function resolveExposedData<TData>(options: {
   readonly read: DocumentRead<TData>;
@@ -226,6 +172,7 @@ export function resolveExposedData<TData>(options: {
   readonly retained: TData | null;
   readonly optimistic: boolean;
   readonly artifactName: string;
+  readonly isLoadingFrame?: (value: unknown) => boolean;
 }): { readonly data: TData | null; readonly nextRetained: TData | null } {
   const {
     read,
@@ -234,12 +181,17 @@ export function resolveExposedData<TData>(options: {
     retained,
     optimistic,
     artifactName,
+    isLoadingFrame: checkLoadingFrame,
   } = options;
-  if (read.requiredNullPath !== undefined) {
+  if (CAP_REQUIRED && read.requiredNullPath !== undefined) {
     return { data: null, nextRetained: null };
   }
-  const loadingFrame = read.data !== null && isLoadingFrame(read.data);
-  if (allowLoadingFrame && read.data !== null && read.unannotatedMissing !== true) {
+  const loadingFrame =
+    CAP_LOADING &&
+    read.data !== null &&
+    checkLoadingFrame !== undefined &&
+    checkLoadingFrame(read.data);
+  if (CAP_LOADING && allowLoadingFrame && read.data !== null && read.unannotatedMissing !== true) {
     if (!read.partial && !loadingFrame) {
       markCompleteSnapshot(read.data);
     }
@@ -247,7 +199,7 @@ export function resolveExposedData<TData>(options: {
     return { data: read.data, nextRetained };
   }
   if (!read.partial || partialAllowed) {
-    if (loadingFrame) {
+    if (CAP_LOADING && loadingFrame) {
       return { data: retained, nextRetained: retained };
     }
     if (!read.partial && read.data !== null) {

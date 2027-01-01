@@ -1,0 +1,7 @@
+{
+  "summary": "Extract SSR snapshot/stream serialization and @loading/@defer/@required read handlers off eager Cache/Client paths behind optional capability hooks.",
+  "kind": "feat",
+  "changes": {
+    "runtime": "minor"
+  }
+}

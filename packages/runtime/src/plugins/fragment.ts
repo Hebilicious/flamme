@@ -12,8 +12,21 @@ import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, resolveExposedData } from '../reader.js';
 import type { CacheMessage } from '../cache.js';
-import { DEV, devWarn } from '../dev.js';
+import { cacheCapabilitiesOf } from '../capabilities.js';
+import { devWarn } from '../dev.js';
 import { fragmentSubscriptionKey } from '../mask.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+declare const FLAMME_CAP_SCALARS: boolean | undefined;
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
+const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+const CAP_SCALARS: boolean = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME_CAP_SCALARS;
 
 /** The fragment store's cache subscription, keyed by `fragmentSubscriptionKey` (§6.6). */
 export function fragmentPlugin(): ClientPlugin {
@@ -44,20 +57,24 @@ export function fragmentPlugin(): ClientPlugin {
         selection: artifact.selection,
         parentID: reference.parent,
         variables: () => reference.variables,
-        ...(artifact.scalars === undefined ? {} : { scalars: artifact.scalars }),
+        ...(CAP_SCALARS && artifact.scalars !== undefined ? { scalars: artifact.scalars } : {}),
         onMessage: (_message: CacheMessage) => {
           const read = readDocument<unknown>(cache, artifact, reference.variables, {
             parent: reference.parent,
             previous: ctx.result.data,
             ...(state.layer === null ? {} : { layer: state.layer }),
           });
+          const loadingCap = CAP_LOADING ? cacheCapabilitiesOf(cache).loading : null;
           const exposed = resolveExposedData({
             read,
             partialAllowed,
-            allowLoadingFrame: artifact.enableLoadingState !== undefined,
+            allowLoadingFrame: CAP_LOADING && artifact.enableLoadingState !== undefined,
             retained: state.getRetainedData(),
             optimistic: cache.storage.layers.length > 1,
             artifactName: artifact.name,
+            ...(CAP_LOADING && loadingCap !== null
+              ? { isLoadingFrame: loadingCap.isLoadingFrame }
+              : {}),
           });
           state.setRetainedData(exposed.nextRetained);
           state.commitBackground({

@@ -1,0 +1,116 @@
+/**
+ * Default full capability resolvers for direct `new Cache()`, `new Client()`, and `createClient()`
+ * construction.
+ *
+ * Outside compiler-pruned browser production builds every capability defaults to enabled so all
+ * existing callers and unit tests keep 100% identical behavior. When `@flamme-graphql/vite` defines
+ * compile-time `__FLAMME_CAP_*__` booleans to `false` during a browser production build, Rollup /
+ * Rolldown folds out the unused default capabilities and eliminates their modules completely.
+ */
+import type { CacheConfig } from './cache.js';
+import { listsCapability } from './cache/lists-capability.js';
+import { optimisticCapability } from './cache/optimistic-capability.js';
+import { pagesCapability } from './cache/page-store.js';
+import { deferReadCapability } from './cache/read-defer.js';
+import { loadingCapability } from './cache/read-loading.js';
+import { requiredReadCapability } from './cache/read-required.js';
+import { scalarsCapability } from './cache/scalars-capability.js';
+import { snapshotCapability } from './cache/snapshot.js';
+import { embeddedMergeCapability } from './cache/write-merge.js';
+import type { CacheCapabilities, RuntimeCapabilities } from './capabilities.js';
+import type { ClientConfig } from './client.js';
+import { clientDeferCapability } from './client-defer.js';
+import { clientPagesCapability } from './client-pagination.js';
+import { clientRefetchCapability } from './client-refetch.js';
+import { clientSubscriptionsCapability } from './client-subscriptions.js';
+import { windowRefetchCapability } from './client-window-refetch.js';
+
+declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_REQUIRED: boolean | undefined;
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC: boolean | undefined;
+declare const FLAMME_CAP_SCALARS: boolean | undefined;
+declare const FLAMME_CAP_EMBEDDED_MERGE: boolean | undefined;
+declare const FLAMME_CAP_REFETCH: boolean | undefined;
+declare const FLAMME_CAP_SUBSCRIPTIONS: boolean | undefined;
+declare const FLAMME_CAP_WINDOW_REFETCH: boolean | undefined;
+
+function defaultCacheCaps(input?: CacheCapabilities): CacheCapabilities {
+  const capSnapshot = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
+  const capLoading = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+  const capDefer = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+  const capRequired = typeof FLAMME_CAP_REQUIRED === 'undefined' || FLAMME_CAP_REQUIRED;
+  const capLists = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+  const capPaginate = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+  const capOptimistic = typeof FLAMME_CAP_OPTIMISTIC === 'undefined' || FLAMME_CAP_OPTIMISTIC;
+  const capScalars = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME_CAP_SCALARS;
+  const capEmbeddedMerge =
+    typeof FLAMME_CAP_EMBEDDED_MERGE === 'undefined' || FLAMME_CAP_EMBEDDED_MERGE;
+  if (
+    !capSnapshot &&
+    !capLoading &&
+    !capDefer &&
+    !capRequired &&
+    !capLists &&
+    !capPaginate &&
+    !capOptimistic &&
+    !capScalars &&
+    !capEmbeddedMerge
+  ) {
+    return input ?? {};
+  }
+  return {
+    ...(capSnapshot ? { snapshot: snapshotCapability } : {}),
+    ...(capLoading ? { loading: loadingCapability } : {}),
+    ...(capDefer ? { defer: deferReadCapability } : {}),
+    ...(capRequired ? { required: requiredReadCapability } : {}),
+    ...(capLists ? { lists: listsCapability } : {}),
+    ...(capPaginate ? { pages: pagesCapability } : {}),
+    ...(capOptimistic ? { optimistic: optimisticCapability } : {}),
+    ...(capScalars ? { scalars: scalarsCapability } : {}),
+    ...(capEmbeddedMerge ? { embeddedMerge: embeddedMergeCapability } : {}),
+    ...input,
+  };
+}
+
+/** Copies `config` with resolved default cache capabilities attached. */
+export function withDefaultCacheCapabilities(config: CacheConfig): CacheConfig {
+  return {
+    ...config,
+    capabilities: defaultCacheCaps(config.capabilities),
+  };
+}
+
+/** Copies `config` with resolved default runtime capabilities attached. */
+export function withDefaultRuntimeCapabilities(config: ClientConfig): ClientConfig {
+  const input: RuntimeCapabilities | undefined = config.capabilities;
+  const capDefer = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+  const capPaginate = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+  const capRefetch = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
+  const capSubscriptions =
+    typeof FLAMME_CAP_SUBSCRIPTIONS === 'undefined' || FLAMME_CAP_SUBSCRIPTIONS;
+  const capWindowRefetch =
+    typeof FLAMME_CAP_WINDOW_REFETCH === 'undefined' || FLAMME_CAP_WINDOW_REFETCH;
+  if (!capDefer && !capPaginate && !capRefetch && !capSubscriptions && !capWindowRefetch) {
+    const cacheCaps = defaultCacheCaps(input);
+    return {
+      ...config,
+      capabilities: input === undefined ? cacheCaps : { ...cacheCaps, ...input },
+    };
+  }
+  return {
+    ...config,
+    capabilities: {
+      ...defaultCacheCaps(input),
+      ...(capDefer ? { clientDefer: clientDeferCapability } : {}),
+      ...(capPaginate ? { clientPages: clientPagesCapability } : {}),
+      ...(capRefetch ? { refetch: clientRefetchCapability } : {}),
+      ...(capSubscriptions ? { subscriptions: clientSubscriptionsCapability } : {}),
+      ...(capWindowRefetch ? { windowRefetch: windowRefetchCapability } : {}),
+      ...input,
+    },
+  };
+}

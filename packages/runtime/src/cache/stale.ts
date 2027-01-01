@@ -8,6 +8,9 @@
  */
 import type { RecordId } from '../artifact.js';
 
+declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
+const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
+
 /** Layer 0 is the base layer (§6.1); only it reaches a snapshot, so only it is tracked here. */
 const BASE_LAYER_ID = 0;
 
@@ -78,12 +81,11 @@ export class StaleManager {
 
   /** The write time of a field, the hydrated snapshot time, or `null` when unknown. */
   getFieldTime(recordId: RecordId, field: string): number | null {
-    const times = this.#fieldTimes.get(recordId)?.get(field);
-    const latest = times?.at(-1);
+    const latest = this.#fieldTimes.get(recordId)?.get(field)?.at(-1);
     if (latest !== undefined) {
       return latest.time;
     }
-    return this.#snapshotTime;
+    return CAP_SNAPSHOT ? this.#snapshotTime : null;
   }
 
   /** Records an explicit write time and clears the field's staleness. */
@@ -112,7 +114,11 @@ export class StaleManager {
     } else {
       times.push({ layer, time, maximum: time });
     }
-    if (layer === BASE_LAYER_ID && (this.#latestBase === null || time > this.#latestBase)) {
+    if (
+      CAP_SNAPSHOT &&
+      layer === BASE_LAYER_ID &&
+      (this.#latestBase === null || time > this.#latestBase)
+    ) {
       this.#latestBase = time;
     }
     if (this.#staleFields.size !== 0) {
@@ -174,8 +180,10 @@ export class StaleManager {
     this.#fieldTimes.clear();
     this.#staleRecords.clear();
     this.#staleFields.clear();
-    this.#snapshotTime = null;
-    this.#latestBase = null;
+    if (CAP_SNAPSHOT) {
+      this.#snapshotTime = null;
+      this.#latestBase = null;
+    }
   }
 
   /** Removes every trace of an evicted record. */
@@ -192,7 +200,9 @@ export class StaleManager {
 
   /** The write time hydration stamps on every record (§6.10 rule 5). */
   setSnapshotTime(time: number): void {
-    this.#snapshotTime = time;
+    if (CAP_SNAPSHOT) {
+      this.#snapshotTime = time;
+    }
   }
 
   /**
@@ -200,6 +210,9 @@ export class StaleManager {
    * Optimistic layers are dropped at serialize time (§6.10 rule 6), so their write times are too.
    */
   fetchedAt(baseLayer?: number): number {
+    if (!CAP_SNAPSHOT) {
+      return this.#clock();
+    }
     if (baseLayer === BASE_LAYER_ID) {
       return this.#snapshotTime ?? this.#latestBase ?? this.#clock();
     }

@@ -78,14 +78,55 @@ export type {
 
 export type { LoadedBranchOf, LoadingType } from './loading.js';
 
+export { Client, createClient } from './client-full.js';
 export {
-  Client,
   attachObserverPlugin,
-  createClient,
   createClientResolver,
+  createModularClient,
   isClientDisposed,
   pluginsFor,
 } from './client.js';
+export type {
+  CacheCapabilities,
+  ClientDeferCapability,
+  ClientPagesCapability,
+  ClientRefetchCapability,
+  ClientSubscriptionsCapability,
+  DeferReadCapability,
+  EmbeddedMergeCapability,
+  ListsCapability,
+  LoadingCapability,
+  OptimisticCapability,
+  PagesCapability,
+  RequiredReadCapability,
+  RuntimeCapabilities,
+  ScalarsCapability,
+  SnapshotCapability,
+  WindowRefetchCapability,
+} from './capabilities.js';
+export {
+  hydrateCache,
+  hydrateCacheJSON,
+  hydrateCacheMissing,
+  hasSerializedCacheChanges,
+  serializeCache,
+  serializeCacheChanges,
+  serializeCacheJSON,
+  snapshotCapability,
+} from './cache/snapshot.js';
+export { loadingCapability } from './cache/read-loading.js';
+export { deferReadCapability } from './cache/read-defer.js';
+export { requiredReadCapability } from './cache/read-required.js';
+export { listsCapability } from './cache/lists-capability.js';
+export { pagesCapability } from './cache/page-store.js';
+export { optimisticCapability } from './cache/optimistic-capability.js';
+export { scalarsCapability } from './cache/scalars-capability.js';
+export { embeddedMergeCapability } from './cache/write-merge.js';
+export { clientDeferCapability } from './client-defer.js';
+export { clientPagesCapability } from './client-pagination.js';
+export { clientRefetchCapability } from './client-refetch.js';
+export { clientSubscriptionsCapability } from './client-subscriptions.js';
+export { windowRefetchCapability } from './client-window-refetch.js';
 export type {
   ClientConfig,
   ClientResolver,
@@ -180,6 +221,7 @@ export {
   Cache,
   GarbageCollector,
   countPage,
+  createModularCache,
   extractPageInfo,
   subscriptionEntriesOf,
 } from './cache.js';

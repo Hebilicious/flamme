@@ -15,8 +15,15 @@ import type {
 } from './artifact.js';
 import type { Client, QueryOptions } from './client.js';
 import type { RequestCause } from './causality.js';
-import { DEV } from './dev.js';
 import type { QueryLifecycle, QueryLifecycleOptions } from './lifecycle.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 import { isStoreLifecycle } from './lifecycle.js';
 import type { ClientPlugin } from './pipeline.js';
 import type { QueryResult } from './result.js';

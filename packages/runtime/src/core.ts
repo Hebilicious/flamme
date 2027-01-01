@@ -12,9 +12,14 @@ import type {
   TransportResponse,
   SerializedCache,
 } from '@flamme-graphql/runtime';
-import { decodeRecords, encodeRecords, serializeRecords, subscriptionsFor } from './cache/index.js';
+import { subscriptionsFor } from './cache/index.js';
 import type { WriteContext } from './cache/internal.js';
 import { readData } from './cache/read.js';
+import { requiredReadCapability } from './cache/read-required.js';
+import { scalarsCapability } from './cache/scalars-capability.js';
+import { decodeRecords, encodeRecords, serializeRecords } from './cache/snapshot.js';
+import { embeddedMergeCapability } from './cache/write-merge.js';
+import { EMPTY_CACHE_CAPABILITIES } from './capabilities.js';
 import { StaleManager } from './cache/stale.js';
 import { discardOverlay, InMemoryStorage } from './cache/storage.js';
 import type { CacheSubscriptions } from './cache/subscriptions.js';
@@ -105,6 +110,12 @@ function records(config: CoreConfig) {
     staleTime: config.staleTime ?? 'infinite',
     fragments: new Map<string, SubscriptionSelection>(),
     mergeTypes: new Set(config.mergeTypes),
+    capabilities: {
+      ...EMPTY_CACHE_CAPABILITIES,
+      required: requiredReadCapability,
+      scalars: scalarsCapability,
+      embeddedMerge: embeddedMergeCapability,
+    },
     get lists(): never {
       return unsupported();
     },
