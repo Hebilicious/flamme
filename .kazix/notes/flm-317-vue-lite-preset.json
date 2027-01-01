@@ -1,0 +1,7 @@
+{
+  "summary": "Add @flamme-graphql/vue/lite subpath export providing a thin document-cache Vue 3 client preset (createFlamme, useQuery, useMutation) with full artifact type inference, reactive variables, cache policies, abort-on-unmount/supersede, <= 15 kB gz combined eager Flamme JS, and a one-line upgrade path to @flamme-graphql/vue.",
+  "kind": "feat",
+  "changes": {
+    "vue": "minor"
+  }
+}

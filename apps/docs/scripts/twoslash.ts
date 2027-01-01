@@ -392,6 +392,7 @@ const PACKAGE_PATHS: Readonly<Record<string, readonly string[]>> = {
   '@flamme-graphql/runtime/testing': ['packages/runtime/dist/testing.public.d.ts'],
   '@flamme-graphql/vue': ['packages/vue/dist/index.d.ts'],
   '@flamme-graphql/vue/devtools': ['packages/vue/dist/devtools.d.ts'],
+  '@flamme-graphql/vue/lite': ['packages/vue/dist/lite.d.ts'],
   '@flamme-graphql/vue/testing': ['packages/vue/dist/testing.d.ts'],
   '@flamme-graphql/core': ['packages/core/dist/index.d.ts'],
   '@flamme-graphql/router': ['packages/router/dist/index.d.ts'],

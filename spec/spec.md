@@ -3850,6 +3850,7 @@ Import discipline for users, stated once because it is the most common source of
 | Documents and `graphql()` | `$flamme` (generated) |
 | Generated types (`Info$result`, `SpriteInfo$key`, …) | `$flamme` |
 | Composables, `createFlamme`, `isPending` | `@flamme-graphql/vue` |
+| Thin document-cache preset (`createFlamme`, `useQuery`, `useMutation`) | `@flamme-graphql/vue/lite` |
 | Artifact/runtime types (`Artifact`, `QueryResult`, `CachePolicy`) | `@flamme-graphql/runtime` |
 | Router adapter | `@flamme-graphql/router` |
 
@@ -4676,6 +4677,15 @@ assignable; it is the reason a frame is typed `FragmentRef` rather than `Loading
 | Freshness | `fetchedAt` is preserved so hydrated records are not immediately stale `[vue-reactivity-ssr.md D.3 rule 5]` | A hydrated read does not refetch on the first tick |
 | Teardown | Explicit `client.dispose()` after `renderToString` | `app.onUnmount` |
 | Forbidden | module-level `ref`/`reactive` holding cache records; a shared `App` across concurrent renders; a per-request store attached to a module-level scope `[vue-reactivity-ssr.md D.4 pitfalls 1–7]` | |
+
+### 8.12 Lite document-cache preset (`@flamme-graphql/vue/lite`)
+
+`@flamme-graphql/vue/lite` is an opt-in thin Vue 3 preset for query and mutation SPAs that do not need the normalized entity cache, optimistic layers, named `@list` operations, pagination, or fragment subscriptions.
+
+- **Exports:** `createFlamme`, `createLiteClient`, `FlammePlugin`, `FLAMME_LITE_KEY`, `useFlamme`, `useQuery`, and `useMutation`.
+- **Type inference and artifacts:** Consumes the same compiled `Artifact<'query'>` and `Artifact<'mutation'>` modules as `@flamme-graphql/vue`, preserving full `$result`/`$input` type inference, `marshalInputs` defaults, custom scalar marshalling, and `stripVariables`.
+- **Caching and lifecycle:** Stores responses in a per-client document cache keyed by `(artifact.hash, marshalled variables, headers/context)` with `CacheOrNetwork` (cache-first default), `NetworkOnly`, `CacheOnly`, `CacheAndNetwork`, `staleTime`, `client.invalidate(artifact?)`, and `client.clearCache()`. `useQuery` deduplicates concurrent identical requests and synchronously aborts in-flight requests on component unmount (when no deduped sibling remains), variable supersede, `refetch()`, or `enabled` turning `false`.
+- **Upgrade path:** Switching to the full normalized client changes only the import specifier from `@flamme-graphql/vue/lite` to `@flamme-graphql/vue`, with zero changes to compiled artifacts, queries, or mutations.
 
 ---
 

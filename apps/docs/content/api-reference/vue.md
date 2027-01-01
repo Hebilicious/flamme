@@ -1,8 +1,8 @@
 ---
 slug: "vue"
 package: "@flamme-graphql/vue"
-subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
-exports: 147
+subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/lite, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
+exports: 182
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -26,7 +26,7 @@ const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver>;
 const FLAMME_KEY: InjectionKey<Client>;
 ```
 
-### `FlammePlugin`
+### `FlammePlugin (@flamme-graphql/vue)`
 
 `const` · `src/client.ts`
 
@@ -36,7 +36,7 @@ const FlammePlugin: {
 };
 ```
 
-### `createFlamme`
+### `createFlamme (@flamme-graphql/vue)`
 
 `function` · `src/client.ts`
 
@@ -57,7 +57,7 @@ function useClientFor(
 ): Client;
 ```
 
-### `useFlamme`
+### `useFlamme (@flamme-graphql/vue)`
 
 `function` · `src/client.ts`
 
@@ -230,7 +230,7 @@ interface SyncStatusHandle {
 }
 ```
 
-### `useQuery`
+### `useQuery (@flamme-graphql/vue)`
 
 `function` · `src/query.ts`
 
@@ -555,7 +555,7 @@ interface DeferredSource {
 }
 ```
 
-### `useMutation`
+### `useMutation (@flamme-graphql/vue)`
 
 `function` · `src/mutation.ts`
 
@@ -1139,6 +1139,317 @@ function setupFlammeDevtools(
   options?: DevtoolsSetupOptions,
 ): DevtoolsHandle;
 ```
+
+## `@flamme-graphql/vue/lite`
+
+Thin document-cache Vue 3 client preset (`createFlamme`, `useQuery`, `useMutation`) for compiled artifacts with full type inference, abort-on-unmount/supersede, and a one-line upgrade path to `@flamme-graphql/vue`.
+
+### `FLAMME_LITE_KEY`
+
+`const` · `src/lite/client.ts`
+
+```ts
+const FLAMME_LITE_KEY: InjectionKey<LiteClient>;
+```
+
+### `FlammePlugin (@flamme-graphql/vue/lite)`
+
+`const` · `src/lite/client.ts`
+
+```ts
+const FlammePlugin: {
+    install(app: App, options: LitePluginOptions): void;
+};
+```
+
+### `createFlamme (@flamme-graphql/vue/lite)`
+
+`function` · `src/lite/client.ts`
+
+```ts
+function createFlamme(options: LiteFlammeOptions): LiteFlammeApp;
+```
+
+### `createLiteClient`
+
+`function` · `src/lite/client.ts`
+
+```ts
+function createLiteClient(options: LiteClientOptions): LiteClient;
+```
+
+### `useFlamme (@flamme-graphql/vue/lite)`
+
+`function` · `src/lite/client.ts`
+
+```ts
+function useFlamme(): LiteClient;
+```
+
+### `LiteCachePolicy`
+
+`type` · `src/lite/client.ts`
+
+```ts
+type LiteCachePolicy = CachePolicy;
+```
+
+### `LiteClient`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteClient {
+  readonly config: {
+    readonly cachePolicy: LiteCachePolicy;
+    readonly staleTime: number | "infinite";
+  };
+  readQuery<TData>(
+    artifact: Artifact<"query", TData>,
+    variables?: Variables,
+    options?: LiteRequestOptions,
+  ): LiteQueryResult<TData>;
+  query<TData>(
+    artifact: Artifact<"query", TData>,
+    options?: LiteClientQueryOptions,
+  ): Promise<LiteQueryResult<TData>>;
+  mutate<TData>(
+    artifact: Artifact<"mutation", TData>,
+    options?: LiteClientMutationOptions,
+  ): Promise<LiteQueryResult<TData>>;
+  subscribe(key: string, listener: () => void): () => void;
+  cacheKey(artifact: Artifact, variables?: Variables, options?: LiteRequestOptions): string;
+  invalidate(artifact?: Artifact<"query">): void;
+  clearCache(): void;
+  retain(handle: { dispose(): void }): () => void;
+  dispose(): void;
+}
+```
+
+### `LiteClientMutationOptions`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteClientMutationOptions extends LiteRequestOptions {
+  readonly variables?: Variables;
+  readonly signal?: AbortSignal;
+}
+```
+
+### `LiteClientOptions`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteClientOptions {
+  readonly fetch: TransportFn;
+  readonly cachePolicy?: LiteCachePolicy;
+  readonly staleTime?: number | "infinite";
+  readonly scalars?: ScalarCodecs;
+}
+```
+
+### `LiteClientQueryOptions`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteClientQueryOptions extends LiteRequestOptions {
+  readonly variables?: Variables;
+  readonly policy?: LiteCachePolicy;
+  readonly signal?: AbortSignal;
+}
+```
+
+### `LiteFlammeApp`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteFlammeApp {
+  readonly client: LiteClient;
+  readonly plugin: {
+    install(app: App): void;
+  };
+  readonly scope: EffectScope;
+  readonly ready: Promise<void>;
+  dispose(): void;
+}
+```
+
+### `LiteFlammeOptions`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteFlammeOptions {
+  readonly client?: LiteClient;
+  readonly fetch?: TransportFn;
+  readonly cachePolicy?: LiteCachePolicy;
+  readonly staleTime?: number | "infinite";
+  readonly scalars?: ScalarCodecs;
+}
+```
+
+### `LitePluginOptions`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LitePluginOptions {
+  readonly client: LiteClient;
+}
+```
+
+### `LiteQueryResult`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteQueryResult<TData = unknown> {
+  readonly data: TData | null;
+  readonly errors: readonly GraphQLResponseError[] | null;
+  readonly stale: boolean;
+  readonly source: DataSource | null;
+}
+```
+
+### `LiteRequestOptions`
+
+`interface` · `src/lite/client.ts`
+
+```ts
+interface LiteRequestOptions {
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+```
+
+### `useQuery (@flamme-graphql/vue/lite)`
+
+`function` · `src/lite/query.ts`
+
+```ts
+function useQuery<A extends Artifact<"query">>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: LiteUseQueryOptions,
+): LiteQueryHandle<ArtifactData<A>>;
+```
+
+### `LiteQueryHandle`
+
+`interface` · `src/lite/query.ts`
+
+```ts
+interface LiteQueryHandle<TData> {
+  readonly data: ComputedRef<TData | null>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
+  readonly fetching: ComputedRef<boolean>;
+  readonly stale: ComputedRef<boolean>;
+  readonly source: ComputedRef<DataSource | null>;
+  readonly variables: ShallowRef<Variables | null>;
+  refetch(): Promise<void>;
+  settled(): Promise<void>;
+}
+```
+
+### `LiteUseQueryOptions`
+
+`interface` · `src/lite/query.ts`
+
+```ts
+interface LiteUseQueryOptions extends LiteRequestOptions {
+  readonly client?: LiteClient;
+  readonly policy?: LiteCachePolicy;
+  readonly enabled?: MaybeRefOrGetter<boolean>;
+  readonly fetchOnMount?: boolean;
+  readonly keepPreviousData?: boolean;
+}
+```
+
+### `useMutation (@flamme-graphql/vue/lite)`
+
+`function` · `src/lite/mutation.ts`
+
+```ts
+function useMutation<A extends Artifact<"mutation">>(
+  artifact: A,
+  mutationOptions?: LiteUseMutationOptions,
+): LiteMutationHandle<ArtifactData<A>, ArtifactInput<A>>;
+```
+
+### `LiteMutateArgs`
+
+`type` · `src/lite/mutation.ts`
+
+```ts
+type LiteMutateArgs<TInput> =
+  Record<string, never> extends TInput
+    ? [options?: LiteMutateOptions<TInput>]
+    : [options: LiteMutateOptions<TInput>];
+```
+
+### `LiteMutateOptions`
+
+`type` · `src/lite/mutation.ts`
+
+```ts
+type LiteMutateOptions<TInput> = LiteRequestOptions & {
+  readonly throwOnError?: boolean;
+} & (Record<string, never> extends TInput
+    ? {
+        readonly variables?: TInput;
+      }
+    : {
+        readonly variables: TInput;
+      });
+```
+
+### `LiteMutationHandle`
+
+`interface` · `src/lite/mutation.ts`
+
+```ts
+interface LiteMutationHandle<TData, TInput> {
+  mutate(...args: LiteMutateArgs<TInput>): Promise<TData | null>;
+  mutateOutcome(...args: LiteMutateArgs<TInput>): Promise<LiteMutationOutcome<TData>>;
+  readonly pending: ComputedRef<boolean>;
+  readonly fetching: ComputedRef<boolean>;
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  readonly data: ShallowRef<TData | null>;
+  readonly outcome: ShallowRef<LiteMutationOutcome<TData> | null>;
+}
+```
+
+### `LiteMutationOutcome`
+
+`type` · `src/lite/mutation.ts`
+
+```ts
+type LiteMutationOutcome<TData> =
+  | {
+      readonly status: "confirmed";
+      readonly data: TData | null;
+    }
+  | {
+      readonly status: "failed";
+      readonly errors: readonly GraphQLResponseError[];
+    };
+```
+
+### `LiteUseMutationOptions`
+
+`interface` · `src/lite/mutation.ts`
+
+```ts
+interface LiteUseMutationOptions extends LiteRequestOptions {
+  readonly client?: LiteClient;
+}
+```
+
+Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`DataSource`](/api-reference/runtime#datasource), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`ScalarCodecs`](/api-reference/runtime#scalarcodecs), [`TransportFn`](/api-reference/runtime#transportfn), [`TransportRequest`](/api-reference/runtime#transportrequest), [`TransportResponse`](/api-reference/runtime#transportresponse), [`Variables`](/api-reference/runtime#variables).
 
 ## `@flamme-graphql/vue/ssr`
 

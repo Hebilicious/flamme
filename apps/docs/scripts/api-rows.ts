@@ -197,6 +197,16 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'bytes in production builds.',
   },
   {
+    key: 'vue/lite',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/lite',
+    entry: 'packages/vue/src/lite.ts',
+    blurb:
+      'Thin document-cache Vue 3 client preset (`createFlamme`, `useQuery`, `useMutation`) for ' +
+      'compiled artifacts with full type inference, abort-on-unmount/supersede, and a one-line ' +
+      'upgrade path to `@flamme-graphql/vue`.',
+  },
+  {
     key: 'vue/ssr',
     pkg: 'vue',
     title: '@flamme-graphql/vue/ssr',

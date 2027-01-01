@@ -31,6 +31,23 @@ const sprite = client.readFragment(SpriteInfo, reference);
 
 Omit `snapshotText` on the server and pass `client.serializeJSON()` (or `JSON.stringify(client.serialize())`) to the browser. Call `subscribeFragment(artifact, reference, listener)` for targeted updates. Use the full `@flamme-graphql/runtime` entry when you need garbage collection, live stores, request deduplication, plugins, GraphQL subscriptions, `@list`, `@paginate`, `@loading`, `@optimisticKey`, or `@defer`/`@stream`.
 
+## Thin document-cache Vue preset (`@flamme-graphql/vue/lite`)
+
+For small Vue 3 SPAs that only run queries and mutations and do not need a normalized entity store, `@flamme-graphql/vue/lite` provides `createFlamme`, `useQuery`, and `useMutation` backed by a reactive document cache (under 15 kB gz combined with `createFetchTransport`):
+
+```ts
+import { createFetchTransport } from "@flamme-graphql/runtime";
+import { createFlamme, useMutation, useQuery } from "@flamme-graphql/vue/lite";
+import Info from "./pages/[id]/+page.gql";
+import Favorite from "./components/Favorite.gql";
+
+const flamme = createFlamme({
+  fetch: createFetchTransport({ url: "/graphql" }),
+});
+```
+
+`@flamme-graphql/vue/lite` runs the same compiled artifacts with full `$result` and `$input` type inference, reactive variables, `CacheOrNetwork` (cache-first), `NetworkOnly`, `CacheOnly`, and `CacheAndNetwork` policies, request deduplication, `client.invalidate(artifact)` / `client.clearCache()`, and abort-on-unmount and abort-on-supersede. When the app grows to need normalized entity updates, fragments, optimistic layers, lists, pagination, or subscriptions, change the import from `@flamme-graphql/vue/lite` to `@flamme-graphql/vue` with zero query or artifact changes.
+
 ## Records and key fields
 
 Every GraphQL object is either a **keyed record** (stored once by ID) or an **embedded value** (stored inline on its parent).
