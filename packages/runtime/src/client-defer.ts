@@ -152,6 +152,11 @@ export async function ensureClientDeferredTracker(
   }
   const mod = await import('./deferred-tracker.js');
   cachedDeferredTrackerCtor = mod.DeferredOccurrenceTracker;
+  if (isClientDisposed(client)) {
+    const disposed = new mod.DeferredOccurrenceTracker();
+    disposed.clear();
+    return disposed;
+  }
   const state = stateFor(client);
   if (state.tracker !== null) {
     return state.tracker;

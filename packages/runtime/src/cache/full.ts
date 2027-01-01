@@ -13,6 +13,8 @@ export class Cache extends CoreCache {
   }
 
   static override [Symbol.hasInstance](instance: unknown): boolean {
-    return instance instanceof CoreCache;
+    return this === Cache
+      ? instance instanceof CoreCache
+      : Function.prototype[Symbol.hasInstance].call(this, instance);
   }
 }
