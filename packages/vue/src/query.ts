@@ -209,16 +209,13 @@ function expectsInitialFetch(
   if (!clientEnabled || policy === 'CacheOnly') {
     return false;
   }
-  if (policy === 'CacheOrNetwork') {
-    if (seed === undefined) {
-      return true;
-    }
-    if (!seed.stale && (seed.hasNext || seed.errors !== null)) {
-      return false;
-    }
-    return seed.data === null || isPending(seed.data) || seed.stale;
+  if (policy !== 'CacheOrNetwork' || seed === undefined) {
+    return true;
   }
-  return true;
+  return (
+    (seed.stale || (!seed.hasNext && seed.errors === null)) &&
+    (seed.data === null || isPending(seed.data) || seed.stale)
+  );
 }
 
 /** Reads the resolved variables of a `MaybeRefOrGetter`, or `null` when none were given. */
@@ -262,24 +259,26 @@ export function useQuery<A extends Artifact<'query'>>(
   );
   const activeEntry = shallowRef<StoreEntry<TData>>(entry);
 
-  const view = shallowRef<{
-    readonly result: QueryResult<TData>;
-    readonly data: TData | null;
+  interface QueryView<T> {
+    readonly result: QueryResult<T>;
+    readonly data: T | null;
     readonly errors: readonly GraphQLResponseError[] | null;
-  }>({
+  }
+  const view = shallowRef<QueryView<TData>>({
     result: entry.store.state,
     data: seed.data,
     errors: seed.errors,
   });
-  function setViewData(next: TData | null): void {
-    view.value = { ...view.value, data: next };
+  function viewField<K extends 'data' | 'errors'>(key: K): ShallowRef<QueryView<TData>[K]> {
+    return computed({
+      get: () => view.value[key],
+      set: (next) => {
+        view.value = { ...view.value, [key]: next };
+      },
+    });
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- derived from the single atomic view ref so sync watchers never observe data and fetching torn apart
-  const data = computed(() => view.value.data) as unknown as ShallowRef<TData | null>;
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- derived from the single atomic view ref so sync watchers never observe errors and fetching torn apart
-  const errors = computed(() => view.value.errors) as unknown as ShallowRef<
-    readonly GraphQLResponseError[] | null
-  >;
+  const data = viewField('data');
+  const errors = viewField('errors');
   const variablesRef = shallowRef<Variables | null>(resolvedVariables);
   const loadingNext = shallowRef(false);
   const loadingPrevious = shallowRef(false);
@@ -454,7 +453,7 @@ export function useQuery<A extends Artifact<'query'>>(
     ) {
       awaitingSwitchFetch = false;
       switchedFrom = null;
-      setViewData(entry.store.state.data);
+      data.value = entry.store.state.data;
     }
     releaseStore(client, previous);
   }
@@ -513,7 +512,7 @@ export function useQuery<A extends Artifact<'query'>>(
     abortDeferredRetries();
     switchedFrom = null;
     awaitingSwitchFetch = false;
-    setViewData(null);
+    data.value = null;
     if (!entry.store.enabled) {
       entry.started = false;
     }
@@ -555,13 +554,11 @@ export function useQuery<A extends Artifact<'query'>>(
   const offsets =
     artifact.refetch !== undefined && method === 'offset' ? offsetHandlers(document, client) : null;
   const connection = computed<ConnectionSnapshot | null>(() => {
-    const snapshot = data.value;
-    if (artifact.refetch === undefined || variablesRef.value === null) {
+    const activeVars = data.value === null ? variablesRef.value : variablesRef.value;
+    if (artifact.refetch === undefined || activeVars === null) {
       return null;
     }
-    return snapshot === null
-      ? client.readConnection<TData>(document, variablesRef.value)
-      : client.readConnection<TData>(document, variablesRef.value);
+    return client.readConnection<TData>(document, activeVars);
   });
   const pageInfo = computed<PageInfo | null>(() => {
     const info = connection.value?.pageInfo;

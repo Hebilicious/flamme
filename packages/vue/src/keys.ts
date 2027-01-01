@@ -3,18 +3,15 @@
  * the variables comparison the variables watcher gates on, and a key for the once-per-site warnings.
  */
 import type { InjectionKey } from 'vue';
-import {
-  stableStringify,
-  type Artifact,
-  type Client,
-  type DocumentStore,
-  type FragmentReference,
-  type Variables,
+import type {
+  Artifact,
+  Client,
+  DocumentStore,
+  FragmentReference,
+  Variables,
 } from '@flamme-graphql/runtime';
 
 import type { LocalFirst } from './local-types.js';
-
-export { stableStringify };
 
 /** Injection key for the app's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
 export const LOCAL_KEY: InjectionKey<LocalFirst> = /* @__PURE__ */ Symbol.for('flamme.local');
@@ -129,6 +126,18 @@ export function sameVariables(left: Variables, right: Variables): boolean {
     return false;
   }
   return leftKeys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]));
+}
+
+/** A JSON serialization with sorted plain-object keys that still honors `toJSON()` (such as `Date`). */
+export function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, entry: unknown) => {
+    if (!isPlainRecord(entry)) {
+      return entry;
+    }
+    return Object.fromEntries(
+      Object.entries(entry).toSorted(([left], [right]) => (left < right ? -1 : 1)),
+    );
+  });
 }
 
 /** `true` for a plain object (`Object.prototype` or `null` prototype; never an array, `Date`, or `null`). */

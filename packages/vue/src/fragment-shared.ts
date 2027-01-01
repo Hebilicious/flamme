@@ -178,16 +178,14 @@ function sameDeferredOccurrence(
   left: FragmentReference['deferredOccurrence'],
   right: FragmentReference['deferredOccurrence'],
 ): boolean {
-  if (left === right) {
-    return true;
-  }
-  if (left === undefined || right === undefined) {
-    return false;
-  }
-  if (left.requestId !== right.requestId || left.path.length !== right.path.length) {
-    return false;
-  }
-  return left.path.every((step, index) => step === right.path[index]);
+  return (
+    left === right ||
+    (left !== undefined &&
+      right !== undefined &&
+      left.requestId === right.requestId &&
+      left.path.length === right.path.length &&
+      left.path.every((step, index) => step === right.path[index]))
+  );
 }
 
 /** `true` when two references address the same record, variables, and deferred occurrence. */
@@ -506,7 +504,7 @@ const IDLE_SLOT_VIEW: SlotView<never> = /* @__PURE__ */ Object.freeze({
 
 /**
  * Shared fragment subscription, missing-field recovery, spread diagnostic, and scope-disposal
- * machinery backing both {@link useFragment} and {@link useRefetchableFragment}.
+ * machinery backing `useFragment` and `useRefetchableFragment`.
  */
 export function createFragmentCore<A extends Artifact<'fragment'>>(
   reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
@@ -522,11 +520,11 @@ export function createFragmentCore<A extends Artifact<'fragment'>>(
   const document = artifact as Artifact<'fragment', TData, unknown, ArtifactKey<A>>;
   const slotView = shallowRef<SlotView<TData>>(IDLE_SLOT_VIEW);
   const deferredSnapshot = shallowRef<FragmentDeferredSnapshot>(IDLE_FRAGMENT_DEFERRED);
-  const manualRefetching = shallowRef(false);
+  const refetchState = shallowRef<RefetchMachineState>({ kind: 'idle' });
   const manualRefetchErrors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   let activeSlot: FragmentSlot<TData> | null = null;
   let unsubscribeDeferred: (() => void) | null = null;
-  let refetchController: AbortController | null = null;
+  let refetchGeneration = 0;
 
   const hasDeferred = artifact.deferred !== undefined && artifact.deferred.length > 0;
   const retryTarget: DeferredRetryTarget | undefined = hasDeferred
@@ -540,14 +538,22 @@ export function createFragmentCore<A extends Artifact<'fragment'>>(
       }
     : undefined;
 
-  function abortManualRefetch(): void {
-    refetchController?.abort();
-    refetchController = null;
-    manualRefetching.value = false;
+  function transitionRefetch(next: RefetchMachineState): void {
+    const current = refetchState.value;
+    if (current.kind === 'refetching') {
+      current.controller.abort();
+    }
+    refetchState.value = next;
   }
 
-  function isCurrentRefetch(controller: AbortController): boolean {
-    return refetchController === controller && !controller.signal.aborted;
+  function isCurrentRefetch(generation: number, controller: AbortController): boolean {
+    const current = refetchState.value;
+    return (
+      current.kind === 'refetching' &&
+      current.generation === generation &&
+      current.controller === controller &&
+      !controller.signal.aborted
+    );
   }
 
   function abortDeferredRetries(): void {
@@ -571,7 +577,8 @@ export function createFragmentCore<A extends Artifact<'fragment'>>(
     activeSlot = null;
     unsubscribeDeferred?.();
     unsubscribeDeferred = null;
-    abortManualRefetch();
+    refetchGeneration += 1;
+    transitionRefetch({ kind: 'idle' });
     abortDeferredRetries();
     manualRefetchErrors.value = null;
     slotView.value = { ...IDLE_SLOT_VIEW, result: slotView.value.result };
@@ -632,7 +639,7 @@ export function createFragmentCore<A extends Artifact<'fragment'>>(
     const view = slotView.value;
     if (
       extraPending?.value === true ||
-      manualRefetching.value ||
+      refetchState.value.kind === 'refetching' ||
       view.recovering ||
       view.status.pending
     ) {
@@ -673,16 +680,15 @@ export function createFragmentCore<A extends Artifact<'fragment'>>(
       return;
     }
     abortDeferredRetries();
-    abortManualRefetch();
     const controller = new AbortController();
-    refetchController = controller;
-    manualRefetching.value = true;
+    const generation = ++refetchGeneration;
+    transitionRefetch({ kind: 'refetching', generation, controller });
     manualRefetchErrors.value = null;
     slot.cancelRecovery();
     syncFromSlot();
     try {
       const companion = document.refetchArtifact ?? (await resolveRefetchArtifact(document));
-      if (!isCurrentRefetch(controller) || activeSlot !== slot) {
+      if (!isCurrentRefetch(generation, controller) || activeSlot !== slot) {
         return;
       }
       if (companion !== undefined) {
@@ -695,7 +701,7 @@ export function createFragmentCore<A extends Artifact<'fragment'>>(
             signal: controller.signal,
           },
         );
-        if (!isCurrentRefetch(controller)) {
+        if (!isCurrentRefetch(generation, controller)) {
           return;
         }
         if (outcome.errors !== null && outcome.errors.length > 0) {
@@ -706,13 +712,12 @@ export function createFragmentCore<A extends Artifact<'fragment'>>(
         }
       }
     } catch (error) {
-      if (!isCurrentRefetch(controller)) {
+      if (!isCurrentRefetch(generation, controller)) {
         return;
       }
       manualRefetchErrors.value = normalizeRefetchErrors(error);
     }
-    refetchController = null;
-    manualRefetching.value = false;
+    refetchState.value = { kind: 'idle' };
   }
 
   return {

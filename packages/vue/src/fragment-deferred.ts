@@ -4,6 +4,7 @@
  * Kept separate from `fragment.ts` and `query.ts` so apps that never import `useDeferred` or
  * `<Deferred>` bundle 0 bytes of `DEFERRED_RETRY_CONTROL` and retry controller management.
  */
+import { toRaw } from 'vue';
 import { DEFERRED_RETRY_TARGETS, type DeferredRetryTarget } from './keys.js';
 
 /** Internal well-known symbol linking query/fragment handles to per-label `@defer` retry control. */
@@ -99,11 +100,12 @@ function createControlForTarget(target: DeferredRetryTarget): DeferredRetryContr
  * Resolves the per-label `@defer` retry control for a query/fragment handle or custom source.
  */
 export function resolveDeferredRetryControl(source: object): DeferredRetryControl | undefined {
-  const direct: unknown = Reflect.get(source, DEFERRED_RETRY_CONTROL);
+  const raw = toRaw(source);
+  const direct: unknown = Reflect.get(raw, DEFERRED_RETRY_CONTROL);
   if (isDeferredRetryControl(direct)) {
     return direct;
   }
-  const target = DEFERRED_RETRY_TARGETS.get(source);
+  const target = DEFERRED_RETRY_TARGETS.get(raw);
   if (target === undefined) {
     return undefined;
   }
