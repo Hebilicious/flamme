@@ -45,7 +45,7 @@ export interface VolarLanguagePluginInstance {
   readonly version: 2.1;
   readonly name: string;
   readonly order: number;
-  readonly requiredCompilerOptions: readonly string[];
+  requiredCompilerOptions: string[];
   resolveEmbeddedCode(
     fileName: string,
     sfc: VolarSfcLike,
@@ -80,6 +80,10 @@ const NAV_AND_SEMANTIC: VolarCodeInformation = {
 
 const NAV_ONLY: VolarCodeInformation = {
   navigation: { shouldRename: () => false },
+};
+
+const VERIFICATION_ONLY: VolarCodeInformation = {
+  verification: true,
 };
 
 function isNameStart(code: number): boolean {
@@ -342,7 +346,9 @@ export function buildFragmentDeclarationSegments(
     segments.push(
       'declare const ',
       [fragment.name, fragment.blockName, fragment.nameStart, NAV_AND_SEMANTIC],
-      `: typeof import(${specifier}).default;\n`,
+      ': typeof import(',
+      [specifier, fragment.blockName, fragment.nameStart, VERIFICATION_ONLY],
+      ').default;\n',
       'export type ',
       [fragment.name, fragment.blockName, fragment.nameStart, NAV_ONLY],
       `$key = import(${specifier}).${fragment.name}$key;\n`,
