@@ -45,6 +45,7 @@ import { codeToHtml, pierreDark, pierreLight } from '@pierre/highlights';
 import { SITE } from '../content-source/site.mjs';
 import { AGENT_PROMPT } from '../src/agent-prompt.ts';
 import { renderFigure } from './figures.mjs';
+import { parseFrontMatterFields, SITE_ORIGIN } from './site-origin.ts';
 import {
   createDocsSignatureRegistry,
   isTwoslashLang,
@@ -91,8 +92,7 @@ export const sitemapXmlPublicPath = resolve(appDir, 'public/sitemap.xml');
 const publicDir = resolve(appDir, 'public');
 const errorMarkdownPublicDir = resolve(appDir, 'public/errors');
 const apiMarkdownPublicDir = resolve(appDir, 'public/api-reference');
-/** Canonical production URL of the documentation site used in `llms.txt`. */
-export const SITE_ORIGIN = 'https://flamme.hebilicious.workers.dev';
+export { SITE_ORIGIN };
 
 const ERROR_GROUP_ORDER: readonly string[] = ['Compiler', 'Config', 'Routes', 'Runtime'];
 const API_PACKAGE_ORDER: readonly string[] = [
@@ -1076,26 +1076,12 @@ interface AppPageMeta {
   readonly slug: string;
 }
 
-function unquoteFrontMatterValue(raw: string): string {
-  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-    return raw.slice(1, -1);
-  }
-  if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
-    return raw.slice(1, -1).replaceAll("''", "'");
-  }
-  return raw;
-}
-
 function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; body: string } {
-  const match = /^---\n([\s\S]*?)\n---\n?/.exec(source);
-  if (match === null) {
+  const parsed = parseFrontMatterFields(source);
+  if (parsed === null) {
     throw new Error(`content/${file}: a content page starts with front matter`);
   }
-  const fields = new Map<string, string>();
-  for (const line of (match[1] ?? '').split('\n')) {
-    const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
-    if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
-  }
+  const { fields, bodyStart } = parsed;
   const slug = fields.get('slug') ?? file.replace(/\.md$/, '');
   const order = Number(fields.get('order') ?? '99');
   return {
@@ -1106,7 +1092,7 @@ function parseFrontMatter(source: string, file: string): { meta: AppPageMeta; bo
       order: Number.isFinite(order) ? order : 99,
       slug,
     },
-    body: source.slice(match[0].length),
+    body: source.slice(bodyStart),
   };
 }
 
@@ -1197,13 +1183,13 @@ function sectionsOf(items: readonly NavItemContent[]): NavSectionContent[] {
  * sorts the pages with {@link compareReadingOrder} before anything reads them, so the sidebar, the
  * pager and the search index all follow the front matter's `group` and `order`.
  */
-async function readSourcePages(): Promise<SourcePage[]> {
-  const files = (await readDirMarkdown(appContentDir)).toSorted((left, right) =>
+async function readSourcePages(contentDir: string = appContentDir): Promise<SourcePage[]> {
+  const files = (await readDirMarkdown(contentDir)).toSorted((left, right) =>
     left.localeCompare(right),
   );
   return Promise.all(
     files.map(async (file): Promise<SourcePage> => {
-      const raw = await readFile(resolve(appContentDir, file), 'utf8');
+      const raw = await readFile(resolve(contentDir, file), 'utf8');
       const { meta, body } = parseFrontMatter(raw, file);
       if (!GROUP_ORDER.includes(meta.group)) {
         throw new Error(
@@ -1269,21 +1255,19 @@ function compareErrorCodes(
 }
 
 /** Reads every per-code error markdown file under `content/errors/`. */
-async function readErrorCodeSources(): Promise<SourceErrorCode[]> {
-  const dir = resolve(appContentDir, 'errors');
+async function readErrorCodeSources(
+  contentDir: string = appContentDir,
+): Promise<SourceErrorCode[]> {
+  const dir = resolve(contentDir, 'errors');
   const files = await readDirMarkdown(dir);
   const parsed = await Promise.all(
     files.map(async (file): Promise<SourceErrorCode> => {
       const raw = await readFile(resolve(dir, file), 'utf8');
-      const match = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
-      if (match === null) {
+      const frontMatter = parseFrontMatterFields(raw);
+      if (frontMatter === null) {
         throw new Error(`content/errors/${file}: error doc must start with front matter`);
       }
-      const fields = new Map<string, string>();
-      for (const line of (match[1] ?? '').split('\n')) {
-        const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
-        if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
-      }
+      const { fields, bodyStart } = frontMatter;
       const code = fields.get('code') ?? '';
       const title = fields.get('title') ?? '';
       const group = fields.get('group') ?? '';
@@ -1302,7 +1286,7 @@ async function readErrorCodeSources(): Promise<SourceErrorCode[]> {
         channel,
         label,
         file: `apps/docs/content/errors/${file}`,
-        markdown: raw.slice(match[0].length).trim(),
+        markdown: raw.slice(bodyStart).trim(),
       };
     }),
   );
@@ -1349,21 +1333,19 @@ function compareApiPackages(
 }
 
 /** Reads every per-package API markdown file under `content/api-reference/`. */
-async function readApiPackageSources(): Promise<SourceApiPackage[]> {
-  const dir = resolve(appContentDir, 'api-reference');
+async function readApiPackageSources(
+  contentDir: string = appContentDir,
+): Promise<SourceApiPackage[]> {
+  const dir = resolve(contentDir, 'api-reference');
   const files = await readDirMarkdown(dir);
   const parsed = await Promise.all(
     files.map(async (file): Promise<SourceApiPackage> => {
       const raw = await readFile(resolve(dir, file), 'utf8');
-      const match = /^---\n([\s\S]*?)\n---\n?/.exec(raw);
-      if (match === null) {
+      const frontMatter = parseFrontMatterFields(raw);
+      if (frontMatter === null) {
         throw new Error(`content/api-reference/${file}: API doc must start with front matter`);
       }
-      const fields = new Map<string, string>();
-      for (const line of (match[1] ?? '').split('\n')) {
-        const pair = /^([a-z]+):\s*(.*)$/.exec(line.trim());
-        if (pair !== null) fields.set(pair[1] ?? '', unquoteFrontMatterValue(pair[2] ?? ''));
-      }
+      const { fields, bodyStart } = frontMatter;
       const slug = fields.get('slug') ?? '';
       const packageName = fields.get('package') ?? '';
       const subpathsRaw = fields.get('subpaths') ?? '';
@@ -1385,7 +1367,7 @@ async function readApiPackageSources(): Promise<SourceApiPackage[]> {
         exports: Number.isFinite(exportsCount) ? exportsCount : 0,
         summary,
         file: `apps/docs/content/api-reference/${file}`,
-        markdown: raw.slice(match[0].length).trim(),
+        markdown: raw.slice(bodyStart).trim(),
       };
     }),
   );
@@ -1403,8 +1385,11 @@ function buildApiMarkdown(source: SourceApiPackage): string {
 }
 
 /** Renders the grouped Markdown index for `::: error-index` inside `/errors.md`. */
-function renderErrorIndexMarkdown(errorCodes: readonly ErrorCodeContent[], base: string): string {
-  const byGroup = new Map<string, ErrorCodeContent[]>();
+function renderErrorIndexMarkdown(
+  errorCodes: readonly Pick<ErrorCodeContent, 'group' | 'code' | 'title'>[],
+  base: string,
+): string {
+  const byGroup = new Map<string, Pick<ErrorCodeContent, 'group' | 'code' | 'title'>[]>();
   for (const group of ERROR_GROUP_ORDER) {
     byGroup.set(group, []);
   }
@@ -1424,7 +1409,10 @@ function renderErrorIndexMarkdown(errorCodes: readonly ErrorCodeContent[], base:
 }
 
 /** Renders the per-package Markdown index for `::: api-index` inside `/api-reference.md`. */
-function renderApiIndexMarkdown(apiPackages: readonly ApiPackageContent[], base: string): string {
+function renderApiIndexMarkdown(
+  apiPackages: readonly Pick<ApiPackageContent, 'slug' | 'packageName' | 'exports' | 'summary'>[],
+  base: string,
+): string {
   const rows = apiPackages.map(
     (entry) =>
       `- [${entry.packageName}](${base}/api-reference/${entry.slug}.md) (${entry.exports} exports): ${entry.summary}`,
@@ -1541,8 +1529,8 @@ export function renderFilesMarkdown(bodyLines: readonly string[]): string[] {
  */
 function buildPageMarkdown(
   source: SourcePage,
-  errorCodes: readonly ErrorCodeContent[],
-  apiPackages: readonly ApiPackageContent[],
+  errorCodes: readonly Pick<ErrorCodeContent, 'group' | 'code' | 'title'>[],
+  apiPackages: readonly Pick<ApiPackageContent, 'slug' | 'packageName' | 'exports' | 'summary'>[],
 ): string {
   const base = SITE_ORIGIN.replace(/\/$/, '');
   const canonicalUrl = source.slug === 'index' ? `${base}/` : `${base}/${source.slug}`;
@@ -1634,6 +1622,107 @@ function buildPageMarkdown(
     return `${heading}\n\n${metaLine}\n\n${rest}\n`;
   }
   return `# ${source.title}\n\n${metaLine}\n\n${normalizedBody}\n`;
+}
+
+/** One normalized documentation page ready for plain-Markdown consumers such as the downstream skill. */
+export interface NormalizedDocsPage {
+  readonly slug: string;
+  readonly title: string;
+  readonly description: string;
+  readonly group: string;
+  readonly body: string;
+}
+
+/** Lightweight normalized Markdown corpus produced from `apps/docs/content/` without HTML highlighting. */
+export interface NormalizedDocsCorpus {
+  readonly pages: readonly NormalizedDocsPage[];
+  readonly errorCodes: readonly Pick<ErrorCodeContent, 'code' | 'title' | 'group'>[];
+  readonly apiPackages: readonly Pick<
+    ApiPackageContent,
+    'slug' | 'packageName' | 'exports' | 'summary'
+  >[];
+}
+
+/** Extracts a concise single-paragraph plain-text summary from normalized page Markdown. */
+function extractMarkdownSummary(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  let inFence = false;
+  let current: string[] = [];
+  let fallback = '';
+  const flush = (): string | null => {
+    if (current.length === 0) return null;
+    const text = current
+      .join(' ')
+      .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replaceAll(/\*\*([^*]+)\*\*/g, '$1')
+      .replaceAll(/\*([^*]+)\*/g, '$1')
+      .replaceAll(/\s+/g, ' ')
+      .trim();
+    current = [];
+    if (text.length === 0) return null;
+    if (fallback === '') fallback = text;
+    return text.endsWith(':') ? null : text;
+  };
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (/^`{3,}/.test(line)) {
+      const done = flush();
+      if (done !== null) return done;
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    if (
+      line === '' ||
+      line.startsWith('#') ||
+      line.startsWith('>') ||
+      line.startsWith('|') ||
+      line.startsWith('- ') ||
+      line.startsWith('* ') ||
+      /^\d+\.\s/.test(line) ||
+      /^`[^`]+`$/.test(line) ||
+      (line.startsWith('_[') && line.endsWith(']_'))
+    ) {
+      const done = flush();
+      if (done !== null) return done;
+      continue;
+    }
+    current.push(line);
+  }
+  return flush() ?? fallback;
+}
+
+/**
+ * Normalizes every documentation page in `contentDir` using the exact same Markdown pipeline as
+ * `buildContent`, without running HTML syntax highlighting or Twoslash type hovers.
+ */
+export async function buildDocsMarkdown(
+  contentDir: string = appContentDir,
+): Promise<NormalizedDocsCorpus> {
+  const [sourcePages, sourceErrors, sourceApiPackages] = await Promise.all([
+    readSourcePages(contentDir),
+    readErrorCodeSources(contentDir),
+    readApiPackageSources(contentDir),
+  ]);
+  const ordered = sourcePages.toSorted(compareReadingOrder);
+  const errorCodes = sourceErrors.map(({ code, title, group }) => ({ code, title, group }));
+  const apiPackages = sourceApiPackages.map(({ slug, packageName, exports, summary }) => ({
+    slug,
+    packageName,
+    exports,
+    summary,
+  }));
+  const pages: NormalizedDocsPage[] = ordered.map((source) => {
+    const body = buildPageMarkdown(source, errorCodes, apiPackages);
+    return {
+      slug: source.slug,
+      title: source.title,
+      description: source.description || extractMarkdownSummary(body),
+      group: source.group,
+      body,
+    };
+  });
+  return { pages, errorCodes, apiPackages };
 }
 
 /**

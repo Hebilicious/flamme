@@ -1,9 +1,11 @@
 # `flamme` — design specification
 
-Status: definitive design for the PoC at `apps/pokedex`. Binding decisions live in `spec/decisions.md`
-(cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y). Every claim about
-Houdini's behaviour is sourced from `research/*.md` with a report-section anchor. Terms that carry a
-precise meaning in this document are defined in `spec/glossary.md`.
+Status: frozen v1/alpha point-in-time design archive (originally drafted for the PoC at `apps/pokedex`).
+Live behavior, APIs, CLI/MCP capabilities, and error codes are owned by `apps/docs/content/`,
+`packages/cli/src/acidcatgen/flamme.acidcat.json`, and the source code. Binding decisions live in
+`spec/decisions.md` (cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y).
+Every claim about Houdini's behaviour is sourced from `research/*.md` with a report-section anchor.
+Terms that carry a precise meaning in this document are defined in `spec/glossary.md`.
 
 Conventions used below:
 
@@ -1623,12 +1625,7 @@ the output is deterministic `[extraction-and-vite.md Appendix step 1]`. Four sur
 | `graphql()` tag/call inside `<script setup>` / `<script>` | Oxc scan of the block; a **fragment** only, and queries are FLM1027 | `descriptor.scriptSetup.loc.start.offset` (or `descriptor.script.loc.start.offset`) |
 | the `Page` export of `+page.ts` / `+layout.ts` | resolution over the scanned module (see §4.3) | the module's own offsets |
 
-Other SFC custom blocks (such as `<gql>`, `<docs>`, or `<fragment lang="json">`) are not document surfaces and are ignored with no extraction, no rewriting, and no diagnostic. `<fragment>` blocks with omitted `lang`, `lang="graphql"`, or `lang="gql"` have two TypeScript typing paths:
-
-- **TypeScript 7.1 (zero codegen):** `@flamme-graphql/content-mapper/vue-plugin` under `@vue/content-mapper` projects selections directly against `schema.graphql` in memory.
-- **Vue 3.5 + TypeScript 5.x/6.x (`vue-tsc` v2 & v3 / Volar):** `@flamme-graphql/vue/volar` (a zero-extra-dependency `version: 2.1` `VueLanguagePlugin` registered in `vueCompilerOptions.plugins`) injects mapped virtual declarations (`const <Name>`, `type <Name>$key`, `type <Name>$data`) referencing `$flamme/artifacts/<Name>` emitted by `flamme generate`.
-
-At runtime, `@flamme-graphql/vite` strips `<fragment>` blocks and binds each fragment to its compiled artifact, and `flamme-lsp` provides editor completions and diagnostics inside the block.
+Other SFC custom blocks (such as `<gql>`, `<docs>`, or `<fragment lang="json">`) are not document surfaces and are ignored with no extraction, no rewriting, and no diagnostic. `<fragment>` blocks with omitted `lang`, `lang="graphql"`, or `lang="gql"` are typed natively in TypeScript 7.1 via `@flamme-graphql/content-mapper/vue-plugin` under `@vue/content-mapper`, stripped and bound to their compiled artifact by `@flamme-graphql/vite`, and served by `flamme-lsp`.
 
 Files whose extension is in `include` but which contain no document are not an error. Files that contain a
 document but are *not* in `include` are reported only when a `.gql` import resolves to them (FLM1017).
@@ -4797,7 +4794,6 @@ Rules:
 
 | Surface | Runtime resolution | Type resolution |
 |---|---|---|
-| `<fragment lang="graphql">` / `<fragment lang="gql">` / `<fragment>` SFC block | `@flamme-graphql/vite` strips the block in `enforce: 'pre'` and injects `import <Name> from '$flamme/artifacts/<Name>'` | on TypeScript 7.1, `@flamme-graphql/content-mapper/vue-plugin` under `@vue/content-mapper` projects `<Name>`, `<Name>$key`, and `<Name>$data` directly from `schema.graphql`; on TypeScript 5.x/6.x (`vue-tsc` v2 & v3), `@flamme-graphql/vue/volar` in `vueCompilerOptions.plugins` injects mapped declarations referencing `$flamme/artifacts/<Name>` from `flamme generate` |
 | `graphql(\`query Info…\`)` inline | the transform replaces the tag with the artifact import | the generated `DocumentMap` keyed lookup in `$flamme` (§4.7); the key is the exact source string, so the lookup is O(1) for the checker instead of an overload table `[extraction-and-vite.md F risk 11]` |
 | `import Info from './Info.gql'` | the transform rewrites the specifier to `$flamme/artifacts/Info` | `declare module '*/Info.gql'` (or shortest unique trailing path suffix when multiple folders share a basename) in `.flamme/ambient.d.ts`, with `@flamme-graphql/content-mapper` or `flamme generate --declarations` sidecars typing sibling relative imports of shared basenames; no wildcard-to-`any` shim `[extraction-and-vite.md E.2]` |
 | `import { Info } from '$flamme'` | the artifact barrel | `Info` is re-exported as a **value**, which is what `useQuery(Info, …)` needs; the `$`-suffixed names (`Info$result`, `SpriteInfo$key`, …) are re-exported as types, which is what `defineProps<{ species: SpriteInfo$key }>()` needs |
@@ -4819,9 +4815,6 @@ The generated `.flamme/tsconfig.json` is specified verbatim in §2.4. Its job is
 * `skipLibCheck: true` keeps the check proportional to app code, not to 159 generated documents.
 * `vue-tsc` resolves `.vue` imports itself, so no `declare module '*.vue'` shim is emitted; a wildcard shim
   would make `.vue` imports `any` under plain `tsc` and mask real errors `[extraction-and-vite.md E.2]`.
-  For Vue projects on TypeScript 5.x/6.x (`vue-tsc` v2 & v3), `flamme init` also wires
-  `vueCompilerOptions.plugins: ["@flamme-graphql/vue/volar"]` in `tsconfig.json` so `<fragment>` SFC blocks
-  resolve their generated `$flamme/artifacts/<Name>` bindings automatically.
 * `vize check` follows the same `paths`/`baseUrl` resolution: Canon's import rewriter deliberately keeps
   generated GraphQL modules on their real path instead of mirroring them into a virtual namespace, and there
   is a dedicated regression test for a `.vue` file importing generated GraphQL schema types through a `~`
@@ -4965,9 +4958,9 @@ flamme callCapability <id> [input]                                           # c
 | `usage` | build a read-only per-client usage index over authored schema coordinates (objects, interfaces, unions, enums, inputs); `--unused` lists coordinates unselected by analyzed documents (not a global safe-to-delete proof); `--overlaps` lists non-failing same-client Query root-field overlaps |
 | `impact` | compare the current workspace schema against a proposed next schema (SDL, introspection JSON, or URL) across source documents and repeatable `--manifest` `persisted.json` files (using plain GraphQL validation, marking manifest-only operations as `deployedOnly: true`); classifies `breaking`, `risk`, `deprecated`, and `safe`, returning a negative verdict on `--fail-on` (default `breaking`) |
 | `diff` | compare current compiled operations against a git merge-base (via in-memory compile or base `persisted.json` without checking out or executing historical config) and detect static list-cardinality regressions (`literal`, overridable `default`, `variable`, `unbounded`); excludes whitespace-only edits and pure route renames; supports `--markdown` and `--fail-on` |
-| `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig (and wires `vueCompilerOptions.plugins: ["@flamme-graphql/vue/volar"]` for TypeScript < 7.1 Vue projects), and adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
+| `init` | writes `flamme.config.ts`, adds the `extends` line to the app tsconfig, adds `.flamme/` to `.gitignore`; idempotent; `--dry-run` returns the diff |
 | `lsp` | resolves project config and schema (or discovers a root schema when no config file exists) and runs `flamme-lsp` over stdio for schema/directive completion, hover, go-to-definition, find references (`textDocument/references`), quick-fix code actions (`textDocument/codeAction`), and live `FLM` diagnostics |
-| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` to coding agents over MCP stdio |
+| `mcp` | serves `project_check`, `project_typecheck`, `project_fix`, `project_generate`, `document_explain`, `document_fixture`, `fragment_refs`, `schema_usage`, `schema_impact`, `operations_diff`, and `project_init` tools plus the bundled offline `flamme` downstream skill (`options.mcp.skills: ["flamme"]`, `skill://flamme/SKILL.md` and `skill://flamme/references/<topic>.md`) over MCP stdio (MCP revision `2026-07-28` `server/discover`, `resources/list`, `resources/read`, and `io.modelcontextprotocol/skills` `skills/list` / `skills/get`) |
 
 `generate` in CI is the same code path as the plugin's `buildStart`, which is the property that makes
 "artifacts identical between dev and CI" testable (REQ-6.3): a golden test compares the tree produced by both

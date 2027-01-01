@@ -1,6 +1,8 @@
 ---
 name: razor
 description: "Apply Occam's razor to a change set before QA handoff, cutting overkill, scope creep, and avoidable weight. Use after `$code-review` clears, or when asked to trim a diff."
+metadata:
+  internal: true
 ---
 
 # Razor

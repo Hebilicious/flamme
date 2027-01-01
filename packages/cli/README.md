@@ -1,6 +1,6 @@
 # @flamme-graphql/cli
 
-AcidCat-powered codegen, inspection CLI, and MCP stdio server for [Flamme](https://github.com/Hebilicious/flamme).
+AcidCat-powered GraphQL compiler CLI, LSP launcher, and MCP stdio server for [Flamme](https://github.com/Hebilicious/flamme).
 
 ## Install
 
@@ -8,35 +8,33 @@ AcidCat-powered codegen, inspection CLI, and MCP stdio server for [Flamme](https
 pnpm add -D @flamme-graphql/cli
 ```
 
+## Entry points
+
+- `@flamme-graphql/cli`: programmatic `run()` entry point, `flamme` AcidCat application, and `cliVersion()`.
+
 ## Commands
 
-Every command outputs structured JSON by default (pass `--human` for line-oriented text):
+Every command outputs structured JSON by default (pass `--human` for terminal text):
 
-```sh
-pnpm exec flamme check                       # validate documents and schema with zero writes
-pnpm exec flamme typecheck [-p <tsconfig>] [--fail-on warning] # run TypeScript 7.1 --noEmit + default-on FLM1079 unread-fragment-field warnings
-pnpm exec flamme fix [--dry-run]             # apply proven-safe AST-span diagnostic fixes atomically
-pnpm exec flamme generate                    # compile documents and write .flamme/
-pnpm exec flamme explain <name> [--fragment] # inspect a compiled document's types, keys, and lists
-pnpm exec flamme fixture <name> [--fragment] [--type <Name>] [--seed <n>] # generate a deterministic JSON test fixture from compiled IR
-pnpm exec flamme refs <fragment>             # list every spread site of a fragment
-pnpm exec flamme usage [Type] [--unused] [--overlaps] # inspect authored schema usage and Query root overlaps
-pnpm exec flamme impact <next-schema> [--manifest <path>] [--fail-on <level>] # analyze schema-to-schema impact against source and deployed manifests
-pnpm exec flamme diff [--base <ref>] [--markdown] [--fail-on <level>] # diff operations and static list cardinality against a git merge-base or persisted.json
-pnpm exec flamme init [--dry-run]            # scaffold flamme.config.ts, tsconfig extends (plus @flamme-graphql/vue/volar for TS < 7.1 Vue), .gitignore
-pnpm exec flamme lsp --stdio                 # run the GraphQL Language Server over stdio
-pnpm exec flamme mcp                         # serve Flamme capabilities as an MCP server over stdio
-pnpm exec flamme listCatalog                 # list capabilities and their command usage
-pnpm exec flamme callCapability <id> [input] # call a capability by ID with optional JSON input
-```
+- `flamme check` — validate documents and schema without writes
+- `flamme typecheck` — run TypeScript 7.1 `--noEmit` diagnostics and `FLM1079` unread-fragment-field warnings
+- `flamme fix` — apply proven-safe, AST-span diagnostic quick fixes atomically
+- `flamme generate` — compile documents and write `.flamme/` or `*.d.gql.ts` declarations
+- `flamme explain <name>` — inspect a compiled operation or fragment
+- `flamme fixture <name>` — generate a deterministic JSON test fixture from compiled IR
+- `flamme refs <fragment>` — list every spread site of a fragment
+- `flamme usage [<type>]` — inspect authored schema usage and Query root overlaps
+- `flamme impact <nextSchema>` — compare the workspace schema against a proposed schema and manifests
+- `flamme diff` — diff operations and static list cardinality against a git merge-base
+- `flamme init` — scaffold `flamme.config.ts`, `tsconfig.json` (including `@flamme-graphql/vue/volar` for TS < 7.1 Vue), and `.gitignore`
+- `flamme lsp` — run the Rust-backed GraphQL Language Server over stdio
+- `flamme mcp` — serve Flamme tools and bundled offline skill resources over MCP stdio
 
-## Programmatic API
+## Documentation
 
-```ts
-import { run } from "@flamme-graphql/cli";
-
-const exitCode = await run(["check"]);
-```
+- [For agents and CI](https://flamme.hebilicious.workers.dev/agents-and-ci)
+- [API reference](https://flamme.hebilicious.workers.dev/api-reference/cli)
+- [Agent skill](https://github.com/Hebilicious/flamme/blob/main/skills/flamme/SKILL.md) (`npx skills add Hebilicious/flamme`)
 
 ## License
 

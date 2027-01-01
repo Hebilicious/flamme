@@ -14,27 +14,51 @@ tasks:
     command: 'node'
     args: ['--experimental-strip-types', 'catalog.ts', '--check']
     inputs: ['catalog.ts', 'src/acidcatgen/flamme.acidcat.json', 'src/acidcatgen/catalog.ts']
+  skill-bundle:
+    command: 'node'
+    args: ['--experimental-strip-types', '../../apps/docs/scripts/skill-sync.ts', '--bundle']
+    inputs:
+      - '/apps/docs/scripts/skill-sync.ts'
+      - '/apps/docs/scripts/build-content.ts'
+      - '/apps/docs/scripts/site-origin.ts'
+      - '/apps/docs/scripts/figures.mjs'
+      - '/apps/docs/scripts/twoslash.ts'
+      - '/apps/docs/content-source/site.mjs'
+      - '/apps/docs/src/agent-prompt.ts'
+      - '/apps/docs/src/fragment-tokens.ts'
+      - '/apps/docs/content/*.md'
+      - '/apps/docs/content/errors/*.md'
+      - '/apps/docs/content/api-reference/*.md'
+      - 'src/acidcatgen/flamme.acidcat.json'
+      - '/.oxfmtrc.json'
+    outputs:
+      - 'src/generated/skill-bundle.ts'
   build:
     command: 'node'
     args: ['build.ts']
+    deps: ['^:build', '~:skill-bundle']
     inputs: ['build.ts', 'src/acidcatgen/catalog.ts']
     options:
       mergeArgs: 'replace'
   lint:
+    deps: ['~:skill-bundle']
     inputs: ['build.ts', 'catalog.ts']
   typecheck:
+    deps: ['~:skill-bundle']
     inputs: ['build.ts', 'catalog.ts']
   test:
-    deps: ['~:build', 'core:native', 'content-mapper:build', 'vue:build', 'vite:build']
+    deps: ['~:build', '~:skill-bundle', 'core:native', 'content-mapper:build', 'vue:build', 'vite:build']
     inputs:
       - 'catalog.ts'
       - '/packages/vue/src/**/*.ts'
       - '/packages/runtime/src/**/*.ts'
+      - '/skills/flamme/SKILL.md'
     args:
       [
         '--project',
         'cli',
         '--coverage.include=packages/cli/src/**/*.ts',
         '--coverage.exclude=packages/cli/src/acidcatgen/**',
+        '--coverage.exclude=packages/cli/src/generated/**',
         '--coverage.reportsDirectory=coverage/cli',
       ]

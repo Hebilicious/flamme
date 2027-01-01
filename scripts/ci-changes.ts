@@ -33,6 +33,7 @@ const RULES: readonly (readonly [RegExp, readonly Gate[]])[] = [
   [/^packages\/nuxt\//u, ['packages', 'docs', 'apps']],
   [/^packages\//u, ['packages', 'docs', 'apps', 'benchmarks']],
   [/^scripts\/check-npm-install\.ts$/u, ['packages']],
+  [/^skills\//u, ['packages', 'docs']],
   [/^apps\/docs\/content\/client-benchmarks\.md$/u, ['docs', 'benchmarks']],
   [/^apps\/docs\//u, ['docs']],
   [/^brand\//u, ['docs']],

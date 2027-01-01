@@ -11,6 +11,7 @@ import type { Readable, Writable } from 'node:stream';
 import { capabilitiesFor, defineApp, ok, runMcpStdio, type App } from '@acid-cat/core-ts';
 
 import * as catalog from './acidcatgen/catalog.js';
+import { FLAMME_SKILL_NAME, flammeSkill } from './generated/skill-bundle.js';
 import { cliVersion } from './version.js';
 
 /** Runtime context supplied to every Flamme CLI and MCP capability handler. */
@@ -166,6 +167,9 @@ export const mcpServe = capability({
 /** The Flamme AcidCat application serving both the `cli` and `mcp` targets. */
 export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
   ...catalog.application,
+  skills: {
+    [FLAMME_SKILL_NAME]: flammeSkill,
+  },
   capabilities: [
     documentExplain,
     documentFixture,
