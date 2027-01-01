@@ -22,13 +22,14 @@ import {
   type DataSource,
   type GraphQLResponseError,
   type ScalarCodecs,
+  type SubscriptionSelection,
   type TransportFn,
   type TransportRequest,
   type TransportResponse,
   type Variables,
 } from '@flamme-graphql/runtime';
 
-import { isRecord, storeKey } from '../keys.js';
+import { isRecord, stableStringify } from '../keys.js';
 
 /** Injection key for the per-app (per-request on the server) lite client. */
 export const FLAMME_LITE_KEY: InjectionKey<LiteClient> = /* @__PURE__ */ Symbol.for('flamme.lite');
@@ -52,7 +53,7 @@ export interface LiteClientOptions {
   readonly cachePolicy?: LiteCachePolicy;
   /** Milliseconds before a cached document entry becomes stale. Defaults to `'infinite'`. */
   readonly staleTime?: number | 'infinite';
-  /** Custom scalar codecs (`marshal`) forwarded to `marshalInputs`. */
+  /** Custom scalar codecs (`marshal` / `unmarshal`). */
   readonly scalars?: ScalarCodecs;
 }
 
@@ -100,6 +101,7 @@ export interface LiteClient {
   ): Promise<LiteQueryResult<TData>>;
   subscribe(key: string, listener: () => void): () => void;
   cacheKey(artifact: Artifact, variables?: Variables, options?: LiteRequestOptions): string;
+  generationOf(artifactHash: string): number;
   invalidate(artifact?: Artifact<'query'>): void;
   clearCache(): void;
   retain(handle: { dispose(): void }): () => void;
@@ -116,7 +118,7 @@ export interface LiteFlammeOptions {
   readonly cachePolicy?: LiteCachePolicy;
   /** Milliseconds before a cached document entry becomes stale. Defaults to `'infinite'`. */
   readonly staleTime?: number | 'infinite';
-  /** Custom scalar codecs (`marshal`) forwarded to `marshalInputs`. */
+  /** Custom scalar codecs (`marshal` / `unmarshal`). */
   readonly scalars?: ScalarCodecs;
 }
 
@@ -147,6 +149,7 @@ interface CacheEntry {
 }
 
 interface InFlightEntry {
+  readonly artifactHash: string;
   readonly controller: AbortController;
   readonly promise: Promise<LiteQueryResult>;
   refCount: number;
@@ -191,6 +194,80 @@ export function normalizeLiteErrors(error: unknown): readonly GraphQLResponseErr
   return [{ message: String(error) }];
 }
 
+function hashHeaderSignature(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ code, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function mergeScalarCodecs(
+  artifactScalars: ScalarCodecs | undefined,
+  clientScalars: ScalarCodecs | undefined,
+): ScalarCodecs | undefined {
+  if (artifactScalars === undefined && clientScalars === undefined) {
+    return undefined;
+  }
+  const merged: Record<string, NonNullable<ScalarCodecs[string]>> = {};
+  for (const source of [clientScalars, artifactScalars]) {
+    if (source === undefined) {
+      continue;
+    }
+    for (const [name, codec] of Object.entries(source)) {
+      if (codec?.unmarshal !== undefined) {
+        merged[name] = codec;
+      }
+    }
+  }
+  return Object.keys(merged).length === 0 ? undefined : merged;
+}
+
+function unmarshalValue(
+  value: unknown,
+  typeName: string,
+  selection: SubscriptionSelection | undefined,
+  codecs: ScalarCodecs,
+): unknown {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => unmarshalValue(item, typeName, selection, codecs));
+  }
+  if (selection !== undefined && isRecord(value)) {
+    return unmarshalObject(selection, value, codecs);
+  }
+  const codec = codecs[typeName];
+  return codec?.unmarshal !== undefined ? codec.unmarshal(value) : value;
+}
+
+function unmarshalObject(
+  selection: SubscriptionSelection,
+  record: Record<string, unknown>,
+  codecs: ScalarCodecs,
+): Record<string, unknown> {
+  const typename = typeof record['__typename'] === 'string' ? record['__typename'] : undefined;
+  const branch = typename !== undefined ? selection.abstractFields?.[typename] : undefined;
+  const fields = { ...selection.fields, ...branch?.fields };
+  let changed = false;
+  const copy: Record<string, unknown> = { ...record };
+  for (const [key, spec] of Object.entries(fields)) {
+    if (!Object.hasOwn(record, key)) {
+      continue;
+    }
+    const next = unmarshalValue(record[key], spec.type, spec.selection, codecs);
+    if (!Object.is(next, record[key])) {
+      copy[key] = next;
+      changed = true;
+    }
+  }
+  return changed ? copy : record;
+}
+
 function buildTransportRequest(
   artifact: Artifact,
   variables: Variables,
@@ -214,12 +291,45 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
   const scalars = options.scalars;
 
   let lifecycle: ClientLifecycle = 'active';
-  let cacheEpoch = 0;
+  let clearGeneration = 0;
+  let writeSeq = 0;
+  let nextContextId = 0;
+  const contextIds = new WeakMap<object, number>();
+  const artifactGenerations = new Map<string, number>();
+  const latestWriteSeq = new Map<string, number>();
   const cache = new Map<string, CacheEntry>();
   const listeners = new Map<string, Set<() => void>>();
   const inFlight = new Map<string, InFlightEntry>();
   const activeControllers = new Set<AbortController>();
   const retained = new Set<{ dispose(): void }>();
+
+  function generationOf(artifactHash: string): number {
+    return clearGeneration + (artifactGenerations.get(artifactHash) ?? 0);
+  }
+
+  function contextIdentity(context: Readonly<Record<string, unknown>>): number {
+    let id = contextIds.get(context);
+    if (id === undefined) {
+      nextContextId += 1;
+      id = nextContextId;
+      contextIds.set(context, id);
+    }
+    return id;
+  }
+
+  function keyOf(artifact: Artifact, variables: Variables, req?: LiteRequestOptions): string {
+    let key = `${artifact.hash}::${stableStringify(variables)}`;
+    if (req?.context !== undefined) {
+      key += `::ctx:${contextIdentity(req.context)}`;
+    }
+    if (req?.headers !== undefined) {
+      const normalized = Object.fromEntries(
+        Object.entries(req.headers).map(([name, value]) => [name.toLowerCase(), value]),
+      );
+      key += `::hdr:${hashHeaderSignature(stableStringify(normalized))}`;
+    }
+    return key;
+  }
 
   function isStale(entry: CacheEntry): boolean {
     if (staleTime === 'infinite') {
@@ -240,7 +350,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
 
   function cacheKey(artifact: Artifact, variables?: Variables, req?: LiteRequestOptions): string {
     const marshalled = marshalInputs(artifact, variables, scalars);
-    return storeKey(artifact, marshalled, req?.context, req?.headers);
+    return keyOf(artifact, marshalled, req);
   }
 
   function readQuery<TData>(
@@ -274,17 +384,19 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
         buildTransportRequest(artifact, variables, req),
         controller.signal,
       );
-      const data =
-        response.data === undefined || response.data === null
-          ? null
-          : // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- transport payload matches the compiled artifact selection
-            (response.data as TData);
+      const rawData = response.data === undefined || response.data === null ? null : response.data;
+      const codecs = rawData !== null ? mergeScalarCodecs(artifact.scalars, scalars) : undefined;
+      const decoded =
+        rawData !== null && codecs !== undefined && isRecord(rawData)
+          ? unmarshalObject(artifact.selection, rawData, codecs)
+          : rawData;
       const errors =
         response.errors !== undefined && response.errors !== null && response.errors.length > 0
           ? response.errors
           : null;
       return {
-        data,
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- transport payload (with custom scalars unmarshalled) matches the compiled artifact selection
+        data: decoded as TData | null,
         errors,
         stale: false,
         source: 'network',
@@ -308,11 +420,18 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     key: string,
     artifactHash: string,
     result: LiteQueryResult,
-    epochAtStart: number,
+    genAtStart: number,
+    seq: number,
   ): void {
-    if (lifecycle === 'disposed' || cacheEpoch !== epochAtStart || result.data === null) {
+    if (
+      lifecycle === 'disposed' ||
+      generationOf(artifactHash) !== genAtStart ||
+      result.data === null ||
+      seq < (latestWriteSeq.get(key) ?? 0)
+    ) {
       return;
     }
+    latestWriteSeq.set(key, seq);
     cache.set(key, {
       artifactHash,
       data: result.data,
@@ -356,10 +475,10 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
       return { data: null, errors: null, stale: false, source: null };
     }
     const marshalled = marshalInputs(artifact, queryOptions?.variables, scalars);
-    const key = storeKey(artifact, marshalled, queryOptions?.context, queryOptions?.headers);
+    const key = keyOf(artifact, marshalled, queryOptions);
     const policy: LiteCachePolicy = queryOptions?.policy ?? artifact.policy ?? defaultPolicy;
 
-    if (policy !== 'NetworkOnly') {
+    if (policy !== 'NetworkOnly' && policy !== 'CacheAndNetwork') {
       const existing = cache.get(key);
       if (existing !== undefined) {
         const stale = isStale(existing);
@@ -381,11 +500,12 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
       throw new DOMException('The operation was aborted.', 'AbortError');
     }
 
-    const epochAtStart = cacheEpoch;
-    const useDedupe = policy !== 'NetworkOnly' && queryOptions?.context === undefined;
+    const genAtStart = generationOf(artifact.hash);
+    const useDedupe = policy !== 'NetworkOnly';
     if (useDedupe) {
       let existingFlight = inFlight.get(key);
       if (existingFlight === undefined) {
+        const seq = ++writeSeq;
         const controller = new AbortController();
         const promise = runNetwork<TData>(artifact, marshalled, queryOptions, controller).then(
           (result) => {
@@ -393,7 +513,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
               inFlight.delete(key);
             }
             if (!controller.signal.aborted) {
-              commitCacheEntry(key, artifact.hash, result, epochAtStart);
+              commitCacheEntry(key, artifact.hash, result, genAtStart, seq);
             }
             return result;
           },
@@ -404,7 +524,12 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
             throw error;
           },
         );
-        const created: InFlightEntry = { controller, promise, refCount: 0 };
+        const created: InFlightEntry = {
+          artifactHash: artifact.hash,
+          controller,
+          promise,
+          refCount: 0,
+        };
         inFlight.set(key, created);
         existingFlight = created;
       }
@@ -417,6 +542,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
       }
     }
 
+    const seq = ++writeSeq;
     const controller = new AbortController();
     const onAbort = (): void => {
       controller.abort();
@@ -425,7 +551,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     try {
       const result = await runNetwork<TData>(artifact, marshalled, queryOptions, controller);
       if (!controller.signal.aborted) {
-        commitCacheEntry(key, artifact.hash, result, epochAtStart);
+        commitCacheEntry(key, artifact.hash, result, genAtStart, seq);
       }
       return result;
     } finally {
@@ -477,12 +603,24 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
       clearCache();
       return;
     }
-    cacheEpoch += 1;
-    const touchedKeys: string[] = [];
+    artifactGenerations.set(artifact.hash, (artifactGenerations.get(artifact.hash) ?? 0) + 1);
+    const touchedKeys = new Set<string>();
+    const prefix = `${artifact.hash}::`;
     for (const [key, entry] of Array.from(cache.entries())) {
       if (entry.artifactHash === artifact.hash) {
         cache.delete(key);
-        touchedKeys.push(key);
+        latestWriteSeq.delete(key);
+        touchedKeys.add(key);
+      }
+    }
+    for (const [key, entry] of Array.from(inFlight.entries())) {
+      if (entry.artifactHash === artifact.hash) {
+        inFlight.delete(key);
+      }
+    }
+    for (const key of listeners.keys()) {
+      if (key.startsWith(prefix)) {
+        touchedKeys.add(key);
       }
     }
     for (const key of touchedKeys) {
@@ -491,9 +629,11 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
   }
 
   function clearCache(): void {
-    cacheEpoch += 1;
+    clearGeneration += 1;
     const keys = Array.from(new Set([...cache.keys(), ...listeners.keys()]));
     cache.clear();
+    latestWriteSeq.clear();
+    inFlight.clear();
     for (const key of keys) {
       notifyKey(key);
     }
@@ -515,7 +655,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
       return;
     }
     lifecycle = 'disposed';
-    cacheEpoch += 1;
+    clearGeneration += 1;
     for (const entry of inFlight.values()) {
       entry.controller.abort();
     }
@@ -530,6 +670,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     retained.clear();
     listeners.clear();
     cache.clear();
+    latestWriteSeq.clear();
   }
 
   return {
@@ -539,6 +680,7 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     mutate,
     subscribe,
     cacheKey,
+    generationOf,
     invalidate,
     clearCache,
     retain,
@@ -575,9 +717,7 @@ export function createFlamme(options: LiteFlammeOptions): LiteFlammeApp {
     );
   }
   if (created === undefined) {
-    throw new Error(
-      'createFlamme() could not create a lite client: the detached scope was stopped',
-    );
+    throw new Error('createFlamme() could not create a lite client');
   }
   const raw = markRaw(toRaw(created));
   let disposed = false;

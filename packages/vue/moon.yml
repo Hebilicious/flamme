@@ -15,6 +15,14 @@ tasks:
     options:
       mergeArgs: 'replace'
   test:
+    deps:
+      - '~:build'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/vitest.config.ts'
+      - '/packages/runtime/src/**/*'
     args:
       [
         '--project',

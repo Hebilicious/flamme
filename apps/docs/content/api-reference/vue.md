@@ -1219,6 +1219,7 @@ interface LiteClient {
   ): Promise<LiteQueryResult<TData>>;
   subscribe(key: string, listener: () => void): () => void;
   cacheKey(artifact: Artifact, variables?: Variables, options?: LiteRequestOptions): string;
+  generationOf(artifactHash: string): number;
   invalidate(artifact?: Artifact<"query">): void;
   clearCache(): void;
   retain(handle: { dispose(): void }): () => void;

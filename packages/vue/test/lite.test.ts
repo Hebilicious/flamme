@@ -1,9 +1,12 @@
 /**
  * Behavior and lifecycle proofs for `@flamme-graphql/vue/lite` (FLM-317):
  * - Reactive `useQuery` with document caching (`CacheOrNetwork`, `NetworkOnly`, `CacheOnly`,
- *   `CacheAndNetwork`, `staleTime`), reactive variables, dedupe, and `invalidate`/`clearCache`.
- * - Abort-on-unmount and abort-on-supersede state-machine invariants.
- * - `useMutation` with required/optional variables, error handling, and header/context merging.
+ *   `CacheAndNetwork`, `staleTime`), context-scoped caching, per-artifact invalidation, custom
+ *   scalar unmarshalling, in-place reactive variable mutations, and `stripVariables`.
+ * - Abort-on-unmount, abort-on-supersede (with fresh-before-stale settlement), and external
+ *   transport `AbortError` recovery.
+ * - `useMutation` with required/optional variables, latest-call ownership, error handling, and
+ *   header/context merging.
  * - One-line upgrade parity with full `@flamme-graphql/vue` using the exact same artifacts.
  */
 import { mount } from '@vue/test-utils';
@@ -28,23 +31,28 @@ import {
 import { waitFor } from './helpers.js';
 
 interface SpeciesData {
-  readonly species: { readonly id: number; readonly name: string } | null;
+  readonly species: {
+    readonly id: number;
+    readonly name: string;
+    readonly updatedAt?: Date;
+  } | null;
 }
 
 interface SpeciesInput {
   readonly id: number;
+  readonly localOnly?: string;
 }
 
 const SpeciesQuery: Artifact<'query', SpeciesData, SpeciesInput> = {
   name: 'SpeciesQuery',
   kind: 'query',
   hash: 'lite-species-query-hash',
-  raw: 'query SpeciesQuery($id: Int!) { species(id: $id) { id name } }',
+  raw: 'query SpeciesQuery($id: Int!) { species(id: $id) { id name updatedAt } }',
   rootType: 'Query',
   stripVariables: ['localOnly'],
   pluginData: {},
   input: {
-    fields: { id: 'Int!' },
+    fields: { id: 'Int!', localOnly: 'String' },
     types: {},
     defaults: { id: 1 },
     runtimeScalars: {},
@@ -60,6 +68,37 @@ const SpeciesQuery: Artifact<'query', SpeciesData, SpeciesInput> = {
           fields: {
             __typename: { type: 'String', modifiers: 'String!', keyRaw: '__typename' },
             id: { type: 'Int', modifiers: 'Int!', keyRaw: 'id', visible: true },
+            name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
+            updatedAt: {
+              type: 'DateTime',
+              modifiers: 'DateTime',
+              keyRaw: 'updatedAt',
+              visible: true,
+            },
+          },
+        },
+      },
+    },
+  },
+};
+
+const TrainerQuery: Artifact<'query', { readonly trainer: { readonly name: string } }> = {
+  name: 'TrainerQuery',
+  kind: 'query',
+  hash: 'lite-trainer-query-hash',
+  raw: 'query TrainerQuery { trainer { name } }',
+  rootType: 'Query',
+  stripVariables: [],
+  pluginData: {},
+  selection: {
+    fields: {
+      trainer: {
+        type: 'Trainer',
+        modifiers: 'Trainer!',
+        keyRaw: 'trainer',
+        visible: true,
+        selection: {
+          fields: {
             name: { type: 'String', modifiers: 'String!', keyRaw: 'name', visible: true },
           },
         },
@@ -139,13 +178,18 @@ const upgradeParityTransport: TransportFn = async (request) => {
   }
   return {
     data: {
-      species: { __typename: 'Species', id: Number(request.variables['id']), name: 'Pikachu' },
+      species: {
+        __typename: 'Species',
+        id: Number(request.variables['id']),
+        name: 'Pikachu',
+        updatedAt: null,
+      },
     },
   };
 };
 
 describe('@flamme-graphql/vue/lite', () => {
-  it('fetches queries, serves cache-first hits, supports NetworkOnly/CacheOnly/CacheAndNetwork, and strips client-only variables', async () => {
+  it('fetches queries, unmarshals custom scalars, serves cache-first/context hits, supports all cache policies, and strips declared stripVariables', async () => {
     const requests: TransportRequest[] = [];
     let serverName = 'Bulbasaur';
 
@@ -154,22 +198,26 @@ describe('@flamme-graphql/vue/lite', () => {
       const id = Number(request.variables['id'] ?? 1);
       return {
         data: {
-          species: { __typename: 'Species', id, name: id === 1 ? serverName : `Species-${id}` },
+          species: {
+            __typename: 'Species',
+            id,
+            name: id === 1 ? serverName : `Species-${id}`,
+            updatedAt: '2026-05-01T00:00:00.000Z',
+          },
         },
       };
     };
 
-    const flamme = createFlamme({ fetch: transport });
-    const selectedId = ref(1);
+    const flamme = createFlamme({
+      fetch: transport,
+      scalars: { DateTime: { unmarshal: (value) => new Date(String(value)) } },
+    });
+    const vars = ref<{ id: number; localOnly?: string }>({ id: 1, localOnly: 'ignored' });
     let handle!: ReturnType<typeof useQuery<typeof SpeciesQuery>>;
 
     const Host = defineComponent({
       setup() {
-        handle = useQuery(SpeciesQuery, () => ({
-          id: selectedId.value,
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- verifies stripVariables drops client-only keys at runtime
-          ...({ localOnly: 'ignored' } as unknown as Record<string, never>),
-        }));
+        handle = useQuery(SpeciesQuery, vars);
         return () => h('span', handle.data.value?.species?.name ?? 'loading');
       },
     });
@@ -179,28 +227,46 @@ describe('@flamme-graphql/vue/lite', () => {
     await nextTick();
 
     expect(wrapper.text()).toBe('Bulbasaur');
+    expect(handle.data.value?.species?.updatedAt).toEqual(new Date('2026-05-01T00:00:00.000Z'));
     expect(handle.source.value).toBe('network');
     expect(handle.fetching.value).toBe(false);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.variables).toEqual({ id: 1 });
 
-    selectedId.value = 2;
+    vars.value.id = 2;
     await nextTick();
     await handle.settled();
     expect(handle.data.value?.species?.name).toBe('Species-2');
     expect(requests).toHaveLength(2);
 
-    selectedId.value = 1;
+    vars.value = { id: 1 };
     await nextTick();
     expect(handle.data.value?.species?.name).toBe('Bulbasaur');
     expect(handle.source.value).toBe('cache');
     expect(requests).toHaveLength(2);
 
-    serverName = 'Ivysaur';
-    await handle.refetch();
-    expect(handle.data.value?.species?.name).toBe('Ivysaur');
-    expect(handle.source.value).toBe('network');
+    const sharedContext = { tenant: 'acme' };
+    const ctxFirst = await flamme.client.query(SpeciesQuery, {
+      variables: { id: 1 },
+      context: sharedContext,
+    });
+    expect(ctxFirst.source).toBe('network');
+    const ctxSecond = await flamme.client.query(SpeciesQuery, {
+      variables: { id: 1 },
+      context: sharedContext,
+    });
+    expect(ctxSecond.source).toBe('cache');
     expect(requests).toHaveLength(3);
+
+    serverName = 'Ivysaur';
+    const directAndNetwork = await flamme.client.query(SpeciesQuery, {
+      variables: { id: 1 },
+      policy: 'CacheAndNetwork',
+    });
+    expect(directAndNetwork.source).toBe('network');
+    expect(directAndNetwork.data?.species?.name).toBe('Ivysaur');
+    expect(handle.data.value?.species?.name).toBe('Ivysaur');
+    expect(requests).toHaveLength(4);
 
     const cacheOnly = useQuery(
       SpeciesQuery,
@@ -209,7 +275,7 @@ describe('@flamme-graphql/vue/lite', () => {
     );
     expect(cacheOnly.data.value).toBeNull();
     expect(cacheOnly.fetching.value).toBe(false);
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(4);
 
     serverName = 'Venusaur';
     const staleRevalidate = useQuery(
@@ -227,7 +293,7 @@ describe('@flamme-graphql/vue/lite', () => {
     flamme.dispose();
   });
 
-  it('aborts in-flight queries on variable supersede and ignores late settlements', async () => {
+  it('aborts in-flight queries on variable supersede and ignores late settlements even after a newer request settles first', async () => {
     const calls: {
       readonly id: number;
       readonly signal: AbortSignal;
@@ -258,6 +324,7 @@ describe('@flamme-graphql/vue/lite', () => {
     const wrapper = mount(Host, { global: { plugins: [flamme.plugin] } });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.signal.aborted).toBe(false);
+    const staleSettled = handle.settled();
 
     id.value = 2;
     await nextTick();
@@ -265,17 +332,31 @@ describe('@flamme-graphql/vue/lite', () => {
     expect(calls[0]?.signal.aborted).toBe(true);
     expect(calls[1]?.signal.aborted).toBe(false);
 
-    calls[0]?.resolve('Stale-One');
-    await Promise.resolve();
-    expect(handle.data.value).toBeNull();
-    expect(handle.fetching.value).toBe(true);
-
     calls[1]?.resolve('Fresh-Two');
     await handle.settled();
     expect(handle.data.value?.species?.name).toBe('Fresh-Two');
     expect(handle.fetching.value).toBe(false);
 
+    calls[0]?.resolve('Stale-One');
+    await staleSettled;
+    await nextTick();
+    expect(handle.data.value?.species?.name).toBe('Fresh-Two');
+    expect(handle.fetching.value).toBe(false);
+
     wrapper.unmount();
+    flamme.dispose();
+  });
+
+  it('clears fetching and surfaces errors when the transport itself throws an AbortError', async () => {
+    const flamme = createFlamme({
+      fetch: async () => {
+        throw new DOMException('Upstream timeout', 'AbortError');
+      },
+    });
+    const handle = useQuery(SpeciesQuery, { id: 1 }, { client: flamme.client });
+    await handle.settled();
+    expect(handle.fetching.value).toBe(false);
+    expect(handle.errors.value?.[0]?.message).toBe('Upstream timeout');
     flamme.dispose();
   });
 
@@ -327,69 +408,98 @@ describe('@flamme-graphql/vue/lite', () => {
     freshFlamme.dispose();
   });
 
-  it('supports enabled, fetchOnMount, staleTime, invalidation, FlammePlugin, and useFlamme', async () => {
-    let calls = 0;
+  it('isolates per-artifact invalidation from unrelated pending queries and refetches expired staleTime entries automatically', async () => {
+    let resolveSpecies!: (name: string) => void;
+    let resolveTrainer!: (name: string) => void;
+    let speciesCalls = 0;
+
     const client = createLiteClient({
       staleTime: 0,
-      fetch: async (request) => {
-        calls += 1;
-        return {
-          data: { species: { id: Number(request.variables['id'] ?? 1), name: `v${calls}` } },
-        };
+      fetch: (request) => {
+        if (request.operationName === 'TrainerQuery') {
+          return new Promise((resolve) => {
+            resolveTrainer = (name) => resolve({ data: { trainer: { name } } });
+          });
+        }
+        speciesCalls += 1;
+        const callNumber = speciesCalls;
+        if (callNumber === 1) {
+          return new Promise((resolve) => {
+            resolveSpecies = (name) => resolve({ data: { species: { id: 1, name } } });
+          });
+        }
+        return Promise.resolve({
+          data: { species: { id: 1, name: `fresh-${callNumber}` } },
+        });
       },
     });
 
     const enabled = ref(false);
-    let handle!: ReturnType<typeof useQuery<typeof SpeciesQuery>>;
     let injectedClient!: ReturnType<typeof useFlamme>;
+    let deferredHandle!: ReturnType<typeof useQuery<typeof SpeciesQuery>>;
 
     const Host = defineComponent({
       setup() {
         injectedClient = useFlamme();
-        handle = useQuery(SpeciesQuery, { id: 1 }, { enabled, fetchOnMount: false });
-        return () => h('span', handle.data.value?.species?.name ?? 'idle');
+        deferredHandle = useQuery(SpeciesQuery, { id: 1 }, { enabled, fetchOnMount: false });
+        return () => h('span', deferredHandle.data.value?.species?.name ?? 'idle');
       },
     });
 
     const wrapper = mount(Host, { global: { plugins: [[FlammePlugin, { client }]] } });
     expect(injectedClient).toBe(client);
-    expect(calls).toBe(0);
+    expect(speciesCalls).toBe(0);
 
-    enabled.value = true;
-    await nextTick();
-    expect(calls).toBe(0);
-
-    await handle.refetch();
-    expect(calls).toBe(1);
-    expect(handle.data.value?.species?.name).toBe('v1');
+    const speciesHandle = useQuery(SpeciesQuery, { id: 1 }, { client });
+    const trainerHandle = useQuery(TrainerQuery, undefined, { client });
 
     client.invalidate(SpeciesQuery);
-    await nextTick();
-    expect(handle.data.value).toBeNull();
+    resolveSpecies('stale-before-invalidate');
+    resolveTrainer('Ash');
+    await Promise.all([speciesHandle.settled(), trainerHandle.settled()]);
 
-    await handle.refetch();
-    expect(calls).toBe(2);
-    expect(handle.data.value?.species?.name).toBe('v2');
+    expect(speciesHandle.data.value).toBeNull();
+    expect(trainerHandle.data.value?.trainer.name).toBe('Ash');
+    expect(client.readQuery(TrainerQuery).data?.trainer.name).toBe('Ash');
+
+    const secondMount = useQuery(SpeciesQuery, { id: 1 }, { client });
+    await secondMount.settled();
+    expect(secondMount.data.value?.species?.name).toBe('fresh-2');
+
+    const staleAutoRefetch = useQuery(SpeciesQuery, { id: 1 }, { client });
+    await staleAutoRefetch.settled();
+    expect(staleAutoRefetch.data.value?.species?.name).toBe('fresh-3');
+    expect(speciesCalls).toBe(3);
 
     client.clearCache();
-    await nextTick();
-    expect(handle.data.value).toBeNull();
+    expect(client.readQuery(SpeciesQuery, { id: 1 }).data).toBeNull();
+    expect(client.readQuery(TrainerQuery).data).toBeNull();
 
     wrapper.unmount();
     client.dispose();
   });
 
-  it('runs useMutation with required/optional variables, context/headers merging, and throwOnError semantics', async () => {
+  it('runs useMutation with latest-call ownership, required/optional variables, context/headers merging, and throwOnError semantics', async () => {
     const seen: TransportRequest[] = [];
-    let shouldFail = false;
+    const gates: ((name: string) => void)[] = [];
+    let mode: 'immediate' | 'queued' | 'fail' = 'immediate';
 
     const transport: TransportFn = async (request) => {
       seen.push(request);
-      if (shouldFail) {
+      if (mode === 'fail') {
         return { data: null, errors: [{ message: 'mutation rejected' }] };
       }
       if (request.operationName === 'Ping') {
         return { data: { ping: 'pong' } };
+      }
+      if (mode === 'queued') {
+        return new Promise((resolve) => {
+          gates.push((name) =>
+            resolve({
+              data: { renameSpecies: { id: Number(request.variables['id']), name } },
+            }),
+          );
+        });
       }
       return {
         data: {
@@ -431,7 +541,25 @@ describe('@flamme-graphql/vue/lite', () => {
     expect(seen[1]?.context).toEqual({ trace: 'call', extra: true });
     expect(seen[1]?.headers).toEqual({ 'X-Hook': '1', authorization: 'Bearer call' });
 
-    shouldFail = true;
+    mode = 'queued';
+    const olderPromise = rename.mutateOutcome({ variables: { id: 1, name: 'Older' } });
+    const newerPromise = rename.mutateOutcome({ variables: { id: 1, name: 'Newer' } });
+    gates[1]?.('Newer');
+    await newerPromise;
+    expect(rename.data.value?.renameSpecies.name).toBe('Newer');
+    gates[0]?.('Older');
+    const olderOutcome = await olderPromise;
+    expect(olderOutcome).toEqual({
+      status: 'confirmed',
+      data: { renameSpecies: { id: 1, name: 'Older' } },
+    });
+    expect(rename.data.value?.renameSpecies.name).toBe('Newer');
+    expect(rename.outcome.value).toEqual({
+      status: 'confirmed',
+      data: { renameSpecies: { id: 1, name: 'Newer' } },
+    });
+
+    mode = 'fail';
     await expect(rename.mutate({ variables: { id: 1, name: 'Bad' } })).rejects.toEqual([
       { message: 'mutation rejected' },
     ]);

@@ -112,6 +112,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
   const outcome = shallowRef<LiteMutationOutcome<TData> | null>(null);
   const inFlight = shallowRef(0);
+  let latestCallId = 0;
 
   async function mutateOutcome(
     ...args: LiteMutateArgs<TInput>
@@ -119,6 +120,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
     const options = args[0];
     const context = mergeContext(mutationOptions?.context, options?.context);
     const headers = mergeHeaders(mutationOptions?.headers, options?.headers);
+    const callId = ++latestCallId;
     errors.value = null;
     inFlight.value += 1;
     try {
@@ -127,11 +129,13 @@ export function useMutation<A extends Artifact<'mutation'>>(
         ...(context !== undefined && { context }),
         ...(headers !== undefined && { headers }),
       });
-      errors.value = result.errors;
-      data.value = result.data;
       if (result.data === null && result.errors !== null && result.errors.length > 0) {
         const failed: LiteMutationOutcome<TData> = { status: 'failed', errors: result.errors };
-        outcome.value = failed;
+        if (callId === latestCallId) {
+          errors.value = result.errors;
+          data.value = null;
+          outcome.value = failed;
+        }
         if (options?.throwOnError !== false) {
           const failure = result.errors.find((entry) => entry instanceof Error);
           throw failure ?? result.errors;
@@ -139,14 +143,20 @@ export function useMutation<A extends Artifact<'mutation'>>(
         return failed;
       }
       const confirmed: LiteMutationOutcome<TData> = { status: 'confirmed', data: result.data };
-      outcome.value = confirmed;
+      if (callId === latestCallId) {
+        errors.value = result.errors;
+        data.value = result.data;
+        outcome.value = confirmed;
+      }
       return confirmed;
     } catch (error) {
       const reported = normalizeLiteErrors(error);
-      errors.value = reported;
-      data.value = null;
       const failed: LiteMutationOutcome<TData> = { status: 'failed', errors: reported };
-      outcome.value = failed;
+      if (callId === latestCallId) {
+        errors.value = reported;
+        data.value = null;
+        outcome.value = failed;
+      }
       if (options?.throwOnError === false) {
         return failed;
       }

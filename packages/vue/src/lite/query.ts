@@ -30,9 +30,8 @@ import type {
   Variables,
 } from '@flamme-graphql/runtime';
 
-import { isVariables, sameVariables } from '../keys.js';
+import { isVariables, stableStringify } from '../keys.js';
 import {
-  isLiteAbortError,
   normalizeLiteErrors,
   useLiteClient,
   type LiteCachePolicy,
@@ -140,6 +139,7 @@ export function useQuery<A extends Artifact<'query'>>(
   let inFlightPromise: Promise<void> = Promise.resolve();
   let hasFetched = false;
   let currentKey = client.cacheKey(document, initialVars, requestOptions);
+  let lastVarsSignature = stableStringify(initialVars);
   let unsubscribeCache: (() => void) | null = null;
 
   function enabled(): boolean {
@@ -266,6 +266,7 @@ export function useQuery<A extends Artifact<'query'>>(
       source: visibleSource,
     };
 
+    const genAtStart = client.generationOf(document.hash);
     const networkPolicy: LiteCachePolicy = policy === 'CacheAndNetwork' ? 'NetworkOnly' : policy;
     const settled = client
       .query<TData>(document, {
@@ -281,6 +282,21 @@ export function useQuery<A extends Artifact<'query'>>(
             return undefined;
           }
           state = { kind: 'idle' };
+          if (client.generationOf(document.hash) !== genAtStart) {
+            const fresh = client.readQuery<TData>(
+              document,
+              variablesRef.value ?? {},
+              requestOptions,
+            );
+            view.value = {
+              data: fresh.data,
+              errors: fresh.errors,
+              fetching: false,
+              stale: fresh.stale,
+              source: fresh.source,
+            };
+            return undefined;
+          }
           view.value = {
             data: outcome.data,
             errors: outcome.errors,
@@ -291,7 +307,7 @@ export function useQuery<A extends Artifact<'query'>>(
           return undefined;
         },
         (error: unknown) => {
-          if (!isCurrent(requestId, controller) || isLiteAbortError(error)) {
+          if (!isCurrent(requestId, controller)) {
             return undefined;
           }
           state = { kind: 'idle' };
@@ -319,14 +335,16 @@ export function useQuery<A extends Artifact<'query'>>(
         return;
       }
       const nextVars = next ?? {};
-      if (variablesRef.value !== null && sameVariables(variablesRef.value, nextVars)) {
+      const nextSignature = stableStringify(nextVars);
+      if (nextSignature === lastVarsSignature) {
         return;
       }
+      lastVarsSignature = nextSignature;
       variablesRef.value = next;
       subscribeCacheKey(client.cacheKey(document, nextVars, requestOptions));
       void execute(undefined, true);
     },
-    { flush: 'pre' },
+    { deep: true, flush: 'pre' },
   );
 
   const stopEnabled = watch(
@@ -345,7 +363,9 @@ export function useQuery<A extends Artifact<'query'>>(
       if (variables !== undefined) {
         const latest = readVariables(variables);
         const latestVars = latest ?? {};
-        if (variablesRef.value === null || !sameVariables(variablesRef.value, latestVars)) {
+        const latestSignature = stableStringify(latestVars);
+        if (latestSignature !== lastVarsSignature) {
+          lastVarsSignature = latestSignature;
           variablesRef.value = latest;
           subscribeCacheKey(client.cacheKey(document, latestVars, requestOptions));
         }
