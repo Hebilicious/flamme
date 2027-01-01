@@ -3,9 +3,6 @@
  * construction.
  */
 import type { CacheConfig } from './cache.js';
-import { listsCapability } from './cache/lists-capability.js';
-import { optimisticCapability } from './cache/optimistic-capability.js';
-import { pagesCapability } from './cache/page-store.js';
 import { deferReadCapability } from './cache/read-defer.js';
 import { loadingCapability } from './cache/read-loading.js';
 import { requiredReadCapability } from './cache/read-required.js';
@@ -14,11 +11,33 @@ import { snapshotCapability } from './cache/snapshot.js';
 import { embeddedMergeCapability } from './cache/write-merge.js';
 import type { CacheCapabilities, RuntimeCapabilities } from './capabilities.js';
 import type { ClientConfig } from './client.js';
-import { clientDeferCapability } from './client-defer.js';
-import { clientPagesCapability } from './client-pagination.js';
-import { clientRefetchCapability } from './client-refetch.js';
 import { clientSubscriptionsCapability } from './client-subscriptions.js';
-import { windowRefetchCapability } from './client-window-refetch.js';
+import {
+  lazyClientDeferCapability,
+  lazyClientPagesCapability,
+  lazyClientRefetchCapability,
+  lazyListsCapability,
+  lazyOptimisticCapability,
+  lazyPagesCapability,
+  lazyWindowRefetchCapability,
+} from './default-lazy.js';
+import {
+  syncClientDeferCapability,
+  syncClientPagesCapability,
+  syncClientRefetchCapability,
+  syncListsCapability,
+  syncOptimisticCapability,
+  syncPagesCapability,
+  syncWindowRefetchCapability,
+} from './sync-fallbacks.js';
+
+type ViteImportMeta = ImportMeta & {
+  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
+};
+
+const BROWSER_PROD =
+  (import.meta as ViteImportMeta).env?.PROD === true &&
+  (import.meta as ViteImportMeta).env?.SSR === false;
 
 declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
 declare const FLAMME_CAP_LOADING: boolean | undefined;
@@ -62,9 +81,11 @@ function defaultCacheCaps(input?: CacheCapabilities): CacheCapabilities {
     ...(capLoading ? { loading: loadingCapability } : {}),
     ...(capDefer ? { defer: deferReadCapability } : {}),
     ...(capRequired ? { required: requiredReadCapability } : {}),
-    ...(capLists ? { lists: listsCapability } : {}),
-    ...(capPaginate ? { pages: pagesCapability } : {}),
-    ...(capOptimistic ? { optimistic: optimisticCapability } : {}),
+    ...(capLists ? { lists: BROWSER_PROD ? lazyListsCapability : syncListsCapability() } : {}),
+    ...(capPaginate ? { pages: BROWSER_PROD ? lazyPagesCapability : syncPagesCapability() } : {}),
+    ...(capOptimistic
+      ? { optimistic: BROWSER_PROD ? lazyOptimisticCapability : syncOptimisticCapability() }
+      : {}),
     ...(capScalars ? { scalars: scalarsCapability } : {}),
     ...(capEmbeddedMerge ? { embeddedMerge: embeddedMergeCapability } : {}),
     ...input,
@@ -100,11 +121,23 @@ export function withDefaultRuntimeCapabilities(config: ClientConfig): ClientConf
     ...config,
     capabilities: {
       ...defaultCacheCaps(input),
-      ...(capDefer ? { clientDefer: clientDeferCapability } : {}),
-      ...(capPaginate ? { clientPages: clientPagesCapability } : {}),
-      ...(capRefetch ? { refetch: clientRefetchCapability } : {}),
+      ...(capDefer
+        ? { clientDefer: BROWSER_PROD ? lazyClientDeferCapability : syncClientDeferCapability() }
+        : {}),
+      ...(capPaginate
+        ? { clientPages: BROWSER_PROD ? lazyClientPagesCapability : syncClientPagesCapability() }
+        : {}),
+      ...(capRefetch
+        ? { refetch: BROWSER_PROD ? lazyClientRefetchCapability : syncClientRefetchCapability() }
+        : {}),
       ...(capSubscriptions ? { subscriptions: clientSubscriptionsCapability } : {}),
-      ...(capWindowRefetch ? { windowRefetch: windowRefetchCapability } : {}),
+      ...(capWindowRefetch
+        ? {
+            windowRefetch: BROWSER_PROD
+              ? lazyWindowRefetchCapability
+              : syncWindowRefetchCapability(),
+          }
+        : {}),
       ...input,
     },
   };

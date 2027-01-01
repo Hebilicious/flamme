@@ -229,6 +229,20 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
     const fullGzKb = fullStats.eagerGzipBytes / 1024;
     const prunedGzKb = modularPruned.eagerGzipBytes / 1024;
 
+    const lazyDefaultModules = [
+      'packages/runtime/src/cache/lists-capability.ts',
+      'packages/runtime/src/cache/page-store.ts',
+      'packages/runtime/src/cache/optimistic-capability.ts',
+      'packages/runtime/src/client-defer.ts',
+      'packages/runtime/src/client-pagination.ts',
+      'packages/runtime/src/client-refetch.ts',
+      'packages/runtime/src/client-window-refetch.ts',
+    ];
+    for (const mod of lazyDefaultModules) {
+      expect(fullStats.eagerModules.get(mod) ?? 0, `${mod} eager bytes in unpruned build`).toBe(0);
+    }
+
+    expect(fullGzKb).toBeLessThanOrEqual(49);
     expect(prunedGzKb).toBeLessThanOrEqual(34);
     expect(mainBaselineGzKb - prunedGzKb).toBeGreaterThanOrEqual(12);
     expect(fullGzKb - prunedGzKb).toBeGreaterThanOrEqual(12);
