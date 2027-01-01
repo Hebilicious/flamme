@@ -121,8 +121,8 @@ describe('a @paginate connection that selects only nodes', () => {
     const { document, diagnostics } = await compile(DOCUMENT);
     expect(diagnostics).toEqual([]);
 
-    expect(document.raw).toContain('edges {');
-    expect(document.raw).toContain('nodes {');
+    expect(document.raw).toContain('edges{');
+    expect(document.raw).toContain('nodes{');
     const moves = document.selection.fields?.['moves'];
     const edges = moves?.selection?.fields?.['edges'];
     expect(edges).toBeDefined();

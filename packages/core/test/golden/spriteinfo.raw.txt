@@ -1,8 +1,0 @@
-fragment SpriteInfo on Species {
-    name
-    sprites {
-        front
-        __typename
-    }
-    __typename
-}

@@ -1174,6 +1174,7 @@ interface ObserveOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly policy?: CachePolicy;
   readonly reference?: FragmentReference;
   readonly refetchOnFocus?: boolean;
@@ -1543,6 +1544,7 @@ interface QueryLifecycleOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   readonly requests?: RequestRegistry;
   readonly reference?: FragmentReference;
@@ -1592,6 +1594,7 @@ class DocumentStore<TData = unknown> {
   cleanup(): void;
   get subscriberCount(): number;
   get kind(): ArtifactKind;
+  get enabled(): boolean;
   clearRetainedData(): void;
 }
 ```
@@ -1607,7 +1610,7 @@ interface DocumentStoreOptions<TData> {
   readonly variables?: Variables;
   readonly initialValue?: TData | null;
   readonly fetching?: boolean;
-  readonly enabled?: boolean;
+  readonly enabled?: boolean | (() => boolean);
   readonly plugins: readonly ClientPlugin[];
   readonly lifecycle?: QueryLifecycle<TData>;
   readonly policy?: CachePolicy;
@@ -2304,30 +2307,6 @@ class GarbageCollector {
 function countPage(cache: PageCache, artifact: Artifact, variables: Variables): number;
 ```
 
-### `cursorHandlers`
-
-`function` · `src/cache/index.ts`
-
-```ts
-function cursorHandlers(
-  artifact: Artifact,
-  client: Client,
-): {
-  loadNextPage(variables: Variables): Promise<void>;
-  loadPreviousPage(variables: Variables): Promise<void>;
-  nextCursor(variables: Variables): string | null;
-  previousCursor(variables: Variables): string | null;
-};
-```
-
-### `offsetHandlers`
-
-`function` · `src/cache/index.ts`
-
-```ts
-function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers;
-```
-
 ### `extractPageInfo`
 
 `function` · `src/cache/pages.ts`
@@ -2344,6 +2323,30 @@ function extractPageInfo(data: unknown, path: readonly string[]): PageInfo;
 function subscriptionEntriesOf(
   subscriptions: CacheSubscriptions,
 ): readonly SubscriptionEntrySnapshot[];
+```
+
+### `cursorHandlers`
+
+`function` · `src/cache/page-handlers.ts`
+
+```ts
+function cursorHandlers(
+  artifact: Artifact,
+  client: Client,
+): {
+  loadNextPage(variables: Variables): Promise<void>;
+  loadPreviousPage(variables: Variables): Promise<void>;
+  nextCursor(variables: Variables): string | null;
+  previousCursor(variables: Variables): string | null;
+};
+```
+
+### `offsetHandlers`
+
+`function` · `src/cache/page-handlers.ts`
+
+```ts
+function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers;
 ```
 
 ### `CacheConfig`

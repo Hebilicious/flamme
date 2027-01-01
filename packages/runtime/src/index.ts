@@ -180,11 +180,10 @@ export {
   Cache,
   GarbageCollector,
   countPage,
-  cursorHandlers,
-  offsetHandlers,
   extractPageInfo,
   subscriptionEntriesOf,
 } from './cache.js';
+export { cursorHandlers, offsetHandlers } from './cache/page-handlers.js';
 export type {
   CacheConfig,
   CacheFieldModifier,

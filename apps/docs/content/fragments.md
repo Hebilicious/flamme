@@ -47,7 +47,7 @@ const { data } = useFragment(() => props.species, SpriteInfo);
 
 ### Option B: Separate colocated `.gql` file
 
-If you prefer keeping GraphQL in separate files, pair each component or composable with its fragment in a component folder, as matching flat siblings (`Sprite.vue` + `Sprite.gql`, `useRelevantRun.ts` + `useRelevantRun.gql`), or using a `<Component>_*.gql` prefix (`ProjectCard.vue` + `ProjectCard_Details.gql`):
+If you prefer keeping GraphQL in separate files, pair each component or composable with its fragment in a component folder, as matching flat siblings (`Sprite.vue` + `Sprite.gql`, `useRelevantRun.ts` + `UseRelevantRun.gql`), or using a case-insensitive `<Owner>_*.gql` prefix (`ProjectCard.vue` + `ProjectCard_Details.gql`, `useRelevantRun.ts` + `UseRelevantRun_Foo.gql`):
 
 ```text
 src/components/

@@ -1,6 +1,6 @@
 Favorites — query
 rootType    Query
-hash        00bb2c1bd9ee49a905f68614d45637874226b23f2b0eb1cedb9a558a95ecb40d
+hash        2253e690cb60695c43a0e87640379250ed9a57c31a012588e331ad6221ab9030
 source      src/Favorites.gql
 types       Favorites$result, Favorites$input, Favorites$unmasked, Favorites$artifact
 variables   (none)
@@ -13,22 +13,7 @@ cardinality (none)
 keys        species  Species  id
             species.sprites  SpeciesSprites  (none)
 raw:
-  query Favorites {
-      species(id: 1) {
-          __typename
-          id
-          ...SpeciesPreview
-      }
-  }
-
-  fragment SpeciesPreview on Species {
-      __typename
-      name
-      sprites {
-          __typename
-          front
-      }
-  }
+  query Favorites{species(id: 1){__typename id...SpeciesPreview}}fragment SpeciesPreview on Species{__typename id name sprites{__typename front}}
 selection:
 species                   Species  nullable @loading(continue)
   __typename                String!

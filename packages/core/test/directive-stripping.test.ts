@@ -234,7 +234,7 @@ describe('item 1 — compiler-only directives never reach `raw`', () => {
       expect(raw).toContain('name @include(if: $with)');
       expect(raw).toContain('flavor_text @skip(if: $terse)');
       expect(raw).toContain('...SpriteInfo @include(if: $with)');
-      expect(raw).toContain('... @skip(if: $terse) {');
+      expect(raw).toContain('... @skip(if: $terse){');
       expect(JSON.stringify(artifactOf(result).selection)).toContain('"name":"include"');
       expect(JSON.stringify(artifactOf(result).selection)).toContain('"name":"skip"');
     } finally {

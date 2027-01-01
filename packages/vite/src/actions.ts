@@ -168,6 +168,24 @@ function emittedArtifactPath(client: string | undefined, artifactFile: string): 
   return client === undefined ? artifactFile : `${client}/${artifactFile}`;
 }
 
+/** `true` when `relPath` points at an emitted artifact module (`artifacts/*.ts` or `<client>/artifacts/*.ts`). */
+function isArtifactModulePath(relPath: string): boolean {
+  return (
+    (relPath.startsWith('artifacts/') || relPath.includes('/artifacts/')) && relPath.endsWith('.ts')
+  );
+}
+
+/** `true` when an in-memory generated module has zero import-time side effects for bundler tree-shaking. */
+function isSideEffectFreeMemoryModule(relPath: string): boolean {
+  return (
+    isArtifactModulePath(relPath) ||
+    relPath === 'index.ts' ||
+    relPath.endsWith('/index.ts') ||
+    relPath === 'runtime/selection.ts' ||
+    relPath.endsWith('/runtime/selection.ts')
+  );
+}
+
 /** Content hash for HMR comparison (catches metadata-only edits such as `@loading`). */
 function hashText(text: string): string {
   return createHash('sha256').update(text).digest('hex');
@@ -359,10 +377,7 @@ function applyRun(state: PluginState, run: CodegenRun, config: ResolvedConfig): 
     documentFiles.set(artifact.file, names);
   }
   for (const existing of state.emittedFiles.keys()) {
-    const isArtifactPath =
-      (existing.startsWith('artifacts/') || existing.includes('/artifacts/')) &&
-      existing.endsWith('.ts');
-    if (isArtifactPath && !liveArtifactPaths.has(existing)) {
+    if (isArtifactModulePath(existing) && !liveArtifactPaths.has(existing)) {
       state.emittedFiles.delete(existing);
     }
   }
@@ -826,7 +841,8 @@ function buildDocumentModule(
       ? toMemoryId(rel)
       : artifactSpecifier(record);
   };
-  for (const record of records) {
+  const authored = records.filter((record) => isAuthored(record, projectDir));
+  for (const record of authored) {
     const spec = specOf(record);
     lines.push(`export { default as ${record.name} } from '${spec}';`);
     const rel = emittedArtifactPath(record.client, record.artifactFile);
@@ -835,7 +851,6 @@ function buildDocumentModule(
       lines.push(`export { ${helpers.join(', ')} } from '${spec}';`);
     }
   }
-  const authored = records.filter((record) => isAuthored(record, projectDir));
   const operations = authored.filter((record) => record.kind !== 'fragment');
   const fragments = authored.filter((record) => record.kind === 'fragment');
   if (operations.length === 1 && operations[0] !== undefined) {
@@ -1203,12 +1218,22 @@ async function compileVirtualTs(code: string | null, filename: string): Promise<
   );
 }
 
+/** Return shape of {@link runLoad}, carrying `moduleSideEffects: false` on virtual artifact modules. */
+export type LoadOutput =
+  | string
+  | {
+      readonly code: string;
+      readonly map: null;
+      readonly moduleSideEffects: false;
+    }
+  | null;
+
 /** The `load` hook: virtual modules, `.gql` document re-exports, and the manifest module. */
 export async function runLoad(
   state: PluginState,
   context: TransformContextLike,
   id: string,
-): Promise<string | null> {
+): Promise<LoadOutput> {
   if (needsPreparedModules(state, id)) {
     await ensureLazyPrepared(state);
   }
@@ -1251,7 +1276,14 @@ export async function runLoad(
   }
   const memoryRel = fromMemoryId(id);
   if (memoryRel !== undefined) {
-    return compileVirtualTs(state.emittedFiles.get(memoryRel) ?? null, memoryRel);
+    const code = await compileVirtualTs(state.emittedFiles.get(memoryRel) ?? null, memoryRel);
+    if (code === null) {
+      return null;
+    }
+    if (isSideEffectFreeMemoryModule(memoryRel)) {
+      return { code, map: null, moduleSideEffects: false };
+    }
+    return code;
   }
   const { file, query } = splitId(id);
   if (

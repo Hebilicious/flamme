@@ -176,12 +176,14 @@ class FakeDocumentStore<TData> {
   #controller: AbortController | null = null;
   #inFlight: Promise<QueryResult<TData>> | null = null;
   #cleaned = true;
+  #enabled: boolean | (() => boolean);
 
   constructor(client: FakeClient, options: ObserveOptions<TData>) {
     this.#client = client;
     this.#artifact = options.artifact;
     this.#variables = options.variables ?? {};
     this.#plugins = client.config.plugins;
+    this.#enabled = options.enabled ?? true;
     this.#state = {
       data: options.initialValue ?? null,
       errors: null,
@@ -203,6 +205,10 @@ class FakeDocumentStore<TData> {
 
   get subscriberCount(): number {
     return this.#listeners.size;
+  }
+
+  get enabled(): boolean {
+    return typeof this.#enabled === 'function' ? this.#enabled() : this.#enabled;
   }
 
   /** The plugins are carried but never run: the fake's `send` is the pipeline. */

@@ -172,7 +172,7 @@ async function answered(withSprite: boolean) {
 
 describe('the printed document', () => {
   it('sends each binding as its own clone, and keeps the spread condition for the server', () => {
-    expect(raw.match(/^fragment LocalizedName_\w{6} on Species/gm)).toHaveLength(2);
+    expect(raw.match(/\bfragment LocalizedName_\w{6} on Species/g)).toHaveLength(2);
     expect(raw).toContain('name(locale: "ja")');
     expect(raw).toContain('name(locale: "en")');
     expect(raw).toContain('...Sprite @include(if: $withSprite)');

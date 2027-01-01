@@ -14,9 +14,11 @@ import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 import { Cache, type SubscriptionSelection } from '@flamme-graphql/runtime';
+import { buildSchema, graphqlSync, parse as parseGraphQL } from 'graphql';
 import { describe, expect, it } from 'vitest';
 
 import type { FlammeConfig } from '../src/config.js';
+import { hashDocument } from '../src/hash.js';
 import { readFixtureSchema } from './fixtures.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
 
@@ -51,13 +53,38 @@ async function compile(
   return compileFixture({ 'schema.graphql': await readFixtureSchema(), ...files }, extra);
 }
 
+function stripToJs(source: string): string {
+  return stripTypeScriptTypes(source)
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+async function emitEvalTree(compiled: CompiledFixture, dirName: string): Promise<string> {
+  const evalDir = join(compiled.config.projectDir, dirName);
+  const runtimeDist = pathToFileURL(join(REPO_ROOT, 'packages/runtime/dist/index.js')).href;
+  await Promise.all(
+    [...compiled.tree]
+      .filter(([relative]) => relative.endsWith('.ts'))
+      .map(async ([relative, content]) => {
+        const target = join(evalDir, relative.replace(/\.ts$/, '.mjs'));
+        await mkdir(dirname(target), { recursive: true });
+        const js = stripTypeScriptTypes(content)
+          .replaceAll('.js', '.mjs')
+          .replaceAll("from '@flamme-graphql/runtime'", `from ${JSON.stringify(runtimeDist)}`);
+        await writeFile(target, js, 'utf8');
+      }),
+  );
+  return evalDir;
+}
+
 async function evaluateSelection(
   compiled: CompiledFixture,
   name: string,
 ): Promise<SubscriptionSelection> {
-  const js = stripTypeScriptTypes(compiled.artifact(name));
-  const url = `data:text/javascript;base64,${Buffer.from(js, 'utf8').toString('base64')}`;
-  const mod: unknown = await import(/* @vite-ignore */ url);
+  const evalDir = await emitEvalTree(compiled, `.flamme-eval-${name}`);
+  const target = join(evalDir, `artifacts/${name}.mjs`);
+  const mod: unknown = await import(/* @vite-ignore */ pathToFileURL(target).href);
   if (
     typeof mod === 'object' &&
     mod !== null &&
@@ -79,7 +106,7 @@ describe('emitter', () => {
     const source = compiled.artifact('A');
     expect(source).toContain("import type { Artifact } from '@flamme-graphql/runtime'");
     expect(source).not.toContain('LoadingType');
-    expect(source).toContain('query A {');
+    expect(source).toContain('query A{');
     expect(source).toContain('export type A$result = {');
     expect(source).toContain('export type A$unmasked = {');
     expect(source).toContain('export type A$input = Record<string, never>;');
@@ -255,6 +282,7 @@ describe('emitter', () => {
       expect(compiled.diagnostics).toEqual([]);
       const checkDir = join(compiled.config.projectDir, '.flamme-ambient-check');
       await mkdir(join(checkDir, 'artifacts'), { recursive: true });
+      await mkdir(join(checkDir, 'runtime'), { recursive: true });
       await mkdir(join(checkDir, 'node_modules/@flamme-graphql'), { recursive: true });
       await symlink(
         join(REPO_ROOT, 'packages/runtime'),
@@ -263,6 +291,12 @@ describe('emitter', () => {
       ).catch(() => undefined);
       await Promise.all([
         writeFile(join(checkDir, 'ambient.d.ts'), compiled.file('ambient.d.ts'), 'utf8'),
+        writeFile(join(checkDir, 'runtime/index.ts'), compiled.file('runtime/index.ts'), 'utf8'),
+        writeFile(
+          join(checkDir, 'runtime/selection.ts'),
+          compiled.file('runtime/selection.ts'),
+          'utf8',
+        ),
         writeFile(
           join(checkDir, 'artifacts/GetPendingInvites.ts'),
           compiled.file('artifacts/GetPendingInvites.ts'),
@@ -362,7 +396,7 @@ describe('emitter', () => {
               noEmit: true,
               skipLibCheck: true,
             },
-            include: ['ambient.d.ts', 'artifacts/**/*.ts', 'check.ts'],
+            include: ['ambient.d.ts', 'runtime/index.ts', 'artifacts/**/*.ts', 'check.ts'],
           }),
           'utf8',
         ),
@@ -896,8 +930,598 @@ describe('emitter', () => {
       expect(gzipSync(sharedSelectionText).byteLength).toBeLessThan(
         gzipSync(unsharedSelectionText).byteLength,
       );
-      expect(compiled.artifact('Op1')).toContain('_sf([[_f0, true]]');
-      expect(compiled.artifact('Op6')).toContain('_sf([[_f0, false]]');
+      expect(compiled.artifact('Op1')).toContain('_sf([[_f0, 1]]');
+      expect(compiled.artifact('Op6')).toContain('_sf([[_f0, 0]]');
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('omits redundant default-key entries from cacheKeys so omitted id falls back silently without FLM4001', async () => {
+    const schema = `
+      type AIAnalyticsUsage { id: ID! totalTokens: Int! }
+      type EmbeddedItem { id: ID! label: String! }
+      type CustomItem { id: ID! slug: String! label: String! }
+      type Query {
+        usage: AIAnalyticsUsage!
+        embedded: EmbeddedItem!
+        custom: CustomItem!
+      }
+    `;
+    const compiled = await compile(
+      {
+        'schema.graphql': schema,
+        'src/Usage.gql':
+          'query Usage { usage { totalTokens } embedded { id label } custom { slug label } }',
+      },
+      {
+        types: {
+          EmbeddedItem: { keys: [] },
+          CustomItem: { keys: ['slug'] },
+        },
+      },
+    );
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const runtimeIndex = compiled.file('runtime/index.ts');
+      expect(runtimeIndex).not.toContain('"AIAnalyticsUsage"');
+      expect(runtimeIndex).toContain('"EmbeddedItem": []');
+      expect(runtimeIndex).toContain('"CustomItem": ["slug"]');
+
+      const evalDir = await emitEvalTree(compiled, '.flamme-cachekeys-eval');
+      const runtimeMod: unknown = await import(
+        /* @vite-ignore */ pathToFileURL(join(evalDir, 'runtime/index.mjs')).href
+      );
+      const rawCacheKeys =
+        typeof runtimeMod === 'object' && runtimeMod !== null && 'cacheKeys' in runtimeMod
+          ? runtimeMod.cacheKeys
+          : undefined;
+      const cacheKeys =
+        typeof rawCacheKeys === 'object' && rawCacheKeys !== null
+          ? Object.fromEntries(
+              Object.entries(rawCacheKeys).filter(
+                (entry): entry is [string, readonly string[]] =>
+                  Array.isArray(entry[1]) &&
+                  entry[1].every((item): item is string => typeof item === 'string'),
+              ),
+            )
+          : {};
+      const cache = new Cache({ keys: cacheKeys, defaultKeys: ['id'] });
+      const selection = await evaluateSelection(compiled, 'Usage');
+
+      cache.write({
+        selection,
+        data: {
+          usage: { __typename: 'AIAnalyticsUsage', totalTokens: 42 },
+          embedded: { __typename: 'EmbeddedItem', id: 'e-1', label: 'inline' },
+          custom: { __typename: 'CustomItem', slug: 'alpha', label: 'custom' },
+        },
+        variables: {},
+      });
+      expect(warnings).toEqual([]);
+      expect(cache.read<Record<string, unknown>>({ selection, variables: {} }).data).toMatchObject({
+        usage: { totalTokens: 42 },
+        embedded: { id: 'e-1', label: 'inline' },
+        custom: { slug: 'alpha', label: 'custom' },
+      });
+
+      cache.write({
+        selection,
+        data: {
+          usage: { __typename: 'AIAnalyticsUsage', totalTokens: 50 },
+          embedded: { __typename: 'EmbeddedItem', id: 'e-1', label: 'inline' },
+          custom: { __typename: 'CustomItem', label: 'missing-slug' },
+        },
+        variables: {},
+      });
+      expect(
+        warnings.some((entry) => entry.includes('FLM4001') && entry.includes('CustomItem')),
+      ).toBe(true);
+      expect(warnings.some((entry) => entry.includes('AIAnalyticsUsage'))).toBe(false);
+    } finally {
+      console.warn = originalWarn;
+      await compiled.dispose();
+    }
+  });
+
+  it('minifies operation raw SDL, omits fragment raw SDL, shares _r chunks, and recursively merges overlapping _sf subtrees', async () => {
+    const schema = `
+      type Browser { id: ID! name: String! channel: String! version: String! }
+      type Spec { id: ID! relative: String! specType: String! }
+      type Project {
+        id: ID!
+        title: String!
+        currentTestingType: String
+        browser: Browser
+        specs: [Spec!]!
+        extra: String
+        ${Array.from({ length: 120 }, (_, index) => `projectMetricField${index}: String`).join('\n        ')}
+      }
+      type Settings { id: ID! editor: String! telemetry: Boolean! }
+      type Query {
+        currentProject: Project
+        localSettings: Settings
+      }
+    `;
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': schema,
+        'src/FragA.gql': `
+          fragment FragA on Query {
+            currentProject {
+              id
+              title
+              browser { id name channel version }
+            }
+            localSettings { id editor }
+          }
+        `,
+        'src/FragB.gql': `
+          fragment FragB on Query {
+            currentProject {
+              id
+              currentTestingType
+              specs { id relative specType }
+            }
+            localSettings { id telemetry }
+          }
+        `,
+        'src/LaunchpadMain.gql': `
+          query LaunchpadMain {
+            ...FragA
+            ...FragB
+            currentProject { id extra }
+          }
+        `,
+        'src/LaunchpadSecondary.gql': `
+          query LaunchpadSecondary {
+            ...FragA
+            ...FragB
+          }
+        `,
+        ...Object.fromEntries(
+          Array.from({ length: 20 }, (_, index) => [
+            `src/ExtraFrag${index}.gql`,
+            `
+              fragment ExtraFrag${index} on Project {
+                id
+                ${Array.from({ length: 6 }, (__, f) => `projectMetricField${index * 6 + f}`).join('\n                ')}
+              }
+            `,
+          ]),
+        ),
+        ...Object.fromEntries(
+          Array.from({ length: 20 }, (_, index) => [
+            `src/Screen${index}.gql`,
+            `
+              query Screen${index} {
+                ...FragA
+                ...FragB
+                currentProject {
+                  id
+                  ...ExtraFrag${index % 20}
+                  ...ExtraFrag${(index + 1) % 20}
+                  ...ExtraFrag${(index + 2) % 20}
+                  ...ExtraFrag${(index + 3) % 20}
+                }
+              }
+            `,
+          ]),
+        ),
+      },
+      {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.gql'],
+        fragmentOwnership: 'off',
+      },
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const fragA = compiled.artifact('FragA');
+      const fragB = compiled.artifact('FragB');
+      const mainOp = compiled.artifact('LaunchpadMain');
+      const secondaryOp = compiled.artifact('LaunchpadSecondary');
+
+      expect(fragA).toContain('"raw": ""');
+      expect(fragB).toContain('"raw": ""');
+      expect(fragA).toContain('export const _r = "fragment FragA on Query{');
+      expect(fragB).toContain('export const _r = "fragment FragB on Query{');
+      expect(fragA).not.toContain('"scalarKeys"');
+      expect(mainOp).not.toContain('"scalarKeys"');
+      expect(mainOp).toContain('_sf([[_f0, 3], [_f1, 3]]');
+      expect(mainOp).not.toContain('"channel"');
+      expect(mainOp).not.toContain('"specType"');
+      expect(mainOp).toContain('${_r0}');
+      expect(mainOp).toContain('${_r1}');
+      expect(secondaryOp).toContain('_sf([[_f0, 3], [_f1, 3]]');
+
+      const evalDir = await emitEvalTree(compiled, '.flamme-compact-eval');
+      const loadArtifact = async (
+        name: string,
+      ): Promise<{
+        readonly raw: string;
+        readonly hash: string;
+        readonly selection: SubscriptionSelection;
+      }> => {
+        const mod: unknown = await import(
+          /* @vite-ignore */ pathToFileURL(join(evalDir, `artifacts/${name}.mjs`)).href
+        );
+        if (typeof mod !== 'object' || mod === null || !('default' in mod)) {
+          throw new Error(`missing default export on ${name}`);
+        }
+        const art: unknown = mod.default;
+        if (
+          typeof art !== 'object' ||
+          art === null ||
+          !('raw' in art) ||
+          !('hash' in art) ||
+          !('selection' in art) ||
+          typeof art.raw !== 'string' ||
+          typeof art.hash !== 'string' ||
+          typeof art.selection !== 'object' ||
+          art.selection === null
+        ) {
+          throw new Error(`invalid artifact shape on ${name}`);
+        }
+        return {
+          raw: art.raw,
+          hash: art.hash,
+          selection: art.selection,
+        };
+      };
+
+      const [evalFragA, evalFragB, evalMain, evalSecondary] = await Promise.all([
+        loadArtifact('FragA'),
+        loadArtifact('FragB'),
+        loadArtifact('LaunchpadMain'),
+        loadArtifact('LaunchpadSecondary'),
+      ]);
+
+      expect(evalFragA.raw).toBe('');
+      expect(evalFragB.raw).toBe('');
+      expect(evalFragA.hash).toBe(compiled.document('FragA').hash);
+      expect(evalMain.raw).toBe(compiled.document('LaunchpadMain').raw);
+      expect(evalSecondary.raw).toBe(compiled.document('LaunchpadSecondary').raw);
+      expect(hashDocument(evalMain.raw)).toBe(evalMain.hash);
+      expect(hashDocument(evalSecondary.raw)).toBe(evalSecondary.hash);
+      expect(evalMain.raw).not.toContain('\n');
+      expect(() => parseGraphQL(evalMain.raw)).not.toThrow();
+      expect(() => parseGraphQL(evalSecondary.raw)).not.toThrow();
+
+      const browserSelection =
+        evalMain.selection.fields?.['currentProject']?.selection?.fields?.['browser']?.selection;
+      expect(browserSelection?.scalarKeys).toEqual([
+        '__typename',
+        'channel',
+        'id',
+        'name',
+        'version',
+      ]);
+
+      const cache = new Cache({ defaultKeys: ['id'] });
+      cache.registerFragment('FragA', evalFragA.selection);
+      cache.registerFragment('FragB', evalFragB.selection);
+      const payload = {
+        currentProject: {
+          __typename: 'Project',
+          id: 'p1',
+          title: 'Cypress',
+          currentTestingType: 'e2e',
+          extra: 'direct',
+          browser: {
+            __typename: 'Browser',
+            id: 'b1',
+            name: 'Chrome',
+            channel: 'stable',
+            version: '125',
+          },
+          specs: [{ __typename: 'Spec', id: 's1', relative: 'a.cy.ts', specType: 'integration' }],
+        },
+        localSettings: {
+          __typename: 'Settings',
+          id: 'l1',
+          editor: 'code',
+          telemetry: true,
+        },
+      };
+      cache.write({ selection: evalMain.selection, data: payload, variables: {} });
+      const masked = cache.read<Record<string, unknown>>({
+        selection: evalMain.selection,
+        variables: {},
+      });
+      const unmasked = cache.read<Record<string, unknown>>({
+        selection: evalMain.selection,
+        variables: {},
+        mask: false,
+      });
+      expect(masked.partial).toBe(false);
+      expect(masked.data?.['currentProject']).toMatchObject({ id: 'p1', extra: 'direct' });
+      expect(masked.data?.['currentProject']).not.toHaveProperty('title');
+      expect(masked.data?.['currentProject']).not.toHaveProperty('currentTestingType');
+      expect(unmasked.data).toMatchObject({
+        currentProject: {
+          id: 'p1',
+          title: 'Cypress',
+          currentTestingType: 'e2e',
+          extra: 'direct',
+          browser: { name: 'Chrome', channel: 'stable' },
+          specs: [{ relative: 'a.cy.ts', specType: 'integration' }],
+        },
+        localSettings: { id: 'l1', editor: 'code', telemetry: true },
+      });
+
+      const artifactNames = [
+        'FragA',
+        'FragB',
+        'LaunchpadMain',
+        'LaunchpadSecondary',
+        ...Array.from({ length: 20 }, (_, index) => `ExtraFrag${index}`),
+        ...Array.from({ length: 20 }, (_, index) => `Screen${index}`),
+      ];
+      const compactJs = [
+        compiled.file('runtime/selection.ts'),
+        ...artifactNames.map((name) => compiled.artifact(name)),
+      ]
+        .map(stripToJs)
+        .join('\n');
+      const uncompactedJs = artifactNames
+        .map((name) => {
+          const doc = compiled.document(name);
+          return `const artifact = ${JSON.stringify({
+            name: doc.name,
+            kind: doc.kind,
+            hash: doc.hash,
+            raw: doc.raw,
+            rootType: doc.rootType,
+            selection: doc.selection,
+            input: doc.input,
+          })}; export default artifact;`;
+        })
+        .join('\n');
+      expect(Buffer.byteLength(compactJs)).toBeLessThan(Buffer.byteLength(uncompactedJs) * 0.5);
+      expect(gzipSync(compactJs).byteLength).toBeLessThan(gzipSync(uncompactedJs).byteLength);
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('registers .ts-defined graphql(`fragment ...`) definitions in FlammeFragmentRegistry via ambient.d.ts for content-mapper typechecking', async () => {
+    const schema = `
+      type Avatar { id: ID! url: String! }
+      type User { id: ID! name: String! email: String! avatar: Avatar! }
+      type Query { user: User }
+    `;
+    const compiled = await compileFixture(
+      {
+        'schema.graphql': schema,
+        'src/fragments/avatar.ts':
+          "import { graphql } from '$flamme'\nexport const AvatarFields = graphql`fragment AvatarFields on Avatar { id url }`\n",
+        'src/fragments/user.ts':
+          "import { graphql } from '$flamme'\nexport const UserFields = graphql('fragment UserFields on User { id name email avatar { ...AvatarFields } }')\n",
+        'src/fragments/GqlOnly.gql': 'fragment GqlOnly on User { id }\n',
+        'src/queries/GetUser.gql': 'query GetUser { user { id ...UserFields ...GqlOnly } }\n',
+      },
+      {
+        schemaPath: './schema.graphql',
+        include: ['src/**/*.{ts,gql}'],
+        defaultFragmentMasking: 'disable',
+      },
+    );
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const ambient = compiled.file('ambient.d.ts');
+      expect(ambient).toContain('interface FlammeFragmentRegistry {');
+      expect(ambient).toContain('readonly "default:UserFields": {');
+      expect(ambient).toContain('readonly "default:AvatarFields": {');
+      expect(ambient).not.toContain('"default:GqlOnly"');
+      expect(ambient).toContain("import('./artifacts/UserFields').UserFields$unmasked");
+      expect(ambient).toContain("import('./artifacts/AvatarFields').AvatarFields$key");
+
+      const checkDir = join(compiled.config.projectDir, '.flamme-registry-check');
+      await mkdir(join(checkDir, 'artifacts'), { recursive: true });
+      await mkdir(join(checkDir, 'runtime'), { recursive: true });
+      await mkdir(join(checkDir, 'node_modules/@flamme-graphql'), { recursive: true });
+      await symlink(
+        join(REPO_ROOT, 'packages/runtime'),
+        join(checkDir, 'node_modules/@flamme-graphql/runtime'),
+        'dir',
+      ).catch(() => undefined);
+
+      await Promise.all([
+        writeFile(join(checkDir, 'ambient.d.ts'), ambient, 'utf8'),
+        writeFile(join(checkDir, 'runtime/index.ts'), compiled.file('runtime/index.ts'), 'utf8'),
+        writeFile(
+          join(checkDir, 'runtime/selection.ts'),
+          compiled.file('runtime/selection.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/AvatarFields.ts'),
+          compiled.file('artifacts/AvatarFields.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/UserFields.ts'),
+          compiled.file('artifacts/UserFields.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/GqlOnly.ts'),
+          compiled.file('artifacts/GqlOnly.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'artifacts/GetUser.ts'),
+          compiled.file('artifacts/GetUser.ts'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'mapped-query.ts'),
+          [
+            'export {}',
+            'declare global { interface FlammeFragmentRegistry {} }',
+            'type __FlammeFragmentUnmasked<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly unmasked: infer U } ? U : {}) : {};',
+            'type __FlammeFragmentSpreads<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly spreads: infer S } ? S : {}) : {};',
+            'type __FlammeFragmentOwner<C extends string, F extends string> = `${C}:${F}` extends keyof FlammeFragmentRegistry ? (FlammeFragmentRegistry[`${C}:${F}`] extends { readonly owner: infer O } ? O : never) : never;',
+            'export type MappedUser = { readonly id: string } & __FlammeFragmentUnmasked<"default", "UserFields">',
+            'export type MappedSpreads = __FlammeFragmentSpreads<"default", "UserFields">',
+            'export type MappedOwner = __FlammeFragmentOwner<"default", "UserFields">',
+            'declare const u: MappedUser',
+            'export const userName: string = u.name',
+            'export const userEmail: string = u.email',
+            'export const avatarUrl: string = u.avatar.url',
+            'export const ownerCheck: "User" = null as unknown as MappedOwner',
+            'declare const spreads: MappedSpreads',
+            'export const hasRef = spreads.UserFields',
+            '// @ts-expect-error non-existent field on .ts fragment must still error',
+            'export const badField = u.doesNotExist',
+            '',
+          ].join('\n'),
+          'utf8',
+        ),
+        writeFile(
+          join(checkDir, 'tsconfig.json'),
+          JSON.stringify({
+            compilerOptions: {
+              target: 'ES2023',
+              lib: ['ES2023'],
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              moduleDetection: 'force',
+              strict: true,
+              verbatimModuleSyntax: true,
+              isolatedModules: true,
+              noEmit: true,
+              skipLibCheck: true,
+            },
+            include: ['ambient.d.ts', 'runtime/index.ts', 'artifacts/**/*.ts', 'mapped-query.ts'],
+          }),
+          'utf8',
+        ),
+      ]);
+      await execFileAsync(process.execPath, [TSC, '-p', join(checkDir, 'tsconfig.json')]);
+    } finally {
+      await compiled.dispose();
+    }
+  });
+
+  it('injects missing key fields into wire raw SDL so spec-compliant servers normalize without OMITTED_FIELD or null data', async () => {
+    const schemaSdl = `
+      type Query {
+        systemImportState: SystemImportState!
+        ticket(id: ID!): Ticket
+      }
+      type Mutation {
+        ticketArticleTranslateMany(ticketId: ID!): TranslatePayload!
+      }
+      type SystemImportState {
+        id: ID!
+        active: Boolean!
+      }
+      type Ticket {
+        id: ID!
+        title: String!
+      }
+      type TranslatePayload {
+        article: SystemImportState!
+      }
+    `;
+    const compiled = await compile({
+      'schema.graphql': schemaSdl,
+      'src/ImportState.gql': 'query ImportState { systemImportState { active } }',
+      'src/TranslateArticles.gql':
+        'mutation TranslateArticles($ticketId: ID!) { ticketArticleTranslateMany(ticketId: $ticketId) { article { active } } }',
+      'src/TicketTitle.gql': 'fragment TicketTitle on Ticket { title }',
+      'src/TicketPage.gql': 'query TicketPage($id: ID!) { ticket(id: $id) { ...TicketTitle } }',
+    });
+    try {
+      expect(compiled.diagnostics).toEqual([]);
+      const importDoc = compiled.document('ImportState');
+      const translateDoc = compiled.document('TranslateArticles');
+      const ticketPageDoc = compiled.document('TicketPage');
+      const ticketFragFile = compiled.file('artifacts/TicketTitle.ts');
+
+      expect(importDoc.raw).toBe('query ImportState{systemImportState{__typename active id}}');
+      expect(translateDoc.raw).toBe(
+        'mutation TranslateArticles($ticketId: ID!){ticketArticleTranslateMany(ticketId: $ticketId){__typename article{__typename active id}}}',
+      );
+      expect(ticketFragFile).toContain(
+        'export const _r = "fragment TicketTitle on Ticket{__typename id title}"',
+      );
+
+      const executableSchema = buildSchema(schemaSdl);
+      const rootValue = {
+        systemImportState: () => ({ id: 'state-1', active: true }),
+        ticket: ({ id }: { readonly id: string }) => ({ id, title: 'Printer offline' }),
+        ticketArticleTranslateMany: () => ({
+          article: { id: 'art-42', active: false },
+        }),
+      };
+
+      const cache = new Cache({ keys: {}, defaultKeys: ['id'] });
+      const [importSel, translateSel, ticketPageSel] = await Promise.all([
+        evaluateSelection(compiled, 'ImportState'),
+        evaluateSelection(compiled, 'TranslateArticles'),
+        evaluateSelection(compiled, 'TicketPage'),
+      ]);
+
+      const cases: readonly {
+        readonly source: string;
+        readonly selection: SubscriptionSelection;
+        readonly variables: Record<string, unknown>;
+        readonly expected: Record<string, unknown>;
+      }[] = [
+        {
+          source: importDoc.raw,
+          selection: importSel,
+          variables: {},
+          expected: { systemImportState: { id: 'state-1', active: true } },
+        },
+        {
+          source: translateDoc.raw,
+          selection: translateSel,
+          variables: { ticketId: 't-1' },
+          expected: { ticketArticleTranslateMany: { article: { id: 'art-42', active: false } } },
+        },
+        {
+          source: ticketPageDoc.raw,
+          selection: ticketPageSel,
+          variables: { id: 't-9' },
+          expected: {
+            ticket: {
+              id: 't-9',
+              ' $fragments': { TicketTitle: { parent: 'Ticket:t-9', variables: {} } },
+            },
+          },
+        },
+      ];
+
+      for (const entry of cases) {
+        const response = graphqlSync({
+          schema: executableSchema,
+          source: entry.source,
+          rootValue,
+          variableValues: entry.variables,
+        });
+        expect(response.errors).toBeUndefined();
+        const data: Record<string, unknown> = { ...response.data };
+        expect(cache.detectPayloadOmissions(entry.selection, data, entry.variables, null)).toEqual(
+          [],
+        );
+        cache.write({ selection: entry.selection, data, variables: entry.variables });
+        const read = cache.read<Record<string, unknown>>({
+          selection: entry.selection,
+          parent: '_ROOT_',
+          variables: entry.variables,
+        });
+        expect(read.partial).toBe(false);
+        expect(read.data).toEqual(entry.expected);
+      }
     } finally {
       await compiled.dispose();
     }
