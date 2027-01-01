@@ -241,13 +241,22 @@ export async function runConfig(
     state.warn = (message) => {
       warnings.push(message);
     };
+    const envOwnedDefines: Record<string, ReadonlySet<string>> = {};
+    if (userConfig.environments !== undefined) {
+      for (const [envName, envConfig] of Object.entries(userConfig.environments)) {
+        if (envConfig?.define !== undefined) {
+          envOwnedDefines[envName] = new Set(Object.keys(envConfig.define));
+        }
+      }
+    }
     try {
       await prepare(state);
       state.buildPreparation = {
         status: 'ready',
         root: state.root,
         warnings,
-        injectedDefines: [],
+        injectedDefines: {},
+        envOwnedDefines,
       };
     } catch (error) {
       state.buildPreparation = { status: 'failed', root: state.root, warnings, error };
@@ -261,12 +270,11 @@ export async function runConfig(
         option: state.options.capabilities,
         existingDefine: userConfig.define,
       });
-      const defineKeys = Object.keys(resolvedDefines);
-      if (defineKeys.length > 0) {
+      if (Object.keys(resolvedDefines).length > 0) {
         define = resolvedDefines;
         state.buildPreparation = {
           ...state.buildPreparation,
-          injectedDefines: defineKeys,
+          injectedDefines: resolvedDefines,
         };
       }
     }
@@ -309,17 +317,22 @@ export async function runConfigResolved(
   );
   const resolvedRoot = resolve(config.root);
   if (state.buildPreparation.status === 'ready' && state.buildPreparation.root !== resolvedRoot) {
-    const staleKeys = state.buildPreparation.injectedDefines;
+    const staleEntries = Object.entries(state.buildPreparation.injectedDefines);
     if (config.define !== undefined) {
-      for (const key of staleKeys) {
-        Reflect.deleteProperty(config.define, key);
+      for (const [key, injectedValue] of staleEntries) {
+        if (config.define[key] === injectedValue) {
+          Reflect.deleteProperty(config.define, key);
+        }
       }
     }
     if (config.environments !== undefined) {
-      for (const envConfig of Object.values(config.environments)) {
+      for (const [envName, envConfig] of Object.entries(config.environments)) {
         if (envConfig?.define !== undefined) {
-          for (const key of staleKeys) {
-            Reflect.deleteProperty(envConfig.define, key);
+          const owned = state.buildPreparation.envOwnedDefines[envName];
+          for (const [key, injectedValue] of staleEntries) {
+            if (!owned?.has(key) && envConfig.define[key] === injectedValue) {
+              Reflect.deleteProperty(envConfig.define, key);
+            }
           }
         }
       }

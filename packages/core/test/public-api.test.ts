@@ -64,6 +64,7 @@ const VALUES = [
   'hasDocumentExtension',
   'isMultiClient',
   'hasErrors',
+  'hasRuntimeModuleImport',
   'hashDocument',
   'loadConfig',
   'loadNativeModule',

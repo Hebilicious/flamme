@@ -38,6 +38,10 @@ export interface UserConfigLike {
   readonly build?: { readonly ssr?: boolean | string };
   /** User-supplied compile-time defines, preserved over compiler-detected defaults. */
   readonly define?: Readonly<Record<string, unknown>>;
+  /** User-supplied Vite 6+/8 per-environment configs, used to preserve environment-owned defines. */
+  readonly environments?: Readonly<
+    Record<string, { readonly define?: Readonly<Record<string, unknown>> } | undefined>
+  >;
 }
 
 /** The slice of Vite's `ConfigEnv` the `config` hook reads. */

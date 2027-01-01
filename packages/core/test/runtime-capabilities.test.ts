@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_PROJECT_RUNTIME_CAPABILITIES,
+  hasRuntimeModuleImport,
   mergeProjectRuntimeCapabilities,
   parseRuntimeCapabilities,
 } from '../src/index.js';
@@ -198,5 +199,64 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
       defer: true,
       required: true,
     });
+  });
+
+  it('detects real runtime module imports while ignoring comments, strings, types, and concatenated dynamic imports', () => {
+    const specs = new Set(['virtual:flamme/runtime', '$flamme', '$flamme/runtime']);
+
+    expect(
+      hasRuntimeModuleImport('src/ambient.d.ts', "import 'virtual:flamme/runtime';", specs),
+    ).toBe(false);
+    expect(
+      hasRuntimeModuleImport(
+        'src/main.ts',
+        [
+          "import type { RuntimeCapabilities } from 'virtual:flamme/runtime';",
+          "import { type ProjectRuntimeCapabilities } from 'virtual:flamme/runtime';",
+          "export type { RuntimeCapabilities as RC } from 'virtual:flamme/runtime';",
+          "type Caps = typeof import('virtual:flamme/runtime').capabilities;",
+          "type Mod = import('virtual:flamme/runtime');",
+          "// import('virtual:flamme/runtime')",
+          'const text = "import(\'virtual:flamme/runtime\')";',
+          "const dynamicRoutes = (s: string) => import('$flamme' + s);",
+          'export { text, dynamicRoutes };',
+          'export type { Caps, Mod, ProjectRuntimeCapabilities };',
+        ].join('\n'),
+        specs,
+      ),
+    ).toBe(false);
+
+    expect(
+      hasRuntimeModuleImport(
+        'src/a.ts',
+        "import {\n  cacheKeys,\n  defaultKeys,\n} from 'virtual:flamme/runtime';",
+        specs,
+      ),
+    ).toBe(true);
+    expect(hasRuntimeModuleImport('src/b.ts', "import 'virtual:flamme/runtime';", specs)).toBe(true);
+    expect(
+      hasRuntimeModuleImport('src/c.ts', "export { cacheKeys } from '$flamme/runtime';", specs),
+    ).toBe(true);
+    expect(
+      hasRuntimeModuleImport(
+        'src/d.ts',
+        "export const load = () => import('virtual:flamme/runtime', { with: {} });",
+        specs,
+      ),
+    ).toBe(true);
+    expect(
+      hasRuntimeModuleImport(
+        'src/App.vue',
+        "<script setup lang=\"ts\">\nimport { cacheKeys } from 'virtual:flamme/runtime';\n</script>\n<template><div /></template>",
+        specs,
+      ),
+    ).toBe(true);
+    expect(
+      hasRuntimeModuleImport(
+        'src/TypeOnly.vue',
+        "<script setup lang=\"ts\">\nimport type { RuntimeCapabilities } from 'virtual:flamme/runtime';\n</script>\n<template><div /></template>",
+        specs,
+      ),
+    ).toBe(false);
   });
 });

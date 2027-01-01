@@ -648,10 +648,15 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
           'src/main.ts': [
             "import { Client, isPending } from '@flamme-graphql/runtime';",
             "import type { RuntimeCapabilities } from 'virtual:flamme/runtime';",
+            "import { type ProjectRuntimeCapabilities } from 'virtual:flamme/runtime';",
+            "type Caps = typeof import('virtual:flamme/runtime').capabilities;",
+            "type Manifest = import('virtual:flamme/runtime').ProjectRuntimeCapabilities;",
             '// import("virtual:flamme/runtime")',
             'export async function runProbe() {',
             '  const example = "import(\'virtual:flamme/runtime\')";',
             '  const unusedType: RuntimeCapabilities | undefined = undefined;',
+            '  const unusedProjectType: ProjectRuntimeCapabilities | Caps | Manifest | undefined = undefined;',
+            "  const dynamicRoutes = (suffix: string) => import(/* @vite-ignore */ '$flamme' + suffix).catch(() => null);",
             '  const client = new Client({',
             "    fetch: async () => ({ data: { user: { id: '1', name: 'Direct' } } }),",
             '  });',
@@ -663,7 +668,7 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             '    },',
             '    loading: true,',
             '  }).data;',
-            '  return { example, hasType: unusedType === undefined, loadingWorked: isPending(frame?.name) };',
+            '  return { example, hasType: unusedType === undefined && unusedProjectType === undefined, hasRoutesFn: typeof dynamicRoutes === "function", loadingWorked: isPending(frame?.name) };',
             '}',
           ].join('\n'),
         },
@@ -675,6 +680,7 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
       expect(await callProbe(mod, 'runProbe')).toEqual({
         example: "import('virtual:flamme/runtime')",
         hasType: true,
+        hasRoutesFn: true,
         loadingWorked: true,
       });
     });
@@ -715,6 +721,30 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
             "import UserQuery from './UserQuery.gql';",
             'Reflect.set(globalThis, "__flammePkgHydrate", () => createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys }).query(UserQuery, { variables: { id: "1" } }));',
+          ].join('\n'),
+        },
+      });
+      expect(stats.eagerModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBeGreaterThan(
+        0,
+      );
+    });
+
+    await withProdDir('flamme-flm316-local-first-', async (dir) => {
+      const stats = await buildSpaFixture({
+        dir,
+        files: {
+          'schema.graphql': BASE_SCHEMA,
+          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+          'src/local-wrapper.ts': 'export function createLocalFirst(client: unknown) { return client; }\n',
+          'src/main.ts': [
+            "import { createClient } from '@flamme-graphql/runtime';",
+            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
+            "import { createLocalFirst } from './local-wrapper.ts';",
+            "import UserQuery from './UserQuery.gql';",
+            'Reflect.set(globalThis, "__flammeLocalFirst", () => {',
+            '  const client = createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys });',
+            '  return [createLocalFirst(client), client.query(UserQuery, { variables: { id: "1" } })];',
+            '});',
           ].join('\n'),
         },
       });
@@ -776,6 +806,7 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             "import { createClient, isPending } from '@flamme-graphql/runtime';",
             "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
             "import UserQuery from './UserQuery.gql';",
+            'declare const FLAMME_CAP_REQUIRED: boolean | undefined;',
             'export async function runProbe() {',
             '  const client = createClient({',
             "    fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),",
@@ -783,7 +814,8 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             '    defaultKeys,',
             '  });',
             "  const frame = client.cache.read<{ user?: { name?: unknown } }>({ selection: UserQuery.selection, variables: { id: '1' }, loading: true }).data;",
-            '  return { loadingWorked: isPending(frame?.user?.name) };',
+            "  const preservedRequired = typeof FLAMME_CAP_REQUIRED !== 'undefined' && FLAMME_CAP_REQUIRED === false;",
+            '  return { loadingWorked: isPending(frame?.user?.name), preservedRequired };',
             '}',
           ].join('\n'),
           'utf8',
@@ -796,7 +828,10 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
           mode: 'production',
           environments: {
             client: {
-              define: { __CUSTOM_CLIENT_ENV__: '"yes"' },
+              define: {
+                __CUSTOM_CLIENT_ENV__: '"yes"',
+                FLAMME_CAP_REQUIRED: 'false',
+              },
             },
           },
           plugins: [
@@ -843,7 +878,10 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
         const mod: unknown = await import(
           pathToFileURL(join(dirB, 'dist', entryChunk.fileName)).href
         );
-        expect(await callProbe(mod, 'runProbe')).toEqual({ loadingWorked: true });
+        expect(await callProbe(mod, 'runProbe')).toEqual({
+          loadingWorked: true,
+          preservedRequired: true,
+        });
       });
     });
   }, 30_000);

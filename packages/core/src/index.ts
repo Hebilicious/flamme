@@ -96,6 +96,7 @@ export { COMPILER_VERSION as version, emitTsconfig } from './generated.js';
 export {
   EMPTY_PROJECT_RUNTIME_CAPABILITIES,
   PROJECT_RUNTIME_CAPABILITY_KEYS,
+  hasRuntimeModuleImport,
   mergeProjectRuntimeCapabilities,
   parseRuntimeCapabilities,
   type ProjectRuntimeCapabilities,

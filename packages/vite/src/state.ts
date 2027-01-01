@@ -39,7 +39,8 @@ export type BuildPreparationState =
       readonly status: 'ready';
       readonly root: string;
       readonly warnings: readonly string[];
-      readonly injectedDefines: readonly string[];
+      readonly injectedDefines: Readonly<Record<string, string>>;
+      readonly envOwnedDefines: Readonly<Record<string, ReadonlySet<string>>>;
     }
   | {
       readonly status: 'failed';
