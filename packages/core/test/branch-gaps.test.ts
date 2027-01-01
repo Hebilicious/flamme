@@ -256,8 +256,8 @@ export const q = graphql\`query Typed { favorites { id } }\`
     });
     expect(result.diagnostics).toEqual([]);
     const raw = result.artifacts[0]?.raw ?? '';
-    expect(raw).toContain('... on Thing {');
-    expect(raw).toContain('... {');
+    expect(raw).toContain('... on Thing{');
+    expect(raw).toContain('...{');
     expect(raw).toContain('code');
   });
 
@@ -296,6 +296,6 @@ export const q = graphql\`query Typed { favorites { id } }\`
     const result = await compile({ 'src/W.gql': 'subscription Watch { tick }' });
     expect(result.diagnostics).toEqual([]);
     expect(result.artifacts[0]?.kind).toBe('subscription');
-    expect(result.artifacts[0]?.raw).toContain('subscription Watch {');
+    expect(result.artifacts[0]?.raw).toContain('subscription Watch{');
   });
 });

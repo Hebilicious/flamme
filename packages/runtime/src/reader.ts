@@ -256,7 +256,7 @@ export function resolveExposedData<TData>(options: {
     const nextRetained = !read.partial && read.data !== null && !optimistic ? read.data : retained;
     return { data: read.data, nextRetained };
   }
-  if ((read.optimisticTouched ?? optimistic) && read.missingField !== undefined && DEV) {
+  if (DEV && (read.optimisticTouched ?? optimistic) && read.missingField !== undefined) {
     const field = read.missingField;
     devWarn(
       `An optimistic update for "${artifactName}" omitted field "${field}" which is not cached; holding back the incomplete value until the server answers.`,

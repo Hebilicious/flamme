@@ -2912,6 +2912,7 @@ struct PrintOptions {
     depth: usize,
     source_order: bool,
     fragment_definition: bool,
+    inline_fragment: bool,
 }
 
 /// One entry of a printed selection set.
@@ -2952,7 +2953,7 @@ pub fn print_raw(
                 false,
             ));
         }
-        return format!("{}\n", parts.join("\n\n"));
+        return parts.join("");
     }
     let mut parts = vec![print_definition(definition, &state, source_order)];
     for name in transitive_spreads_from_docs(definition, documents, index) {
@@ -2964,7 +2965,7 @@ pub fn print_raw(
             ));
         }
     }
-    format!("{}\n", parts.join("\n\n"))
+    parts.join("")
 }
 
 /// Transitive spreads computed directly from `documents` so stripped client-mode `@defer` spreads
@@ -3006,6 +3007,38 @@ pub fn list_fragment_names<'a>(lists: impl Iterator<Item = &'a str>) -> Vec<Stri
         }
     }
     names
+}
+
+/// Prints a fragment's canonical sorted wire definition (`fragment Name on Type{...}`),
+/// matching what operations emit when they transitively reference it.
+pub(crate) fn print_fragment_wire_sdl(
+    document: &IrDocument,
+    schema: &SchemaIndex,
+    list_fragments: &[String],
+) -> Option<String> {
+    if document.kind != ArtifactKind::Fragment || !document.input.fields.is_empty() {
+        return None;
+    }
+    let definition = document.document.ast.definitions.first()?;
+    if matches!(
+        definition,
+        Definition::Fragment(fragment)
+            if fragment
+                .directives
+                .iter()
+                .any(|directive| directive.name.value == "arguments")
+    ) {
+        return None;
+    }
+    let empty = InjectedVariables::new();
+    let state = PrintState {
+        schema,
+        paginated: &[],
+        list_fragments: list_fragments.to_vec(),
+        injected_variables: &empty,
+        keep_compiler_directives: false,
+    };
+    Some(print_definition(definition, &state, false))
 }
 
 /// Prints a paginated fragment's internal clone (§3): the fragment's own text with
@@ -3066,9 +3099,10 @@ fn print_definition(definition: &Definition, state: &PrintState, source_order: b
             depth: 1,
             source_order,
             fragment_definition: is_fragment,
+            inline_fragment: false,
         },
     );
-    format!("{header} {{\n{body}\n}}")
+    format!("{header}{{{body}}}")
 }
 
 /// The artifact kind of an operation type.
@@ -3212,7 +3246,6 @@ fn print_selections(
     state: &PrintState,
     options: &PrintOptions,
 ) -> String {
-    let indent = "    ".repeat(options.depth);
     let mut entries: Vec<Entry> = Vec::new();
     let mut present: Vec<String> = Vec::new();
     let paginated_here = state
@@ -3257,6 +3290,7 @@ fn print_selections(
                         depth: options.depth + 1,
                         source_order: options.source_order,
                         fragment_definition: false,
+                        inline_fragment: true,
                     },
                 );
                 let head = format!(
@@ -3269,7 +3303,7 @@ fn print_selections(
                 );
                 entries.push(Entry {
                     name: condition.unwrap_or_default(),
-                    text: format!("{head} {{\n{inner}\n{indent}}}"),
+                    text: format!("{head}{{{inner}}}"),
                     spread: true,
                 });
             }
@@ -3297,14 +3331,10 @@ fn print_selections(
         }
     }
     if paginated_here && !present.iter().any(|name| name == "pageInfo") {
-        let inner = ["__typename", "endCursor", "hasNextPage", "hasPreviousPage", "startCursor"]
-            .iter()
-            .map(|name| format!("{}{}", "    ".repeat(options.depth + 1), name))
-            .collect::<Vec<String>>()
-            .join("\n");
         entries.push(Entry {
             name: "pageInfo".to_string(),
-            text: format!("pageInfo {{\n{inner}\n{indent}}}"),
+            text: "pageInfo{__typename endCursor hasNextPage hasPreviousPage startCursor}"
+                .to_string(),
             spread: false,
         });
     }
@@ -3318,35 +3348,35 @@ fn print_selections(
                     TypeNode::Named(_) => break,
                 }
             }
-            let one = "    ".repeat(options.depth + 1);
-            let two = "    ".repeat(options.depth + 2);
             let node_type = state.schema.field_type(named_type_of(element), "node");
             let node = match node_type {
                 None => String::new(),
                 Some(node_type) => {
                     let node_name = named_type_of(node_type);
-                    let keys = state
-                        .schema
-                        .key_fields_for_type(node_name)
-                        .iter()
-                        .filter(|name| state.schema.field_type(node_name, name).is_some())
-                        .cloned()
-                        .collect::<Vec<String>>();
-                    let mut inner: Vec<String> = vec![TYPENAME.to_string()];
-                    inner.extend(keys);
-                    let body = inner
-                        .iter()
-                        .map(|name| format!("{two}{name}"))
-                        .collect::<Vec<String>>()
-                        .join("\n");
-                    format!("\n{one}node {{\n{body}\n{one}}}")
+                    let mut inner: Vec<&str> = vec![TYPENAME];
+                    inner.extend(leaf_key_fields(state.schema, node_name));
+                    format!(" node{{{}}}", inner.join(" "))
                 }
             };
             entries.push(Entry {
                 name: "edges".to_string(),
-                text: format!("edges {{\n{one}{TYPENAME}{node}\n{indent}}}"),
+                text: format!("edges{{{TYPENAME}{node}}}"),
                 spread: false,
             });
+        }
+    }
+    if !state.keep_compiler_directives
+        && !options.inline_fragment
+        && (!options.path.is_empty() || options.fragment_definition)
+    {
+        for name in leaf_key_fields(state.schema, &options.parent_type) {
+            if present.iter().any(|existing| existing == name)
+                || selection_set_has_field(selection_set, name)
+            {
+                continue;
+            }
+            entries.push(Entry { name: name.to_string(), text: name.to_string(), spread: false });
+            present.push(name.to_string());
         }
     }
     if !present.iter().any(|name| name == TYPENAME)
@@ -3360,7 +3390,14 @@ fn print_selections(
     }
 
     let ordered = if options.source_order { entries } else { sort_entries(entries) };
-    ordered.iter().map(|entry| format!("{indent}{}", entry.text)).collect::<Vec<String>>().join("\n")
+    let mut out = String::new();
+    for entry in &ordered {
+        if !out.is_empty() && !out.ends_with('}') && !entry.text.starts_with("...") {
+            out.push(' ');
+        }
+        out.push_str(&entry.text);
+    }
+    out
 }
 
 /// Operations print sorted with `__typename` first and spreads last (§4.6).
@@ -3426,9 +3463,33 @@ fn print_field(
             depth: options.depth + 1,
             source_order: options.source_order,
             fragment_definition: false,
+            inline_fragment: false,
         },
     );
-    format!("{head} {{\n{inner}\n{}}}", "    ".repeat(options.depth))
+    format!("{head}{{{inner}}}")
+}
+
+/// Leaf key fields declared on `type_name` that can be injected into wire selections.
+fn leaf_key_fields<'a>(schema: &'a SchemaIndex, type_name: &str) -> Vec<&'a str> {
+    schema
+        .key_fields_for_type(type_name)
+        .iter()
+        .filter(|name| {
+            schema
+                .field_type(type_name, name)
+                .is_some_and(|field_type| schema.is_leaf(named_type_of(field_type)))
+        })
+        .map(String::as_str)
+        .collect()
+}
+
+/// True when `selection_set` already selects `name` directly or inside an inline fragment.
+fn selection_set_has_field(selection_set: &SelectionSet, name: &str) -> bool {
+    selection_set.selections.iter().any(|selection| match selection {
+        Selection::Field(field) => field.response_key() == name,
+        Selection::InlineFragment(inline) => selection_set_has_field(&inline.selection_set, name),
+        Selection::FragmentSpread(_) => false,
+    })
 }
 
 /// A fragment spread without its compiler-only directives.
@@ -3551,5 +3612,172 @@ mod tests {
             entry.0.to_string()
         });
         assert_eq!(deduped, vec![("a", 3), ("b", 2)]);
+    }
+
+    #[test]
+    fn print_selections_injects_missing_leaf_key_fields_matching_inject_keys() {
+        use crate::config::{RustConfig, TypeConfig};
+        use crate::extract::SourceFile;
+        use crate::request::{CompileOptions, CompileRequest, SchemaInput};
+
+        let mut config = RustConfig::default();
+        config.types.insert(
+            "Singleton".to_string(),
+            TypeConfig { keys: Some(vec![TYPENAME.to_string()]), ..Default::default() },
+        );
+        let schema_sdl = r#"
+            interface Node { id: ID! }
+            type Query {
+                id: ID!
+                node(id: ID!): Node
+                systemState: SystemState!
+                article: Article!
+                composite: Composite!
+                embedded: Embedded!
+                singleton: Singleton!
+            }
+            type Mutation {
+                translateArticle(text: String!): TranslatePayload!
+            }
+            type SystemState implements Node { id: ID! status: String! }
+            type Article @key(fields: ["slug"]) { slug: String! title: String! }
+            type Composite @key(fields: ["orgId", "number"]) { orgId: ID! number: Int! label: String! }
+            type Embedded { note: String! }
+            type Singleton { version: String! }
+            type TranslatePayload { article: SystemState! }
+        "#;
+        let query_source = r#"
+            query StatusQuery {
+                systemState {
+                    status
+                    ... on SystemState {
+                        status
+                    }
+                }
+                aliased: systemState {
+                    stateId: id
+                    status
+                }
+                article { title }
+                composite { orgId label }
+                embedded { note }
+                singleton { version }
+                spreadState: systemState { ...StateStatus }
+                nodeWithInlineKey: node(id: "1") {
+                    ... on SystemState {
+                        id
+                        status
+                    }
+                }
+                nodeWithoutKey: node(id: "2") {
+                    ... on SystemState {
+                        status
+                    }
+                }
+            }
+        "#;
+        let mutation_source = r#"
+            mutation Translate($text: String!) {
+                translateArticle(text: $text) {
+                    article { status }
+                }
+            }
+        "#;
+        let fragment_source = r#"
+            fragment StateStatus on SystemState {
+                status
+            }
+        "#;
+        let make_file = |relative: &str, text: &str| SourceFile {
+            absolute: format!("/project/{relative}"),
+            relative: relative.to_string(),
+            text: text.to_string(),
+            size: text.len() as u64,
+            mtime_ms: 0.0,
+        };
+        let response = crate::compile(&CompileRequest {
+            route_documents: None,
+            config,
+            schema: SchemaInput {
+                sdl: schema_sdl.to_string(),
+                file: "/project/schema.graphql".to_string(),
+            },
+            files: Some(vec![
+                make_file("src/StatusQuery.gql", query_source),
+                make_file("src/Translate.gql", mutation_source),
+                make_file("src/StateStatus.gql", fragment_source),
+            ]),
+            options: CompileOptions {
+                check: false,
+                persisted: false,
+                files: None,
+                include_ir: true,
+                save_cache: false,
+            },
+            persisted_committed: None,
+            persisted_path: None,
+            cache: None,
+            sources: None,
+        });
+        assert!(
+            response.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            response.diagnostics
+        );
+        let ir = response.ir_documents.as_ref().expect("ir_documents");
+        let status_query = ir.iter().find(|doc| doc.name == "StatusQuery").expect("StatusQuery");
+        let translate = ir.iter().find(|doc| doc.name == "Translate").expect("Translate");
+        let fragment = ir.iter().find(|doc| doc.name == "StateStatus").expect("StateStatus");
+        let fragment_file = response
+            .files
+            .iter()
+            .find(|file| file.path == "artifacts/StateStatus.ts")
+            .expect("StateStatus artifact");
+
+        assert_eq!(
+            status_query.raw,
+            "query StatusQuery{aliased: systemState{__typename id stateId: id status}article{__typename slug title}composite{__typename label number orgId}embedded{__typename note}nodeWithInlineKey: node(id: \"1\"){__typename... on SystemState{__typename id status}}nodeWithoutKey: node(id: \"2\"){__typename id... on SystemState{__typename status}}singleton{__typename version}spreadState: systemState{__typename id...StateStatus}systemState{__typename id status... on SystemState{__typename status}}}fragment StateStatus on SystemState{__typename id status}"
+        );
+        assert_eq!(
+            translate.raw,
+            "mutation Translate($text: String!){translateArticle(text: $text){__typename article{__typename id status}}}"
+        );
+        assert!(
+            fragment.raw.contains("id"),
+            "fragment raw must include injected id: {}",
+            fragment.raw
+        );
+        assert!(
+            fragment_file
+                .contents
+                .contains("export const _r = \"fragment StateStatus on SystemState{__typename id status}\""),
+            "fragment _r must include injected id: {}",
+            fragment_file.contents
+        );
+
+        let field_has = |selection: &SubscriptionSelection, parent: &str, key: &str| {
+            selection
+                .fields
+                .get(parent)
+                .and_then(|spec| spec.selection.as_ref())
+                .is_some_and(|child| child.fields.contains_key(key))
+        };
+        assert!(!status_query.selection.fields.contains_key("id"));
+        assert!(field_has(&status_query.selection, "systemState", "id"));
+        assert!(field_has(&status_query.selection, "aliased", "id"));
+        assert!(field_has(&status_query.selection, "article", "slug"));
+        assert!(field_has(&status_query.selection, "composite", "number"));
+        assert!(!field_has(&status_query.selection, "embedded", "id"));
+        assert!(!field_has(&status_query.selection, "singleton", "id"));
+        assert!(!field_has(&status_query.selection, "nodeWithInlineKey", "id"));
+        assert!(field_has(&status_query.selection, "nodeWithoutKey", "id"));
+        let translate_article = translate
+            .selection
+            .fields
+            .get("translateArticle")
+            .and_then(|spec| spec.selection.as_ref())
+            .expect("translateArticle selection");
+        assert!(field_has(translate_article, "article", "id"));
+        assert!(fragment.selection.fields.contains_key("id"));
     }
 }

@@ -20,7 +20,18 @@ export function loadGraphQL(): typeof GraphQL {
   return cached;
 }
 
+type CompatParseOptions = NonNullable<Parameters<typeof GraphQL.parse>[1]> & {
+  readonly allowLegacyFragmentVariables?: boolean;
+  readonly experimentalFragmentVariables?: boolean;
+};
+
+const PARSE_OPTIONS: CompatParseOptions = {
+  experimentalFragmentArguments: true,
+  allowLegacyFragmentVariables: true,
+  experimentalFragmentVariables: true,
+};
+
 /** Parses one GraphQL document with fragment arguments enabled, loading `graphql` lazily. */
 export function parseGraphQL(source: string): DocumentNode {
-  return loadGraphQL().parse(source, { experimentalFragmentArguments: true });
+  return loadGraphQL().parse(source, PARSE_OPTIONS);
 }

@@ -616,10 +616,10 @@ fn a_nodes_only_connection_gets_the_edges_tree_injected() {
 
     let raw = &document.raw;
     assert!(
-        raw.contains("edges {"),
+        raw.contains("edges{"),
         "the injected edges are in `raw`: {raw}"
     );
-    assert!(raw.contains("nodes {"), "the user's selection stays: {raw}");
+    assert!(raw.contains("nodes{"), "the user's selection stays: {raw}");
     assert!(!raw.contains("@paginate"), "the directive is stripped: {raw}");
 }
 
@@ -631,12 +631,12 @@ fn a_connection_that_selects_edges_is_left_alone() {
     );
     let raw = &document.raw;
     assert_eq!(
-        raw.matches("edges {").count(),
+        raw.matches("edges{").count(),
         1,
         "exactly one edges selection: {raw}"
     );
     assert_eq!(
-        raw.matches("pageInfo {").count(),
+        raw.matches("pageInfo{").count(),
         1,
         "exactly one pageInfo selection: {raw}"
     );

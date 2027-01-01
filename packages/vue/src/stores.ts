@@ -18,6 +18,16 @@ import type {
 
 import { storeKey } from './keys.js';
 
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
+
 /** State machine governing `StoreEntry.pendingFetch` across frame-0 send scheduling and store settlement. */
 export type PendingFetchState = 'idle' | 'starting' | 'active';
 
@@ -29,6 +39,8 @@ export interface StoreEntry<TData> {
   readonly key: string;
   /** Live composables holding this entry. */
   refs: number;
+  /** Live eligibility predicates evaluated synchronously before any automatic background refetch. */
+  readonly autoFetchGuards: Set<() => boolean>;
   /** `true` once the initial `send` has been issued, so two mounts make one request. */
   started: boolean;
   /** `true` while a tracked network send is in flight for this entry. */
@@ -98,10 +110,19 @@ export function acquireStore<TData>(
     existing.refs += 1;
     return asTyped<TData>(existing);
   }
+  const autoFetchGuards = new Set<() => boolean>();
   const store = client.observe<TData>({
     artifact,
     variables,
     initialValue: seed,
+    enabled: () => {
+      for (const guard of autoFetchGuards) {
+        if (guard()) {
+          return true;
+        }
+      }
+      return false;
+    },
     refetchOnFocus: false,
     refetchOnReconnect: false,
   });
@@ -109,12 +130,13 @@ export function acquireStore<TData>(
     store,
     key,
     refs: 1,
+    autoFetchGuards,
     started: false,
     pendingFetch: shallowRef(false),
     pendingState: 'idle',
     pendingGeneration: 0,
   };
-  if ((import.meta as ImportMeta & { readonly env?: { readonly DEV?: boolean } }).env?.DEV) {
+  if (DEV) {
     storeMeta.set(entry, { artifactName: artifact.name, artifactKind: artifact.kind });
   }
   registry.set(key, entry);

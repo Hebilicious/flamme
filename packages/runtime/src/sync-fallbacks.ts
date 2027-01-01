@@ -4,15 +4,17 @@
  * them out completely in SPA production builds and keeps the underlying optional subsystems in
  * lazy chunks (or 0 bytes when unused).
  */
-import { ListManager } from './cache/lists.js';
+import * as lists from './cache/lists.js';
 import * as pages from './cache/pages.js';
 import { DeferredOccurrenceTracker } from './deferred-tracker.js';
+import { cacheDeferredState } from './incremental.js';
 import * as incrementalRunner from './incremental-runner.js';
 import * as missing from './missing.js';
+import * as optimistic from './optimistic.js';
 import { createSsrDeferredStream } from './ssr-stream.js';
 
-export function syncListManagerCtor(): typeof ListManager {
-  return ListManager;
+export function syncListsModule(): typeof lists {
+  return lists;
 }
 
 export function syncPagesModule(): typeof pages {
@@ -31,4 +33,11 @@ export function syncDeferredTrackerCtor(): typeof DeferredOccurrenceTracker {
   return DeferredOccurrenceTracker;
 }
 
-export { createSsrDeferredStream as syncCreateSsrDeferredStream };
+export function syncOptimisticModule(): typeof optimistic {
+  return optimistic;
+}
+
+export {
+  cacheDeferredState as syncCacheDeferredState,
+  createSsrDeferredStream as syncCreateSsrDeferredStream,
+};

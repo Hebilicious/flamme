@@ -139,6 +139,20 @@ export interface ClientAmbientDeclaration {
   readonly imported: boolean;
 }
 
+/** One non-content-mapped fragment registered in the global `FlammeFragmentRegistry`. */
+export interface ClientFragmentRegistryDeclaration {
+  /** The client the fragment belongs to. */
+  readonly client: string;
+  /** The fragment's artifact name. */
+  readonly name: string;
+  /** The fragment's GraphQL owner type (`on <Owner>`). */
+  readonly owner: string;
+  /** The root-relative artifact module (`./<client>/artifacts/<Name>`). */
+  readonly modulePath: string;
+  /** True when `$data` can be used directly as the `inlined` registry view. */
+  readonly inlineData: boolean;
+}
+
 /** The merged `ambient.d.ts` plus the diagnostics its ambiguities produced. */
 export interface MergedAmbient {
   readonly contents: string;
@@ -178,7 +192,10 @@ function shortestUniqueSuffixes(paths: readonly string[]): readonly (string | un
   });
 }
 
-export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]): MergedAmbient {
+export function mergeAmbient(
+  declarations: readonly ClientAmbientDeclaration[],
+  fragmentRegistries: readonly ClientFragmentRegistryDeclaration[] = [],
+): MergedAmbient {
   const byBasename = new Map<string, ClientAmbientDeclaration[]>();
   for (const declaration of declarations) {
     const basename = declaration.filename.split('/').at(-1) ?? declaration.filename;
@@ -268,6 +285,33 @@ export function mergeAmbient(declarations: readonly ClientAmbientDeclaration[]):
           `\texport type ${item.name}$input = import('${item.modulePath}').${item.name}$input`,
         );
       }
+    }
+    lines.push('}');
+    lines.push('');
+  }
+  const sortedFragments = [...fragmentRegistries].toSorted((a, b) =>
+    a.client === b.client ? compareNames(a.name, b.name) : compareNames(a.client, b.client),
+  );
+  if (sortedFragments.length > 0) {
+    lines.push('interface FlammeFragmentRegistry {');
+    for (const entry of sortedFragments) {
+      const entryKey = JSON.stringify(`${entry.client}:${entry.name}`);
+      const owner = JSON.stringify(entry.owner);
+      const moduleSpecifier = escapeSingleQuoted(entry.modulePath);
+      lines.push(`\treadonly ${entryKey}: {`);
+      lines.push(`\t\treadonly owner: ${owner};`);
+      lines.push(`\t\treadonly key: import('${moduleSpecifier}').${entry.name}$key;`);
+      lines.push(
+        `\t\treadonly spreads: import('${moduleSpecifier}').${entry.name}$key[' $fragments'];`,
+      );
+      lines.push(
+        `\t\treadonly nestedSpreads: Omit<import('${moduleSpecifier}').${entry.name}$key[' $fragments'], ${JSON.stringify(entry.name)}>;`,
+      );
+      if (entry.inlineData) {
+        lines.push(`\t\treadonly inlined: import('${moduleSpecifier}').${entry.name}$data;`);
+      }
+      lines.push(`\t\treadonly unmasked: import('${moduleSpecifier}').${entry.name}$unmasked;`);
+      lines.push('\t};');
     }
     lines.push('}');
     lines.push('');

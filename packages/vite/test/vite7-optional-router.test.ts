@@ -129,8 +129,13 @@ describe('Vite 7 fallback and optional @flamme-graphql/router', () => {
         },
         artifactId ?? '',
       );
-      expect(loadedArtifact).toContain('export default');
-      expect(loadedArtifact).not.toContain('import type');
+      expect(loadedArtifact).toMatchObject({ map: null, moduleSideEffects: false });
+      const artifactCode =
+        typeof loadedArtifact === 'object' && loadedArtifact !== null
+          ? loadedArtifact.code
+          : loadedArtifact;
+      expect(artifactCode).toContain('export default');
+      expect(artifactCode).not.toContain('import type');
       expect(esbuildCalls.length).toBeGreaterThanOrEqual(2);
       expect(esbuildCalls.every((call) => call.options?.loader === 'ts')).toBe(true);
     } finally {

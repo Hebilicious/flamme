@@ -7,9 +7,9 @@
  * A page request (`cacheParams.disableSubscriptions`) never commits cache data: it exists to load a
  * page into the cache, and the waiting document store hears about it through its subscription.
  */
-import type { Artifact, CachePolicy, DataSource, SubscriptionSelection } from '../artifact.js';
-import type { CacheLayer } from '../cache.js';
-import { ensureCacheLists, ensureCachePages } from '../cache/index.js';
+import type { Artifact, CachePolicy, DataSource } from '../artifact.js';
+import { ensureCacheLists } from '../cache/index.js';
+import { ensureCachePages } from '../cache/page-handlers.js';
 import { artifactHasLists } from '../cache/list-keys.js';
 import { isLoadingFrame } from '../loading.js';
 import { NetworkError } from '../errors.js';
@@ -148,8 +148,9 @@ export function cachePlugin(): ClientPlugin {
       const coveredByHydratedStream =
         read.hasData &&
         !read.stale &&
+        tracker !== null &&
         queryDeferred?.hasHydratedPending === true &&
-        isCoveredByPendingDeferred(
+        tracker.isCoveredByPendingDeferred(
           client.cache,
           ctx.artifact,
           ctx.variables,
@@ -467,58 +468,4 @@ function frameCleared(data: unknown): Partial<{ data: null; partial: boolean }> 
 /** The artifact-level `@cache(partial:)` / `config.partial` a caller can read without a request. */
 export function partialAllowed(artifact: Artifact, configured: boolean): boolean {
   return artifact.partial ?? configured;
-}
-
-/** `true` when removing fields/fragments under `pendingLabels` leaves a complete cached read. */
-function isCoveredByPendingDeferred(
-  cache: Parameters<typeof readDocument>[0],
-  artifact: Artifact,
-  variables: Readonly<Record<string, unknown>>,
-  pendingLabels: ReadonlySet<string>,
-  layer: CacheLayer | undefined,
-): boolean {
-  if (pendingLabels.size === 0) {
-    return false;
-  }
-  const pruned = pruneDeferredSelection(artifact.selection, pendingLabels);
-  const check = readDocument<unknown>(
-    cache,
-    { ...artifact, selection: pruned },
-    variables,
-    layer === undefined ? undefined : { layer },
-  );
-  return check.hasData && !check.fetchPartial && !check.stale;
-}
-
-function pruneDeferredSelection(
-  selection: SubscriptionSelection,
-  pendingLabels: ReadonlySet<string>,
-): SubscriptionSelection {
-  const fields =
-    selection.fields === undefined
-      ? undefined
-      : Object.fromEntries(
-          Object.entries(selection.fields)
-            .filter(
-              ([, field]) => field.defer === undefined || !pendingLabels.has(field.defer.label),
-            )
-            .map(([key, field]) => [
-              key,
-              field.selection === undefined
-                ? field
-                : { ...field, selection: pruneDeferredSelection(field.selection, pendingLabels) },
-            ]),
-        );
-  const fragments =
-    selection.fragments === undefined
-      ? undefined
-      : Object.fromEntries(
-          Object.entries(selection.fragments).filter(
-            ([, frag]) => frag.defer === undefined || !pendingLabels.has(frag.defer.label),
-          ),
-        );
-  return {
-    ...(fields === undefined ? {} : { fields }),
-    ...(fragments === undefined ? {} : { fragments }),
-  };
 }

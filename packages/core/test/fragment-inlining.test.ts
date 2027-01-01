@@ -128,7 +128,7 @@ describe('fragment field inlining', () => {
     expect(species.selection?.fields?.['id']).toMatchObject({ visible: true });
     const artifact = queryArtifact(result);
     expect(artifact.raw).toContain('...SpeciesInfo');
-    expect(artifact.raw.slice(0, artifact.raw.indexOf('\n\nfragment '))).not.toContain('sprites');
+    expect(artifact.raw.slice(0, artifact.raw.indexOf('fragment '))).not.toContain('sprites');
   });
 
   it.each([
@@ -352,9 +352,7 @@ it('prints a sole leaf spread directly without changing its masked selection or 
   const original = queryArtifact(await compile(sources));
   const compact = queryArtifact(await compile(sources, { inlineLeafFragments: true }));
   expect(compact.selection).toEqual(original.selection);
-  expect(compact.raw).toContain(
-    'species(id: 1) {\n        __typename\n        id\n        name\n    }',
-  );
+  expect(compact.raw).toContain('species(id: 1){__typename id name}');
   expect(compact.raw).toContain('...SpeciesInfo @include(if: $show)');
   expect(compact.raw).toContain('fragment SpeciesInfo on Species');
   expect(compact.hash).toBe(hashDocument(compact.raw));

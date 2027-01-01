@@ -19,7 +19,7 @@ use crate::js::JsObject;
 use crate::naming::{compare_names, is_identifier, json_string};
 use crate::persisted::{PERSISTED_ID_RULE, PERSISTED_MANIFEST_FILE, emit_persisted_manifest, persisted_id_map};
 use crate::props::{EmitPropsOptions, emit_props_module};
-use crate::schema::{SCHEMA_DIRECTIVE_DEFINITIONS, SchemaIndex};
+use crate::schema::{SCHEMA_DIRECTIVE_DEFINITIONS, SchemaIndex, SchemaTypeKind};
 
 /// Compiler version stamped into `manifest.json` and `runtime/index.ts`.
 pub const COMPILER_VERSION: &str = "0.0.0";
@@ -112,10 +112,17 @@ enum Lit {
     Obj(Vec<LitEntry>),
     /// An array.
     Arr(Vec<Lit>),
-    /// A `_sf([[base, mask], ...], own)` call sharing fragment selection fields.
-    SharedFields {
-        bases: Vec<(String, bool)>,
-        own: Box<Lit>,
+    /// A `_sel(fields[, extra])` call materializing compact field specs.
+    CompactSelection {
+        fields: Box<Lit>,
+        extra: Option<Box<Lit>>,
+    },
+    /// A `_sf([[base, flags], ...][, own[, extra]])` call sharing fragment selection fields.
+    /// `flags`: bit 0 = mask fields, bit 1 = omit top-level injected `__typename`.
+    SharedSelection {
+        bases: Vec<(String, u8)>,
+        own: Option<Box<Lit>>,
+        extra: Option<Box<Lit>>,
     },
 }
 
@@ -128,29 +135,6 @@ struct LitEntry {
     value: Lit,
     /// Emit a blank line before this entry (unless it is the first of its object).
     sep: bool,
-}
-
-/// Structural equality on artifact literals (ignores layout-only `sep` flags).
-fn lit_eq(left: &Lit, right: &Lit) -> bool {
-    match (left, right) {
-        (Lit::Raw(a), Lit::Raw(b)) | (Lit::Str(a), Lit::Str(b)) => a == b,
-        (Lit::Num(a), Lit::Num(b)) => a.to_bits() == b.to_bits(),
-        (Lit::Bool(a), Lit::Bool(b)) => a == b,
-        (Lit::Arr(a), Lit::Arr(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| lit_eq(x, y))
-        }
-        (Lit::Obj(a), Lit::Obj(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .zip(b.iter())
-                    .all(|(x, y)| x.key == y.key && lit_eq(&x.value, &y.value))
-        }
-        (
-            Lit::SharedFields { bases: ba, own: oa },
-            Lit::SharedFields { bases: bb, own: ob },
-        ) => ba == bb && lit_eq(oa, ob),
-        _ => false,
-    }
 }
 
 /// A raw literal.
@@ -242,20 +226,45 @@ fn serialize(lit: &Lit, depth: usize, out: &mut String) {
             }
             out.push('}');
         }
-        Lit::SharedFields { bases, own } => {
-            out.push_str("_sf([");
-            for (index, (binding, mask)) in bases.iter().enumerate() {
+        Lit::CompactSelection { fields, extra } => {
+            out.push_str("/* @__PURE__ */ _sel(");
+            serialize(fields, depth, out);
+            if let Some(extra) = extra {
+                out.push_str(", ");
+                serialize(extra, depth, out);
+            }
+            out.push(')');
+        }
+        Lit::SharedSelection { bases, own, extra } => {
+            out.push_str("/* @__PURE__ */ _sf([");
+            for (index, (binding, flags)) in bases.iter().enumerate() {
                 if index > 0 {
                     out.push_str(", ");
                 }
                 out.push('[');
                 out.push_str(binding);
                 out.push_str(", ");
-                out.push_str(if *mask { "true" } else { "false" });
+                out.push_str(&flags.to_string());
                 out.push(']');
             }
-            out.push_str("], ");
-            serialize(own, depth, out);
+            out.push(']');
+            match (own, extra) {
+                (Some(own), Some(extra)) => {
+                    out.push_str(", ");
+                    serialize(own, depth, out);
+                    out.push_str(", ");
+                    serialize(extra, depth, out);
+                }
+                (Some(own), None) => {
+                    out.push_str(", ");
+                    serialize(own, depth, out);
+                }
+                (None, Some(extra)) => {
+                    out.push_str(", undefined, ");
+                    serialize(extra, depth, out);
+                }
+                (None, None) => {}
+            }
             out.push(')');
         }
     }
@@ -423,9 +432,8 @@ fn exports_shared_selection(document: &IrDocument) -> bool {
 }
 
 struct SharedFragmentEntry {
-    field_keys: Vec<String>,
-    unmasked_fields: std::collections::HashMap<String, (Lit, usize)>,
-    masked_fields: std::collections::HashMap<String, (Lit, usize)>,
+    unmasked_fields: JsObject<FieldSpec>,
+    masked_fields: JsObject<FieldSpec>,
     transitive_spreads: std::collections::HashSet<String>,
     companions: std::collections::HashSet<String>,
 }
@@ -433,6 +441,424 @@ struct SharedFragmentEntry {
 struct SharedFragmentIndex {
     enabled: bool,
     fragments: std::collections::HashMap<String, SharedFragmentEntry>,
+    raw_chunks: std::collections::HashMap<String, String>,
+    shared_raw_fragments: std::collections::HashSet<String>,
+}
+
+/// Splits a GraphQL document into top-level definition slices, tagging fragment definitions by name.
+fn split_top_level_definitions(sdl: &str) -> Vec<(Option<String>, &str)> {
+    let bytes = sdl.as_bytes();
+    let len = bytes.len();
+    let mut parts = Vec::new();
+    let mut index = 0;
+    let mut start = 0;
+    let mut depth: usize = 0;
+    let mut seen_brace = false;
+    while index < len {
+        let byte = bytes[index];
+        if byte == b'"' {
+            if index + 2 < len && bytes[index + 1] == b'"' && bytes[index + 2] == b'"' {
+                index += 3;
+                while index < len {
+                    if bytes[index] == b'\\' && index + 3 < len && &bytes[index + 1..index + 4] == b"\"\"\"" {
+                        index += 4;
+                        continue;
+                    }
+                    if index + 2 < len && &bytes[index..index + 3] == b"\"\"\"" {
+                        index += 3;
+                        break;
+                    }
+                    index += 1;
+                }
+            } else {
+                index += 1;
+                while index < len {
+                    if bytes[index] == b'\\' && index + 1 < len {
+                        index += 2;
+                        continue;
+                    }
+                    if bytes[index] == b'"' {
+                        index += 1;
+                        break;
+                    }
+                    index += 1;
+                }
+            }
+            continue;
+        }
+        if byte == b'#' {
+            while index < len && bytes[index] != b'\n' {
+                index += 1;
+            }
+            continue;
+        }
+        if byte == b'{' {
+            depth += 1;
+            seen_brace = true;
+        } else if byte == b'}' && depth > 0 {
+            depth -= 1;
+            if depth == 0 && seen_brace {
+                let end = index + 1;
+                let slice = &sdl[start..end];
+                let trimmed = slice.trim_start();
+                let frag_name = trimmed.strip_prefix("fragment ").and_then(|rest| {
+                    let name = rest.split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_').next()?;
+                    (!name.is_empty()).then(|| name.to_string())
+                });
+                parts.push((frag_name, slice));
+                start = end;
+                seen_brace = false;
+            }
+        }
+        index += 1;
+    }
+    if start < len {
+        parts.push((None, &sdl[start..]));
+    }
+    parts
+}
+
+fn canonical_visible(spec: &FieldSpec) -> Option<bool> {
+    if is_injected_typename(spec) {
+        None
+    } else {
+        Some(spec.visible == Some(true))
+    }
+}
+
+fn same_field_meta(left: &FieldSpec, right: &FieldSpec) -> bool {
+    left.type_name == right.type_name
+        && left.modifiers == right.modifiers
+        && left.key_raw == right.key_raw
+        && (left.nullable == Some(true)) == (right.nullable == Some(true))
+        && left.required == right.required
+        && left.optimistic_key == right.optimistic_key
+        && left.abstract_ == right.abstract_
+        && left.abstract_has_required == right.abstract_has_required
+        && left.loading == right.loading
+        && left.list == right.list
+        && left.filters == right.filters
+        && left.pagination == right.pagination
+        && left.updates == right.updates
+        && left.directives == right.directives
+        && left.operations == right.operations
+        && left.defer == right.defer
+}
+
+fn field_scalar_meta_compatible(base: &FieldSpec, target: &FieldSpec) -> bool {
+    let base_vis = canonical_visible(base);
+    let target_vis = canonical_visible(target);
+    let visible_ok = base_vis == target_vis
+        || (base_vis != Some(true) && target_vis == Some(true))
+        || (base_vis.is_none() && target_vis == Some(false));
+    visible_ok && same_field_meta(base, target)
+}
+
+fn is_field_subset(base: &FieldSpec, target: &FieldSpec) -> bool {
+    if !field_scalar_meta_compatible(base, target) {
+        return false;
+    }
+    if let Some(base_sel) = &base.selection {
+        let Some(target_sel) = &target.selection else {
+            return false;
+        };
+        if !is_selection_subset(base_sel, target_sel) {
+            return false;
+        }
+    }
+    if let Some(base_abs) = &base.abstract_fields {
+        let Some(target_abs) = &target.abstract_fields else {
+            return false;
+        };
+        for (branch, base_branch) in base_abs.iter() {
+            let Some(target_branch) = target_abs.get(branch) else {
+                return false;
+            };
+            if !is_selection_subset(base_branch, target_branch) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn is_fields_subset_with_root(
+    base: &JsObject<FieldSpec>,
+    target: &JsObject<FieldSpec>,
+    allow_omit_typename: bool,
+) -> Option<bool> {
+    let mut omitted_typename = false;
+    for (key, base_field) in base.iter() {
+        let Some(target_field) = target.get(key) else {
+            if allow_omit_typename && key == "__typename" && is_injected_typename(base_field) {
+                omitted_typename = true;
+                continue;
+            }
+            return None;
+        };
+        if !is_field_subset(base_field, target_field) {
+            return None;
+        }
+    }
+    Some(omitted_typename)
+}
+
+fn is_selection_subset(base: &SubscriptionSelection, target: &SubscriptionSelection) -> bool {
+    if is_fields_subset_with_root(&base.fields, &target.fields, false).is_none() {
+        return false;
+    }
+    for (name, frag) in base.fragments.iter() {
+        if target.fragments.get(name) != Some(frag) {
+            return false;
+        }
+    }
+    for (name, alias) in base.fragment_aliases.iter() {
+        if target.fragment_aliases.get(name) != Some(alias) {
+            return false;
+        }
+    }
+    for (branch, base_branch) in base.abstract_fields.iter() {
+        let Some(target_branch) = target.abstract_fields.get(branch) else {
+            return false;
+        };
+        if !is_selection_subset(base_branch, target_branch) {
+            return false;
+        }
+    }
+    true
+}
+
+fn merge_field_spec(acc: &mut FieldSpec, incoming: &FieldSpec) {
+    let acc_vis = canonical_visible(acc);
+    let inc_vis = canonical_visible(incoming);
+    acc.visible = if acc_vis == Some(true) || inc_vis == Some(true) {
+        Some(true)
+    } else if acc_vis == Some(false) || inc_vis == Some(false) {
+        Some(false)
+    } else {
+        None
+    };
+    if let Some(inc_sel) = &incoming.selection {
+        match &mut acc.selection {
+            Some(acc_sel) => merge_selection_spec(acc_sel, inc_sel),
+            None => acc.selection = Some(inc_sel.clone()),
+        }
+    }
+    if let Some(inc_abs) = &incoming.abstract_fields {
+        match &mut acc.abstract_fields {
+            Some(acc_abs) => {
+                for (branch, inc_branch) in inc_abs.iter() {
+                    if let Some(existing) = acc_abs.get_mut(branch) {
+                        merge_selection_spec(existing, inc_branch);
+                    } else {
+                        acc_abs.insert(branch.to_string(), inc_branch.clone());
+                    }
+                }
+            }
+            None => acc.abstract_fields = Some(inc_abs.clone()),
+        }
+    }
+}
+
+fn merge_fields_spec_filtered(
+    acc: &mut JsObject<FieldSpec>,
+    incoming: &JsObject<FieldSpec>,
+    omit_typename: bool,
+) {
+    for (key, field) in incoming.iter() {
+        if omit_typename && key == "__typename" {
+            continue;
+        }
+        if let Some(existing) = acc.get_mut(key) {
+            merge_field_spec(existing, field);
+        } else {
+            acc.insert(key.to_string(), field.clone());
+        }
+    }
+}
+
+fn merge_fields_spec(acc: &mut JsObject<FieldSpec>, incoming: &JsObject<FieldSpec>) {
+    merge_fields_spec_filtered(acc, incoming, false);
+}
+
+fn merge_selection_spec(acc: &mut SubscriptionSelection, incoming: &SubscriptionSelection) {
+    merge_fields_spec(&mut acc.fields, &incoming.fields);
+    for (name, frag) in incoming.fragments.iter() {
+        acc.fragments.insert(name.to_string(), frag.clone());
+    }
+    for (name, alias) in incoming.fragment_aliases.iter() {
+        acc.fragment_aliases.insert(name.to_string(), alias.clone());
+    }
+    for (branch, inc_branch) in incoming.abstract_fields.iter() {
+        if let Some(existing) = acc.abstract_fields.get_mut(branch) {
+            merge_selection_spec(existing, inc_branch);
+        } else {
+            acc.abstract_fields.insert(branch.to_string(), inc_branch.clone());
+        }
+    }
+}
+
+fn field_specs_equal(left: &FieldSpec, right: &FieldSpec) -> bool {
+    canonical_visible(left) == canonical_visible(right)
+        && same_field_meta(left, right)
+        && match (&left.selection, &right.selection) {
+            (None, None) => true,
+            (Some(a), Some(b)) => selections_equal(a, b),
+            _ => false,
+        }
+        && match (&left.abstract_fields, &right.abstract_fields) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .all(|(k, v)| b.get(k).is_some_and(|bv| selections_equal(v, bv)))
+            }
+            _ => false,
+        }
+}
+
+fn selections_equal(left: &SubscriptionSelection, right: &SubscriptionSelection) -> bool {
+    left.fields.len() == right.fields.len()
+        && left
+            .fields
+            .iter()
+            .all(|(k, v)| right.fields.get(k).is_some_and(|rv| field_specs_equal(v, rv)))
+        && left.fragments == right.fragments
+        && left.fragment_aliases == right.fragment_aliases
+        && left.abstract_fields.len() == right.abstract_fields.len()
+        && left
+            .abstract_fields
+            .iter()
+            .all(|(k, v)| right.abstract_fields.get(k).is_some_and(|rv| selections_equal(v, rv)))
+}
+
+fn covered_field_nodes(effective: &FieldSpec, target: &FieldSpec) -> usize {
+    let mut count = usize::from(
+        !is_injected_typename(target) && canonical_visible(effective) == canonical_visible(target),
+    );
+    if let (Some(eff_sel), Some(target_sel)) = (&effective.selection, &target.selection) {
+        count += covered_selection_nodes(eff_sel, target_sel);
+    }
+    if let (Some(eff_abs), Some(target_abs)) = (&effective.abstract_fields, &target.abstract_fields)
+    {
+        for (branch, target_branch) in target_abs.iter() {
+            if let Some(eff_branch) = eff_abs.get(branch) {
+                count += covered_selection_nodes(eff_branch, target_branch);
+            }
+        }
+    }
+    count
+}
+
+fn covered_fields_nodes(
+    effective: &JsObject<FieldSpec>,
+    target: &JsObject<FieldSpec>,
+) -> usize {
+    let mut count = 0;
+    for (key, target_field) in target.iter() {
+        if let Some(eff_field) = effective.get(key) {
+            count += covered_field_nodes(eff_field, target_field);
+        }
+    }
+    count
+}
+
+fn covered_selection_nodes(
+    effective: &SubscriptionSelection,
+    target: &SubscriptionSelection,
+) -> usize {
+    let mut count = covered_fields_nodes(&effective.fields, &target.fields);
+    for (branch, target_branch) in target.abstract_fields.iter() {
+        if let Some(eff_branch) = effective.abstract_fields.get(branch) {
+            count += covered_selection_nodes(eff_branch, target_branch);
+        }
+    }
+    count
+}
+
+fn diff_selection_spec(
+    effective: &SubscriptionSelection,
+    target: &SubscriptionSelection,
+) -> Option<SubscriptionSelection> {
+    if selections_equal(effective, target) {
+        return None;
+    }
+    let fields = diff_fields_spec(&effective.fields, &target.fields);
+    let mut fragments = JsObject::new();
+    for (name, frag) in target.fragments.iter() {
+        if effective.fragments.get(name) != Some(frag) {
+            fragments.insert(name.to_string(), frag.clone());
+        }
+    }
+    let mut fragment_aliases = JsObject::new();
+    for (name, alias) in target.fragment_aliases.iter() {
+        if effective.fragment_aliases.get(name) != Some(alias) {
+            fragment_aliases.insert(name.to_string(), alias.clone());
+        }
+    }
+    let mut abstract_fields = JsObject::new();
+    for (branch, target_branch) in target.abstract_fields.iter() {
+        match effective.abstract_fields.get(branch) {
+            None => abstract_fields.insert(branch.to_string(), target_branch.clone()),
+            Some(eff_branch) => {
+                if let Some(delta) = diff_selection_spec(eff_branch, target_branch) {
+                    abstract_fields.insert(branch.to_string(), delta);
+                }
+            }
+        }
+    }
+    Some(SubscriptionSelection {
+        fields,
+        fragments,
+        fragment_aliases,
+        abstract_fields,
+    })
+}
+
+fn diff_fields_spec(
+    effective: &JsObject<FieldSpec>,
+    target: &JsObject<FieldSpec>,
+) -> JsObject<FieldSpec> {
+    let mut delta = JsObject::new();
+    for (key, target_field) in target.iter() {
+        let Some(eff_field) = effective.get(key) else {
+            delta.insert(key.to_string(), target_field.clone());
+            continue;
+        };
+        if field_specs_equal(eff_field, target_field) {
+            continue;
+        }
+        let selection = match (&eff_field.selection, &target_field.selection) {
+            (None, None) => None,
+            (None, Some(t)) => Some(t.clone()),
+            (Some(e), Some(t)) => diff_selection_spec(e, t),
+            (Some(_), None) => None,
+        };
+        let abstract_fields = match (&eff_field.abstract_fields, &target_field.abstract_fields) {
+            (None, None) => None,
+            (None, Some(t)) => Some(t.clone()),
+            (Some(e), Some(t)) => {
+                let mut branches = JsObject::new();
+                for (branch, tb) in t.iter() {
+                    match e.get(branch) {
+                        None => branches.insert(branch.to_string(), tb.clone()),
+                        Some(eb) => {
+                            if let Some(branch_delta) = diff_selection_spec(eb, tb) {
+                                branches.insert(branch.to_string(), branch_delta);
+                            }
+                        }
+                    }
+                }
+                if branches.is_empty() { None } else { Some(branches) }
+            }
+            (Some(_), None) => None,
+        };
+        let mut field_delta = target_field.clone();
+        field_delta.selection = selection;
+        field_delta.abstract_fields = abstract_fields;
+        delta.insert(key.to_string(), field_delta);
+    }
+    delta
 }
 
 impl SharedFragmentIndex {
@@ -440,6 +866,8 @@ impl SharedFragmentIndex {
         Self {
             enabled: false,
             fragments: std::collections::HashMap::new(),
+            raw_chunks: std::collections::HashMap::new(),
+            shared_raw_fragments: std::collections::HashSet::new(),
         }
     }
 
@@ -466,24 +894,29 @@ impl SharedFragmentIndex {
         false
     }
 
-    fn build(documents: &[IrDocument]) -> Self {
+    fn build(documents: &[IrDocument], schema: &SchemaIndex) -> Self {
         let mut fragments = std::collections::HashMap::new();
+        let list_fragments = crate::ir::list_fragment_names(
+            documents.iter().flat_map(|doc| doc.lists.iter().map(String::as_str)),
+        );
+        let mut raw_chunks = std::collections::HashMap::new();
         for document in documents {
+            if document.kind != ArtifactKind::Fragment {
+                continue;
+            }
+            if let Some(chunk) = crate::ir::print_fragment_wire_sdl(document, schema, &list_fragments) {
+                raw_chunks.insert(document.name.clone(), chunk);
+            }
             if !exports_shared_selection(document) {
                 continue;
             }
-            let mut field_keys: Vec<String> = Vec::new();
-            let mut unmasked_fields = std::collections::HashMap::new();
-            let mut masked_fields = std::collections::HashMap::new();
+            let mut unmasked_fields = JsObject::new();
+            let mut masked_fields = JsObject::new();
             for (name, spec) in document.selection.fields.iter() {
-                let count = field_node_count(spec);
-                let unmasked = field_lit(spec);
+                unmasked_fields.insert(name.to_string(), spec.clone());
                 let mut masked_spec = spec.clone();
                 crate::ir::hide_field(&mut masked_spec);
-                let masked = field_lit(&masked_spec);
-                field_keys.push(name.to_string());
-                unmasked_fields.insert(name.to_string(), (unmasked, count));
-                masked_fields.insert(name.to_string(), (masked, count));
+                masked_fields.insert(name.to_string(), masked_spec);
             }
             let transitive_spreads = document
                 .fragment_selections
@@ -503,7 +936,6 @@ impl SharedFragmentIndex {
             fragments.insert(
                 document.name.clone(),
                 SharedFragmentEntry {
-                    field_keys,
                     unmasked_fields,
                     masked_fields,
                     transitive_spreads,
@@ -511,14 +943,44 @@ impl SharedFragmentIndex {
                 },
             );
         }
-        Self { enabled: true, fragments }
+
+        let mut raw_ref_counts: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        for document in documents {
+            if document.kind == ArtifactKind::Fragment
+                || document.document.surface == crate::extract::DocumentSurface::Composed
+            {
+                continue;
+            }
+            for (frag_name, slice) in split_top_level_definitions(&document.raw) {
+                if let Some(name) = frag_name
+                    && raw_chunks.get(&name).map(String::as_str) == Some(slice)
+                {
+                    *raw_ref_counts.entry(name).or_insert(0) += 1;
+                }
+            }
+        }
+        let shared_raw_fragments = raw_ref_counts
+            .into_iter()
+            .filter_map(|(name, count)| (count >= 2).then_some(name))
+            .collect();
+
+        Self {
+            enabled: true,
+            fragments,
+            raw_chunks,
+            shared_raw_fragments,
+        }
     }
 }
 
 struct ShareTracker<'a> {
     index: &'a SharedFragmentIndex,
     candidates: Vec<String>,
-    imports: Vec<String>,
+    selection_imports: Vec<String>,
+    raw_imports: Vec<String>,
+    uses_sel: bool,
+    uses_sf: bool,
 }
 
 impl<'a> ShareTracker<'a> {
@@ -542,56 +1004,50 @@ impl<'a> ShareTracker<'a> {
         Self {
             index,
             candidates,
-            imports: Vec::new(),
+            selection_imports: Vec::new(),
+            raw_imports: Vec::new(),
+            uses_sel: false,
+            uses_sf: false,
         }
     }
 
-    fn import_binding(&mut self, fragment_name: &str) -> String {
-        if let Some(pos) = self.imports.iter().position(|existing| existing == fragment_name) {
+    fn import_selection_binding(&mut self, fragment_name: &str) -> String {
+        if let Some(pos) = self.selection_imports.iter().position(|existing| existing == fragment_name) {
             return format!("_f{pos}");
         }
-        let pos = self.imports.len();
-        self.imports.push(fragment_name.to_string());
+        let pos = self.selection_imports.len();
+        self.selection_imports.push(fragment_name.to_string());
         format!("_f{pos}")
+    }
+
+    fn import_raw_binding(&mut self, fragment_name: &str) -> String {
+        if let Some(pos) = self.raw_imports.iter().position(|existing| existing == fragment_name) {
+            return format!("_r{pos}");
+        }
+        let pos = self.raw_imports.len();
+        self.raw_imports.push(fragment_name.to_string());
+        format!("_r{pos}")
     }
 }
 
-/// One selection, its field and fragment maps sorted by key.
+/// One selection, encoded via `_sel(...)` or `_sf(...)` so `scalarKeys` and field defaults stay out of the bundle.
 fn selection_lit_with_sharing(
     selection: &SubscriptionSelection,
     include_abstract: bool,
     tracker: &mut ShareTracker<'_>,
 ) -> Lit {
     let emit_abstract = include_abstract && !selection.abstract_fields.is_empty();
-    let mut fields: Vec<(&str, &FieldSpec)> = selection.fields.iter().collect();
-    fields.sort_by(|a, b| compare_names(a.0, b.0));
     let mut fragments: Vec<(&str, &FragmentSpec)> = selection.fragments.iter().collect();
     fragments.sort_by(|a, b| compare_names(a.0, b.0));
 
-    let fields_value = build_fields_lit(&fields, selection, tracker);
-    let mut entries: Vec<LitEntry> = vec![entry("fields", fields_value)];
-    if !emit_abstract
-        && !fields.is_empty()
-        && fields.iter().all(|(name, field)| {
-            field.key_raw == *name
-                && field.selection.is_none()
-                && field.list.is_none()
-                && field.directives.is_none()
-                && field.required != Some(true)
-        })
-    {
-        entries.push(entry(
-            "scalarKeys",
-            arr(fields.iter().map(|(name, _)| str_lit(*name)).collect()),
-        ));
-    }
+    let mut extra_entries: Vec<LitEntry> = Vec::new();
     if !fragments.is_empty() {
-        entries.push(sep_entry("fragments", fragments_lit(&selection.fragments)));
+        extra_entries.push(entry("fragments", fragments_lit(&selection.fragments)));
     }
     if !selection.fragment_aliases.is_empty() {
         let mut aliases: Vec<(&str, &FragmentAliasSpec)> = selection.fragment_aliases.iter().collect();
         aliases.sort_by(|a, b| compare_names(a.0, b.0));
-        entries.push(sep_entry(
+        extra_entries.push(entry(
             "fragmentAliases",
             obj(aliases
                 .iter()
@@ -607,7 +1063,7 @@ fn selection_lit_with_sharing(
     if emit_abstract {
         let mut names: Vec<&str> = selection.abstract_fields.keys();
         names.sort_by(|a, b| compare_names(a, b));
-        entries.push(sep_entry(
+        extra_entries.push(entry(
             "abstractFields",
             obj(names
                 .into_iter()
@@ -624,122 +1080,104 @@ fn selection_lit_with_sharing(
                 .collect()),
         ));
     }
-    obj(entries)
-}
+    let extra = if extra_entries.is_empty() { None } else { Some(Box::new(obj(extra_entries))) };
 
-fn build_fields_lit(
-    sorted_fields: &[(&str, &FieldSpec)],
-    selection: &SubscriptionSelection,
-    tracker: &mut ShareTracker<'_>,
-) -> Lit {
-    if tracker.candidates.is_empty() || sorted_fields.is_empty() {
-        return obj(sorted_fields
-            .iter()
-            .enumerate()
-            .map(|(index, (name, field))| LitEntry {
-                key: (*name).to_string(),
-                value: field_lit_with_sharing(field, tracker),
-                sep: index > 0,
-            })
-            .collect());
+    if let Some((bases, own_delta)) = choose_shared_bases(&selection.fields, tracker) {
+        tracker.uses_sf = true;
+        let own = if own_delta.is_empty() {
+            None
+        } else {
+            Some(Box::new(compact_fields_obj(&own_delta, tracker)))
+        };
+        return Lit::SharedSelection { bases, own, extra };
     }
 
-    let target_lits: std::collections::HashMap<&str, (Lit, usize)> = sorted_fields
-        .iter()
-        .map(|(name, field)| (*name, (field_lit(field), field_node_count(field))))
-        .collect();
-    let mut chosen: Vec<(String, bool)> = Vec::new();
-    let mut effective: std::collections::HashMap<String, Lit> = std::collections::HashMap::new();
+    tracker.uses_sel = true;
+    Lit::CompactSelection {
+        fields: Box::new(compact_fields_obj(&selection.fields, tracker)),
+        extra,
+    }
+}
+
+fn compact_fields_obj(fields: &JsObject<FieldSpec>, tracker: &mut ShareTracker<'_>) -> Lit {
+    let mut sorted: Vec<(&str, &FieldSpec)> = fields.iter().collect();
+    sorted.sort_by(|a, b| compare_names(a.0, b.0));
+    obj(sorted
+        .into_iter()
+        .map(|(name, field)| entry_of(name, compact_field_lit(name, field, tracker)))
+        .collect())
+}
+
+fn choose_shared_bases(
+    target_fields: &JsObject<FieldSpec>,
+    tracker: &mut ShareTracker<'_>,
+) -> Option<(Vec<(String, u8)>, JsObject<FieldSpec>)> {
+    if tracker.candidates.is_empty() || target_fields.is_empty() {
+        return None;
+    }
+
+    let mut chosen: Vec<(String, u8)> = Vec::new();
+    let mut effective: JsObject<FieldSpec> = JsObject::new();
+    let mut current_covered: usize = 0;
 
     loop {
-        let mut best: Option<(String, bool, isize)> = None;
+        let mut best: Option<(String, u8, usize)> = None;
         for frag_name in &tracker.candidates {
             let Some(entry) = tracker.index.fragments.get(frag_name) else {
                 continue;
             };
-            if !entry.field_keys.iter().all(|key| selection.fields.contains_key(key)) {
-                continue;
-            }
             for mask in [true, false] {
-                if chosen.iter().any(|(name, m)| name == frag_name && *m == mask) {
+                let source = if mask { &entry.masked_fields } else { &entry.unmasked_fields };
+                let Some(omit_typename) = is_fields_subset_with_root(source, target_fields, true) else {
+                    continue;
+                };
+                let flags: u8 = u8::from(mask) | (u8::from(omit_typename) << 1);
+                if chosen.iter().any(|(name, f)| name == frag_name && *f == flags) {
                     continue;
                 }
-                let source = if mask { &entry.masked_fields } else { &entry.unmasked_fields };
-                let mut delta: isize = 0;
-                for key in &entry.field_keys {
-                    let Some((target_lit, count)) = target_lits.get(key.as_str()) else {
-                        continue;
-                    };
-                    let was_matched = effective
-                        .get(key)
-                        .is_some_and(|existing| lit_eq(existing, target_lit));
-                    let (incoming_lit, _) = source.get(key).expect("field key in entry");
-                    let now_matched = lit_eq(incoming_lit, target_lit);
-                    if now_matched && !was_matched {
-                        delta += *count as isize;
-                    } else if !now_matched && was_matched {
-                        delta -= *count as isize;
-                    }
-                }
+                let mut candidate_effective = effective.clone();
+                merge_fields_spec_filtered(&mut candidate_effective, source, omit_typename);
+                let next_covered = covered_fields_nodes(&candidate_effective, target_fields);
+                let delta = next_covered.saturating_sub(current_covered);
                 if delta >= 2 {
                     let replace = match &best {
                         None => true,
                         Some((_, _, best_delta)) => delta > *best_delta,
                     };
                     if replace {
-                        best = Some((frag_name.clone(), mask, delta));
+                        best = Some((frag_name.clone(), flags, delta));
                     }
                 }
             }
         }
-        let Some((frag_name, mask, _)) = best else {
+        let Some((frag_name, flags, delta)) = best else {
             break;
         };
         let entry = tracker.index.fragments.get(&frag_name).expect("candidate exists");
-        let source = if mask { &entry.masked_fields } else { &entry.unmasked_fields };
-        for key in &entry.field_keys {
-            let (incoming_lit, _) = source.get(key).expect("field key in entry");
-            effective.insert(key.clone(), incoming_lit.clone());
-        }
-        chosen.push((frag_name, mask));
+        let source = if (flags & 1) != 0 { &entry.masked_fields } else { &entry.unmasked_fields };
+        merge_fields_spec_filtered(&mut effective, source, (flags & 2) != 0);
+        current_covered += delta;
+        chosen.push((frag_name, flags));
     }
 
     if chosen.is_empty() {
-        return obj(sorted_fields
-            .iter()
-            .enumerate()
-            .map(|(index, (name, field))| LitEntry {
-                key: (*name).to_string(),
-                value: field_lit_with_sharing(field, tracker),
-                sep: index > 0,
-            })
-            .collect());
+        return None;
     }
 
-    let bases: Vec<(String, bool)> = chosen
+    let own_delta = diff_fields_spec(&effective, target_fields);
+    debug_assert!({
+        let mut verify = effective.clone();
+        merge_fields_spec(&mut verify, &own_delta);
+        verify.len() == target_fields.len()
+            && verify
+                .iter()
+                .all(|(k, v)| target_fields.get(k).is_some_and(|tv| field_specs_equal(v, tv)))
+    });
+    let bases: Vec<(String, u8)> = chosen
         .into_iter()
-        .map(|(frag_name, mask)| (tracker.import_binding(&frag_name), mask))
+        .map(|(frag_name, flags)| (tracker.import_selection_binding(&frag_name), flags))
         .collect();
-    let mut own_entries: Vec<LitEntry> = Vec::new();
-    for (name, field) in sorted_fields {
-        let (target_lit, _) = target_lits.get(name).expect("field in map");
-        if effective
-            .get(*name)
-            .is_some_and(|existing| lit_eq(existing, target_lit))
-        {
-            continue;
-        }
-        let sep = !own_entries.is_empty();
-        own_entries.push(LitEntry {
-            key: (*name).to_string(),
-            value: field_lit_with_sharing(field, tracker),
-            sep,
-        });
-    }
-    Lit::SharedFields {
-        bases,
-        own: Box::new(obj(own_entries)),
-    }
+    Some((bases, own_delta))
 }
 
 /// A directive list: `[{ name, arguments }]`, arguments sorted by name.
@@ -859,34 +1297,56 @@ fn fragment_lit(spec: &FragmentSpec) -> Lit {
     obj(entries)
 }
 
-/// One field.
-fn field_lit(spec: &FieldSpec) -> Lit {
-    let disabled = SharedFragmentIndex::disabled();
-    let mut tracker = ShareTracker {
-        index: &disabled,
-        candidates: Vec::new(),
-        imports: Vec::new(),
-    };
-    field_lit_with_sharing(spec, &mut tracker)
-}
+/// One field encoded in the compact `_sel`/`_sf` descriptor form.
+fn compact_field_lit(name: &str, spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> Lit {
+    if is_injected_typename(spec)
+        && spec.type_name == "String"
+        && spec.modifiers == "String!"
+        && spec.nullable.is_none()
+        && spec.required.is_none()
+        && spec.optimistic_key.is_none()
+        && spec.abstract_.is_none()
+        && spec.abstract_has_required.is_none()
+        && spec.abstract_fields.is_none()
+        && spec.loading.is_none()
+        && spec.list.is_none()
+        && spec.filters.is_none()
+        && spec.pagination.is_none()
+        && spec.updates.is_none()
+        && spec.directives.is_none()
+        && spec.operations.is_none()
+        && spec.defer.is_none()
+    {
+        return num_lit(0);
+    }
 
-fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> Lit {
-    let mut entries: Vec<LitEntry> = vec![
-        entry("type", str_lit(spec.type_name.clone())),
-        entry("modifiers", str_lit(spec.modifiers.clone())),
-        entry("keyRaw", str_lit(spec.key_raw.clone())),
-    ];
-    if let Some(nullable) = spec.nullable {
-        entries.push(entry("nullable", bool_lit(nullable)));
+    let inferred_type: String = spec
+        .modifiers
+        .chars()
+        .filter(|ch| !matches!(ch, '[' | ']' | '!'))
+        .collect();
+    let inferred_nullable = !spec.modifiers.ends_with('!') && spec.required != Some(true);
+    let actual_nullable = spec.nullable == Some(true);
+    let visible = canonical_visible(spec);
+
+    let mut extra_entries: Vec<LitEntry> = Vec::new();
+    if spec.type_name != inferred_type {
+        extra_entries.push(entry("type", str_lit(spec.type_name.clone())));
+    }
+    if spec.key_raw != name {
+        extra_entries.push(entry("keyRaw", str_lit(spec.key_raw.clone())));
+    }
+    if actual_nullable != inferred_nullable {
+        extra_entries.push(entry("nullable", bool_lit(actual_nullable)));
     }
     if spec.required == Some(true) {
-        entries.push(entry("required", bool_lit(true)));
+        extra_entries.push(entry("required", bool_lit(true)));
     }
     if spec.optimistic_key == Some(true) {
-        entries.push(entry("optimisticKey", bool_lit(true)));
+        extra_entries.push(entry("optimisticKey", bool_lit(true)));
     }
     if spec.abstract_has_required == Some(true) {
-        entries.push(entry("abstractHasRequired", bool_lit(true)));
+        extra_entries.push(entry("abstractHasRequired", bool_lit(true)));
     }
     let mut emitted_abstract = false;
     if spec.abstract_ == Some(true) {
@@ -895,16 +1355,16 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
                 emitted_abstract = true;
                 let mut names: Vec<&str> = branches.keys();
                 names.sort_by(|a, b| compare_names(a, b));
-                entries.push(entry("abstract", bool_lit(true)));
-                entries.push(entry(
+                extra_entries.push(entry("abstract", bool_lit(true)));
+                extra_entries.push(entry(
                     "abstractFields",
                     obj(names
                         .into_iter()
                         .enumerate()
-                        .map(|(index, name)| LitEntry {
-                            key: name.to_string(),
+                        .map(|(index, branch)| LitEntry {
+                            key: branch.to_string(),
                             value: selection_lit_with_sharing(
-                                branches.get(name).expect("key from keys()"),
+                                branches.get(branch).expect("key from keys()"),
                                 true,
                                 tracker,
                             ),
@@ -915,21 +1375,9 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
             }
         }
     }
-    let early_loading = spec
-        .loading
-        .as_ref()
-        .map(|loading| loading.list.is_some())
-        .unwrap_or(false);
-    if spec.selection.is_some() && !early_loading {
-        entries.push(sep_entry(
-            "selection",
-            selection_lit_with_sharing(
-                spec.selection.as_ref().expect("selection present"),
-                !emitted_abstract,
-                tracker,
-            ),
-        ));
-    }
+    let selection_lit = spec.selection.as_ref().map(|nested| {
+        selection_lit_with_sharing(nested, !emitted_abstract, tracker)
+    });
     if let Some(loading) = &spec.loading {
         let mut loading_entries: Vec<LitEntry> = vec![entry("kind", str_lit(loading.kind.clone()))];
         if let Some(list) = &loading.list {
@@ -941,24 +1389,7 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
                 ]),
             ));
         }
-        entries.push(LitEntry {
-            key: "loading".into(),
-            value: obj(loading_entries),
-            sep: spec.selection.is_some() && !early_loading,
-        });
-    }
-    if !is_injected_typename(spec) {
-        entries.push(entry("visible", bool_lit(spec.visible == Some(true))));
-    }
-    if spec.selection.is_some() && early_loading {
-        entries.push(sep_entry(
-            "selection",
-            selection_lit_with_sharing(
-                spec.selection.as_ref().expect("selection present"),
-                !emitted_abstract,
-                tracker,
-            ),
-        ));
+        extra_entries.push(entry("loading", obj(loading_entries)));
     }
     if let Some(list) = &spec.list {
         let mut list_entries = vec![
@@ -969,23 +1400,23 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
         if list.include_list_id == Some(true) {
             list_entries.push(entry("includeListID", bool_lit(true)));
         }
-        entries.push(entry("list", obj(list_entries)));
+        extra_entries.push(entry("list", obj(list_entries)));
     }
     if let Some(filters) = &spec.filters {
         let mut keys: Vec<&str> = filters.keys();
         keys.sort_by(|a, b| compare_names(a, b));
-        entries.push(entry(
+        extra_entries.push(entry(
             "filters",
             obj(keys
                 .into_iter()
-                .map(|name| {
-                    entry_of(name, graphql_value_lit(filters.get(name).expect("key from keys()")))
+                .map(|key| {
+                    entry_of(key, graphql_value_lit(filters.get(key).expect("key from keys()")))
                 })
                 .collect()),
         ));
     }
     if let Some(defer) = &spec.defer {
-        entries.push(sep_entry("defer", deferred_lit(defer)));
+        extra_entries.push(entry("defer", deferred_lit(defer)));
     }
     if let Some(pagination) = &spec.pagination {
         let mut pagination_entries: Vec<LitEntry> = vec![
@@ -1006,22 +1437,22 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
         if let Some(cursor_type) = &pagination.cursor_type {
             pagination_entries.push(entry("cursorType", str_lit(cursor_type.clone())));
         }
-        entries.push(entry("pagination", obj(pagination_entries)));
+        extra_entries.push(entry("pagination", obj(pagination_entries)));
     }
     if let Some(updates) = &spec.updates {
-        entries.push(entry(
+        extra_entries.push(entry(
             "updates",
             arr(updates.iter().map(|update| str_lit(update.clone())).collect()),
         ));
     }
     if let Some(directives) = &spec.directives {
         if !directives.is_empty() {
-            entries.push(entry("directives", directives_lit(directives)));
+            extra_entries.push(entry("directives", directives_lit(directives)));
         }
     }
     if let Some(operations) = &spec.operations {
         if !operations.is_empty() {
-            entries.push(entry(
+            extra_entries.push(entry(
                 "operations",
                 arr(operations
                     .iter()
@@ -1045,11 +1476,11 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
                                     "must",
                                     obj(keys
                                         .into_iter()
-                                        .map(|name| {
+                                        .map(|key| {
                                             entry_of(
-                                                name,
+                                                key,
                                                 graphql_value_lit(
-                                                    when.must.get(name).expect("key from keys()"),
+                                                    when.must.get(key).expect("key from keys()"),
                                                 ),
                                             )
                                         })
@@ -1063,13 +1494,13 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
                                     "mustNot",
                                     obj(keys
                                         .into_iter()
-                                        .map(|name| {
+                                        .map(|key| {
                                             entry_of(
-                                                name,
+                                                key,
                                                 graphql_value_lit(
                                                     when
                                                         .must_not
-                                                        .get(name)
+                                                        .get(key)
                                                         .expect("key from keys()"),
                                                 ),
                                             )
@@ -1088,7 +1519,32 @@ fn field_lit_with_sharing(spec: &FieldSpec, tracker: &mut ShareTracker<'_>) -> L
             ));
         }
     }
-    obj(entries)
+
+    match selection_lit {
+        Some(selection) => {
+            if visible == Some(false) {
+                extra_entries.push(entry("visible", bool_lit(false)));
+            }
+            if extra_entries.is_empty() {
+                arr(vec![str_lit(spec.modifiers.clone()), selection])
+            } else {
+                arr(vec![str_lit(spec.modifiers.clone()), selection, obj(extra_entries)])
+            }
+        }
+        None => {
+            if extra_entries.is_empty() {
+                if visible == Some(false) {
+                    arr(vec![str_lit(spec.modifiers.clone()), num_lit(0)])
+                } else {
+                    str_lit(spec.modifiers.clone())
+                }
+            } else if visible == Some(false) {
+                arr(vec![str_lit(spec.modifiers.clone()), num_lit(0), obj(extra_entries)])
+            } else {
+                arr(vec![str_lit(spec.modifiers.clone()), obj(extra_entries)])
+            }
+        }
+    }
 }
 
 /// The `input` member of an artifact.
@@ -1236,17 +1692,42 @@ fn has_explicit_refetchable(document: &IrDocument) -> bool {
     )
 }
 
+/// Builds the `raw` literal for an artifact: empty string on fragments, minified single-line
+/// template literal (optionally splicing shared `_r` fragment chunks) on operations.
+fn raw_lit(document: &IrDocument, tracker: &mut ShareTracker<'_>) -> Lit {
+    if document.kind == ArtifactKind::Fragment {
+        return str_lit("");
+    }
+    if !tracker.index.enabled || tracker.index.shared_raw_fragments.is_empty() {
+        return raw(format!("`{}`", escape_template_literal(&document.raw)));
+    }
+    let parts = split_top_level_definitions(&document.raw);
+    let mut template = String::new();
+    for (frag_name, slice) in parts {
+        if let Some(name) = frag_name
+            && tracker.index.shared_raw_fragments.contains(&name)
+            && tracker.index.raw_chunks.get(&name).map(String::as_str) == Some(slice)
+            && !tracker.index.reaches(&name, &document.name)
+        {
+            let binding = tracker.import_raw_binding(&name);
+            template.push_str("${");
+            template.push_str(&binding);
+            template.push('}');
+        } else {
+            template.push_str(&escape_template_literal(slice));
+        }
+    }
+    raw(format!("`{template}`"))
+}
+
 /// The artifact literal itself.
-fn artifact_lit(document: &IrDocument, config: &RustConfig, selection_value: Lit) -> Lit {
+fn artifact_lit(document: &IrDocument, config: &RustConfig, raw_value: Lit, selection_value: Lit) -> Lit {
     let is_query = document.kind == ArtifactKind::Query;
     let mut entries: Vec<LitEntry> = vec![
         entry("name", str_lit(document.name.clone())),
         entry("kind", str_lit(document.kind.as_str())),
         entry("hash", str_lit(document.hash.clone())),
-        entry(
-            "raw",
-            raw(format!("`{}`", escape_template_literal(&document.raw))),
-        ),
+        entry("raw", raw_value),
         sep_entry("rootType", str_lit(document.root_type.clone())),
         entry(
             "stripVariables",
@@ -1548,26 +2029,22 @@ fn render_artifact(
     } else {
         format!("export type {name}$input = {};", input_type(&document.input, &type_context))
     };
-    let unmasked_block = if is_fragment {
-        String::new()
-    } else {
-        format!(
-            "export type {name}$unmasked = {};",
-            render_type(
-                &document.selection,
-                &document.root_type,
-                Mode::Unmasked,
-                &type_context,
-                0,
-                false,
-                false,
-                false,
-                None,
-                true,
-                false,
-            )
+    let unmasked_block = format!(
+        "export type {name}$unmasked = {};",
+        render_type(
+            &document.selection,
+            &document.root_type,
+            Mode::Unmasked,
+            &type_context,
+            0,
+            false,
+            false,
+            false,
+            None,
+            true,
+            false,
         )
-    };
+    );
     let optimistic_block = if !is_fragment && document.kind == ArtifactKind::Mutation {
         format!(
             "export type {name}$optimistic = {};",
@@ -1612,8 +2089,13 @@ fn render_artifact(
 
     let mut tracker = ShareTracker::new(document, shared_index);
     let built_selection = selection_lit_with_sharing(&document.selection, true, &mut tracker);
+    let built_raw = raw_lit(document, &mut tracker);
     let export_selection = shared_index.enabled && exports_shared_selection(document);
-    let uses_shared = !tracker.imports.is_empty();
+    let exported_raw_chunk = if is_fragment && shared_index.enabled {
+        shared_index.raw_chunks.get(&document.name).map(String::as_str)
+    } else {
+        None
+    };
 
     let mut lines: Vec<String> = vec![
         GENERATED_BANNER.to_string(),
@@ -1636,28 +2118,56 @@ fn render_artifact(
             "import clientDeferred_{index} from './{companion}.js'"
         ));
     }
-    for (index, fragment_name) in tracker.imports.iter().enumerate() {
-        lines.push(format!("import {{ _s as _f{index} }} from './{fragment_name}.js'"));
+    let mut fragment_modules: Vec<String> = Vec::new();
+    for fragment_name in &tracker.selection_imports {
+        if !fragment_modules.contains(fragment_name) {
+            fragment_modules.push(fragment_name.clone());
+        }
+    }
+    for fragment_name in &tracker.raw_imports {
+        if !fragment_modules.contains(fragment_name) {
+            fragment_modules.push(fragment_name.clone());
+        }
+    }
+    for fragment_name in &fragment_modules {
+        let mut specifiers: Vec<String> = Vec::new();
+        if let Some(pos) = tracker.selection_imports.iter().position(|name| name == fragment_name) {
+            specifiers.push(format!("_s as _f{pos}"));
+        }
+        if let Some(pos) = tracker.raw_imports.iter().position(|name| name == fragment_name) {
+            specifiers.push(format!("_r as _r{pos}"));
+        }
+        lines.push(format!(
+            "import {{ {} }} from './{fragment_name}.js'",
+            specifiers.join(", ")
+        ));
     }
     let uses_scalars = document_uses_runtime_scalars(document, config);
-    match (uses_scalars, uses_shared) {
-        (true, true) => {
-            lines.push("import { scalars as artifactScalars, _sf } from '../runtime/index.js'".into());
-        }
-        (true, false) => {
-            lines.push("import { scalars as artifactScalars } from '../runtime/index.js'".into());
-        }
-        (false, true) => {
-            lines.push("import { _sf } from '../runtime/index.js'".into());
-        }
-        (false, false) => {}
+    if uses_scalars {
+        lines.push("import { scalars as artifactScalars } from '../runtime/index.js'".into());
+    }
+    let mut selection_imports: Vec<&str> = Vec::new();
+    if tracker.uses_sel {
+        selection_imports.push("_sel");
+    }
+    if tracker.uses_sf {
+        selection_imports.push("_sf");
+    }
+    if !selection_imports.is_empty() {
+        lines.push(format!(
+            "import {{ {} }} from '../runtime/selection.js'",
+            selection_imports.join(", ")
+        ));
     }
     lines.extend(imports);
     lines.push(String::new());
+    if let Some(chunk) = exported_raw_chunk {
+        lines.push(format!("export const _r = {}", json_string(chunk)));
+        lines.push(String::new());
+    }
     let selection_value = if export_selection {
         let mut exported = String::from("export const _s = ");
         serialize(&built_selection, 0, &mut exported);
-        exported.push_str(" as const");
         lines.push(exported);
         lines.push(String::new());
         raw("_s")
@@ -1665,7 +2175,7 @@ fn render_artifact(
         built_selection
     };
     let mut declaration = String::from("const artifact = ");
-    serialize(&artifact_lit(document, config, selection_value), 0, &mut declaration);
+    serialize(&artifact_lit(document, config, built_raw, selection_value), 0, &mut declaration);
     declaration.push_str(" as const");
     lines.push(declaration);
     lines.push(String::new());
@@ -1681,6 +2191,10 @@ fn render_artifact(
         }
         lines.push(data_block);
         lines.push(String::new());
+        if !unmasked_block.is_empty() {
+            lines.push(unmasked_block);
+            lines.push(String::new());
+        }
         if !input_block.is_empty() {
             lines.push(input_block);
             lines.push(String::new());
@@ -3120,16 +3634,7 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
 
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
-    emit_runtime_index_with_sharing(schema, config, false)
-}
-
-fn emit_runtime_index_with_sharing(
-    schema: &SchemaIndex,
-    config: &RustConfig,
-    include_selection_helper: bool,
-) -> String {
-    let mut keys: Vec<&str> = schema.key_fields.keys();
-    keys.sort_by(|a, b| compare_names(a, b));
+    let keys = emitted_cache_keys(schema, config);
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
     let mut runtime_scalars: Vec<(&str, &crate::config::ScalarConfig)> = config
         .scalars
@@ -3139,21 +3644,8 @@ fn emit_runtime_index_with_sharing(
     runtime_scalars.sort_by(|a, b| compare_names(a.0, b.0));
 
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
-    let mut runtime_type_imports: Vec<&str> = Vec::new();
-    if include_selection_helper {
-        runtime_type_imports.push("FieldSpec");
-    }
     if !runtime_scalars.is_empty() {
-        runtime_type_imports.push("ScalarCodecs");
-    }
-    if include_selection_helper {
-        runtime_type_imports.push("SubscriptionSelection");
-    }
-    if !runtime_type_imports.is_empty() {
-        lines.push(format!(
-            "import type {{ {} }} from '@flamme-graphql/runtime'",
-            runtime_type_imports.join(", ")
-        ));
+        lines.push("import type { ScalarCodecs } from '@flamme-graphql/runtime'".into());
     }
     if !runtime_scalars.is_empty() {
         for (_, scalar) in &runtime_scalars {
@@ -3195,15 +3687,18 @@ fn emit_runtime_index_with_sharing(
     lines.push(format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"));
     lines.push(format!("export const schemaHash = {}", json_string(&schema.hash)));
     lines.push(String::new());
-    lines.push("/** Key fields per type, as resolved from the schema and the config. */".into());
-    lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
-    for name in keys {
-        let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
-        let rendered: Vec<String> =
-            fields.iter().map(|field| json_string(field)).collect();
-        lines.push(format!("  {}: [{}],", json_string(name), rendered.join(", ")));
+    lines.push("/** Key overrides per type, as resolved from `@key`, `types.<Type>.keys`, and non-default key sets. */".into());
+    if keys.is_empty() {
+        lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {}".into());
+    } else {
+        lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
+        for (name, fields) in &keys {
+            let rendered: Vec<String> =
+                fields.iter().map(|field| json_string(field)).collect();
+            lines.push(format!("  {}: [{}],", json_string(name), rendered.join(", ")));
+        }
+        lines.push("}".into());
     }
-    lines.push("}".into());
     lines.push(String::new());
     let mut merge_types: Vec<&str> = config
         .types
@@ -3251,15 +3746,163 @@ fn emit_runtime_index_with_sharing(
         }
         lines.push("}".into());
     }
-    if include_selection_helper {
+    format!("{}\n", lines.join("\n"))
+}
+
+fn emitted_cache_keys<'a>(
+    schema: &'a SchemaIndex,
+    config: &RustConfig,
+) -> Vec<(&'a str, Vec<String>)> {
+    let mut entries: Vec<(&'a str, Vec<String>)> = Vec::new();
+    for entry in &schema.types {
+        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
+            continue;
+        }
+        let name = entry.name.as_str();
+        let has_schema_key = schema.schema_key_fields.get(name).is_some_and(|fields| {
+            fields.iter().any(|field| {
+                schema
+                    .field_type(name, field)
+                    .is_some_and(|ty| schema.is_leaf(&ty.named_type().name.value))
+            })
+        });
+        let configured_keys = config.types.get(name).and_then(|ty| ty.keys.as_ref());
+        let resolved = schema.key_fields.get(name);
+        if has_schema_key {
+            if let Some(fields) = resolved {
+                entries.push((name, fields.clone()));
+            }
+        } else if let Some(configured) = configured_keys {
+            if configured.is_empty() {
+                if !config.default_keys.is_empty() {
+                    entries.push((name, Vec::new()));
+                }
+            } else if let Some(fields) = resolved {
+                entries.push((name, fields.clone()));
+            }
+        } else if let Some(fields) = resolved {
+            if fields.as_slice() != config.default_keys.as_slice() {
+                entries.push((name, fields.clone()));
+            }
+        }
+    }
+    entries.sort_by(|a, b| compare_names(a.0, b.0));
+    entries
+}
+
+/// `runtime/selection.ts`: zero-dependency selection compaction helpers imported by artifacts.
+pub fn emit_selection_helpers(include_compact_helper: bool, include_shared_helper: bool) -> String {
+    let mut lines = vec![
+        GENERATED_BANNER.to_string(),
+        String::new(),
+        "import type { FieldSpec, SubscriptionSelection } from '@flamme-graphql/runtime'".into(),
+    ];
+    if include_compact_helper || include_shared_helper {
+        lines.push(String::new());
+        lines.push(COMPACT_SELECTION_HELPER.into());
+    }
+    if include_shared_helper {
         lines.push(String::new());
         lines.push(SHARED_SELECTION_HELPER.into());
     }
     format!("{}\n", lines.join("\n"))
 }
 
-const SHARED_SELECTION_HELPER: &str = "\
+const COMPACT_SELECTION_HELPER: &str = "\
 type _SelectionFields = Readonly<Record<string, FieldSpec>>
+type _FieldExtras = Omit<Partial<FieldSpec>, 'nullable'> & { readonly nullable?: boolean }
+type _CompactField =
+  | 0
+  | string
+  | readonly [string, 0 | SubscriptionSelection | _FieldExtras]
+  | readonly [string, 0 | SubscriptionSelection, _FieldExtras]
+type _CompactFields = Readonly<Record<string, _CompactField>>
+type _SelectionExtra = Omit<SubscriptionSelection, 'fields' | 'scalarKeys'>
+
+const _TYPENAME: FieldSpec = { type: 'String', modifiers: 'String!', keyRaw: '__typename' }
+
+function _isSelection(value: SubscriptionSelection | _FieldExtras): value is SubscriptionSelection {
+  return 'fields' in value
+}
+
+function _attachScalarKeys(selection: Record<string, unknown>): void {
+  if (selection['abstractFields'] !== undefined) return
+  const fields = selection['fields'] as _SelectionFields | undefined
+  if (fields === undefined) return
+  const keys = Object.keys(fields)
+  if (keys.length === 0) return
+  for (const key of keys) {
+    const spec = fields[key]
+    if (
+      spec === undefined ||
+      spec.keyRaw !== key ||
+      spec.selection !== undefined ||
+      spec.list !== undefined ||
+      spec.directives !== undefined ||
+      spec.required === true
+    ) {
+      return
+    }
+  }
+  keys.sort()
+  selection['scalarKeys'] = keys
+}
+
+function _expandField(name: string, compact: _CompactField): FieldSpec {
+  if (compact === 0) return _TYPENAME
+  let modifiers: string
+  let visible: boolean | undefined = true
+  let selection: SubscriptionSelection | undefined
+  let extras: _FieldExtras | undefined
+  if (typeof compact === 'string') {
+    modifiers = compact
+  } else {
+    modifiers = compact[0]
+    const second = compact[1]
+    if (second === 0) {
+      visible = false
+    } else if (_isSelection(second)) {
+      selection = second
+    } else {
+      extras = second
+    }
+    if (compact.length === 3) {
+      extras = compact[2]
+    }
+  }
+  const out: Record<string, unknown> = {
+    type: extras?.type ?? modifiers.replace(/[\\[\\]!]/gu, ''),
+    modifiers,
+    keyRaw: extras?.keyRaw ?? name,
+  }
+  const nullable = extras?.nullable ?? (modifiers.endsWith('!') || extras?.required === true ? undefined : true)
+  if (nullable === true) out['nullable'] = true
+  if (selection !== undefined) out['selection'] = selection
+  if (extras !== undefined) {
+    for (const [key, value] of Object.entries(extras)) {
+      if (key === 'type' || key === 'modifiers' || key === 'keyRaw' || key === 'nullable') continue
+      out[key] = value
+    }
+  }
+  if (!('visible' in out) && visible !== undefined) {
+    out['visible'] = visible
+  }
+  return out as unknown as FieldSpec
+}
+
+/** Materializes a compact selection descriptor and attaches `scalarKeys` when eligible. */
+export function _sel(fields: _CompactFields, extra?: _SelectionExtra): SubscriptionSelection {
+  const expanded: Record<string, FieldSpec> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    expanded[key] = _expandField(key, value)
+  }
+  const out: Record<string, unknown> = { fields: expanded }
+  if (extra !== undefined) Object.assign(out, extra)
+  _attachScalarKeys(out)
+  return out as unknown as SubscriptionSelection
+}";
+
+const SHARED_SELECTION_HELPER: &str = "\
 const _maskedFieldsCache = new WeakMap<_SelectionFields, _SelectionFields>()
 
 function _maskField(spec: FieldSpec): FieldSpec {
@@ -3313,25 +3956,96 @@ function _maskFields(fields: _SelectionFields): _SelectionFields {
   return out
 }
 
-/** Composes shared fragment selection fields into an artifact without duplicating field metadata. */
-export function _sf(
-  bases: readonly (readonly [SubscriptionSelection, boolean])[],
-  own: _SelectionFields,
-): _SelectionFields {
-  const out: Record<string, FieldSpec> = {}
-  for (const [selection, mask] of bases) {
-    if (selection.fields !== undefined) {
-      Object.assign(out, mask ? _maskFields(selection.fields) : selection.fields)
+function _mergeSelection(a: SubscriptionSelection, b: SubscriptionSelection): SubscriptionSelection {
+  const out: Record<string, unknown> = {}
+  const fields: Record<string, FieldSpec> = { ...(a.fields ?? {}) }
+  if (b.fields !== undefined) {
+    for (const [key, spec] of Object.entries(b.fields)) {
+      const existing = fields[key]
+      fields[key] = existing === undefined ? spec : _mergeField(existing, spec)
     }
   }
-  Object.assign(out, own)
-  return out
+  out['fields'] = fields
+  if (a.fragments !== undefined || b.fragments !== undefined) {
+    out['fragments'] = { ...(a.fragments ?? {}), ...(b.fragments ?? {}) }
+  }
+  if (a.fragmentAliases !== undefined || b.fragmentAliases !== undefined) {
+    out['fragmentAliases'] = { ...(a.fragmentAliases ?? {}), ...(b.fragmentAliases ?? {}) }
+  }
+  if (a.abstractFields !== undefined || b.abstractFields !== undefined) {
+    const branches: Record<string, SubscriptionSelection> = { ...(a.abstractFields ?? {}) }
+    if (b.abstractFields !== undefined) {
+      for (const [branch, branchSel] of Object.entries(b.abstractFields)) {
+        const existing = branches[branch]
+        branches[branch] = existing === undefined ? branchSel : _mergeSelection(existing, branchSel)
+      }
+    }
+    out['abstractFields'] = branches
+  }
+  _attachScalarKeys(out)
+  return out as unknown as SubscriptionSelection
+}
+
+function _mergeField(a: FieldSpec, b: FieldSpec): FieldSpec {
+  const out: Record<string, unknown> = { ...a, ...b }
+  if (a.visible === true || b.visible === true) {
+    out['visible'] = true
+  } else if (a.visible === false || b.visible === false) {
+    out['visible'] = false
+  } else {
+    delete out['visible']
+  }
+  if (a.selection !== undefined && b.selection !== undefined) {
+    out['selection'] = _mergeSelection(a.selection, b.selection)
+  } else if (a.selection !== undefined) {
+    out['selection'] = a.selection
+  }
+  if (a.abstractFields !== undefined && b.abstractFields !== undefined) {
+    const branches: Record<string, SubscriptionSelection> = { ...a.abstractFields }
+    for (const [branch, branchSel] of Object.entries(b.abstractFields)) {
+      const existing = branches[branch]
+      branches[branch] = existing === undefined ? branchSel : _mergeSelection(existing, branchSel)
+    }
+    out['abstractFields'] = branches
+  } else if (a.abstractFields !== undefined) {
+    out['abstractFields'] = a.abstractFields
+  }
+  return out as unknown as FieldSpec
+}
+
+/** Composes shared fragment selection fields into a selection without duplicating field metadata. */
+export function _sf(
+  bases: readonly (readonly [SubscriptionSelection, number])[],
+  own?: _CompactFields,
+  extra?: _SelectionExtra,
+): SubscriptionSelection {
+  const fields: Record<string, FieldSpec> = {}
+  for (const [selection, flags] of bases) {
+    if (selection.fields === undefined) continue
+    const source = (flags & 1) !== 0 ? _maskFields(selection.fields) : selection.fields
+    for (const [key, spec] of Object.entries(source)) {
+      if ((flags & 2) !== 0 && key === '__typename') continue
+      const existing = fields[key]
+      fields[key] = existing === undefined ? spec : _mergeField(existing, spec)
+    }
+  }
+  if (own !== undefined) {
+    for (const [key, compact] of Object.entries(own)) {
+      const spec = _expandField(key, compact)
+      const existing = fields[key]
+      fields[key] = existing === undefined ? spec : _mergeField(existing, spec)
+    }
+  }
+  const out: Record<string, unknown> = { fields }
+  if (extra !== undefined) Object.assign(out, extra)
+  _attachScalarKeys(out)
+  return out as unknown as SubscriptionSelection
 }";
 
 fn compute_snapshot_scope(
     schema: &SchemaIndex,
     config: &RustConfig,
-    sorted_keys: &[&str],
+    sorted_keys: &[(&str, Vec<String>)],
 ) -> String {
     let mut canonical = String::from("{\"v\":2,\"schemaHash\":");
     canonical.push_str(&json_string(&schema.hash));
@@ -3343,14 +4057,13 @@ fn compute_snapshot_scope(
         canonical.push_str(&json_string(key));
     }
     canonical.push_str("],\"keys\":[");
-    for (index, name) in sorted_keys.iter().enumerate() {
+    for (index, (name, fields)) in sorted_keys.iter().enumerate() {
         if index > 0 {
             canonical.push(',');
         }
         canonical.push('[');
         canonical.push_str(&json_string(name));
         canonical.push_str(",[");
-        let fields = schema.key_fields.get(name).cloned().unwrap_or_default();
         for (field_index, field) in fields.iter().enumerate() {
             if field_index > 0 {
                 canonical.push(',');
@@ -3614,6 +4327,49 @@ pub fn emit_ambient(documents: &[IrDocument], config: &RustConfig) -> String {
         lines.push("}".into());
         lines.push(String::new());
     }
+    let client_name = config.client.as_deref().unwrap_or("default");
+    let mut registry_fragments: Vec<&IrDocument> = documents
+        .iter()
+        .filter(|document| {
+            document.kind == ArtifactKind::Fragment
+                && matches!(
+                    document.document.surface,
+                    crate::extract::DocumentSurface::Tag | crate::extract::DocumentSurface::Script
+                )
+        })
+        .collect();
+    registry_fragments.sort_by(|a, b| compare_names(&a.name, &b.name));
+    registry_fragments.dedup_by(|a, b| a.name == b.name);
+    if !registry_fragments.is_empty() {
+        lines.push("interface FlammeFragmentRegistry {".into());
+        for document in registry_fragments {
+            let name = &document.name;
+            let entry_key = json_string(&format!("{client_name}:{name}"));
+            let owner = json_string(&document.root_type);
+            let inline_data = document.enable_loading_state.is_none() && document.partial != Some(true);
+            lines.push(format!("\treadonly {entry_key}: {{"));
+            lines.push(format!("\t\treadonly owner: {owner};"));
+            lines.push(format!("\t\treadonly key: import('./artifacts/{name}').{name}$key;"));
+            lines.push(format!(
+                "\t\treadonly spreads: import('./artifacts/{name}').{name}$key[' $fragments'];"
+            ));
+            lines.push(format!(
+                "\t\treadonly nestedSpreads: Omit<import('./artifacts/{name}').{name}$key[' $fragments'], {}>;",
+                json_string(name)
+            ));
+            if inline_data {
+                lines.push(format!(
+                    "\t\treadonly inlined: import('./artifacts/{name}').{name}$data;"
+                ));
+            }
+            lines.push(format!(
+                "\t\treadonly unmasked: import('./artifacts/{name}').{name}$unmasked;"
+            ));
+            lines.push("\t};".into());
+        }
+        lines.push("}".into());
+        lines.push(String::new());
+    }
     format!("{}\n", lines.join("\n").trim_end())
 }
 
@@ -3871,7 +4627,7 @@ fn document_uses_shared(document: &IrDocument, shared_index: &SharedFragmentInde
         return false;
     }
     let _ = selection_lit_with_sharing(&document.selection, true, &mut tracker);
-    !tracker.imports.is_empty()
+    tracker.uses_sf
 }
 
 pub(crate) fn emit_tree_with_types<'a>(
@@ -3883,7 +4639,8 @@ pub(crate) fn emit_tree_with_types<'a>(
     types: impl Fn(&'a IrDocument) -> &'a [(String, String)],
 ) -> Vec<(String, String)> {
     let conditional = conditional_fragments(documents);
-    let shared_index = SharedFragmentIndex::build(documents);
+    let shared_index = SharedFragmentIndex::build(documents, schema);
+    let any_compact = !documents.is_empty();
     let any_shared = documents
         .iter()
         .any(|document| document_uses_shared(document, &shared_index));
@@ -3907,12 +4664,18 @@ pub(crate) fn emit_tree_with_types<'a>(
             ("graphql/enums.ts".into(), emit_enums(schema)),
             ("graphql/inputs.ts".into(), emit_inputs(schema, config)),
             ("tsconfig.json".into(), emit_tsconfig()),
-            (
-                "runtime/index.ts".into(),
-                emit_runtime_index_with_sharing(schema, config, any_shared),
-            ),
+            ("runtime/index.ts".into(), emit_runtime_index(schema, config)),
             ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),
         ];
+        if any_compact || any_shared {
+            files.insert(
+                8,
+                (
+                    "runtime/selection.ts".into(),
+                    emit_selection_helpers(any_compact, any_shared),
+                ),
+            );
+        }
         if persisted {
             files.push((
                 PERSISTED_MANIFEST_FILE.into(),

@@ -255,6 +255,7 @@ fn emit_tree_contributes_files_in_plugin_order() {
             "graphql/inputs.ts",
             "tsconfig.json",
             "runtime/index.ts",
+            "runtime/selection.ts",
             "manifest.json",
             "persisted.json",
         ]
@@ -790,7 +791,7 @@ fn masked_wrapped_composite_and_list_fields_do_not_leak_into_parent_types() {
 
     let parent_frag = artifact_text("ParentFrag");
     let frag_data = &parent_frag[parent_frag.find("export type ParentFrag$data").unwrap()
-        ..parent_frag.find("const document:").unwrap()];
+        ..parent_frag.find("export type ParentFrag$unmasked").unwrap()];
     for leaked in ["profile", "friends", "Record<string, never>"] {
         assert!(!frag_data.contains(leaked), "ParentFrag$data leaked `{leaked}`:\n{frag_data}");
     }
@@ -1035,15 +1036,143 @@ type Query {
     let project_card = file_of("artifacts/ProjectCard.ts");
     let op_a = file_of("artifacts/OpA.ts");
     let op_d = file_of("artifacts/OpD.ts");
-    let runtime_index = file_of("runtime/index.ts");
+    let selection_helpers = file_of("runtime/selection.ts");
 
     assert!(user_badge.contains("export const _s = "), "{user_badge}");
+    assert!(user_badge.contains("export const _r = \"fragment UserBadge on User{"), "{user_badge}");
+    assert!(user_badge.contains("\"raw\": \"\""), "{user_badge}");
     assert!(project_card.contains("import { _s as _f0 } from './UserBadge.js'"), "{project_card}");
-    assert!(project_card.contains("_sf([[_f0, true]],"), "{project_card}");
-    assert!(op_a.contains("import { _s as _f0 } from './ProjectCard.js'"), "{op_a}");
-    assert!(op_a.contains("_sf([[_f0, true]],"), "{op_a}");
+    assert!(project_card.contains("_sf([[_f0, 1]],"), "{project_card}");
+    assert!(
+        op_a.contains("import { _s as _f0, _r as _r0 } from './ProjectCard.js'"),
+        "{op_a}"
+    );
+    assert!(op_a.contains("_sf([[_f0, 1]],"), "{op_a}");
     assert!(!op_a.contains("\"height\":"), "OpA must not duplicate UserBadge fields:\n{op_a}");
-    assert!(op_d.contains("_sf([[_f0, false]],"), "unmasked spread shares unmasked base:\n{op_d}");
+    assert!(op_d.contains("_sf([[_f0, 0]]"), "unmasked spread shares unmasked base:\n{op_d}");
     assert!(!op_d.contains("\"height\":"), "OpD must not duplicate UserBadge fields:\n{op_d}");
-    assert!(runtime_index.contains("export function _sf("), "{runtime_index}");
+    assert!(selection_helpers.contains("export function _sel("), "{selection_helpers}");
+    assert!(selection_helpers.contains("export function _sf("), "{selection_helpers}");
+}
+
+#[test]
+fn runtime_cache_keys_omits_redundant_default_keys_and_preserves_overrides() {
+    let sdl = "\
+type DefaultItem { id: ID! name: String! }
+type OptOutItem { id: ID! name: String! }
+type SchemaKeyItem @key(fields: [\"code\"]) { id: ID! code: String! name: String! }
+type ConfigKeyItem { id: ID! slug: String! name: String! }
+type OnlyIdItem { id: ID! name: String! }
+type Query {
+  defaultItem: DefaultItem
+  optOutItem: OptOutItem
+  schemaKeyItem: SchemaKeyItem
+  configKeyItem: ConfigKeyItem
+  onlyIdItem: OnlyIdItem
+}
+";
+    let files = vec![flamme_core::extract::SourceFile {
+        relative: "src/Items.gql".into(),
+        absolute: "/project/src/Items.gql".into(),
+        text: "query Items { defaultItem { name } optOutItem { id name } schemaKeyItem { code name } configKeyItem { slug name } onlyIdItem { id name } }".into(),
+        size: 138,
+        mtime_ms: 0.0,
+    }];
+    let mut types = flamme_core::js::JsObject::new();
+    types.insert(
+        "OptOutItem",
+        flamme_core::config::TypeConfig {
+            keys: Some(Vec::new()),
+            ..Default::default()
+        },
+    );
+    types.insert(
+        "ConfigKeyItem",
+        flamme_core::config::TypeConfig {
+            keys: Some(vec!["slug".into()]),
+            ..Default::default()
+        },
+    );
+    let config = RustConfig { project_dir: "/project".into(), types, ..Default::default() };
+    let schema =
+        flamme_core::request::SchemaInput { sdl: sdl.into(), file: "schema.graphql".into() };
+    let response = support::compile_with(&files, &config, &schema, CompileOptions::default());
+    assert!(response.diagnostics.is_empty(), "{:?}", response.diagnostics);
+
+    let runtime_index = &response
+        .files
+        .iter()
+        .find(|file| file.path == "runtime/index.ts")
+        .expect("runtime/index.ts")
+        .contents;
+    assert!(
+        !runtime_index.contains("\"DefaultItem\""),
+        "default-keyed type should be omitted from cacheKeys:\n{runtime_index}"
+    );
+    assert!(
+        !runtime_index.contains("\"OnlyIdItem\""),
+        "default-keyed type should be omitted from cacheKeys:\n{runtime_index}"
+    );
+    assert!(
+        runtime_index.contains("\"OptOutItem\": [],"),
+        "explicit keys: [] opt-out must be emitted:\n{runtime_index}"
+    );
+    assert!(
+        runtime_index.contains("\"SchemaKeyItem\": [\"code\"],"),
+        "@key override must be emitted:\n{runtime_index}"
+    );
+    assert!(
+        runtime_index.contains("\"ConfigKeyItem\": [\"slug\"],"),
+        "types.<Type>.keys override must be emitted:\n{runtime_index}"
+    );
+
+    let composite_config = RustConfig {
+        project_dir: "/project".into(),
+        default_keys: vec!["id".into(), "tenantId".into()],
+        ..Default::default()
+    };
+    let composite_response =
+        support::compile_with(&files, &composite_config, &schema, CompileOptions::default());
+    assert!(composite_response.diagnostics.is_empty(), "{:?}", composite_response.diagnostics);
+    let composite_runtime = &composite_response
+        .files
+        .iter()
+        .find(|file| file.path == "runtime/index.ts")
+        .expect("runtime/index.ts")
+        .contents;
+    assert!(
+        composite_runtime.contains("\"OnlyIdItem\": [\"id\"],"),
+        "partial match against composite defaultKeys must be emitted:\n{composite_runtime}"
+    );
+}
+
+#[test]
+fn standalone_emit_artifact_and_emit_selection_helpers_share_sel_contract() {
+    let config = RustConfig::default();
+    let schema = build_schema_index(
+        "type Query { ping: String }",
+        &SchemaIndexOptions::default(),
+        "schema.graphql",
+    )
+    .expect("schema builds");
+    let helpers = emit::emit_selection_helpers(true, false);
+    assert!(
+        helpers.contains("export function _sel("),
+        "standalone emit_selection_helpers must export _sel for standalone emit_artifact:\n{helpers}"
+    );
+    assert!(
+        !helpers.contains("export * from '@flamme-graphql/runtime'"),
+        "runtime/selection.ts must have no runtime dependency on @flamme-graphql/runtime:\n{helpers}"
+    );
+    let doc = stub_document("Ping", ArtifactKind::Query, "abc", "query Ping{ping}");
+    let conditional = std::collections::HashSet::new();
+    let artifact = emit::emit_artifact(&doc, &schema, &config, &conditional);
+    assert!(
+        artifact.contains("import { _sel } from '../runtime/selection.js'"),
+        "standalone emit_artifact imports _sel from runtime/selection.js:\n{artifact}"
+    );
+    assert!(
+        !artifact.contains("_sf"),
+        "standalone emit_artifact disables cross-artifact _sf sharing:\n{artifact}"
+    );
 }

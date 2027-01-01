@@ -771,11 +771,11 @@ fn flm1075_accepts_component_prefix_ts_composables_and_colocated_op_helpers() {
         ),
         write("src/composables/useRelevantRun.ts", "export function useRelevantRun() {}\n"),
         write(
-            "src/composables/useRelevantRun.gql",
+            "src/composables/UseRelevantRun.gql",
             "fragment UseRelevantRun on Species { id }\n",
         ),
         write(
-            "src/composables/useRelevantRun_Summary.gql",
+            "src/composables/UseRelevantRun_Summary.gql",
             "fragment UseRelevantRunSummary on Species { name }\n",
         ),
         write(

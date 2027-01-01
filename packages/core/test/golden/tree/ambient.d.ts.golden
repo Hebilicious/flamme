@@ -7,3 +7,34 @@ declare module '*/deferred.gql' {
 	export type Deferred$result = import('./artifacts/Deferred').Deferred$result
 	export type Deferred$input = import('./artifacts/Deferred').Deferred$input
 }
+
+interface FlammeFragmentRegistry {
+	readonly "default:FavoritePreview": {
+		readonly owner: "Species";
+		readonly key: import('./artifacts/FavoritePreview').FavoritePreview$key;
+		readonly spreads: import('./artifacts/FavoritePreview').FavoritePreview$key[' $fragments'];
+		readonly nestedSpreads: Omit<import('./artifacts/FavoritePreview').FavoritePreview$key[' $fragments'], "FavoritePreview">;
+		readonly unmasked: import('./artifacts/FavoritePreview').FavoritePreview$unmasked;
+	};
+	readonly "default:MoveDisplay": {
+		readonly owner: "SpeciesMove";
+		readonly key: import('./artifacts/MoveDisplay').MoveDisplay$key;
+		readonly spreads: import('./artifacts/MoveDisplay').MoveDisplay$key[' $fragments'];
+		readonly nestedSpreads: Omit<import('./artifacts/MoveDisplay').MoveDisplay$key[' $fragments'], "MoveDisplay">;
+		readonly unmasked: import('./artifacts/MoveDisplay').MoveDisplay$unmasked;
+	};
+	readonly "default:SpeciesPreview": {
+		readonly owner: "Species";
+		readonly key: import('./artifacts/SpeciesPreview').SpeciesPreview$key;
+		readonly spreads: import('./artifacts/SpeciesPreview').SpeciesPreview$key[' $fragments'];
+		readonly nestedSpreads: Omit<import('./artifacts/SpeciesPreview').SpeciesPreview$key[' $fragments'], "SpeciesPreview">;
+		readonly unmasked: import('./artifacts/SpeciesPreview').SpeciesPreview$unmasked;
+	};
+	readonly "default:SpriteInfo": {
+		readonly owner: "Species";
+		readonly key: import('./artifacts/SpriteInfo').SpriteInfo$key;
+		readonly spreads: import('./artifacts/SpriteInfo').SpriteInfo$key[' $fragments'];
+		readonly nestedSpreads: Omit<import('./artifacts/SpriteInfo').SpriteInfo$key[' $fragments'], "SpriteInfo">;
+		readonly unmasked: import('./artifacts/SpriteInfo').SpriteInfo$unmasked;
+	};
+}

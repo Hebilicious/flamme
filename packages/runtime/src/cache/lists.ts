@@ -8,20 +8,29 @@
  * serialization reads the same table the reads do.
  */
 import type {
+  Artifact,
   FieldSpec,
   ListInsertMode,
   ListOperation,
   ListSpec,
   ListWhen,
   RecordId,
+  SubscriptionSelection,
   Variables,
 } from '../artifact.js';
-import type { CacheLayer, ListHandle, ListSnapshot } from '../cache.js';
-import { devWarn } from '../dev.js';
+import type { Cache, CacheLayer, ListHandle, ListSnapshot } from '../cache.js';
+import { DEV, devWarn } from '../dev.js';
 import { evaluateValue } from '../directives.js';
 import { UnknownListError } from '../errors.js';
 import type { FieldRef } from './internal.js';
-import { asRecord, evaluateKey, responseKeyFor } from './keys.js';
+import {
+  asRecord,
+  evaluateKey,
+  isRecord,
+  keyFieldsForType,
+  recordIdFor,
+  responseKeyFor,
+} from './keys.js';
 import {
   LIST_IDS_FIELD,
   LIST_PENDING_DROPPED_FIRST_FIELD,
@@ -700,25 +709,31 @@ export class ListManager {
     const raw = typeof value === 'string' ? value : null;
     const parsed = raw === null ? null : parseOpaqueListID(raw);
     if (raw === null || parsed === null) {
-      devWarn(
-        `The @listID value "${raw ?? String(value)}" is not a valid opaque list id, so the operation "${operation.action}" on "${operation.list}" was skipped (FLM4003).`,
-        'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
-      );
+      if (DEV) {
+        devWarn(
+          `The @listID value "${raw ?? String(value)}" is not a valid opaque list id, so the operation "${operation.action}" on "${operation.list}" was skipped (FLM4003).`,
+          'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
+        );
+      }
       return null;
     }
     const spec = this.#lists.get(parsed.name);
     if (spec === undefined) {
-      devWarn(
-        `The @listID value "${raw}" names an unregistered list "${parsed.name}", so the operation "${operation.action}" was skipped instead of mutating "${operation.list}" (FLM4003).`,
-        'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
-      );
+      if (DEV) {
+        devWarn(
+          `The @listID value "${raw}" names an unregistered list "${parsed.name}", so the operation "${operation.action}" was skipped instead of mutating "${operation.list}" (FLM4003).`,
+          'pass the __id a field marked @includeListID read, or drop @listID and use @list(name:)',
+        );
+      }
       return null;
     }
     if (!this.#hasLiveParent(spec, parsed.parentId, layer)) {
-      devWarn(
-        `The @listID parent "${parsed.parentId}" has no live list instance recorded for "${parsed.name}", so the operation "${operation.action}" was skipped (FLM4003).`,
-        'pass the __id of a list field the cache currently holds, or use @allLists to target every instance',
-      );
+      if (DEV) {
+        devWarn(
+          `The @listID parent "${parsed.parentId}" has no live list instance recorded for "${parsed.name}", so the operation "${operation.action}" was skipped (FLM4003).`,
+          'pass the __id of a list field the cache currently holds, or use @allLists to target every instance',
+        );
+      }
       return null;
     }
     return parsed;
@@ -1116,6 +1131,244 @@ export class ListManager {
     this.#storage.setLink(listRecordId(name), LIST_IDS_FIELD, [...ids], layer);
     this.#onChange?.([[listRecordId(name), LIST_IDS_FIELD]]);
   }
+}
+
+/** Applies every list operation a mutation or subscription payload carries. */
+export function applyArtifactOperations(
+  cache: Cache,
+  artifact: Artifact,
+  data: unknown,
+  variables: Variables,
+  layer: CacheLayer,
+): void {
+  const operations: { readonly operation: ListOperation; readonly target: RecordId }[] = [];
+
+  for (const operation of artifact.operations ?? []) {
+    const target = operation.path === undefined ? null : recordAt(cache, data, operation.path);
+    if (target !== null) {
+      operations.push({ operation, target });
+    }
+  }
+  collectFieldOperations(cache, artifact.selection, data, operations);
+
+  for (const { operation, target } of operations) {
+    if (!cache.lists.has(operation.list)) {
+      const spec = listSpecFor(artifact.selection, operation.list);
+      if (spec === null) {
+        if (DEV) {
+          devWarn(
+            `The operation "${operation.action}" names the list "${operation.list}", which was never registered (FLM4003).`,
+            'write the @list(name:) field first, or fix the @list name in the document',
+          );
+        }
+        continue;
+      }
+      cache.lists.register(operation.list, spec);
+    }
+    cache.lists.apply(operation, target, layer, variables);
+  }
+}
+
+/** Synthesizes an edge when a connection list gains a member (§6.7). */
+export function synthesizeConnectionEdge(cache: Cache, info: ConnectionInsert): void {
+  const located = connectionEdges(info.site);
+  if (located === null) {
+    return;
+  }
+  const existing = cache.read<Readonly<Record<string, unknown>>>({
+    selection: { fields: { [located.edgesName]: located.edgesSpec } },
+    parent: info.site.connectionId,
+    variables: info.site.variables,
+    mask: false,
+    layer: info.layer,
+  });
+  const currentEdges = isRecord(existing.data) ? existing.data[located.edgesName] : undefined;
+  if (
+    Array.isArray(currentEdges) &&
+    currentEdges.some((entry) => {
+      const node = asRecord(asRecord(entry)?.[located.nodeName]);
+      if (node === null) {
+        return false;
+      }
+      const type =
+        typeof node['__typename'] === 'string' ? node['__typename'] : located.nodeSpec.type;
+      return recordIdFor(cache.config, type, node) === info.nodeId;
+    })
+  ) {
+    return;
+  }
+  const node = cache.read<Readonly<Record<string, unknown>>>({
+    selection: located.nodeSpec.selection ?? {},
+    parent: info.nodeId,
+    variables: info.site.variables,
+    mask: false,
+    layer: info.layer,
+  });
+  if (!isRecord(node.data)) {
+    return;
+  }
+  const nodeType =
+    typeof node.data['__typename'] === 'string' ? node.data['__typename'] : located.nodeSpec.type;
+  const edgeType = located.edgesSpec.type === '' ? `${nodeType}Edge` : located.edgesSpec.type;
+  const edge: Record<string, unknown> = {
+    __typename: edgeType,
+    [located.nodeName]: node.data,
+  };
+  const keyFields = keyFieldsForType(cache.config, edgeType);
+  const resolvedEdges = cache.storage.resolve(
+    info.site.connectionId,
+    evaluateKey(located.edgesSpec.keyRaw, info.site.variables),
+  );
+  const edgesAreLinks =
+    resolvedEdges.found && resolvedEdges.link && Array.isArray(resolvedEdges.value);
+  if (edgesAreLinks || cache.config.keys?.[edgeType] !== undefined) {
+    if (keyFields.includes('id')) {
+      edge['id'] = info.nodeId;
+    }
+  }
+  cache.write({
+    selection: {
+      fields: {
+        [located.edgesName]: { ...located.edgesSpec, updates: ['append', 'prepend'] },
+      },
+    },
+    parent: info.site.connectionId,
+    data: { [located.edgesName]: [edge] },
+    variables: info.site.variables,
+    layer: info.layer,
+    applyUpdates: [info.position === 'first' ? 'prepend' : 'append'],
+  });
+}
+
+/** Drops the edge that points at a node a connection list lost (§6.7). */
+export function dropConnectionEdge(cache: Cache, info: ConnectionRemove): void {
+  const located = connectionEdges(info.site);
+  if (located === null) {
+    return;
+  }
+  const current = cache.read<Readonly<Record<string, unknown>>>({
+    selection: { fields: { [located.edgesName]: located.edgesSpec } },
+    parent: info.site.connectionId,
+    variables: info.site.variables,
+    mask: false,
+  });
+  const data = isRecord(current.data) ? current.data : {};
+  const stored = data[located.edgesName];
+  const edges: readonly unknown[] = Array.isArray(stored) ? stored : [];
+  const next = edges.filter((entry) => {
+    const node = asRecord(asRecord(entry)?.[located.nodeName]);
+    if (node === null) {
+      return true;
+    }
+    const type =
+      typeof node['__typename'] === 'string' ? node['__typename'] : located.nodeSpec.type;
+    return recordIdFor(cache.config, type, node) !== info.nodeId;
+  });
+  if (next.length === edges.length) {
+    return;
+  }
+  cache.write({
+    selection: { fields: { [located.edgesName]: located.edgesSpec } },
+    parent: info.site.connectionId,
+    data: { [located.edgesName]: next },
+    variables: info.site.variables,
+    layer: info.layer,
+  });
+}
+
+function listSpecFor(selection: SubscriptionSelection, name: string): ListSpec | null {
+  for (const field of Object.values(selection.fields ?? {})) {
+    if (field.list?.name === name) {
+      return field.list;
+    }
+    if (field.selection === undefined) {
+      continue;
+    }
+    const nested = listSpecFor(field.selection, name);
+    if (nested !== null) {
+      return nested;
+    }
+  }
+  return null;
+}
+
+function collectFieldOperations(
+  cache: Cache,
+  selection: SubscriptionSelection,
+  data: unknown,
+  out: { readonly operation: ListOperation; readonly target: RecordId }[],
+): void {
+  const record = asRecord(data);
+  if (record === null) {
+    return;
+  }
+  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
+    if (!Object.hasOwn(record, name)) {
+      continue;
+    }
+    const value = record[name];
+    const elements = Array.isArray(value) ? value : [value];
+    for (const element of elements) {
+      const single = asRecord(element);
+      if (single === null) {
+        continue;
+      }
+      if (spec.operations !== undefined && spec.operations.length > 0) {
+        const type = typeof single['__typename'] === 'string' ? single['__typename'] : spec.type;
+        const id = recordIdFor(cache.config, type, single);
+        if (id !== null) {
+          for (const operation of spec.operations) {
+            out.push({ operation, target: id });
+          }
+        }
+      }
+      if (spec.selection !== undefined) {
+        collectFieldOperations(cache, spec.selection, single, out);
+      }
+    }
+  }
+}
+
+function recordAt(cache: Cache, data: unknown, path: readonly string[]): RecordId | null {
+  let current: unknown = data;
+  for (const name of path) {
+    const record = asRecord(current);
+    if (record === null) {
+      return null;
+    }
+    current = record[name];
+  }
+  const record = asRecord(current);
+  if (record === null) {
+    return null;
+  }
+  const type = typeof record['__typename'] === 'string' ? record['__typename'] : null;
+  if (type === null) {
+    return null;
+  }
+  return recordIdFor(cache.config, type, record);
+}
+
+function connectionEdges(site: ConnectionSite): {
+  readonly edgesName: string;
+  readonly edgesSpec: FieldSpec;
+  readonly nodeName: string;
+  readonly nodeSpec: FieldSpec;
+} | null {
+  const edgesName = responseKeyFor(site.field.selection, 'edges');
+  if (edgesName === undefined) {
+    return null;
+  }
+  const edgesSpec = site.field.selection?.fields?.[edgesName];
+  if (edgesSpec === undefined) {
+    return null;
+  }
+  const nodeName = responseKeyFor(edgesSpec.selection, 'node');
+  const nodeSpec = nodeName === undefined ? undefined : edgesSpec.selection?.fields?.[nodeName];
+  if (nodeName === undefined || nodeSpec === undefined) {
+    return null;
+  }
+  return { edgesName, edgesSpec, nodeName, nodeSpec };
 }
 
 /** `options.layer` or the top of the stack (§6.7: every operation takes an optional layer). */
