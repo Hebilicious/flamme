@@ -1,9 +1,11 @@
 # `flamme` — design specification
 
-Status: definitive design for the PoC at `apps/pokedex`. Binding decisions live in `spec/decisions.md`
-(cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y). Every claim about
-Houdini's behaviour is sourced from `research/*.md` with a report-section anchor. Terms that carry a
-precise meaning in this document are defined in `spec/glossary.md`.
+Status: frozen v1/alpha point-in-time design archive (originally drafted for the PoC at `apps/pokedex`).
+Live behavior, APIs, CLI/MCP capabilities, and error codes are owned by `apps/docs/content/`,
+`packages/cli/src/acidcatgen/flamme.acidcat.json`, and the source code. Binding decisions live in
+`spec/decisions.md` (cited as D1–D11); requirements live in `spec/requirements.md` (cited as REQ-x.y).
+Every claim about Houdini's behaviour is sourced from `research/*.md` with a report-section anchor.
+Terms that carry a precise meaning in this document are defined in `spec/glossary.md`.
 
 Conventions used below:
 

@@ -36,6 +36,7 @@ tasks:
       - 'nuxt:build'
     inputs:
       - 'scripts/build-content.ts'
+      - 'scripts/site-origin.ts'
       - 'scripts/content-plugin.ts'
       - 'scripts/figures.mjs'
       - 'scripts/twoslash.ts'
@@ -129,6 +130,7 @@ tasks:
     inputs:
       - 'scripts/skill-sync.ts'
       - 'scripts/build-content.ts'
+      - 'scripts/site-origin.ts'
       - 'scripts/figures.mjs'
       - 'scripts/twoslash.ts'
       - 'content-source/site.mjs'
@@ -149,6 +151,22 @@ tasks:
       - '--write'
     options:
       cache: false
+  readme-sync:
+    command: 'node'
+    args:
+      - '--experimental-strip-types'
+      - 'scripts/readme-sync.ts'
+    inputs:
+      - 'scripts/readme-sync.ts'
+      - 'scripts/site-origin.ts'
+      - 'content/*.md'
+      - 'content/api-reference/*.md'
+      - '/README.md'
+      - '/.prototools'
+      - '/rust-toolchain.toml'
+      - '/packages/*/package.json'
+      - '/packages/*/README.md'
+      - '/packages/cli/src/acidcatgen/flamme.acidcat.json'
   fixtures:
     command: 'node'
     args:
@@ -180,6 +198,7 @@ tasks:
       - '~:api-reference'
       - '~:errors-sync'
       - '~:skill-sync'
+      - '~:readme-sync'
   offline-check:
     command: 'node'
     args:
@@ -201,6 +220,7 @@ tasks:
       - '~:api-reference'
       - '~:errors-sync'
       - '~:skill-sync'
+      - '~:readme-sync'
     inputs:
       - '@group(sources)'
       - '@group(tests)'

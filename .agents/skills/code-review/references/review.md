@@ -65,10 +65,11 @@ prior findings and the new delta.
 >
 > When the diff adds, removes, or alters syntax, packages, CLI commands/flags,
 > diagnostics, schemas, or documented behavior, check that the governing docs
-> (`README.md`, touched package `README.md`, `spec/spec.md`, `spec/glossary.md`,
-> `apps/docs/content/`, and `apps/docs/src/` when user-facing surfaces change)
+> (`apps/docs/content/`, `spec/glossary.md`, `README.md`, touched package
+> `README.md`, and `apps/docs/src/` when user-facing surfaces change)
 > and owning skill under `.agents/skills/` were updated in the same change set;
-> report each stale doc or skill with its file path as a finding.
+> report each stale doc or skill with its file path as a finding. (`spec/spec.md`
+> is a frozen v1/alpha archive and is not required to update.)
 >
 > Check that the linter and type checker actually cover all changed code and no
 > check was weakened, bypassed, or suppressed without cause; report any bypass

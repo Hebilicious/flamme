@@ -11,7 +11,7 @@ Actively build and sharpen the project's domain model as you design. This is the
 
 ## File structure
 
-Use `spec/glossary.md` for terms, `spec/spec.md` for behavior, and `spec/decisions.md` for reviewed design decisions.
+Use `spec/glossary.md` for terms, `apps/docs/content/` for live behavior (`spec/spec.md` is a frozen v1/alpha archive), and `spec/decisions.md` for reviewed design decisions.
 
 ## During the session
 
@@ -47,4 +47,4 @@ Only offer to record a decision when all three are true:
 2. **Surprising without context**: a future reader will wonder "why did they do it this way?"
 3. **The result of a real trade-off**: there were genuine alternatives and you picked one for specific reasons
 
-If any of the three is missing, skip it. Never add an entry to `spec/decisions.md` unasked: you may offer one in chat when all three hold, and write it only after the owner explicitly says yes, following the existing format of `spec/decisions.md`. Every entry in `spec/decisions.md` must be directly reviewed by the owner. Record **why** the decision was made and what alternatives were rejected; never duplicate what the code or spec already states, and never write commit logs, benchmark scoreboards, WIP branch diaries, or incident post-mortems.
+If any of the three is missing, skip it. Never add an entry to `spec/decisions.md` unasked: you may offer one in chat when all three hold, and write it only after the owner explicitly says yes, following the existing format of `spec/decisions.md`. Every entry in `spec/decisions.md` must be directly reviewed by the owner. Record **why** the decision was made and what alternatives were rejected; never duplicate what the code or docs already state, and never write commit logs, benchmark scoreboards, WIP branch diaries, or incident post-mortems.
