@@ -30,6 +30,9 @@ packageExtensions:
   '@vue/compiler-sfc':
     dependencies:
       typescript: '6.0.3'
+  'vue-tsc':
+    dependencies:
+      typescript-ts5: 'npm:typescript@5.9.3'
 overrides:
   'dts-bundle-generator>typescript': '6.0.3'
 patchedDependencies:

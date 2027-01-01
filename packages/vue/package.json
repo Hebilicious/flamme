@@ -45,6 +45,11 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
+    },
+    "./volar": {
+      "types": "./dist/volar.d.ts",
+      "import": "./dist/volar.js",
+      "require": "./dist/volar.cjs"
     }
   },
   "files": [
@@ -65,6 +70,8 @@
   "devDependencies": {
     "@flamme-graphql/local": "workspace:*",
     "@vue/test-utils": "2.6.0",
-    "vue": "3.6.0-rc.20"
+    "vue": "3.6.0-rc.20",
+    "vue-tsc": "3.4.5",
+    "vue-tsc-v2": "npm:vue-tsc@2.2.12"
   }
 }
