@@ -47,7 +47,15 @@ tasks:
     deps: ['~:skill-bundle']
     inputs: ['build.ts', 'catalog.ts']
   test:
-    deps: ['~:build', '~:skill-bundle', 'core:native', 'content-mapper:build', 'vue:build', 'vite:build']
+    deps:
+      [
+        '~:build',
+        '~:skill-bundle',
+        'core:native',
+        'content-mapper:build',
+        'vue:build',
+        'vite:build',
+      ]
     inputs:
       - 'catalog.ts'
       - '/packages/vue/src/**/*.ts'
