@@ -43,7 +43,7 @@ const SOURCE_SCAN_EXCLUDE = [
 ] as const;
 
 const SNAPSHOT_USAGE_RE =
-  /\b(?:hydrate|hydrateJSON|hydrateMissing|hydrateCache|hydrateCacheJSON|hydrateCacheMissing|serialize|serializeJSON|serializeChanges|hasSerializedChanges|serializeCache|serializeCacheJSON|serializeCacheChanges|hasSerializedCacheChanges|applyStreamDelta|applyStreamPatch|createSsrStream|trackSsrStreamList|snapshotCapability|createSSRApp|createLocalStore|createLocalFirst|createLocal|FLAMME_STATE|__FLAMME_STATE__)\b|@flamme-graphql\/(?:local|nuxt)\b|\blocal\s*:/u;
+  /\b(?:hydrate|hydrateJSON|hydrateMissing|serialize|serializeJSON|serializeChanges|hasSerializedChanges|applyStreamDelta|applyStreamPatch|createSsrStream|trackSsrStreamList|snapshotCapability|createSSRApp|createLocalStore|createLocalFirst|createLocal|FLAMME_STATE|__FLAMME_STATE__)\b|@flamme-graphql\/(?:local|nuxt)\b|\blocal\s*:/u;
 const VIRTUAL_RUNTIME_SPECIFIERS = new Set([
   'virtual:flamme/runtime',
   '$flamme',

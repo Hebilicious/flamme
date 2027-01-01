@@ -10,11 +10,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  EMPTY_PROJECT_RUNTIME_CAPABILITIES,
   hasRuntimeModuleImport,
   mergeProjectRuntimeCapabilities,
   parseRuntimeCapabilities,
 } from '../src/index.js';
+import { EMPTY_PROJECT_RUNTIME_CAPABILITIES } from '../src/runtime-capabilities.js';
 import { compileFixture } from './harness.js';
 
 const BASE_SCHEMA = `
@@ -233,7 +233,9 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
         specs,
       ),
     ).toBe(true);
-    expect(hasRuntimeModuleImport('src/b.ts', "import 'virtual:flamme/runtime';", specs)).toBe(true);
+    expect(hasRuntimeModuleImport('src/b.ts', "import 'virtual:flamme/runtime';", specs)).toBe(
+      true,
+    );
     expect(
       hasRuntimeModuleImport('src/c.ts', "export { cacheKeys } from '$flamme/runtime';", specs),
     ).toBe(true);
@@ -247,14 +249,14 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
     expect(
       hasRuntimeModuleImport(
         'src/App.vue',
-        "<script setup lang=\"ts\">\nimport { cacheKeys } from 'virtual:flamme/runtime';\n</script>\n<template><div /></template>",
+        '<script setup lang="ts">\nimport { cacheKeys } from \'virtual:flamme/runtime\';\n</script>\n<template><div /></template>',
         specs,
       ),
     ).toBe(true);
     expect(
       hasRuntimeModuleImport(
         'src/TypeOnly.vue',
-        "<script setup lang=\"ts\">\nimport type { RuntimeCapabilities } from 'virtual:flamme/runtime';\n</script>\n<template><div /></template>",
+        '<script setup lang="ts">\nimport type { RuntimeCapabilities } from \'virtual:flamme/runtime\';\n</script>\n<template><div /></template>',
         specs,
       ),
     ).toBe(false);

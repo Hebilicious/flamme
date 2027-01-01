@@ -20,11 +20,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
+import { resolveConfig } from '@flamme-graphql/core';
 import vue from '@vitejs/plugin-vue';
 import { build } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { renderToString } from 'vue/server-renderer';
 
+import { resolveBuildCapabilityDefines } from '../src/capabilities.js';
 import { flamme, type FlammePluginOptions } from '../src/index.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -338,228 +340,147 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
     });
   }, 60_000);
 
-  it('selectively includes only @loading when a document uses @loading and renders loading frames', async () => {
-    await withProdDir('flamme-flm316-loading-', async (dir) => {
+  const SELECTIVE_CAP_MODULES = [
+    'packages/runtime/src/cache/read-loading.ts',
+    'packages/runtime/src/cache/read-defer.ts',
+    'packages/runtime/src/cache/page-store.ts',
+    'packages/runtime/src/cache/read-required.ts',
+    'packages/runtime/src/cache/snapshot.ts',
+  ] as const;
+
+  async function runSelectiveDirectiveProbe(params: {
+    readonly prefix: string;
+    readonly includedModule: (typeof SELECTIVE_CAP_MODULES)[number];
+    readonly files: Readonly<Record<string, string>>;
+  }): Promise<unknown> {
+    return withProdDir(params.prefix, async (dir) => {
       const stats = await buildSpaFixture({
         dir,
         writeOutput: true,
-        files: {
-          'schema.graphql': BASE_SCHEMA,
-          'src/UserQuery.gql':
-            'query UserQuery($id: ID!) @loading { user(id: $id) { id name @loading } }\n',
-          'src/main.ts': [
-            "import { createClient, isPending } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, capabilities, defaultKeys, runtimeCapabilities } from 'virtual:flamme/runtime';",
-            "import UserQuery from './UserQuery.gql';",
-            'export async function runProbe() {',
-            '  const client = createClient({',
-            "    fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),",
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
-            '  });',
-            "  const frame = client.cache.read({ selection: UserQuery.selection, variables: { id: '1' }, loading: true }).data as { user?: { name?: unknown } } | null;",
-            '  return {',
-            '    flags: runtimeCapabilities,',
-            '    hasLoadingHook: capabilities.loading !== undefined,',
-            '    hasDeferHook: capabilities.defer !== undefined,',
-            '    isPendingName: isPending(frame?.user?.name),',
-            '  };',
-            '}',
-          ].join('\n'),
-        },
+        files: { 'schema.graphql': BASE_SCHEMA, ...params.files },
       });
-
-      expect(
-        stats.eagerModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0,
-      ).toBeGreaterThan(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-defer.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/page-store.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-required.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBe(0);
-
+      expect(stats.eagerModules.get(params.includedModule) ?? 0).toBeGreaterThan(0);
+      for (const modPath of SELECTIVE_CAP_MODULES.filter((m) => m !== params.includedModule)) {
+        expect(stats.allModules.get(modPath) ?? 0).toBe(0);
+      }
       const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
-      const outcome = await callProbe(mod, 'runProbe');
-      expect(outcome).toMatchObject({
-        hasLoadingHook: true,
-        hasDeferHook: false,
-        isPendingName: true,
-      });
+      return callProbe(mod, 'runProbe');
     });
+  }
+
+  it('selectively includes only @loading when a document uses @loading and renders loading frames', async () => {
+    const outcome = await runSelectiveDirectiveProbe({
+      prefix: 'flamme-flm316-loading-',
+      includedModule: 'packages/runtime/src/cache/read-loading.ts',
+      files: {
+        'src/UserQuery.gql':
+          'query UserQuery($id: ID!) @loading { user(id: $id) { id name @loading } }\n',
+        'src/main.ts': [
+          "import { createClient, isPending } from '@flamme-graphql/runtime';",
+          "import { cacheKeys, capabilities, defaultKeys } from 'virtual:flamme/runtime';",
+          "import UserQuery from './UserQuery.gql';",
+          'export async function runProbe() {',
+          "  const client = createClient({ fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }), keys: cacheKeys, defaultKeys });",
+          "  const frame = client.cache.read({ selection: UserQuery.selection, variables: { id: '1' }, loading: true }).data as { user?: { name?: unknown } } | null;",
+          '  return { hasLoadingHook: capabilities.loading !== undefined, hasDeferHook: capabilities.defer !== undefined, isPendingName: isPending(frame?.user?.name) };',
+          '}',
+        ].join('\n'),
+      },
+    });
+    expect(outcome).toEqual({ hasLoadingHook: true, hasDeferHook: false, isPendingName: true });
   }, 60_000);
 
   it('selectively includes only @required when a document uses @required and bubbles nulls', async () => {
-    await withProdDir('flamme-flm316-required-', async (dir) => {
-      const stats = await buildSpaFixture({
-        dir,
-        writeOutput: true,
-        files: {
-          'schema.graphql': BASE_SCHEMA,
-          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id bio @required } }\n',
-          'src/main.ts': [
-            "import { createClient } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, capabilities, defaultKeys } from 'virtual:flamme/runtime';",
-            "import UserQuery from './UserQuery.gql';",
-            'export async function runProbe() {',
-            '  const client = createClient({',
-            "    fetch: async () => ({ data: { user: { id: '1', bio: null } } }),",
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
-            '  });',
-            "  const res = await client.query(UserQuery, { variables: { id: '1' } });",
-            '  return {',
-            '    hasRequiredHook: capabilities.required !== undefined,',
-            '    hasLoadingHook: capabilities.loading !== undefined,',
-            '    user: res.data?.user ?? null,',
-            '  };',
-            '}',
-          ].join('\n'),
-        },
-      });
-
-      expect(
-        stats.eagerModules.get('packages/runtime/src/cache/read-required.ts') ?? 0,
-      ).toBeGreaterThan(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-defer.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/page-store.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBe(0);
-
-      const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
-      const outcome = await callProbe(mod, 'runProbe');
-      expect(outcome).toEqual({
-        hasRequiredHook: true,
-        hasLoadingHook: false,
-        user: null,
-      });
+    const outcome = await runSelectiveDirectiveProbe({
+      prefix: 'flamme-flm316-required-',
+      includedModule: 'packages/runtime/src/cache/read-required.ts',
+      files: {
+        'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id bio @required } }\n',
+        'src/main.ts': [
+          "import { createClient } from '@flamme-graphql/runtime';",
+          "import { cacheKeys, capabilities, defaultKeys } from 'virtual:flamme/runtime';",
+          "import UserQuery from './UserQuery.gql';",
+          'export async function runProbe() {',
+          "  const client = createClient({ fetch: async () => ({ data: { user: { id: '1', bio: null } } }), keys: cacheKeys, defaultKeys });",
+          "  const res = await client.query(UserQuery, { variables: { id: '1' } });",
+          '  return { hasRequiredHook: capabilities.required !== undefined, hasLoadingHook: capabilities.loading !== undefined, user: res.data?.user ?? null };',
+          '}',
+        ].join('\n'),
+      },
     });
+    expect(outcome).toEqual({ hasRequiredHook: true, hasLoadingHook: false, user: null });
   }, 60_000);
 
   it('selectively includes only @defer when a document uses @defer and handles incremental patches', async () => {
-    await withProdDir('flamme-flm316-defer-', async (dir) => {
-      const stats = await buildSpaFixture({
-        dir,
-        writeOutput: true,
-        files: {
-          'schema.graphql': BASE_SCHEMA,
-          'src/UserBio.gql': 'fragment UserBio on User { bio }\n',
-          'src/UserQuery.gql':
-            'query UserQuery($id: ID!) { user(id: $id) { id ...UserBio @defer(label: "bio") } }\n',
-          'src/main.ts': [
-            "import { createClient } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, capabilities, defaultKeys } from 'virtual:flamme/runtime';",
-            "import UserQuery from './UserQuery.gql';",
-            "import UserBio from './UserBio.gql';",
-            'export async function runProbe() {',
-            '  const client = createClient({',
-            '    fetch: async () => ({',
-            "      data: { user: { id: '1' } },",
-            '      hasNext: true,',
-            '      patches: (async function* () {',
-            "        yield { label: 'bio', path: ['user'], data: { bio: 'Hello defer' }, hasNext: false };",
-            '      })(),',
-            '    }),',
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
-            '  });',
-            "  const res = await client.query(UserQuery, { variables: { id: '1' } });",
-            '  const bio = client.readFragment(UserBio, res.data?.user);',
-            '  return {',
-            '    hasDeferHook: capabilities.defer !== undefined && capabilities.clientDefer !== undefined,',
-            '    hasLoadingHook: capabilities.loading !== undefined,',
-            '    bio: bio.data?.bio ?? null,',
-            '  };',
-            '}',
-          ].join('\n'),
-        },
-      });
-
-      expect(
-        stats.eagerModules.get('packages/runtime/src/cache/read-defer.ts') ?? 0,
-      ).toBeGreaterThan(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/page-store.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-required.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBe(0);
-
-      const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
-      const outcome = await callProbe(mod, 'runProbe');
-      expect(outcome).toEqual({
-        hasDeferHook: true,
-        hasLoadingHook: false,
-        bio: 'Hello defer',
-      });
+    const outcome = await runSelectiveDirectiveProbe({
+      prefix: 'flamme-flm316-defer-',
+      includedModule: 'packages/runtime/src/cache/read-defer.ts',
+      files: {
+        'src/UserBio.gql': 'fragment UserBio on User { bio }\n',
+        'src/UserQuery.gql':
+          'query UserQuery($id: ID!) { user(id: $id) { id ...UserBio @defer(label: "bio") } }\n',
+        'src/main.ts': [
+          "import { createClient } from '@flamme-graphql/runtime';",
+          "import { cacheKeys, capabilities, defaultKeys } from 'virtual:flamme/runtime';",
+          "import UserQuery from './UserQuery.gql';",
+          "import UserBio from './UserBio.gql';",
+          'export async function runProbe() {',
+          '  const client = createClient({',
+          '    fetch: async () => ({',
+          "      data: { user: { id: '1' } },",
+          '      hasNext: true,',
+          '      patches: (async function* () {',
+          "        yield { label: 'bio', path: ['user'], data: { bio: 'Hello defer' }, hasNext: false };",
+          '      })(),',
+          '    }),',
+          '    keys: cacheKeys,',
+          '    defaultKeys,',
+          '  });',
+          "  const res = await client.query(UserQuery, { variables: { id: '1' } });",
+          '  const bio = client.readFragment(UserBio, res.data?.user);',
+          '  return { hasDeferHook: capabilities.defer !== undefined && capabilities.clientDefer !== undefined, hasLoadingHook: capabilities.loading !== undefined, bio: bio.data?.bio ?? null };',
+          '}',
+        ].join('\n'),
+      },
     });
+    expect(outcome).toEqual({ hasDeferHook: true, hasLoadingHook: false, bio: 'Hello defer' });
   }, 60_000);
 
   it('selectively includes only @paginate when a document uses @paginate and loads subsequent pages', async () => {
-    await withProdDir('flamme-flm316-paginate-', async (dir) => {
-      const stats = await buildSpaFixture({
-        dir,
-        writeOutput: true,
-        files: {
-          'schema.graphql': BASE_SCHEMA,
-          'src/PostsQuery.gql':
-            'query PostsQuery { posts(first: 1) @paginate { edges { node { id title } } } }\n',
-          'src/main.ts': [
-            "import { createClient, cursorHandlers } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, capabilities, defaultKeys } from 'virtual:flamme/runtime';",
-            "import PostsQuery from './PostsQuery.gql';",
-            'export async function runProbe() {',
-            '  let call = 0;',
-            '  const client = createClient({',
-            '    fetch: async () => {',
-            '      call += 1;',
-            '      if (call === 1) {',
-            '        return {',
-            '          data: {',
-            '            posts: {',
-            "              edges: [{ cursor: 'c1', node: { id: 'p1', title: 'First' } }],",
-            "              pageInfo: { hasNextPage: true, hasPreviousPage: false, startCursor: 'c1', endCursor: 'c1' },",
-            '            },',
-            '          },',
-            '        };',
-            '      }',
-            '      return {',
-            '        data: {',
-            '          posts: {',
-            "            edges: [{ cursor: 'c2', node: { id: 'p2', title: 'Second' } }],",
-            "            pageInfo: { hasNextPage: false, hasPreviousPage: true, startCursor: 'c2', endCursor: 'c2' },",
-            '          },',
-            '        },',
-            '      };',
-            '    },',
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
-            '  });',
-            '  await client.query(PostsQuery);',
-            '  const pager = cursorHandlers(PostsQuery, client);',
-            '  await pager.loadNextPage({});',
-            '  const after = client.readQuery(PostsQuery).data;',
-            '  return {',
-            '    hasPaginateHook: capabilities.pages !== undefined && capabilities.clientPages !== undefined,',
-            '    hasLoadingHook: capabilities.loading !== undefined,',
-            '    titles: (after?.posts?.edges ?? []).map((edge: { node: { title: string } }) => edge.node.title),',
-            '  };',
-            '}',
-          ].join('\n'),
-        },
-      });
-
-      expect(
-        stats.eagerModules.get('packages/runtime/src/cache/page-store.ts') ?? 0,
-      ).toBeGreaterThan(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-defer.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/read-required.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBe(0);
-
-      const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
-      const outcome = await callProbe(mod, 'runProbe');
-      expect(outcome).toEqual({
-        hasPaginateHook: true,
-        hasLoadingHook: false,
-        titles: ['First', 'Second'],
-      });
+    const outcome = await runSelectiveDirectiveProbe({
+      prefix: 'flamme-flm316-paginate-',
+      includedModule: 'packages/runtime/src/cache/page-store.ts',
+      files: {
+        'src/PostsQuery.gql':
+          'query PostsQuery { posts(first: 1) @paginate { edges { node { id title } } } }\n',
+        'src/main.ts': [
+          "import { createClient, cursorHandlers } from '@flamme-graphql/runtime';",
+          "import { cacheKeys, capabilities, defaultKeys } from 'virtual:flamme/runtime';",
+          "import PostsQuery from './PostsQuery.gql';",
+          'export async function runProbe() {',
+          '  let call = 0;',
+          '  const client = createClient({',
+          '    fetch: async () => {',
+          '      call += 1;',
+          '      return call === 1',
+          "        ? { data: { posts: { edges: [{ cursor: 'c1', node: { id: 'p1', title: 'First' } }], pageInfo: { hasNextPage: true, hasPreviousPage: false, startCursor: 'c1', endCursor: 'c1' } } } }",
+          "        : { data: { posts: { edges: [{ cursor: 'c2', node: { id: 'p2', title: 'Second' } }], pageInfo: { hasNextPage: false, hasPreviousPage: true, startCursor: 'c2', endCursor: 'c2' } } } };",
+          '    },',
+          '    keys: cacheKeys,',
+          '    defaultKeys,',
+          '  });',
+          '  await client.query(PostsQuery);',
+          '  await cursorHandlers(PostsQuery, client).loadNextPage({});',
+          '  const after = client.readQuery(PostsQuery).data;',
+          '  return { hasPaginateHook: capabilities.pages !== undefined && capabilities.clientPages !== undefined, hasLoadingHook: capabilities.loading !== undefined, titles: (after?.posts?.edges ?? []).map((edge: { node: { title: string } }) => edge.node.title) };',
+          '}',
+        ].join('\n'),
+      },
+    });
+    expect(outcome).toEqual({
+      hasPaginateHook: true,
+      hasLoadingHook: false,
+      titles: ['First', 'Second'],
     });
   }, 60_000);
 
@@ -612,18 +533,10 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
             "import UserQuery from './UserQuery.gql';",
             'export async function runProbe() {',
-            '  const server = createClient({',
-            "    fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),",
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
-            '  });',
+            "  const server = createClient({ fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }), keys: cacheKeys, defaultKeys });",
             "  await server.query(UserQuery, { variables: { id: '1' } });",
             '  const json = server.cache.serializeJSON();',
-            '  const browser = createClient({',
-            '    fetch: async () => ({ data: {} }),',
-            '    keys: cacheKeys,',
-            '    defaultKeys,',
-            '  });',
+            '  const browser = createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys });',
             '  browser.cache.hydrateJSON(json);',
             "  return { name: browser.readQuery(UserQuery, { id: '1' }).data?.user?.name ?? null };",
             '}',
@@ -643,23 +556,11 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
         writeOutput: true,
         files: {
           'schema.graphql': BASE_SCHEMA,
-          'src/ambient.d.ts': "declare module 'virtual:flamme/runtime' {}\n",
           'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
           'src/main.ts': [
             "import { Client, isPending } from '@flamme-graphql/runtime';",
-            "import type { RuntimeCapabilities } from 'virtual:flamme/runtime';",
-            "import { type ProjectRuntimeCapabilities } from 'virtual:flamme/runtime';",
-            "type Caps = typeof import('virtual:flamme/runtime').capabilities;",
-            "type Manifest = import('virtual:flamme/runtime').ProjectRuntimeCapabilities;",
-            '// import("virtual:flamme/runtime")',
             'export async function runProbe() {',
-            '  const example = "import(\'virtual:flamme/runtime\')";',
-            '  const unusedType: RuntimeCapabilities | undefined = undefined;',
-            '  const unusedProjectType: ProjectRuntimeCapabilities | Caps | Manifest | undefined = undefined;',
-            "  const dynamicRoutes = (suffix: string) => import(/* @vite-ignore */ '$flamme' + suffix).catch(() => null);",
-            '  const client = new Client({',
-            "    fetch: async () => ({ data: { user: { id: '1', name: 'Direct' } } }),",
-            '  });',
+            "  const client = new Client({ fetch: async () => ({ data: { user: { id: '1', name: 'Direct' } } }) });",
             '  const frame = client.cache.read<{ name: unknown }>({',
             '    selection: {',
             '      fields: {',
@@ -668,7 +569,7 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
             '    },',
             '    loading: true,',
             '  }).data;',
-            '  return { example, hasType: unusedType === undefined && unusedProjectType === undefined, hasRoutesFn: typeof dynamicRoutes === "function", loadingWorked: isPending(frame?.name) };',
+            '  return { loadingWorked: isPending(frame?.name) };',
             '}',
           ].join('\n'),
         },
@@ -677,103 +578,99 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
         stats.eagerModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0,
       ).toBeGreaterThan(0);
       const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
-      expect(await callProbe(mod, 'runProbe')).toEqual({
-        example: "import('virtual:flamme/runtime')",
-        hasType: true,
-        hasRoutesFn: true,
-        loadingWorked: true,
-      });
+      expect(await callProbe(mod, 'runProbe')).toEqual({ loadingWorked: true });
     });
 
-    await withProdDir('flamme-flm316-multiline-import-', async (dir) => {
-      const stats = await buildSpaFixture({
-        dir,
-        files: {
-          'schema.graphql': BASE_SCHEMA,
-          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
-          'src/main.ts': [
-            "import { createClient } from '@flamme-graphql/runtime';",
-            'import {',
-            '  cacheKeys,',
-            '  defaultKeys,',
-            "} from 'virtual:flamme/runtime';",
-            "import UserQuery from './UserQuery.gql';",
-            'Reflect.set(globalThis, "__flammeMultiline", () => createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys }).query(UserQuery, { variables: { id: "1" } }));',
-          ].join('\n'),
-        },
-      });
-      expect(stats.allModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0).toBe(0);
-      expect(stats.allModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBe(0);
-    });
+    const emptyManifest = new Map([
+      [
+        'runtime/index.ts',
+        [
+          'export const runtimeCapabilities = {',
+          '  abstract: false, defer: false, directives: false, embeddedMerge: false,',
+          '  fragmentAliases: false, lists: false, loading: false, optimistic: false,',
+          '  paginate: false, refetch: false, required: false, scalars: false,',
+          '  subscriptions: false, uploads: false,',
+          '} as const;',
+        ].join('\n'),
+      ],
+    ]);
 
-    await withProdDir('flamme-flm316-pkg-hydrate-', async (dir) => {
-      const stats = await buildSpaFixture({
+    await withProdDir('flamme-flm316-defines-scan-', async (dir) => {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      const config = resolveConfig(
+        { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
         dir,
-        files: {
-          'package.json': JSON.stringify({
-            name: 'local-consumer',
-            dependencies: { '@flamme-graphql/local': '0.0.0' },
-          }),
-          'schema.graphql': BASE_SCHEMA,
-          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
-          'src/main.ts': [
-            "import { createClient } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
-            "import UserQuery from './UserQuery.gql';",
-            'Reflect.set(globalThis, "__flammePkgHydrate", () => createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys }).query(UserQuery, { variables: { id: "1" } }));',
-          ].join('\n'),
-        },
-      });
-      expect(stats.eagerModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBeGreaterThan(
-        0,
       );
-    });
 
-    await withProdDir('flamme-flm316-local-first-', async (dir) => {
-      const stats = await buildSpaFixture({
-        dir,
-        files: {
-          'schema.graphql': BASE_SCHEMA,
-          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
-          'src/local-wrapper.ts': 'export function createLocalFirst(client: unknown) { return client; }\n',
-          'src/main.ts': [
-            "import { createClient } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
-            "import { createLocalFirst } from './local-wrapper.ts';",
-            "import UserQuery from './UserQuery.gql';",
-            'Reflect.set(globalThis, "__flammeLocalFirst", () => {',
-            '  const client = createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys });',
-            '  return [createLocalFirst(client), client.query(UserQuery, { variables: { id: "1" } })];',
-            '});',
-          ].join('\n'),
-        },
-      });
-      expect(stats.eagerModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBeGreaterThan(
-        0,
-      );
-    });
-
-    await withProdDir('flamme-flm316-optout-', async (dir) => {
-      const stats = await buildSpaFixture({
-        dir,
-        pluginOptions: { capabilities: false },
-        files: {
-          'schema.graphql': BASE_SCHEMA,
-          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
-          'src/main.ts': [
-            "import { createClient } from '@flamme-graphql/runtime';",
-            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
-            "import UserQuery from './UserQuery.gql';",
-            'Reflect.set(globalThis, "__flammeOptOut", () => createClient({ fetch: async () => ({ data: {} }), keys: cacheKeys, defaultKeys }).query(UserQuery, { variables: { id: "1" } }));',
-          ].join('\n'),
-        },
-      });
-      expect(stats.eagerModules.get('packages/runtime/src/cache/snapshot.ts') ?? 0).toBeGreaterThan(
-        0,
+      writeFileSync(
+        join(dir, 'src/main.ts'),
+        [
+          "import { Client } from '@flamme-graphql/runtime';",
+          "import type { RuntimeCapabilities } from 'virtual:flamme/runtime';",
+          "type Caps = typeof import('virtual:flamme/runtime').capabilities;",
+          "export const fn = (s: string) => [Client, import('$flamme' + s)];",
+          'export type { RuntimeCapabilities, Caps };',
+        ].join('\n'),
+        'utf8',
       );
       expect(
-        stats.eagerModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0,
-      ).toBeGreaterThan(0);
+        await resolveBuildCapabilityDefines({
+          config,
+          emittedFiles: emptyManifest,
+          option: undefined,
+          existingDefine: undefined,
+        }),
+      ).toEqual({});
+
+      writeFileSync(
+        join(dir, 'src/main.ts'),
+        "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+        'utf8',
+      );
+      expect(
+        await resolveBuildCapabilityDefines({
+          config,
+          emittedFiles: emptyManifest,
+          option: false,
+          existingDefine: undefined,
+        }),
+      ).toEqual({});
+
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: 'local-consumer',
+          dependencies: { '@flamme-graphql/local': '0.0.0' },
+        }),
+        'utf8',
+      );
+      expect(
+        (
+          await resolveBuildCapabilityDefines({
+            config,
+            emittedFiles: emptyManifest,
+            option: undefined,
+            existingDefine: undefined,
+          })
+        )['FLAMME_CAP_SNAPSHOT'],
+      ).toBe('true');
+
+      rmSync(join(dir, 'package.json'));
+      writeFileSync(
+        join(dir, 'src/main.ts'),
+        "import { cacheKeys } from 'virtual:flamme/runtime';\nimport { createLocalFirst } from './local';\nexport const x = [cacheKeys, createLocalFirst];\n",
+        'utf8',
+      );
+      expect(
+        (
+          await resolveBuildCapabilityDefines({
+            config,
+            emittedFiles: emptyManifest,
+            option: undefined,
+            existingDefine: undefined,
+          })
+        )['FLAMME_CAP_SNAPSHOT'],
+      ).toBe('true');
     });
   }, 60_000);
 

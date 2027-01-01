@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 189
+exports: 187
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -938,22 +938,6 @@ const version = "0.0.0";
 
 ```ts
 function emitTsconfig(): string;
-```
-
-### `EMPTY_PROJECT_RUNTIME_CAPABILITIES`
-
-`const` · `src/runtime-capabilities.ts`
-
-```ts
-const EMPTY_PROJECT_RUNTIME_CAPABILITIES: ProjectRuntimeCapabilities;
-```
-
-### `PROJECT_RUNTIME_CAPABILITY_KEYS`
-
-`const` · `src/runtime-capabilities.ts`
-
-```ts
-const PROJECT_RUNTIME_CAPABILITY_KEYS: readonly (keyof ProjectRuntimeCapabilities)[];
 ```
 
 ### `hasRuntimeModuleImport`

@@ -184,7 +184,9 @@ export function hasRuntimeModuleImport(
     try {
       const analysis = analyzeVueSfc(source, relativePath);
       for (const block of analysis.scripts) {
-        if (hasRuntimeModuleImportInScript(`${relativePath}.${block.lang}`, block.content, specifiers)) {
+        if (
+          hasRuntimeModuleImportInScript(`${relativePath}.${block.lang}`, block.content, specifiers)
+        ) {
           return true;
         }
       }

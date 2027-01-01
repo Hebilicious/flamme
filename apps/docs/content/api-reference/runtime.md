@@ -2,7 +2,7 @@
 slug: "runtime"
 package: "@flamme-graphql/runtime"
 subpaths: "@flamme-graphql/runtime/core, @flamme-graphql/runtime/testing"
-exports: 269
+exports: 262
 summary: "The client, document store, plugin pipeline, and normalized cache. Framework-agnostic and free of workspace dependencies."
 ---
 
@@ -960,8 +960,6 @@ interface CacheCapabilities {
 ```ts
 interface ClientDeferCapability {
   readonly trackerIfActive: (client: Client) => DeferredOccurrenceTracker | null;
-  readonly getTrackerSync: (client: Client) => DeferredOccurrenceTracker | null;
-  readonly ensureTracker: (client: Client) => Promise<DeferredOccurrenceTracker>;
   readonly subscribeStreamed: (client: Client, listener: () => void) => () => void;
   readonly initialState: (
     artifact: Artifact,
@@ -1066,7 +1064,6 @@ interface ClientPagesCapability {
     artifact: Artifact,
     variables: Variables,
     direction: "forward" | "backward",
-    member?: string,
   ) => Promise<void>;
   readonly fetchFragmentPage: (
     client: Client,
@@ -1184,7 +1181,9 @@ interface ListsCapability {
   readonly listIdsField: string;
   readonly listNameOf: (recordId: RecordId) => string | null;
   readonly readKnownListIds: (
-    context: ReadContext,
+    context: Pick<ReadContext, "storage" | "listsIfLoaded"> & {
+      readonly lists?: ListManager;
+    },
     name: string,
     top?: CacheLayer,
   ) => readonly RecordId[] | null;
@@ -1515,66 +1514,6 @@ interface WindowRefetchCapability {
     >;
   }) => WindowRefetchCoordinator;
 }
-```
-
-### `hydrateCache`
-
-`function` · `src/cache/snapshot.ts`
-
-```ts
-function hydrateCache(cache: Cache, snapshot: SerializedCache, options?: HydrateOptions): void;
-```
-
-### `hydrateCacheJSON`
-
-`function` · `src/cache/snapshot.ts`
-
-```ts
-function hydrateCacheJSON(cache: Cache, text: string, options?: HydrateOptions): void;
-```
-
-### `hydrateCacheMissing`
-
-`function` · `src/cache/snapshot.ts`
-
-```ts
-function hydrateCacheMissing(
-  cache: Cache,
-  snapshot: SerializedCache,
-  options?: Omit<HydrateOptions, "merge">,
-): void;
-```
-
-### `hasSerializedCacheChanges`
-
-`function` · `src/cache/snapshot.ts`
-
-```ts
-function hasSerializedCacheChanges(cache: Cache): boolean;
-```
-
-### `serializeCache`
-
-`function` · `src/cache/snapshot.ts`
-
-```ts
-function serializeCache(cache: Cache): SerializedCache;
-```
-
-### `serializeCacheChanges`
-
-`function` · `src/cache/snapshot.ts`
-
-```ts
-function serializeCacheChanges(cache: Cache): SerializedChanges;
-```
-
-### `serializeCacheJSON`
-
-`function` · `src/cache/snapshot.ts`
-
-```ts
-function serializeCacheJSON(cache: Cache): string;
 ```
 
 ### `snapshotCapability`
@@ -2460,7 +2399,6 @@ interface FetchTransportOptions {
   readonly body?: Readonly<Record<string, unknown>>;
   readonly bodyLimit?: number;
   readonly preferGetForQueries?: boolean | "apq";
-  readonly incremental?: boolean;
 }
 ```
 
