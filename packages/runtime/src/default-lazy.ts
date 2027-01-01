@@ -511,15 +511,30 @@ function deferSub(client: Client, attach: (cap: ClientDeferCapability) => () => 
   }
   let active = true;
   let unsub: (() => void) | null = null;
-  enqueueDefer(client, (cap) => {
+  const op = (cap: ClientDeferCapability): void => {
     if (active) {
       unsub = attach(cap);
     }
-  });
+  };
+  enqueueDefer(client, op);
   return () => {
+    if (!active) {
+      return;
+    }
     active = false;
     unsub?.();
     unsub = null;
+    const ops = pendingDefer.get(client);
+    if (ops !== undefined) {
+      const idx = ops.indexOf(op);
+      if (idx !== -1) {
+        ops.splice(idx, 1);
+      }
+      if (ops.length === 0) {
+        pendingDefer.delete(client);
+        pendingDeferClients.delete(client);
+      }
+    }
   };
 }
 
