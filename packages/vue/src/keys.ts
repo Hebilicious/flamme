@@ -51,7 +51,7 @@ export const DEFERRED_RETRY_TARGETS: WeakMap<object, DeferredRetryTarget> =
 let opaqueStoreSeq = 0;
 
 /** Computes a non-reversible 64-bit hex digest so header credentials never appear in store keys or DevTools snapshots. */
-function hashHeaderSignature(input: string): string {
+export function hashHeaderSignature(input: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < input.length; i += 1) {
@@ -128,7 +128,7 @@ export function sameVariables(left: Variables, right: Variables): boolean {
   return leftKeys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]));
 }
 
-/** A JSON serialization with sorted plain-object keys that still honors `toJSON()` (such as `Date`). */
+/** A JSON-ish serialization with sorted keys, so `{a,b}` and `{b,a}` produce one key. */
 export function stableStringify(value: unknown): string {
   return JSON.stringify(value, (_key, entry: unknown) => {
     if (!isPlainRecord(entry)) {
