@@ -422,23 +422,39 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     result: LiteQueryResult,
     genAtStart: number,
     seq: number,
-  ): void {
-    if (
-      lifecycle === 'disposed' ||
-      generationOf(artifactHash) !== genAtStart ||
-      result.data === null ||
-      seq < (latestWriteSeq.get(key) ?? 0)
-    ) {
-      return;
+  ): boolean {
+    if (lifecycle === 'disposed') {
+      return false;
     }
-    latestWriteSeq.set(key, seq);
-    cache.set(key, {
-      artifactHash,
-      data: result.data,
-      errors: result.errors,
-      fetchedAt: Date.now(),
-    });
-    notifyKey(key);
+    if (generationOf(artifactHash) !== genAtStart || seq < (latestWriteSeq.get(key) ?? 0)) {
+      return false;
+    }
+    if (result.data !== null) {
+      latestWriteSeq.set(key, seq);
+      cache.set(key, {
+        artifactHash,
+        data: result.data,
+        errors: result.errors,
+        fetchedAt: Date.now(),
+      });
+      notifyKey(key);
+    }
+    return true;
+  }
+
+  function settleNetworkResult<TData>(
+    artifact: Artifact<'query', TData>,
+    marshalled: Variables,
+    queryOptions: LiteClientQueryOptions | undefined,
+    key: string,
+    result: LiteQueryResult<TData>,
+    genAtStart: number,
+    seq: number,
+  ): LiteQueryResult<TData> {
+    if (commitCacheEntry(key, artifact.hash, result, genAtStart, seq)) {
+      return result;
+    }
+    return readQuery<TData>(artifact, marshalled, queryOptions);
   }
 
   function attachCallerSignal(entry: InFlightEntry, key: string, signal?: AbortSignal): () => void {
@@ -450,8 +466,10 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
       }
       released = true;
       entry.refCount -= 1;
-      if (entry.refCount <= 0 && inFlight.get(key) === entry) {
-        inFlight.delete(key);
+      if (entry.refCount <= 0) {
+        if (inFlight.get(key) === entry) {
+          inFlight.delete(key);
+        }
         entry.controller.abort();
       }
     };
@@ -513,7 +531,15 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
               inFlight.delete(key);
             }
             if (!controller.signal.aborted) {
-              commitCacheEntry(key, artifact.hash, result, genAtStart, seq);
+              return settleNetworkResult(
+                artifact,
+                marshalled,
+                queryOptions,
+                key,
+                result,
+                genAtStart,
+                seq,
+              );
             }
             return result;
           },
@@ -551,7 +577,15 @@ export function createLiteClient(options: LiteClientOptions): LiteClient {
     try {
       const result = await runNetwork<TData>(artifact, marshalled, queryOptions, controller);
       if (!controller.signal.aborted) {
-        commitCacheEntry(key, artifact.hash, result, genAtStart, seq);
+        return settleNetworkResult(
+          artifact,
+          marshalled,
+          queryOptions,
+          key,
+          result,
+          genAtStart,
+          seq,
+        );
       }
       return result;
     } finally {

@@ -347,16 +347,85 @@ describe('@flamme-graphql/vue/lite', () => {
     flamme.dispose();
   });
 
-  it('clears fetching and surfaces errors when the transport itself throws an AbortError', async () => {
+  it('clears fetching and surfaces errors when the transport itself throws an AbortError, but preserves fresh data if invalidated first', async () => {
+    let rejectFirst!: (error: unknown) => void;
+    let call = 0;
     const flamme = createFlamme({
-      fetch: async () => {
-        throw new DOMException('Upstream timeout', 'AbortError');
+      fetch: () => {
+        call += 1;
+        if (call === 1) {
+          return new Promise((_resolve, reject) => {
+            rejectFirst = reject;
+          });
+        }
+        if (call === 2) {
+          return Promise.resolve({ data: { species: { id: 1, name: 'Recovered' } } });
+        }
+        return Promise.reject(new DOMException('Upstream timeout', 'AbortError'));
       },
     });
-    const handle = useQuery(SpeciesQuery, { id: 1 }, { client: flamme.client });
-    await handle.settled();
-    expect(handle.fetching.value).toBe(false);
-    expect(handle.errors.value?.[0]?.message).toBe('Upstream timeout');
+    const first = useQuery(SpeciesQuery, { id: 1 }, { client: flamme.client });
+    flamme.client.invalidate(SpeciesQuery);
+    const second = useQuery(SpeciesQuery, { id: 1 }, { client: flamme.client });
+    await second.settled();
+    expect(second.data.value?.species?.name).toBe('Recovered');
+
+    rejectFirst(new DOMException('Obsolete abort', 'AbortError'));
+    await first.settled();
+    expect(first.fetching.value).toBe(false);
+    expect(first.errors.value).toBeNull();
+    expect(first.data.value?.species?.name).toBe('Recovered');
+
+    const directTimeout = useQuery(SpeciesQuery, { id: 2 }, { client: flamme.client });
+    await directTimeout.settled();
+    expect(directTimeout.fetching.value).toBe(false);
+    expect(directTimeout.errors.value?.[0]?.message).toBe('Upstream timeout');
+    flamme.dispose();
+  });
+
+  it('prevents older overlapping same-key requests from overwriting newer NetworkOnly results and aborts evicted flights on last unmount', async () => {
+    const signals: AbortSignal[] = [];
+    const resolvers: ((name: string) => void)[] = [];
+    const flamme = createFlamme({
+      fetch: (_request, signal) => {
+        signals.push(signal);
+        return new Promise((resolve) => {
+          resolvers.push((name) => resolve({ data: { species: { id: 1, name } } }));
+        });
+      },
+    });
+
+    const older = useQuery(SpeciesQuery, { id: 1 }, { client: flamme.client });
+    const newer = useQuery(
+      SpeciesQuery,
+      { id: 1 },
+      { client: flamme.client, policy: 'NetworkOnly' },
+    );
+
+    resolvers[1]?.('Newer-Value');
+    await newer.settled();
+    expect(older.data.value?.species?.name).toBe('Newer-Value');
+
+    resolvers[0]?.('Older-Value');
+    await older.settled();
+    expect(older.data.value?.species?.name).toBe('Newer-Value');
+    expect(flamme.client.readQuery(SpeciesQuery, { id: 1 }).data?.species?.name).toBe(
+      'Newer-Value',
+    );
+
+    const Child = defineComponent({
+      setup() {
+        const q = useQuery(SpeciesQuery, { id: 9 });
+        return () => h('span', q.data.value?.species?.name ?? '');
+      },
+    });
+    const wrapper = mount(Child, { global: { plugins: [flamme.plugin] } });
+    const evictedSignal = signals[2];
+    expect(evictedSignal?.aborted).toBe(false);
+    flamme.client.invalidate(SpeciesQuery);
+    wrapper.unmount();
+    expect(evictedSignal?.aborted).toBe(true);
+
     flamme.dispose();
   });
 

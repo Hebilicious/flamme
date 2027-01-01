@@ -311,6 +311,21 @@ export function useQuery<A extends Artifact<'query'>>(
             return undefined;
           }
           state = { kind: 'idle' };
+          if (client.generationOf(document.hash) !== genAtStart) {
+            const fresh = client.readQuery<TData>(
+              document,
+              variablesRef.value ?? {},
+              requestOptions,
+            );
+            view.value = {
+              data: fresh.data,
+              errors: fresh.errors,
+              fetching: false,
+              stale: fresh.stale,
+              source: fresh.source,
+            };
+            return undefined;
+          }
           view.value = {
             data: null,
             errors: normalizeLiteErrors(error),
