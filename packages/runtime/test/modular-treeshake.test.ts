@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 import { build } from 'vite';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Artifact, SubscriptionSelection } from '../src/artifact.js';
 import { Cache, createModularCache } from '../src/cache.js';
@@ -449,5 +449,102 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
     }
     expect(isClientDeferredReference(details)).toBe(true);
     expect(details.deferredOccurrence).toEqual({ requestId: 7, path: ['user'] });
+  });
+
+  it('drains queued deferred subscribers when another capability loads the shared lazy bundle and recovers after transient load failure', async () => {
+    vi.resetModules();
+    const { lazyClientDeferCapability, lazyListsCapability } = await import('../src/default-lazy.js');
+    const { createModularClient: createFreshModularClient } = await import('../src/index.js');
+
+    const client = createFreshModularClient({
+      fetch: async () => ({ data: {} }),
+      capabilities: {
+        lists: lazyListsCapability,
+        clientDefer: lazyClientDeferCapability,
+      },
+    });
+    let streamedCalls = 0;
+    const unsubscribe = lazyClientDeferCapability.subscribeStreamed(client, () => {
+      streamedCalls += 1;
+    });
+
+    await lazyListsCapability.ensureLoaded(client.cache);
+    lazyClientDeferCapability.hydratePendingDeferred(client, [
+      { kind: 'fragment', label: 'bio', recordId: 'User:1', path: ['user'] },
+    ]);
+    lazyClientDeferCapability.applyStreamPatch(client, {
+      v: 2,
+      deferred: [{ recordId: 'User:1', label: 'bio', path: ['user'], status: 'ready' }],
+      hasNext: false,
+    });
+    unsubscribe();
+    client.dispose();
+    expect(streamedCalls).toBeGreaterThan(0);
+
+    vi.resetModules();
+    let attempts = 0;
+    let createCalls = 0;
+    let syncCalls = 0;
+    vi.doMock('../src/default-lazy-bundle.js', () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('transient chunk network error');
+      }
+      return {
+        listsCapability: null,
+        pagesCapability: null,
+        optimisticCapability: null,
+        clientDeferCapability: null,
+        clientPagesCapability: null,
+        clientRefetchCapability: null,
+        windowRefetchCapability: {
+          create: () => {
+            createCalls += 1;
+            return {
+              sync: () => {
+                syncCalls += 1;
+              },
+              dispose: () => undefined,
+            };
+          },
+        },
+      };
+    });
+    const prevWindow: unknown = Reflect.get(globalThis, 'window');
+    Reflect.set(globalThis, 'window', {});
+    try {
+      const freshLazy = await import('../src/default-lazy.js');
+      const retryClient = createModularClient({
+        fetch: async () => ({ data: {} }),
+        refetchOnFocus: true,
+      });
+      const coordinator = freshLazy.lazyWindowRefetchCapability.create({
+        client: retryClient,
+        stores: new Set(),
+        storePolicies: new WeakMap(),
+      });
+      coordinator.sync();
+      await vi.waitFor(() => {
+        expect(attempts).toBe(1);
+      });
+      expect(createCalls).toBe(0);
+
+      coordinator.sync();
+      await vi.waitFor(() => {
+        expect(syncCalls).toBe(1);
+      });
+      expect(attempts).toBe(2);
+      expect(createCalls).toBe(1);
+      coordinator.dispose();
+      retryClient.dispose();
+    } finally {
+      vi.doUnmock('../src/default-lazy-bundle.js');
+      vi.resetModules();
+      if (prevWindow === undefined) {
+        Reflect.deleteProperty(globalThis, 'window');
+      } else {
+        Reflect.set(globalThis, 'window', prevWindow);
+      }
+    }
   });
 });
