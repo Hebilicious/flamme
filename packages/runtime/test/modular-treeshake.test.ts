@@ -444,7 +444,8 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
 
   it('drains queued deferred subscribers when another capability loads the shared lazy bundle and recovers after transient load failure', async () => {
     vi.resetModules();
-    const { lazyClientDeferCapability, lazyListsCapability } = await import('../src/default-lazy.js');
+    const { lazyClientDeferCapability, lazyListsCapability } =
+      await import('../src/default-lazy.js');
     const { createModularClient: createFreshModularClient } = await import('../src/index.js');
 
     const client = createFreshModularClient({
@@ -473,9 +474,8 @@ describe('FLM-314: modular runtime capabilities and Vite 8 bundle size', () => {
     expect(streamedCalls).toBeGreaterThan(0);
 
     vi.resetModules();
-    const { windowRefetchCapability: realWindowRefetch } = await import(
-      '../src/client-window-refetch.js'
-    );
+    const { windowRefetchCapability: realWindowRefetch } =
+      await import('../src/client-window-refetch.js');
     let failNextLoad = true;
     vi.doMock('../src/default-lazy-bundle.js', () => {
       if (failNextLoad) {
