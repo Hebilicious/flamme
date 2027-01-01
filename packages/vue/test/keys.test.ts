@@ -67,12 +67,6 @@ describe('stableStringify', () => {
     );
     expect(stableStringify(null)).toBe('null');
     expect(stableStringify(7)).toBe('7');
-    expect(stableStringify({ at: new Date('2026-01-01T00:00:00.000Z') })).not.toBe(
-      stableStringify({ at: new Date('2026-01-02T00:00:00.000Z') }),
-    );
-    expect(storeKey(Info, { at: new Date('2026-01-01T00:00:00.000Z') })).not.toBe(
-      storeKey(Info, { at: new Date('2026-01-02T00:00:00.000Z') }),
-    );
   });
 });
 

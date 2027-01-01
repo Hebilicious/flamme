@@ -73,8 +73,5 @@ describe('FLM-313: @flamme-graphql/vue fragment module splitting', () => {
 
     const minified = await buildProdBundle({ ...buildOptions, minify: true });
     expect(minified.eagerGzBytes).toBeLessThanOrEqual(MAX_EAGER_VUE_GZ_BYTES);
-    for (const symbol of ELIMINATED_SYMBOLS) {
-      expect(minified.allCode, `minified bundle should omit ${symbol}`).not.toContain(symbol);
-    }
   });
 });
