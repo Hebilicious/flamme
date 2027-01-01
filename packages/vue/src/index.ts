@@ -39,23 +39,21 @@ export { useAwaitedQuery } from './ssr.js';
 export { fragmentProp } from './fragment-prop.js';
 export type { FragmentPropDescriptor, FragmentPropOptions } from './fragment-prop.js';
 
-export {
-  useFragment,
-  useFragments,
-  usePaginatedFragment,
-  useRefetchableFragment,
-} from './fragment.js';
+export { useFragment, useFragments } from './fragment.js';
 export type {
   FragmentHandle,
   FragmentsHandle,
-  PaginatedFragmentHandle,
-  PaginatedFragmentOptions,
-  RefetchFragmentOptions,
-  RefetchFragmentVariables,
-  RefetchableFragmentHandle,
   ThenableFragmentHandle,
   UseFragmentOptions,
 } from './fragment.js';
+export { usePaginatedFragment } from './fragment-paginated.js';
+export type { PaginatedFragmentHandle, PaginatedFragmentOptions } from './fragment-paginated.js';
+export { useRefetchableFragment } from './fragment-refetchable.js';
+export type {
+  RefetchFragmentOptions,
+  RefetchFragmentVariables,
+  RefetchableFragmentHandle,
+} from './fragment-refetchable.js';
 
 export { Deferred, useDeferred } from './deferred.js';
 export type { DeferredBoundary, DeferredInput, DeferredSource } from './deferred.js';

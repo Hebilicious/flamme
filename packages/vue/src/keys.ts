@@ -3,26 +3,53 @@
  * the variables comparison the variables watcher gates on, and a key for the once-per-site warnings.
  */
 import type { InjectionKey } from 'vue';
-import type { Artifact, Variables } from '@flamme-graphql/runtime';
+import {
+  stableStringify,
+  type Artifact,
+  type Client,
+  type DocumentStore,
+  type FragmentReference,
+  type Variables,
+} from '@flamme-graphql/runtime';
 
 import type { LocalFirst } from './local-types.js';
 
+export { stableStringify };
+
 /** Injection key for the app's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
-export const LOCAL_KEY: InjectionKey<LocalFirst> = Symbol.for('flamme.local');
+export const LOCAL_KEY: InjectionKey<LocalFirst> = /* @__PURE__ */ Symbol.for('flamme.local');
 
 /** Injection key for a named client's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
 export function localFirstKey(name: string): InjectionKey<LocalFirst> {
   return Symbol.for(`flamme.local.${name}`);
 }
 
-/** Internal well-known symbol linking query/fragment handles to per-label `@defer` retry control. */
-export const DEFERRED_RETRY_CONTROL: symbol = Symbol.for('flamme.deferredRetryControl');
+/**
+ * Lightweight descriptor registered on query/fragment handles that carry `@defer` specs so
+ * `fragment-deferred.ts` can attach per-label retry control lazily only when `useDeferred` is used.
+ */
+export type DeferredRetryTarget =
+  | {
+      readonly kind: 'fragment';
+      readonly client: Client;
+      readonly artifact: Artifact<'fragment'>;
+      readonly canCheck: (label: string) => boolean;
+      readonly activeRef: () => FragmentReference | null;
+      onReset?: () => void;
+    }
+  | {
+      readonly kind: 'query';
+      readonly client: Client;
+      readonly artifact: Artifact<'query'>;
+      readonly hasData: () => boolean;
+      readonly variables: () => Variables;
+      readonly store: () => DocumentStore;
+      onReset?: () => void;
+    };
 
-/** Internal per-label retry control attached to `useFragment` and `useQuery` handles. */
-export interface DeferredRetryControl {
-  readonly canRetry: (label: string) => boolean;
-  readonly retry: (label: string) => Promise<void>;
-}
+/** Weak registry linking deferred-capable handles to their retry target without bundling retry code. */
+export const DEFERRED_RETRY_TARGETS: WeakMap<object, DeferredRetryTarget> =
+  /* @__PURE__ */ new WeakMap();
 
 let opaqueStoreSeq = 0;
 
@@ -102,18 +129,6 @@ export function sameVariables(left: Variables, right: Variables): boolean {
     return false;
   }
   return leftKeys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]));
-}
-
-/** A JSON-ish serialization with sorted keys, so `{a,b}` and `{b,a}` produce one key. */
-export function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, entry: unknown) => {
-    if (!isPlainRecord(entry)) {
-      return entry;
-    }
-    return Object.fromEntries(
-      Object.entries(entry).toSorted(([left], [right]) => (left < right ? -1 : 1)),
-    );
-  });
 }
 
 /** `true` for a plain object (`Object.prototype` or `null` prototype; never an array, `Date`, or `null`). */

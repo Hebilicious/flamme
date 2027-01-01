@@ -55,7 +55,7 @@ import { LOCAL_KEY, localFirstKey } from './keys.js';
 import type { LocalFirst } from './local-types.js';
 
 /** Injection key for the per-app (per-request on the server) client. */
-export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
+export const FLAMME_KEY: InjectionKey<Client> = /* @__PURE__ */ Symbol.for('flamme');
 
 /**
  * Injection key for the client resolver of a multi-client app (`spec/spec.md` §4.10).
@@ -64,10 +64,11 @@ export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
  * a bare client keeps working; the resolver is what a composable reads when the document names a
  * client, and it is absent in exactly that single-client case.
  */
-export const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver> = Symbol.for('flamme.clients');
+export const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver> =
+  /* @__PURE__ */ Symbol.for('flamme.clients');
 
 /** Tracks how many apps each client is installed into to detect cross-request SSR sharing. */
-const installations = new WeakMap<Client, number>();
+const installations = /* @__PURE__ */ new WeakMap<Client, number>();
 
 /**
  * Builds one `LocalFirst` store per client in `createFlamme({ local })`.
@@ -283,30 +284,36 @@ function clientConfigOf(
   plugins: readonly ClientPlugin[] | undefined,
   name: string | undefined,
 ): ClientConfig {
-  return {
-    fetch,
-    ...(name === undefined ? {} : { name }),
-    ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
-    ...(options.cache === undefined ? {} : { cache: options.cache }),
-    ...(plugins === undefined ? {} : { plugins }),
-    ...(options.cachePolicy === undefined ? {} : { cachePolicy: options.cachePolicy }),
-    ...(options.keys === undefined ? {} : { keys: options.keys }),
-    ...(options.defaultKeys === undefined ? {} : { defaultKeys: options.defaultKeys }),
-    ...(options.mergeTypes === undefined ? {} : { mergeTypes: options.mergeTypes }),
-    ...(options.scalars === undefined ? {} : { scalars: options.scalars }),
-    ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
-    ...(options.gc === undefined ? {} : { gc: options.gc }),
-    ...(options.refetchOnFocus === undefined ? {} : { refetchOnFocus: options.refetchOnFocus }),
-    ...(options.refetchOnReconnect === undefined
-      ? {}
-      : { refetchOnReconnect: options.refetchOnReconnect }),
-    ...(options.fetchMissing === undefined ? {} : { fetchMissing: options.fetchMissing }),
-    ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
-    ...(options.scope === undefined ? {} : { scope: options.scope }),
-    ...(options.persistedQueries === undefined
-      ? {}
-      : { persistedQueries: options.persistedQueries }),
-  };
+  const config: Record<string, unknown> = { fetch };
+  if (name !== undefined) {
+    config['name'] = name;
+  }
+  if (plugins !== undefined) {
+    config['plugins'] = plugins;
+  }
+  for (const key of [
+    'subscribe',
+    'cache',
+    'cachePolicy',
+    'keys',
+    'defaultKeys',
+    'mergeTypes',
+    'scalars',
+    'staleTime',
+    'gc',
+    'refetchOnFocus',
+    'refetchOnReconnect',
+    'fetchMissing',
+    'schemaHash',
+    'scope',
+    'persistedQueries',
+  ] as const) {
+    if (options[key] !== undefined) {
+      config[key] = options[key];
+    }
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every copied key matches ClientConfig by construction
+  return config as unknown as ClientConfig;
 }
 
 /** Resolves the `LocalFirst` store for one client from `createFlamme`'s `local` option, or `null`. */
@@ -319,12 +326,12 @@ function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst 
 
 /** Reports a client that a second app installed on the server, once per client. */
 function reportServerReuse(client: Client): void {
-  if (typeof window !== 'undefined') {
+  if (!DEV || typeof window !== 'undefined') {
     return;
   }
   const count = (installations.get(client) ?? 0) + 1;
   installations.set(client, count);
-  if (DEV && count > 1) {
+  if (count > 1) {
     warnOnce(
       'shared-server-client',
       'The same flamme client was installed into a second app on the server. Create one client per ' +

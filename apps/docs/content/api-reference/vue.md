@@ -373,33 +373,9 @@ function useFragments<A extends Artifact<"fragment">>(
 ): FragmentsHandle<ArtifactData<A>>;
 ```
 
-### `usePaginatedFragment`
-
-`function` · `src/fragment.ts`
-
-```ts
-function usePaginatedFragment<A extends Artifact<"fragment">>(
-  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
-  artifact: A,
-  options?: PaginatedFragmentOptions,
-): PaginatedFragmentHandle<ArtifactData<A>>;
-```
-
-### `useRefetchableFragment`
-
-`function` · `src/fragment.ts`
-
-```ts
-function useRefetchableFragment<A extends Artifact<"fragment">>(
-  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
-  artifact: A,
-  options?: UseFragmentOptions,
-): RefetchableFragmentHandle<ArtifactData<A>, RefetchFragmentVariables<A>>;
-```
-
 ### `FragmentHandle`
 
-`interface` · `src/fragment.ts`
+`interface` · `src/fragment-shared.ts`
 
 ```ts
 interface FragmentHandle<TData> {
@@ -427,9 +403,40 @@ interface FragmentsHandle<TData> {
 }
 ```
 
+### `ThenableFragmentHandle`
+
+`type` · `src/fragment-shared.ts`
+
+```ts
+type ThenableFragmentHandle<TData> = FragmentHandle<TData> & PromiseLike<FragmentHandle<TData>>;
+```
+
+### `UseFragmentOptions`
+
+`interface` · `src/fragment-shared.ts`
+
+```ts
+interface UseFragmentOptions {
+  readonly client?: Client;
+  readonly fetchMissing?: boolean;
+}
+```
+
+### `usePaginatedFragment`
+
+`function` · `src/fragment-paginated.ts`
+
+```ts
+function usePaginatedFragment<A extends Artifact<"fragment">>(
+  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
+  artifact: A,
+  options?: PaginatedFragmentOptions,
+): PaginatedFragmentHandle<ArtifactData<A>>;
+```
+
 ### `PaginatedFragmentHandle`
 
-`interface` · `src/fragment.ts`
+`interface` · `src/fragment-paginated.ts`
 
 ```ts
 interface PaginatedFragmentHandle<TData> extends FragmentHandle<TData> {
@@ -445,7 +452,7 @@ interface PaginatedFragmentHandle<TData> extends FragmentHandle<TData> {
 
 ### `PaginatedFragmentOptions`
 
-`interface` · `src/fragment.ts`
+`interface` · `src/fragment-paginated.ts`
 
 ```ts
 interface PaginatedFragmentOptions {
@@ -454,9 +461,21 @@ interface PaginatedFragmentOptions {
 }
 ```
 
+### `useRefetchableFragment`
+
+`function` · `src/fragment-refetchable.ts`
+
+```ts
+function useRefetchableFragment<A extends Artifact<"fragment">>(
+  reference: MaybeRefOrGetter<ArtifactKey<A> | null | undefined>,
+  artifact: A,
+  options?: UseFragmentOptions,
+): RefetchableFragmentHandle<ArtifactData<A>, RefetchFragmentVariables<A>>;
+```
+
 ### `RefetchFragmentOptions`
 
-`interface` · `src/fragment.ts`
+`interface` · `src/fragment-refetchable.ts`
 
 ```ts
 interface RefetchFragmentOptions {
@@ -466,7 +485,7 @@ interface RefetchFragmentOptions {
 
 ### `RefetchFragmentVariables`
 
-`type` · `src/fragment.ts`
+`type` · `src/fragment-refetchable.ts`
 
 ```ts
 type RefetchFragmentVariables<A extends Artifact<"fragment">> = [ArtifactInput<A>] extends [never]
@@ -476,32 +495,13 @@ type RefetchFragmentVariables<A extends Artifact<"fragment">> = [ArtifactInput<A
 
 ### `RefetchableFragmentHandle`
 
-`interface` · `src/fragment.ts`
+`interface` · `src/fragment-refetchable.ts`
 
 ```ts
 interface RefetchableFragmentHandle<TData, TVariables = Variables> extends FragmentHandle<TData> {
   readonly refetching: ComputedRef<boolean>;
   readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
   refetch(variables?: TVariables, options?: RefetchFragmentOptions): Promise<void>;
-}
-```
-
-### `ThenableFragmentHandle`
-
-`type` · `src/fragment.ts`
-
-```ts
-type ThenableFragmentHandle<TData> = FragmentHandle<TData> & PromiseLike<FragmentHandle<TData>>;
-```
-
-### `UseFragmentOptions`
-
-`interface` · `src/fragment.ts`
-
-```ts
-interface UseFragmentOptions {
-  readonly client?: Client;
-  readonly fetchMissing?: boolean;
 }
 ```
 

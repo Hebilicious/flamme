@@ -21,7 +21,11 @@ import {
   type PropType,
 } from 'vue';
 import type { DeferredState, DeferredStatus, QueryResult } from '@flamme-graphql/runtime';
-import { DEFERRED_RETRY_CONTROL, type DeferredRetryControl } from './keys.js';
+import {
+  DEFERRED_RETRY_CONTROL,
+  resolveDeferredRetryControl,
+  type DeferredRetryControl,
+} from './fragment-deferred.js';
 
 export { DEFERRED_RETRY_CONTROL, type DeferredRetryControl };
 
@@ -100,17 +104,7 @@ function readRetryControl(
   if (source === null || typeof source !== 'object') {
     return undefined;
   }
-  const control: unknown = Reflect.get(source, DEFERRED_RETRY_CONTROL);
-  if (
-    typeof control === 'object' &&
-    control !== null &&
-    typeof Reflect.get(control, 'canRetry') === 'function' &&
-    typeof Reflect.get(control, 'retry') === 'function'
-  ) {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- runtime-checked internal symbol capability
-    return control as DeferredRetryControl;
-  }
-  return undefined;
+  return resolveDeferredRetryControl(source);
 }
 
 /**

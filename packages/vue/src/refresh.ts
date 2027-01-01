@@ -67,9 +67,7 @@ export function createQueryRefreshController(
   };
   let poll: PollState = { status: 'stopped' };
   let nextRequestId = 0;
-  let visibilityListener: (() => void) | null = null;
-  let focusListener: (() => void) | null = null;
-  let onlineListener: (() => void) | null = null;
+  const listeners = new Map<string, () => void>();
 
   function clearTimer(): void {
     if (poll.status === 'scheduled') {
@@ -98,10 +96,10 @@ export function createQueryRefreshController(
       poll = { status: 'paused' };
       return;
     }
-    if (poll.status === 'in_flight') {
-      return;
-    }
-    if (poll.status === 'scheduled' && poll.intervalMs === config.pollInterval) {
+    if (
+      poll.status === 'in_flight' ||
+      (poll.status === 'scheduled' && poll.intervalMs === config.pollInterval)
+    ) {
       return;
     }
     clearTimer();
@@ -110,15 +108,11 @@ export function createQueryRefreshController(
       if (poll.status !== 'scheduled' || poll.timer !== timer) {
         return;
       }
-      if (!config.enabled || config.pollInterval === null) {
-        poll = { status: 'stopped' };
+      if (!config.enabled || config.pollInterval === null || isDocumentHidden()) {
+        poll = { status: isDocumentHidden() ? 'paused' : 'stopped' };
         return;
       }
-      if (isDocumentHidden()) {
-        poll = { status: 'paused' };
-        return;
-      }
-      const pending = DEV ? triggerRefetch('poll') : triggerRefetch();
+      const pending = triggerRefetch(DEV ? 'poll' : undefined);
       if (pending === undefined) {
         poll = { status: 'stopped' };
         reconcilePoll();
@@ -137,24 +131,19 @@ export function createQueryRefreshController(
     poll = { status: 'scheduled', timer, intervalMs };
   }
 
-  function detachVisibility(): void {
-    if (visibilityListener !== null && typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', visibilityListener);
-      visibilityListener = null;
-    }
-  }
-
-  function detachFocus(): void {
-    if (focusListener !== null && typeof window !== 'undefined') {
-      window.removeEventListener('focus', focusListener);
-      focusListener = null;
-    }
-  }
-
-  function detachOnline(): void {
-    if (onlineListener !== null && typeof window !== 'undefined') {
-      window.removeEventListener('online', onlineListener);
-      onlineListener = null;
+  function setListener(
+    event: string,
+    want: boolean,
+    target: EventTarget | undefined,
+    handler: () => void,
+  ): void {
+    const off = listeners.get(event);
+    if (want && off === undefined && target !== undefined) {
+      target.addEventListener(event, handler);
+      listeners.set(event, () => target.removeEventListener(event, handler));
+    } else if (!want && off !== undefined) {
+      off();
+      listeners.delete(event);
     }
   }
 
@@ -162,53 +151,30 @@ export function createQueryRefreshController(
     if (poll.status === 'disposed' || typeof window === 'undefined') {
       return;
     }
-    const wantVisibility =
-      config.enabled && (config.pollInterval !== null || config.refetchOnFocus);
-    const wantFocus = config.enabled && config.refetchOnFocus;
-    const wantOnline = config.enabled && config.refetchOnReconnect;
-
-    if (wantVisibility && visibilityListener === null && typeof document !== 'undefined') {
-      visibilityListener = () => {
+    setListener(
+      'visibilitychange',
+      config.enabled && (config.pollInterval !== null || config.refetchOnFocus),
+      typeof document === 'undefined' ? undefined : document,
+      () => {
         if (poll.status === 'disposed') {
           return;
         }
-        if (isDocumentHidden()) {
-          reconcilePoll();
-          return;
-        }
-        if (config.refetchOnFocus) {
-          void (DEV ? triggerRefetch('focus') : triggerRefetch());
+        if (!isDocumentHidden() && config.refetchOnFocus) {
+          void triggerRefetch(DEV ? 'focus' : undefined);
         }
         reconcilePoll();
-      };
-      document.addEventListener('visibilitychange', visibilityListener);
-    } else if (!wantVisibility) {
-      detachVisibility();
-    }
-
-    if (wantFocus && focusListener === null) {
-      focusListener = () => {
-        if (poll.status === 'disposed' || isDocumentHidden()) {
-          return;
-        }
-        void (DEV ? triggerRefetch('focus') : triggerRefetch());
-      };
-      window.addEventListener('focus', focusListener);
-    } else if (!wantFocus) {
-      detachFocus();
-    }
-
-    if (wantOnline && onlineListener === null) {
-      onlineListener = () => {
-        if (poll.status === 'disposed') {
-          return;
-        }
-        void (DEV ? triggerRefetch('reconnect') : triggerRefetch());
-      };
-      window.addEventListener('online', onlineListener);
-    } else if (!wantOnline) {
-      detachOnline();
-    }
+      },
+    );
+    setListener('focus', config.enabled && config.refetchOnFocus, window, () => {
+      if (poll.status !== 'disposed' && !isDocumentHidden()) {
+        void triggerRefetch(DEV ? 'focus' : undefined);
+      }
+    });
+    setListener('online', config.enabled && config.refetchOnReconnect, window, () => {
+      if (poll.status !== 'disposed') {
+        void triggerRefetch(DEV ? 'reconnect' : undefined);
+      }
+    });
   }
 
   syncListeners();
@@ -234,9 +200,10 @@ export function createQueryRefreshController(
       }
       clearTimer();
       poll = { status: 'disposed' };
-      detachVisibility();
-      detachFocus();
-      detachOnline();
+      for (const off of listeners.values()) {
+        off();
+      }
+      listeners.clear();
     },
   };
 }
