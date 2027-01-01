@@ -243,7 +243,12 @@ export async function runConfig(
     };
     try {
       await prepare(state);
-      state.buildPreparation = { status: 'ready', root: state.root, warnings };
+      state.buildPreparation = {
+        status: 'ready',
+        root: state.root,
+        warnings,
+        injectedDefines: [],
+      };
     } catch (error) {
       state.buildPreparation = { status: 'failed', root: state.root, warnings, error };
     } finally {
@@ -256,8 +261,13 @@ export async function runConfig(
         option: state.options.capabilities,
         existingDefine: userConfig.define,
       });
-      if (Object.keys(resolvedDefines).length > 0) {
+      const defineKeys = Object.keys(resolvedDefines);
+      if (defineKeys.length > 0) {
         define = resolvedDefines;
+        state.buildPreparation = {
+          ...state.buildPreparation,
+          injectedDefines: defineKeys,
+        };
       }
     }
   }
@@ -297,10 +307,20 @@ export async function runConfigResolved(
   state.hasVizePlugin = config.plugins.some(
     (plugin) => plugin.name === 'vize' || plugin.name.startsWith('vize:'),
   );
+  const resolvedRoot = resolve(config.root);
+  if (
+    state.buildPreparation.status === 'ready' &&
+    state.buildPreparation.root !== resolvedRoot &&
+    config.define !== undefined
+  ) {
+    for (const key of state.buildPreparation.injectedDefines) {
+      Reflect.deleteProperty(config.define, key);
+    }
+  }
   if (
     state.config === undefined ||
     state.configError !== undefined ||
-    resolve(config.root) !== state.root
+    resolvedRoot !== state.root
   ) {
     await resolveConfigForRoot(state, config.root);
   }

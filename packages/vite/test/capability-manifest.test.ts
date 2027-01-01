@@ -26,6 +26,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToString } from 'vue/server-renderer';
 
 import { flamme, type FlammePluginOptions } from '../src/index.js';
+import { createPluginState, runConfig, runConfigResolved } from '../src/actions.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const TMP_ROOT = join(REPO_ROOT, '.tmp');
@@ -600,7 +601,7 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
       expect(await callProbe(mod, 'runProbe')).toEqual({ front: 'f', back: 'b' });
     });
 
-    await withProdDir('flamme-flm316-direct-client-', async (dir) => {
+    await withProdDir('flamme-flm316-snapshot-json-', async (dir) => {
       const stats = await buildSpaFixture({
         dir,
         writeOutput: true,
@@ -608,17 +609,24 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
           'schema.graphql': BASE_SCHEMA,
           'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
           'src/main.ts': [
-            "import { Client } from '@flamme-graphql/runtime';",
+            "import { createClient } from '@flamme-graphql/runtime';",
+            "import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';",
             "import UserQuery from './UserQuery.gql';",
             'export async function runProbe() {',
-            '  const client = new Client({',
-            "    fetch: async () => ({ data: { user: { id: '1', name: 'Direct' } } }),",
+            '  const server = createClient({',
+            "    fetch: async () => ({ data: { user: { id: '1', name: 'Ada' } } }),",
+            '    keys: cacheKeys,',
+            '    defaultKeys,',
             '  });',
-            "  await client.query(UserQuery, { variables: { id: '1' } });",
-            '  const snap = client.serialize();',
-            '  const restored = new Client({ fetch: async () => ({ data: {} }) });',
-            '  restored.hydrate(snap);',
-            "  return { name: restored.readQuery(UserQuery, { id: '1' }).data?.user?.name ?? null };",
+            "  await server.query(UserQuery, { variables: { id: '1' } });",
+            '  const json = server.cache.serializeJSON();',
+            '  const browser = createClient({',
+            '    fetch: async () => ({ data: {} }),',
+            '    keys: cacheKeys,',
+            '    defaultKeys,',
+            '  });',
+            '  browser.cache.hydrateJSON(json);',
+            "  return { name: browser.readQuery(UserQuery, { id: '1' }).data?.user?.name ?? null };",
             '}',
           ].join('\n'),
         },
@@ -627,7 +635,45 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
         0,
       );
       const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
-      expect(await callProbe(mod, 'runProbe')).toEqual({ name: 'Direct' });
+      expect(await callProbe(mod, 'runProbe')).toEqual({ name: 'Ada' });
+    });
+
+    await withProdDir('flamme-flm316-direct-client-', async (dir) => {
+      const stats = await buildSpaFixture({
+        dir,
+        writeOutput: true,
+        files: {
+          'schema.graphql': BASE_SCHEMA,
+          'src/ambient.d.ts': "declare module 'virtual:flamme/runtime' {}\n",
+          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+          'src/main.ts': [
+            "import { Client, isPending } from '@flamme-graphql/runtime';",
+            'export async function runProbe() {',
+            '  const note = "virtual:flamme/runtime";',
+            '  const client = new Client({',
+            "    fetch: async () => ({ data: { user: { id: '1', name: 'Direct' } } }),",
+            '  });',
+            '  const frame = client.cache.read<{ name: unknown }>({',
+            '    selection: {',
+            '      fields: {',
+            "        name: { type: 'String', keyRaw: 'name', visible: true, modifiers: 'String', loading: { kind: 'value' } },",
+            '      },',
+            '    },',
+            '    loading: true,',
+            '  }).data;',
+            '  return { note, loadingWorked: isPending(frame?.name) };',
+            '}',
+          ].join('\n'),
+        },
+      });
+      expect(
+        stats.eagerModules.get('packages/runtime/src/cache/read-loading.ts') ?? 0,
+      ).toBeGreaterThan(0);
+      const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
+      expect(await callProbe(mod, 'runProbe')).toEqual({
+        note: 'virtual:flamme/runtime',
+        loadingWorked: true,
+      });
     });
 
     await withProdDir('flamme-flm316-pkg-hydrate-', async (dir) => {
@@ -676,4 +722,42 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
       ).toBeGreaterThan(0);
     });
   }, 60_000);
+
+  it('clears stale FLAMME_CAP_* defines when configResolved moves root to a different directory', async () => {
+    await withProdDir('flamme-flm316-root-a-', async (dirA) => {
+      await withProdDir('flamme-flm316-root-b-', async (dirB) => {
+        for (const dir of [dirA, dirB]) {
+          mkdirSync(join(dir, 'src'), { recursive: true });
+          writeFileSync(join(dir, 'schema.graphql'), BASE_SCHEMA, 'utf8');
+          writeFileSync(
+            join(dir, 'src/UserQuery.gql'),
+            'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+            'utf8',
+          );
+          writeFileSync(
+            join(dir, 'src/main.ts'),
+            "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+            'utf8',
+          );
+        }
+        const state = createPluginState({
+          config: { schemaPath: './schema.graphql', include: ['src/**/*.{ts,gql}'] },
+        });
+        const configResult = await runConfig(state, { root: dirA }, { command: 'build' });
+        const defines: Record<string, unknown> = { ...configResult.define };
+        expect(defines['FLAMME_CAP_LOADING']).toBe('false');
+
+        await runConfigResolved(state, {
+          root: dirB,
+          command: 'build',
+          isProduction: true,
+          plugins: [],
+          logger: { warn: () => {}, info: () => {} },
+          define: defines,
+        });
+        expect(defines['FLAMME_CAP_LOADING']).toBeUndefined();
+        expect(state.buildPreparation.status).toBe('idle');
+      });
+    });
+  }, 30_000);
 });

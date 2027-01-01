@@ -35,7 +35,12 @@ export type PreparationState =
 /** Explicit lifecycle state for early browser-build preparation in `config()`. */
 export type BuildPreparationState =
   | { readonly status: 'idle' }
-  | { readonly status: 'ready'; readonly root: string; readonly warnings: readonly string[] }
+  | {
+      readonly status: 'ready';
+      readonly root: string;
+      readonly warnings: readonly string[];
+      readonly injectedDefines: readonly string[];
+    }
   | {
       readonly status: 'failed';
       readonly root: string;

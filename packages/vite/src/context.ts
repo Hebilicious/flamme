@@ -62,6 +62,8 @@ export interface ResolvedConfigLike {
   readonly plugins: readonly { readonly name: string }[];
   /** Vite's logger. */
   readonly logger: { warn(message: string): void; info(message: string): void };
+  /** Resolved compile-time defines, cleared if `root` moved after early `config()` preparation. */
+  readonly define?: Record<string, unknown>;
 }
 
 /** Minimal resolver context used when remapping stale `config`-hook alias paths. */

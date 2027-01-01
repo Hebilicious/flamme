@@ -43,7 +43,9 @@ const SOURCE_SCAN_EXCLUDE = [
 
 const SNAPSHOT_USAGE_RE =
   /\b(?:hydrate|hydrateJSON|hydrateMissing|hydrateCache|hydrateCacheJSON|hydrateCacheMissing|serialize|serializeJSON|serializeChanges|hasSerializedChanges|serializeCache|serializeCacheJSON|serializeCacheChanges|hasSerializedCacheChanges|applyStreamDelta|applyStreamPatch|createSsrStream|trackSsrStreamList|snapshotCapability|createSSRApp|createLocalStore|createLocal|FLAMME_STATE|__FLAMME_STATE__)\b|@flamme-graphql\/(?:local|nuxt)\b|\blocal\s*:/u;
-const VIRTUAL_RUNTIME_RE = /['"`](?:virtual:flamme\/runtime|\$flamme(?:\/runtime)?)['"`]/u;
+const VIRTUAL_RUNTIME_IMPORT_RE =
+  /(?:^|[;\n])\s*import\s+(?!type\b)(?:[^;\n'"]+\s+from\s+)?['"](?:virtual:flamme\/runtime|\$flamme(?:\/runtime)?)['"]|\bimport\s*\(\s*['"](?:virtual:flamme\/runtime|\$flamme(?:\/runtime)?)['"]\s*\)/mu;
+const DECLARATION_FILE_RE = /\.d\.[cm]?ts$/u;
 const WINDOW_REFETCH_USAGE_RE =
   /\b(?:refetchOnFocus|refetchOnWindowFocus|refetchOnReconnect|windowRefetchCapability)\b/u;
 const APQ_USAGE_RE =
@@ -157,7 +159,11 @@ async function detectSourceCapabilities(config: ResolvedConfig): Promise<{
     if (text === undefined) {
       continue;
     }
-    if (!usesVirtualRuntime && VIRTUAL_RUNTIME_RE.test(text)) {
+    if (
+      !usesVirtualRuntime &&
+      !DECLARATION_FILE_RE.test(entry.relative) &&
+      VIRTUAL_RUNTIME_IMPORT_RE.test(text)
+    ) {
       usesVirtualRuntime = true;
     }
     if (!snapshot && SNAPSHOT_USAGE_RE.test(text)) {
