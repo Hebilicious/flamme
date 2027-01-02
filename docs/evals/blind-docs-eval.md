@@ -16,11 +16,71 @@ Each evaluator scores 5 dimensions from **1** (broken) to **5** (best-in-class) 
 
 | Run          | Date       | Commit    | Target         | Panel                               | Ergonomics | Arch & DX | Accuracy & API | Credibility | 0.1.0 Ready | Verdicts              |
 | ------------ | ---------- | --------- | -------------- | ----------------------------------- | ---------- | --------- | -------------- | ----------- | ----------- | --------------------- |
+| 4            | 2027-01-02 | `7e106f5` | Production     | Opus 5.6, Astra 6.3, Neon 4         | 4          | 4         | 3              | 3           | 3           | Pilot / Pilot / Pilot |
 | 3            | 2026-12-26 | `f3cbc4b` | Production     | Neon 4, Ember 1.1\*, DeepSeek 4.1\* | 4          | 3         | 3              | 3           | 2           | Wait / Wait / Wait    |
 | 2            | 2026-12-20 | `7deffe1` | Production     | Opus 5.5, Astra 6.3, Neon 4         | 4          | 4         | 2              | 3           | 2           | Pilot / Pilot / Pilot |
 | 1 (baseline) | 2026-12-20 | `e71c63a` | PR #78 preview | Opus 5.5, Astra 6.3, Neon 4         | —          | —         | —              | —           | —           | Wait / Pilot / Wait   |
 
 _(Run 1 predates the 1–5 numeric rubric; Run 2 establishes the numeric baseline, and numeric deltas start on Run 3. \*Run 3 substituted Muse Ember 1.1 for Claude Opus 5.6 due to low API credit balance and DeepSeek V4.1 Flash for Codex GPT 6.3 Astra due to `429 Too Many Requests`.)_
+
+---
+
+## Run 4 — 2027-01-02 (Post-OSS Evals / Compatibility / Volar `<fragment>` / Wave-5 Pruning & `cacheMode: 'document'`)
+
+- **Commit:** `7e106f5` (`main`, live docs deployed at `7cfc7fff` / `7e106f52`, identical `apps/docs/`)
+- **Target:** `https://flamme.hebilicious.workers.dev/llms.txt`
+- **Completed panel (3/3 primary models, zero substitutions):**
+  - Claude Opus 5.6 (`claudeAgent`, `effort: high`) — Ergonomics **4**, Arch & DX **4**, Accuracy & API **3**, Credibility **3**, 0.1.0 Ready **3** — Verdict: **Pilot**
+  - Codex GPT 6.3 Astra (`codex`, `reasoningEffort: high`) — Ergonomics **4**, Arch & DX **4**, Accuracy & API **2**, Credibility **3**, 0.1.0 Ready **2** — Verdict: **Pilot**
+  - Gemini 4 Neon (`antigravity`, `thought_level: high`) — Ergonomics **4** (Run 3: 4, `0`), Arch & DX **4** (4, `0`), Accuracy & API **3** (3, `0`), Credibility **3** (3, `0`), 0.1.0 Ready **3** (2, `+1`) — Verdict: **Pilot** (Run 3: `Wait`)
+- **Median delta (Run 3 -> Run 4):** Ergonomics `4 -> 4`, Arch & DX `3 -> 4` (`+1`), Accuracy & API `3 -> 3`, Credibility `3 -> 3`, 0.1.0 Ready `2 -> 3` (`+1`, highest readiness score to date). **Verdict delta:** `Wait / Wait / Wait` -> **`Pilot / Pilot / Pilot`** (3/3 unanimous flip back to `Pilot` after `/compatibility`, Vue 3.5 VDOM + Volar `<fragment>`, Wave-5 capability pruning, and `cacheMode: 'document'` landed).
+
+### Resolved since Run 3 (verified on live production)
+
+- [x] Duplicate `Content-Type` header on `/errors/*.md` and `/api-reference/*.md`, plus 0-byte 404 bodies on unknown `.md` routes (`FLM-216` — now single `text/markdown; charset=utf-8` and `404` `"Not found\n"`).
+- [x] Raw HTML leaking into `/client-benchmarks.md` and `/proofs.md`, missing 10 API package slugs in `/llms.txt`, and 5 proof card `id`/`check` mismatches (`FLM-217` — verified `0` raw HTML tags in both `.md` routes).
+- [x] Four untyped optional default parameters in `/api-reference/{core,runtime,vue}.md` (`FLM-218` — all 4 now typed).
+- [x] Broken 3-arg `prefetchFragment()` calls in `/routing.md` and `/router.md` (`FLM-219` — both now 4-arg).
+- [x] `local.scope` mismatch in `/local-first.md` vs `FlammeLocalOptions` (`FLM-220`) and missing `FlammePlugin` in `Manual setup` (`FLM-221`).
+- [x] `useSyncStatus().durable` mismatch between `/concepts.md` and `SyncStatusHandle` (`FLM-222` — `SyncStatusHandle.durable` added).
+- [x] Houdini Nuxt 5 `✓`, stale `@defer` streaming claim, and stale `e0093e80` footer in `/parity.md` (`FLM-223`).
+- [x] Undocumented `$flamme` alias vs `virtual:flamme/*` contradiction (`FLM-224`).
+- [x] Contradictory `@cache(partial:)` and missing `@partial` row in `/directives.md` (`FLM-225`).
+- [x] `createAuthTransport` shared `AbortSignal` bug and missing `keys`/`defaultKeys` in `/auth.md` (`FLM-227`).
+- [x] Server-side streaming SSR snippet (`entry-server-stream.ts`) in `/ssr.md` (`FLM-228` — client snippet still incomplete; see new finding #3 below).
+- [x] Unstated Vue VDOM & Vue 3.5 + TS 5/6 support (`FLM-229` + `/compatibility`, `@flamme-graphql/vue/volar`).
+
+### Remaining blockers from Run 3 (still verified open)
+
+- [ ] Real `0.1.0` npm packages not published yet (17/18 at `0.0.0`, `@flamme-graphql/content-mapper` missing) — `FLM-52`.
+- [ ] Standalone VS Code / Open VSX Marketplace extension for `flamme-lsp` — `FLM-109`.
+- [ ] Deterministic CI drift checks across guides and code snippets — `FLM-226`.
+
+### Newly surfaced findings (verified against `https://flamme.hebilicious.workers.dev` and `7e106f5`)
+
+**Confirmed P0 (unfiled):**
+
+1. **Zero per-symbol prose in `/api-reference` (3/3) & unpruned 947-symbol surface (2/3 — Neon, Astra):** Confirmed `0 / 848` declarations across all 10 `/api-reference/<pkg>.md` pages have JSDoc summaries, parameter notes, or defaults; internal helpers (`base36`, `fnv1a32`, `toPosix`, `walkFiles`, `loadNativeModule`, `emitRoutesShim`) are exported as public `0.1.0` API while referenced types (`OptionalArtifactInput`, `LoaderClient`, `CodegenRun`, `FlammeConfigBase`) are undocumented.
+2. **`createLocalFirst()` 0-arg calls fail its required parameter type (1/3 — Opus):** Confirmed `/local-first.md` calls `createLocalFirst()` with 0 arguments 4 times, whereas `packages/local/src/store.ts:3072` and `/api-reference/local.md` require `options: LocalFirstOptions`.
+3. **Broken streaming SSR client snippet & self-looping port `3000` in `/ssr.md` (2/3 — Opus, Astra):** Confirmed `entry-client-stream.ts` (`/ssr.md:162–182`) calls `await router.isReady()` without creating/installing `router` or `DataLoaderPlugin` and leaves `App`, `transport`, `cacheKeys`, and `defaultKeys` undefined; the Complete SSR example (`/ssr.md:208`) points `createTransport('http://localhost:3000/graphql')` at the same port `3000` server that routes every request into `render(req.url)`.
+4. **Guide examples contradicting Flamme's own compiler/runtime rules (2/3 — Opus, Astra):** Confirmed across 6 guides: `/fragments.md` (`FavoritesContainer.vue` imports `./FavoritePreview/FavoritePreview.gql`, violating `FLM1076`, and `## useFragment API` omits the 3rd `options` arg, `ThenableFragmentHandle`, and `refetch()`), `/router.md#prefetching` (`src/prefetch.ts` imports `SpeciesCard.gql`, violating `FLM1076`), `/cache.md` (`useMutation({ optimistic })` instead of `mutate({ optimistic })`), `/routing.md` (`DocPage` background example reads `data.species` without null guard), `/agents-and-ci.md` (claims adding `pokedexNumber` fixes `TS2339` on `SpriteInfo$key` rather than `$data`), and `/local-first.md` (bare `fetch` passed as `TransportFn`, outcome table omits `status: "failed"`, and Persistence limits / Users snippets omit `defaultKeys`).
+5. **Onboarding install & ambient-type omissions (2/3 — Opus, Astra):** Confirmed `/getting-started.md` imports `virtual:flamme/runtime` without documenting `@flamme-graphql/vite/client` ambient types (and omits `vite`/`@vitejs/plugin-vue`); `/nuxt.md` imports `@flamme-graphql/{core,router,runtime,local}` without listing them in `pnpm add` and omits `@flamme-graphql/cli`.
+6. **CLI command & MCP catalog drift across 4 pages (3/3):** Confirmed `/getting-started.md` omits `typecheck`, `fix`, `fixture`; `/llms.txt` and `/api-reference/cli.md` summarize only 7 CLI commands (omitting `typecheck`, `fix`, `fixture`, `usage`, `impact`, `diff`, `inspect`); `/agents-and-ci.md` lists `project_inspect` in the Command overview table but omits it from the MCP tool list below.
+7. **HTML-only GraphQL directive signatures missing from `/directives.md` (1/3 — Neon):** Confirmed `/directives.md` tells readers to _"Hover any `@directive` badge below to inspect its exact GraphQL signature"_ while containing `0` `directive @...` SDL signatures in Markdown output.
+8. **Cloudflare `403 Forbidden` on default Python `urllib` UA (2/3 — Opus, Neon):** Confirmed `urllib.request.urlopen("https://flamme.hebilicious.workers.dev/llms.txt")` returns `HTTP 403 Forbidden`, blocking standard Python agent fetchers while `curl` receives `200 OK`.
+9. **Auth retry example can replay partially committed mutations (1/3 — Astra):** Confirmed `/auth.md:118–125` retries `base(request, signal)` on any `UNAUTHENTICATED` response without checking operation kind or partial data.
+10. **`useQuery` permits omitting required GraphQL variables (1/3 — Astra):** Confirmed `packages/vue/src/query.ts:239` and `packages/vue/src/document/query.ts:101` declare `variables?: MaybeRefOrGetter<ArtifactInput<A>>` as unconditionally optional with no overloads enforcing required inputs.
+11. **`/limitations.md` omits platform cutoffs & `/compatibility.md` Nuxt 4 tone (3/3):** Confirmed `/limitations.md` omits Nuxt 4, Node >= 24, Vue 3.6 RC, and TS 7.1; all 3 evaluators flagged _"Upgrading an existing Nuxt 4 app to Nuxt 5 is trivial with LLMs"_ in `/compatibility.md` as damaging credibility.
+12. **Remaining `/parity.md` inaccuracies, `/proofs.md` overclaim & `/client-benchmarks.md` scope (3/3):** Confirmed `/parity.md` gives Relay `✓` for _"Vue / Nuxt DevTools inspector"_ (Relay is React-only), gives Houdini `✓` for _"AOT Rust/native compiler"_ (Houdini is Node/JS), and rates Graphcache `◐` for normalized caching in its own _"urql + Graphcache"_ column while giving Flamme `✓` for optional companion packages; `/proofs.md` claims _"Every claim in this documentation is backed by an executable proof"_ (27 checks); `/client-benchmarks.md` still measures only `@flamme-graphql/runtime/core` (18.0 kB gz, not full Vue runtime or Wave-5 pruned numbers) under load `22.35 -> 5.16` with no Vue DOM benchmarks.
+13. **No stability policy / changelog / license section in docs (1/3 — Opus):** Confirmed absent from `/llms-full.txt`.
+
+**Partially confirmed:**
+
+- **Fragment `$key` nominal brand (`Astra`):** `packages/runtime/src/artifact.ts:491` aliases `FragmentRef = FragmentReference` with no `unique symbol` brand, so a hand-forged `{ ' $fragments': { SpriteInfo: { parent: 'Species:1', variables: {} } } }` object passes TypeScript (whereas ordinary plain data objects like `{ id: '1', name: 'Pikachu' }` are rejected).
+
+**Confirmed P1 / polish:**
+
+- `FLM3xxx` namespace straddles runtime transport errors (`FLM3001`–`FLM3004`) and compile-time route diagnostics (`FLM3007`–`FLM3025`); `FLM1063` mentions only connection `pageInfo` despite offset-list support; `FLM2010` tells package users to run a repo-only script; `FLM4011` names `$flamme/auto-routes` while `/routing.md` names `virtual:flamme/auto-routes`; 10 diagrams collapse to empty `_[Diagram: ...]_` placeholders in `.md`; `HEAD /llms-full.txt` returns `content-length: 0`; `useRefetchableFragment` / `useDeferred` / `NuxtLocalOptions.scope` gaps in Nuxt docs.
 
 ---
 
