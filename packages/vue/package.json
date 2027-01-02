@@ -22,7 +22,7 @@
     "ssr"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.15.1"
   },
   "publishConfig": {
     "access": "public"

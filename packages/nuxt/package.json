@@ -22,7 +22,7 @@
     "ssr"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.15.1"
   },
   "publishConfig": {
     "access": "public"
@@ -72,7 +72,7 @@
   },
   "devDependencies": {
     "@flamme-graphql/local": "workspace:*",
-    "@types/node": "22.20.2",
+    "@types/node": "26.6.12",
     "nuxt": "5.0.0-alpha.0",
     "vite": "8.3.4",
     "vue": "3.6.0-rc.20",

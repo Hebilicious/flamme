@@ -22,7 +22,7 @@
     "musl"
   ],
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=26.15.1"
   },
   "publishConfig": {
     "access": "public"

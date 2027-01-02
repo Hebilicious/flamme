@@ -13,7 +13,7 @@
     "directory": "packages/core/npm/wasm32-wasi"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=26.15.1"
   },
   "publishConfig": {
     "access": "public"
