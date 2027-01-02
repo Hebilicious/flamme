@@ -21,7 +21,7 @@ use crate::graphql::ast::{
 use crate::js::JsObject;
 use crate::naming::{is_usable_document_name, json_string};
 use crate::offsets::{column_at, line_at, location_at, Offset, SourceText};
-use crate::paginate::{cursor_argument_plan, cursor_type_compatible, offset_argument_plan};
+use crate::paginate::{cursor_argument_plan_for, cursor_type_compatible, offset_argument_plan};
 use crate::schema::{type_ref_string, SchemaIndex, SchemaTypeKind};
 
 /// Directives the compiler implements and strips from `raw` (§7.1–§7.13).
@@ -3559,7 +3559,7 @@ fn walk_field(
             }
             if matches!(ctx.definition, Definition::Operation(_)) {
                 let plan = if connection {
-                    cursor_argument_plan(field)
+                    cursor_argument_plan_for(field, view.schema(), parent_type)
                 } else {
                     offset_argument_plan(field)
                 };

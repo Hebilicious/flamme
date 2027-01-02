@@ -25,7 +25,10 @@ use crate::graphql::ast::{
 };
 use crate::graphql::{print_type_node, print_value};
 use crate::js::JsObject;
-use crate::paginate::{page_argument_plan, print_key_argument, CursorArgumentPlan, CURSOR_ARGUMENTS};
+use crate::paginate::{
+    page_argument_plan, page_argument_plan_for, print_key_argument, CursorArgumentPlan,
+    CURSOR_ARGUMENTS,
+};
 use crate::schema::{list_depth, type_ref_string, SchemaIndex, SchemaTypeKind};
 use crate::validate::{
     DocumentIndex, PASS_THROUGH_DIRECTIVES, directive_string_argument, find_directive,
@@ -1192,7 +1195,7 @@ impl State<'_> {
             .and_then(|_| self.register_pagination(node, &named, &path, &context.parent_type));
         let cursor_plan = pagination
             .as_ref()
-            .map(|spec| page_argument_plan(node, &spec.method));
+            .map(|spec| page_argument_plan_for(node, &spec.method, schema, &context.parent_type));
         if let Some(plan) = &cursor_plan {
             for binding in &plan.bindings {
                 let value = plan

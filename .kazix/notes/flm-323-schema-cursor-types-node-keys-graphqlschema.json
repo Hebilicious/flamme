@@ -1,0 +1,7 @@
+{
+  "summary": "Read @paginate cursor argument types from the schema (supporting ID and custom cursor scalars), auto-detect custom Relay Node idFieldName and interface @key inheritance, and accept executable GraphQLSchema instances in flamme.config.ts.",
+  "kind": "improvement",
+  "changes": {
+    "core": "minor"
+  }
+}

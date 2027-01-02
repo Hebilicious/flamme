@@ -220,6 +220,21 @@ describe('schema index', () => {
       projectDir: root,
     });
     expect(fromObject.sdl).toContain('type Query');
+
+    const executable = buildSchema(
+      'type Query { user(slug: String!): User }\ntype User { slug: String! name: String! }\n',
+    );
+    const userType = executable.getType('User');
+    if (userType !== undefined) {
+      userType.extensions = { flamme: { keys: ['slug'] } };
+    }
+    const fromSchema = await readSchemaSourceForCompiler({
+      schema: executable,
+      projectDir: root,
+    });
+    expect(fromSchema.file).toBe('<schema>');
+    expect(fromSchema.sdl).toContain('directive @key(fields: [String!]!) on OBJECT | INTERFACE');
+    expect(fromSchema.sdl).toContain('type User @key(fields: ["slug"])');
   });
 
   it('loads SDL by introspection over HTTP and reports failures', async () => {

@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 
-import type { IntrospectionQuery } from 'graphql';
+import type { GraphQLSchema, IntrospectionQuery } from 'graphql';
 
 import type { ScalarConfig, TypeConfig } from './config.js';
 import { SchemaError, errorMessage } from './diagnostics.js';
@@ -24,7 +24,7 @@ export interface SchemaSource {
   readonly projectDir: string;
   /** Path, glob pattern, or list of paths/globs to SDL files or an introspection JSON file. */
   readonly schemaPath?: string | readonly string[];
-  /** Inline SDL text, or an introspection result. */
+  /** Inline SDL text, an executable `GraphQLSchema`, or an introspection result. */
   readonly schema?: unknown;
   /** GraphQL endpoint to introspect. */
   readonly url?: string;
@@ -263,7 +263,7 @@ async function readSchemaSource(
     return { sdl: source.schema, file: '<inline>' };
   }
   if (typeof source.schema === 'object' && source.schema !== null) {
-    return fromIntrospection(source.schema, '<introspection>');
+    return fromSchemaObject(source.schema);
   }
   if (source.url !== undefined) {
     let response: Response;
@@ -313,6 +313,141 @@ function parseJson(text: string, file: string): unknown {
   } catch (error) {
     throw new SchemaError(`Cannot parse "${file}" as JSON: ${errorMessage(error)}`);
   }
+}
+
+async function fromSchemaObject(
+  payload: object,
+): Promise<{ readonly sdl: string; readonly file: string }> {
+  const { isSchema, printSchema } = await import('graphql');
+  if (isSchema(payload)) {
+    return { sdl: printSchemaPreservingKeys(payload, printSchema), file: '<schema>' };
+  }
+  return fromIntrospection(payload, '<introspection>');
+}
+
+/**
+ * Prints an executable `GraphQLSchema` to SDL while preserving `@key` directives carried on
+ * `type.extensions.flamme.keys` (from `@flamme-graphql/pothos`), `type.extensions.directives`,
+ * or `type.astNode.directives`, which `graphql`'s `printSchema` otherwise drops.
+ */
+function printSchemaPreservingKeys(
+  schema: GraphQLSchema,
+  print: (schema: GraphQLSchema) => string,
+): string {
+  const baseSdl = print(schema);
+  const keyMap = new Map<string, readonly string[]>();
+  for (const [name, type] of Object.entries(schema.getTypeMap())) {
+    if (name.startsWith('__')) {
+      continue;
+    }
+    const keys = extractKeysFromGraphQLType(type);
+    if (keys !== undefined && keys.length > 0) {
+      keyMap.set(name, keys);
+    }
+  }
+  if (keyMap.size === 0) {
+    return baseSdl;
+  }
+  const hasKeyDirectiveDecl = /^\s*directive\s+@key\b/mu.test(baseSdl);
+  const annotated = baseSdl.replace(
+    /^((?:type|interface)\s+([A-Za-z_][A-Za-z0-9_]*)\b[^\n{]*?)(\s*\{)/gmu,
+    (match, header: string, typeName: string, brace: string) => {
+      const keys = keyMap.get(typeName);
+      if (keys === undefined || /@key\b/u.test(header)) {
+        return match;
+      }
+      const fieldsLiteral = keys.map((field) => JSON.stringify(field)).join(', ');
+      return `${header} @key(fields: [${fieldsLiteral}])${brace}`;
+    },
+  );
+  if (hasKeyDirectiveDecl) {
+    return annotated;
+  }
+  return `directive @key(fields: [String!]!) on OBJECT | INTERFACE\n\n${annotated}`;
+}
+
+function extractKeysFromGraphQLType(type: unknown): readonly string[] | undefined {
+  if (!isRecord(type)) {
+    return undefined;
+  }
+  const extensions = type['extensions'];
+  if (isRecord(extensions)) {
+    const flamme = extensions['flamme'];
+    if (isRecord(flamme) && Array.isArray(flamme['keys'])) {
+      const keys = flamme['keys'].filter((entry): entry is string => typeof entry === 'string');
+      if (keys.length > 0) {
+        return keys;
+      }
+    }
+    const directives = extensions['directives'];
+    if (isRecord(directives)) {
+      const keyDirective = directives['key'];
+      const parsed = parseDirectiveFieldsArg(keyDirective);
+      if (parsed !== undefined) {
+        return parsed;
+      }
+    }
+  }
+  const astNode = type['astNode'];
+  if (isRecord(astNode) && Array.isArray(astNode['directives'])) {
+    for (const directive of astNode['directives']) {
+      if (
+        !isRecord(directive) ||
+        !isRecord(directive['name']) ||
+        directive['name']['value'] !== 'key'
+      ) {
+        continue;
+      }
+      if (!Array.isArray(directive['arguments'])) {
+        continue;
+      }
+      for (const arg of directive['arguments']) {
+        if (!isRecord(arg) || !isRecord(arg['name']) || arg['name']['value'] !== 'fields') {
+          continue;
+        }
+        const value = arg['value'];
+        if (isRecord(value) && value['kind'] === 'ListValue' && Array.isArray(value['values'])) {
+          const keys = value['values']
+            .filter(
+              (entry): entry is Record<string, unknown> =>
+                isRecord(entry) && typeof entry['value'] === 'string',
+            )
+            .map((entry) => String(entry['value']));
+          if (keys.length > 0) {
+            return keys;
+          }
+        }
+        if (
+          isRecord(value) &&
+          value['kind'] === 'StringValue' &&
+          typeof value['value'] === 'string'
+        ) {
+          const keys = value['value'].split(/[\s,]+/u).filter((entry) => entry.length > 0);
+          if (keys.length > 0) {
+            return keys;
+          }
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+function parseDirectiveFieldsArg(value: unknown): readonly string[] | undefined {
+  const entry = Array.isArray(value) ? value[0] : value;
+  if (!isRecord(entry)) {
+    return undefined;
+  }
+  const fields = entry['fields'];
+  if (Array.isArray(fields)) {
+    const keys = fields.filter((item): item is string => typeof item === 'string');
+    return keys.length > 0 ? keys : undefined;
+  }
+  if (typeof fields === 'string') {
+    const keys = fields.split(/[\s,]+/u).filter((item) => item.length > 0);
+    return keys.length > 0 ? keys : undefined;
+  }
+  return undefined;
 }
 
 async function fromIntrospection(

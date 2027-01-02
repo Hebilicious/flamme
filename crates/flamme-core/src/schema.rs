@@ -572,6 +572,49 @@ fn index_document(
             key_fields.insert(entry.name.clone(), candidate);
         }
     }
+    let node_single_id_field: Option<String> = positions
+        .get("Node")
+        .map(|&index| &slots[index].schema_type)
+        .filter(|entry| entry.kind == SchemaTypeKind::Interface && entry.fields.len() == 1)
+        .and_then(|entry| {
+            let field = &entry.fields[0];
+            (field.type_node.named_type().name.value == "ID").then(|| field.name.clone())
+        });
+    for slot in &slots {
+        let entry = &slot.schema_type;
+        if !matches!(entry.kind, SchemaTypeKind::Object | SchemaTypeKind::Interface) {
+            continue;
+        }
+        if key_fields.contains_key(&entry.name)
+            || options.types.get(&entry.name).and_then(|config| config.keys.as_ref()).is_some()
+        {
+            continue;
+        }
+        let leaf = |name: &str| {
+            entry
+                .fields
+                .iter()
+                .find(|field| field.name == name)
+                .is_some_and(|field| is_leaf_named_type(&field.type_node, &slots, &positions))
+        };
+        let inherited = entry.interfaces.iter().find_map(|interface_name| {
+            let keys = schema_key_fields.get(interface_name)?;
+            if keys.is_empty() || !keys.iter().all(|name| leaf(name.as_str())) {
+                return None;
+            }
+            Some(keys.clone())
+        });
+        if let Some(keys) = inherited {
+            key_fields.insert(entry.name.clone(), keys);
+            continue;
+        }
+        if let Some(node_key) = &node_single_id_field
+            && (entry.name == "Node" || entry.interfaces.iter().any(|name| name == "Node"))
+            && leaf(node_key.as_str())
+        {
+            key_fields.insert(entry.name.clone(), vec![node_key.clone()]);
+        }
+    }
 
     let types: Vec<SchemaType> = slots.into_iter().map(|slot| slot.schema_type).collect();
     let mut possible_types: JsObject<Vec<String>> = JsObject::new();
