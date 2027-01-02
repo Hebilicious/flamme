@@ -36,6 +36,7 @@ For coding agents, install the downstream skill with `npx skills add Hebilicious
 | `@flamme-graphql/cli`            | `packages/cli`            | AcidCat CLI, Rust-backed GraphQL LSP, and offline MCP stdio server                                                                                                                            |
 | `@flamme-graphql/local`          | `packages/local`          | Local-first durable cache, offline mutation queue, replay, and sync status                                                                                                                    |
 | `@flamme-graphql/effect`         | `packages/effect`         | Effect-native bindings: queries, mutations, and subscriptions as Effects and atoms                                                                                                            |
+| `@flamme-graphql/pothos`         | `packages/pothos`         | Pothos GraphQL plugin (`FlammePlugin`), deterministic `@key`-preserving SDL sync, and Vite dev sync plugin                                                                                    |
 | `@flamme-graphql/nuxt`           | `packages/nuxt`           | Nuxt 5 module: Flamme build integration, per-request SSR client, streaming SSR `@defer`, payload, and page loaders                                                                            |
 
 ## Documentation and benchmarks

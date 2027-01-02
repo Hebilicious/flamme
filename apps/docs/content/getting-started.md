@@ -29,7 +29,7 @@ pnpm add -D @flamme-graphql/vite @flamme-graphql/cli @flamme-graphql/core vue-ts
 ```
 
 ::: tip Optional packages
-Add `@flamme-graphql/local` for offline persistence, `@flamme-graphql/effect` for Effect bindings, or `@flamme-graphql/nuxt` for Nuxt 5 integration.
+Add `@flamme-graphql/local` for offline persistence, `@flamme-graphql/effect` for Effect bindings, `@flamme-graphql/pothos` for Pothos GraphQL schema sync, or `@flamme-graphql/nuxt` for Nuxt 5 integration.
 :::
 
 `@flamme-graphql/core` installs a prebuilt native Rust binary automatically through platform optional dependencies (`linux-x64/arm64` glibc and musl, `darwin-arm64/x64`, `win32-x64-msvc`) and falls back to `wasm32-wasi` when no native target matches.
@@ -116,7 +116,7 @@ Flamme loads `flamme.config.ts` (or `flamme.config.json` / `graphql.config.ts`) 
 | Option                   | Default                              | Purpose                                                                 |
 | ------------------------ | ------------------------------------ | ----------------------------------------------------------------------- |
 | `schemaPath`             | `./schema.graphql`                   | Path, glob, or array of paths/globs to local SDL schema file(s)         |
-| `schema`                 | `undefined`                          | Introspection JSON path, object, or inline SDL                          |
+| `schema`                 | `undefined`                          | Introspection JSON path/object, executable `GraphQLSchema`, or inline SDL |
 | `url`, `headers`         | `undefined`                          | Remote endpoint and headers for introspection                           |
 | `include`                | `['src/**/*.{gql,graphql,vue}']`     | Globs scanned for documents and `<fragment>` blocks                     |
 | `exclude`                | `d.ts`, `node_modules`, `runtimeDir` | Globs skipped during discovery                                          |

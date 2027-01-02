@@ -1,8 +1,8 @@
 ---
 slug: "core"
 package: "@flamme-graphql/core"
-subpaths: "@flamme-graphql/core/sfc"
-exports: 197
+subpaths: "@flamme-graphql/core/sfc, @flamme-graphql/core/persisted"
+exports: 212
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -148,7 +148,7 @@ type CacheMode = "normalized" | "document";
 ```ts
 interface ClientConfig {
   readonly schemaPath?: string | readonly string[];
-  readonly schema?: string | Readonly<Record<string, unknown>>;
+  readonly schema?: string | object;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly include?: readonly string[];
@@ -166,7 +166,7 @@ interface ClientConfig {
 ```ts
 interface FlammeConfig {
   readonly schemaPath?: string | readonly string[];
-  readonly schema?: string | Readonly<Record<string, unknown>>;
+  readonly schema?: string | object;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly include?: readonly string[];
@@ -2205,4 +2205,185 @@ function analyzeVueSfc(source: string, filename: string): SfcAnalysis;
 
 ```ts
 function createVueAnalyzer(): SfcAnalyzer;
+```
+
+## `@flamme-graphql/core/persisted`
+
+Server-side loader, SHA-256 validator, and GraphQL Yoga / Envelop / APQ adapter for `.flamme/persisted.json` manifests.
+
+### `PERSISTED_MANIFEST_FORMAT`
+
+`const` · `src/persisted.ts`
+
+```ts
+const PERSISTED_MANIFEST_FORMAT: "flamme-persisted-query-manifest";
+```
+
+### `PERSISTED_MANIFEST_VERSION`
+
+`const` · `src/persisted.ts`
+
+```ts
+const PERSISTED_MANIFEST_VERSION: 1;
+```
+
+### `PersistedOperationType`
+
+`type` · `src/persisted.ts`
+
+```ts
+type PersistedOperationType = "query" | "mutation" | "subscription";
+```
+
+### `PersistedOperationEntry`
+
+`interface` · `src/persisted.ts`
+
+```ts
+interface PersistedOperationEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly type: PersistedOperationType;
+  readonly body: string;
+}
+```
+
+### `PersistedQueryManifest`
+
+`interface` · `src/persisted.ts`
+
+```ts
+interface PersistedQueryManifest {
+  readonly format: typeof PERSISTED_MANIFEST_FORMAT;
+  readonly version: typeof PERSISTED_MANIFEST_VERSION;
+  readonly idRule: "sha256(raw)";
+  readonly compiler: string;
+  readonly operations: readonly PersistedOperationEntry[];
+}
+```
+
+### `PersistedManifestOptions`
+
+`interface` · `src/persisted.ts`
+
+```ts
+interface PersistedManifestOptions {
+  readonly verifyHashes?: boolean;
+}
+```
+
+### `PersistedOperationStore`
+
+`interface` · `src/persisted.ts`
+
+```ts
+interface PersistedOperationStore {
+  readonly format: string;
+  readonly version: number;
+  readonly compiler: string;
+  readonly size: number;
+  readonly operations: readonly PersistedOperationEntry[];
+  readonly byId: ReadonlyMap<string, PersistedOperationEntry>;
+  readonly byName: ReadonlyMap<string, PersistedOperationEntry>;
+  get(id: string): string | null;
+  has(id: string): boolean;
+  getEntry(id: string): PersistedOperationEntry | undefined;
+  getByName(name: string): PersistedOperationEntry | undefined;
+  toRecord(): Record<string, string>;
+}
+```
+
+### `PersistedRequestParams`
+
+`interface` · `src/persisted.ts`
+
+```ts
+interface PersistedRequestParams {
+  readonly query?: string | null;
+  readonly extensions?: Readonly<Record<string, unknown>> | null;
+}
+```
+
+### `DocumentVerificationResult`
+
+`interface` · `src/persisted.ts`
+
+```ts
+interface DocumentVerificationResult {
+  readonly id: string;
+  readonly allowed: boolean;
+  readonly entry: PersistedOperationEntry | undefined;
+}
+```
+
+### `PersistedOperationsHandler`
+
+`interface` · `src/persisted.ts`
+
+```ts
+interface PersistedOperationsHandler {
+  readonly store: PersistedOperationStore;
+  getPersistedOperation(hash: string): string | null;
+  extractPersistedOperationId(params: PersistedRequestParams): string | null;
+  verifyDocument(query: string): DocumentVerificationResult;
+  toRecord(): Record<string, string>;
+}
+```
+
+### `PersistedManifestError`
+
+`class` · `src/persisted.ts`
+
+```ts
+class PersistedManifestError extends Error {
+  readonly name: "PersistedManifestError";
+}
+```
+
+### `parsePersistedManifest`
+
+`function` · `src/persisted.ts`
+
+```ts
+function parsePersistedManifest(
+  input: string | PersistedQueryManifest | Readonly<Record<string, unknown>>,
+  options?: PersistedManifestOptions,
+): PersistedOperationStore;
+```
+
+### `loadPersistedManifest`
+
+`function` · `src/persisted.ts`
+
+```ts
+function loadPersistedManifest(
+  filePath: string,
+  options?: PersistedManifestOptions,
+): PersistedOperationStore;
+```
+
+### `loadPersistedManifests`
+
+`function` · `src/persisted.ts`
+
+```ts
+function loadPersistedManifests(
+  filePaths: readonly string[],
+  options?: PersistedManifestOptions,
+): PersistedOperationStore;
+```
+
+### `createPersistedOperations`
+
+`function` · `src/persisted.ts`
+
+```ts
+function createPersistedOperations(
+  source:
+    | string
+    | PersistedOperationStore
+    | PersistedQueryManifest
+    | Readonly<Record<string, unknown>>,
+  options?: PersistedManifestOptions,
+): PersistedOperationsHandler;
 ```

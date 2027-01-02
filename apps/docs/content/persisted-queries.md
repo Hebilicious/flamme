@@ -81,7 +81,26 @@ check: persisted-query-sends-id-first
 expected: Attempt 1 sends only the artifact's SHA-256 hash, attempt 2 retries with the document text, and the query resolves with the page title.
 ```
 
-To support persisted queries on your backend:
+To support persisted queries on your backend, import `@flamme-graphql/core/persisted` (zero extra dependencies; validates every entry's SHA-256 hash on load) and connect it to GraphQL Yoga, Envelop, or your own handler:
+
+```ts:server/persisted.ts
+import {
+  createPersistedOperations,
+  loadPersistedManifest,
+  loadPersistedManifests,
+} from '@flamme-graphql/core/persisted';
+
+const store = loadPersistedManifest('./.flamme/persisted.json');
+// For rolling deployments across multiple client versions:
+// const store = loadPersistedManifests(['./deployed/prev.persisted.json', './.flamme/persisted.json']);
+
+export const persisted = createPersistedOperations(store);
+// Plug `persisted.getPersistedOperation` and `persisted.extractPersistedOperationId`
+// directly into `@graphql-yoga/plugin-persisted-operations` or `@envelop/persisted-operations`,
+// or call `persisted.verifyDocument(query)` to enforce a strict APQ allowlist.
+```
+
+If you implement the protocol manually:
 
 1. Load `.flamme/persisted.json` at startup and index `id -> { name, type, body }`.
 2. When `extensions.persistedQuery.sha256Hash` arrives without `query`, execute the registered document.
@@ -90,6 +109,7 @@ To support persisted queries on your backend:
 
 ## Related pages
 
+- [Pothos](/pothos#persisted-operations-with-graphql-yoga) for GraphQL Yoga + Pothos setup.
 - [For agents and CI](/agents-and-ci) for `flamme check --persisted`.
 - [Cache](/cache) for `preferGetForQueries` and client configuration.
 - [Limitations](/limitations) for current compiler and runtime boundaries.

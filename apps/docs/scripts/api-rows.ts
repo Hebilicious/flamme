@@ -156,6 +156,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'interface.',
   },
   {
+    key: 'core/persisted',
+    pkg: 'core',
+    title: '@flamme-graphql/core/persisted',
+    entry: 'packages/core/src/persisted.ts',
+    blurb:
+      'Server-side loader, SHA-256 validator, and GraphQL Yoga / Envelop / APQ adapter for ' +
+      '`.flamme/persisted.json` manifests.',
+  },
+  {
     key: 'runtime',
     pkg: 'runtime',
     title: '@flamme-graphql/runtime',
@@ -303,6 +312,25 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'them, the accessor a component reads, and the atom types per document kind.',
   },
   {
+    key: 'pothos',
+    pkg: 'pothos',
+    title: '@flamme-graphql/pothos',
+    entry: 'packages/pothos/src/index.ts',
+    blurb:
+      'Pothos GraphQL plugin (`FlammePlugin`) for declaring cache keys, embedded `merge`, ' +
+      '`resolveQuery`, and scalar TS types alongside schema builders, plus deterministic ' +
+      '`@key`-preserving SDL printing and hash-gated writes.',
+  },
+  {
+    key: 'pothos/vite',
+    pkg: 'pothos',
+    title: '@flamme-graphql/pothos/vite',
+    entry: 'packages/pothos/src/vite.ts',
+    blurb:
+      '**Node only.** Vite dev/build plugin (`flammePothosSchema`) that syncs a Pothos schema ' +
+      'to `schema.graphql` atomically only when the SDL changes.',
+  },
+  {
     key: 'local',
     pkg: 'local',
     title: '@flamme-graphql/local',
@@ -423,6 +451,7 @@ const PACKAGE_ORDER = [
   'cli',
   'router',
   'effect',
+  'pothos',
   'local',
   'nuxt',
 ] as const;

@@ -103,6 +103,7 @@ const API_PACKAGE_ORDER: readonly string[] = [
   'cli',
   'router',
   'effect',
+  'pothos',
   'local',
   'nuxt',
 ];
