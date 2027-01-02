@@ -367,16 +367,71 @@ function printSchemaPreservingKeys(
 }
 
 function extractKeysFromGraphQLType(type: unknown): readonly string[] | undefined {
-  if (!isRecord(type) || !isRecord(type['extensions'])) {
+  if (!isRecord(type)) {
     return undefined;
   }
-  const flamme = type['extensions']['flamme'];
-  if (!isRecord(flamme) || !Array.isArray(flamme['keys'])) {
-    return undefined;
+  if (isRecord(type['extensions'])) {
+    const flamme = type['extensions']['flamme'];
+    if (isRecord(flamme) && Array.isArray(flamme['keys'])) {
+      const keys = flamme['keys'].filter(
+        (entry): entry is string => typeof entry === 'string' && entry !== '__typename',
+      );
+      if (keys.length > 0) {
+        return keys;
+      }
+    }
   }
-  const keys = flamme['keys'].filter(
-    (entry): entry is string => typeof entry === 'string' && entry !== '__typename',
-  );
+  const nodes: unknown[] = [];
+  if (type['astNode'] !== undefined) {
+    nodes.push(type['astNode']);
+  }
+  if (Array.isArray(type['extensionASTNodes'])) {
+    nodes.push(...type['extensionASTNodes']);
+  }
+  const keys: string[] = [];
+  for (const node of nodes) {
+    if (!isRecord(node) || !Array.isArray(node['directives'])) {
+      continue;
+    }
+    for (const directive of node['directives']) {
+      if (
+        !isRecord(directive) ||
+        !isRecord(directive['name']) ||
+        directive['name']['value'] !== 'key' ||
+        !Array.isArray(directive['arguments'])
+      ) {
+        continue;
+      }
+      for (const arg of directive['arguments']) {
+        if (!isRecord(arg) || !isRecord(arg['name']) || arg['name']['value'] !== 'fields') {
+          continue;
+        }
+        const value = arg['value'];
+        if (!isRecord(value)) {
+          continue;
+        }
+        if (value['kind'] === 'StringValue' && typeof value['value'] === 'string') {
+          for (const token of value['value'].split(/\s+/u)) {
+            if (token.length > 0 && token !== '__typename' && !keys.includes(token)) {
+              keys.push(token);
+            }
+          }
+        } else if (value['kind'] === 'ListValue' && Array.isArray(value['values'])) {
+          for (const item of value['values']) {
+            if (
+              isRecord(item) &&
+              item['kind'] === 'StringValue' &&
+              typeof item['value'] === 'string' &&
+              item['value'] !== '__typename' &&
+              !keys.includes(item['value'])
+            ) {
+              keys.push(item['value']);
+            }
+          }
+        }
+      }
+    }
+  }
   return keys.length > 0 ? keys : undefined;
 }
 

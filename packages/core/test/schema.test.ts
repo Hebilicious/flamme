@@ -242,6 +242,15 @@ describe('schema index', () => {
     expect(fromSchema.sdl).toContain('type User @key(fields: ["slug"])');
     expect(fromSchema.sdl).not.toContain('__typename');
 
+    const annotatedExecutable = buildSchema(
+      'directive @key(fields: [String!]!) on OBJECT | INTERFACE\ntype Query { account: Account }\ntype Account @key(fields: ["handle"]) { handle: String! }\n',
+    );
+    const fromAnnotated = await readSchemaSourceForCompiler({
+      schema: annotatedExecutable,
+      projectDir: root,
+    });
+    expect(fromAnnotated.sdl).toContain('type Account @key(fields: ["handle"])');
+
     const schemaProjectDir = join(root, 'executable-schema-project');
     await mkdir(join(schemaProjectDir, 'src'), { recursive: true });
     await writeFile(
