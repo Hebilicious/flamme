@@ -47,14 +47,15 @@ import {
   formatUsage,
 } from './inspect-output.js';
 
-/** Renders one JSON diagnostic record in `file:line:col  severity  FLMxxxx  message` form. */
+/** Renders one JSON diagnostic record in `file:line:col  severity  FLMxxxx  message` form, appending an indented hint line when present. */
 function formatDiagnosticRecord(diagnostic: Diagnostic): string {
   const owner =
     diagnostic.client === undefined || diagnostic.client === null ? '' : `${diagnostic.client}  `;
-  return `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}  ${diagnostic.severity}  ${diagnostic.code}  ${owner}${diagnostic.message}`;
+  const head = `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}  ${diagnostic.severity}  ${diagnostic.code}  ${owner}${diagnostic.message}`;
+  const hint = diagnostic.hint?.trim();
+  return hint !== undefined && hint.length > 0 ? `${head}\n  hint: ${hint}` : head;
 }
 
-/** Renders a list of diagnostics as lines. */
 function formatDiagnosticLines(diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.map(formatDiagnosticRecord);
 }

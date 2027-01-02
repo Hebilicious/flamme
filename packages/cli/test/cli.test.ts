@@ -170,6 +170,25 @@ describe('check', () => {
       await run(['check', '--config', join(project.root, 'graphql.config.ts')], project.io),
     ).toBe(0);
   });
+
+  it('prints diagnostic hints under --human when present, including FLM1083', async () => {
+    const project = await fixture({
+      'flamme.config.ts': `export default { schemaPath: './server/schema.graphql', cacheMode: 'document' };\n`,
+      'src/Card.gql': 'fragment Card on Species { id name }\n',
+      'src/Info.gql': 'query Info { species(id: 1) { ...Card } }\n',
+    });
+    expect(await run(['check', '--human'], project.io)).toBe(1);
+    expect(project.err).toEqual([]);
+    const rendered = project.out.join('\n');
+    expect(rendered).toMatch(/^src\/Card\.gql:\d+:\d+ {2}error {2}FLM1083 {2}/m);
+    expect(rendered).toContain("  hint: remove cacheMode: 'document'");
+
+    const noHint = await fixture({
+      'src/Broken.gql': 'query Broken { species(id: 1) { nope } }\n',
+    });
+    expect(await run(['check', '--human'], noHint.io)).toBe(1);
+    expect(noHint.out.join('\n')).not.toContain('  hint:');
+  });
 });
 
 describe('AcidCat exit codes and failures', () => {

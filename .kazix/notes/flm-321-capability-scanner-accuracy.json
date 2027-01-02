@@ -1,0 +1,9 @@
+{
+  "summary": "Fix runtime capability scanner false positives (exclude declaration sidecars and test files, strip JS/TS comments and Vue templates, require Flamme client context for bare local:/clients:), scan sibling ../ monorepo roots while scoping multi-package root configs to included packages, and display diagnostic hints in flamme check --human.",
+  "kind": "fix",
+  "changes": {
+    "core": "patch",
+    "cli": "patch",
+    "vite": "patch"
+  }
+}
