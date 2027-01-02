@@ -225,6 +225,16 @@ export interface RoutingConfig {
   readonly params?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
+/**
+ * Client cache mode (`FLM-317`).
+ *
+ * - `'normalized'` (default): full normalized entity cache, fragments, pagination, lists,
+ *   `@required`, `@defer`, subscriptions, and automatic capability pruning.
+ * - `'document'`: thin document-level cache backed by `@flamme-graphql/vue/document` via
+ *   `$flamme/vue`, rejecting normalized-only GraphQL features at compile time (`FLM1083`).
+ */
+export type CacheMode = 'normalized' | 'document';
+
 /** The user-facing config, exactly the shape `defineConfig` accepts (§4.1). */
 export interface FlammeConfig {
   /** Path, glob pattern, or list of paths/globs to SDL files, relative to `projectDir`. Takes precedence over `url`/`schema`. */
@@ -260,6 +270,12 @@ export interface FlammeConfig {
   readonly types?: Readonly<Record<string, TypeConfig>>;
   /** Fallback key fields for every type. Default `['id']`. */
   readonly defaultKeys?: readonly string[];
+  /**
+   * Cache implementation wired into the generated `$flamme/vue` entry (`'normalized'` by default,
+   * or `'document'` for a lightweight document-level cache that rejects normalized-only features
+   * with `FLM1083`).
+   */
+  readonly cacheMode?: CacheMode;
   /** Cache policy baked into every query artifact. */
   readonly defaultCachePolicy?: CachePolicy;
   /** `mode` for a bare `@paginate`; `Infinite`, matching Houdini. */
@@ -305,6 +321,7 @@ export interface ResolvedConfig extends FlammeConfig {
   readonly exclude: readonly string[];
   readonly types: Readonly<Record<string, TypeConfig>>;
   readonly defaultKeys: readonly string[];
+  readonly cacheMode: CacheMode;
   readonly defaultCachePolicy: CachePolicy;
   readonly defaultPaginateMode: 'SinglePage' | 'Infinite';
   readonly defaultListPosition: 'first' | 'last';
@@ -607,6 +624,9 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   if (config.types !== undefined) {
     assertTypes(config.types, 'types');
   }
+  if (config.cacheMode !== undefined) {
+    assertOneOf(config.cacheMode, 'cacheMode', ['normalized', 'document']);
+  }
   if (config.defaultCachePolicy !== undefined) {
     assertOneOf(config.defaultCachePolicy, 'defaultCachePolicy', [
       'CacheOrNetwork',
@@ -662,6 +682,12 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
   const extensions = documentExtensionsOf(routing);
   const { clients: declaredClients, ...project } = config;
   if (declaredClients !== undefined) {
+    if (config.cacheMode === 'document') {
+      throw new ConfigError(
+        'FLM2001',
+        '"cacheMode: \'document\'" cannot be combined with multi-client "clients"; remove "cacheMode: \'document\'" to use the normalized client.',
+      );
+    }
     assertMultiClientOptions(config);
     const scalars = config.scalars ?? {};
     const types = config.types ?? {};
@@ -690,6 +716,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
       types,
       clients,
       defaultKeys: config.defaultKeys ?? ['id'],
+      cacheMode: config.cacheMode ?? 'normalized',
       defaultCachePolicy: config.defaultCachePolicy ?? 'CacheOrNetwork',
       defaultPaginateMode: config.defaultPaginateMode ?? 'Infinite',
       defaultListPosition: config.defaultListPosition ?? 'last',
@@ -737,6 +764,7 @@ export function resolveConfig(config: FlammeConfig, projectDir: string): Resolve
     scalars: config.scalars ?? {},
     types: config.types ?? {},
     defaultKeys: config.defaultKeys ?? ['id'],
+    cacheMode: config.cacheMode ?? 'normalized',
     defaultCachePolicy: config.defaultCachePolicy ?? 'CacheOrNetwork',
     defaultPaginateMode: config.defaultPaginateMode ?? 'Infinite',
     defaultListPosition: config.defaultListPosition ?? 'last',
@@ -865,6 +893,12 @@ function assertMultiClientOptions(config: FlammeConfig): void {
       throw new ConfigError(
         'FLM2001',
         `The client name ${JSON.stringify(name)} must be a TypeScript identifier: it names the generated barrel ("$flamme/${name}") and a key of the runtime's client record.`,
+      );
+    }
+    if (name === 'vue') {
+      throw new ConfigError(
+        'FLM2001',
+        'The client name "vue" is reserved for the generated "$flamme/vue" bindings entry; rename this client in flamme.config.ts.',
       );
     }
     const client = clients[name];

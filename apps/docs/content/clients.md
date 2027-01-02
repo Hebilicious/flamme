@@ -34,7 +34,7 @@ export default defineConfig({
 });
 ```
 
-`clients` cannot combine with top-level single-schema options. Client names must be valid TypeScript identifiers. Every GraphQL document must match **exactly one** client's `include` globs (`FLM2006` if matched by none; `FLM2007` if matched by two or more), and fragments belong strictly to their client's schema.
+`clients` cannot combine with top-level single-schema options or `cacheMode: 'document'`. Client names must be valid TypeScript identifiers and cannot be `vue` (reserved for the generated `$flamme/vue` bindings entry; rename any existing `vue` client in `flamme.config.ts`). Every GraphQL document must match **exactly one** client's `include` globs (`FLM2006` if matched by none; `FLM2007` if matched by two or more), and fragments belong strictly to their client's schema.
 
 ## Importing documents and registering clients
 

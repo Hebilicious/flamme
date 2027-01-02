@@ -257,6 +257,7 @@ fn emit_tree_contributes_files_in_plugin_order() {
             "runtime/index.ts",
             "runtime/selection.ts",
             "manifest.json",
+            "vue.ts",
             "persisted.json",
         ]
     );

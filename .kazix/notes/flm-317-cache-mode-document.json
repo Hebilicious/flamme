@@ -1,0 +1,9 @@
+{
+  "summary": "Add explicit cacheMode: 'document' option in flamme.config.ts with generated $flamme/vue bindings backed by @flamme-graphql/vue/document (<= 15 kB gz, 0 normalized-cache bytes) and FLM1083 validation for unsupported normalized features.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "vue": "minor",
+    "vite": "minor"
+  }
+}

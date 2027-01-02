@@ -1,8 +1,8 @@
 ---
 slug: "vue"
 package: "@flamme-graphql/vue"
-subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
-exports: 147
+subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/document, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
+exports: 181
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -26,7 +26,7 @@ const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver>;
 const FLAMME_KEY: InjectionKey<Client>;
 ```
 
-### `FlammePlugin`
+### `FlammePlugin (@flamme-graphql/vue)`
 
 `const` · `src/client.ts`
 
@@ -36,7 +36,7 @@ const FlammePlugin: {
 };
 ```
 
-### `createFlamme`
+### `createFlamme (@flamme-graphql/vue)`
 
 `function` · `src/client.ts`
 
@@ -57,7 +57,7 @@ function useClientFor(
 ): Client;
 ```
 
-### `useFlamme`
+### `useFlamme (@flamme-graphql/vue)`
 
 `function` · `src/client.ts`
 
@@ -230,7 +230,7 @@ interface SyncStatusHandle {
 }
 ```
 
-### `useQuery`
+### `useQuery (@flamme-graphql/vue)`
 
 `function` · `src/query.ts`
 
@@ -555,7 +555,7 @@ interface DeferredSource {
 }
 ```
 
-### `useMutation`
+### `useMutation (@flamme-graphql/vue)`
 
 `function` · `src/mutation.ts`
 
@@ -1139,6 +1139,314 @@ function setupFlammeDevtools(
   options?: DevtoolsSetupOptions,
 ): DevtoolsHandle;
 ```
+
+## `@flamme-graphql/vue/document`
+
+Thin document-cache Vue 3 engine wired automatically into `$flamme/vue` when `cacheMode: 'document'` is set in `flamme.config.ts` (`<= 15 kB gz`, zero normalized-cache bytes).
+
+### `FLAMME_DOCUMENT_KEY`
+
+`const` · `src/document/client.ts`
+
+```ts
+const FLAMME_DOCUMENT_KEY: InjectionKey<DocumentClient>;
+```
+
+### `FlammePlugin (@flamme-graphql/vue/document)`
+
+`const` · `src/document/client.ts`
+
+```ts
+const FlammePlugin: {
+    install(app: App, options: DocumentPluginOptions): void;
+};
+```
+
+### `createDocumentClient`
+
+`function` · `src/document/client.ts`
+
+```ts
+function createDocumentClient(options: DocumentClientOptions): DocumentClient;
+```
+
+### `createFlamme (@flamme-graphql/vue/document)`
+
+`function` · `src/document/client.ts`
+
+```ts
+function createFlamme(options: DocumentFlammeOptions): DocumentFlammeApp;
+```
+
+### `useFlamme (@flamme-graphql/vue/document)`
+
+`function` · `src/document/client.ts`
+
+```ts
+function useFlamme(): DocumentClient;
+```
+
+### `DocumentClient`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentClient {
+  readonly config: {
+    readonly cachePolicy: CachePolicy;
+    readonly staleTime: number | "infinite";
+  };
+  readQuery<TData>(
+    artifact: Artifact<"query", TData>,
+    variables?: Variables,
+    options?: DocumentRequestOptions,
+  ): DocumentQueryResult<TData>;
+  query<TData>(
+    artifact: Artifact<"query", TData>,
+    options?: DocumentClientQueryOptions,
+  ): Promise<DocumentQueryResult<TData>>;
+  mutate<TData>(
+    artifact: Artifact<"mutation", TData>,
+    options?: DocumentClientMutationOptions,
+  ): Promise<DocumentQueryResult<TData>>;
+  subscribe(key: string, listener: () => void): () => void;
+  cacheKey(artifact: Artifact, variables?: Variables, options?: DocumentRequestOptions): string;
+  invalidate(artifact?: Artifact<"query">): void;
+  clearCache(): void;
+  retain(handle: { dispose(): void }): () => void;
+  dispose(): void;
+}
+```
+
+### `DocumentClientMutationOptions`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentClientMutationOptions extends DocumentRequestOptions {
+  readonly variables?: Variables;
+  readonly signal?: AbortSignal;
+}
+```
+
+### `DocumentClientOptions`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentClientOptions {
+  readonly fetch: TransportFn;
+  readonly cachePolicy?: CachePolicy;
+  readonly staleTime?: number | "infinite";
+  readonly scalars?: ScalarCodecs;
+}
+```
+
+### `DocumentClientQueryOptions`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentClientQueryOptions extends DocumentRequestOptions {
+  readonly variables?: Variables;
+  readonly policy?: CachePolicy;
+  readonly signal?: AbortSignal;
+}
+```
+
+### `DocumentFlammeApp`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentFlammeApp {
+  readonly client: DocumentClient;
+  readonly plugin: {
+    install(app: App): void;
+  };
+  readonly scope: EffectScope;
+  readonly ready: Promise<void>;
+  dispose(): void;
+}
+```
+
+### `DocumentFlammeOptions`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentFlammeOptions {
+  readonly client?: DocumentClient;
+  readonly fetch?: TransportFn;
+  readonly cachePolicy?: CachePolicy;
+  readonly staleTime?: number | "infinite";
+  readonly scalars?: ScalarCodecs;
+  readonly keys?: Readonly<Record<string, readonly string[]>>;
+  readonly defaultKeys?: readonly string[];
+  readonly mergeTypes?: readonly string[] | ReadonlySet<string>;
+  readonly schemaHash?: string;
+  readonly scope?: string;
+}
+```
+
+### `DocumentPluginOptions`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentPluginOptions {
+  readonly client: DocumentClient;
+}
+```
+
+### `DocumentQueryResult`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentQueryResult<TData = unknown> {
+  readonly data: TData | null;
+  readonly errors: readonly GraphQLResponseError[] | null;
+  readonly stale: boolean;
+  readonly source: DataSource | null;
+}
+```
+
+### `DocumentRequestOptions`
+
+`interface` · `src/document/client.ts`
+
+```ts
+interface DocumentRequestOptions {
+  readonly context?: Readonly<Record<string, unknown>>;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+```
+
+### `useQuery (@flamme-graphql/vue/document)`
+
+`function` · `src/document/query.ts`
+
+```ts
+function useQuery<A extends Artifact<"query">>(
+  artifact: A,
+  variables?: MaybeRefOrGetter<ArtifactInput<A>>,
+  options?: DocumentUseQueryOptions,
+): DocumentQueryHandle<ArtifactData<A>>;
+```
+
+### `DocumentQueryHandle`
+
+`interface` · `src/document/query.ts`
+
+```ts
+interface DocumentQueryHandle<TData> {
+  readonly data: ComputedRef<TData | null>;
+  readonly errors: ComputedRef<readonly GraphQLResponseError[] | null>;
+  readonly fetching: ComputedRef<boolean>;
+  readonly stale: ComputedRef<boolean>;
+  readonly source: ComputedRef<DataSource | null>;
+  readonly variables: ShallowRef<Variables | null>;
+  refetch(): Promise<void>;
+  settled(): Promise<void>;
+}
+```
+
+### `DocumentUseQueryOptions`
+
+`interface` · `src/document/query.ts`
+
+```ts
+interface DocumentUseQueryOptions extends DocumentRequestOptions {
+  readonly client?: DocumentClient;
+  readonly policy?: CachePolicy;
+  readonly enabled?: MaybeRefOrGetter<boolean>;
+  readonly fetchOnMount?: boolean;
+  readonly keepPreviousData?: boolean;
+}
+```
+
+### `useMutation (@flamme-graphql/vue/document)`
+
+`function` · `src/document/mutation.ts`
+
+```ts
+function useMutation<A extends Artifact<"mutation">>(
+  artifact: A,
+  mutationOptions?: DocumentUseMutationOptions,
+): DocumentMutationHandle<ArtifactData<A>, ArtifactInput<A>>;
+```
+
+### `DocumentMutateArgs`
+
+`type` · `src/document/mutation.ts`
+
+```ts
+type DocumentMutateArgs<TInput> =
+  Record<string, never> extends TInput
+    ? [options?: DocumentMutateOptions<TInput>]
+    : [options: DocumentMutateOptions<TInput>];
+```
+
+### `DocumentMutateOptions`
+
+`type` · `src/document/mutation.ts`
+
+```ts
+type DocumentMutateOptions<TInput> = DocumentRequestOptions & {
+  readonly throwOnError?: boolean;
+} & (Record<string, never> extends TInput
+    ? {
+        readonly variables?: TInput;
+      }
+    : {
+        readonly variables: TInput;
+      });
+```
+
+### `DocumentMutationHandle`
+
+`interface` · `src/document/mutation.ts`
+
+```ts
+interface DocumentMutationHandle<TData, TInput> {
+  mutate(...args: DocumentMutateArgs<TInput>): Promise<TData | null>;
+  mutateOutcome(...args: DocumentMutateArgs<TInput>): Promise<DocumentMutationOutcome<TData>>;
+  readonly pending: ComputedRef<boolean>;
+  readonly fetching: ComputedRef<boolean>;
+  readonly errors: ShallowRef<readonly GraphQLResponseError[] | null>;
+  readonly data: ShallowRef<TData | null>;
+  readonly outcome: ShallowRef<DocumentMutationOutcome<TData> | null>;
+}
+```
+
+### `DocumentMutationOutcome`
+
+`type` · `src/document/mutation.ts`
+
+```ts
+type DocumentMutationOutcome<TData> =
+  | {
+      readonly status: "confirmed";
+      readonly data: TData | null;
+    }
+  | {
+      readonly status: "failed";
+      readonly errors: readonly GraphQLResponseError[];
+    };
+```
+
+### `DocumentUseMutationOptions`
+
+`interface` · `src/document/mutation.ts`
+
+```ts
+interface DocumentUseMutationOptions extends DocumentRequestOptions {
+  readonly client?: DocumentClient;
+}
+```
+
+Re-exported from [`@flamme-graphql/runtime`](/api-reference/runtime): [`Artifact`](/api-reference/runtime#artifact), [`ArtifactData`](/api-reference/runtime#artifactdata), [`ArtifactInput`](/api-reference/runtime#artifactinput), [`CachePolicy`](/api-reference/runtime#cachepolicy), [`DataSource`](/api-reference/runtime#datasource), [`GraphQLResponseError`](/api-reference/runtime#graphqlresponseerror), [`ScalarCodecs`](/api-reference/runtime#scalarcodecs), [`TransportFn`](/api-reference/runtime#transportfn), [`TransportRequest`](/api-reference/runtime#transportrequest), [`TransportResponse`](/api-reference/runtime#transportresponse), [`Variables`](/api-reference/runtime#variables).
 
 ## `@flamme-graphql/vue/ssr`
 

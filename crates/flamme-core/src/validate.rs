@@ -385,6 +385,7 @@ pub fn validate_project(options: &ValidateOptions<'_>) -> Vec<Diagnostic> {
     }
     validate_reachability(index, documents, &mut diagnostics);
     validate_fragment_ownership(options.config, index, documents, &mut diagnostics);
+    validate_document_cache_mode(options.config, documents, &mut diagnostics);
     diagnostics
 }
 
@@ -1582,6 +1583,154 @@ fn has_fragment_owner(fragment_file: &str) -> bool {
         .iter()
         .filter_map(|name| name.strip_suffix(".ts").or_else(|| name.strip_suffix(".tsx")))
         .any(|owner_stem| stem_matches_owner(stem, owner_stem))
+}
+
+/// Directives that require the normalized entity cache and are rejected under `cacheMode: 'document'` (`FLM1083`).
+const DOCUMENT_MODE_UNSUPPORTED_DIRECTIVES: &[&str] = &[
+    "paginate",
+    "list",
+    "prepend",
+    "append",
+    "listTarget",
+    "allLists",
+    "listID",
+    "includeListID",
+    "when",
+    "when_not",
+    "required",
+    "defer",
+    "stream",
+    "refetchable",
+    "as",
+    "mask_enable",
+    "mask_disable",
+    "loading",
+    "partial",
+    "optimisticKey",
+];
+
+/// Actionable hint attached to every `FLM1083` diagnostic.
+const DOCUMENT_MODE_HINT: &str =
+    "remove cacheMode: 'document' (or set cacheMode: 'normalized') in flamme.config.ts to use normalized-cache features";
+
+/// `FLM1083`: rejects fragments, subscriptions, and normalized-only directives when
+/// `cacheMode: 'document'` is configured in `flamme.config.ts`.
+fn validate_document_cache_mode(
+    config: &RustConfig,
+    documents: &[RawDocument],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if !config.is_document_cache_mode() {
+        return;
+    }
+
+    fn check_directives(
+        document: &RawDocument,
+        directives: &[Directive],
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        for directive in directives {
+            let name = directive.name.value.as_str();
+            if DOCUMENT_MODE_UNSUPPORTED_DIRECTIVES.contains(&name) {
+                diagnostics.push(
+                    DiagnosticInput::error(
+                        "FLM1083",
+                        format!(
+                            "Directive \"@{name}\" in \"{}\" is not supported when cacheMode is \"document\".",
+                            document.relative_path
+                        ),
+                        document_location(document, directive.loc),
+                    )
+                    .with_hint(DOCUMENT_MODE_HINT)
+                    .build(),
+                );
+            }
+        }
+    }
+
+    fn check_selection_set(
+        document: &RawDocument,
+        selection_set: &SelectionSet,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        for selection in &selection_set.selections {
+            match selection {
+                Selection::Field(field) => {
+                    check_directives(document, &field.directives, diagnostics);
+                    if let Some(nested) = &field.selection_set {
+                        check_selection_set(document, nested, diagnostics);
+                    }
+                }
+                Selection::InlineFragment(inline) => {
+                    check_directives(document, &inline.directives, diagnostics);
+                    check_selection_set(document, &inline.selection_set, diagnostics);
+                }
+                Selection::FragmentSpread(spread) => {
+                    diagnostics.push(
+                        DiagnosticInput::error(
+                            "FLM1083",
+                            format!(
+                                "Fragment spread \"...{}\" in \"{}\" is not supported when cacheMode is \"document\".",
+                                spread.name.value, document.relative_path
+                            ),
+                            document_location(document, spread.loc),
+                        )
+                        .with_hint(DOCUMENT_MODE_HINT)
+                        .build(),
+                    );
+                    check_directives(document, &spread.directives, diagnostics);
+                }
+            }
+        }
+    }
+
+    for document in documents {
+        for definition in &document.ast.definitions {
+            match definition {
+                Definition::Fragment(fragment) => {
+                    diagnostics.push(
+                        DiagnosticInput::error(
+                            "FLM1083",
+                            format!(
+                                "Fragment \"{}\" in \"{}\" is not supported when cacheMode is \"document\".",
+                                fragment.name.value, document.relative_path
+                            ),
+                            document_location(document, fragment.loc),
+                        )
+                        .with_hint(DOCUMENT_MODE_HINT)
+                        .build(),
+                    );
+                }
+                Definition::Operation(operation) => {
+                    if operation.operation == OperationType::Subscription {
+                        let name = operation
+                            .name
+                            .as_ref()
+                            .map(|ident| ident.value.as_str())
+                            .unwrap_or(document.name.as_str());
+                        diagnostics.push(
+                            DiagnosticInput::error(
+                                "FLM1083",
+                                format!(
+                                    "Subscription \"{name}\" in \"{}\" is not supported when cacheMode is \"document\".",
+                                    document.relative_path
+                                ),
+                                document_location(document, operation.loc),
+                            )
+                            .with_hint(DOCUMENT_MODE_HINT)
+                            .build(),
+                        );
+                    }
+                    check_directives(document, &operation.directives, diagnostics);
+                    for variable in &operation.variable_definitions {
+                        check_directives(document, &variable.directives, diagnostics);
+                    }
+                    check_selection_set(document, &operation.selection_set, diagnostics);
+                }
+                Definition::TypeSystem(_) => {}
+            }
+        }
+    }
 }
 
 /// `FLM1075`: every fragment `.gql` file in a Vue project must sit beside its owning `.vue`
