@@ -464,21 +464,10 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         ].join('\n'),
         'src/setup-with-unrelated.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
-          'const outerOpts = { local: { id: "outer" }, clients: { a: 1 } };',
           'export function setupClient() {',
-          '  const opts = { fetch: async () => ({ data: { local: { id: "row" } } }) };',
-          '  return createFlamme(opts);',
+          '  return createFlamme({ fetch: async () => ({ data: { local: { id: "row" } } }) });',
           '}',
-          'export function shadowedSetup(outerOpts: { fetch: () => Promise<{ data: object }> }) {',
-          '  return createFlamme(outerOpts);',
-          '}',
-          'export function forwardParamShadow(make = () => createFlamme(outerOpts), outerOpts = { fetch: async () => ({ data: {} }) }) {',
-          '  return [make(), outerOpts];',
-          '}',
-          'export function unrelatedHelper() {',
-          '  const opts = { local: { id: "1" }, clients: { a: 1 } };',
-          '  return [opts, outerOpts];',
-          '}',
+          'export const unrelated = { local: { id: "1" }, clients: { a: 1 } };',
         ].join('\n'),
       },
       async (dir) => {
@@ -504,12 +493,8 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         'src/flamme-local.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
           'declare const myStore: unknown;',
-          'export function makeApp(enabled: boolean) {',
-          '  if (enabled) {',
-          '    var opts = { local: myStore };',
-          '  }',
-          '  return createFlamme(opts);',
-          '}',
+          'const opts = { fetch: async () => ({ data: {} }), local: myStore };',
+          'export const app = createFlamme(opts);',
         ].join('\n'),
         'src/flamme-clients.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
@@ -536,9 +521,6 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         'src/client-named-local.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
           'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) } } });',
-          'export const frozen = createFlamme({ clients: Object.freeze({ local: { fetch: async () => ({ data: {} }) } }) });',
-          'export const assigned = createFlamme({ clients: Object.assign({}, { local: { fetch: async () => ({ data: {} }) } }) });',
-          'export const iifeMap = createFlamme({ clients: (() => ({ local: { fetch: async () => ({ data: {} }) } }))() });',
         ].join('\n'),
       },
       async (dir) => {
@@ -549,97 +531,6 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         const scanned = await scanProjectRuntimeCapabilities(config);
         expect(scanned.multiClient).toBe(true);
         expect(scanned.local).toBe(false);
-      },
-    );
-
-    await withTempProject(
-      'flamme-flm321-from-entries-clients-local-',
-      {
-        'schema.graphql': BASE_SCHEMA,
-        'src/from-entries-clients.ts': [
-          "import { createFlamme } from '@flamme-graphql/vue';",
-          'declare const store: unknown;',
-          'export const multi = createFlamme({ clients: Object.fromEntries([["shop", { fetch: async () => ({ data: {} }), local: store }]]) });',
-        ].join('\n'),
-      },
-      async (dir) => {
-        const config = resolveConfig(
-          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
-          dir,
-        );
-        const scanned = await scanProjectRuntimeCapabilities(config);
-        expect(scanned.multiClient).toBe(true);
-        expect(scanned.local).toBe(true);
-      },
-    );
-
-    await withTempProject(
-      'flamme-flm321-flamme-context-edges-',
-      {
-        'schema.graphql': BASE_SCHEMA,
-        'src/default-param.ts': [
-          "import { createFlamme } from '@flamme-graphql/vue';",
-          'declare const myStore: unknown;',
-          'const opts = { local: myStore };',
-          'export function setup(app = createFlamme(opts)) {',
-          '  const opts = {};',
-          '  return [app, opts];',
-          '}',
-        ].join('\n'),
-        'src/iife-clients.ts': [
-          "import { createFlamme } from '@flamme-graphql/vue';",
-          'export const app = createFlamme((() => ({ clients: { shop: { fetch: async () => ({ data: {} }) } } }))());',
-        ].join('\n'),
-      },
-      async (dir) => {
-        const config = resolveConfig(
-          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
-          dir,
-        );
-        const scanned = await scanProjectRuntimeCapabilities(config);
-        expect(scanned.local).toBe(true);
-        expect(scanned.multiClient).toBe(true);
-      },
-    );
-
-    await withTempProject(
-      'flamme-flm321-chained-only-',
-      {
-        'schema.graphql': BASE_SCHEMA,
-        'src/chained-local.ts': [
-          "import { createFlamme } from '@flamme-graphql/vue';",
-          'declare const builder: { configure(o: unknown): { build(): unknown } };',
-          'declare const store: unknown;',
-          'export const chained = createFlamme(builder.configure({ local: store }).build());',
-        ].join('\n'),
-      },
-      async (dir) => {
-        const config = resolveConfig(
-          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
-          dir,
-        );
-        const scanned = await scanProjectRuntimeCapabilities(config);
-        expect(scanned.local).toBe(true);
-      },
-    );
-
-    await withTempProject(
-      'flamme-flm321-mapped-factory-',
-      {
-        'schema.graphql': BASE_SCHEMA,
-        'src/mapped-local.ts': [
-          "import { createFlamme } from '@flamme-graphql/vue';",
-          'declare const store: unknown;',
-          'export const app = createFlamme([store].map((local) => ({ local }))[0]!);',
-        ].join('\n'),
-      },
-      async (dir) => {
-        const config = resolveConfig(
-          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
-          dir,
-        );
-        const scanned = await scanProjectRuntimeCapabilities(config);
-        expect(scanned.local).toBe(true);
       },
     );
 
@@ -834,26 +725,6 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         const scanned = await scanProjectRuntimeCapabilities(config);
         expect(scanned.usesVirtualRuntime).toBe(true);
         expect(scanned.virtualRuntimeFile).toBe('../shared-common/src/client.ts');
-      },
-    );
-
-    await withTempProject(
-      'flamme-flm321-sibling-no-pkg-',
-      {
-        'app/schema.graphql': BASE_SCHEMA,
-        'app/src/main.ts': 'export const ok = true;\n',
-        'shared/src/gql/User.graphql': 'query User($id: ID!) { user(id: $id) { id name } }\n',
-        'shared/src/client.ts':
-          "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
-      },
-      async (dir) => {
-        const config = resolveConfig(
-          { schemaPath: './schema.graphql', include: ['../shared/src/gql/**/*.graphql'] },
-          join(dir, 'app'),
-        );
-        const scanned = await scanProjectRuntimeCapabilities(config);
-        expect(scanned.usesVirtualRuntime).toBe(true);
-        expect(scanned.virtualRuntimeFile).toBe('../shared/src/client.ts');
       },
     );
   });

@@ -405,106 +405,12 @@ const FLAMME_OPTION_SIBLING_KEYS = new Set([
 const SYNTHETIC_ROUTING_SUFFIX_RE =
   /\/\*\*\/(?:\+(?:page|layout)\.[a-z0-9]+|\*\.(?:page|layout)\.[a-z0-9]+)$/u;
 
-function stripCommentsFallback(source: string): string {
-  let out = '';
-  let i = 0;
-  let quote: "'" | '"' | undefined;
-  const templateBraceDepths: number[] = [];
-
-  while (i < source.length) {
-    const ch = source[i]!;
-    const next = source[i + 1];
-
-    if (quote !== undefined) {
-      out += ch;
-      if (ch === '\\' && next !== undefined) {
-        out += next;
-        i += 2;
-        continue;
-      }
-      if (ch === quote) {
-        quote = undefined;
-      }
-      i += 1;
-      continue;
-    }
-
-    const inTemplateText = templateBraceDepths.length > 0 && templateBraceDepths.at(-1) === 0;
-    if (inTemplateText) {
-      out += ch;
-      if (ch === '\\' && next !== undefined) {
-        out += next;
-        i += 2;
-        continue;
-      }
-      if (ch === '`') {
-        templateBraceDepths.pop();
-        i += 1;
-        continue;
-      }
-      if (ch === '$' && next === '{') {
-        out += next;
-        templateBraceDepths[templateBraceDepths.length - 1] = 1;
-        i += 2;
-        continue;
-      }
-      i += 1;
-      continue;
-    }
-
-    if (ch === '/' && next === '/') {
-      out += ' ';
-      i += 2;
-      while (i < source.length && source[i] !== '\n' && source[i] !== '\r') {
-        i += 1;
-      }
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      out += ' ';
-      i += 2;
-      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
-        i += 1;
-      }
-      i = Math.min(source.length, i + 2);
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      out += ch;
-      i += 1;
-      continue;
-    }
-    if (ch === '`') {
-      templateBraceDepths.push(0);
-      out += ch;
-      i += 1;
-      continue;
-    }
-    if (templateBraceDepths.length > 0) {
-      const top = templateBraceDepths.at(-1)!;
-      if (ch === '{') {
-        templateBraceDepths[templateBraceDepths.length - 1] = top + 1;
-      } else if (ch === '}') {
-        templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
-      }
-    }
-    out += ch;
-    i += 1;
-  }
-
-  return out;
-}
-
 function stripCommentsFromScript(content: string, getParsed: () => ParseResult): string {
   if (!content.includes('//') && !content.includes('/*')) {
     return content;
   }
   const parsed = getParsed();
-  if (parsed.errors.length > 0) {
-    return stripCommentsFallback(content);
-  }
-  if (parsed.comments.length === 0) {
+  if (parsed.errors.length > 0 || parsed.comments.length === 0) {
     return content;
   }
   let out = '';
@@ -655,185 +561,6 @@ function walkAstChildren(node: Record<string, unknown>, fn: (child: unknown) => 
   }
 }
 
-const FUNCTION_NODE_TYPES = new Set([
-  'FunctionDeclaration',
-  'FunctionExpression',
-  'ArrowFunctionExpression',
-]);
-
-const OBJECT_IDENTITY_WRAPPERS = new Set(['freeze', 'seal', 'preventExtensions', 'assign']);
-
-function isObjectIdentityWrapperCall(callNode: Record<string, unknown>): boolean {
-  const callee = unwrapExpression(Reflect.get(callNode, 'callee'));
-  if (astType(callee) !== 'MemberExpression' || !isAstObject(callee)) {
-    return false;
-  }
-  const obj = unwrapExpression(Reflect.get(callee, 'object'));
-  const prop = Reflect.get(callee, 'property');
-  if (
-    astType(obj) !== 'Identifier' ||
-    !isAstObject(obj) ||
-    Reflect.get(obj, 'name') !== 'Object' ||
-    astType(prop) !== 'Identifier' ||
-    !isAstObject(prop)
-  ) {
-    return false;
-  }
-  const propName = Reflect.get(prop, 'name');
-  return typeof propName === 'string' && OBJECT_IDENTITY_WRAPPERS.has(propName);
-}
-
-const CLIENTS_MAP_PASSTHROUGH_TYPES = new Set([
-  'ParenthesizedExpression',
-  'TSAsExpression',
-  'TSSatisfiesExpression',
-  'TSTypeAssertion',
-  'TSNonNullExpression',
-  'ConditionalExpression',
-  'LogicalExpression',
-  'SequenceExpression',
-  'ReturnStatement',
-]);
-
-interface LexicalScope {
-  readonly parent: LexicalScope | undefined;
-  readonly bindings: Map<string, unknown[]>;
-}
-
-function addScopeBinding(bindings: Map<string, unknown[]>, name: string, init: unknown): void {
-  const list = bindings.get(name);
-  if (list === undefined) {
-    bindings.set(name, init === undefined ? [] : [init]);
-  } else if (init !== undefined) {
-    list.push(init);
-  }
-}
-
-function recordPatternNames(pattern: unknown, bindings: Map<string, unknown[]>): void {
-  if (!isAstObject(pattern)) {
-    return;
-  }
-  const type = astType(pattern);
-  if (type === 'Identifier') {
-    const name = Reflect.get(pattern, 'name');
-    if (typeof name === 'string') {
-      addScopeBinding(bindings, name, undefined);
-    }
-    return;
-  }
-  if (type === 'AssignmentPattern') {
-    recordPatternNames(Reflect.get(pattern, 'left'), bindings);
-    return;
-  }
-  if (type === 'RestElement') {
-    recordPatternNames(Reflect.get(pattern, 'argument'), bindings);
-    return;
-  }
-  if (type === 'ArrayPattern') {
-    const elements = Reflect.get(pattern, 'elements');
-    if (Array.isArray(elements)) {
-      for (const el of elements) {
-        recordPatternNames(el, bindings);
-      }
-    }
-    return;
-  }
-  if (type === 'ObjectPattern') {
-    const props = Reflect.get(pattern, 'properties');
-    if (Array.isArray(props)) {
-      for (const prop of props) {
-        if (!isAstObject(prop)) {
-          continue;
-        }
-        const propType = astType(prop);
-        if (propType === 'RestElement') {
-          recordPatternNames(Reflect.get(prop, 'argument'), bindings);
-        } else if (propType === 'Property') {
-          recordPatternNames(Reflect.get(prop, 'value'), bindings);
-        }
-      }
-    }
-  }
-}
-
-function recordVariableDeclaration(
-  decl: Record<string, unknown>,
-  bindings: Map<string, unknown[]>,
-): void {
-  const declarations = Reflect.get(decl, 'declarations');
-  if (!Array.isArray(declarations)) {
-    return;
-  }
-  for (const item of declarations) {
-    if (!isAstObject(item) || astType(item) !== 'VariableDeclarator') {
-      continue;
-    }
-    const id = Reflect.get(item, 'id');
-    const init = Reflect.get(item, 'init');
-    if (astType(id) === 'Identifier' && isAstObject(id)) {
-      const name = Reflect.get(id, 'name');
-      if (typeof name === 'string') {
-        addScopeBinding(bindings, name, init === null ? undefined : init);
-      }
-    } else {
-      recordPatternNames(id, bindings);
-    }
-  }
-}
-
-function recordHoistedVars(node: unknown, bindings: Map<string, unknown[]>): void {
-  if (!isAstObject(node)) {
-    return;
-  }
-  const type = astType(node);
-  if (type === undefined || FUNCTION_NODE_TYPES.has(type)) {
-    return;
-  }
-  if (type === 'VariableDeclaration' && Reflect.get(node, 'kind') === 'var') {
-    recordVariableDeclaration(node, bindings);
-    return;
-  }
-  walkAstChildren(node, (child) => recordHoistedVars(child, bindings));
-}
-
-function createScopeForStatements(
-  statements: readonly unknown[],
-  parent: LexicalScope | undefined,
-  hoistVars: boolean,
-): LexicalScope {
-  const bindings = new Map<string, unknown[]>();
-  for (const stmt of statements) {
-    if (!isAstObject(stmt)) {
-      continue;
-    }
-    const type = astType(stmt);
-    const decl = type === 'ExportNamedDeclaration' ? Reflect.get(stmt, 'declaration') : stmt;
-    if (isAstObject(decl) && astType(decl) === 'VariableDeclaration') {
-      if (hoistVars || Reflect.get(decl, 'kind') !== 'var') {
-        recordVariableDeclaration(decl, bindings);
-      }
-    } else if (hoistVars) {
-      recordHoistedVars(stmt, bindings);
-    }
-  }
-  return { parent, bindings };
-}
-
-function lookupScopeBinding(
-  scope: LexicalScope | undefined,
-  name: string,
-): readonly unknown[] | undefined {
-  let current = scope;
-  while (current !== undefined) {
-    const found = current.bindings.get(name);
-    if (found !== undefined) {
-      return found;
-    }
-    current = current.parent;
-  }
-  return undefined;
-}
-
 function detectContextualFlammeOptions(
   code: string,
   getParsed: () => ParseResult,
@@ -852,14 +579,80 @@ function detectContextualFlammeOptions(
   }
   let foundLocal = false;
   let foundClients = false;
-  const visitedFlammeInits = new Set<unknown>();
 
-  const visit = (
-    node: unknown,
-    inFlammeCall: boolean,
-    scope: LexicalScope | undefined,
-    inClientsMap: boolean = false,
+  const inspectFlammeOptionsObject = (
+    objNode: Record<string, unknown>,
+    isDirectSetupArg: boolean,
   ): void => {
+    const props = Reflect.get(objNode, 'properties');
+    if (!Array.isArray(props)) {
+      return;
+    }
+    let hasSiblingKey = false;
+    if (!isDirectSetupArg) {
+      for (const entry of props) {
+        if (
+          isAstObject(entry) &&
+          astType(entry) === 'Property' &&
+          Reflect.get(entry, 'kind') === 'init'
+        ) {
+          const name = staticPropertyName(entry);
+          if (name !== undefined && FLAMME_OPTION_SIBLING_KEYS.has(name)) {
+            hasSiblingKey = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!isDirectSetupArg && !hasSiblingKey) {
+      return;
+    }
+    for (const entry of props) {
+      if (
+        !isAstObject(entry) ||
+        astType(entry) !== 'Property' ||
+        Reflect.get(entry, 'kind') !== 'init'
+      ) {
+        continue;
+      }
+      const name = staticPropertyName(entry);
+      const value = Reflect.get(entry, 'value');
+      if (needLocal && !foundLocal && name === 'local' && isNonTrivialLocalValue(value)) {
+        foundLocal = true;
+      }
+      if (name === 'clients' && isNonTrivialClientsValue(value)) {
+        if (needMultiClient) {
+          foundClients = true;
+        }
+        const clientsObj = unwrapExpression(value);
+        if (
+          needLocal &&
+          !foundLocal &&
+          isAstObject(clientsObj) &&
+          astType(clientsObj) === 'ObjectExpression'
+        ) {
+          const clientEntries = Reflect.get(clientsObj, 'properties');
+          if (Array.isArray(clientEntries)) {
+            for (const clientEntry of clientEntries) {
+              if (
+                !isAstObject(clientEntry) ||
+                astType(clientEntry) !== 'Property' ||
+                Reflect.get(clientEntry, 'kind') !== 'init'
+              ) {
+                continue;
+              }
+              const clientConfig = unwrapExpression(Reflect.get(clientEntry, 'value'));
+              if (isAstObject(clientConfig) && astType(clientConfig) === 'ObjectExpression') {
+                inspectFlammeOptionsObject(clientConfig, true);
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const visit = (node: unknown): void => {
     if ((foundLocal || !needLocal) && (foundClients || !needMultiClient)) {
       return;
     }
@@ -870,147 +663,23 @@ function detectContextualFlammeOptions(
     if (type === undefined) {
       return;
     }
-    if (type === 'Program') {
-      const body = Reflect.get(node, 'body');
-      const statements = Array.isArray(body) ? body : [];
-      const nextScope = createScopeForStatements(statements, scope, true);
-      for (const stmt of statements) {
-        visit(stmt, inFlammeCall, nextScope);
-      }
-      return;
-    }
-    if (FUNCTION_NODE_TYPES.has(type)) {
-      const rawParams = Reflect.get(node, 'params');
-      const params = Array.isArray(rawParams) ? rawParams : [];
-      const paramScope: LexicalScope = { parent: scope, bindings: new Map() };
-      for (const param of params) {
-        recordPatternNames(param, paramScope.bindings);
-      }
-      for (const param of params) {
-        visit(param, false, paramScope);
-      }
-      const body = Reflect.get(node, 'body');
-      const isBlockBody = isAstObject(body) && astType(body) === 'BlockStatement';
-      const rawBody = isBlockBody ? Reflect.get(body, 'body') : undefined;
-      const bodyStmts = Array.isArray(rawBody) ? rawBody : [];
-      const bodyScope = createScopeForStatements(bodyStmts, paramScope, true);
-      if (isBlockBody) {
-        for (const stmt of bodyStmts) {
-          visit(stmt, inFlammeCall, bodyScope, inClientsMap);
-        }
-      } else {
-        visit(body, inFlammeCall, bodyScope, inClientsMap);
-      }
-      return;
-    }
-    if (type === 'BlockStatement') {
-      const body = Reflect.get(node, 'body');
-      const statements = Array.isArray(body) ? body : [];
-      const nextScope = createScopeForStatements(statements, scope, false);
-      for (const stmt of statements) {
-        visit(stmt, inFlammeCall, nextScope, inClientsMap);
-      }
-      return;
-    }
-    if (type === 'CallExpression') {
-      const isSetup = isFlammeSetupCall(node);
-      const callIsFlamme = inFlammeCall || isSetup;
-      const callee = Reflect.get(node, 'callee');
-      const calleeType = astType(unwrapExpression(callee));
-      const calleeIsFn = calleeType !== undefined && FUNCTION_NODE_TYPES.has(calleeType);
-      visit(callee, inFlammeCall, scope, inClientsMap && calleeIsFn);
-      const argsInClientsMap = inClientsMap && isObjectIdentityWrapperCall(node);
+    if (type === 'CallExpression' && isFlammeSetupCall(node)) {
       const args = Reflect.get(node, 'arguments');
       if (Array.isArray(args)) {
         for (const arg of args) {
-          visit(arg, callIsFlamme, scope, argsInClientsMap);
-          if (isSetup) {
-            const unwrapped = unwrapExpression(arg);
-            if (astType(unwrapped) === 'Identifier' && isAstObject(unwrapped)) {
-              const name = Reflect.get(unwrapped, 'name');
-              if (typeof name === 'string' && name !== 'FlammePlugin') {
-                const inits = lookupScopeBinding(scope, name);
-                if (inits !== undefined) {
-                  for (const init of inits) {
-                    if (!visitedFlammeInits.has(init)) {
-                      visitedFlammeInits.add(init);
-                      visit(init, true, scope);
-                    }
-                  }
-                }
-              }
-            }
+          const unwrapped = unwrapExpression(arg);
+          if (isAstObject(unwrapped) && astType(unwrapped) === 'ObjectExpression') {
+            inspectFlammeOptionsObject(unwrapped, true);
           }
         }
       }
-      return;
+    } else if (type === 'ObjectExpression') {
+      inspectFlammeOptionsObject(node, false);
     }
-    if (type === 'ObjectExpression') {
-      const props = Reflect.get(node, 'properties');
-      if (Array.isArray(props)) {
-        let hasSiblingKey = false;
-        if (!inClientsMap) {
-          for (const entry of props) {
-            if (
-              isAstObject(entry) &&
-              astType(entry) === 'Property' &&
-              Reflect.get(entry, 'kind') === 'init'
-            ) {
-              const name = staticPropertyName(entry);
-              if (name !== undefined && FLAMME_OPTION_SIBLING_KEYS.has(name)) {
-                hasSiblingKey = true;
-                break;
-              }
-            }
-          }
-        }
-        const allowObject = !inClientsMap && (inFlammeCall || hasSiblingKey);
-        for (const entry of props) {
-          if (!isAstObject(entry)) {
-            continue;
-          }
-          const entryType = astType(entry);
-          if (entryType === 'SpreadElement') {
-            visit(Reflect.get(entry, 'argument'), inFlammeCall, scope, inClientsMap);
-            continue;
-          }
-          if (entryType !== 'Property' || Reflect.get(entry, 'kind') !== 'init') {
-            visit(entry, false, scope);
-            continue;
-          }
-          const name = staticPropertyName(entry);
-          const value = Reflect.get(entry, 'value');
-          if (allowObject) {
-            if (needLocal && !foundLocal && name === 'local' && isNonTrivialLocalValue(value)) {
-              foundLocal = true;
-            }
-            if (
-              needMultiClient &&
-              !foundClients &&
-              name === 'clients' &&
-              isNonTrivialClientsValue(value)
-            ) {
-              foundClients = true;
-            }
-          }
-          const valueType = astType(unwrapExpression(value));
-          const isCallbackValue = valueType !== undefined && FUNCTION_NODE_TYPES.has(valueType);
-          if (inClientsMap) {
-            visit(value, !isCallbackValue, scope);
-          } else if (allowObject && name === 'clients') {
-            visit(value, true, scope, true);
-          } else {
-            visit(value, isCallbackValue ? false : inFlammeCall, scope);
-          }
-        }
-      }
-      return;
-    }
-    const nextInClientsMap = inClientsMap && CLIENTS_MAP_PASSTHROUGH_TYPES.has(type);
-    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope, nextInClientsMap));
+    walkAstChildren(node, visit);
   };
 
-  visit(parsed.program, false, undefined);
+  visit(parsed.program);
   return { local: foundLocal, multiClient: foundClients };
 }
 
