@@ -54,7 +54,7 @@ interface WriteState {
   readonly applyUpdates: readonly ('append' | 'prepend')[];
   readonly records: Set<RecordId>;
   readonly fields: Set<string>;
-  readonly changes: Map<string, FieldRef>;
+  readonly changes: FieldRef[];
 }
 
 /** Walks a payload and a selection together, writing every field they agree on. */
@@ -73,7 +73,7 @@ export function writeSelection(context: WriteContext, options: WriteOptions): Wr
     applyUpdates: options.applyUpdates ?? [],
     records: new Set(),
     fields: new Set(),
-    changes: new Map(),
+    changes: [],
   };
 
   writeRecord(state, options.selection, options.parent ?? '_ROOT_', options.data);
@@ -81,7 +81,7 @@ export function writeSelection(context: WriteContext, options: WriteOptions): Wr
   return {
     records: [...state.records],
     fields: [...state.fields],
-    changes: [...state.changes.values()],
+    changes: state.changes,
   };
 }
 
@@ -358,12 +358,12 @@ function writeArrayField(
     const prev = before.found && before.link && Array.isArray(before.value) ? before.value : null;
     merged =
       dir === null || prev === null
-        ? [...targets]
+        ? targets
         : dir === 'append'
           ? [...prev, ...targets]
           : [...targets, ...prev];
   } else {
-    merged = [...targets];
+    merged = targets;
   }
   state.context.storage.setLink(recordId, fieldKey, merged, state.layer);
   mark(state, recordId, fieldKey, before);
@@ -687,7 +687,7 @@ function mark(
     before.link !== after.link ||
     !sameValue(before.value, after.value)
   ) {
-    state.changes.set(`${recordId}\u0000${fieldKey}`, [recordId, fieldKey]);
+    state.changes.push([recordId, fieldKey]);
   }
   state.context.stale.markFresh(recordId, fieldKey, state.layer.id);
 }

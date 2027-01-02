@@ -52,7 +52,7 @@ declare const FLAMME_CAP_REFETCH: boolean | undefined;
 declare const FLAMME_CAP_SUBSCRIPTIONS: boolean | undefined;
 declare const FLAMME_CAP_WINDOW_REFETCH: boolean | undefined;
 
-function defaultCacheCaps(input?: CacheCapabilities): CacheCapabilities {
+function baseCacheDefaults(): CacheCapabilities {
   const capSnapshot = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
   const capLoading = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
   const capDefer = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
@@ -74,7 +74,7 @@ function defaultCacheCaps(input?: CacheCapabilities): CacheCapabilities {
     !capScalars &&
     !capEmbeddedMerge
   ) {
-    return input ?? {};
+    return {};
   }
   return {
     ...(capSnapshot ? { snapshot: snapshotCapability } : {}),
@@ -88,15 +88,16 @@ function defaultCacheCaps(input?: CacheCapabilities): CacheCapabilities {
       : {}),
     ...(capScalars ? { scalars: scalarsCapability } : {}),
     ...(capEmbeddedMerge ? { embeddedMerge: embeddedMergeCapability } : {}),
-    ...input,
   };
 }
 
 /** Copies `config` with resolved default cache capabilities attached. */
 export function withDefaultCacheCapabilities(config: CacheConfig): CacheConfig {
+  const defaults = baseCacheDefaults();
   return {
     ...config,
-    capabilities: defaultCacheCaps(config.capabilities),
+    capabilities:
+      config.capabilities === undefined ? defaults : { ...defaults, ...config.capabilities },
   };
 }
 
@@ -110,8 +111,8 @@ export function withDefaultRuntimeCapabilities(config: ClientConfig): ClientConf
     typeof FLAMME_CAP_SUBSCRIPTIONS === 'undefined' || FLAMME_CAP_SUBSCRIPTIONS;
   const capWindowRefetch =
     typeof FLAMME_CAP_WINDOW_REFETCH === 'undefined' || FLAMME_CAP_WINDOW_REFETCH;
+  const cacheCaps = baseCacheDefaults();
   if (!capDefer && !capPaginate && !capRefetch && !capSubscriptions && !capWindowRefetch) {
-    const cacheCaps = defaultCacheCaps(input);
     return {
       ...config,
       capabilities: input === undefined ? cacheCaps : { ...cacheCaps, ...input },
@@ -120,7 +121,7 @@ export function withDefaultRuntimeCapabilities(config: ClientConfig): ClientConf
   return {
     ...config,
     capabilities: {
-      ...defaultCacheCaps(input),
+      ...cacheCaps,
       ...(capDefer
         ? { clientDefer: BROWSER_PROD ? lazyClientDeferCapability : syncClientDeferCapability() }
         : {}),
