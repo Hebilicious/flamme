@@ -12,6 +12,9 @@ import type { RequestCause } from './causality.js';
 import type { QueryResult } from './result.js';
 import { asRecord } from './cache/keys.js';
 
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+
 /** The `@dedupe` configuration the compiler records in `pluginData.dedupe` (§7.9). */
 export interface DedupeConfig {
   readonly cancelFirst: boolean;
@@ -87,7 +90,9 @@ export class RequestRegistry {
       settle = resolve;
     });
     const listeners = new Set<(patch: Partial<QueryResult<TData>>) => void>();
-    const firstPayloadListeners = new Set<(result: QueryResult<TData>) => void>();
+    const firstPayloadListeners = CAP_DEFER
+      ? new Set<(result: QueryResult<TData>) => void>()
+      : null;
     const entry: InFlightRequest<TData> = {
       key,
       controller,
@@ -112,6 +117,9 @@ export class RequestRegistry {
         },
       },
       onFirstPayload: (listener) => {
+        if (!CAP_DEFER || firstPayloadListeners === null) {
+          return () => {};
+        }
         if (entry.firstPayload !== null) {
           listener(entry.firstPayload);
           return () => {};
@@ -122,7 +130,7 @@ export class RequestRegistry {
         };
       },
       publishFirstPayload: (result) => {
-        if (entry.firstPayload !== null) {
+        if (!CAP_DEFER || firstPayloadListeners === null || entry.firstPayload !== null) {
           return;
         }
         entry.firstPayload = result;

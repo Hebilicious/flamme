@@ -14,20 +14,30 @@ import type {
   Variables,
 } from './artifact.js';
 import { evaluateValue } from './directives.js';
+import { NO_DEFERRED } from './result.js';
 
-/** The shared empty `deferred` state; identity matters because results are compared with `Object.is`. */
-export const NO_DEFERRED: DeferredState = Object.freeze({});
+export { NO_DEFERRED };
+
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
 
 const clientDeferredReferences = new WeakSet<FragmentReference>();
 
 /** Marks a fragment reference produced from a client-mode `@defer` spread. */
 export function markClientDeferredReference(reference: FragmentReference): FragmentReference {
+  if (!CAP_DEFER) {
+    return reference;
+  }
   clientDeferredReferences.add(reference);
   return reference;
 }
 
 /** `true` when `reference` came from a client-mode `@defer` spread. */
 export function isClientDeferredReference(reference: FragmentReference): boolean {
+  if (!CAP_DEFER) {
+    return false;
+  }
   return clientDeferredReferences.has(reference);
 }
 

@@ -1,29 +1,34 @@
 /**
  * `mutationPlugin` (§5.2, §6.2, §7.4).
  *
- * When `optimistic` is supplied, `start` opens an optimistic layer and writes the optimistic
- * payload into it; non-optimistic mutations skip creating a layer and write directly to the base
- * cache. On confirmation, `end` remaps any `@optimisticKey` sites, applies `@list` operations onto
- * the base layer via `cache.lists`, and resolves the optimistic layer (or rolls it back on failure).
+ * Delegates `@list` operations and `@optimisticKey` stamping/remapping through `cacheCapabilitiesOf`
+ * so SPAs without `@list` or `@optimisticKey` ship 0 bytes of those subsystems.
  */
-import { hasOptimisticKeys, type Artifact, type Variables } from '../artifact.js';
+import type { Artifact, Variables } from '../artifact.js';
 import type { Cache, CacheLayer } from '../cache.js';
+import { discardOverlay } from '../cache/core-storage.js';
+import { cacheCapabilitiesOf } from '../capabilities.js';
+import { devWarn } from '../dev.js';
+import type { OptimisticKeySite } from '../optimistic.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
 import { readDocument, reportPartial, writeDocument } from '../reader.js';
-import { asRecord, keyFieldsForType, recordIdFor } from '../cache/keys.js';
-import {
-  ensureCacheLists,
-  ensureOptimisticModule,
-  getListsModuleSync,
-  getOptimisticSync,
-} from '../cache/index.js';
-import { artifactHasLists } from '../cache/list-keys.js';
-import { discardOverlay } from '../cache/storage.js';
-import { DEV, devWarn } from '../dev.js';
-import type * as OptimisticModule from '../optimistic.js';
 
-/** `true` when a mutation request failed: aborted, a transport error, or errors with no data. */
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC: boolean | undefined;
+
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_OPTIMISTIC: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC === 'undefined' || FLAMME_CAP_OPTIMISTIC;
+
 function failed(
   ctx: RequestContext,
   response: { readonly data?: unknown; readonly errors?: unknown } | null,
@@ -49,33 +54,36 @@ export function mutationPlugin(): ClientPlugin {
       const state = requestStateOf(ctx);
       state.beforeData = ctx.result.data;
 
+      const cache = ctx.client.cache;
+      const cacheCaps = cacheCapabilitiesOf(cache);
       const optimistic = state.optimistic;
-      const needsLists = artifactHasLists(ctx.artifact);
+      const needsLists =
+        CAP_LISTS && cacheCaps.lists !== null && cacheCaps.lists.artifactHasLists(ctx.artifact);
       if (optimistic === undefined) {
         ctx.commit({ fetching: true, variables: ctx.variables, errors: null });
-        if (needsLists) {
-          return ensureCacheLists(ctx.client.cache).then(() => undefined);
+        if (CAP_LISTS && needsLists && cacheCaps.lists !== null) {
+          return cacheCaps.lists.ensureLoaded(cache, ctx.artifact);
         }
         return undefined;
       }
-      const layer = ctx.client.cache.createLayer(true);
+      const layer = cache.createLayer(true);
       state.layer = layer;
-      const needsOptimisticKeys = hasOptimisticKeys(ctx.artifact);
-      const applyOptimistic = (optimisticMod: typeof OptimisticModule | null): void => {
+      const applyOptimistic = (stamped: {
+        readonly data: unknown;
+        readonly sites: readonly OptimisticKeySite[];
+      }): void => {
         if (isStaleRequest(ctx) || ctx.signal.aborted || state.layer !== layer) {
           return;
         }
-        const stamped =
-          optimisticMod === null
-            ? { data: optimistic, sites: [] }
-            : optimisticMod.stampOptimisticKeys(ctx.artifact, optimistic);
         state.optimisticKeySites = stamped.sites;
-        writeDocument(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, {
+        writeDocument(cache, ctx.artifact, stamped.data, ctx.variables, {
           layer,
           optimistic: true,
         });
-        applyOperations(ctx.client.cache, ctx.artifact, stamped.data, ctx.variables, layer);
-        const read = readDocument<unknown>(ctx.client.cache, ctx.artifact, state.storeVariables, {
+        if (CAP_LISTS) {
+          applyOperations(cache, ctx.artifact, stamped.data, ctx.variables, layer);
+        }
+        const read = readDocument<unknown>(cache, ctx.artifact, state.storeVariables, {
           layer,
           previous: ctx.result.data,
         });
@@ -89,17 +97,25 @@ export function mutationPlugin(): ClientPlugin {
           errors: null,
         });
       };
-      const syncOptMod = needsOptimisticKeys ? getOptimisticSync() : null;
-      const needAsyncOpt = needsOptimisticKeys && syncOptMod === null;
-      if (needsLists || needAsyncOpt) {
-        const listPromise = needsLists ? ensureCacheLists(ctx.client.cache) : Promise.resolve();
-        const optPromise = needAsyncOpt ? ensureOptimisticModule() : Promise.resolve(syncOptMod);
-        return Promise.all([listPromise, optPromise]).then(([, mod]) => {
-          applyOptimistic(mod);
+      const waitLists =
+        CAP_LISTS && needsLists && cacheCaps.lists !== null
+          ? cacheCaps.lists.ensureLoaded(cache, ctx.artifact)
+          : undefined;
+      if (CAP_OPTIMISTIC && cacheCaps.optimistic !== null) {
+        return cacheCaps.optimistic.prepareAndStamp(
+          ctx.artifact,
+          optimistic,
+          applyOptimistic,
+          waitLists,
+        );
+      }
+      if (waitLists !== undefined) {
+        return waitLists.then(() => {
+          applyOptimistic({ data: optimistic, sites: [] });
           return undefined;
         });
       }
-      applyOptimistic(syncOptMod);
+      applyOptimistic({ data: optimistic, sites: [] });
       return undefined;
     },
     end: (ctx: RequestContext) => {
@@ -108,6 +124,7 @@ export function mutationPlugin(): ClientPlugin {
       }
       const state = requestStateOf(ctx);
       const cache = ctx.client.cache;
+      const cacheCaps = cacheCapabilitiesOf(cache);
       const layer = state.layer;
       const partialAllowed = ctx.artifact.partial === true;
 
@@ -141,16 +158,18 @@ export function mutationPlugin(): ClientPlugin {
         return;
       }
 
-      if (layer !== null) {
-        remapOptimisticKeys(ctx, layer);
+      if (CAP_OPTIMISTIC && layer !== null) {
+        cacheCaps.optimistic?.remapKeys(ctx, layer);
       }
-      applyOperations(
-        cache,
-        ctx.artifact,
-        state.response?.data ?? null,
-        ctx.variables,
-        cache.storage.baseLayer(),
-      );
+      if (CAP_LISTS) {
+        applyOperations(
+          cache,
+          ctx.artifact,
+          state.response?.data ?? null,
+          ctx.variables,
+          cache.storage.baseLayer(),
+        );
+      }
       if (layer === null) {
         return;
       }
@@ -179,70 +198,7 @@ export function mutationPlugin(): ClientPlugin {
   };
 }
 
-/**
- * Moves the records the optimistic payload stamped with a generated id to the ids the confirmation
- * assigned (§7.14), rewriting every reference to them.
- *
- * A confirmation that never supplies the id leaves the temporary record in place, and one whose
- * temporary record was removed underneath it cannot move the fields but can still rewrite the
- * references. Both are reported: a silent remap failure would leave a generated id in the cache
- * forever, which is exactly the corruption the directive exists to prevent.
- */
-function remapOptimisticKeys(ctx: RequestContext, layer: CacheLayer): void {
-  const state = requestStateOf(ctx);
-  if (state.optimisticKeySites.length === 0) {
-    return;
-  }
-  const optimisticMod = getOptimisticSync();
-  if (optimisticMod === null) {
-    return;
-  }
-  const data = state.response?.data ?? null;
-  for (const site of state.optimisticKeySites) {
-    const temporary = optimisticMod.optimisticRecordId(site);
-    const record = asRecord(optimisticMod.valueAtPath(data, site.path));
-    const keys = keyFieldsForType(ctx.client.cache.config, site.type);
-    const resolved =
-      record !== null &&
-      keys.length > 0 &&
-      keys.every((field) => record[field] !== undefined && record[field] !== null);
-    if (!resolved) {
-      if (DEV) {
-        devWarn(
-          `The confirmation for "${ctx.artifact.name}" left the @optimisticKey field unresolved at ${describePath(site.path)}; "${temporary}" stays in the cache (FLM4024).`,
-          `select the field marked @optimisticKey on every "${site.type}" the mutation writes`,
-        );
-      }
-      continue;
-    }
-    const real = recordIdFor(ctx.client.cache.config, site.type, record);
-    if (real === null || real === temporary) {
-      continue;
-    }
-    if (!ctx.client.cache.remapOptimistic(temporary, real, layer)) {
-      if (DEV) {
-        devWarn(
-          `The @optimisticKey remap of "${temporary}" had no temporary record to move to "${real}"; its references were rewritten, so the cache holds no generated id (FLM4024).`,
-          'the optimistic record was deleted before the server answered; do not delete an optimistic insert',
-        );
-      }
-    }
-  }
-}
-
-/** A payload path as `createSpecies.species`, for a warning a human can act on. */
-function describePath(path: readonly (string | number)[]): string {
-  return path.length === 0 ? '<root>' : path.map((step) => String(step)).join('.');
-}
-
-/**
- * Applies every list operation a mutation payload carries. Operations recorded on a payload field
- * (`FieldSpec.operations`, what the compiler emits for `...FavoriteSpecies_toggle`) target that
- * field's record; an artifact-level operation carries an explicit `path` into the payload. An
- * operation naming a list that was never registered is FLM4003: a DEV warning, and the payload write
- * still happens (§12.2). The request's variables reach `ListManager.apply` so the operation's
- * `@when`/`@when_not` conditions can be resolved against them (§6.7).
- */
+/** Applies every `@list` operation a mutation payload carries when the lists capability is enabled. */
 export function applyOperations(
   cache: Cache,
   artifact: Artifact,
@@ -250,27 +206,16 @@ export function applyOperations(
   variables: Variables,
   layer: CacheLayer,
 ): void {
-  if (!artifactHasLists(artifact)) {
-    return;
+  if (CAP_LISTS) {
+    cacheCapabilitiesOf(cache).lists?.applyOperations(cache, artifact, data, variables, layer);
   }
-  const mod = getListsModuleSync();
-  if (mod === null) {
-    throw new Error(
-      'ListManager has not been loaded yet. Lists load automatically on the first @list query or mutation.',
-    );
-  }
-  mod.applyArtifactOperations(cache, artifact, data, variables, layer);
 }
 
-/** `true` when `layer` sits at the top of the optimistic layer stack. */
 function isTopmostLayer(cache: Cache, layer: CacheLayer): boolean {
   return cache.storage.layers.length > 1 && cache.storage.layers.at(-1) === layer;
 }
 
-/**
- * Resolves a confirmed mutation's layer directly into the base layer so neither out-of-order
- * settlement nor a subsequent rollback of an older sibling optimistic layer loses confirmed writes.
- */
+/** Resolves a confirmed mutation's layer directly into the base layer. */
 export function resolveMutationLayer(cache: Cache, layer: CacheLayer): void {
   if (cache.storage.isDetached(layer)) {
     return;
@@ -283,15 +228,7 @@ export function resolveMutationLayer(cache: Cache, layer: CacheLayer): void {
   cache.refresh([...touched]);
 }
 
-/**
- * Rolls a failed mutation's optimistic layer back, returning an unexpected `clearLayer` failure or
- * `null`.
- *
- * Non-topmost overlays (out-of-order concurrent mutations) are discarded directly via
- * `discardOverlay` without leaking `storage.layers` or logging a false FLM4007 warning. When a
- * topmost `clearLayer` throws (for example, a cache decorator under test), the fallback also uses
- * `discardOverlay` so the layer is guaranteed to be removed while keeping the primary failure.
- */
+/** Rolls a failed mutation's optimistic layer back, returning any unexpected `clearLayer` failure. */
 export function rollbackMutationLayer(cache: Cache, layer: CacheLayer): unknown {
   if (cache.storage.isDetached(layer)) {
     return null;
@@ -323,7 +260,6 @@ export function rollbackMutationLayer(cache: Cache, layer: CacheLayer): unknown 
   }
 }
 
-/** A thrown value as a message: an `Error` has one, anything else is described rather than stringified. */
 function describeUnknown(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return String(value);

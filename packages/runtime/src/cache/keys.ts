@@ -8,7 +8,15 @@
  */
 import type { GraphQLValue, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheConfig } from '../cache.js';
-import { DEV, devWarn, isProduction } from '../dev.js';
+import { devWarn, isProduction } from '../dev.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 
 /** The fallback key field set when neither `config.keys[type]` nor `config.defaultKeys` is set. */
 const DEFAULT_KEY_FIELDS: readonly string[] = ['id'];

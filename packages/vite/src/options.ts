@@ -17,6 +17,7 @@ import {
   type ResolvedConfig,
 } from '@flamme-graphql/core';
 
+import type { RuntimeCapabilitiesOption } from './capabilities.js';
 import { CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
 import { compilerPluginsOf, type FlammeVitePlugin } from './plugins.js';
 
@@ -36,6 +37,11 @@ export interface FlammePluginOptions {
    * Pass `virtual: false` only when you need Vite to materialize `.flamme/` on disk.
    */
   readonly virtual?: boolean;
+  /**
+   * Override compiler-detected runtime capability pruning in browser production builds, or pass
+   * `false` to keep every runtime capability enabled unconditionally.
+   */
+  readonly capabilities?: RuntimeCapabilitiesOption;
   /**
    * Plugins of the host itself: each may contribute a compiler plugin, a Vite
    * plugin, or both. See `./plugins.ts`.

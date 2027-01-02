@@ -9,10 +9,19 @@
  */
 import type { FragmentKey, RecordId, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheMessage, SubscriptionSpec } from '../cache.js';
-import { DEV } from '../dev.js';
 import type { FieldRef } from './internal.js';
 import { evaluateKey } from './keys.js';
-import { LIST_IDS_FIELD, listRecordId } from './list-keys.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
+
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
 
 /** What one registry read produced: the data and the fields it resolved. */
 export interface SnapshotRead {
@@ -328,13 +337,7 @@ export class CacheSubscriptions {
 
   /** The records the live keys read, which the cache pins before garbage collection (§6.11). */
   pinnedRecords(): ReadonlySet<RecordId> {
-    const records = new Set<RecordId>();
-    for (const entry of this.#entries.values()) {
-      for (const [recordId] of entry.refs) {
-        records.add(recordId);
-      }
-    }
-    return records;
+    return new Set(this.#recordSubs.keys());
   }
 
   /** The field index a fresh key starts from: a walk of its selection, following known links. */
@@ -347,8 +350,8 @@ export class CacheSubscriptions {
           continue;
         }
         const fieldKey = evaluateKey(field.keyRaw, variables);
-        if (field.list !== undefined) {
-          refs.push([listRecordId(field.list.name), LIST_IDS_FIELD]);
+        if (CAP_LISTS && field.list !== undefined) {
+          refs.push([`List:${field.list.name}`, 'ids']);
         } else if (recordId !== null) {
           refs.push([recordId, fieldKey]);
         }

@@ -13,6 +13,10 @@
  * `LoadingType` structurally satisfiable by any object and destroy the guarantee that only
  * `PendingValue` can be a placeholder.
  */
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+
+const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+
 declare const brand: unique symbol;
 
 let pendingValue: Pending | undefined;
@@ -67,31 +71,25 @@ export function markLoadingFrame<T extends object>(frame: T): T {
 
 /** `true` when `value` is a frame produced by a loading read. */
 export function isLoadingFrame(value: unknown): value is Record<string, unknown> {
+  if (!CAP_LOADING) {
+    return false;
+  }
   return typeof value === 'object' && value !== null && LOADING_FRAME in value;
 }
 
-/**
- * `true` when the value is a `Pending` placeholder at any depth of a loading frame.
- *
- * The walk follows exactly the containers a frame produced: a `Pending`, an array (anywhere inside
- * a frame, e.g. an `@loading(count: n)` placeholder list) and a marked frame's own values. It does
- * **not** descend into an unmarked object, which is what makes `isPending(species)` false once the
- * composite resolves even when a nested leaf is still pending; that nested check is
- * `isPending(species.moves)` (§7.1, §8.7 property 1).
- *
- * Total: `null`, `undefined`, a symbol, a function and a cyclic object are all handled; cycles are
- * cut with a `WeakSet`.
- */
+/** `true` when the value is a `Pending` placeholder at any depth of a loading frame. */
 export function isPending<T>(value: T): value is T & LoadingType {
+  if (!CAP_LOADING) {
+    return false;
+  }
   return containsPending(value, new WeakSet());
 }
 
-/**
- * `true` when a result, or one of its fields, is on its loaded branch. Only a loading frame is
- * unloaded; a `Pending` leaf is not a frame, so `isPending` remains the leaf predicate (§8.7
- * property 2, §8.9).
- */
+/** `true` when a result, or one of its fields, is on its loaded branch. */
 export function isLoaded<T>(value: T): value is LoadedBranchOf<T> {
+  if (!CAP_LOADING) {
+    return true;
+  }
   return !isLoadingFrame(value);
 }
 

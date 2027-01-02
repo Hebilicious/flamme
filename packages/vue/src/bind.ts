@@ -12,12 +12,9 @@
 import type { Client } from '@flamme-graphql/runtime';
 
 import { useFlamme } from './client.js';
-import {
-  useFragment,
-  useFragments,
-  usePaginatedFragment,
-  useRefetchableFragment,
-} from './fragment.js';
+import { useFragment, useFragments } from './fragment.js';
+import { usePaginatedFragment } from './fragment-paginated.js';
+import { useRefetchableFragment } from './fragment-refetchable.js';
 import { useMutation } from './mutation.js';
 import { useQuery } from './query.js';
 import { useSubscription } from './subscription.js';

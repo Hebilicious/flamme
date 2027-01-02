@@ -9,6 +9,9 @@
 import type { DataSource, DeferredState, Variables } from './artifact.js';
 import type { GraphQLResponseError } from './client.js';
 
+/** The shared empty `deferred` state; identity matters because results are compared with `Object.is`. */
+export const NO_DEFERRED: DeferredState = /* @__PURE__ */ Object.freeze({});
+
 export interface QueryResult<TData = unknown> {
   readonly data: TData | null;
   readonly errors: readonly GraphQLResponseError[] | null;
