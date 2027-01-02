@@ -655,30 +655,74 @@ function walkAstChildren(node: Record<string, unknown>, fn: (child: unknown) => 
   }
 }
 
-function collectFlammeOptionIdentifiers(program: unknown): ReadonlySet<string> {
-  const names = new Set<string>();
-  const scan = (node: unknown): void => {
-    if (!isAstObject(node)) {
-      return;
+interface LexicalScope {
+  readonly parent: LexicalScope | undefined;
+  readonly bindings: Map<string, unknown[]>;
+}
+
+function recordDeclarationBindings(statement: unknown, bindings: Map<string, unknown[]>): void {
+  if (!isAstObject(statement)) {
+    return;
+  }
+  const type = astType(statement);
+  const decl =
+    type === 'ExportNamedDeclaration' ? Reflect.get(statement, 'declaration') : statement;
+  if (!isAstObject(decl) || astType(decl) !== 'VariableDeclaration') {
+    return;
+  }
+  const declarations = Reflect.get(decl, 'declarations');
+  if (!Array.isArray(declarations)) {
+    return;
+  }
+  for (const item of declarations) {
+    if (!isAstObject(item) || astType(item) !== 'VariableDeclarator') {
+      continue;
     }
-    if (astType(node) === 'CallExpression' && isFlammeSetupCall(node)) {
-      const args = Reflect.get(node, 'arguments');
-      if (Array.isArray(args)) {
-        for (const arg of args) {
-          const unwrapped = unwrapExpression(arg);
-          if (astType(unwrapped) === 'Identifier' && isAstObject(unwrapped)) {
-            const name = Reflect.get(unwrapped, 'name');
-            if (typeof name === 'string' && name !== 'FlammePlugin') {
-              names.add(name);
-            }
-          }
-        }
-      }
+    const id = Reflect.get(item, 'id');
+    if (astType(id) !== 'Identifier' || !isAstObject(id)) {
+      continue;
     }
-    walkAstChildren(node, scan);
-  };
-  scan(program);
-  return names;
+    const name = Reflect.get(id, 'name');
+    if (typeof name !== 'string') {
+      continue;
+    }
+    const init = Reflect.get(item, 'init');
+    if (init === undefined || init === null) {
+      continue;
+    }
+    const list = bindings.get(name);
+    if (list === undefined) {
+      bindings.set(name, [init]);
+    } else {
+      list.push(init);
+    }
+  }
+}
+
+function createScopeForStatements(
+  statements: readonly unknown[],
+  parent: LexicalScope | undefined,
+): LexicalScope {
+  const bindings = new Map<string, unknown[]>();
+  for (const stmt of statements) {
+    recordDeclarationBindings(stmt, bindings);
+  }
+  return { parent, bindings };
+}
+
+function lookupScopeBinding(
+  scope: LexicalScope | undefined,
+  name: string,
+): readonly unknown[] | undefined {
+  let current = scope;
+  while (current !== undefined) {
+    const found = current.bindings.get(name);
+    if (found !== undefined) {
+      return found;
+    }
+    current = current.parent;
+  }
+  return undefined;
 }
 
 function detectContextualFlammeOptions(
@@ -697,11 +741,11 @@ function detectContextualFlammeOptions(
   if (parsed.errors.length > 0) {
     return { local: false, multiClient: false };
   }
-  const flammeOptionIds = collectFlammeOptionIdentifiers(parsed.program);
   let foundLocal = false;
   let foundClients = false;
+  const visitedFlammeInits = new Set<unknown>();
 
-  const visit = (node: unknown, inFlammeCall: boolean): void => {
+  const visit = (node: unknown, inFlammeCall: boolean, scope: LexicalScope | undefined): void => {
     if ((foundLocal || !needLocal) && (foundClients || !needMultiClient)) {
       return;
     }
@@ -712,23 +756,42 @@ function detectContextualFlammeOptions(
     if (type === undefined) {
       return;
     }
-    if (type === 'CallExpression') {
-      const callIsFlamme = inFlammeCall || isFlammeSetupCall(node);
-      visit(Reflect.get(node, 'callee'), inFlammeCall);
-      const args = Reflect.get(node, 'arguments');
-      if (Array.isArray(args)) {
-        for (const arg of args) {
-          visit(arg, callIsFlamme);
-        }
+    if (type === 'Program' || type === 'BlockStatement') {
+      const body = Reflect.get(node, 'body');
+      const statements = Array.isArray(body) ? body : [];
+      const nextScope = createScopeForStatements(statements, scope);
+      for (const stmt of statements) {
+        visit(stmt, inFlammeCall, nextScope);
       }
       return;
     }
-    if (type === 'VariableDeclarator') {
-      const id = Reflect.get(node, 'id');
-      const varName =
-        astType(id) === 'Identifier' && isAstObject(id) ? Reflect.get(id, 'name') : undefined;
-      const isFlammeBinding = typeof varName === 'string' && flammeOptionIds.has(varName);
-      visit(Reflect.get(node, 'init'), inFlammeCall || isFlammeBinding);
+    if (type === 'CallExpression') {
+      const isSetup = isFlammeSetupCall(node);
+      const callIsFlamme = inFlammeCall || isSetup;
+      visit(Reflect.get(node, 'callee'), inFlammeCall, scope);
+      const args = Reflect.get(node, 'arguments');
+      if (Array.isArray(args)) {
+        for (const arg of args) {
+          visit(arg, callIsFlamme, scope);
+          if (isSetup) {
+            const unwrapped = unwrapExpression(arg);
+            if (astType(unwrapped) === 'Identifier' && isAstObject(unwrapped)) {
+              const name = Reflect.get(unwrapped, 'name');
+              if (typeof name === 'string' && name !== 'FlammePlugin') {
+                const inits = lookupScopeBinding(scope, name);
+                if (inits !== undefined) {
+                  for (const init of inits) {
+                    if (!visitedFlammeInits.has(init)) {
+                      visitedFlammeInits.add(init);
+                      visit(init, true, scope);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
       return;
     }
     if (type === 'ObjectExpression') {
@@ -775,10 +838,10 @@ function detectContextualFlammeOptions(
         }
       }
     }
-    walkAstChildren(node, (child) => visit(child, inFlammeCall));
+    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope));
   };
 
-  visit(parsed.program, false);
+  visit(parsed.program, false, undefined);
   return { local: foundLocal, multiClient: foundClients };
 }
 
@@ -806,7 +869,7 @@ function expandWildcardDirectoryPatterns(
   try {
     entries = readdirSync(parentDir, { withFileTypes: true });
   } catch {
-    return [normalizedPattern];
+    return [];
   }
   const segRe = globToRegExp(wildcardSeg);
   const tail = rawSegments.slice(firstWildcardIdx + 1);
@@ -823,7 +886,7 @@ function expandWildcardDirectoryPatterns(
     const candidate = [...parentSegs, entry.name, ...tail].join('/');
     expanded.push(candidate);
   }
-  return expanded.length > 0 ? expanded.toSorted() : [normalizedPattern];
+  return expanded.toSorted();
 }
 
 function extractStaticDirSegments(normalizedPattern: string): readonly string[] {
@@ -957,6 +1020,7 @@ function resolveSourceScanPlan(config: ResolvedConfig): SourceScanPlan {
   const externalRoots = new Set<string>();
   const scopedInProjectRoots = new Set<string>();
   let hasBroadInProject = false;
+  let hasSrcOnlyInProject = false;
   let hasAnyInProject = false;
 
   for (const pattern of activePatterns) {
@@ -976,9 +1040,21 @@ function resolveSourceScanPlan(config: ResolvedConfig): SourceScanPlan {
     }
     const scoped = deriveInProjectScanRoot(resolvedRoot, staticSegs);
     if (scoped === undefined) {
-      hasBroadInProject = true;
+      if (staticSegs[0] === 'src') {
+        hasSrcOnlyInProject = true;
+      } else {
+        hasBroadInProject = true;
+      }
     } else {
       scopedInProjectRoots.add(scoped);
+    }
+  }
+
+  if (hasSrcOnlyInProject) {
+    if (scopedInProjectRoots.size > 0) {
+      scopedInProjectRoots.add('src');
+    } else {
+      hasBroadInProject = true;
     }
   }
 

@@ -464,8 +464,14 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         ].join('\n'),
         'src/setup-with-unrelated.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
-          'export const app = createFlamme({ fetch: async () => ({ data: {} }) });',
-          'export const unrelated = { local: { id: "1" }, clients: { a: 1 } };',
+          'export function setupClient() {',
+          '  const opts = { fetch: async () => ({ data: {} }) };',
+          '  return createFlamme(opts);',
+          '}',
+          'export function unrelatedHelper() {',
+          '  const opts = { local: { id: "1" }, clients: { a: 1 } };',
+          '  return opts;',
+          '}',
         ].join('\n'),
       },
       async (dir) => {
@@ -650,6 +656,7 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         'packages/frontend-shared/package.json': JSON.stringify({ name: 'frontend-shared' }),
         'packages/frontend-shared/src/client.ts':
           "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+        'src/extra.ts': 'export const cfg = { pollInterval: 2000 };\n',
         'packages/server/package.json': JSON.stringify({ name: 'server' }),
         'packages/server/src/index.ts':
           'export const s = (c: { serialize(): string }) => c.serialize();\n',
@@ -658,13 +665,18 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         const config = resolveConfig(
           {
             schemaPath: './schema.graphql',
-            include: ['packages/frontend-*/src/**/*.{gql,ts}'],
+            include: [
+              'packages/frontend-*/src/**/*.{gql,ts}',
+              'packages/missing-*/src/**/*.gql',
+              'src/**/*.gql',
+            ],
           },
           dir,
         );
         const scanned = await scanProjectRuntimeCapabilities(config);
         expect(scanned.usesVirtualRuntime).toBe(true);
         expect(scanned.virtualRuntimeFile).toBe('packages/frontend-shared/src/client.ts');
+        expect(scanned.polling).toBe(true);
         expect(scanned.snapshot).toBe(false);
       },
     );
