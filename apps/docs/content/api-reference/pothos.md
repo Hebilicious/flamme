@@ -2,7 +2,7 @@
 slug: "pothos"
 package: "@flamme-graphql/pothos"
 subpaths: "@flamme-graphql/pothos/vite"
-exports: 19
+exports: 18
 summary: "Pothos GraphQL plugin (`FlammePlugin`) for declaring cache keys, embedded `merge`, `resolveQuery`, and scalar TS types alongside schema builders, plus deterministic `@key`-preserving SDL printing and hash-gated writes."
 ---
 
@@ -16,14 +16,6 @@ Pothos GraphQL plugin (`FlammePlugin`) for declaring cache keys, embedded `merge
 
 ```ts
 const default: "flamme";
-```
-
-### `FlammePlugin (@flamme-graphql/pothos)`
-
-`const` · `src/plugin.ts`
-
-```ts
-const FlammePlugin: "flamme";
 ```
 
 ### `PothosFlammePlugin`

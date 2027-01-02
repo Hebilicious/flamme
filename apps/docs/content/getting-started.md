@@ -113,30 +113,30 @@ Flamme loads `flamme.config.ts` (or `flamme.config.json` / `graphql.config.ts`) 
 
 ### Configuration reference
 
-| Option                   | Default                              | Purpose                                                                 |
-| ------------------------ | ------------------------------------ | ----------------------------------------------------------------------- |
-| `schemaPath`             | `./schema.graphql`                   | Path, glob, or array of paths/globs to local SDL schema file(s)         |
+| Option                   | Default                              | Purpose                                                                   |
+| ------------------------ | ------------------------------------ | ------------------------------------------------------------------------- |
+| `schemaPath`             | `./schema.graphql`                   | Path, glob, or array of paths/globs to local SDL schema file(s)           |
 | `schema`                 | `undefined`                          | Introspection JSON path/object, executable `GraphQLSchema`, or inline SDL |
-| `url`, `headers`         | `undefined`                          | Remote endpoint and headers for introspection                           |
-| `include`                | `['src/**/*.{gql,graphql,vue}']`     | Globs scanned for documents and `<fragment>` blocks                     |
-| `exclude`                | `d.ts`, `node_modules`, `runtimeDir` | Globs skipped during discovery                                          |
-| `fragmentOwnership`      | `'auto'`                             | `'auto'`, `'component'`, or `'off'` (`FLM1075`/`FLM1076`)               |
-| `clients`                | `undefined`                          | Named multi-endpoint map                                                |
-| `projectDir`             | Config directory                     | Root directory of the application                                       |
-| `runtimeDir`             | `'.flamme'`                          | Output directory for `flamme generate`                                  |
-| `scalars`                | `{}`                                 | Custom scalar TS types and `marshal`/`unmarshal` hooks                  |
-| `defer`                  | `'server'`                           | `'server'` incremental delivery or `'client'` refetch                   |
-| `types`, `defaultKeys`   | `{}`, `['id']`                       | Per-type cache key fields, embedded `merge`, and `resolveQuery`         |
-| `cacheMode`              | `'normalized'`                       | `'normalized'` (default) or `'document'` for `$flamme/vue` (`FLM1083`)  |
-| `defaultCachePolicy`     | `'CacheOrNetwork'`                   | Default policy baked into query artifacts                               |
-| `defaultPaginateMode`    | `'Infinite'`                         | `'Infinite'` or `'SinglePage'` for `@paginate`                          |
-| `defaultListPosition`    | `'last'`                             | `'first'` or `'last'` default for `@list` inserts                       |
-| `defaultListTarget`      | `'single'`                           | `'single'` or `'all'` target scope for list mutations                   |
-| `defaultFragmentMasking` | `'enable'`                           | `'enable'` or `'disable'` project-wide masking                          |
-| `inlineLeafFragments`    | `false`                              | Inline eligible leaf fragments ([details](/fragments#smaller-requests)) |
-| `routing`                | Standard defaults                    | Filesystem routing, composition, and param coercion                     |
-| `logLevel`               | `'info'`                             | `'error'`, `'warn'`, `'info'`, or `'debug'`                             |
-| `plugins`                | `[]`                                 | Custom Node-side compiler plugins                                       |
+| `url`, `headers`         | `undefined`                          | Remote endpoint and headers for introspection                             |
+| `include`                | `['src/**/*.{gql,graphql,vue}']`     | Globs scanned for documents and `<fragment>` blocks                       |
+| `exclude`                | `d.ts`, `node_modules`, `runtimeDir` | Globs skipped during discovery                                            |
+| `fragmentOwnership`      | `'auto'`                             | `'auto'`, `'component'`, or `'off'` (`FLM1075`/`FLM1076`)                 |
+| `clients`                | `undefined`                          | Named multi-endpoint map                                                  |
+| `projectDir`             | Config directory                     | Root directory of the application                                         |
+| `runtimeDir`             | `'.flamme'`                          | Output directory for `flamme generate`                                    |
+| `scalars`                | `{}`                                 | Custom scalar TS types and `marshal`/`unmarshal` hooks                    |
+| `defer`                  | `'server'`                           | `'server'` incremental delivery or `'client'` refetch                     |
+| `types`, `defaultKeys`   | `{}`, `['id']`                       | Per-type cache key fields, embedded `merge`, and `resolveQuery`           |
+| `cacheMode`              | `'normalized'`                       | `'normalized'` (default) or `'document'` for `$flamme/vue` (`FLM1083`)    |
+| `defaultCachePolicy`     | `'CacheOrNetwork'`                   | Default policy baked into query artifacts                                 |
+| `defaultPaginateMode`    | `'Infinite'`                         | `'Infinite'` or `'SinglePage'` for `@paginate`                            |
+| `defaultListPosition`    | `'last'`                             | `'first'` or `'last'` default for `@list` inserts                         |
+| `defaultListTarget`      | `'single'`                           | `'single'` or `'all'` target scope for list mutations                     |
+| `defaultFragmentMasking` | `'enable'`                           | `'enable'` or `'disable'` project-wide masking                            |
+| `inlineLeafFragments`    | `false`                              | Inline eligible leaf fragments ([details](/fragments#smaller-requests))   |
+| `routing`                | Standard defaults                    | Filesystem routing, composition, and param coercion                       |
+| `logLevel`               | `'info'`                             | `'error'`, `'warn'`, `'info'`, or `'debug'`                               |
+| `plugins`                | `[]`                                 | Custom Node-side compiler plugins                                         |
 
 `runtimeDir` cannot overlap `include` (`FLM2001`), and the config export cannot be a Promise (`FLM2004`).
 
