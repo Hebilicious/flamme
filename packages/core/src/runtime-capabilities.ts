@@ -820,6 +820,34 @@ function detectContextualFlammeOptions(
   let foundClients = false;
   const visitedFlammeInits = new Set<unknown>();
 
+  const visitFunction = (
+    fnNode: Record<string, unknown>,
+    bodyInFlammeCall: boolean,
+    scope: LexicalScope | undefined,
+  ): void => {
+    const rawParams = Reflect.get(fnNode, 'params');
+    const params = Array.isArray(rawParams) ? rawParams : [];
+    const paramScope: LexicalScope = { parent: scope, bindings: new Map() };
+    for (const param of params) {
+      recordPatternNames(param, paramScope.bindings);
+    }
+    for (const param of params) {
+      visit(param, false, paramScope);
+    }
+    const body = Reflect.get(fnNode, 'body');
+    const isBlockBody = isAstObject(body) && astType(body) === 'BlockStatement';
+    const rawBody = isBlockBody ? Reflect.get(body, 'body') : undefined;
+    const bodyStmts = Array.isArray(rawBody) ? rawBody : [];
+    const bodyScope = createScopeForStatements(bodyStmts, paramScope, true);
+    if (isBlockBody) {
+      for (const stmt of bodyStmts) {
+        visit(stmt, bodyInFlammeCall, bodyScope);
+      }
+    } else {
+      visit(body, bodyInFlammeCall, bodyScope);
+    }
+  };
+
   const visit = (node: unknown, inFlammeCall: boolean, scope: LexicalScope | undefined): void => {
     if ((foundLocal || !needLocal) && (foundClients || !needMultiClient)) {
       return;
@@ -841,25 +869,7 @@ function detectContextualFlammeOptions(
       return;
     }
     if (FUNCTION_NODE_TYPES.has(type)) {
-      const rawParams = Reflect.get(node, 'params');
-      const params = Array.isArray(rawParams) ? rawParams : [];
-      const paramScope: LexicalScope = { parent: scope, bindings: new Map() };
-      for (const param of params) {
-        visit(param, false, paramScope);
-        recordPatternNames(param, paramScope.bindings);
-      }
-      const body = Reflect.get(node, 'body');
-      const isBlockBody = isAstObject(body) && astType(body) === 'BlockStatement';
-      const rawBody = isBlockBody ? Reflect.get(body, 'body') : undefined;
-      const bodyStmts = Array.isArray(rawBody) ? rawBody : [];
-      const bodyScope = createScopeForStatements(bodyStmts, paramScope, true);
-      if (isBlockBody) {
-        for (const stmt of bodyStmts) {
-          visit(stmt, inFlammeCall, bodyScope);
-        }
-      } else {
-        visit(body, inFlammeCall, bodyScope);
-      }
+      visitFunction(node, false, scope);
       return;
     }
     if (type === 'BlockStatement') {
@@ -875,10 +885,18 @@ function detectContextualFlammeOptions(
       const isSetup = isFlammeSetupCall(node);
       const callIsFlamme = inFlammeCall || isSetup;
       const callee = Reflect.get(node, 'callee');
-      const calleeType = astType(unwrapExpression(callee));
-      const calleeIsIife =
-        inFlammeCall && calleeType !== undefined && FUNCTION_NODE_TYPES.has(calleeType);
-      visit(callee, calleeIsIife, scope);
+      const unwrappedCallee = unwrapExpression(callee);
+      const calleeType = astType(unwrappedCallee);
+      if (
+        inFlammeCall &&
+        isAstObject(unwrappedCallee) &&
+        calleeType !== undefined &&
+        FUNCTION_NODE_TYPES.has(calleeType)
+      ) {
+        visitFunction(unwrappedCallee, true, scope);
+      } else {
+        visit(callee, inFlammeCall, scope);
+      }
       const args = Reflect.get(node, 'arguments');
       if (Array.isArray(args)) {
         for (const arg of args) {

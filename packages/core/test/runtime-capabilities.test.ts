@@ -466,11 +466,14 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
           "import { createFlamme } from '@flamme-graphql/vue';",
           'const outerOpts = { local: { id: "outer" }, clients: { a: 1 } };',
           'export function setupClient() {',
-          '  const opts = { fetch: async () => ({ data: {} }) };',
+          '  const opts = { fetch: async () => ({ data: { local: { id: "row" } } }) };',
           '  return createFlamme(opts);',
           '}',
           'export function shadowedSetup(outerOpts: { fetch: () => Promise<{ data: object }> }) {',
           '  return createFlamme(outerOpts);',
+          '}',
+          'export function forwardParamShadow(make = () => createFlamme(outerOpts), outerOpts = { fetch: async () => ({ data: {} }) }) {',
+          '  return [make(), outerOpts];',
           '}',
           'export function unrelatedHelper() {',
           '  const opts = { local: { id: "1" }, clients: { a: 1 } };',
@@ -552,6 +555,27 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         const scanned = await scanProjectRuntimeCapabilities(config);
         expect(scanned.local).toBe(true);
         expect(scanned.multiClient).toBe(true);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-chained-only-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/chained-local.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'declare const builder: { configure(o: unknown): { build(): unknown } };',
+          'declare const store: unknown;',
+          'export const chained = createFlamme(builder.configure({ local: store }).build());',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.local).toBe(true);
       },
     );
 
