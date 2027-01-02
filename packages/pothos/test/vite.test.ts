@@ -146,7 +146,7 @@ describe('@flamme-graphql/pothos/vite', () => {
     }
   });
 
-  it('prevents an in-flight loader from writing after server close', async () => {
+  it('prevents an in-flight loader from entering the writer after server close', async () => {
     const closeDir = join(workDir, 'close-app');
     await mkdir(join(closeDir, 'server/graphql'), { recursive: true });
     await writeFile(join(closeDir, 'server/graphql/schema.ts'), 'export const v = 1;\n', 'utf8');
@@ -154,6 +154,7 @@ describe('@flamme-graphql/pothos/vite', () => {
     const waiter = createSyncWaiter();
     let callCount = 0;
     let onSyncCount = 0;
+    let writerEnteredAfterClose = false;
     const secondStarted = createDeferred();
     const releaseSecond = createDeferred();
     const secondReturned = createDeferred();
@@ -173,6 +174,11 @@ describe('@flamme-graphql/pothos/vite', () => {
             secondStarted.resolve();
             await releaseSecond.promise;
             const built = buildVersionedSchema(2);
+            const originalGetTypeMap = built.getTypeMap.bind(built);
+            built.getTypeMap = () => {
+              writerEnteredAfterClose = true;
+              return originalGetTypeMap();
+            };
             secondReturned.resolve();
             return built;
           },
@@ -194,11 +200,11 @@ describe('@flamme-graphql/pothos/vite', () => {
     await server.close();
     releaseSecond.resolve();
     await secondReturned.promise;
-    await new Promise<void>((resolve) => {
-      setImmediate(resolve);
-    });
+    await Promise.resolve();
+    await Promise.resolve();
 
     expect(callCount).toBe(2);
+    expect(writerEnteredAfterClose).toBe(false);
     expect(onSyncCount).toBe(1);
     const sdlOnDisk = await readFile(join(closeDir, 'schema.graphql'), 'utf8');
     expect(sdlOnDisk).toContain('ping: String');

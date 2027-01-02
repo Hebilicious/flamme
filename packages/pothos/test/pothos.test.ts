@@ -144,6 +144,13 @@ describe('@flamme-graphql/pothos', () => {
     expect(checkDrift.written).toBe(false);
     expect(await readFile(schemaFile, 'utf8')).toContain('# drift');
 
+    const aborted = new AbortController();
+    aborted.abort();
+    const abortedWrite = await writeFlammeSchema(schema, schemaFile, { signal: aborted.signal });
+    expect(abortedWrite.written).toBe(false);
+    expect(abortedWrite.changed).toBe(true);
+    expect(await readFile(schemaFile, 'utf8')).toContain('# drift');
+
     const restored = writeFlammeSchemaSync(schema, schemaFile);
     expect(restored.written).toBe(true);
     expect(restored.changed).toBe(true);
