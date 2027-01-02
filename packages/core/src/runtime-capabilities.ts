@@ -661,6 +661,40 @@ const FUNCTION_NODE_TYPES = new Set([
   'ArrowFunctionExpression',
 ]);
 
+const OBJECT_IDENTITY_WRAPPERS = new Set(['freeze', 'seal', 'preventExtensions']);
+
+function isObjectIdentityWrapperCall(callNode: Record<string, unknown>): boolean {
+  const callee = unwrapExpression(Reflect.get(callNode, 'callee'));
+  if (astType(callee) !== 'MemberExpression' || !isAstObject(callee)) {
+    return false;
+  }
+  const obj = unwrapExpression(Reflect.get(callee, 'object'));
+  const prop = Reflect.get(callee, 'property');
+  if (
+    astType(obj) !== 'Identifier' ||
+    !isAstObject(obj) ||
+    Reflect.get(obj, 'name') !== 'Object' ||
+    astType(prop) !== 'Identifier' ||
+    !isAstObject(prop)
+  ) {
+    return false;
+  }
+  const propName = Reflect.get(prop, 'name');
+  return typeof propName === 'string' && OBJECT_IDENTITY_WRAPPERS.has(propName);
+}
+
+const CLIENTS_MAP_PASSTHROUGH_TYPES = new Set([
+  'ParenthesizedExpression',
+  'TSAsExpression',
+  'TSSatisfiesExpression',
+  'TSTypeAssertion',
+  'TSNonNullExpression',
+  'ConditionalExpression',
+  'LogicalExpression',
+  'SequenceExpression',
+  'ReturnStatement',
+]);
+
 interface LexicalScope {
   readonly parent: LexicalScope | undefined;
   readonly bindings: Map<string, unknown[]>;
@@ -881,11 +915,15 @@ function detectContextualFlammeOptions(
     if (type === 'CallExpression') {
       const isSetup = isFlammeSetupCall(node);
       const callIsFlamme = inFlammeCall || isSetup;
-      visit(Reflect.get(node, 'callee'), inFlammeCall, scope);
+      const callee = Reflect.get(node, 'callee');
+      const calleeType = astType(unwrapExpression(callee));
+      const calleeIsFn = calleeType !== undefined && FUNCTION_NODE_TYPES.has(calleeType);
+      visit(callee, inFlammeCall, scope, inClientsMap && calleeIsFn);
+      const argsInClientsMap = inClientsMap && isObjectIdentityWrapperCall(node);
       const args = Reflect.get(node, 'arguments');
       if (Array.isArray(args)) {
         for (const arg of args) {
-          visit(arg, callIsFlamme, scope, inClientsMap);
+          visit(arg, callIsFlamme, scope, argsInClientsMap);
           if (isSetup) {
             const unwrapped = unwrapExpression(arg);
             if (astType(unwrapped) === 'Identifier' && isAstObject(unwrapped)) {
@@ -968,7 +1006,8 @@ function detectContextualFlammeOptions(
       }
       return;
     }
-    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope, inClientsMap));
+    const nextInClientsMap = inClientsMap && CLIENTS_MAP_PASSTHROUGH_TYPES.has(type);
+    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope, nextInClientsMap));
   };
 
   visit(parsed.program, false, undefined);

@@ -513,7 +513,7 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         ].join('\n'),
         'src/flamme-clients.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
-          'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) } } });',
+          'export const multi = createFlamme({ clients: { shop: { fetch: async () => ({ data: {} }) } } });',
         ].join('\n'),
       },
       async (dir) => {
@@ -536,6 +536,7 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         'src/client-named-local.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
           'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) } } });',
+          'export const frozen = createFlamme({ clients: Object.freeze({ local: { fetch: async () => ({ data: {} }) } }) });',
         ].join('\n'),
       },
       async (dir) => {
@@ -550,13 +551,13 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
     );
 
     await withTempProject(
-      'flamme-flm321-frozen-clients-local-',
+      'flamme-flm321-from-entries-clients-local-',
       {
         'schema.graphql': BASE_SCHEMA,
-        'src/frozen-clients.ts': [
+        'src/from-entries-clients.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
           'declare const store: unknown;',
-          'export const multi = createFlamme({ clients: Object.freeze({ shop: { local: store } }) });',
+          'export const multi = createFlamme({ clients: Object.fromEntries([["shop", { fetch: async () => ({ data: {} }), local: store }]]) });',
         ].join('\n'),
       },
       async (dir) => {
