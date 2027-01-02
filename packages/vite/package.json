@@ -22,7 +22,7 @@
     "codegen"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0"
   },
   "publishConfig": {
     "access": "public"
@@ -45,12 +45,12 @@
   "dependencies": {
     "@flamme-graphql/core": "workspace:*",
     "@flamme-graphql/runtime": "workspace:*",
-    "magic-string": "^1.3.1"
+    "magic-string": "^1.5.4"
   },
   "peerDependencies": {
     "@flamme-graphql/router": "workspace:*",
     "@vue/compiler-sfc": "^3.5.0 || ^3.6.0-rc.0",
-    "@vizejs/native": "^0.419.0",
+    "@vizejs/native": "^0.935.0",
     "vite": "^7.0.0 || ^8.0.0"
   },
   "peerDependenciesMeta": {
@@ -67,7 +67,7 @@
   "devDependencies": {
     "@flamme-graphql/router": "workspace:*",
     "@jridgewell/trace-mapping": "0.3.31",
-    "@types/node": "22.20.2",
+    "@types/node": "22.20.8",
     "@vitejs/plugin-vue": "6.1.2",
     "vite": "8.3.4"
   }

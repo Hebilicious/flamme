@@ -22,7 +22,7 @@
     "ssr"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0"
   },
   "publishConfig": {
     "access": "public"
@@ -74,7 +74,7 @@
   "devDependencies": {
     "@flamme-graphql/local": "workspace:*",
     "@vue/test-utils": "2.6.0",
-    "vue": "3.6.0-rc.20",
+    "vue": "3.6.0-rc.21",
     "vue-tsc": "3.4.5",
     "vue-tsc-v2": "npm:vue-tsc@2.2.12"
   }

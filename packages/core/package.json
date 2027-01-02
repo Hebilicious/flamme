@@ -22,7 +22,7 @@
     "houdini"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0"
   },
   "publishConfig": {
     "access": "public"
@@ -45,7 +45,7 @@
   ],
   "dependencies": {
     "@flamme-graphql/runtime": "workspace:*",
-    "oxc-parser": "^0.149.0"
+    "oxc-parser": "^0.165.1"
   },
   "optionalDependencies": {
     "@flamme-graphql/core-darwin-arm64": "workspace:*",
@@ -67,8 +67,8 @@
     }
   },
   "devDependencies": {
-    "@types/node": "22.20.2",
-    "@vue/compiler-sfc": "3.6.0-rc.20",
-    "graphql": "17.0.2"
+    "@types/node": "22.20.8",
+    "@vue/compiler-sfc": "3.6.0-rc.21",
+    "graphql": "17.2.0"
   }
 }

@@ -22,7 +22,7 @@
     "ssr"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0"
   },
   "publishConfig": {
     "access": "public"
@@ -56,14 +56,14 @@
     "@flamme-graphql/runtime": "workspace:*",
     "@flamme-graphql/vite": "workspace:*",
     "@flamme-graphql/vue": "workspace:*",
-    "@nuxt/kit": "^5.0.0-alpha.0",
-    "@nuxt/schema": "^5.0.0-alpha.0"
+    "@nuxt/kit": "^5.0.0-alpha.1",
+    "@nuxt/schema": "^5.0.0-alpha.1"
   },
   "peerDependencies": {
     "@flamme-graphql/local": "workspace:*",
-    "nuxt": "^5.0.0-alpha.0",
+    "nuxt": "^5.0.0-alpha.1",
     "vue": "^3.5.0 || ^3.6.0-rc.0",
-    "vue-router": "^5.7.0"
+    "vue-router": "^5.7.7"
   },
   "peerDependenciesMeta": {
     "@flamme-graphql/local": {
@@ -72,10 +72,10 @@
   },
   "devDependencies": {
     "@flamme-graphql/local": "workspace:*",
-    "@types/node": "22.20.2",
-    "nuxt": "5.0.0-alpha.0",
+    "@types/node": "22.20.8",
+    "nuxt": "5.0.0-alpha.1",
     "vite": "8.3.4",
-    "vue": "3.6.0-rc.20",
-    "vue-router": "5.7.6"
+    "vue": "3.6.0-rc.21",
+    "vue-router": "5.7.7"
   }
 }

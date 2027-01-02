@@ -10,19 +10,19 @@
     "@flamme-graphql/router": "workspace:*",
     "@flamme-graphql/runtime": "workspace:*",
     "@flamme-graphql/vue": "workspace:*",
-    "graphql": "16.14.2",
-    "nitro": "3.0.261211-rc",
-    "nuxt": "5.0.0-alpha.0",
-    "vue": "3.6.0-rc.20",
-    "vue-router": "5.7.6"
+    "graphql": "16.16.0",
+    "nitro": "3.0.26122300",
+    "nuxt": "5.0.0-alpha.1",
+    "vue": "3.6.0-rc.21",
+    "vue-router": "5.7.7"
   },
   "devDependencies": {
     "@flamme-graphql/content-mapper": "workspace:*",
     "@flamme-graphql/core": "workspace:*",
     "@flamme-graphql/local": "workspace:*",
-    "@types/node": "22.20.2",
-    "devalue": "6.0.3",
+    "@types/node": "22.20.8",
+    "devalue": "6.0.4",
     "vitest": "5.1.2",
-    "@vue/content-mapper": "4.0.0-alpha.15"
+    "@vue/content-mapper": "4.0.0-alpha.21"
   }
 }

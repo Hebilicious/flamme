@@ -21,7 +21,7 @@
     "codegen"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0"
   },
   "publishConfig": {
     "access": "public"
@@ -48,7 +48,7 @@
   "devDependencies": {
     "@acid-cat/catalog": "0.57.2",
     "@acid-cat/cli": "0.57.2",
-    "@types/node": "22.20.2",
+    "@types/node": "22.20.8",
     "typescript": "7.1.2"
   }
 }

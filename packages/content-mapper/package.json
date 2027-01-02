@@ -21,7 +21,7 @@
     "vue"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0"
   },
   "publishConfig": {
     "access": "public"
@@ -75,6 +75,6 @@
     "typescript": ">=7.1.0"
   },
   "devDependencies": {
-    "@types/node": "22.20.2"
+    "@types/node": "22.20.8"
   }
 }
