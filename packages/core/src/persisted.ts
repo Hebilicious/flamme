@@ -111,10 +111,44 @@ function isOperationType(value: unknown): value is PersistedOperationType {
 function isStore(value: unknown): value is PersistedOperationStore {
   return (
     isRecord(value) &&
-    value['byId'] instanceof Map &&
+    isRecord(value['byId']) &&
     typeof value['get'] === 'function' &&
+    typeof value['has'] === 'function' &&
+    typeof value['getEntry'] === 'function' &&
     typeof value['toRecord'] === 'function'
   );
+}
+
+function createReadonlyMapView<K, V>(backing: ReadonlyMap<K, V>): ReadonlyMap<K, V> {
+  const view: ReadonlyMap<K, V> = {
+    get size(): number {
+      return backing.size;
+    },
+    get(key: K): V | undefined {
+      return backing.get(key);
+    },
+    has(key: K): boolean {
+      return backing.has(key);
+    },
+    keys(): MapIterator<K> {
+      return backing.keys();
+    },
+    values(): MapIterator<V> {
+      return backing.values();
+    },
+    entries(): MapIterator<[K, V]> {
+      return backing.entries();
+    },
+    forEach(callback: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown): void {
+      backing.forEach((value, key) => {
+        callback.call(thisArg, value, key, view);
+      });
+    },
+    [Symbol.iterator](): MapIterator<[K, V]> {
+      return backing[Symbol.iterator]();
+    },
+  };
+  return Object.freeze(view);
 }
 
 function buildStore(
@@ -149,14 +183,16 @@ function buildStore(
   }
 
   const frozenOps = Object.freeze(operations);
+  const readonlyById = createReadonlyMapView(byId);
+  const readonlyByName = createReadonlyMapView(byName);
   return Object.freeze({
     format,
     version,
     compiler,
     size: byId.size,
     operations: frozenOps,
-    byId,
-    byName,
+    byId: readonlyById,
+    byName: readonlyByName,
     get(id: string): string | null {
       return byId.get(id)?.body ?? null;
     },

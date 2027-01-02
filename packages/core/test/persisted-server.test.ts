@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { buildSchema, graphql } from 'graphql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { generate } from '../src/generate.js';
@@ -98,6 +99,45 @@ describe('@flamme-graphql/core/persisted', () => {
     });
     expect(handler.verifyDocument('query Evil { __typename }\n').allowed).toBe(false);
     expect(handler.toRecord()).toEqual({ [viewer!.id]: viewer!.body });
+
+    expect(Object.isFrozen(store)).toBe(true);
+    expect(Object.isFrozen(store.byId)).toBe(true);
+    expect(Object.isFrozen(store.byName)).toBe(true);
+    expect('set' in store.byId).toBe(false);
+    expect('clear' in store.byId).toBe(false);
+    expect('delete' in store.byId).toBe(false);
+    expect(store.byId.get(viewer!.id)).toEqual(viewer);
+
+    const schema = buildSchema(
+      'type Query { viewer: User }\ntype User { id: ID! name: String! }\n',
+    );
+    const executePersisted = async (request: {
+      readonly query?: string;
+      readonly extensions?: Readonly<Record<string, unknown>>;
+    }) => {
+      const id = handler.extractPersistedOperationId(request);
+      const source = id !== null ? handler.getPersistedOperation(id) : null;
+      if (source === null) {
+        return { errors: [{ message: 'PersistedQueryNotFound' }] };
+      }
+      return graphql({
+        schema,
+        source,
+        rootValue: { viewer: { id: 'u1', name: 'Flamme' } },
+      });
+    };
+
+    const okResult = await executePersisted({
+      extensions: { persistedQuery: { version: 1, sha256Hash: viewer!.id } },
+    });
+    expect(okResult).toEqual({
+      data: { viewer: { __typename: 'User', id: 'u1', name: 'Flamme' } },
+    });
+
+    const missResult = await executePersisted({
+      extensions: { persistedQuery: { version: 1, sha256Hash: '0'.repeat(64) } },
+    });
+    expect(missResult).toEqual({ errors: [{ message: 'PersistedQueryNotFound' }] });
   });
 
   it('merges multiple deployed manifests for rolling deployments', async () => {
