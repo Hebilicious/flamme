@@ -295,7 +295,7 @@ mutation AddSpecies($name: String!) {
 
 ## `@key`
 
-Declares cache identity keys directly in `schema.graphql` (`FLM1015` on duplicate or non-scalar keys; `FLM1008` on client documents):
+Declares cache identity keys directly in `schema.graphql` (`FLM1015` on duplicate or non-scalar keys; `FLM1008` on client documents). Object types without their own `@key` or `types.<Type>.keys` override inherit `@key` from any implemented interface (and types implementing Relay's `Node` interface inherit its single `ID` field ahead of `defaultKeys`):
 
 ```graphql
 type Species @key(fields: ["id"]) {
