@@ -27,12 +27,17 @@ declare const FLAMME_CAP_LOADING: boolean | undefined;
 declare const FLAMME_CAP_REQUIRED: boolean | undefined;
 declare const FLAMME_CAP_LISTS: boolean | undefined;
 declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC_LAYERS: boolean | undefined;
 
 const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
 const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
 const CAP_REQUIRED: boolean = typeof FLAMME_CAP_REQUIRED === 'undefined' || FLAMME_CAP_REQUIRED;
 const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
 const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
+const CAP_OPTIMISTIC_LAYERS: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC_LAYERS === 'undefined' || FLAMME_CAP_OPTIMISTIC_LAYERS;
 
 /**
  * The one exception to "a GraphQL error payload is data, not an exception" (§12.1): a `CacheOnly`
@@ -111,7 +116,7 @@ export function cachePlugin(): ClientPlugin {
         return;
       }
 
-      if (state.optimistic !== undefined) {
+      if (CAP_OPTIMISTIC_LAYERS && state.optimistic !== undefined) {
         state.shouldFetch = enabled && requiresNetwork(ctx.policy, null);
         ctx.commit({
           fetching: state.shouldFetch,
@@ -124,12 +129,16 @@ export function cachePlugin(): ClientPlugin {
 
       if (ctx.policy === 'NetworkOnly') {
         state.shouldFetch = enabled;
-        if (enabled && ctx.artifact.kind === 'query' && state.fragmentRequestId === undefined) {
-          state.fragmentRequestId = clientFragmentStatus(client).startRequest(
-            cache,
-            ctx.artifact,
-            ctx.variables,
-          );
+        if (
+          CAP_FRAGMENTS &&
+          enabled &&
+          ctx.artifact.kind === 'query' &&
+          state.fragmentRequestId === undefined
+        ) {
+          const tracker = clientFragmentStatus(client);
+          if (tracker !== null) {
+            state.fragmentRequestId = tracker.startRequest(cache, ctx.artifact, ctx.variables);
+          }
         }
         ctx.commit({
           fetching: enabled,
@@ -246,22 +255,27 @@ export function cachePlugin(): ClientPlugin {
         return;
       }
 
-      if (state.shouldFetch && ctx.artifact.kind === 'query') {
-        if (state.fragmentRequestId === undefined) {
-          state.fragmentRequestId = clientFragmentStatus(client).startRequest(
-            cache,
-            ctx.artifact,
-            ctx.variables,
-          );
+      if (CAP_FRAGMENTS) {
+        if (state.shouldFetch && ctx.artifact.kind === 'query') {
+          if (state.fragmentRequestId === undefined) {
+            const fragmentTracker = clientFragmentStatus(client);
+            if (fragmentTracker !== null) {
+              state.fragmentRequestId = fragmentTracker.startRequest(
+                cache,
+                ctx.artifact,
+                ctx.variables,
+              );
+            }
+          }
+        } else if (state.fragmentRequestId !== undefined) {
+          const id = state.fragmentRequestId;
+          state.fragmentRequestId = undefined;
+          clientFragmentStatus(client)?.finishRequest(id, cache, ctx.artifact, ctx.variables, {
+            aborted: true,
+            errors: null,
+            hasData: false,
+          });
         }
-      } else if (state.fragmentRequestId !== undefined) {
-        const id = state.fragmentRequestId;
-        state.fragmentRequestId = undefined;
-        clientFragmentStatus(client).finishRequest(id, cache, ctx.artifact, ctx.variables, {
-          aborted: true,
-          errors: null,
-          hasData: false,
-        });
       }
 
       ctx.commit({
@@ -287,12 +301,18 @@ export function cachePlugin(): ClientPlugin {
         readonly errors: readonly GraphQLResponseError[] | null;
         readonly hasData: boolean;
       }): void => {
-        if (state.fragmentRequestId === undefined) {
+        if (!CAP_FRAGMENTS || state.fragmentRequestId === undefined) {
           return;
         }
         const id = state.fragmentRequestId;
         state.fragmentRequestId = undefined;
-        clientFragmentStatus(client).finishRequest(id, cache, ctx.artifact, ctx.variables, outcome);
+        clientFragmentStatus(client)?.finishRequest(
+          id,
+          cache,
+          ctx.artifact,
+          ctx.variables,
+          outcome,
+        );
       };
       if (!state.fetched || state.aborted) {
         if (state.aborted) {
@@ -418,7 +438,8 @@ export function cachePlugin(): ClientPlugin {
           !CAP_DEFER || deferCap === null
             ? NO_DEFERRED
             : deferCap.initialState(ctx.artifact, ctx.variables, incremental);
-        const pendingMutationLayer = ctx.artifact.kind === 'mutation' && state.layer !== null;
+        const pendingMutationLayer =
+          CAP_OPTIMISTIC_LAYERS && ctx.artifact.kind === 'mutation' && state.layer !== null;
         ctx.commit({
           data: exposed.data,
           partial: reportPartial(read.partial, partialOk),
@@ -458,13 +479,16 @@ export function cachePlugin(): ClientPlugin {
       finishFragment({ aborted: false, errors: effectiveErrors, hasData: true });
     },
     cleanup: (ctx: RequestContext): void => {
+      if (!CAP_FRAGMENTS) {
+        return;
+      }
       const state = requestStateOf(ctx);
       if (state.fragmentRequestId === undefined) {
         return;
       }
       const id = state.fragmentRequestId;
       state.fragmentRequestId = undefined;
-      clientFragmentStatus(ctx.client).finishRequest(
+      clientFragmentStatus(ctx.client)?.finishRequest(
         id,
         ctx.client.cache,
         ctx.artifact,

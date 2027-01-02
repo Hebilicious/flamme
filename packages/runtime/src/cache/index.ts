@@ -53,14 +53,19 @@ declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
 declare const FLAMME_CAP_LISTS: boolean | undefined;
 declare const FLAMME_CAP_PAGINATE: boolean | undefined;
 declare const FLAMME_CAP_OPTIMISTIC: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC_LAYERS: boolean | undefined;
 declare const FLAMME_CAP_REFETCH: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
 
 const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
 const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
 const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
 const CAP_OPTIMISTIC: boolean =
   typeof FLAMME_CAP_OPTIMISTIC === 'undefined' || FLAMME_CAP_OPTIMISTIC;
+const CAP_OPTIMISTIC_LAYERS: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC_LAYERS === 'undefined' || FLAMME_CAP_OPTIMISTIC_LAYERS;
 const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
+const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
 
 function systemClock(): number {
   return Date.now();
@@ -388,7 +393,7 @@ export class CoreCache {
 
   /** Merges a layer down (`resolve: true`) or drops it (`resolve: false`, the default). */
   clearLayer(layer: CacheLayer, options: { resolve?: boolean } = {}): void {
-    if (this.storage.isDetached(layer)) {
+    if (!CAP_OPTIMISTIC_LAYERS || this.storage.isDetached(layer)) {
       return;
     }
     if (options.resolve === true) {
@@ -466,6 +471,9 @@ export class CoreCache {
 
   /** Registers a fragment selection so a spread's fields are written by `write` (§6.4). */
   registerFragment(name: string, selection: SubscriptionSelection): void {
+    if (!CAP_FRAGMENTS) {
+      return;
+    }
     if (this.#fragments.get(name) !== selection) {
       this.#fragments.set(name, selection);
       this.#fragmentsVersion += 1;
@@ -474,7 +482,7 @@ export class CoreCache {
 
   /** Returns a registered fragment's selection, or `undefined` if not yet registered. */
   fragmentSelection(name: string): SubscriptionSelection | undefined {
-    return this.#fragments.get(name);
+    return CAP_FRAGMENTS ? this.#fragments.get(name) : undefined;
   }
 
   /** `<artifact name>.<path>|<root key raw>` for an artifact's paginated field, or `null` (§6.10). */

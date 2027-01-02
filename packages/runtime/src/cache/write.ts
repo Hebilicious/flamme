@@ -33,6 +33,7 @@ declare const FLAMME_CAP_PAGINATE: boolean | undefined;
 declare const FLAMME_CAP_SCALARS: boolean | undefined;
 declare const FLAMME_CAP_EMBEDDED_MERGE: boolean | undefined;
 declare const FLAMME_CAP_ABSTRACT: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
 
 const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
 const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
@@ -40,6 +41,8 @@ const CAP_SCALARS: boolean = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME
 const CAP_EMBEDDED_MERGE: boolean =
   typeof FLAMME_CAP_EMBEDDED_MERGE === 'undefined' || FLAMME_CAP_EMBEDDED_MERGE;
 const CAP_ABSTRACT: boolean = typeof FLAMME_CAP_ABSTRACT === 'undefined' || FLAMME_CAP_ABSTRACT;
+const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
+const CAP_INLINE: boolean = CAP_EMBEDDED_MERGE || CAP_ABSTRACT;
 
 /** Per-write mutable state: the layer to write into, the merge directions and the touched sets. */
 interface WriteState {
@@ -116,24 +119,26 @@ function writeRecord(
     }
   }
 
-  for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
-    if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
-      continue;
-    }
-    if (!isIncluded(spread, state.variables)) {
-      continue;
-    }
-    const fragment = state.context.fragments.get(name);
-    if (fragment === undefined) continue;
-    if (
-      selection.scalarKeys !== undefined &&
-      fragment.fragments === undefined &&
-      fragment.scalarKeys?.every(
-        (key) => selection.fields?.[key]?.type === fragment.fields?.[key]?.type,
+  if (CAP_FRAGMENTS) {
+    for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
+      if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
+        continue;
+      }
+      if (!isIncluded(spread, state.variables)) {
+        continue;
+      }
+      const fragment = state.context.fragments.get(name);
+      if (fragment === undefined) continue;
+      if (
+        selection.scalarKeys !== undefined &&
+        fragment.fragments === undefined &&
+        fragment.scalarKeys?.every(
+          (key) => selection.fields?.[key]?.type === fragment.fields?.[key]?.type,
+        )
       )
-    )
-      continue;
-    writeRecord(spreadState(state, spread), fragment, recordId, record);
+        continue;
+      writeRecord(spreadState(state, spread), fragment, recordId, record);
+    }
   }
 
   if (CAP_ABSTRACT && selection.abstractFields !== undefined) {
@@ -251,7 +256,7 @@ function writeField(
 
   const type = concreteType(spec, single);
   const id = recordIdFor(state.context.config, type, single);
-  if (id === null && !needsRecord(spec)) {
+  if (CAP_INLINE && id === null && !needsRecord(spec)) {
     const selection = selectionForWrite(spec, type);
     const inlined = inlineComposite(state, selection, single, recordId, fieldKey);
     const merged = mergeInlineSingle(state, selection, before, inlined, type, recordId, fieldKey);
@@ -311,7 +316,7 @@ function writeArrayField(
     hasKeyed ||
     (allNull && hasConfiguredKey);
 
-  if (!links && (value.length > 0 || !hasConfiguredKey)) {
+  if (CAP_INLINE && !links && (value.length > 0 || !hasConfiguredKey)) {
     const inlined = value.map((element, index) => {
       const single = asRecord(element);
       return single === null

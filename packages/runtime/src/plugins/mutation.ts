@@ -24,10 +24,13 @@ import { readDocument, reportPartial, writeDocument } from '../reader.js';
 
 declare const FLAMME_CAP_LISTS: boolean | undefined;
 declare const FLAMME_CAP_OPTIMISTIC: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC_LAYERS: boolean | undefined;
 
 const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
 const CAP_OPTIMISTIC: boolean =
   typeof FLAMME_CAP_OPTIMISTIC === 'undefined' || FLAMME_CAP_OPTIMISTIC;
+const CAP_OPTIMISTIC_LAYERS: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC_LAYERS === 'undefined' || FLAMME_CAP_OPTIMISTIC_LAYERS;
 
 function failed(
   ctx: RequestContext,
@@ -56,10 +59,10 @@ export function mutationPlugin(): ClientPlugin {
 
       const cache = ctx.client.cache;
       const cacheCaps = cacheCapabilitiesOf(cache);
-      const optimistic = state.optimistic;
+      const optimistic = CAP_OPTIMISTIC_LAYERS ? state.optimistic : undefined;
       const needsLists =
         CAP_LISTS && cacheCaps.lists !== null && cacheCaps.lists.artifactHasLists(ctx.artifact);
-      if (optimistic === undefined) {
+      if (!CAP_OPTIMISTIC_LAYERS || optimistic === undefined) {
         ctx.commit({ fetching: true, variables: ctx.variables, errors: null });
         if (CAP_LISTS && needsLists && cacheCaps.lists !== null) {
           return cacheCaps.lists.ensureLoaded(cache, ctx.artifact);
@@ -129,7 +132,7 @@ export function mutationPlugin(): ClientPlugin {
       const partialAllowed = ctx.artifact.partial === true;
 
       if (failed(ctx, state.response)) {
-        if (layer === null) {
+        if (!CAP_OPTIMISTIC_LAYERS || layer === null) {
           if (ctx.result.fetching) {
             ctx.commit({ fetching: false });
           }
@@ -158,7 +161,7 @@ export function mutationPlugin(): ClientPlugin {
         return;
       }
 
-      if (CAP_OPTIMISTIC && layer !== null) {
+      if (CAP_OPTIMISTIC_LAYERS && CAP_OPTIMISTIC && layer !== null) {
         cacheCaps.optimistic?.remapKeys(ctx, layer);
       }
       if (CAP_LISTS) {
@@ -170,7 +173,7 @@ export function mutationPlugin(): ClientPlugin {
           cache.storage.baseLayer(),
         );
       }
-      if (layer === null) {
+      if (!CAP_OPTIMISTIC_LAYERS || layer === null) {
         return;
       }
       state.layer = null;
@@ -187,6 +190,9 @@ export function mutationPlugin(): ClientPlugin {
       });
     },
     cleanup: (ctx: RequestContext) => {
+      if (!CAP_OPTIMISTIC_LAYERS) {
+        return;
+      }
       const state = requestStateOf(ctx);
       if (state.layer === null) {
         return;

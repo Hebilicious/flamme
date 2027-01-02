@@ -44,6 +44,9 @@
             "init": {
               "capability": "project.init"
             },
+            "inspect": {
+              "capability": "project.inspect"
+            },
             "lsp": {
               "capability": "lsp.serve"
             },
@@ -193,6 +196,57 @@
         "subscription",
         "fragment"
       ]
+    },
+    "CapabilityAttribution": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "compiler",
+            "config",
+            "source",
+            "dependency"
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "file",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "CapabilityInspectionEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "type": "string"
+        },
+        "cause": {
+          "$ref": "#/$defs/CapabilityAttribution"
+        },
+        "define": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "capability",
+        "define",
+        "enabled"
+      ],
+      "type": "object"
     },
     "CardinalityBound": {
       "additionalProperties": false,
@@ -2359,6 +2413,88 @@
         }
       },
       "destructive": true,
+      "idempotent": true
+    },
+    "project.inspect": {
+      "description": "Inspect enabled and pruned compiler-detected runtime capabilities with first-cause file and directive attribution.",
+      "audience": [
+        "cli",
+        "mcp"
+      ],
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "description": "Report enabled and pruned FLAMME_CAP_* runtime capabilities with first-cause attribution.",
+            "type": "boolean"
+          },
+          "client": {
+            "description": "Scope the command to one client of a multi-client project.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "config": {
+            "description": "Use an explicit config file instead of searching.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/$defs/CapabilityInspectionEntry"
+            },
+            "type": "array"
+          },
+          "client": {
+            "type": "string"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/$defs/Diagnostic"
+            },
+            "type": "array"
+          },
+          "enabledCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "prunedCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "usesVirtualRuntime": {
+            "type": "boolean"
+          },
+          "virtualRuntimeFile": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "usesVirtualRuntime",
+          "enabledCount",
+          "prunedCount",
+          "capabilities",
+          "diagnostics"
+        ],
+        "type": "object"
+      },
+      "failures": {
+        "CompileFailed": {
+          "$ref": "#/$defs/CompileFailed"
+        },
+        "ConfigError": {
+          "$ref": "#/$defs/ConfigError"
+        },
+        "SchemaError": {
+          "$ref": "#/$defs/SchemaError"
+        }
+      },
+      "readOnly": true,
       "idempotent": true
     },
     "project.typecheck": {

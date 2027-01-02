@@ -40,8 +40,11 @@ const NOT_FOUND: ResolvedField = { found: false, link: false, value: undefined }
 
 declare const FLAMME_CAP_LISTS: boolean | undefined;
 declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC_LAYERS: boolean | undefined;
 const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
 const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
+const CAP_OPTIMISTIC_LAYERS: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC_LAYERS === 'undefined' || FLAMME_CAP_OPTIMISTIC_LAYERS;
 
 /** Optional hook invoked when merging an upper `List:*` link table into a lower layer. */
 export type MergeListLinksHook = (
@@ -87,6 +90,9 @@ export class CoreStorage {
 
   /** Pushes a layer and returns it; `optimistic` records whether a mutation owns it. */
   createLayer(optimistic: boolean): CacheLayer {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      return this.baseRef;
+    }
     const layer = emptyLayer(this.nextLayerID++, optimistic);
     this.layers.push(layer);
     return layer;
@@ -94,7 +100,7 @@ export class CoreStorage {
 
   /** Merges an optimistic layer into the layer below and splices it out (LIFO, §6.2). */
   resolveLayer(layer: CacheLayer): void {
-    if (this.isDetached(layer)) {
+    if (!CAP_OPTIMISTIC_LAYERS || this.isDetached(layer)) {
       return;
     }
     const index = this.topmostIndex(layer, 'resolve');
@@ -107,6 +113,9 @@ export class CoreStorage {
 
   /** Merges a confirmed non-topmost optimistic layer directly into the base layer. */
   resolveLayerToBase(layer: CacheLayer): Set<RecordId> {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      return new Set();
+    }
     const touched = new Set([...layer.fields.keys(), ...layer.links.keys(), ...layer.deleted]);
     const index = this.layers.indexOf(layer);
     if (index <= 0) {
@@ -117,6 +126,9 @@ export class CoreStorage {
   }
 
   protected mergeLayerInto(layer: CacheLayer, below: CacheLayer, index: number): void {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      return;
+    }
     const base = CAP_SNAPSHOT && below === this.baseRef;
     const before = base ? this.captureBeforeMerge(layer) : null;
 
@@ -163,7 +175,7 @@ export class CoreStorage {
 
   /** Drops a layer without merging it (a rollback), refusing anything but the topmost layer. */
   removeLayer(layer: CacheLayer): void {
-    if (this.isDetached(layer)) {
+    if (!CAP_OPTIMISTIC_LAYERS || this.isDetached(layer)) {
       return;
     }
     this.topmostIndex(layer, 'roll back');
@@ -172,11 +184,22 @@ export class CoreStorage {
 
   /** `true` when `layer` is no longer part of the stack. */
   isDetached(layer: CacheLayer): boolean {
-    return !this.layers.includes(layer);
+    return !CAP_OPTIMISTIC_LAYERS ? layer !== this.baseRef : !this.layers.includes(layer);
   }
 
   /** Resolves one field across the stack, checking both tables layer by layer. */
   resolve(recordId: RecordId, field: string, top?: CacheLayer): ResolvedField {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      const link = this.baseRef.links.get(recordId);
+      if (link?.has(field) === true) {
+        return { found: true, link: true, value: link.get(field) };
+      }
+      const values = this.baseRef.fields.get(recordId);
+      if (values?.has(field) === true) {
+        return { found: true, link: false, value: values.get(field) };
+      }
+      return NOT_FOUND;
+    }
     for (let index = this.#layerIndex(top); index >= 0; index -= 1) {
       const layer = this.layers[index]!;
       const optimistic = index > 0 && layer.optimistic;
@@ -201,7 +224,7 @@ export class CoreStorage {
 
   /** `true` when any optimistic overlay above layer 0 wrote or deleted `recordId`. */
   hasOptimisticOverlay(recordId: RecordId, top?: CacheLayer): boolean {
-    if (this.layers.length <= 1) {
+    if (!CAP_OPTIMISTIC_LAYERS || this.layers.length <= 1) {
       return false;
     }
     for (let index = this.#layerIndex(top); index > 0; index -= 1) {
@@ -234,6 +257,12 @@ export class CoreStorage {
 
   /** `true` when the field is present in either table and not hidden by a delete. */
   has(recordId: RecordId, field: string, top?: CacheLayer): boolean {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      return (
+        this.baseRef.fields.get(recordId)?.has(field) === true ||
+        this.baseRef.links.get(recordId)?.has(field) === true
+      );
+    }
     for (let index = this.#layerIndex(top); index >= 0; index -= 1) {
       const layer = this.layers[index]!;
       if (
@@ -251,6 +280,9 @@ export class CoreStorage {
 
   /** `true` when the record has at least one field or link and is not hidden by a delete. */
   hasRecord(recordId: RecordId, top?: CacheLayer): boolean {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      return this.baseRef.fields.has(recordId) || this.baseRef.links.has(recordId);
+    }
     for (let index = this.#layerIndex(top); index >= 0; index -= 1) {
       const layer = this.layers[index]!;
       if (layer.fields.has(recordId) || layer.links.has(recordId)) {
@@ -504,6 +536,9 @@ export class CoreStorage {
   }
 
   protected topmostIndex(layer: CacheLayer, action: string): number {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      return 0;
+    }
     const index = this.layers.indexOf(layer);
     if (index <= 0 || index !== this.layers.length - 1) {
       throw new Error(

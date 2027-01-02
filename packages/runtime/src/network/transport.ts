@@ -176,7 +176,7 @@ async function send(
     );
   }
 
-  if (shouldUseGet(options.preferGetForQueries, request, includeDocument)) {
+  if (CAP_APQ && shouldUseGet(options.preferGetForQueries, request, includeDocument)) {
     return sendGet(
       impl,
       url,

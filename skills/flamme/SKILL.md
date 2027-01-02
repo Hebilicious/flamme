@@ -35,6 +35,7 @@ Flamme connects Vue, GraphQL, and TypeScript directly through native content map
 | `flamme generate`            | `project_generate`  | Compile GraphQL documents and write generated artifacts or declarations.                                                                                |
 | `flamme impact <nextSchema>` | `schema_impact`     | Compare the current workspace schema against a proposed next schema and optional deployed persisted.json manifests.                                     |
 | `flamme init`                | `project_init`      | Create flamme.config.ts, extend tsconfig.json, and ignore .flamme/ in .gitignore.                                                                       |
+| `flamme inspect`             | `project_inspect`   | Inspect enabled and pruned compiler-detected runtime capabilities with first-cause file and directive attribution.                                      |
 | `flamme lsp`                 | CLI only            | Run the Flamme GraphQL Language Server over stdio.                                                                                                      |
 | `flamme mcp`                 | CLI only            | Serve Flamme capabilities to an agent over MCP through standard input and output.                                                                       |
 | `flamme refs <fragment>`     | `fragment_refs`     | Find the definition and every spread site of a GraphQL fragment.                                                                                        |

@@ -46,11 +46,16 @@ const DEV: boolean =
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
 
+const BROWSER_PROD: boolean =
+  (import.meta as ViteImportMeta).env?.PROD === true &&
+  (import.meta as ViteImportMeta).env?.SSR === false;
+
 declare const FLAMME_CAP_DEFER: boolean | undefined;
 declare const FLAMME_CAP_LOADING: boolean | undefined;
 declare const FLAMME_CAP_LISTS: boolean | undefined;
 declare const FLAMME_CAP_PAGINATE: boolean | undefined;
 declare const FLAMME_CAP_SUBSCRIPTIONS: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
 
 const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
 const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
@@ -58,6 +63,7 @@ const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP
 const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
 const CAP_SUBSCRIPTIONS: boolean =
   typeof FLAMME_CAP_SUBSCRIPTIONS === 'undefined' || FLAMME_CAP_SUBSCRIPTIONS;
+const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
 import {
   ROOT_RECORD,
   readDocument,
@@ -236,6 +242,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     artifact: Artifact<'mutation', T>,
     inputs: Variables,
   ): Promise<QueryResult<T>> {
+    if (BROWSER_PROD) {
+      return emptyResult<T>(inputs);
+    }
     const variables = marshalInputsWith(
       artifact,
       inputs,
@@ -498,6 +507,7 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     }
 
     if (
+      CAP_FRAGMENTS &&
       !setup &&
       !joined &&
       artifact.kind === 'query' &&
@@ -515,11 +525,10 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
           );
         })();
       if (willFetch) {
-        state.fragmentRequestId = clientFragmentStatus(client).startRequest(
-          client.cache,
-          artifact,
-          resolved,
-        );
+        const tracker = clientFragmentStatus(client);
+        if (tracker !== null) {
+          state.fragmentRequestId = tracker.startRequest(client.cache, artifact, resolved);
+        }
       }
     }
 
@@ -728,6 +737,9 @@ class DefaultLifecycle<TData = unknown> implements QueryLifecycle<TData> {
     failure: unknown,
     variables: Variables,
   ): Promise<QueryResult<TData>> {
+    if (BROWSER_PROD) {
+      return emptyResult<TData>(variables);
+    }
     let lastResult = this.#result;
     const releaseLeader = this.#makeReleaseLeader(entry, controller, false);
     const ctx = this.#buildContext({

@@ -9,7 +9,10 @@
 import type { RecordId } from '../artifact.js';
 
 declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC_LAYERS: boolean | undefined;
 const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
+const CAP_OPTIMISTIC_LAYERS: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC_LAYERS === 'undefined' || FLAMME_CAP_OPTIMISTIC_LAYERS;
 
 /** Layer 0 is the base layer (§6.1); only it reaches a snapshot, so only it is tracked here. */
 const BASE_LAYER_ID = 0;
@@ -129,6 +132,9 @@ export class StaleManager {
 
   /** Forgets every time a rolled-back layer recorded, so the lower layer's time is visible again. */
   dropLayer(layer: number, records: Iterable<RecordId> = this.#fieldTimes.keys()): void {
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      return;
+    }
     for (const id of records) {
       const fields = this.#fieldTimes.get(id);
       if (fields === undefined) continue;

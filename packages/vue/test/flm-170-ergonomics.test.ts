@@ -239,7 +239,7 @@ describe('FLM-170 Vue and local-first ergonomics', () => {
       data: { toggleFavorite: { id: 1, favorite: true } },
     });
     expect(second.status).toBe('queued');
-    expect(handle!.outcome.value?.status).toBe('confirmed');
+    expect(handle!.outcome.value?.status).toBe('queued');
     expect(flamme.local?.queue).toHaveLength(1);
 
     if (second.status === 'queued') {

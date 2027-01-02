@@ -40,6 +40,9 @@ declare const FLAMME_CAP_SCALARS: boolean | undefined;
 declare const FLAMME_CAP_REFETCH: boolean | undefined;
 declare const FLAMME_CAP_FRAGMENT_ALIASES: boolean | undefined;
 declare const FLAMME_CAP_ABSTRACT: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
+declare const FLAMME_CAP_OPTIMISTIC_LAYERS: boolean | undefined;
+declare const FLAMME_CAP_EMBEDDED_MERGE: boolean | undefined;
 
 const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
 const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
@@ -51,6 +54,13 @@ const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME
 const CAP_FRAGMENT_ALIASES: boolean =
   typeof FLAMME_CAP_FRAGMENT_ALIASES === 'undefined' || FLAMME_CAP_FRAGMENT_ALIASES;
 const CAP_ABSTRACT: boolean = typeof FLAMME_CAP_ABSTRACT === 'undefined' || FLAMME_CAP_ABSTRACT;
+const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
+const CAP_OPTIMISTIC_LAYERS: boolean =
+  typeof FLAMME_CAP_OPTIMISTIC_LAYERS === 'undefined' || FLAMME_CAP_OPTIMISTIC_LAYERS;
+const CAP_EMBEDDED_MERGE: boolean =
+  typeof FLAMME_CAP_EMBEDDED_MERGE === 'undefined' || FLAMME_CAP_EMBEDDED_MERGE;
+const CAP_INLINE: boolean = CAP_EMBEDDED_MERGE || CAP_ABSTRACT;
+const CAP_COMPLEX_MASK: boolean = CAP_FRAGMENTS || CAP_LISTS || CAP_PAGINATE;
 
 /** The mutable state of one read, including how to collect dependencies. */
 interface ReadState {
@@ -233,8 +243,11 @@ function hasHiddenOrFragments(selection: SubscriptionSelection): boolean {
     return cached;
   }
   let result =
-    (selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) ||
-    (CAP_FRAGMENT_ALIASES &&
+    (CAP_FRAGMENTS &&
+      selection.fragments !== undefined &&
+      Object.keys(selection.fragments).length > 0) ||
+    (CAP_FRAGMENTS &&
+      CAP_FRAGMENT_ALIASES &&
       selection.fragmentAliases !== undefined &&
       Object.keys(selection.fragmentAliases).length > 0);
   if (!result && selection.fields !== undefined) {
@@ -762,6 +775,7 @@ function readRecord(
       : state.context.storage.hasRecord(recordId, state.top);
   if (!hasRecord) {
     if (
+      CAP_OPTIMISTIC_LAYERS &&
       baseLayer === undefined &&
       !state.optimisticTouched &&
       recordId !== '_ROOT_' &&
@@ -777,6 +791,7 @@ function readRecord(
     return { value: null, cascaded: false };
   }
   if (
+    CAP_OPTIMISTIC_LAYERS &&
     baseLayer === undefined &&
     !state.optimisticTouched &&
     recordId !== '_ROOT_' &&
@@ -796,13 +811,13 @@ function readRecord(
 
   const fields = selection.fields;
   const plan =
-    state.mask && state.checkFetch
+    CAP_COMPLEX_MASK && state.mask && state.checkFetch
       ? state.lastPlanSelection === selection
         ? state.lastPlan
         : loadStatePlan(state, selection)
       : undefined;
   const spreadsCovered = state.lastSpreadsCovered;
-  const checkComplexMasked = plan !== undefined && plan.hasComplexMasked;
+  const checkComplexMasked = CAP_COMPLEX_MASK && plan !== undefined && plan.hasComplexMasked;
   if (selection.scalarKeys !== undefined && stepsHere !== 1) {
     for (const key of selection.scalarKeys) {
       if (state.mask && fields![key]!.visible !== true) {
@@ -857,13 +872,30 @@ function readRecord(
       }
       const spec = fields[name]!;
       if (state.mask && spec.visible !== true) {
-        if (
-          checkComplexMasked &&
+        if (CAP_COMPLEX_MASK) {
+          if (
+            checkComplexMasked &&
+            !state.fetchPartial &&
+            name !== '__typename' &&
+            !isPlainMaskedField(spec) &&
+            isIncluded(spec, state.variables) &&
+            !checkFieldComplete(
+              state.context,
+              spec,
+              recordId,
+              state.variables,
+              state.top,
+              stepsHere,
+            )
+          ) {
+            state.fetchPartial = true;
+          }
+        } else if (
+          state.checkFetch &&
           !state.fetchPartial &&
           name !== '__typename' &&
-          !isPlainMaskedField(spec) &&
           isIncluded(spec, state.variables) &&
-          !checkFieldComplete(state.context, spec, recordId, state.variables, state.top, stepsHere)
+          !state.context.storage.has(recordId, evaluateKey(spec.keyRaw, state.variables), state.top)
         ) {
           state.fetchPartial = true;
         }
@@ -964,6 +996,7 @@ function readRecord(
   }
 
   if (
+    CAP_FRAGMENTS &&
     state.mask &&
     selection.fragments !== undefined &&
     Object.keys(selection.fragments).length > 0
@@ -979,7 +1012,12 @@ function readRecord(
     );
     found += 1;
   }
-  if (CAP_FRAGMENT_ALIASES && state.mask && selection.fragmentAliases !== undefined) {
+  if (
+    CAP_FRAGMENTS &&
+    CAP_FRAGMENT_ALIASES &&
+    state.mask &&
+    selection.fragmentAliases !== undefined
+  ) {
     const occurrence =
       !CAP_DEFER || state.deferredRequestId === undefined
         ? undefined
@@ -997,9 +1035,9 @@ function readRecord(
     }
   }
 
-  if (CAP_REFETCH && state.includeFragments) {
+  if (CAP_FRAGMENTS && CAP_REFETCH && state.includeFragments) {
     walkSpreadFragments(state, selection, recordId);
-  } else if (plan !== undefined && !state.fetchPartial && !state.partial) {
+  } else if (CAP_COMPLEX_MASK && plan !== undefined && !state.fetchPartial && !state.partial) {
     const plainKeys = plan.plainMaskedKeys;
     if ((selection.scalarKeys === undefined || stepsHere === 1) && plainKeys.length > 0) {
       if (baseLayer !== undefined) {
@@ -1027,6 +1065,7 @@ function readRecord(
       }
     }
     if (
+      CAP_FRAGMENTS &&
       !state.fetchPartial &&
       !spreadsCovered &&
       !checkSpreadsComplete(
@@ -1191,7 +1230,7 @@ function readField(
 
   if (!resolved.link) {
     const value = resolved.value;
-    if (!hasComposite) {
+    if (!hasComposite || !CAP_INLINE) {
       return { missing: false, value: unmarshalField(state, spec, value, previous) };
     }
     return readInline(state, spec, value, recordId, previous);
@@ -1257,7 +1296,9 @@ function readElementArray(
     const read =
       typeof entry === 'string'
         ? readRecord(state, selectionFor(state, spec, entry), entry, previousValue(previous, index))
-        : readInline(state, spec, entry, ownerRecordId, previousValue(previous, index));
+        : CAP_INLINE
+          ? readInline(state, spec, entry, ownerRecordId, previousValue(previous, index))
+          : { value: null, cascaded: false };
     if (CAP_DEFER && state.deferredRequestId !== undefined) {
       state.path.pop();
     }
@@ -1366,15 +1407,17 @@ function readInlineObject(
         !state.fetchPartial &&
         name !== '__typename' &&
         isIncluded(spec, state.variables) &&
-        !checkInlineFieldComplete(
-          state.context,
-          name,
-          spec,
-          value,
-          state.variables,
-          state.top,
-          stepsHere,
-        )
+        (CAP_COMPLEX_MASK
+          ? !checkInlineFieldComplete(
+              state.context,
+              name,
+              spec,
+              value,
+              state.variables,
+              state.top,
+              stepsHere,
+            )
+          : !(name in value))
       ) {
         state.fetchPartial = true;
       }

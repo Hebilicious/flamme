@@ -587,9 +587,9 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
         [
           'export const runtimeCapabilities = {',
           '  abstract: false, defer: false, directives: false, embeddedMerge: false,',
-          '  fragmentAliases: false, lists: false, loading: false, optimistic: false,',
-          '  paginate: false, refetch: false, required: false, scalars: false,',
-          '  subscriptions: false, uploads: false,',
+          '  fragmentAliases: false, fragments: false, lists: false, loading: false,',
+          '  multiClient: false, optimistic: false, paginate: false, refetch: false,',
+          '  required: false, scalars: false, subscriptions: false, uploads: false,',
           '} as const;',
         ].join('\n'),
       ],
@@ -782,4 +782,103 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
       });
     });
   }, 30_000);
+
+  it('FLM-319: ships <= 20 kB gz combined eager runtime+vue for a normalized query+mutation SPA and restores polling/optimistic on demand', async () => {
+    await withProdDir('flamme-flm319-wave2-spa-', async (dir) => {
+      const stats = await buildSpaFixture({
+        dir,
+        writeOutput: true,
+        splitRuntimeVue: true,
+        files: {
+          'schema.graphql': BASE_SCHEMA,
+          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+          'src/RenameUser.gql':
+            'mutation RenameUser($id: ID!, $name: String!) { renameUser(id: $id, name: $name) { id name } }\n',
+          'src/main.ts': [
+            "import { createApp, h } from 'vue';",
+            "import { createFetchTransport } from '@flamme-graphql/runtime';",
+            "import { createFlamme, useMutation, useQuery } from '@flamme-graphql/vue';",
+            "import { cacheKeys, cacheMerge, defaultKeys, snapshotScope } from 'virtual:flamme/runtime';",
+            "import UserQuery from './UserQuery.gql';",
+            "import RenameUser from './RenameUser.gql';",
+            'export async function boot(fetchImpl?: typeof fetch) {',
+            '  const flammeApp = createFlamme({',
+            "    fetch: createFetchTransport({ url: '/graphql', ...(fetchImpl ? { fetch: fetchImpl } : {}) }),",
+            '    keys: cacheKeys,',
+            '    mergeTypes: cacheMerge,',
+            '    defaultKeys,',
+            '    scope: snapshotScope,',
+            '  });',
+            "  await flammeApp.client.query(UserQuery, { variables: { id: '1' } });",
+            "  await flammeApp.client.mutate(RenameUser, { variables: { id: '1', name: 'Grace' } });",
+            '  const app = createApp({',
+            '    setup() {',
+            "      const q = useQuery(UserQuery, () => ({ id: '1' }), { policy: 'CacheOnly' });",
+            '      const m = useMutation(RenameUser);',
+            "      return () => h('div', [q.data.value?.user?.name ?? 'missing', String(m.fetching.value)]);",
+            '    },',
+            '  });',
+            '  app.use(flammeApp.plugin);',
+            '  return { app, dispose: () => flammeApp.dispose() };',
+            '}',
+          ].join('\n'),
+        },
+      });
+
+      expect(stats.runtimeVueGzipBytes).toBeGreaterThan(0);
+      expect(stats.runtimeVueGzipBytes).toBeLessThanOrEqual(20 * 1024);
+      expect(stats.eagerModules.get('packages/runtime/src/fragment-status.ts') ?? 0).toBe(0);
+      expect(stats.eagerModules.get('packages/runtime/src/plugins/fragment.ts') ?? 0).toBe(0);
+      expect(stats.eagerModules.get('packages/vue/src/refresh.ts') ?? 0).toBe(0);
+
+      const mod: unknown = await import(pathToFileURL(stats.entryFile).href);
+      const booted = await callProbe(mod, 'boot', async (_input: unknown, init?: RequestInit) => {
+        const body = typeof init?.body === 'string' ? init.body : '';
+        if (body.includes('RenameUser')) {
+          return new Response(
+            JSON.stringify({ data: { renameUser: { id: '1', name: 'Grace' } } }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return mockSpaFetch();
+      });
+      if (typeof booted !== 'object' || booted === null) {
+        throw new Error('Expected boot() to return { app, dispose }');
+      }
+      const app: unknown = Reflect.get(booted, 'app');
+      const dispose: unknown = Reflect.get(booted, 'dispose');
+      if (!isRenderableApp(app) || typeof dispose !== 'function') {
+        throw new Error('Expected renderable Vue app and dispose()');
+      }
+      try {
+        expect(await renderToString(app)).toContain('Grace');
+      } finally {
+        Reflect.apply(dispose, undefined, []);
+      }
+    });
+
+    await withProdDir('flamme-flm319-poll-restore-', async (dir) => {
+      const stats = await buildSpaFixture({
+        dir,
+        writeOutput: true,
+        splitRuntimeVue: true,
+        files: {
+          'schema.graphql': BASE_SCHEMA,
+          'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }\n',
+          'src/main.ts': [
+            "import { createApp, h } from 'vue';",
+            "import { createFetchTransport } from '@flamme-graphql/runtime';",
+            "import { createFlamme, useQuery } from '@flamme-graphql/vue';",
+            "import { cacheKeys } from 'virtual:flamme/runtime';",
+            "import UserQuery from './UserQuery.gql';",
+            'export function boot() {',
+            "  const f = createFlamme({ fetch: createFetchTransport({ url: '/graphql' }), keys: cacheKeys });",
+            "  return createApp({ setup() { const q = useQuery(UserQuery, () => ({ id: '1' }), { pollInterval: 5000 }); return () => h('div', q.data.value?.user?.name); } }).use(f.plugin);",
+            '}',
+          ].join('\n'),
+        },
+      });
+      expect(stats.eagerModules.get('packages/vue/src/refresh.ts') ?? 0).toBeGreaterThan(0);
+    });
+  }, 60_000);
 });

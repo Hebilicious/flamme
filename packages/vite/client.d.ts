@@ -14,8 +14,10 @@ declare module 'virtual:flamme/runtime' {
     readonly directives: boolean;
     readonly embeddedMerge: boolean;
     readonly fragmentAliases: boolean;
+    readonly fragments: boolean;
     readonly lists: boolean;
     readonly loading: boolean;
+    readonly multiClient: boolean;
     readonly optimistic: boolean;
     readonly paginate: boolean;
     readonly refetch: boolean;

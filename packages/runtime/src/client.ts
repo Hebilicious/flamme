@@ -73,6 +73,10 @@ const DEV: boolean =
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
 
+const BROWSER_PROD: boolean =
+  (import.meta as ViteImportMeta).env?.PROD === true &&
+  (import.meta as ViteImportMeta).env?.SSR === false;
+
 declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
 declare const FLAMME_CAP_LOADING: boolean | undefined;
 declare const FLAMME_CAP_DEFER: boolean | undefined;
@@ -81,6 +85,7 @@ declare const FLAMME_CAP_REFETCH: boolean | undefined;
 declare const FLAMME_CAP_SUBSCRIPTIONS: boolean | undefined;
 declare const FLAMME_CAP_WINDOW_REFETCH: boolean | undefined;
 declare const FLAMME_CAP_APQ: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
 
 const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
 const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
@@ -92,6 +97,7 @@ const CAP_SUBSCRIPTIONS: boolean =
 const CAP_WINDOW_REFETCH: boolean =
   typeof FLAMME_CAP_WINDOW_REFETCH === 'undefined' || FLAMME_CAP_WINDOW_REFETCH;
 const CAP_APQ: boolean = typeof FLAMME_CAP_APQ === 'undefined' || FLAMME_CAP_APQ;
+const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
 
 const IDLE_FRAGMENT_DEFERRED: FragmentDeferredSnapshot = /* @__PURE__ */ Object.freeze({
   deferred: NO_DEFERRED,
@@ -265,7 +271,7 @@ export class CoreClient {
     const stores = new Set<DocumentStore>();
     const cleanups = new Set<() => void>();
     const storePolicies = new WeakMap<DocumentStore, StoreRefetchPolicy>();
-    const fragmentStatus = new FragmentStatusTracker();
+    const fragmentStatus = CAP_FRAGMENTS ? new FragmentStatusTracker() : null;
     const windowRefetch = CAP_WINDOW_REFETCH
       ? (capabilities.windowRefetch?.create({
           client: this,
@@ -288,7 +294,9 @@ export class CoreClient {
       if (CAP_REFETCH) {
         capabilities.refetch?.reset(this);
       }
-      fragmentStatus.clear();
+      if (CAP_FRAGMENTS) {
+        fragmentStatus?.clear();
+      }
       if (CAP_DEFER) {
         capabilities.clientDefer?.clear(this);
       }
@@ -428,6 +436,7 @@ export class CoreClient {
     assertAlive(this, 'mutate');
     const variables = options.variables ?? {};
     if (
+      !BROWSER_PROD &&
       options.optimistic === undefined &&
       options.signal === undefined &&
       options.context === undefined &&
@@ -491,6 +500,9 @@ export class CoreClient {
     artifact: Artifact<'fragment', TData, unknown, TKey>,
     reference: FragmentReference | TKey | null | undefined,
   ): QueryResult<TData> {
+    if (!CAP_FRAGMENTS) {
+      return emptyResult<TData>(null);
+    }
     assertAlive(this, 'readFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
     const resolved = resolveFragmentReference(artifact, reference);
@@ -506,6 +518,9 @@ export class CoreClient {
     reference: FragmentReference | TKey | RecordId | null | undefined,
     data: Partial<TData> | Readonly<Record<string, unknown>>,
   ): void {
+    if (!CAP_FRAGMENTS) {
+      return;
+    }
     assertAlive(this, 'writeFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
     const resolved =
@@ -526,6 +541,9 @@ export class CoreClient {
     reference: FragmentReference | TKey | null | undefined,
     listener: (result: QueryResult<TData>) => void,
   ): () => void {
+    if (!CAP_FRAGMENTS) {
+      return () => {};
+    }
     assertAlive(this, 'subscribeFragment');
     this.cache.registerFragment(artifact.name, artifact.selection);
     const resolved = resolveFragmentReference(artifact, reference);
@@ -563,32 +581,17 @@ export class CoreClient {
   }
 
   /** Reads the current in-flight pending and settled error state for one fragment reference. */
-  fragmentStatus(
+  declare fragmentStatus: (
     fragmentName: string,
     reference: FragmentReference | null | undefined,
-  ): FragmentStatus {
-    assertAlive(this, 'fragmentStatus');
-    return internalsOf(this, 'fragmentStatus').fragmentStatus.status(
-      fragmentName,
-      reference,
-      this.cache,
-    );
-  }
+  ) => FragmentStatus;
 
   /** Subscribes to in-flight pending and settled error changes for one fragment reference. */
-  subscribeFragmentStatus(
+  declare subscribeFragmentStatus: (
     fragmentName: string,
     reference: FragmentReference,
     listener: (status: FragmentStatus) => void,
-  ): () => void {
-    assertAlive(this, 'subscribeFragmentStatus');
-    return internalsOf(this, 'subscribeFragmentStatus').fragmentStatus.subscribe(
-      fragmentName,
-      reference,
-      listener,
-      this.cache,
-    );
-  }
+  ) => () => void;
 
   /** Reads per-occurrence deferred state (`deferred`, `hasNext`, `errors`) for a fragment. */
   fragmentDeferredState(
@@ -806,7 +809,9 @@ export class CoreClient {
     if (CAP_WINDOW_REFETCH) {
       internals.windowRefetch?.dispose();
     }
-    internals.fragmentStatus.clear();
+    if (CAP_FRAGMENTS) {
+      internals.fragmentStatus?.clear();
+    }
     if (CAP_DEFER) {
       internals.capabilities.clientDefer?.dispose(this);
     }
@@ -835,6 +840,37 @@ export class CoreClient {
       throw failure;
     }
   }
+}
+
+if (CAP_FRAGMENTS) {
+  Object.assign(CoreClient.prototype, {
+    fragmentStatus(
+      this: CoreClient,
+      fragmentName: string,
+      reference: FragmentReference | null | undefined,
+    ): FragmentStatus {
+      assertAlive(this, 'fragmentStatus');
+      return internalsOf(this, 'fragmentStatus').fragmentStatus!.status(
+        fragmentName,
+        reference,
+        this.cache,
+      );
+    },
+    subscribeFragmentStatus(
+      this: CoreClient,
+      fragmentName: string,
+      reference: FragmentReference,
+      listener: (status: FragmentStatus) => void,
+    ): () => void {
+      assertAlive(this, 'subscribeFragmentStatus');
+      return internalsOf(this, 'subscribeFragmentStatus').fragmentStatus!.subscribe(
+        fragmentName,
+        reference,
+        listener,
+        this.cache,
+      );
+    },
+  });
 }
 
 if (CAP_SUBSCRIPTIONS) {
@@ -1236,7 +1272,7 @@ interface ClientInternals {
   readonly cleanups: Set<() => void>;
   readonly storePolicies: WeakMap<DocumentStore, StoreRefetchPolicy>;
   readonly windowRefetch: WindowRefetchCoordinator | null;
-  readonly fragmentStatus: FragmentStatusTracker;
+  readonly fragmentStatus: FragmentStatusTracker | null;
   readonly capabilities: ResolvedRuntimeCapabilities;
   disposed: boolean;
 }
@@ -1322,7 +1358,7 @@ export function pluginsFor(client: CoreClient, kind: ArtifactKind): readonly Cli
   let kindPlug: ClientPlugin;
   if (kind === 'mutation') {
     kindPlug = mutationPlugin();
-  } else if (kind === 'fragment') {
+  } else if (CAP_FRAGMENTS && kind === 'fragment') {
     kindPlug = fragmentPlugin();
   } else if (kind === 'subscription') {
     const subCap = CAP_SUBSCRIPTIONS ? clientCapabilitiesOf(client).subscriptions : null;
@@ -1463,9 +1499,9 @@ export function lifecycleFor<TData>(
   });
 }
 
-/** Returns this client's per-fragment request/error tracker. */
-export function clientFragmentStatus(client: CoreClient): FragmentStatusTracker {
-  return internalsOf(client, 'fragmentStatus').fragmentStatus;
+/** Returns this client's per-fragment request/error tracker, or `null` when fragments are pruned. */
+export function clientFragmentStatus(client: CoreClient): FragmentStatusTracker | null {
+  return CAP_FRAGMENTS ? internalsOf(client, 'fragmentStatus').fragmentStatus : null;
 }
 
 function queryOptionsOf(options: QueryOptions): QueryOptions {

@@ -388,4 +388,78 @@ describe('useMutation', () => {
     });
     wrapper.unmount();
   });
+
+  it('enforces latest-call-wins so an older settling remote mutation cannot overwrite a newer call data or errors', async () => {
+    const resolvers = new Map<
+      number,
+      {
+        readonly resolve: (value: TransportResponse) => void;
+        readonly reject: (reason: unknown) => void;
+      }
+    >();
+    const arrived = new Map<number, () => void>();
+    const waitForRequest = (id: number): Promise<void> =>
+      resolvers.has(id)
+        ? Promise.resolve()
+        : new Promise<void>((done) => {
+            arrived.set(id, done);
+          });
+    const client = createClient({
+      fetch: (request) =>
+        new Promise<TransportResponse>((resolve, reject) => {
+          const id = Number(request.variables['id']);
+          resolvers.set(id, { resolve, reject });
+          arrived.get(id)?.();
+        }),
+      keys: { Species: ['id'] },
+    });
+    const plugin = createFlamme({ client }).plugin;
+    const wrapper = mount(FavoriteButton, { global: { plugins: [plugin] } });
+    const handle = wrapper.vm.handle;
+
+    const first = handle.mutateOutcome({ variables: { id: 1 }, throwOnError: false });
+    const second = handle.mutateOutcome({ variables: { id: 2 }, throwOnError: false });
+    expect(handle.fetching.value).toBe(true);
+    await Promise.all([waitForRequest(1), waitForRequest(2)]);
+
+    resolvers.get(2)!.resolve({
+      data: { toggleFavorite: { __typename: 'Species', id: 2, favorite: true } },
+    });
+    const secondOutcome = await second;
+    expect(secondOutcome).toEqual({
+      status: 'confirmed',
+      data: { toggleFavorite: { id: 2, favorite: true } },
+    });
+    expect(handle.data.value).toEqual({ toggleFavorite: { id: 2, favorite: true } });
+    expect(handle.errors.value).toBeNull();
+    expect(handle.fetching.value).toBe(true);
+
+    resolvers.get(1)!.reject(new Error('stale failure'));
+    const firstOutcome = await first;
+    expect(firstOutcome.status).toBe('failed');
+    expect(handle.data.value).toEqual({ toggleFavorite: { id: 2, favorite: true } });
+    expect(handle.errors.value).toBeNull();
+    expect(handle.fetching.value).toBe(false);
+
+    const third = handle.mutateOutcome({ variables: { id: 3 }, throwOnError: false });
+    const fourth = handle.mutateOutcome({ variables: { id: 4 }, throwOnError: false });
+    await Promise.all([waitForRequest(3), waitForRequest(4)]);
+    resolvers.get(4)!.resolve({ data: null, errors: [{ message: 'newer error' }] });
+    await fourth;
+    expect(handle.errors.value).toEqual([{ message: 'newer error' }]);
+    expect(handle.data.value).toBeNull();
+
+    resolvers.get(3)!.resolve({
+      data: { toggleFavorite: { __typename: 'Species', id: 3, favorite: false } },
+    });
+    const thirdOutcome = await third;
+    expect(thirdOutcome).toEqual({
+      status: 'confirmed',
+      data: { toggleFavorite: { id: 3, favorite: false } },
+    });
+    expect(handle.errors.value).toEqual([{ message: 'newer error' }]);
+    expect(handle.data.value).toBeNull();
+    expect(handle.fetching.value).toBe(false);
+    wrapper.unmount();
+  });
 });

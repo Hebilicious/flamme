@@ -3632,7 +3632,7 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
     })
 }
 
-/// Compiler-detected runtime capability flags for a compiled project (`FLM-316`).
+/// Compiler-detected runtime capability flags for a compiled project (`FLM-316`, `FLM-319`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ProjectRuntimeCapabilities {
     /// At least one selection uses abstract types (interfaces/unions or `abstractFields`).
@@ -3645,10 +3645,14 @@ pub struct ProjectRuntimeCapabilities {
     pub embedded_merge: bool,
     /// At least one selection uses `@as` fragment aliases.
     pub fragment_aliases: bool,
+    /// At least one document defines or spreads a fragment.
+    pub fragments: bool,
     /// At least one document declares or mutates a `@list` field.
     pub lists: bool,
     /// At least one document uses `@loading`.
     pub loading: bool,
+    /// Project compiles as part of a multi-client configuration (`config.clients`).
+    pub multi_client: bool,
     /// At least one document uses `@optimisticKey`.
     pub optimistic: bool,
     /// At least one document uses `@paginate`.
@@ -3682,6 +3686,7 @@ fn scan_selection_capabilities(
     }
     if !selection.fragment_aliases.is_empty() {
         caps.fragment_aliases = true;
+        caps.fragments = true;
         for alias in selection.fragment_aliases.values() {
             if alias.loading == Some(true) {
                 caps.loading = true;
@@ -3694,6 +3699,9 @@ fn scan_selection_capabilities(
                 caps.directives = true;
             }
         }
+    }
+    if !selection.fragments.is_empty() {
+        caps.fragments = true;
     }
     for fragment in selection.fragments.values() {
         if fragment.loading == Some(true) {
@@ -3769,11 +3777,15 @@ pub fn detect_runtime_capabilities(
     config: &RustConfig,
 ) -> ProjectRuntimeCapabilities {
     let mut caps = ProjectRuntimeCapabilities {
+        multi_client: config.client.is_some(),
         scalars: config.scalars.values().any(has_runtime_codec),
         embedded_merge: config.types.values().any(|entry| entry.merge == Some(true)),
         ..Default::default()
     };
     for document in documents {
+        if document.kind == ArtifactKind::Fragment || !document.fragment_selections.is_empty() {
+            caps.fragments = true;
+        }
         if document.kind == ArtifactKind::Subscription {
             caps.subscriptions = true;
         }
@@ -4011,8 +4023,10 @@ pub fn emit_runtime_index_for_documents(
     lines.push(format!("  directives: {},", caps.directives));
     lines.push(format!("  embeddedMerge: {},", caps.embedded_merge));
     lines.push(format!("  fragmentAliases: {},", caps.fragment_aliases));
+    lines.push(format!("  fragments: {},", caps.fragments));
     lines.push(format!("  lists: {},", caps.lists));
     lines.push(format!("  loading: {},", caps.loading));
+    lines.push(format!("  multiClient: {},", caps.multi_client));
     lines.push(format!("  optimistic: {},", caps.optimistic));
     lines.push(format!("  paginate: {},", caps.paginate));
     lines.push(format!("  refetch: {},", caps.refetch));

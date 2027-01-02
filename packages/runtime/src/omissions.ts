@@ -17,6 +17,7 @@ declare const FLAMME_CAP_LISTS: boolean | undefined;
 declare const FLAMME_CAP_PAGINATE: boolean | undefined;
 declare const FLAMME_CAP_FRAGMENT_ALIASES: boolean | undefined;
 declare const FLAMME_CAP_ABSTRACT: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
 
 const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
 const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
@@ -24,6 +25,7 @@ const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAM
 const CAP_FRAGMENT_ALIASES: boolean =
   typeof FLAMME_CAP_FRAGMENT_ALIASES === 'undefined' || FLAMME_CAP_FRAGMENT_ALIASES;
 const CAP_ABSTRACT: boolean = typeof FLAMME_CAP_ABSTRACT === 'undefined' || FLAMME_CAP_ABSTRACT;
+const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
 
 /** Builds the synthetic error emitted when the server omits a requested field from `data`. */
 export function omittedFieldError(path: readonly (string | number)[]): GraphQLResponseError {
@@ -175,7 +177,7 @@ export function detectPayloadOmissions(
       }
     }
 
-    if (fragments === undefined) {
+    if (!CAP_FRAGMENTS || fragments === undefined) {
       return;
     }
 

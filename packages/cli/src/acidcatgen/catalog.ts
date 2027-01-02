@@ -160,6 +160,59 @@ const $def_ArtifactKind = {
   ]
 } as const;
 
+const $def_CapabilityAttribution = {
+  "additionalProperties": false,
+  "properties": {
+    "document": {
+      "type": "string"
+    },
+    "file": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "compiler",
+        "config",
+        "source",
+        "dependency"
+      ]
+    }
+  },
+  "required": [
+    "source",
+    "file",
+    "reason"
+  ],
+  "type": "object"
+} as const;
+
+const $def_CapabilityInspectionEntry = {
+  "additionalProperties": false,
+  "properties": {
+    "capability": {
+      "type": "string"
+    },
+    "cause": {
+      "$ref": "#/$defs/CapabilityAttribution"
+    },
+    "define": {
+      "type": "string"
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "capability",
+    "define",
+    "enabled"
+  ],
+  "type": "object"
+} as const;
+
 const $def_CardinalityBound = {
   "additionalProperties": false,
   "properties": {
@@ -1670,6 +1723,8 @@ export const $defs = {
   "AffectedSourceSite": $def_AffectedSourceSite,
   "AppliedFix": $def_AppliedFix,
   "ArtifactKind": $def_ArtifactKind,
+  "CapabilityAttribution": $def_CapabilityAttribution,
+  "CapabilityInspectionEntry": $def_CapabilityInspectionEntry,
   "CardinalityBound": $def_CardinalityBound,
   "CardinalityEntry": $def_CardinalityEntry,
   "CompileFailed": $def_CompileFailed,
@@ -1868,6 +1923,74 @@ function checkArtifactKind(value: unknown, path: Path, issues: Issues): value is
   return issues.length === count;
 }
 export const ArtifactKind = standard(checkArtifactKind, { "$ref":"#/$defs/ArtifactKind", $defs: { "ArtifactKind": $def_ArtifactKind } });
+
+export type CapabilityAttribution = { readonly "document"?: string; readonly "file": string; readonly "reason": string; readonly "source": "compiler" | "config" | "source" | "dependency" };
+function checkCapabilityAttribution(value: unknown, path: Path, issues: Issues): value is CapabilityAttribution {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "source")) report(issues, path, "must have the property \"source\"");
+    if (!Object.hasOwn(value, "file")) report(issues, path, "must have the property \"file\"");
+    if (!Object.hasOwn(value, "reason")) report(issues, path, "must have the property \"reason\"");
+    if (Object.hasOwn(value, "document")) {
+      const value1 = value["document"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "document"], "must be a string");
+    }
+    if (Object.hasOwn(value, "file")) {
+      const value2 = value["file"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "file"], "must be a string");
+    }
+    if (Object.hasOwn(value, "reason")) {
+      const value3 = value["reason"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "reason"], "must be a string");
+    }
+    if (Object.hasOwn(value, "source")) {
+      const value4 = value["source"];
+      if (!(value4 === "compiler" || value4 === "config" || value4 === "source" || value4 === "dependency")) report(issues, [...path, "source"], "must be one of \"compiler\", \"config\", \"source\", \"dependency\"");
+    }
+    for (const key5 of Object.keys(value)) {
+      if (!(["document","file","reason","source"].includes(key5))) {
+        report(issues, [...path, key5], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const CapabilityAttribution = standard(checkCapabilityAttribution, { "$ref":"#/$defs/CapabilityAttribution", $defs: { "CapabilityAttribution": $def_CapabilityAttribution } });
+
+export type CapabilityInspectionEntry = { readonly "capability": string; readonly "cause"?: CapabilityAttribution; readonly "define": string; readonly "enabled": boolean };
+function checkCapabilityInspectionEntry(value: unknown, path: Path, issues: Issues): value is CapabilityInspectionEntry {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "capability")) report(issues, path, "must have the property \"capability\"");
+    if (!Object.hasOwn(value, "define")) report(issues, path, "must have the property \"define\"");
+    if (!Object.hasOwn(value, "enabled")) report(issues, path, "must have the property \"enabled\"");
+    if (Object.hasOwn(value, "capability")) {
+      const value1 = value["capability"];
+      if (!(typeof value1 === "string")) report(issues, [...path, "capability"], "must be a string");
+    }
+    if (Object.hasOwn(value, "cause")) {
+      const value2 = value["cause"];
+      checkCapabilityAttribution(value2, [...path, "cause"], issues);
+    }
+    if (Object.hasOwn(value, "define")) {
+      const value3 = value["define"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "define"], "must be a string");
+    }
+    if (Object.hasOwn(value, "enabled")) {
+      const value4 = value["enabled"];
+      if (!(typeof value4 === "boolean")) report(issues, [...path, "enabled"], "must be a boolean");
+    }
+    for (const key5 of Object.keys(value)) {
+      if (!(["capability","cause","define","enabled"].includes(key5))) {
+        report(issues, [...path, key5], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const CapabilityInspectionEntry = standard(checkCapabilityInspectionEntry, { "$ref":"#/$defs/CapabilityInspectionEntry", $defs: { "CapabilityAttribution": $def_CapabilityAttribution, "CapabilityInspectionEntry": $def_CapabilityInspectionEntry } });
 
 export type CardinalityBound = { readonly "argument"?: string; readonly "kind": "literal" | "default" | "variable" | "unbounded"; readonly "value"?: number; readonly "variable"?: string };
 function checkCardinalityBound(value: unknown, path: Path, issues: Issues): value is CardinalityBound {
@@ -4659,6 +4782,103 @@ function checkProjectInitOutput(value: unknown, path: Path, issues: Issues): val
 }
 export const ProjectInitOutput = standard(checkProjectInitOutput, { "additionalProperties":false,"properties":{"changes":{"items":{"$ref":"#/$defs/InitChange"},"type":"array"},"dryRun":{"type":"boolean"}},"required":["dryRun","changes"],"type":"object", $defs: { "InitChange": $def_InitChange } });
 
+export type ProjectInspectInput = { readonly "capabilities"?: boolean; readonly "client"?: string; readonly "config"?: string };
+function checkProjectInspectInput(value: unknown, path: Path, issues: Issues): value is ProjectInspectInput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (Object.hasOwn(value, "capabilities")) {
+      const value1 = value["capabilities"];
+      if (!(typeof value1 === "boolean")) report(issues, [...path, "capabilities"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value2 = value["client"];
+      if (!(typeof value2 === "string")) report(issues, [...path, "client"], "must be a string");
+      if (typeof value2 === "string") {
+        if (Array.from(value2).length < 1) report(issues, [...path, "client"], "must have at least 1 characters");
+      }
+    }
+    if (Object.hasOwn(value, "config")) {
+      const value3 = value["config"];
+      if (!(typeof value3 === "string")) report(issues, [...path, "config"], "must be a string");
+      if (typeof value3 === "string") {
+        if (Array.from(value3).length < 1) report(issues, [...path, "config"], "must have at least 1 characters");
+      }
+    }
+    for (const key4 of Object.keys(value)) {
+      if (!(["capabilities","client","config"].includes(key4))) {
+        report(issues, [...path, key4], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ProjectInspectInput = standard(checkProjectInspectInput, {"additionalProperties":false,"properties":{"capabilities":{"description":"Report enabled and pruned FLAMME_CAP_* runtime capabilities with first-cause attribution.","type":"boolean"},"client":{"description":"Scope the command to one client of a multi-client project.","minLength":1,"type":"string"},"config":{"description":"Use an explicit config file instead of searching.","minLength":1,"type":"string"}},"type":"object"});
+
+export type ProjectInspectOutput = { readonly "capabilities": ReadonlyArray<CapabilityInspectionEntry>; readonly "client"?: string; readonly "diagnostics": ReadonlyArray<Diagnostic>; readonly "enabledCount": number; readonly "prunedCount": number; readonly "usesVirtualRuntime": boolean; readonly "virtualRuntimeFile"?: string };
+function checkProjectInspectOutput(value: unknown, path: Path, issues: Issues): value is ProjectInspectOutput {
+  const count = issues.length;
+  if (!isJsonObject(value)) report(issues, path, "must be an object");
+  if (isJsonObject(value)) {
+    if (!Object.hasOwn(value, "usesVirtualRuntime")) report(issues, path, "must have the property \"usesVirtualRuntime\"");
+    if (!Object.hasOwn(value, "enabledCount")) report(issues, path, "must have the property \"enabledCount\"");
+    if (!Object.hasOwn(value, "prunedCount")) report(issues, path, "must have the property \"prunedCount\"");
+    if (!Object.hasOwn(value, "capabilities")) report(issues, path, "must have the property \"capabilities\"");
+    if (!Object.hasOwn(value, "diagnostics")) report(issues, path, "must have the property \"diagnostics\"");
+    if (Object.hasOwn(value, "capabilities")) {
+      const value1 = value["capabilities"];
+      if (!Array.isArray(value1)) report(issues, [...path, "capabilities"], "must be an array");
+      if (Array.isArray(value1)) {
+        for (const [index2, item3] of value1.entries()) {
+          checkCapabilityInspectionEntry(item3, [...path, "capabilities", index2], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "client")) {
+      const value4 = value["client"];
+      if (!(typeof value4 === "string")) report(issues, [...path, "client"], "must be a string");
+    }
+    if (Object.hasOwn(value, "diagnostics")) {
+      const value5 = value["diagnostics"];
+      if (!Array.isArray(value5)) report(issues, [...path, "diagnostics"], "must be an array");
+      if (Array.isArray(value5)) {
+        for (const [index6, item7] of value5.entries()) {
+          checkDiagnostic(item7, [...path, "diagnostics", index6], issues);
+        }
+      }
+    }
+    if (Object.hasOwn(value, "enabledCount")) {
+      const value8 = value["enabledCount"];
+      if (!Number.isInteger(value8)) report(issues, [...path, "enabledCount"], "must be an integer");
+      if (typeof value8 === "number") {
+        if (value8 < 0) report(issues, [...path, "enabledCount"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "prunedCount")) {
+      const value9 = value["prunedCount"];
+      if (!Number.isInteger(value9)) report(issues, [...path, "prunedCount"], "must be an integer");
+      if (typeof value9 === "number") {
+        if (value9 < 0) report(issues, [...path, "prunedCount"], "must be at least 0");
+      }
+    }
+    if (Object.hasOwn(value, "usesVirtualRuntime")) {
+      const value10 = value["usesVirtualRuntime"];
+      if (!(typeof value10 === "boolean")) report(issues, [...path, "usesVirtualRuntime"], "must be a boolean");
+    }
+    if (Object.hasOwn(value, "virtualRuntimeFile")) {
+      const value11 = value["virtualRuntimeFile"];
+      if (!(typeof value11 === "string")) report(issues, [...path, "virtualRuntimeFile"], "must be a string");
+    }
+    for (const key12 of Object.keys(value)) {
+      if (!(["capabilities","client","diagnostics","enabledCount","prunedCount","usesVirtualRuntime","virtualRuntimeFile"].includes(key12))) {
+        report(issues, [...path, key12], "must not be present");
+      }
+    }
+  }
+  return issues.length === count;
+}
+export const ProjectInspectOutput = standard(checkProjectInspectOutput, { "additionalProperties":false,"properties":{"capabilities":{"items":{"$ref":"#/$defs/CapabilityInspectionEntry"},"type":"array"},"client":{"type":"string"},"diagnostics":{"items":{"$ref":"#/$defs/Diagnostic"},"type":"array"},"enabledCount":{"minimum":0,"type":"integer"},"prunedCount":{"minimum":0,"type":"integer"},"usesVirtualRuntime":{"type":"boolean"},"virtualRuntimeFile":{"type":"string"}},"required":["usesVirtualRuntime","enabledCount","prunedCount","capabilities","diagnostics"],"type":"object", $defs: { "CapabilityAttribution": $def_CapabilityAttribution, "CapabilityInspectionEntry": $def_CapabilityInspectionEntry, "Diagnostic": $def_Diagnostic } });
+
 export type ProjectTypecheckInput = { readonly "client"?: string; readonly "config"?: string; readonly "failOn"?: "error" | "warning"; readonly "includeKeys"?: boolean; readonly "noUnreadFields"?: boolean; readonly "project"?: ReadonlyArray<string>; readonly "unreadFieldsOnly"?: boolean };
 function checkProjectTypecheckInput(value: unknown, path: Path, issues: Issues): value is ProjectTypecheckInput {
   const count = issues.length;
@@ -5123,6 +5343,17 @@ export const projectInit = {
   failures: { "ConfigError": FailureConfigError },
 } as const;
 
+export const projectInspect = {
+  id: "project.inspect",
+  "description": "Inspect enabled and pruned compiler-detected runtime capabilities with first-cause file and directive attribution.",
+  "readOnly": true,
+  "idempotent": true,
+  "audience": ["cli","mcp"],
+  input: ProjectInspectInput,
+  output: ProjectInspectOutput,
+  failures: { "CompileFailed": FailureCompileFailed, "ConfigError": FailureConfigError, "SchemaError": FailureSchemaError },
+} as const;
+
 export const projectTypecheck = {
   id: "project.typecheck",
   "description": "Run TypeScript 7.1 --noEmit diagnostics and default-on FLM1079 unread-fragment-field warnings in one shared session.",
@@ -5157,7 +5388,7 @@ export const schemaUsage = {
 } as const;
 
 export const declarations = {
-  capabilities: [documentExplain, documentFixture, fragmentRefs, lspServe, mcpServe, operationsDiff, projectCheck, projectFix, projectGenerate, projectInit, projectTypecheck, schemaImpact, schemaUsage],
+  capabilities: [documentExplain, documentFixture, fragmentRefs, lspServe, mcpServe, operationsDiff, projectCheck, projectFix, projectGenerate, projectInit, projectInspect, projectTypecheck, schemaImpact, schemaUsage],
 } as const;
 
 export const application = {
@@ -5204,6 +5435,9 @@ export const application = {
             },
             "init": {
               "capability": "project.init"
+            },
+            "inspect": {
+              "capability": "project.inspect"
             },
             "lsp": {
               "capability": "lsp.serve"

@@ -26,6 +26,13 @@ import { useClientFor } from './client.js';
 import { asVariables, isRecord, LOCAL_KEY, localFirstKey } from './keys.js';
 import type { LocalError, LocalFirst, LocalMutationOutcome } from './local-types.js';
 
+declare const FLAMME_CAP_LOCAL: boolean | undefined;
+declare const FLAMME_CAP_MULTI_CLIENT: boolean | undefined;
+
+const CAP_LOCAL: boolean = typeof FLAMME_CAP_LOCAL === 'undefined' || FLAMME_CAP_LOCAL;
+const CAP_MULTI_CLIENT: boolean =
+  typeof FLAMME_CAP_MULTI_CLIENT === 'undefined' || FLAMME_CAP_MULTI_CLIENT;
+
 /** The recursive optional form of a mutation result, used for `optimistic` (§8.5). */
 export type DeepPartial<T> = T extends readonly (infer U)[]
   ? readonly DeepPartial<U>[]
@@ -197,40 +204,55 @@ export function useMutation<A extends Artifact<'mutation'>>(
 
   const client = useClientFor(artifact, mutationOptions?.client);
   const local =
-    mutationOptions?.local === false || mutationOptions?.client !== undefined
+    !CAP_LOCAL || mutationOptions?.local === false || mutationOptions?.client !== undefined
       ? null
-      : inject(artifact.client === undefined ? LOCAL_KEY : localFirstKey(artifact.client), null);
+      : inject(
+          !CAP_MULTI_CLIENT || artifact.client === undefined
+            ? LOCAL_KEY
+            : localFirstKey(artifact.client),
+          null,
+        );
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the phantom carriers are not reachable through the constraint, so the document is re-typed once here (the generated module performs the same narrow)
   const document = artifact as Artifact<'mutation', TData, TInput>;
   const errors = shallowRef<readonly GraphQLResponseError[] | null>(null);
   const data: ShallowRef<TData | null> = shallowRef<TData | null>(null);
   const outcome = shallowRef<MutationOutcome<TData> | null>(null);
   const inFlight = shallowRef(0);
+  let latestCallId = 0;
 
   /** The local-first call: the store queues the write and reports what became of it. */
   async function mutateLocally(
     store: LocalFirst,
     options: MutateOptions<TData, TInput> | undefined,
+    callId: number,
   ): Promise<MutationOutcome<TData>> {
     const optimistic = toOptimistic<TData>(options?.optimistic);
     const result: LocalMutationOutcome<TData> = await store.mutate<TData>(document, {
       variables: asVariables(options?.variables),
       ...(optimistic === undefined ? {} : { optimistic }),
     });
-    outcome.value = result;
     if (result.status === 'confirmed') {
-      errors.value = null;
-      data.value = result.data;
+      if (callId === latestCallId) {
+        outcome.value = result;
+        errors.value = null;
+        data.value = result.data;
+      }
       return result;
     }
     if (result.status === 'queued') {
-      errors.value = null;
-      data.value = null;
+      if (callId === latestCallId) {
+        outcome.value = result;
+        errors.value = null;
+        data.value = null;
+      }
       return result;
     }
     const reported = result.error.errors ?? [{ message: result.error.message }];
-    errors.value = reported;
-    data.value = null;
+    if (callId === latestCallId) {
+      outcome.value = result;
+      errors.value = reported;
+      data.value = null;
+    }
     if (options?.throwOnError === true) {
       throw result.error.errors ?? new Error(result.error.message);
     }
@@ -240,6 +262,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
   /** The plain §8.5 call, against the client's own cache and transport. */
   async function mutateRemotely(
     options: MutateOptions<TData, TInput> | undefined,
+    callId: number,
   ): Promise<MutationOutcome<TData>> {
     const optimistic = toOptimistic<TData>(options?.optimistic);
     const context = mergeContext(mutationOptions?.context, options?.context);
@@ -251,8 +274,10 @@ export function useMutation<A extends Artifact<'mutation'>>(
         ...(context === undefined ? {} : { context }),
         ...(headers === undefined ? {} : { headers }),
       });
-      errors.value = result.errors;
-      data.value = result.data;
+      if (callId === latestCallId) {
+        errors.value = result.errors;
+        data.value = result.data;
+      }
       if (result.data === null && result.errors !== null && result.errors.length > 0) {
         if (options?.throwOnError !== false) {
           const failure = result.errors.find((entry) => entry instanceof Error);
@@ -265,8 +290,10 @@ export function useMutation<A extends Artifact<'mutation'>>(
       const reported: readonly GraphQLResponseError[] = errorsOf(error) ?? [
         error instanceof Error ? error : { message: String(error) },
       ];
-      errors.value = reported;
-      data.value = null;
+      if (callId === latestCallId) {
+        errors.value = reported;
+        data.value = null;
+      }
       if (options?.throwOnError === false) {
         return {
           status: 'failed',
@@ -281,10 +308,13 @@ export function useMutation<A extends Artifact<'mutation'>>(
     ...args: MutateArgs<TData, TInput>
   ): Promise<MutationOutcome<TData>> {
     const options = args[0];
+    const callId = ++latestCallId;
     errors.value = null;
     inFlight.value += 1;
     try {
-      return local !== null ? await mutateLocally(local, options) : await mutateRemotely(options);
+      return CAP_LOCAL && local !== null
+        ? await mutateLocally(local, options, callId)
+        : await mutateRemotely(options, callId);
     } finally {
       inFlight.value -= 1;
     }
@@ -296,7 +326,7 @@ export function useMutation<A extends Artifact<'mutation'>>(
   }
 
   async function discard(entryId: string): Promise<void> {
-    if (local !== null) {
+    if (CAP_LOCAL && local !== null) {
       await local.discard(entryId);
     }
   }

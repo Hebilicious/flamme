@@ -14,6 +14,7 @@ import type {
 import type {
   DocumentFixtureOutput,
   OperationsDiffOutput,
+  ProjectInspectOutput,
   SchemaImpactOutput,
   SchemaUsageOutput,
 } from './acidcatgen/catalog.js';
@@ -392,5 +393,62 @@ export function formatFixture(report: DocumentFixtureOutput): readonly string[] 
       .split('\n')
       .map((row) => `  ${row}`),
   );
+  return lines;
+}
+
+/** Every line `flamme inspect --capabilities --human` prints for runtime capability attribution. */
+export function formatCapabilitiesInspection(report: ProjectInspectOutput): readonly string[] {
+  const lines: string[] = [
+    line(
+      'pruning',
+      report.usesVirtualRuntime
+        ? `active (${report.virtualRuntimeFile ?? 'virtual:flamme/runtime'})`
+        : 'inactive (no virtual:flamme/runtime or $flamme import detected)',
+    ),
+    line('enabled', String(report.enabledCount)),
+    line('pruned', String(report.prunedCount)),
+  ];
+  if (report.client !== undefined) {
+    lines.push(line('client', report.client));
+  }
+  const detected = report.capabilities.filter(
+    (entry) => entry.enabled && entry.cause !== undefined,
+  );
+  const enabledWithoutCause = report.capabilities.filter(
+    (entry) => entry.enabled && entry.cause === undefined,
+  );
+  const pruned = report.capabilities.filter((entry) => !entry.enabled);
+  lines.push('enabled capabilities:');
+  if (detected.length === 0 && (report.usesVirtualRuntime || enabledWithoutCause.length === 0)) {
+    lines.push('  (none)');
+  } else {
+    for (const entry of detected) {
+      const cause = entry.cause;
+      const where =
+        cause === undefined
+          ? ''
+          : `${cause.file}${cause.document === undefined ? '' : ` (${cause.document})`} — ${cause.reason}`;
+      lines.push(`  ${padColumn(entry.capability, 18)}${padColumn(entry.define, 28)}${where}`);
+    }
+    if (report.usesVirtualRuntime) {
+      for (const entry of enabledWithoutCause) {
+        lines.push(`  ${padColumn(entry.capability, 18)}${entry.define}`);
+      }
+    }
+  }
+  if (!report.usesVirtualRuntime && enabledWithoutCause.length > 0) {
+    lines.push('unused capabilities (not pruned while pruning is inactive):');
+    for (const entry of enabledWithoutCause) {
+      lines.push(`  ${padColumn(entry.capability, 18)}${entry.define}`);
+    }
+  }
+  lines.push('pruned capabilities:');
+  if (pruned.length === 0) {
+    lines.push(report.usesVirtualRuntime ? '  (none)' : '  (none — pruning inactive)');
+  } else {
+    for (const entry of pruned) {
+      lines.push(`  ${padColumn(entry.capability, 18)}${entry.define}`);
+    }
+  }
   return lines;
 }
