@@ -1,9 +1,0 @@
-{
-  "summary": "Inject missing leaf key fields into wire raw SDL and fragment _r chunks to match selection key injection.",
-  "kind": "fix",
-  "changes": {
-    "core": "patch",
-    "cli": "patch",
-    "tooling": "patch"
-  }
-}

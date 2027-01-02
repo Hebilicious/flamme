@@ -1,8 +1,0 @@
-{
-  "summary": "Skip unchanged Flamme query loaders on query-only router.replace and expose usePendingNavigation().",
-  "kind": "fix",
-  "changes": {
-    "router": "patch",
-    "tooling": "patch"
-  }
-}

@@ -1,7 +1,0 @@
-{
-  "kind": "fix",
-  "summary": "Type <fragment> blocks that pass fragment arguments or alias a spread with @as(name:): the Vue plugin dropped every type of such a block.",
-  "changes": {
-    "content-mapper": "patch"
-  }
-}

@@ -1,7 +1,0 @@
-{
-  "summary": "Add automated errors-sync staleness check verifying /errors catalog message templates against compiler and runtime sources, and fix drifted error templates.",
-  "kind": "improvement",
-  "changes": {
-    "tooling": "patch"
-  }
-}

@@ -1,7 +1,0 @@
-{
-  "kind": "improvement",
-  "summary": "Use AcidCat 0.57 to stop `flamme mcp` on interrupt. Update scripts from `flamme call` to `flamme callCapability` and from `flamme list` to `flamme listCatalog`.",
-  "changes": {
-    "cli": "minor"
-  }
-}

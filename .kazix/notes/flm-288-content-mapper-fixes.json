@@ -1,7 +1,0 @@
-{
-  "summary": "Deduplicate extend type members in __FlammeSchema and preserve disjoint union branches under @mask_disable.",
-  "kind": "fix",
-  "changes": {
-    "core": "patch"
-  }
-}

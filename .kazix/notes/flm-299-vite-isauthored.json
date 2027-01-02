@@ -1,7 +1,0 @@
-{
-  "summary": "Resolve sibling ../ document paths in Vite plugin isAuthored() so default exports work for sibling .graphql files.",
-  "kind": "fix",
-  "changes": {
-    "vite": "patch"
-  }
-}

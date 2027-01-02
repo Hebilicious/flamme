@@ -1,7 +1,0 @@
-{
-  "summary": "Re-export document types in ambient.d.ts and route JSON introspection schema declarations into .flamme/.",
-  "kind": "fix",
-  "changes": {
-    "core": "patch"
-  }
-}

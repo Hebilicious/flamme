@@ -1,7 +1,0 @@
-{
-  "summary": "Preserve loaded null scalar, list, and nested nullable field values in @loading views instead of replacing them with PendingValue.",
-  "kind": "fix",
-  "changes": {
-    "runtime": "patch"
-  }
-}

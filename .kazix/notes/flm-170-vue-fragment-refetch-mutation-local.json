@@ -1,8 +1,0 @@
-{
-  "summary": "Add useFragment().refetch() with abort-on-supersede and unmount cleanup, useMutation(artifact, { local: false }), per-call mutateOutcome() with explicit failed status and discard(entryId), and createFlamme({ mergeTypes }).",
-  "kind": "feature",
-  "changes": {
-    "vue": "minor",
-    "tooling": "patch"
-  }
-}

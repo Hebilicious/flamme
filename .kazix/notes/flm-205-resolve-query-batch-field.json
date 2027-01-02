@@ -1,9 +1,0 @@
-{
-  "summary": "Support batchField and batchArg on types.<T>.resolveQuery, match bulk MissingFieldBatcher results and errors by normalized entity key, and configure bulk resolution for Move and Ability in Pokédex.",
-  "kind": "feature",
-  "changes": {
-    "core": "minor",
-    "runtime": "patch",
-    "tooling": "patch"
-  }
-}

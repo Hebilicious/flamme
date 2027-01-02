@@ -1,8 +1,0 @@
-{
-  "summary": "Preserve NetworkError, HttpError, GraphQLHttpError, and plain Error instances with metadata in useMutation({ throwOnError: false }).",
-  "kind": "fix",
-  "changes": {
-    "vue": "patch",
-    "runtime": "patch"
-  }
-}

@@ -1,9 +1,0 @@
-{
-  "summary": "Add createSubscriptionRouter in @flamme-graphql/runtime and streamSubscriptionTransport in @flamme-graphql/effect for custom non-GraphQL WebSocket/SSE streams, and harden Client.subscribe disposal and subscriptionPlugin clearData() restarts.",
-  "kind": "feature",
-  "changes": {
-    "runtime": "minor",
-    "effect": "minor",
-    "tooling": "patch"
-  }
-}

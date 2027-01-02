@@ -1,9 +1,0 @@
-{
-  "summary": "Configure @flamme-graphql/vue/volar automatically in flamme init for TypeScript <7.1 Vue projects and document Vue 3.5 / Volar setup alongside TypeScript 7.1.",
-  "kind": "feature",
-  "changes": {
-    "cli": "minor",
-    "vue": "patch",
-    "tooling": "patch"
-  }
-}

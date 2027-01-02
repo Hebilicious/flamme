@@ -1,7 +1,0 @@
-{
-  "kind": "improvement",
-  "summary": "Modernize and tighten all 29 docs pages and guides to current Flamme APIs (<fragment lang=\"graphql\">, colocated .gql, fragmentProp, usePageQuery(Doc), virtual Vite modules), convert JS fences to TS, remove sprite-url.ts, trim TS 7.1/Vue 3.6 repetition, and condense bullet walls and tables.",
-  "changes": {
-    "tooling": "patch"
-  }
-}

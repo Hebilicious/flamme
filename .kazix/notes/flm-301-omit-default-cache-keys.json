@@ -1,8 +1,0 @@
-{
-  "summary": "Omit redundant default-key entries from emitted cacheKeys so omitted id fields fall back silently to embedded storage without FLM4001 warnings.",
-  "kind": "fix",
-  "changes": {
-    "core": "patch",
-    "tooling": "patch"
-  }
-}
