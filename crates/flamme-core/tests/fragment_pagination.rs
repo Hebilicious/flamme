@@ -473,3 +473,88 @@ fn merged_friends_key(document: &IrDocument) -> String {
         .key_raw
         .clone()
 }
+
+#[test]
+fn custom_relay_node_id_field_and_id_cursors_compile_into_companions() {
+    let custom_schema = r#"
+interface Node { globalId: ID! }
+interface Sluggable @key(fields: ["slug"]) { slug: String! }
+type Query {
+	node(id: ID!): Node
+	nodes(ids: [ID!]!): [Node]
+	user(id: ID!): User
+	article(slug: String!): Article
+}
+type User implements Node {
+	id: Int!
+	globalId: ID!
+	name: String!
+	friends(first: Int, after: ID, last: Int, before: ID): UserConnection!
+}
+type Article implements Sluggable {
+	id: Int!
+	slug: String!
+	title: String!
+}
+type UserConnection { edges: [UserEdge!]! nodes: [User!]! pageInfo: PageInfo! }
+type UserEdge { cursor: ID! node: User! }
+type PageInfo { endCursor: ID hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: ID }
+"#;
+    let files = [
+        (
+            "src/UserFriends.gql",
+            "fragment UserFriends on User { friends(first: 5) @paginate(name: \"User_Friends\") { nodes { globalId name } } }",
+        ),
+        (
+            "src/UserPage.gql",
+            "query UserPage($id: ID!) { user(id: $id) { ...UserFriends } }",
+        ),
+    ];
+    let response = flamme_core::compile(&CompileRequest {
+        route_documents: None,
+        config: RustConfig {
+            project_dir: "/inline".into(),
+            runtime_dir: "/inline/.flamme".into(),
+            include: vec!["src/**/*.gql".into()],
+            ..RustConfig::default()
+        },
+        schema: SchemaInput {
+            sdl: custom_schema.to_string(),
+            file: "schema.graphql".into(),
+        },
+        files: Some(
+            files
+                .iter()
+                .map(|(relative, text)| SourceFile {
+                    relative: (*relative).to_string(),
+                    absolute: format!("/inline/{relative}"),
+                    text: (*text).to_string(),
+                    size: text.len() as u64,
+                    mtime_ms: 0.0,
+                })
+                .collect(),
+        ),
+        options: CompileOptions {
+            include_ir: true,
+            ..CompileOptions::default()
+        },
+        persisted_committed: None,
+        persisted_path: None,
+        cache: None,
+        sources: None,
+    });
+    assert!(codes(&response).is_empty(), "unexpected diagnostics: {:?}", response.diagnostics);
+    let ir_schema = response.ir_schema.as_ref().expect("ir_schema present");
+    assert_eq!(ir_schema.key_fields.get("User"), Some(&vec!["globalId".to_string()]));
+    assert_eq!(ir_schema.key_fields.get("Article"), Some(&vec!["slug".to_string()]));
+    let companion = artifact(&response, "UserFriends_Pagination_Query");
+    assert!(companion.raw.contains("$id: ID!"), "{}", companion.raw);
+    assert!(companion.raw.contains("$after: ID"), "{}", companion.raw);
+    assert!(companion.raw.contains("$before: ID"), "{}", companion.raw);
+    assert!(companion.raw.contains("node(id: $id)"), "{}", companion.raw);
+    let fragment = artifact(&response, "UserFriends");
+    let target = fragment.refetch_target.as_ref().expect("fragment carries refetch_target");
+    assert_eq!(target.key_field, "globalId");
+    assert_eq!(target.arg_name, "id");
+    assert_eq!(target.batch_field.as_deref(), Some("nodes"));
+}

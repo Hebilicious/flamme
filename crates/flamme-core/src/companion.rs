@@ -30,7 +30,9 @@ use crate::graphql::ast::{
 use crate::graphql::print_value;
 use crate::ir::{print_companion_clone, PaginatedField};
 use crate::offsets::{Offset, SourceText};
-use crate::paginate::{is_page_argument, page_argument_type, CURSOR_ARGUMENTS, OFFSET_ARGUMENTS};
+use crate::paginate::{
+    is_page_argument, schema_page_argument_type, CURSOR_ARGUMENTS, OFFSET_ARGUMENTS,
+};
 use crate::schema::{type_ref_string, SchemaIndex};
 use crate::validate::{DocumentIndex, FragmentDefinition as IndexedFragment};
 
@@ -157,6 +159,7 @@ pub fn build_companions(
             }
             let fragment_variables = format_fragment_variables(&declared);
             let raw = companion_text(
+                schema,
                 &companion_name,
                 &clone,
                 &condition,
@@ -632,16 +635,22 @@ fn detect_nodes_root(schema: &SchemaIndex, query_type: &str) -> Option<(String, 
     if !is_list_return || return_type.named_type().name.value != "Node" {
         return None;
     }
-    let arg_type = schema.argument_type(query_type, NODES_FIELD, "ids")?;
-    let is_list_arg = matches!(arg_type, TypeNode::List(_))
-        || matches!(arg_type, TypeNode::NonNull(inner) if matches!(inner.type_node.as_ref(), TypeNode::List(_)));
+    let query_entry = schema.named_type(query_type)?;
+    let field = query_entry.fields.iter().find(|entry| entry.name == NODES_FIELD)?;
+    let arg = field
+        .arguments
+        .iter()
+        .find(|entry| entry.name == "ids")
+        .or_else(|| (field.arguments.len() == 1).then(|| &field.arguments[0]))?;
+    let is_list_arg = matches!(arg.type_node, TypeNode::List(_))
+        || matches!(&arg.type_node, TypeNode::NonNull(inner) if matches!(inner.type_node.as_ref(), TypeNode::List(_)));
     if !is_list_arg {
         return None;
     }
     Some((
         NODES_FIELD.to_string(),
-        "ids".to_string(),
-        type_ref_string(arg_type),
+        arg.name.clone(),
+        type_ref_string(&arg.type_node),
     ))
 }
 
@@ -768,7 +777,7 @@ fn resolve_entity(
         return resolve_configured_entity(schema, condition, rq);
     }
     let keys = schema.key_fields_for_type(condition);
-    if keys.len() != 1 || keys[0] != "id" {
+    if keys.len() != 1 {
         return None;
     }
     if !schema
@@ -778,15 +787,30 @@ fn resolve_entity(
     {
         return None;
     }
+    let key_field = &keys[0];
+    schema.field_type("Node", key_field)?;
     let query_type = crate::ir::root_type_of(ArtifactKind::Query, schema);
     schema.field_type(&query_type, NODE_FIELD)?;
-    let arg_type = schema
-        .argument_type(&query_type, NODE_FIELD, "id")
-        .or_else(|| schema.field_type(condition, "id"))?;
+    let (arg_name, arg_type) = if let Some(arg_type) =
+        schema.argument_type(&query_type, NODE_FIELD, "id")
+    {
+        ("id".to_string(), arg_type)
+    } else if let Some(arg_type) = schema.argument_type(&query_type, NODE_FIELD, key_field) {
+        (key_field.clone(), arg_type)
+    } else {
+        let query_entry = schema.named_type(&query_type)?;
+        let node_field = query_entry.fields.iter().find(|entry| entry.name == NODE_FIELD)?;
+        if node_field.arguments.len() == 1 {
+            let arg = &node_field.arguments[0];
+            (arg.name.clone(), &arg.type_node)
+        } else {
+            (key_field.clone(), schema.field_type(condition, key_field)?)
+        }
+    };
     Some(Entity {
         field: NODE_FIELD.to_string(),
-        key_field: "id".to_string(),
-        arg_name: "id".to_string(),
+        key_field: key_field.clone(),
+        arg_name,
         arg_type: type_ref_string(arg_type),
         inline_fragment: true,
         batch: detect_nodes_root(schema, &query_type),
@@ -797,6 +821,7 @@ fn resolve_entity(
 /// AST node the clone rewrites.
 struct PaginatedInFragment<'a> {
     path: Vec<String>,
+    parent_type: String,
     method: &'static str,
     node: &'a Field,
 }
@@ -862,6 +887,7 @@ fn collect_paginated<'a>(
                 {
                     out.push(PaginatedInFragment {
                         path: path.clone(),
+                        parent_type: parent_type.to_string(),
                         method: if schema.field_type(&named, "edges").is_some() {
                             "cursor"
                         } else {
@@ -1015,6 +1041,7 @@ fn wrapper_companion_text(
 
 /// The companion's text: the wrapper query plus the internal clone.
 fn companion_text(
+    schema: &SchemaIndex,
     name: &str,
     clone: &str,
     condition: &str,
@@ -1028,7 +1055,12 @@ fn companion_text(
         for variable in page_variable_names(entry.method) {
             extra.push(format!(
                 "${variable}: {}{}",
-                page_argument_type(variable),
+                schema_page_argument_type(
+                    schema,
+                    &entry.parent_type,
+                    &entry.node.name.value,
+                    variable
+                ),
                 page_default(entry, variable)
             ));
         }

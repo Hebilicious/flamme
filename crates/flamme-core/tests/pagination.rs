@@ -641,3 +641,64 @@ fn a_connection_that_selects_edges_is_left_alone() {
         "exactly one pageInfo selection: {raw}"
     );
 }
+
+#[test]
+fn cursor_pagination_reads_cursor_scalar_type_from_schema() {
+    let id_schema = r#"
+scalar Cursor
+type Query {
+	movesId(first: Int, after: ID, last: Int, before: ID): MoveConnection!
+	movesCustom(first: Int, after: Cursor, last: Int, before: Cursor): MoveConnection!
+}
+type MoveConnection { edges: [MoveEdge!]! nodes: [Move!]! pageInfo: PageInfo! }
+type MoveEdge { cursor: ID! node: Move! }
+type Move { id: ID! name: String! }
+type PageInfo { endCursor: ID hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: ID }
+"#;
+    let config = RustConfig::default();
+    let schema = build_schema_index(id_schema, &SchemaIndexOptions::from_config(&config), "<inline>")
+        .expect("id cursor schema indexes");
+
+    let run = |text: &str| {
+        let documents = vec![document("Doc", ArtifactKind::Query, text)];
+        let prepared = prepare_project(&config, &schema, &documents);
+        let diagnostics = validate_project(&ValidateOptions {
+            config: &config,
+            schema: &schema,
+            documents: &documents,
+            imports: &[],
+            imported_names: &[],
+            index: &prepared.index,
+        });
+        let ir = build_ir(&documents[0], &documents, &prepared.index, &schema, &config);
+        (diagnostics, ir)
+    };
+
+    let (diags, ir) = run(
+        "query Q { movesId(first: 10) @paginate(name: \"IdMoves\") { edges { node { id } } } }",
+    );
+    assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+    assert!(ir.raw.contains("$after: ID"), "expected $after: ID in {}", ir.raw);
+    assert!(ir.raw.contains("$before: ID"), "expected $before: ID in {}", ir.raw);
+
+    let (diags_ok, _) = run(
+        "query Q($after: ID) { movesId(first: 10, after: $after) @paginate(name: \"IdMoves\") { edges { node { id } } } }",
+    );
+    assert!(diags_ok.is_empty(), "explicit $after: ID should be accepted: {diags_ok:?}");
+
+    let (diags_bad, _) = run(
+        "query Q($after: String) { movesId(first: 10) @paginate(name: \"IdMoves\") { edges { node { id } } } }",
+    );
+    let flm1024 = diags_bad
+        .iter()
+        .find(|entry| entry.code == "FLM1024")
+        .expect("expected FLM1024 for String variable on ID cursor");
+    assert!(flm1024.message.contains("ID"), "expected ID in FLM1024 message: {}", flm1024.message);
+
+    let (diags_custom, ir_custom) = run(
+        "query Q { movesCustom(first: 5) @paginate(name: \"CustomMoves\") { edges { node { id } } } }",
+    );
+    assert!(diags_custom.is_empty(), "unexpected diagnostics: {diags_custom:?}");
+    assert!(ir_custom.raw.contains("$after: Cursor"), "expected $after: Cursor in {}", ir_custom.raw);
+    assert!(ir_custom.raw.contains("$before: Cursor"), "expected $before: Cursor in {}", ir_custom.raw);
+}

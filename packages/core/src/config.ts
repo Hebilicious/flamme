@@ -94,8 +94,8 @@ export interface TypeConfig {
 export interface ClientConfig {
   /** Path, glob pattern, or list of paths/globs to SDL files, relative to `projectDir`. */
   readonly schemaPath?: string | readonly string[];
-  /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
-  readonly schema?: string | Readonly<Record<string, unknown>>;
+  /** Introspection JSON file path, an introspection object, a `GraphQLSchema` instance, or an in-memory SDL string. */
+  readonly schema?: string | object;
   /** Endpoint to introspect when no schema file exists. */
   readonly url?: string;
   /** Headers sent with an introspection request. */
@@ -239,8 +239,8 @@ export type CacheMode = 'normalized' | 'document';
 export interface FlammeConfig {
   /** Path, glob pattern, or list of paths/globs to SDL files, relative to `projectDir`. Takes precedence over `url`/`schema`. */
   readonly schemaPath?: string | readonly string[];
-  /** Introspection JSON file path, an introspection object, or an in-memory SDL string. */
-  readonly schema?: string | Readonly<Record<string, unknown>>;
+  /** Introspection JSON file path, an introspection object, a `GraphQLSchema` instance, or an in-memory SDL string. */
+  readonly schema?: string | object;
   /** Endpoint to introspect when no schema file exists. `/graphql` for the PoC fixture. */
   readonly url?: string;
   /** Headers sent with an introspection request. */

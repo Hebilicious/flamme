@@ -16,6 +16,7 @@ use std::collections::HashMap;
 
 use crate::graphql::ast::{Argument, Field, Value};
 use crate::graphql::print_value;
+use crate::schema::SchemaIndex;
 use crate::validate::value_node_to_graphql_value;
 
 /// The cursor arguments a connection field accepts, in check order.
@@ -95,6 +96,30 @@ pub fn page_argument_type(name: &str) -> &'static str {
         .expect("a page argument has a declared type")
 }
 
+/// The GraphQL type a page argument takes on `parent_type.field_name`, read from the schema when
+/// available and falling back to [`page_argument_type`].
+pub fn schema_page_argument_type(
+    schema: &SchemaIndex,
+    parent_type: &str,
+    field_name: &str,
+    arg_name: &str,
+) -> String {
+    if let Some(node) = schema.argument_type(parent_type, field_name, arg_name) {
+        return node.named_type().name.value.clone();
+    }
+    if arg_name == "before"
+        && let Some(node) = schema.argument_type(parent_type, field_name, "after")
+    {
+        return node.named_type().name.value.clone();
+    }
+    if arg_name == "after"
+        && let Some(node) = schema.argument_type(parent_type, field_name, "before")
+    {
+        return node.named_type().name.value.clone();
+    }
+    page_argument_type(arg_name).to_string()
+}
+
 /// One argument as graphql-js's `print` renders it: `name: value`.
 fn print_argument(argument: &Argument) -> String {
     format!("{}: {}", argument.name.value, print_value(&argument.value))
@@ -138,14 +163,23 @@ pub fn print_key_argument(node: &Argument) -> String {
 /// - an absent argument is bound to the canonical variable with no default, so the
 ///   runtime's per-page value is the only value it can have.
 pub fn cursor_argument_plan(field: &Field) -> CursorArgumentPlan {
-    stage_argument_plan(field, CURSOR_ARGUMENTS)
+    stage_argument_plan(field, CURSOR_ARGUMENTS, None)
+}
+
+/// Cursor argument plan whose binding types are resolved from `schema` for `parent_type`.
+pub fn cursor_argument_plan_for(
+    field: &Field,
+    schema: &SchemaIndex,
+    parent_type: Option<&str>,
+) -> CursorArgumentPlan {
+    stage_argument_plan(field, CURSOR_ARGUMENTS, parent_type.map(|parent| (schema, parent)))
 }
 
 /// The offset plan of one field: `limit` and `offset` bound the same way, so the
 /// runtime's `offsetHandlers` can advance the window with `limit: <pageSize>,
 /// offset: <loaded so far>`.
 pub fn offset_argument_plan(field: &Field) -> CursorArgumentPlan {
-    stage_argument_plan(field, OFFSET_ARGUMENTS)
+    stage_argument_plan(field, OFFSET_ARGUMENTS, None)
 }
 
 /// The plan of the strategy the field's value type selects (`cursor` or `offset`).
@@ -157,8 +191,30 @@ pub fn page_argument_plan(field: &Field, method: &str) -> CursorArgumentPlan {
     }
 }
 
+/// Strategy argument plan resolving cursor variable types from `schema` when available.
+pub fn page_argument_plan_for(
+    field: &Field,
+    method: &str,
+    schema: &SchemaIndex,
+    parent_type: &str,
+) -> CursorArgumentPlan {
+    if method == "offset" {
+        offset_argument_plan(field)
+    } else {
+        cursor_argument_plan_for(field, schema, Some(parent_type))
+    }
+}
+
 /// One strategy's argument plan.
-fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
+fn stage_argument_plan(
+    field: &Field,
+    accepted: &[&str],
+    schema_context: Option<(&SchemaIndex, &str)>,
+) -> CursorArgumentPlan {
+    let type_for = |name: &str| match schema_context {
+        Some((schema, parent)) => schema_page_argument_type(schema, parent, &field.name.value, name),
+        None => page_argument_type(name).to_string(),
+    };
     let mut bound: HashMap<&str, String> = HashMap::new();
     let mut plan = CursorArgumentPlan::default();
     for argument in &field.arguments {
@@ -176,7 +232,7 @@ fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
         plan.bindings.push(CursorVariableBinding {
             name: name.to_string(),
             argument: name.to_string(),
-            type_name: page_argument_type(name).to_string(),
+            type_name: type_for(name),
         });
         plan.literals.push((name.to_string(), value_node_to_graphql_value(&argument.value)));
     }
@@ -192,7 +248,7 @@ fn stage_argument_plan(field: &Field, accepted: &[&str]) -> CursorArgumentPlan {
                 plan.bindings.push(CursorVariableBinding {
                     name: (*name).to_string(),
                     argument: (*name).to_string(),
-                    type_name: page_argument_type(name).to_string(),
+                    type_name: type_for(name),
                 });
             }
         }
