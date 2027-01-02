@@ -90,8 +90,6 @@ export class PersistedManifestError extends Error {
   override readonly name = 'PersistedManifestError';
 }
 
-const stores = new WeakSet<object>();
-
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -101,7 +99,15 @@ function isOperationType(value: unknown): value is PersistedOperationType {
 }
 
 function isStore(value: unknown): value is PersistedOperationStore {
-  return isRecord(value) && stores.has(value);
+  return (
+    isRecord(value) &&
+    typeof value['get'] === 'function' &&
+    typeof value['has'] === 'function' &&
+    typeof value['getEntry'] === 'function' &&
+    typeof value['getByName'] === 'function' &&
+    typeof value['toRecord'] === 'function' &&
+    Array.isArray(value['operations'])
+  );
 }
 
 function buildStore(entries: readonly PersistedOperationEntry[]): PersistedOperationStore {
@@ -154,7 +160,6 @@ function buildStore(entries: readonly PersistedOperationEntry[]): PersistedOpera
       return record;
     },
   });
-  stores.add(store);
   return store;
 }
 
