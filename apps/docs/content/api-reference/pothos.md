@@ -147,6 +147,7 @@ interface PrintFlammeSchemaOptions {
 ```ts
 interface WriteFlammeSchemaOptions extends PrintFlammeSchemaOptions {
   readonly check?: boolean;
+  readonly signal?: AbortSignal;
 }
 ```
 
