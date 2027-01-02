@@ -2,7 +2,7 @@
 slug: "pothos"
 package: "@flamme-graphql/pothos"
 subpaths: "@flamme-graphql/pothos/vite"
-exports: 17
+exports: 14
 summary: "Pothos GraphQL plugin (`FlammePlugin`) for declaring cache keys, embedded `merge`, `resolveQuery`, and scalar TS types alongside schema builders, plus deterministic `@key`-preserving SDL printing and hash-gated writes."
 ---
 
@@ -42,7 +42,7 @@ function extractFlammeConfig(schema: GraphQLSchema): ExtractedFlammeConfig;
 `function` · `src/schema.ts`
 
 ```ts
-function printFlammeSchema(schema: GraphQLSchema, options?: PrintFlammeSchemaOptions): string;
+function printFlammeSchema(schema: GraphQLSchema): string;
 ```
 
 ### `writeFlammeSchema`
@@ -55,18 +55,6 @@ async function writeFlammeSchema(
   filePath: string,
   options?: WriteFlammeSchemaOptions,
 ): Promise<WriteFlammeSchemaResult>;
-```
-
-### `writeFlammeSchemaSync`
-
-`function` · `src/schema.ts`
-
-```ts
-function writeFlammeSchemaSync(
-  schema: GraphQLSchema,
-  filePath: string,
-  options?: WriteFlammeSchemaOptions,
-): WriteFlammeSchemaResult;
 ```
 
 ### `ExtractedFlammeConfig`
@@ -106,17 +94,6 @@ interface FlammeScalarOptions {
 }
 ```
 
-### `FlammeSchemaMetadata`
-
-`interface` · `src/types.ts`
-
-```ts
-interface FlammeSchemaMetadata {
-  readonly types: Readonly<Record<string, FlammeTypeOptions>>;
-  readonly scalars: Readonly<Record<string, FlammeScalarOptions>>;
-}
-```
-
 ### `FlammeTypeOptions`
 
 `interface` · `src/types.ts`
@@ -129,23 +106,12 @@ interface FlammeTypeOptions {
 }
 ```
 
-### `PrintFlammeSchemaOptions`
-
-`interface` · `src/types.ts`
-
-```ts
-interface PrintFlammeSchemaOptions {
-  readonly sort?: boolean;
-  readonly includeKeyDirective?: boolean;
-}
-```
-
 ### `WriteFlammeSchemaOptions`
 
 `interface` · `src/types.ts`
 
 ```ts
-interface WriteFlammeSchemaOptions extends PrintFlammeSchemaOptions {
+interface WriteFlammeSchemaOptions {
   readonly check?: boolean;
   readonly signal?: AbortSignal;
 }
@@ -186,7 +152,7 @@ type PothosSchemaLoader =
 `interface` · `src/vite.ts`
 
 ```ts
-interface FlammePothosViteOptions extends PrintFlammeSchemaOptions {
+interface FlammePothosViteOptions {
   readonly schema: PothosSchemaLoader;
   readonly output?: string;
   readonly watch?: string | readonly string[] | ((file: string) => boolean);

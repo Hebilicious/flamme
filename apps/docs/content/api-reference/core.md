@@ -2278,13 +2278,8 @@ interface PersistedManifestOptions {
 
 ```ts
 interface PersistedOperationStore {
-  readonly format: string;
-  readonly version: number;
-  readonly compiler: string;
   readonly size: number;
   readonly operations: readonly PersistedOperationEntry[];
-  readonly byId: ReadonlyMap<string, PersistedOperationEntry>;
-  readonly byName: ReadonlyMap<string, PersistedOperationEntry>;
   get(id: string): string | null;
   has(id: string): boolean;
   getEntry(id: string): PersistedOperationEntry | undefined;
