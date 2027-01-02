@@ -87,4 +87,4 @@ Read each topic offline via `flamme mcp` (`skill://flamme/references/<topic>.md`
 ## API and error references
 
 - Per-package API reference Markdown (10 packages: `core`, `runtime`, `vue`, `vite`, `cli`, `router`, `effect`, `local`, `nuxt`, `content-mapper`): `https://flamme.hebilicious.workers.dev/api-reference/<package>.md`
-- Per-code diagnostic Markdown (138 codes): `https://flamme.hebilicious.workers.dev/errors/<CODE>.md` (index: [Errors](https://flamme.hebilicious.workers.dev/errors.md))
+- Per-code diagnostic Markdown (139 codes): `https://flamme.hebilicious.workers.dev/errors/<CODE>.md` (index: [Errors](https://flamme.hebilicious.workers.dev/errors.md))

@@ -19,6 +19,7 @@ export {
   loadConfig,
   resolveConfig,
   runtimeDirRelative,
+  type CacheMode,
   type ClientConfig,
   type FlammeConfig,
   type LoadConfigOptions,

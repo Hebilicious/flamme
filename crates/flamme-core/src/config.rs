@@ -246,6 +246,9 @@ pub struct RustConfig {
     pub types: JsObject<TypeConfig>,
     /// Fallback key fields for every type.
     pub default_keys: Vec<String>,
+    /// Client cache mode: `"normalized"` (default) or `"document"`.
+    #[serde(default = "default_cache_mode")]
+    pub cache_mode: String,
     /// Cache policy baked into every query artifact.
     pub default_cache_policy: CachePolicy,
     /// `mode` for a bare `@paginate` (`Infinite`, Houdini's default).
@@ -289,6 +292,11 @@ impl RustConfig {
             None => runtime,
         }
     }
+
+    /// `true` when the project opts into `cacheMode: 'document'` (`FLM-317`).
+    pub fn is_document_cache_mode(&self) -> bool {
+        self.cache_mode == "document"
+    }
 }
 
 impl Default for RustConfig {
@@ -301,6 +309,7 @@ impl Default for RustConfig {
             scalars: JsObject::new(),
             types: JsObject::new(),
             default_keys: vec!["id".into()],
+            cache_mode: default_cache_mode(),
             default_cache_policy: CachePolicy::CacheOrNetwork,
             default_paginate_mode: "Infinite".into(),
             default_list_position: "last".into(),
@@ -314,6 +323,10 @@ impl Default for RustConfig {
             client: None,
         }
     }
+}
+
+fn default_cache_mode() -> String {
+    "normalized".into()
 }
 
 fn default_defer_mode() -> String {

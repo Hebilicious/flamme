@@ -183,6 +183,7 @@ function isSideEffectFreeMemoryModule(relPath: string): boolean {
     isArtifactModulePath(relPath) ||
     relPath === 'index.ts' ||
     relPath.endsWith('/index.ts') ||
+    relPath === 'vue.ts' ||
     relPath === 'runtime/selection.ts' ||
     relPath.endsWith('/runtime/selection.ts')
   );

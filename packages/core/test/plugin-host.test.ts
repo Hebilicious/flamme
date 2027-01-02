@@ -98,6 +98,7 @@ describe('the compiler’s tree', () => {
         'runtime/selection.ts',
         'schema.graphql',
         'tsconfig.json',
+        'vue.ts',
         ...documents.map((name) => `artifacts/${name}.ts`),
       ].toSorted(),
     );

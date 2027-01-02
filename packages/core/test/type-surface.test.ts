@@ -284,6 +284,7 @@ describe('the generated type surface', () => {
       'runtime/selection.ts',
       'schema.graphql',
       'tsconfig.json',
+      'vue.ts',
     ]);
   });
 

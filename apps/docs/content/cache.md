@@ -42,6 +42,38 @@ At build time, the compiler inspects every GraphQL document and `flamme.config.t
 
 During browser production builds, `@flamme-graphql/vite` reads `runtimeCapabilities` automatically and scans app sources for SSR snapshot, focus/reconnect refresh, query polling, persisted queries, local-first store hooks, and optimistic mutation layers. Rollup and Rolldown then drop unused `Client`, `Cache`, and Vue composable subsystems (including fragment status tracking when the project declares zero fragments, query pagination and refresh controllers, multi-client resolvers, and local-store hooks) with no manual setup and no build-time warnings. Direct `new Client()`, `new Cache()`, and `createFlamme()` calls outside a pruned Vite browser build keep every capability enabled by default. To force a capability on or disable automatic pruning in Vite, pass `flamme({ capabilities: { snapshot: true } })` or `flamme({ capabilities: false })`. Run `flamme inspect --capabilities` (or `--human`) at any time to see which `FLAMME_CAP_*` flags are enabled or pruned and which file, document, directive, or config entry triggered each one.
 
+## Document cache mode (`cacheMode: 'document'`)
+
+For smaller Vue 3 SPAs that only run queries and mutations and do not need cross-query entity normalization, set `cacheMode: 'document'` in `flamme.config.ts` and import `createFlamme`, `useQuery`, and `useMutation` from the generated `$flamme/vue` entry:
+
+```ts:flamme.config.ts
+import { defineConfig } from '@flamme-graphql/core';
+
+export default defineConfig({
+  schemaPath: './schema.graphql',
+  cacheMode: 'document',
+});
+```
+
+```ts:src/main.ts
+import { createFetchTransport } from '@flamme-graphql/runtime';
+import { createFlamme } from '$flamme/vue';
+import { cacheKeys, defaultKeys } from 'virtual:flamme/runtime';
+
+export const flamme = createFlamme({
+  fetch: createFetchTransport({ url: '/graphql' }),
+  keys: cacheKeys,
+  defaultKeys,
+});
+```
+
+The compiler generates `.flamme/vue.ts` (`$flamme/vue`) statically re-exporting from `@flamme-graphql/vue/document` when `cacheMode: 'document'` is set and from `@flamme-graphql/vue` when `cacheMode: 'normalized'` (the default) is active. Direct imports from `@flamme-graphql/vue` always remain normalized.
+
+- **Zero normalized-cache bytes:** Vite production bundles in document mode ship `@flamme-graphql/vue/document` (under `15 kB gz` combined eager Flamme JS) with zero bytes of the normalized cache, layers, lists, pagination, or fragment subscriptions.
+- **One-line mode switch:** Switching from `'document'` to `'normalized'` (or back) is a one-line change to `cacheMode` in `flamme.config.ts` with identical `$flamme/vue` imports and identical `createFlamme`, `useQuery`, and `useMutation` call sites.
+- **Compile-time feature guard (`FLM1083`):** When `cacheMode: 'document'` is set, the compiler rejects features that require entity normalization (fragments and fragment spreads, `@paginate`, `@list`, `@required`, `@defer`, `@stream`, `@refetchable`, `@loading`, `@partial`, `@optimisticKey`, and `subscription` operations) with `FLM1083`, naming the offending file and suggesting removing `cacheMode: 'document'`.
+- **Intentional post-mutation coherence difference:** Unlike normalized mode (where a mutation returning `{ id, name }` automatically updates every cached query reading that entity with zero refetches), document mode keys whole responses by `(artifact, variables)`. Cached queries are not updated automatically after a mutation; call `query.refetch()` or `flamme.client.invalidate(QueryArtifact)` (or `flamme.client.clearCache()`) to refresh them.
+
 ## Records and key fields
 
 Every GraphQL object is either a **keyed record** (stored once by ID) or an **embedded value** (stored inline on its parent).

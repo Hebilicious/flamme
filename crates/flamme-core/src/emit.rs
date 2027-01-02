@@ -4959,6 +4959,90 @@ fn document_uses_shared(document: &IrDocument, shared_index: &SharedFragmentInde
     tracker.uses_sf
 }
 
+/// The generated `$flamme/vue` bindings entry (`FLM-317`).
+///
+/// Statically re-exports `createFlamme`, `FlammePlugin`, `useFlamme`, `useQuery`, and
+/// `useMutation` from `@flamme-graphql/vue` (`cacheMode: 'normalized'`) or
+/// `@flamme-graphql/vue/document` (`cacheMode: 'document'`) so switching cache modes is a
+/// one-line change in `flamme.config.ts` with identical component imports.
+pub fn emit_vue_entry(config: &RustConfig) -> String {
+    if config.is_document_cache_mode() {
+        return [
+            GENERATED_BANNER,
+            "",
+            "export {",
+            "  FlammePlugin,",
+            "  createFlamme,",
+            "  useFlamme,",
+            "  useMutation,",
+            "  useQuery,",
+            "} from '@flamme-graphql/vue/document'",
+            "export type {",
+            "  Artifact,",
+            "  ArtifactData,",
+            "  ArtifactInput,",
+            "  CachePolicy,",
+            "  DataSource,",
+            "  DocumentClient,",
+            "  DocumentClientOptions,",
+            "  DocumentFlammeApp,",
+            "  DocumentFlammeOptions,",
+            "  DocumentMutateArgs,",
+            "  DocumentMutateOptions,",
+            "  DocumentMutationHandle,",
+            "  DocumentMutationOutcome,",
+            "  DocumentPluginOptions,",
+            "  DocumentQueryHandle,",
+            "  DocumentQueryResult,",
+            "  DocumentUseMutationOptions,",
+            "  DocumentUseQueryOptions,",
+            "  GraphQLResponseError,",
+            "  ScalarCodecs,",
+            "  TransportFn,",
+            "  TransportRequest,",
+            "  TransportResponse,",
+            "  Variables,",
+            "} from '@flamme-graphql/vue/document'",
+            "",
+        ]
+        .join("\n");
+    }
+    [
+        GENERATED_BANNER,
+        "",
+        "export {",
+        "  FlammePlugin,",
+        "  createFlamme,",
+        "  useFlamme,",
+        "  useMutation,",
+        "  useQuery,",
+        "} from '@flamme-graphql/vue'",
+        "export type {",
+        "  Artifact,",
+        "  ArtifactData,",
+        "  ArtifactInput,",
+        "  CachePolicy,",
+        "  Client,",
+        "  DataSource,",
+        "  FlammeApp,",
+        "  FlammeOptions,",
+        "  FlammePluginOptions,",
+        "  GraphQLResponseError,",
+        "  MutateArgs,",
+        "  MutateOptions,",
+        "  MutationHandle,",
+        "  MutationOutcome,",
+        "  QueryHandle,",
+        "  QueryResult,",
+        "  UseMutationOptions,",
+        "  UseQueryOptions,",
+        "  Variables,",
+        "} from '@flamme-graphql/vue'",
+        "",
+    ]
+    .join("\n")
+}
+
 pub(crate) fn emit_tree_with_types<'a>(
     documents: &'a [IrDocument],
     schema: &SchemaIndex,
@@ -4995,6 +5079,7 @@ pub(crate) fn emit_tree_with_types<'a>(
             ("tsconfig.json".into(), emit_tsconfig()),
             ("runtime/index.ts".into(), emit_runtime_index_for_documents(documents, schema, config)),
             ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),
+            ("vue.ts".into(), emit_vue_entry(config)),
         ];
         if any_compact || any_shared {
             files.insert(

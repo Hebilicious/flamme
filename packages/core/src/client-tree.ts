@@ -389,7 +389,46 @@ export function emitClientBindings(name: string): string {
   ].join('\n');
 }
 
+/**
+ * `vue.ts`: the generated `$flamme/vue` entry for a multi-client project (always normalized).
+ */
+export function emitRootVueEntry(): string {
+  return [
+    GENERATED_BANNER,
+    '',
+    'export {',
+    '  FlammePlugin,',
+    '  createFlamme,',
+    '  useFlamme,',
+    '  useMutation,',
+    '  useQuery,',
+    "} from '@flamme-graphql/vue'",
+    'export type {',
+    '  Artifact,',
+    '  ArtifactData,',
+    '  ArtifactInput,',
+    '  CachePolicy,',
+    '  Client,',
+    '  DataSource,',
+    '  FlammeApp,',
+    '  FlammeOptions,',
+    '  FlammePluginOptions,',
+    '  GraphQLResponseError,',
+    '  MutateArgs,',
+    '  MutateOptions,',
+    '  MutationHandle,',
+    '  MutationOutcome,',
+    '  QueryHandle,',
+    '  QueryResult,',
+    '  UseMutationOptions,',
+    '  UseQueryOptions,',
+    '  Variables,',
+    "} from '@flamme-graphql/vue'",
+    '',
+  ].join('\n');
+}
+
 /** `true` for a file the root synthesizer owns, which a client's own tree must not contribute. */
 export function rootOwnedPath(path: string): boolean {
-  return path === 'tsconfig.json';
+  return path === 'tsconfig.json' || path === 'vue.ts';
 }

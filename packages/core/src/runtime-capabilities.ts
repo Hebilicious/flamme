@@ -320,6 +320,7 @@ const VIRTUAL_RUNTIME_SPECIFIERS = new Set([
   'virtual:flamme/runtime',
   '$flamme',
   '$flamme/runtime',
+  '$flamme/vue',
 ]);
 
 const SNAPSHOT_USAGE_RE =

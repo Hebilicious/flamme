@@ -416,6 +416,14 @@ export const okNode: { readonly id: number } = node
         join(linkedModules, 'runtime'),
         'dir',
       ).catch(() => undefined);
+      await symlink(join(REPO_ROOT, 'packages/vue'), join(linkedModules, 'vue'), 'dir').catch(
+        () => undefined,
+      );
+      await symlink(
+        join(REPO_ROOT, 'node_modules/vue'),
+        join(compiled.config.projectDir, 'node_modules/vue'),
+        'dir',
+      ).catch(() => undefined);
       await writeFile(
         join(runtimeDir, 'tsconfig.check.json'),
         JSON.stringify({

@@ -263,6 +263,7 @@ describe('the generated tree', () => {
       'runtime/selection.ts',
       'schema.graphql',
       'tsconfig.json',
+      'vue.ts',
     ]);
   });
 

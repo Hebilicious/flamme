@@ -127,6 +127,7 @@ Flamme loads `flamme.config.ts` (or `flamme.config.json` / `graphql.config.ts`) 
 | `scalars`                | `{}`                                 | Custom scalar TS types and `marshal`/`unmarshal` hooks                  |
 | `defer`                  | `'server'`                           | `'server'` incremental delivery or `'client'` refetch                   |
 | `types`, `defaultKeys`   | `{}`, `['id']`                       | Per-type cache key fields, embedded `merge`, and `resolveQuery`         |
+| `cacheMode`              | `'normalized'`                       | `'normalized'` (default) or `'document'` for `$flamme/vue` (`FLM1083`)  |
 | `defaultCachePolicy`     | `'CacheOrNetwork'`                   | Default policy baked into query artifacts                               |
 | `defaultPaginateMode`    | `'Infinite'`                         | `'Infinite'` or `'SinglePage'` for `@paginate`                          |
 | `defaultListPosition`    | `'last'`                             | `'first'` or `'last'` default for `@list` inserts                       |

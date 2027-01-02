@@ -197,6 +197,15 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'bytes in production builds.',
   },
   {
+    key: 'vue/document',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/document',
+    entry: 'packages/vue/src/document.ts',
+    blurb:
+      "Thin document-cache Vue 3 engine wired automatically into `$flamme/vue` when `cacheMode: 'document'` " +
+      'is set in `flamme.config.ts` (`<= 15 kB gz`, zero normalized-cache bytes).',
+  },
+  {
     key: 'vue/ssr',
     pkg: 'vue',
     title: '@flamme-graphql/vue/ssr',

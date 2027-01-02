@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 196
+exports: 197
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -133,6 +133,14 @@ function resolveConfig(config: FlammeConfig, projectDir: string): ResolvedConfig
 function runtimeDirRelative(config: ResolvedConfig): string;
 ```
 
+### `CacheMode`
+
+`type` · `src/config.ts`
+
+```ts
+type CacheMode = "normalized" | "document";
+```
+
 ### `ClientConfig (@flamme-graphql/core)`
 
 `interface` · `src/config.ts`
@@ -169,6 +177,7 @@ interface FlammeConfig {
   readonly scalars?: Readonly<Record<string, ScalarConfig>>;
   readonly types?: Readonly<Record<string, TypeConfig>>;
   readonly defaultKeys?: readonly string[];
+  readonly cacheMode?: CacheMode;
   readonly defaultCachePolicy?: CachePolicy;
   readonly defaultPaginateMode?: "SinglePage" | "Infinite";
   readonly defaultListPosition?: "first" | "last";
@@ -224,6 +233,7 @@ interface ResolvedConfig extends FlammeConfig {
   readonly exclude: readonly string[];
   readonly types: Readonly<Record<string, TypeConfig>>;
   readonly defaultKeys: readonly string[];
+  readonly cacheMode: CacheMode;
   readonly defaultCachePolicy: CachePolicy;
   readonly defaultPaginateMode: "SinglePage" | "Infinite";
   readonly defaultListPosition: "first" | "last";

@@ -9,6 +9,7 @@ tasks:
     deps:
       - '^:build'
       - '~:native'
+      - 'vue:build'
     args:
       [
         '--project',

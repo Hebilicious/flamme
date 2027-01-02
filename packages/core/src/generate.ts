@@ -36,6 +36,7 @@ import {
   emitClientsModule,
   emitRootIndex,
   emitRootTsconfig,
+  emitRootVueEntry,
   mergeAmbient,
   rootOwnedPath,
   type AggregateManifestDocument,
@@ -1109,6 +1110,7 @@ function clientConfigFingerprint(client: ResolvedConfig, persisted: boolean): st
     scalars: client.scalars,
     types: client.types,
     defaultKeys: client.defaultKeys,
+    cacheMode: client.cacheMode,
     defaultCachePolicy: client.defaultCachePolicy,
     defaultPaginateMode: client.defaultPaginateMode,
     defaultListPosition: client.defaultListPosition,
@@ -1944,6 +1946,7 @@ async function generateClients(
   diagnostics.push(...merged.diagnostics);
   host.emit.set('clients.ts', emitClientsModule(config));
   host.emit.set('index.ts', emitRootIndex());
+  host.emit.set('vue.ts', emitRootVueEntry());
   host.emit.set('tsconfig.json', emitRootTsconfig(config));
   host.emit.set('ambient.d.ts', merged.contents);
   const schemaHashes = schemaHashesOf(host, runs);
