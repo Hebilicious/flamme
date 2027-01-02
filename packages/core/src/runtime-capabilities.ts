@@ -766,14 +766,8 @@ function createScopeForStatements(
   statements: readonly unknown[],
   parent: LexicalScope | undefined,
   hoistVars: boolean,
-  params?: readonly unknown[],
 ): LexicalScope {
   const bindings = new Map<string, unknown[]>();
-  if (params !== undefined) {
-    for (const param of params) {
-      recordPatternNames(param, bindings);
-    }
-  }
   for (const stmt of statements) {
     if (!isAstObject(stmt)) {
       continue;
@@ -849,20 +843,22 @@ function detectContextualFlammeOptions(
     if (FUNCTION_NODE_TYPES.has(type)) {
       const rawParams = Reflect.get(node, 'params');
       const params = Array.isArray(rawParams) ? rawParams : [];
+      const paramScope: LexicalScope = { parent: scope, bindings: new Map() };
+      for (const param of params) {
+        visit(param, false, paramScope);
+        recordPatternNames(param, paramScope.bindings);
+      }
       const body = Reflect.get(node, 'body');
       const isBlockBody = isAstObject(body) && astType(body) === 'BlockStatement';
       const rawBody = isBlockBody ? Reflect.get(body, 'body') : undefined;
       const bodyStmts = Array.isArray(rawBody) ? rawBody : [];
-      const fnScope = createScopeForStatements(bodyStmts, scope, true, params);
-      for (const param of params) {
-        visit(param, false, fnScope);
-      }
+      const bodyScope = createScopeForStatements(bodyStmts, paramScope, true);
       if (isBlockBody) {
         for (const stmt of bodyStmts) {
-          visit(stmt, false, fnScope);
+          visit(stmt, inFlammeCall, bodyScope);
         }
       } else {
-        visit(body, false, fnScope);
+        visit(body, inFlammeCall, bodyScope);
       }
       return;
     }
@@ -878,7 +874,11 @@ function detectContextualFlammeOptions(
     if (type === 'CallExpression') {
       const isSetup = isFlammeSetupCall(node);
       const callIsFlamme = inFlammeCall || isSetup;
-      visit(Reflect.get(node, 'callee'), inFlammeCall, scope);
+      const callee = Reflect.get(node, 'callee');
+      const calleeType = astType(unwrapExpression(callee));
+      const calleeIsIife =
+        inFlammeCall && calleeType !== undefined && FUNCTION_NODE_TYPES.has(calleeType);
+      visit(callee, calleeIsIife, scope);
       const args = Reflect.get(node, 'arguments');
       if (Array.isArray(args)) {
         for (const arg of args) {

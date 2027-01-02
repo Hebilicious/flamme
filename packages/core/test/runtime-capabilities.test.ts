@@ -527,6 +527,35 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
     );
 
     await withTempProject(
+      'flamme-flm321-flamme-context-edges-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/default-param.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'declare const myStore: unknown;',
+          'const opts = { local: myStore };',
+          'export function setup(app = createFlamme(opts)) {',
+          '  const opts = {};',
+          '  return [app, opts];',
+          '}',
+        ].join('\n'),
+        'src/iife-clients.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'export const app = createFlamme((() => ({ clients: { shop: { fetch: async () => ({ data: {} }) } } }))());',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.local).toBe(true);
+        expect(scanned.multiClient).toBe(true);
+      },
+    );
+
+    await withTempProject(
       'flamme-flm321-explicit-symbols-',
       {
         'schema.graphql': BASE_SCHEMA,
