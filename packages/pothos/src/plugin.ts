@@ -20,7 +20,6 @@ import {
 } from 'graphql';
 
 import type {
-  FlammePluginOptions,
   FlammeResolveQueryConfig,
   FlammeScalarOptions,
   FlammeSchemaMetadata,
@@ -31,10 +30,6 @@ declare global {
   export namespace PothosSchemaTypes {
     interface Plugins<Types extends SchemaTypes> {
       flamme: PothosFlammePlugin<Types>;
-    }
-
-    interface SchemaBuilderOptions<Types extends SchemaTypes> {
-      flamme?: FlammePluginOptions;
     }
 
     interface ObjectTypeOptions<Types extends SchemaTypes = SchemaTypes, Shape = unknown> {

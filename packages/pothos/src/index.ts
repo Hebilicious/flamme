@@ -12,7 +12,6 @@ export {
 } from './schema.js';
 export type {
   ExtractedFlammeConfig,
-  FlammePluginOptions,
   FlammeResolveQueryConfig,
   FlammeScalarOptions,
   FlammeSchemaMetadata,
