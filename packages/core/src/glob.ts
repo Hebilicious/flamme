@@ -5,6 +5,7 @@
  * implementation-defined (`spec/spec.md` §4.2).
  */
 
+import { type Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join, relative as relativePath, resolve } from 'node:path';
 
@@ -78,19 +79,39 @@ export function matchesGlob(pattern: string, path: string): boolean {
   return expandBraces(pattern).some((one) => globToRegExp(one).test(candidate));
 }
 
-/** True when any pattern matches; negated patterns subtract from the set. */
-export function matchesAny(patterns: readonly string[], path: string): boolean {
+interface CompiledPattern {
+  readonly negated: boolean;
+  readonly regexes: readonly RegExp[];
+}
+
+function compilePatterns(patterns: readonly string[]): readonly CompiledPattern[] {
+  return patterns.map((pattern) => {
+    const negated = pattern.startsWith('!');
+    const raw = negated ? pattern.slice(1) : pattern;
+    return {
+      negated,
+      regexes: expandBraces(raw).map((one) => globToRegExp(one)),
+    };
+  });
+}
+
+function matchesCompiled(patterns: readonly CompiledPattern[], candidate: string): boolean {
   let matched = false;
   for (const pattern of patterns) {
-    if (pattern.startsWith('!')) {
-      if (matchesGlob(pattern.slice(1), path)) {
+    if (pattern.negated) {
+      if (matched && pattern.regexes.some((regex) => regex.test(candidate))) {
         matched = false;
       }
-    } else if (matchesGlob(pattern, path)) {
+    } else if (!matched && pattern.regexes.some((regex) => regex.test(candidate))) {
       matched = true;
     }
   }
   return matched;
+}
+
+/** True when any pattern matches; negated patterns subtract from the set. */
+export function matchesAny(patterns: readonly string[], path: string): boolean {
+  return matchesCompiled(compilePatterns(patterns), toPosix(path));
 }
 
 /** A file discovered by the walk, as a project-relative posix path. */
@@ -219,6 +240,9 @@ export async function walkFiles(
   );
   const inRootDirMatchers = compileSegmentMatchers(inRootInclude);
   const externalDirMatchers = compileSegmentMatchers(externalInclude);
+  const compiledInclude = compilePatterns(include);
+  const compiledExternalInclude = compilePatterns(externalInclude);
+  const compiledExclude = compilePatterns(exclude);
   const canEnterChildDir = (absoluteChild: string): boolean => {
     const rel = toPosix(relativePath(resolvedRoot, absoluteChild));
     const isExternal = rel === '..' || rel.startsWith('../');
@@ -233,8 +257,8 @@ export async function walkFiles(
     }
     const rel = toPosix(relativePath(resolvedRoot, absolute));
     const isExternal = rel === '..' || rel.startsWith('../');
-    const included = matchesAny(isExternal ? externalInclude : include, rel);
-    if (included && !matchesAny(exclude, rel)) {
+    const included = matchesCompiled(isExternal ? compiledExternalInclude : compiledInclude, rel);
+    if (included && !matchesCompiled(compiledExclude, rel)) {
       discoveredByAbsolute.set(absolute, { absolute, relative: rel });
     }
   };
@@ -246,9 +270,11 @@ export async function walkFiles(
     }
     visitedDirs.add(normalizedDir);
 
-    let entries: readonly string[];
+    let entries: readonly Dirent[];
     try {
-      entries = (await readdir(normalizedDir)).toSorted();
+      entries = (await readdir(normalizedDir, { withFileTypes: true })).toSorted((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      );
     } catch {
       diagnostics.push({
         code: 'FLM2001',
@@ -259,29 +285,45 @@ export async function walkFiles(
       return;
     }
 
-    const inspected = await Promise.all(
-      entries.map(
-        async (
-          entry,
-        ): Promise<{ entry: string; info: Awaited<ReturnType<typeof lstat>> | undefined }> => ({
-          entry,
-          info: await lstat(join(normalizedDir, entry)).catch(() => undefined),
-        }),
-      ),
-    );
-
     const directories: string[] = [];
-    for (const { entry, info } of inspected) {
-      const absolute = join(normalizedDir, entry);
-      if (info?.isFile() === true) {
-        recordIfMatched(absolute);
-      } else if (
-        info?.isDirectory() === true &&
-        entry !== 'node_modules' &&
-        !entry.startsWith('.') &&
-        canEnterChildDir(absolute)
-      ) {
+    const unknownEntries: string[] = [];
+    const handleDir = (name: string, absolute: string): void => {
+      if (name !== 'node_modules' && !name.startsWith('.') && canEnterChildDir(absolute)) {
         directories.push(absolute);
+      }
+    };
+
+    for (const entry of entries) {
+      const absolute = join(normalizedDir, entry.name);
+      if (entry.isFile()) {
+        recordIfMatched(absolute);
+      } else if (entry.isDirectory()) {
+        handleDir(entry.name, absolute);
+      } else if (
+        !entry.isSymbolicLink() &&
+        !entry.isBlockDevice() &&
+        !entry.isCharacterDevice() &&
+        !entry.isFIFO() &&
+        !entry.isSocket()
+      ) {
+        unknownEntries.push(entry.name);
+      }
+    }
+
+    if (unknownEntries.length > 0) {
+      const inspected = await Promise.all(
+        unknownEntries.map(async (name) => ({
+          name,
+          absolute: join(normalizedDir, name),
+          info: await lstat(join(normalizedDir, name)).catch(() => undefined),
+        })),
+      );
+      for (const { name, absolute, info } of inspected) {
+        if (info?.isFile() === true) {
+          recordIfMatched(absolute);
+        } else if (info?.isDirectory() === true) {
+          handleDir(name, absolute);
+        }
       }
     }
 

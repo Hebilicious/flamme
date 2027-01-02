@@ -166,6 +166,18 @@ function hasRuntimeModuleImportInScript(
   return false;
 }
 
+function mightContainSpecifier(source: string, specifiers: ReadonlySet<string>): boolean {
+  if (source.includes('\\')) {
+    return true;
+  }
+  for (const specifier of specifiers) {
+    if (source.includes(specifier)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Checks via `oxc-parser` whether a JS/TS/JSX/TSX/Vue source file contains a real runtime static
  * import, re-export, or literal dynamic `import(...)` targeting one of `specifiers` (ignoring
@@ -177,7 +189,7 @@ export function hasRuntimeModuleImport(
   source: string,
   specifiers: ReadonlySet<string>,
 ): boolean {
-  if (DECLARATION_FILE_RE.test(relativePath)) {
+  if (DECLARATION_FILE_RE.test(relativePath) || !mightContainSpecifier(source, specifiers)) {
     return false;
   }
   if (relativePath.endsWith('.vue')) {

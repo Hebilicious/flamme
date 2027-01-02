@@ -267,5 +267,9 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
         specs,
       ),
     ).toBe(false);
+    expect(hasRuntimeModuleImport('src/escaped.ts', "import '\\u0024flamme';", specs)).toBe(true);
+    expect(hasRuntimeModuleImport('src/unrelated.ts', 'export const answer = 42;\n', specs)).toBe(
+      false,
+    );
   });
 });
