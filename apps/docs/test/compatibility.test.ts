@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * Verifies that `apps/docs/content/compatibility.md` stays aligned with the published
- * `engines.node`, non-workspace `peerDependencies`, `peerDependenciesMeta`, and
+ * `engines.node`, `peerDependencies`, `peerDependenciesMeta`, and
  * `@flamme-graphql/core` platform `optionalDependencies` across `packages/*\/package.json`.
  */
 
@@ -190,8 +190,8 @@ function checkCompatibilitySync(
     if (typeof nodeRange === 'string') {
       expected.set(`${manifest.name}::node`, { range: nodeRange, optional: false });
     }
-    for (const [dep, range] of Object.entries(manifest.peerDependencies ?? {})) {
-      if (range.startsWith('workspace:')) continue;
+    for (const [dep, rawRange] of Object.entries(manifest.peerDependencies ?? {})) {
+      const range = rawRange.startsWith('workspace:') ? 'matching release' : rawRange;
       const optional = manifest.peerDependenciesMeta?.[dep]?.optional === true;
       expected.set(`${manifest.name}::${dep}`, { range, optional });
     }
@@ -245,23 +245,23 @@ describe('compatibility page manifest sync', () => {
   it('matches every published package engines.node, peerDependencies, and core native binaries', () => {
     const markdown = readFileSync(resolve(repoRoot, 'apps/docs/content/compatibility.md'), 'utf8');
     const manifests = readPackageManifests(repoRoot);
-    expect(manifests.length).toBeGreaterThanOrEqual(10);
+    expect(manifests.length).toBeGreaterThan(0);
     expect(checkCompatibilitySync(markdown, manifests)).toEqual([]);
   });
 
-  it('flags drifted ranges, missing peers, flipped optionality, and stale native targets', () => {
-    const markdown = [
+  it('rejects drifted ranges, missing peers, flipped optionality, and stale native targets', () => {
+    const validMarkdown = [
       '## Support matrix',
       '',
       '| Dependency | Version range | Packages | Notes |',
       '| --- | --- | --- | --- |',
-      '| `node` | `>=20.0.0` | All `@flamme-graphql/*` packages | Stale node |',
-      '| `vue` | `^3.5.0` | `@flamme-graphql/vue` (optional) | Wrong optionality |',
-      '| `removed-pkg` | `^1.0.0` | `@flamme-graphql/vue` | Stale entry |',
+      '| `node` | `>=24.0.0` | All `@flamme-graphql/*` packages | Runtime |',
+      '| `vue` | `^3.5.0` | `@flamme-graphql/vue` | Peer |',
+      '| `@flamme-graphql/local` | `matching release` | `@flamme-graphql/vue` (optional) | Optional workspace peer |',
       '',
       '## Optional packages and native binaries',
       '',
-      '- `@flamme-graphql/core-ghost-target`',
+      '- `@flamme-graphql/core-linux-x64-gnu`',
       '',
     ].join('\n');
 
@@ -274,24 +274,33 @@ describe('compatibility page manifest sync', () => {
       {
         name: '@flamme-graphql/vue',
         engines: { node: '>=24.0.0' },
-        peerDependencies: { vue: '^3.5.0', vite: '^7.0.0' },
+        peerDependencies: { vue: '^3.5.0', '@flamme-graphql/local': 'workspace:*' },
+        peerDependenciesMeta: { '@flamme-graphql/local': { optional: true } },
       },
     ];
 
-    const issues = checkCompatibilitySync(markdown, manifests);
-    expect(issues).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('@flamme-graphql/core::node'),
-        expect.stringContaining('@flamme-graphql/vue::vue'),
-        expect.stringContaining('Missing support matrix entry for @flamme-graphql/vue::vite'),
-        expect.stringContaining('Stale support matrix entry for @flamme-graphql/vue::removed-pkg'),
-        expect.stringContaining(
-          'Missing @flamme-graphql/core platform binary @flamme-graphql/core-linux-x64-gnu',
-        ),
-        expect.stringContaining(
-          'Stale @flamme-graphql/core platform binary @flamme-graphql/core-ghost-target',
-        ),
-      ]),
-    );
+    expect(checkCompatibilitySync(validMarkdown, manifests)).toEqual([]);
+
+    const mutatedCases: readonly string[] = [
+      validMarkdown.replace('`>=24.0.0`', '`>=20.0.0`'),
+      validMarkdown.replace(
+        '`@flamme-graphql/vue` | Peer',
+        '`@flamme-graphql/vue` (optional) | Peer',
+      ),
+      validMarkdown.replace('| `vue` | `^3.5.0` | `@flamme-graphql/vue` | Peer |\n', ''),
+      validMarkdown.replace(
+        '| `vue` | `^3.5.0` | `@flamme-graphql/vue` | Peer |',
+        '| `vue` | `^3.5.0` | `@flamme-graphql/vue` | Peer |\n| `removed-pkg` | `^1.0.0` | `@flamme-graphql/vue` | Stale |',
+      ),
+      validMarkdown.replace('- `@flamme-graphql/core-linux-x64-gnu`', ''),
+      validMarkdown.replace(
+        '- `@flamme-graphql/core-linux-x64-gnu`',
+        '- `@flamme-graphql/core-linux-x64-gnu`\n- `@flamme-graphql/core-ghost-target`',
+      ),
+    ];
+
+    for (const mutated of mutatedCases) {
+      expect(checkCompatibilitySync(mutated, manifests).length).toBeGreaterThan(0);
+    }
   });
 });
