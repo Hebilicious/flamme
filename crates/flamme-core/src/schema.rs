@@ -557,7 +557,7 @@ fn index_document(
                 );
             }
         }
-        let candidate = if !schema_leaf.is_empty() {
+        let explicit = if !schema_leaf.is_empty() {
             schema_leaf
         } else if let Some(configured_keys) = configured_keys {
             configured_keys
@@ -566,10 +566,10 @@ fn index_document(
                 .cloned()
                 .collect()
         } else {
-            options.default_keys.iter().filter(|name| leaf(name.as_str())).cloned().collect()
+            Vec::new()
         };
-        if !candidate.is_empty() {
-            key_fields.insert(entry.name.clone(), candidate);
+        if !explicit.is_empty() {
+            key_fields.insert(entry.name.clone(), explicit);
         }
     }
     let node_single_id_field: Option<String> = positions
@@ -613,6 +613,12 @@ fn index_document(
             && leaf(node_key.as_str())
         {
             key_fields.insert(entry.name.clone(), vec![node_key.clone()]);
+            continue;
+        }
+        let fallback: Vec<String> =
+            options.default_keys.iter().filter(|name| leaf(name.as_str())).cloned().collect();
+        if !fallback.is_empty() {
+            key_fields.insert(entry.name.clone(), fallback);
         }
     }
 
