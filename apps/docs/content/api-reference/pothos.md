@@ -190,6 +190,7 @@ interface FlammePothosViteOptions extends PrintFlammeSchemaOptions {
   readonly output?: string;
   readonly watch?: string | readonly string[] | ((file: string) => boolean);
   readonly onSync?: (result: WriteFlammeSchemaResult) => void;
+  readonly onError?: (error: unknown) => void;
 }
 ```
 

@@ -84,7 +84,7 @@ Every GraphQL object is either a **keyed record** (stored once by ID) or an **em
 | `Type:keyValue`          | `Species:1`, `SpeciesMove:1__tackle` | Keyed entity (composite keys join with `__`)                  |
 | `Type:parentId:fieldKey` | `Move:Species:1:moves(first: 20)`    | Unkeyed connection or list forced into a record by directives |
 
-The compiler resolves key fields in order from `@key(fields:)` in your schema, `types.<Type>.keys` in `flamme.config.ts`, or `defaultKeys` (`['id']`). It injects key fields into selections automatically and exports `cacheKeys` and `defaultKeys` from `virtual:flamme/runtime`:
+The compiler resolves key fields in order from `@key(fields:)` on the type, `types.<Type>.keys` in `flamme.config.ts`, an inherited `@key` on an implemented interface, the single `ID` field declared on Relay's `Node` interface (such as Pothos `idFieldName: 'globalId'`), or `defaultKeys` (`['id']`). It injects key fields into selections automatically and exports `cacheKeys` and `defaultKeys` from `virtual:flamme/runtime`:
 
 ```gql:schema.graphql
 type Species @key(fields: ["id"]) {
