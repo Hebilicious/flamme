@@ -1,7 +1,7 @@
 ---
 title: "Architecture"
 group: "Start here"
-order: 3
+order: 4
 slug: "architecture"
 ---
 

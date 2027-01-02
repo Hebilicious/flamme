@@ -108,6 +108,50 @@ describe('init', () => {
     expect(await project.exists('.gitignore')).toBe(false);
   });
 
+  it('wires vueCompilerOptions.plugins for Vue 3.5 + TypeScript < 7.1 projects and stays idempotent', async () => {
+    const project = await fixture({
+      ...BARE,
+      'package.json': JSON.stringify(
+        {
+          name: 'vue35-app',
+          dependencies: { vue: '^3.5.13' },
+          devDependencies: { typescript: '^5.9.3', 'vue-tsc': '^3.4.5' },
+        },
+        null,
+        2,
+      ),
+      'tsconfig.json': TSCONFIG_STRING,
+    });
+    expect(await run(['init'], project.io)).toBe(0);
+    expect(JSON.parse(await project.read('tsconfig.json'))).toEqual({
+      extends: ['./tsconfig.base.json', './.flamme/tsconfig.json'],
+      compilerOptions: { strict: true },
+      vueCompilerOptions: { plugins: ['@flamme-graphql/vue/volar'] },
+    });
+
+    project.clear();
+    expect(await run(['init'], project.io)).toBe(0);
+    expect(JSON.parse(project.out.join('\n'))).toEqual({ dryRun: false, changes: [] });
+  });
+
+  it('does not add vueCompilerOptions.plugins on TypeScript 7.1+ projects', async () => {
+    const project = await fixture({
+      ...BARE,
+      'package.json': JSON.stringify(
+        {
+          name: 'vue36-ts71-app',
+          dependencies: { vue: '3.6.0-rc.20' },
+          devDependencies: { typescript: '7.1.2', '@vue/content-mapper': '4.0.0-alpha.15' },
+        },
+        null,
+        2,
+      ),
+    });
+    expect(await run(['init'], project.io)).toBe(0);
+    const tsconfig = await project.read('tsconfig.json');
+    expect(tsconfig).not.toContain('vueCompilerOptions');
+  });
+
   it('preserves a string extends entry by switching to the array form', async () => {
     const project = await fixture({ ...BARE, 'tsconfig.json': TSCONFIG_STRING });
     expect(await run(['init'], project.io)).toBe(0);

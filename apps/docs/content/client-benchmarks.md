@@ -1,7 +1,7 @@
 ---
 title: "Client benchmark results"
 group: "Start here"
-order: 5
+order: 6
 slug: "client-benchmarks"
 ---
 

@@ -223,6 +223,14 @@ export const SECTIONS: readonly SectionDefinition[] = [
       'Thin Vue component testing helpers (`mountWithFlamme`, `createFlammeTestingPlugin`) backed by `@flamme-graphql/runtime/testing`. Zero bytes in production bundles.',
   },
   {
+    key: 'vue/volar',
+    pkg: 'vue',
+    title: '@flamme-graphql/vue/volar',
+    entry: 'packages/vue/src/volar.ts',
+    blurb:
+      'Zero-extra-dependency Volar `version: 2.1` `VueLanguagePlugin` for `<fragment>`, `<fragment lang="graphql">`, and `<fragment lang="gql">` SFC blocks under `vue-tsc` (v2 & v3) on TypeScript 5.x/6.x.',
+  },
+  {
     key: 'vite',
     pkg: 'vite',
     title: '@flamme-graphql/vite',

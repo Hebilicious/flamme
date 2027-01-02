@@ -5,6 +5,10 @@ language: 'typescript'
 tags: ['typescript', 'library']
 
 tasks:
+  build:
+    script: 'tsc --build tsconfig.build.json && tsc -p tsconfig.volar-cjs.json && node -e "const fs=require(\"node:fs\");const src=fs.readFileSync(\"dist/.volar-cjs/volar.js\",\"utf8\");fs.writeFileSync(\"dist/volar.cjs\",src+\"\\nmodule.exports = Object.assign(exports.default, exports);\\n\");fs.rmSync(\"dist/.volar-cjs\",{recursive:true,force:true})"'
+    options:
+      mergeArgs: 'replace'
   typecheck:
     command: 'tsc'
     args:
@@ -15,6 +19,7 @@ tasks:
     options:
       mergeArgs: 'replace'
   test:
+    deps: ['~:build']
     args:
       [
         '--project',

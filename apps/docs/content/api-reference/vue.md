@@ -1,8 +1,8 @@
 ---
 slug: "vue"
 package: "@flamme-graphql/vue"
-subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/document, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing"
-exports: 181
+subpaths: "@flamme-graphql/vue/devtools, @flamme-graphql/vue/document, @flamme-graphql/vue/ssr, @flamme-graphql/vue/testing, @flamme-graphql/vue/volar"
+exports: 190
 summary: "The app plugin and the composables, plus the runtime bindings a template needs."
 ---
 
@@ -1733,3 +1733,108 @@ function mountWithFlamme<TProps extends Record<string, unknown> = Record<string,
 ```
 
 Re-exported from [`@flamme-graphql/runtime/testing`](/api-reference/runtime): [`createMockClient`](/api-reference/runtime#createmockclient), [`mockFragment`](/api-reference/runtime#mockfragment), [`requestLog`](/api-reference/runtime#requestlog), [`MockClient`](/api-reference/runtime#mockclient), [`MockClientOptions`](/api-reference/runtime#mockclientoptions), [`MockFragmentOptions`](/api-reference/runtime#mockfragmentoptions), [`MockIncrementalPart`](/api-reference/runtime#mockincrementalpart), [`MockResetOptions`](/api-reference/runtime#mockresetoptions), [`MockResponse`](/api-reference/runtime#mockresponse), [`MockResponseHandler`](/api-reference/runtime#mockresponsehandler), [`MockSubscriptionSource`](/api-reference/runtime#mocksubscriptionsource), [`RequestLog`](/api-reference/runtime#requestlog).
+
+## `@flamme-graphql/vue/volar`
+
+Zero-extra-dependency Volar `version: 2.1` `VueLanguagePlugin` for `<fragment>`, `<fragment lang="graphql">`, and `<fragment lang="gql">` SFC blocks under `vue-tsc` (v2 & v3) on TypeScript 5.x/6.x.
+
+### `VolarCodeInformation`
+
+`interface` · `src/volar.ts`
+
+```ts
+interface VolarCodeInformation {
+  readonly navigation?:
+    | boolean
+    | {
+        readonly shouldRename?: () => boolean;
+      };
+  readonly semantic?: boolean;
+  readonly verification?: boolean;
+}
+```
+
+### `VolarCodeSegment`
+
+`type` · `src/volar.ts`
+
+```ts
+type VolarCodeSegment = string | [string, string | undefined, number, VolarCodeInformation];
+```
+
+### `VolarCustomBlockLike`
+
+`interface` · `src/volar.ts`
+
+```ts
+interface VolarCustomBlockLike {
+  readonly name: string;
+  readonly type: string;
+  readonly lang: string;
+  readonly content: string;
+  readonly attrs?: Readonly<Record<string, string | true>>;
+}
+```
+
+### `VolarSfcLike`
+
+`interface` · `src/volar.ts`
+
+```ts
+interface VolarSfcLike {
+  readonly customBlocks: readonly VolarCustomBlockLike[];
+}
+```
+
+### `VolarEmbeddedFileLike`
+
+`interface` · `src/volar.ts`
+
+```ts
+interface VolarEmbeddedFileLike {
+  readonly id: string;
+  content: VolarCodeSegment[];
+}
+```
+
+### `VolarLanguagePluginInstance`
+
+`interface` · `src/volar.ts`
+
+```ts
+interface VolarLanguagePluginInstance {
+  readonly version: 2.1;
+  readonly name: string;
+  readonly order: number;
+  requiredCompilerOptions: string[];
+  resolveEmbeddedCode(
+    fileName: string,
+    sfc: VolarSfcLike,
+    embeddedFile: VolarEmbeddedFileLike,
+  ): void;
+}
+```
+
+### `FlammeVolarPlugin`
+
+`type` · `src/volar.ts`
+
+```ts
+type FlammeVolarPlugin = (ctx?: unknown) => VolarLanguagePluginInstance;
+```
+
+### `flammeVolarPlugin`
+
+`const` · `src/volar.ts`
+
+```ts
+const flammeVolarPlugin: FlammeVolarPlugin;
+```
+
+### `default (@flamme-graphql/vue/volar)`
+
+`default` · `src/volar.ts`
+
+```ts
+export default flammeVolarPlugin;
+```
