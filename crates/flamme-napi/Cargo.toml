@@ -12,13 +12,13 @@ crate-type = ["cdylib"]
 [dependencies]
 flamme-core = { workspace = true }
 flamme-lsp = { workspace = true }
-napi = { version = "3", default-features = false, features = ["napi8", "serde-json"] }
-napi-derive = "3"
+napi = { version = "3.18.0", default-features = false, features = ["napi8", "serde-json"] }
+napi-derive = "3.9.0"
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
+libc = "0.2.192"
 
 [build-dependencies]
-napi-build = "2"
+napi-build = "2.8.0"

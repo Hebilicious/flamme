@@ -21,7 +21,7 @@
     "data-loaders"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.24.0"
   },
   "publishConfig": {
     "access": "public"
@@ -51,13 +51,13 @@
     "@flamme-graphql/vue": "workspace:*"
   },
   "devDependencies": {
-    "graphql": "17.0.2",
-    "vue": "3.6.0-rc.20",
-    "vue-router": "5.7.6"
+    "graphql": "17.2.0",
+    "vue": "3.6.0-rc.21",
+    "vue-router": "5.7.7"
   },
   "peerDependencies": {
     "graphql": "^16.0.0 || ^17.0.0",
     "vue": "^3.5.0 || ^3.6.0-rc.0",
-    "vue-router": "^5.7.0"
+    "vue-router": "^5.7.7"
   }
 }

@@ -11,9 +11,9 @@ publish = false
 [workspace.dependencies]
 flamme-core = { path = "crates/flamme-core" }
 flamme-lsp = { path = "crates/flamme-lsp" }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-sha2 = "0.10"
+sha2 = "0.11.3"
 
 [profile.release]
 lto = "thin"

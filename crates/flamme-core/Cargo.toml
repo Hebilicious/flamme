@@ -10,11 +10,11 @@ publish.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-oxc_allocator = "0.130.0"
-oxc_ast = "0.130.0"
-oxc_parser = "0.130.0"
-oxc_span = "0.130.0"
-oxc_semantic = "0.130.0"
+oxc_allocator = "0.165.1"
+oxc_ast = "0.165.1"
+oxc_parser = "0.165.1"
+oxc_span = "0.165.1"
+oxc_semantic = "0.165.1"
 
 [dev-dependencies]
 serde_json = { workspace = true }
