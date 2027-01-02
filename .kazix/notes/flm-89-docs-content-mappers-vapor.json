@@ -1,7 +1,0 @@
-{
-  "summary": "Rewrite the homepage, FragmentStudio, README, and documentation pages around native TypeScript 7.1 content mappers, Vue 3.6 Vapor, component subfolders, and enforced 1:1 fragment ownership (FLM1075/FLM1076).",
-  "kind": "improvement",
-  "changes": {
-    "tooling": "patch"
-  }
-}

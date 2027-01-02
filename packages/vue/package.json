@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/vue",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "sideEffects": false,
   "description": "Vue composables and bindings for Flamme artifacts.",

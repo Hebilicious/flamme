@@ -1,9 +1,0 @@
-{
-  "summary": "Propagate GraphQL errors from missing-field recovery, scope optimistic-layer suppression to the target record, preserve D2 hash integrity and strict persisted-query compatibility, and default fetchMissing to false across dev and prod.",
-  "kind": "fix",
-  "changes": {
-    "runtime": "patch",
-    "vue": "patch",
-    "tooling": "patch"
-  }
-}

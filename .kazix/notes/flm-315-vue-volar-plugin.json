@@ -1,8 +1,0 @@
-{
-  "summary": "Add @flamme-graphql/vue/volar Volar v2/v3 language plugin for typing <fragment> SFC blocks on TypeScript 5.x/6.x and Vue 3.5+.",
-  "kind": "feature",
-  "changes": {
-    "vue": "minor",
-    "tooling": "patch"
-  }
-}

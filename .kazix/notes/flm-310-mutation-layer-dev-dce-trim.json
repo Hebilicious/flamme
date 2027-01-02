@@ -1,8 +1,0 @@
-{
-  "summary": "Skip creating optimistic cache layers on non-optimistic mutations, fold DEV pre-chunk-split in Vite 8 Rolldown multi-chunk builds, and lazy-split remaining optional runtime helpers.",
-  "kind": "fix",
-  "changes": {
-    "runtime": "patch",
-    "vue": "patch"
-  }
-}

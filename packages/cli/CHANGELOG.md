@@ -1,0 +1,52 @@
+# @flamme-graphql/cli
+
+## 0.1.0 (2027-01-02)
+
+### Features
+
+- Migrate @flamme-graphql/cli to AcidCat with JSON-first output by default and an MCP stdio server (`flamme mcp`), remove `--watch` / watch mode, drop internal CLI package exports, and bump minimum Node.js support to >=24.0.0. ([#154](https://github.com/Hebilicious/flamme/pull/154), [`ddccdd4`](https://github.com/Hebilicious/flamme/commit/ddccdd4d0b112200ced1fd74d22d63cc6f641f5d))
+- Update @flamme-graphql/cli to AcidCat 0.55, which no longer installs `ws` and `yaml`. ([#164](https://github.com/Hebilicious/flamme/pull/164), [`256e140`](https://github.com/Hebilicious/flamme/commit/256e1401d6d6751de5907eb32a57acb5256771d4))
+- Add Rust schema coordinate usage indexing, analyzeSchemaUsage, and the flamme usage / schema_usage CLI and MCP capability with optional same-client Query root overlap detection. ([#226](https://github.com/Hebilicious/flamme/pull/226), [`c01ca58`](https://github.com/Hebilicious/flamme/commit/c01ca58b2ebe389f16329c989badeab6acf2c6de))
+- Add Rust schema-to-schema impact analysis (analyzeSchemaImpact, FLM2013 ManifestError) and the flamme impact / schema_impact CLI and MCP capability across workspace documents and deployed persisted.json manifests. ([#229](https://github.com/Hebilicious/flamme/pull/229), [`fce3c5d`](https://github.com/Hebilicious/flamme/commit/fce3c5d6dac230f6192fec86a84c83e17debd6b1))
+- Add Rust static list-cardinality analysis in flamme explain, git merge-base and persisted.json operations diffing (analyzeOperationsDiff, FLM2014 GitError), and the flamme diff / operations_diff CLI and MCP capability. ([#235](https://github.com/Hebilicious/flamme/pull/235), [`b8842a1`](https://github.com/Hebilicious/flamme/commit/b8842a13a97ab3d7ac36e78881ddc328734f4e18))
+- Add deterministic Rust IR test fixture generator (generateDocumentFixture, flamme fixture, and MCP document_fixture) validated against @flamme-graphql/runtime/testing. ([#252](https://github.com/Hebilicious/flamme/pull/252), [`15a704f`](https://github.com/Hebilicious/flamme/commit/15a704f055085e8081f199f724fd1d015f9800f0))
+- Add AST-span diagnostic fixes, LSP textDocument/codeAction quick fixes, and atomic flamme fix (project.fix) CLI/MCP capability. ([#250](https://github.com/Hebilicious/flamme/pull/250), [`3f89513`](https://github.com/Hebilicious/flamme/commit/3f89513abc62252a5abc54058d271a445b583a9c))
+- Publish downstream flamme agent skill and serve bundled skill resources offline from flamme mcp. ([#337](https://github.com/Hebilicious/flamme/pull/337), [`cae5d82`](https://github.com/Hebilicious/flamme/commit/cae5d82bca9160f04d116359b3d7ba08e0418a05))
+- Configure @flamme-graphql/vue/volar automatically in flamme init for TypeScript <7.1 Vue projects and document Vue 3.5 / Volar setup alongside TypeScript 7.1. ([#377](https://github.com/Hebilicious/flamme/pull/377), [`f23f288`](https://github.com/Hebilicious/flamme/commit/f23f288fdfe17ca385e1258aac758d4471ff8bf1))
+- Add Wave 2 runtime and Vue composable capability pruning (fragments, polling, local, multi-client, optimistic layers, and inline objects), enforce latest-call-wins mutation ownership in useMutation, and expose flamme inspect --capabilities attribution. ([#386](https://github.com/Hebilicious/flamme/pull/386), [`7030539`](https://github.com/Hebilicious/flamme/commit/7030539a8e4c5a42823c6a4b008b6d5cf7aad868))
+- Add GraphQL Language Server (flamme-lsp) and flamme lsp CLI command for schema/directive completion, hover, fragment go-to-definition, and live FLM diagnostics. ([#110](https://github.com/Hebilicious/flamme/pull/110), [`4880061`](https://github.com/Hebilicious/flamme/commit/488006101218675bf779c1a1661c46aca0786727))
+- Add virtual: true in-memory .gql/.graphql serving and content-hashed HMR in @flamme-graphql/vite, Node ESM loader (@flamme-graphql/content-mapper/register), and flamme generate --declarations. ([#125](https://github.com/Hebilicious/flamme/pull/125), [`e0e9784`](https://github.com/Hebilicious/flamme/commit/e0e97848bded6271b8e0c17c62aa07e5e4e5ad7e))
+
+### Improvements
+
+- Start `flamme` faster: commands load on demand and Node caches the compiled code. ([#165](https://github.com/Hebilicious/flamme/pull/165), [`8c91e07`](https://github.com/Hebilicious/flamme/commit/8c91e0784ae9ef6a3e4258e1b28a6cf180eb20cf))
+- Use AcidCat 0.57 to stop `flamme mcp` on interrupt. Update scripts from `flamme call` to `flamme callCapability` and from `flamme list` to `flamme listCatalog`. ([#174](https://github.com/Hebilicious/flamme/pull/174), [`bdee5a6`](https://github.com/Hebilicious/flamme/commit/bdee5a60d89e5f9d656db98446ea13e5dc754985))
+- A running `flamme mcp` or `flamme lsp` now exits with 0 and empty stderr on a clean stop via SIGINT or `RunOptions.signal`. Cancellation before dispatch, interrupted one-shot commands and forced server exits still return 130. ([#175](https://github.com/Hebilicious/flamme/pull/175), [`43dcadd`](https://github.com/Hebilicious/flamme/commit/43dcadd7ac457d5d1f7f0173635c70c0862bf8dd))
+- Speed up `flamme generate` by loading fewer core modules at startup and validating independent documents in parallel while preserving diagnostic order. ([#190](https://github.com/Hebilicious/flamme/pull/190), [`38262cb`](https://github.com/Hebilicious/flamme/commit/38262cbe801e2dff464fbd6cb425b875d4867809))
+- Reduce generation time and peak memory on large projects by writing the generated files from native code (measured on Linux). On Windows, writing them now blocks the event loop until it is done. ([#191](https://github.com/Hebilicious/flamme/pull/191), [`088c564`](https://github.com/Hebilicious/flamme/commit/088c564490c565dff492b7beeb85a272f01f9df4))
+- `flamme` starts faster: the executable loads one file, with AcidCat included. ([#192](https://github.com/Hebilicious/flamme/pull/192), [`a4567dd`](https://github.com/Hebilicious/flamme/commit/a4567dd870979dd51567a520ffefc14bb4f09979))
+- Update `@acid-cat/*` to `0.57.2` for faster CLI startup. ([#208](https://github.com/Hebilicious/flamme/pull/208), [`e6feff6`](https://github.com/Hebilicious/flamme/commit/e6feff6d8c674c0e46572b88c8318d4f509b8ee2))
+- Batch local unread-field checks before program-wide TypeScript IPC and recognize $flamme-imported artifact $data declarations to avoid false-positive FLM1079 warnings. ([#344](https://github.com/Hebilicious/flamme/pull/344), [`caa168f`](https://github.com/Hebilicious/flamme/commit/caa168f1e5ec35890c64182a90b8e1eb42f8cf9c))
+- Freeze spec/spec.md as v1/alpha archive, thin package READMEs to canonical entry cards, and add CI readme-sync check. ([#338](https://github.com/Hebilicious/flamme/pull/338), [`6d51bd6`](https://github.com/Hebilicious/flamme/commit/6d51bd6f1fc5ca7a153f3d30ad69c930fa1c9940))
+- Minify operation wire SDL, omit unused raw SDL on fragment artifacts, share fragment SDL chunks via _r, compact FieldSpec/scalarKeys via _sel, and merge overlapping nested selections in _sf. ([#367](https://github.com/Hebilicious/flamme/pull/367), [`80681ce`](https://github.com/Hebilicious/flamme/commit/80681cea338ba83e90fa8cd8c5c1e93cd27d85e9))
+- Trim internal classes and helpers from public @flamme-graphql/* package barrels before freezing the 0.1.0 API surface. ([#119](https://github.com/Hebilicious/flamme/pull/119), [`fe33a63`](https://github.com/Hebilicious/flamme/commit/fe33a63a8dfdfecdc44aa1e5d36526f4694e112f))
+- Upgrade workspace toolchain to TypeScript 7.1.2 and @vue/content-mapper, drop removed baseUrl from emitted tsconfigs, and keep all packages compatible with strict TS 7.1 checks. ([#123](https://github.com/Hebilicious/flamme/pull/123), [`d5fa01b`](https://github.com/Hebilicious/flamme/commit/d5fa01bf2da2a94054d34d2385e6fe247aa2a507))
+
+### Fixes
+
+- `flamme explain <name>` finds the document in a project with several clients when `--client` is omitted. ([#170](https://github.com/Hebilicious/flamme/pull/170), [`6263b3a`](https://github.com/Hebilicious/flamme/commit/6263b3a19cdcd0eef7760ed2902301c7a98f366f))
+- Cancelling `flamme generate` stops it before it writes or deletes any file. ([#179](https://github.com/Hebilicious/flamme/pull/179), [`4288351`](https://github.com/Hebilicious/flamme/commit/42883514f897efa96ae7746e0f3d6846e49cab6a))
+- Drop typescript >=7.1.0 peer constraint from @flamme-graphql/cli, force noEmit in typecheck sessions, isolate workspace TypeScript resolution, and report FLM2016 when Vue projects lack @vue/content-mapper. ([#343](https://github.com/Hebilicious/flamme/pull/343), [`4bd5b0b`](https://github.com/Hebilicious/flamme/commit/4bd5b0b4b228199bc3cda9f106b708475bde466e))
+- Skip optional router codegen when routing is unused, tighten resolved-path missing-router detection, and fix CLI --human column spacing and error-only diagnostic output. ([#345](https://github.com/Hebilicious/flamme/pull/345), [`9c9c6ba`](https://github.com/Hebilicious/flamme/commit/9c9c6ba04de6a020494518ea19d1d8fd9bce64ea))
+- Inject missing leaf key fields into wire raw SDL and fragment _r chunks to match selection key injection. ([#371](https://github.com/Hebilicious/flamme/pull/371), [`621e632`](https://github.com/Hebilicious/flamme/commit/621e63215e2b3e57fb070a41fe8f2415f23230f6))
+- Fix runtime capability scanner false positives (exclude declaration sidecars and test files, strip JS/TS comments and Vue templates, require Flamme client context for bare local:/clients:), scan sibling ../ monorepo roots while scoping multi-package root configs to included packages, and display diagnostic hints in flamme check --human. ([#389](https://github.com/Hebilicious/flamme/pull/389), [`7e106f5`](https://github.com/Hebilicious/flamme/commit/7e106f523c0fd9b1046dd1db6aec9dca8eedaded))
+
+### Updated dependencies
+
+- Updated dependency `@flamme-graphql/core@0.1.0`
+
+### Internal
+
+- `flamme generate` has one implementation: the separate path for minimal JSON configs is removed. ([#184](https://github.com/Hebilicious/flamme/pull/184), [`7fe6599`](https://github.com/Hebilicious/flamme/commit/7fe6599751967c14076cdf0b358d0020dbe5f73f))
+- Update AcidCat to 0.57.1. ([#189](https://github.com/Hebilicious/flamme/pull/189), [`d3f0a3c`](https://github.com/Hebilicious/flamme/commit/d3f0a3c39c7ee0423c19ed861c6947d843127809))
+- Update inspect-cli test fixture from removed @cache(partial: true) to @partial. ([#217](https://github.com/Hebilicious/flamme/pull/217), [`8fb55e7`](https://github.com/Hebilicious/flamme/commit/8fb55e7413d1ab5d50c65b4f94db95317438dce5))

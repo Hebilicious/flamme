@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/effect",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Effect-native bindings for Flamme: queries, mutations and subscriptions as Effects and as atoms.",
   "license": "MIT",

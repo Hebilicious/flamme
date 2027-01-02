@@ -1,9 +1,0 @@
-{
-  "summary": "Forward per-request context and headers through useQuery, useMutation, and useSubscription, isolate store keys without exposing credentials in Vue DevTools, and compare subscription variables structurally.",
-  "kind": "feature",
-  "changes": {
-    "vue": "minor",
-    "runtime": "patch",
-    "tooling": "patch"
-  }
-}

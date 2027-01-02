@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Codegen CLI for Flamme.",
   "license": "MIT",

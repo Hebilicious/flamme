@@ -1,7 +1,0 @@
-{
-  "summary": "Support ../ sibling include globs in Rust compileProject and prune directory traversal by static include prefixes.",
-  "kind": "feature",
-  "changes": {
-    "core": "minor"
-  }
-}

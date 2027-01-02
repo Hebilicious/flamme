@@ -1,8 +1,0 @@
-{
-  "summary": "Batch local unread-field checks before program-wide TypeScript IPC and recognize $flamme-imported artifact $data declarations to avoid false-positive FLM1079 warnings.",
-  "kind": "improvement",
-  "changes": {
-    "cli": "patch",
-    "tooling": "patch"
-  }
-}

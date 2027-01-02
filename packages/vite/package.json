@@ -1,6 +1,6 @@
 {
   "name": "@flamme-graphql/vite",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "description": "Vite plugin and codegen integration.",
   "license": "MIT",

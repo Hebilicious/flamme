@@ -1,9 +1,0 @@
-{
-  "summary": "Return fresh unfrozen defensive clones for opaque custom scalar object/array leaves in cache reads while keeping GraphQL object selection snapshots frozen.",
-  "kind": "fix",
-  "changes": {
-    "runtime": "patch",
-    "tooling": "patch",
-    "vue": "patch"
-  }
-}

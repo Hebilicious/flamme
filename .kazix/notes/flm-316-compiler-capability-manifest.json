@@ -1,8 +1,0 @@
-{
-  "summary": "Emit compiler-detected runtimeCapabilities and pre-wired capabilities in virtual:flamme/runtime and automatically prune unused Client/Cache subsystems in Vite browser production builds.",
-  "kind": "feature",
-  "changes": {
-    "core": "minor",
-    "vite": "minor"
-  }
-}

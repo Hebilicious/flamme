@@ -1,9 +1,0 @@
-{
-  "summary": "Expose cache GarbageCollector and gc config, harden unkeyed array positional merges and @listID targeting, and preserve structured GraphQL errors in useMutation.",
-  "kind": "feature",
-  "changes": {
-    "runtime": "minor",
-    "vue": "minor",
-    "tooling": "patch"
-  }
-}

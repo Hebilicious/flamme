@@ -1,7 +1,0 @@
-{
-  "summary": "Add /compatibility docs page with canonical Vue/TypeScript/Nuxt stack presets and package manifest drift check.",
-  "kind": "improvement",
-  "changes": {
-    "tooling": "patch"
-  }
-}

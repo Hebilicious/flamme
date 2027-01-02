@@ -1,8 +1,0 @@
-{
-  "kind": "fix",
-  "summary": "`flamme explain <name>` finds the document in a project with several clients when `--client` is omitted.",
-  "changes": {
-    "core": "patch",
-    "cli": "patch"
-  }
-}

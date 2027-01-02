@@ -1,7 +1,0 @@
-{
-  "kind": "feature",
-  "summary": "Update @flamme-graphql/cli to AcidCat 0.55, which no longer installs `ws` and `yaml`.",
-  "changes": {
-    "cli": "patch"
-  }
-}

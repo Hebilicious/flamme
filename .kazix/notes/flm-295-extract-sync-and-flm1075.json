@@ -1,8 +1,0 @@
-{
-  "summary": "Sync TypeScript multi-definition .gql extraction with Rust and accept <Component>_*.gql, .ts composable owners, and op-colocated helper fragments.",
-  "kind": "fix",
-  "changes": {
-    "core": "patch",
-    "tooling": "patch"
-  }
-}
