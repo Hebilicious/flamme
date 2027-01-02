@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ConfigError, SchemaError } from '../src/diagnostics.js';
 import { resolveConfig, type FlammeConfig } from '../src/config.js';
+import { generate } from '../src/generate.js';
 import { matchesSchemaPath, readSchemaSourceForCompiler, type SchemaIndex } from '../src/schema.js';
 import { readFixtureSchema } from './fixtures.js';
 import { compileFixture, type CompiledFixture } from './harness.js';
@@ -222,11 +223,15 @@ describe('schema index', () => {
     expect(fromObject.sdl).toContain('type Query');
 
     const executable = buildSchema(
-      'type Query { user(slug: String!): User }\ntype User { slug: String! name: String! }\n',
+      'type Query { user(slug: String!): User viewer: Viewer }\ntype User { slug: String! name: String! }\ntype Viewer { name: String! }\n',
     );
     const userType = executable.getType('User');
     if (userType !== undefined) {
       userType.extensions = { flamme: { keys: ['slug'] } };
+    }
+    const viewerType = executable.getType('Viewer');
+    if (viewerType !== undefined) {
+      viewerType.extensions = { flamme: { keys: ['__typename'] } };
     }
     const fromSchema = await readSchemaSourceForCompiler({
       schema: executable,
@@ -235,6 +240,33 @@ describe('schema index', () => {
     expect(fromSchema.file).toBe('<schema>');
     expect(fromSchema.sdl).toContain('directive @key(fields: [String!]!) on OBJECT | INTERFACE');
     expect(fromSchema.sdl).toContain('type User @key(fields: ["slug"])');
+    expect(fromSchema.sdl).not.toContain('__typename');
+
+    const schemaProjectDir = join(root, 'executable-schema-project');
+    await mkdir(join(schemaProjectDir, 'src'), { recursive: true });
+    await writeFile(
+      join(schemaProjectDir, 'src/UserQuery.gql'),
+      'query UserQuery($slug: String!) { user(slug: $slug) { name } viewer { name } }\n',
+      'utf8',
+    );
+    const generatedFromSchema = await generate(
+      resolveConfig(
+        {
+          schema: executable,
+          include: ['src/**/*.gql'],
+          types: { Viewer: { keys: ['__typename'] } },
+        },
+        schemaProjectDir,
+      ),
+      { memory: true },
+    );
+    expect(generatedFromSchema.diagnostics.filter((entry) => entry.severity === 'error')).toEqual(
+      [],
+    );
+    expect(generatedFromSchema.artifacts.map((doc) => doc.name)).toEqual(['UserQuery']);
+    const runtimeIndex = generatedFromSchema.files?.get('runtime/index.ts') ?? '';
+    expect(runtimeIndex).toContain('"User": ["slug"]');
+    expect(runtimeIndex).toContain('"Viewer": ["__typename"]');
   });
 
   it('loads SDL by introspection over HTTP and reports failures', async () => {

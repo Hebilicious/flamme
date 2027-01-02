@@ -374,7 +374,9 @@ function extractKeysFromGraphQLType(type: unknown): readonly string[] | undefine
   if (isRecord(extensions)) {
     const flamme = extensions['flamme'];
     if (isRecord(flamme) && Array.isArray(flamme['keys'])) {
-      const keys = flamme['keys'].filter((entry): entry is string => typeof entry === 'string');
+      const keys = flamme['keys'].filter(
+        (entry): entry is string => typeof entry === 'string' && entry !== '__typename',
+      );
       if (keys.length > 0) {
         return keys;
       }
