@@ -57,8 +57,8 @@ export function flamme(options: FlammePluginOptions = {}): Plugin[] {
 
   const codegen: Plugin = {
     name: CODEGEN_PLUGIN_NAME,
-    async config(userConfig) {
-      return runConfig(state, userConfig);
+    async config(userConfig, env) {
+      return runConfig(state, userConfig, env);
     },
     async configResolved(config) {
       await runConfigResolved(state, config);

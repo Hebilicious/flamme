@@ -1,0 +1,7 @@
+{
+  "summary": "Split packages/vue/src/fragment.ts into dedicated side-effect-free modules (fragment.ts, fragment-paginated.ts, fragment-refetchable.ts, fragment-deferred.ts) and decouple DEFERRED_RETRY_CONTROL from useFragment/useQuery so eager @flamme-graphql/vue drops below 6.5 kB gz.",
+  "kind": "improvement",
+  "changes": {
+    "vue": "patch"
+  }
+}

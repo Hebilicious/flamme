@@ -3632,10 +3632,215 @@ fn document_uses_runtime_scalars(document: &IrDocument, config: &RustConfig) -> 
     })
 }
 
+/// Compiler-detected runtime capability flags for a compiled project (`FLM-316`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProjectRuntimeCapabilities {
+    /// At least one selection uses abstract types (interfaces/unions or `abstractFields`).
+    pub abstract_types: bool,
+    /// At least one document uses `@defer` or `@stream`.
+    pub defer: bool,
+    /// At least one field or fragment spread carries `@include`, `@skip`, or `@when`.
+    pub directives: bool,
+    /// Config enables `types.<Type>.merge` for at least one embedded value object.
+    pub embedded_merge: bool,
+    /// At least one selection uses `@as` fragment aliases.
+    pub fragment_aliases: bool,
+    /// At least one document declares or mutates a `@list` field.
+    pub lists: bool,
+    /// At least one document uses `@loading`.
+    pub loading: bool,
+    /// At least one document uses `@optimisticKey`.
+    pub optimistic: bool,
+    /// At least one document uses `@paginate`.
+    pub paginate: bool,
+    /// At least one fragment has a refetch/missing-field target or client-mode `@defer` companion.
+    pub refetch: bool,
+    /// At least one field uses `@required`.
+    pub required: bool,
+    /// Config defines runtime custom scalar codecs (`marshal` / `unmarshal`).
+    pub scalars: bool,
+    /// At least one document is a `subscription` operation.
+    pub subscriptions: bool,
+    /// At least one operation input references the `Upload` scalar.
+    pub uploads: bool,
+}
+
+fn named_input_type(type_str: &str) -> &str {
+    type_str.trim_matches(|ch| ch == '[' || ch == ']' || ch == '!')
+}
+
+fn scan_selection_capabilities(
+    selection: &SubscriptionSelection,
+    schema: &SchemaIndex,
+    caps: &mut ProjectRuntimeCapabilities,
+) {
+    if !selection.abstract_fields.is_empty() {
+        caps.abstract_types = true;
+        for branch in selection.abstract_fields.values() {
+            scan_selection_capabilities(branch, schema, caps);
+        }
+    }
+    if !selection.fragment_aliases.is_empty() {
+        caps.fragment_aliases = true;
+        for alias in selection.fragment_aliases.values() {
+            if alias.loading == Some(true) {
+                caps.loading = true;
+            }
+            if alias
+                .directives
+                .as_ref()
+                .is_some_and(|directives| !directives.is_empty())
+            {
+                caps.directives = true;
+            }
+        }
+    }
+    for fragment in selection.fragments.values() {
+        if fragment.loading == Some(true) {
+            caps.loading = true;
+        }
+        if fragment.defer.is_some() {
+            caps.defer = true;
+        }
+        if fragment
+            .directives
+            .as_ref()
+            .is_some_and(|directives| !directives.is_empty())
+            || fragment.when.as_ref().is_some_and(|when| !when.is_empty())
+        {
+            caps.directives = true;
+        }
+    }
+    for field in selection.fields.values() {
+        if field.loading.is_some() {
+            caps.loading = true;
+        }
+        if field.defer.is_some() {
+            caps.defer = true;
+        }
+        if field.required == Some(true) || field.abstract_has_required == Some(true) {
+            caps.required = true;
+        }
+        if field.list.is_some() || field.operations.as_ref().is_some_and(|ops| !ops.is_empty()) {
+            caps.lists = true;
+        }
+        if field.pagination.is_some()
+            || field
+                .updates
+                .as_ref()
+                .is_some_and(|updates| !updates.is_empty())
+        {
+            caps.paginate = true;
+        }
+        if field.optimistic_key == Some(true) {
+            caps.optimistic = true;
+        }
+        if field.abstract_ == Some(true) {
+            caps.abstract_types = true;
+        }
+        if field.directives.as_ref().is_some_and(|directives| {
+            directives
+                .iter()
+                .any(|d| matches!(d.name.as_str(), "include" | "skip" | "when" | "when_not"))
+        }) {
+            caps.directives = true;
+        }
+        if let Some(sub) = &field.selection {
+            if schema.is_embedded(&field.type_name) {
+                caps.embedded_merge = true;
+            }
+            scan_selection_capabilities(sub, schema, caps);
+        }
+        if let Some(branches) = &field.abstract_fields {
+            if !branches.is_empty() {
+                caps.abstract_types = true;
+            }
+            for branch in branches.values() {
+                scan_selection_capabilities(branch, schema, caps);
+            }
+        }
+    }
+}
+
+/// Analyzes every compiled document and config entry to detect which runtime capabilities are used.
+pub fn detect_runtime_capabilities(
+    documents: &[IrDocument],
+    schema: &SchemaIndex,
+    config: &RustConfig,
+) -> ProjectRuntimeCapabilities {
+    let mut caps = ProjectRuntimeCapabilities {
+        scalars: config.scalars.values().any(has_runtime_codec),
+        embedded_merge: config.types.values().any(|entry| entry.merge == Some(true)),
+        ..Default::default()
+    };
+    for document in documents {
+        if document.kind == ArtifactKind::Subscription {
+            caps.subscriptions = true;
+        }
+        if document.enable_loading_state.is_some() {
+            caps.loading = true;
+        }
+        if document
+            .deferred
+            .as_ref()
+            .is_some_and(|deferred| !deferred.is_empty())
+            || !document.client_deferred_companions.is_empty()
+        {
+            caps.defer = true;
+        }
+        if !document.lists.is_empty() {
+            caps.lists = true;
+        }
+        if !document.paginated.is_empty()
+            || document.refetch.is_some()
+            || document.pagination_companion.is_some()
+        {
+            caps.paginate = true;
+        }
+        if document.optimistic_keys == Some(true) {
+            caps.optimistic = true;
+        }
+        if document.refetch_companion.is_some()
+            || document.refetch_target.is_some()
+            || !document.client_deferred_companions.is_empty()
+        {
+            caps.refetch = true;
+        }
+        if document
+            .input
+            .fields
+            .values()
+            .any(|ty| named_input_type(ty) == "Upload")
+            || document
+                .input
+                .types
+                .values()
+                .any(|fields| fields.values().any(|ty| named_input_type(ty) == "Upload"))
+        {
+            caps.uploads = true;
+        }
+        scan_selection_capabilities(&document.selection, schema, &mut caps);
+        for (_, selection) in &document.fragment_selections {
+            scan_selection_capabilities(selection, schema, &mut caps);
+        }
+    }
+    caps
+}
+
 /// `runtime/index.ts`: the runtime re-export plus the generated constants (§4.7).
 pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
+    emit_runtime_index_for_documents(&[], schema, config)
+}
+
+/// `runtime/index.ts`: the runtime re-export, schema metadata, and compiler-detected capabilities.
+pub fn emit_runtime_index_for_documents(
+    documents: &[IrDocument],
+    schema: &SchemaIndex,
+    config: &RustConfig,
+) -> String {
     let keys = emitted_cache_keys(schema, config);
     let snapshot_scope = compute_snapshot_scope(schema, config, &keys);
+    let caps = detect_runtime_capabilities(documents, schema, config);
     let mut runtime_scalars: Vec<(&str, &crate::config::ScalarConfig)> = config
         .scalars
         .iter()
@@ -3643,9 +3848,65 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
         .collect();
     runtime_scalars.sort_by(|a, b| compare_names(a.0, b.0));
 
+    let mut capability_entries: Vec<(&str, &str)> = Vec::new();
+    if caps.defer {
+        capability_entries.push(("clientDefer", "clientDeferCapability"));
+    }
+    if caps.paginate {
+        capability_entries.push(("clientPages", "clientPagesCapability"));
+    }
+    if caps.defer {
+        capability_entries.push(("defer", "deferReadCapability"));
+    }
+    if caps.embedded_merge {
+        capability_entries.push(("embeddedMerge", "embeddedMergeCapability"));
+    }
+    if caps.lists {
+        capability_entries.push(("lists", "listsCapability"));
+    }
+    if caps.loading {
+        capability_entries.push(("loading", "loadingCapability"));
+    }
+    if caps.optimistic {
+        capability_entries.push(("optimistic", "optimisticCapability"));
+    }
+    if caps.paginate {
+        capability_entries.push(("pages", "pagesCapability"));
+    }
+    if caps.refetch {
+        capability_entries.push(("refetch", "clientRefetchCapability"));
+    }
+    if caps.required {
+        capability_entries.push(("required", "requiredReadCapability"));
+    }
+    if caps.scalars {
+        capability_entries.push(("scalars", "scalarsCapability"));
+    }
+    if caps.subscriptions {
+        capability_entries.push(("subscriptions", "clientSubscriptionsCapability"));
+    }
+
     let mut lines = vec![GENERATED_BANNER.to_string(), String::new()];
+    let mut value_imports: Vec<&str> = capability_entries.iter().map(|(_, name)| *name).collect();
+    value_imports.sort_by(|a, b| compare_names(a, b));
+    let mut type_imports: Vec<&str> = vec!["RuntimeCapabilities"];
     if !runtime_scalars.is_empty() {
-        lines.push("import type { ScalarCodecs } from '@flamme-graphql/runtime'".into());
+        type_imports.push("ScalarCodecs");
+    }
+    if value_imports.is_empty() {
+        lines.push(format!(
+            "import type {{ {} }} from '@flamme-graphql/runtime'",
+            type_imports.join(", ")
+        ));
+    } else {
+        let mut combined: Vec<String> = value_imports.into_iter().map(String::from).collect();
+        for ty in type_imports {
+            combined.push(format!("type {ty}"));
+        }
+        lines.push(format!(
+            "import {{ {} }} from '@flamme-graphql/runtime'",
+            combined.join(", ")
+        ));
     }
     if !runtime_scalars.is_empty() {
         for (_, scalar) in &runtime_scalars {
@@ -3683,19 +3944,32 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
     }
     lines.push("export * from '@flamme-graphql/runtime'".into());
     lines.push(String::new());
-    lines.push(format!("export const COMPILER_VERSION = '{COMPILER_VERSION}'"));
-    lines.push(format!("export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"));
-    lines.push(format!("export const schemaHash = {}", json_string(&schema.hash)));
+    lines.push(format!(
+        "export const COMPILER_VERSION = '{COMPILER_VERSION}'"
+    ));
+    lines.push(format!(
+        "export const RUNTIME_VERSION = '{RUNTIME_VERSION}'"
+    ));
+    lines.push(format!(
+        "export const schemaHash = {}",
+        json_string(&schema.hash)
+    ));
     lines.push(String::new());
     lines.push("/** Key overrides per type, as resolved from `@key`, `types.<Type>.keys`, and non-default key sets. */".into());
     if keys.is_empty() {
-        lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {}".into());
+        lines.push(
+            "export const cacheKeys: Readonly<Record<string, readonly string[]>> = {}".into(),
+        );
     } else {
-        lines.push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
+        lines
+            .push("export const cacheKeys: Readonly<Record<string, readonly string[]>> = {".into());
         for (name, fields) in &keys {
-            let rendered: Vec<String> =
-                fields.iter().map(|field| json_string(field)).collect();
-            lines.push(format!("  {}: [{}],", json_string(name), rendered.join(", ")));
+            let rendered: Vec<String> = fields.iter().map(|field| json_string(field)).collect();
+            lines.push(format!(
+                "  {}: [{}],",
+                json_string(name),
+                rendered.join(", ")
+            ));
         }
         lines.push("}".into());
     }
@@ -3706,23 +3980,64 @@ pub fn emit_runtime_index(schema: &SchemaIndex, config: &RustConfig) -> String {
         .filter_map(|(name, entry)| (entry.merge == Some(true)).then_some(name))
         .collect();
     merge_types.sort_by(|a, b| compare_names(a, b));
-    let rendered_merge: Vec<String> =
-        merge_types.iter().map(|name| json_string(name)).collect();
+    let rendered_merge: Vec<String> = merge_types.iter().map(|name| json_string(name)).collect();
     lines.push("/** Embedded value-object types opted into field-level merging via `types.<Type>.merge`. */".into());
     lines.push(format!(
         "export const cacheMerge: readonly string[] = [{}]",
         rendered_merge.join(", ")
     ));
     lines.push(String::new());
-    let defaults: Vec<String> =
-        config.default_keys.iter().map(|key| json_string(key)).collect();
+    let defaults: Vec<String> = config
+        .default_keys
+        .iter()
+        .map(|key| json_string(key))
+        .collect();
     lines.push(format!(
         "export const defaultKeys: readonly string[] = [{}]",
         defaults.join(", ")
     ));
     lines.push(String::new());
     lines.push("/** Compatibility scope derived from schemaHash, cacheKeys, defaultKeys, and snapshot version. */".into());
-    lines.push(format!("export const snapshotScope = {}", json_string(&snapshot_scope)));
+    lines.push(format!(
+        "export const snapshotScope = {}",
+        json_string(&snapshot_scope)
+    ));
+    lines.push(String::new());
+    lines
+        .push("/** Compiler-detected runtime capability flags for the compiled project. */".into());
+    lines.push("export const runtimeCapabilities = {".into());
+    lines.push(format!("  abstract: {},", caps.abstract_types));
+    lines.push(format!("  defer: {},", caps.defer));
+    lines.push(format!("  directives: {},", caps.directives));
+    lines.push(format!("  embeddedMerge: {},", caps.embedded_merge));
+    lines.push(format!("  fragmentAliases: {},", caps.fragment_aliases));
+    lines.push(format!("  lists: {},", caps.lists));
+    lines.push(format!("  loading: {},", caps.loading));
+    lines.push(format!("  optimistic: {},", caps.optimistic));
+    lines.push(format!("  paginate: {},", caps.paginate));
+    lines.push(format!("  refetch: {},", caps.refetch));
+    lines.push(format!("  required: {},", caps.required));
+    lines.push(format!("  scalars: {},", caps.scalars));
+    lines.push(format!("  subscriptions: {},", caps.subscriptions));
+    lines.push(format!("  uploads: {},", caps.uploads));
+    lines.push("} as const".into());
+    lines.push(String::new());
+    lines.push("/** Pre-wired modular runtime capability hooks for the features detected in this project. */".into());
+    if capability_entries.is_empty() {
+        lines.push(
+            "export const capabilities: RuntimeCapabilities = /* @__PURE__ */ Object.freeze({})"
+                .into(),
+        );
+    } else {
+        lines.push(
+            "export const capabilities: RuntimeCapabilities = /* @__PURE__ */ Object.freeze({"
+                .into(),
+        );
+        for (prop, value) in &capability_entries {
+            lines.push(format!("  {prop}: {value},"));
+        }
+        lines.push("})".into());
+    }
     if !runtime_scalars.is_empty() {
         lines.push(String::new());
         lines.push("/** Runtime custom scalar codecs from `flamme.config.ts`. */".into());
@@ -4664,7 +4979,7 @@ pub(crate) fn emit_tree_with_types<'a>(
             ("graphql/enums.ts".into(), emit_enums(schema)),
             ("graphql/inputs.ts".into(), emit_inputs(schema, config)),
             ("tsconfig.json".into(), emit_tsconfig()),
-            ("runtime/index.ts".into(), emit_runtime_index(schema, config)),
+            ("runtime/index.ts".into(), emit_runtime_index_for_documents(documents, schema, config)),
             ("manifest.json".into(), emit_manifest(documents, schema, config, persisted)),
         ];
         if any_compact || any_shared {

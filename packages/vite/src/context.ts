@@ -34,6 +34,24 @@ export interface UserConfigLike {
   readonly resolve?: { readonly alias?: AliasOptions };
   /** Server options; read defensively for `watch.ignored`. */
   readonly server?: unknown;
+  /** Build options; checked to skip browser-only pruning during SSR builds. */
+  readonly build?: { readonly ssr?: boolean | string };
+  /** User-supplied compile-time defines, preserved over compiler-detected defaults. */
+  readonly define?: Readonly<Record<string, unknown>>;
+  /** User-supplied Vite 6+/8 per-environment configs, used to preserve environment-owned defines. */
+  readonly environments?: Readonly<
+    Record<string, { readonly define?: Readonly<Record<string, unknown>> } | undefined>
+  >;
+}
+
+/** The slice of Vite's `ConfigEnv` the `config` hook reads. */
+export interface ConfigEnvLike {
+  /** Whether Vite is building or serving. */
+  readonly command: 'build' | 'serve';
+  /** Active Vite mode (`development`, `production`, …). */
+  readonly mode?: string;
+  /** `true` when Vite is running an SSR build. */
+  readonly isSsrBuild?: boolean;
 }
 
 /** The slice of `ResolvedConfig` the `configResolved` hook reads. */
@@ -48,6 +66,12 @@ export interface ResolvedConfigLike {
   readonly plugins: readonly { readonly name: string }[];
   /** Vite's logger. */
   readonly logger: { warn(message: string): void; info(message: string): void };
+  /** Resolved compile-time defines, cleared if `root` moved after early `config()` preparation. */
+  readonly define?: Record<string, unknown>;
+  /** Resolved Vite 6+/8 per-environment configs, whose `define` maps are also cleared on root move. */
+  readonly environments?: Readonly<
+    Record<string, { readonly define?: Record<string, unknown> } | undefined>
+  >;
 }
 
 /** Minimal resolver context used when remapping stale `config`-hook alias paths. */

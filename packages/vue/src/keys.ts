@@ -3,31 +3,55 @@
  * the variables comparison the variables watcher gates on, and a key for the once-per-site warnings.
  */
 import type { InjectionKey } from 'vue';
-import type { Artifact, Variables } from '@flamme-graphql/runtime';
+import type {
+  Artifact,
+  Client,
+  DocumentStore,
+  FragmentReference,
+  Variables,
+} from '@flamme-graphql/runtime';
 
 import type { LocalFirst } from './local-types.js';
 
 /** Injection key for the app's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
-export const LOCAL_KEY: InjectionKey<LocalFirst> = Symbol.for('flamme.local');
+export const LOCAL_KEY: InjectionKey<LocalFirst> = /* @__PURE__ */ Symbol.for('flamme.local');
 
 /** Injection key for a named client's local-first store (shared with `@flamme-graphql/local/vue` via `Symbol.for`). */
 export function localFirstKey(name: string): InjectionKey<LocalFirst> {
   return Symbol.for(`flamme.local.${name}`);
 }
 
-/** Internal well-known symbol linking query/fragment handles to per-label `@defer` retry control. */
-export const DEFERRED_RETRY_CONTROL: symbol = Symbol.for('flamme.deferredRetryControl');
+/**
+ * Lightweight descriptor registered on query/fragment handles that carry `@defer` specs so
+ * `fragment-deferred.ts` can attach per-label retry control lazily only when `useDeferred` is used.
+ */
+export type DeferredRetryTarget =
+  | {
+      readonly kind: 'fragment';
+      readonly client: Client;
+      readonly artifact: Artifact<'fragment'>;
+      readonly canCheck: (label: string) => boolean;
+      readonly activeRef: () => FragmentReference | null;
+      onReset?: () => void;
+    }
+  | {
+      readonly kind: 'query';
+      readonly client: Client;
+      readonly artifact: Artifact<'query'>;
+      readonly hasData: () => boolean;
+      readonly variables: () => Variables;
+      readonly store: () => DocumentStore;
+      onReset?: () => void;
+    };
 
-/** Internal per-label retry control attached to `useFragment` and `useQuery` handles. */
-export interface DeferredRetryControl {
-  readonly canRetry: (label: string) => boolean;
-  readonly retry: (label: string) => Promise<void>;
-}
+/** Weak registry linking deferred-capable handles to their retry target without bundling retry code. */
+export const DEFERRED_RETRY_TARGETS: WeakMap<object, DeferredRetryTarget> =
+  /* @__PURE__ */ new WeakMap();
 
 let opaqueStoreSeq = 0;
 
 /** Computes a non-reversible 64-bit hex digest so header credentials never appear in store keys or DevTools snapshots. */
-function hashHeaderSignature(input: string): string {
+export function hashHeaderSignature(input: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < input.length; i += 1) {

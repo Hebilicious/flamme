@@ -5,9 +5,10 @@
  */
 import type { RecordId, SubscriptionSelection, Variables } from '../artifact.js';
 import type { CacheConfig } from '../cache.js';
+import type { ResolvedCacheCapabilities } from '../capabilities.js';
 import type { GarbageCollector } from './gc.js';
 import type { ListManager } from './lists.js';
-import type { InMemoryStorage } from './storage.js';
+import type { CoreStorage } from './core-storage.js';
 import type { StaleManager } from './stale.js';
 
 /** One `(record, field)` pair: the unit of both the dirty set and the subscription index (§6.12). */
@@ -16,7 +17,7 @@ export type FieldRef = readonly [recordId: RecordId, field: string];
 /** Everything the reader needs from the cache. */
 export interface ReadContext {
   readonly config: CacheConfig;
-  readonly storage: InMemoryStorage;
+  readonly storage: CoreStorage;
   readonly lists: ListManager;
   /** The loaded `ListManager`, or `null` while lazy list initialization is still pending. */
   readonly listsIfLoaded?: ListManager | null;
@@ -27,6 +28,8 @@ export interface ReadContext {
   readonly fragmentsVersion?: number;
   /** `config.staleTime`, resolved once. */
   readonly staleTime: number | 'infinite';
+  /** Optional capability hooks attached to the owning `Cache`. */
+  readonly capabilities?: ResolvedCacheCapabilities;
 }
 
 /** Everything the writer needs from the cache. */

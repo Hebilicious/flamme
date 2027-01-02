@@ -19,6 +19,13 @@ import type {
   WhenCondition,
 } from './artifact.js';
 
+declare const FLAMME_CAP_DIRECTIVES: boolean | undefined;
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+
+const CAP_DIRECTIVES: boolean =
+  typeof FLAMME_CAP_DIRECTIVES === 'undefined' || FLAMME_CAP_DIRECTIVES;
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+
 /** Evaluates one serialized GraphQL value against a variable set. */
 export function evaluateValue(value: GraphQLValue, variables: Variables): unknown {
   switch (value.kind) {
@@ -53,6 +60,9 @@ export function isIncluded(
   spec: { readonly directives?: readonly DirectiveSpec[] },
   variables: Variables,
 ): boolean {
+  if (!CAP_DIRECTIVES) {
+    return true;
+  }
   let conditional = false;
   let conditionalHolds = false;
   for (const directive of spec.directives ?? []) {
@@ -83,6 +93,9 @@ export function isIncluded(
 
 /** `true` when a spread's `when` metadata holds under `variables` (a disjunction). */
 export function whenSatisfied(conditions: readonly WhenCondition[], variables: Variables): boolean {
+  if (!CAP_DIRECTIVES) {
+    return true;
+  }
   return conditions.some(
     (condition) => (variables[condition.variable] === true) === condition.polarity,
   );
@@ -90,6 +103,9 @@ export function whenSatisfied(conditions: readonly WhenCondition[], variables: V
 
 /** `true` when a `@defer` or `@stream` target is active under `variables`. */
 export function isDeferActive(defer: DeferredSpec, variables: Variables): boolean {
+  if (!CAP_DEFER) {
+    return false;
+  }
   if (defer.if === undefined) {
     return true;
   }

@@ -17,19 +17,49 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, ReadOptions, ReadResult } from '../cache.js';
-import { evaluateValue, isDeferActive, isIncluded, whenSatisfied } from '../directives.js';
-import { markLoadingFrame, PendingValue } from '../loading.js';
+import type {
+  DeferReadCapability,
+  ListsCapability,
+  ListsReadHelpers,
+  LoadingCapability,
+  RequiredReadCapability,
+  ScalarsCapability,
+} from '../capabilities.js';
+import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
 import { fragmentKey } from '../mask.js';
-import { isClientDeferredReference, markClientDeferredReference } from '../deferred-lite.js';
-import { REQUIRED_MISSING_TYPENAME, warnRequiredMissing } from '../required.js';
-import { mergeScalars, unmarshalScalarValue, type ScalarCodecs } from '../scalars.js';
+import type { ScalarCodecs } from '../scalars.js';
 import type { FieldRef, ReadContext } from './internal.js';
-import { evaluateKey, isRecord, keyFieldsForType } from './keys.js';
-import { LIST_IDS_FIELD, listRecordId, opaqueListID } from './list-keys.js';
+import { evaluateKey, isRecord } from './keys.js';
+
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_REQUIRED: boolean | undefined;
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_SCALARS: boolean | undefined;
+declare const FLAMME_CAP_REFETCH: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENT_ALIASES: boolean | undefined;
+declare const FLAMME_CAP_ABSTRACT: boolean | undefined;
+
+const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_REQUIRED: boolean = typeof FLAMME_CAP_REQUIRED === 'undefined' || FLAMME_CAP_REQUIRED;
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+const CAP_SCALARS: boolean = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME_CAP_SCALARS;
+const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
+const CAP_FRAGMENT_ALIASES: boolean =
+  typeof FLAMME_CAP_FRAGMENT_ALIASES === 'undefined' || FLAMME_CAP_FRAGMENT_ALIASES;
+const CAP_ABSTRACT: boolean = typeof FLAMME_CAP_ABSTRACT === 'undefined' || FLAMME_CAP_ABSTRACT;
 
 /** The mutable state of one read, including how to collect dependencies. */
 interface ReadState {
   readonly context: ReadContext;
+  readonly loading: LoadingCapability | null;
+  readonly defer: DeferReadCapability | null;
+  readonly required: RequiredReadCapability | null;
+  readonly lists: ListsCapability | null;
+  readonly scalarsCap: ScalarsCapability | null;
   readonly mask: boolean;
   readonly includeFragments: boolean;
   readonly checkFetch: boolean;
@@ -100,8 +130,24 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
     Array.isArray(fields) ? (_, field) => fields.push(field) : (_, field) => fields.add(field),
   );
 
-  if (options.loading === true) {
-    const frame = buildFrame(state, options.selection, parent, true);
+  if (CAP_LOADING && options.loading === true) {
+    const frame =
+      state.loading === null
+        ? null
+        : state.loading.buildFrame({
+            context,
+            selection: options.selection,
+            recordId: parent,
+            variables: state.variables,
+            mask: state.mask,
+            top: state.top,
+            track: state.track,
+            readField: (spec, recId, fieldKey) =>
+              readField(state, spec, recId, fieldKey, undefined),
+            markPartial: () => {
+              state.partial = true;
+            },
+          });
     return {
       data: frame,
       partial: false,
@@ -121,11 +167,11 @@ export function readSelection(context: ReadContext, options: ReadOptions): ReadR
     stale: state.stale,
     hasData: outcome.value !== null,
     readFields: Array.isArray(fields) ? fields : [...fields],
-    ...(outcome.requiredNullPath === undefined
-      ? {}
-      : { requiredNullPath: outcome.requiredNullPath }),
+    ...(CAP_REQUIRED && outcome.requiredNullPath !== undefined
+      ? { requiredNullPath: outcome.requiredNullPath }
+      : {}),
     ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
-    ...(state.unannotatedMissing ? { unannotatedMissing: true } : {}),
+    ...(CAP_LOADING && state.unannotatedMissing ? { unannotatedMissing: true } : {}),
     ...(state.optimisticTouched ? { optimisticTouched: true } : {}),
   };
 }
@@ -153,11 +199,11 @@ export function readData<T>(
       ? { fetchPartial: state.partial || state.fetchPartial }
       : {}),
     stale: state.stale,
-    ...(outcome.requiredNullPath === undefined
-      ? {}
-      : { requiredNullPath: outcome.requiredNullPath }),
+    ...(CAP_REQUIRED && outcome.requiredNullPath !== undefined
+      ? { requiredNullPath: outcome.requiredNullPath }
+      : {}),
     ...(state.missingField === undefined ? {} : { missingField: state.missingField }),
-    ...(state.unannotatedMissing ? { unannotatedMissing: true } : {}),
+    ...(CAP_LOADING && state.unannotatedMissing ? { unannotatedMissing: true } : {}),
   };
 }
 
@@ -186,47 +232,28 @@ function hasHiddenOrFragments(selection: SubscriptionSelection): boolean {
   if (cached !== undefined) {
     return cached;
   }
-  let result = false;
-  if (
+  let result =
     (selection.fragments !== undefined && Object.keys(selection.fragments).length > 0) ||
-    (selection.fragmentAliases !== undefined && Object.keys(selection.fragmentAliases).length > 0)
-  ) {
-    result = true;
-  }
+    (CAP_FRAGMENT_ALIASES &&
+      selection.fragmentAliases !== undefined &&
+      Object.keys(selection.fragmentAliases).length > 0);
   if (!result && selection.fields !== undefined) {
-    for (const name in selection.fields) {
-      if (!Object.hasOwn(selection.fields, name)) {
-        continue;
-      }
-      const spec = selection.fields[name]!;
-      if ((name !== '__typename' && spec.visible !== true) || spec.defer !== undefined) {
+    for (const [name, spec] of Object.entries(selection.fields)) {
+      if (
+        (name !== '__typename' && spec.visible !== true) ||
+        (CAP_DEFER && spec.defer !== undefined) ||
+        (spec.selection !== undefined && hasHiddenOrFragments(spec.selection)) ||
+        (CAP_ABSTRACT &&
+          spec.abstractFields !== undefined &&
+          Object.values(spec.abstractFields).some(hasHiddenOrFragments))
+      ) {
         result = true;
         break;
-      }
-      if (spec.selection !== undefined && hasHiddenOrFragments(spec.selection)) {
-        result = true;
-        break;
-      }
-      if (spec.abstractFields !== undefined) {
-        for (const branch of Object.values(spec.abstractFields)) {
-          if (hasHiddenOrFragments(branch)) {
-            result = true;
-            break;
-          }
-        }
-        if (result) {
-          break;
-        }
       }
     }
   }
-  if (!result && selection.abstractFields !== undefined) {
-    for (const branch of Object.values(selection.abstractFields)) {
-      if (hasHiddenOrFragments(branch)) {
-        result = true;
-        break;
-      }
-    }
+  if (CAP_ABSTRACT && !result && selection.abstractFields !== undefined) {
+    result = Object.values(selection.abstractFields).some(hasHiddenOrFragments);
   }
   hiddenOrFragmentCache.set(selection, result);
   return result;
@@ -278,29 +305,6 @@ function checkRecordComplete(
   return checkSpreadsComplete(context, selection, recordId, variables, top, stepsFromConnection);
 }
 
-/** Reads known `@list` member ids without forcing `ListManager` initialization in cold browser-prod reads. */
-function readKnownListIds(
-  context: ReadContext,
-  name: string,
-  top?: CacheLayer,
-): readonly RecordId[] | null {
-  const lists = context.listsIfLoaded === undefined ? context.lists : context.listsIfLoaded;
-  if (lists !== null) {
-    return lists.knownIds(name, top);
-  }
-  const resolved = context.storage.resolve(listRecordId(name), LIST_IDS_FIELD, top);
-  if (!resolved.found || !Array.isArray(resolved.value)) {
-    return null;
-  }
-  const ids: RecordId[] = [];
-  for (const entry of resolved.value) {
-    if (typeof entry === 'string') {
-      ids.push(entry);
-    }
-  }
-  return ids;
-}
-
 function checkFieldComplete(
   context: ReadContext,
   spec: FieldSpec,
@@ -310,15 +314,15 @@ function checkFieldComplete(
   stepsFromConnection: number | null,
 ): boolean {
   const nextStep = nextSteps(stepsFromConnection, spec);
-  if (spec.list !== undefined && !spec.list.connection) {
-    const ids = readKnownListIds(context, spec.list.name, top);
+  if (CAP_LISTS && spec.list !== undefined && !spec.list.connection) {
+    const ids = context.capabilities?.lists?.readKnownListIds(context, spec.list.name, top) ?? null;
     if (ids === null) {
       return false;
     }
     if (spec.selection !== undefined || spec.abstractFields !== undefined) {
       for (let index = 0; index < ids.length; index += 1) {
         const id = ids[index]!;
-        if (!checkLinkedComplete(context, spec, id, variables, top, nextStep)) {
+        if (!checkValueComplete(context, spec, id, true, variables, top, nextStep)) {
           return false;
         }
       }
@@ -335,19 +339,7 @@ function checkFieldComplete(
     return true;
   }
   const value = resolved.value;
-  if (value === null) {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    return checkArrayComplete(context, spec, value, variables, top, nextStep);
-  }
-  if (resolved.link) {
-    return (
-      typeof value !== 'string' ||
-      checkLinkedComplete(context, spec, value, variables, top, nextStep)
-    );
-  }
-  return !isRecord(value) || checkInlineComplete(context, spec, value, variables, top, nextStep);
+  return checkValueComplete(context, spec, value, resolved.link, variables, top, nextStep);
 }
 
 function isPlainMaskedField(spec: FieldSpec): boolean {
@@ -405,7 +397,9 @@ function getMaskedCheckPlan(selection: SubscriptionSelection): MaskedCheckPlan {
     hasComplexMasked,
     hasFragments: selection.fragments !== undefined && Object.keys(selection.fragments).length > 0,
     hasAliases:
-      selection.fragmentAliases !== undefined && Object.keys(selection.fragmentAliases).length > 0,
+      CAP_FRAGMENT_ALIASES &&
+      selection.fragmentAliases !== undefined &&
+      Object.keys(selection.fragmentAliases).length > 0,
   };
   maskedPlanCache.set(selection, plan);
   return plan;
@@ -417,7 +411,7 @@ const allSpreadsCoveredCache = new WeakMap<
 >();
 
 function allSpreadsCovered(context: ReadContext, selection: SubscriptionSelection): boolean {
-  if (selection.fragmentAliases !== undefined) {
+  if (CAP_FRAGMENT_ALIASES && selection.fragmentAliases !== undefined) {
     return false;
   }
   const spreads = selection.fragments;
@@ -425,26 +419,18 @@ function allSpreadsCovered(context: ReadContext, selection: SubscriptionSelectio
     return true;
   }
   const version = context.fragmentsVersion;
-  let bySelection:
-    | WeakMap<SubscriptionSelection, { readonly version: number; readonly covered: boolean }>
-    | undefined;
-  if (version !== undefined) {
-    bySelection = allSpreadsCoveredCache.get(context.fragments);
-    const cached = bySelection?.get(selection);
-    if (cached !== undefined && cached.version === version) {
-      return cached.covered;
-    }
+  let bySelection =
+    version === undefined ? undefined : allSpreadsCoveredCache.get(context.fragments);
+  const cached = bySelection?.get(selection);
+  if (cached !== undefined && cached.version === version) {
+    return cached.covered;
   }
   let covered = true;
-  for (const name in spreads) {
-    if (!Object.hasOwn(spreads, name)) {
-      continue;
-    }
-    const spread = spreads[name]!;
+  for (const [name, spread] of Object.entries(spreads)) {
     if (
       spread.when !== undefined ||
       spread.directives !== undefined ||
-      spread.defer !== undefined
+      (CAP_DEFER && spread.defer !== undefined)
     ) {
       covered = false;
       break;
@@ -478,29 +464,25 @@ function isSpreadCoveredByFields(
   let covered =
     spread.unbound === undefined &&
     fragment.fragments === undefined &&
-    fragment.fragmentAliases === undefined &&
-    fragment.abstractFields === undefined &&
+    (!CAP_FRAGMENT_ALIASES || fragment.fragmentAliases === undefined) &&
+    (!CAP_ABSTRACT || fragment.abstractFields === undefined) &&
     Object.keys(spread.arguments).length === 0;
-  if (covered) {
+  if (covered && fragment.fields !== undefined) {
     const parentFields = selection.fields;
-    const fragFields = fragment.fields;
-    if (fragFields !== undefined) {
-      for (const name in fragFields) {
-        if (!Object.hasOwn(fragFields, name) || name === '__typename') {
-          continue;
-        }
-        const fragSpec = fragFields[name]!;
-        const parentSpec = parentFields?.[name];
-        if (
-          parentSpec === undefined ||
-          parentSpec.keyRaw !== fragSpec.keyRaw ||
-          fragSpec.selection !== undefined ||
-          fragSpec.abstractFields !== undefined ||
-          fragSpec.directives !== undefined
-        ) {
-          covered = false;
-          break;
-        }
+    for (const [name, fragSpec] of Object.entries(fragment.fields)) {
+      if (name === '__typename') {
+        continue;
+      }
+      const parentSpec = parentFields?.[name];
+      if (
+        parentSpec === undefined ||
+        parentSpec.keyRaw !== fragSpec.keyRaw ||
+        fragSpec.selection !== undefined ||
+        (CAP_ABSTRACT && fragSpec.abstractFields !== undefined) ||
+        fragSpec.directives !== undefined
+      ) {
+        covered = false;
+        break;
       }
     }
   }
@@ -573,7 +555,7 @@ function checkSpreadsComplete(
     }
   }
 
-  const aliases = selection.fragmentAliases;
+  const aliases = CAP_FRAGMENT_ALIASES ? selection.fragmentAliases : undefined;
   if (aliases !== undefined) {
     for (const alias in aliases) {
       if (!Object.hasOwn(aliases, alias)) {
@@ -597,65 +579,65 @@ function checkSpreadsComplete(
   return true;
 }
 
-function checkLinkedComplete(
+function checkValueComplete(
   context: ReadContext,
   spec: FieldSpec,
-  recordId: RecordId,
+  value: unknown,
+  isLink: boolean,
   variables: Variables,
   top: CacheLayer | undefined,
   stepsFromConnection: number | null,
 ): boolean {
-  const branches = spec.abstractFields;
-  if (branches !== undefined) {
-    const typename = context.storage.get(recordId, '__typename', top);
-    if (typeof typename === 'string') {
-      const branch = branches[typename] ?? branches['%other'];
-      if (branch !== undefined) {
-        return checkRecordComplete(context, branch, recordId, variables, top, stepsFromConnection);
+  if (value === null) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const entry = value[index];
+      if (
+        entry !== null &&
+        !checkValueComplete(
+          context,
+          spec,
+          entry,
+          typeof entry === 'string',
+          variables,
+          top,
+          stepsFromConnection,
+        )
+      ) {
+        return false;
       }
     }
+    return true;
   }
-  if (spec.selection !== undefined) {
-    return checkRecordComplete(
-      context,
-      spec.selection,
-      recordId,
-      variables,
-      top,
-      stepsFromConnection,
+  if (isLink) {
+    if (typeof value !== 'string') {
+      return true;
+    }
+    const targetSel = resolveFieldSelection(spec, context.storage.get(value, '__typename', top));
+    return (
+      targetSel === undefined ||
+      checkRecordComplete(context, targetSel, value, variables, top, stepsFromConnection)
     );
   }
-  return true;
-}
-
-function checkArrayComplete(
-  context: ReadContext,
-  spec: FieldSpec,
-  value: readonly unknown[],
-  variables: Variables,
-  top: CacheLayer | undefined,
-  stepsFromConnection: number | null,
-): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const entry = value[index];
-    if (entry === null) {
+  if (!isRecord(value)) {
+    return true;
+  }
+  const targetSel = resolveFieldSelection(spec, value['__typename']);
+  if (targetSel?.fields === undefined) {
+    return true;
+  }
+  for (const name in targetSel.fields) {
+    if (!Object.hasOwn(targetSel.fields, name)) {
       continue;
     }
-    if (typeof entry === 'string') {
-      if (!checkLinkedComplete(context, spec, entry, variables, top, stepsFromConnection)) {
-        return false;
-      }
-      continue;
-    }
-    if (Array.isArray(entry)) {
-      if (!checkArrayComplete(context, spec, entry, variables, top, stepsFromConnection)) {
-        return false;
-      }
+    const child = targetSel.fields[name]!;
+    if ((name === '__typename' && child.visible !== true) || !isIncluded(child, variables)) {
       continue;
     }
     if (
-      isRecord(entry) &&
-      !checkInlineComplete(context, spec, entry, variables, top, stepsFromConnection)
+      !checkInlineFieldComplete(context, name, child, value, variables, top, stepsFromConnection)
     ) {
       return false;
     }
@@ -663,73 +645,17 @@ function checkArrayComplete(
   return true;
 }
 
-function checkInlineComplete(
-  context: ReadContext,
+function resolveFieldSelection(
   spec: FieldSpec,
-  value: Readonly<Record<string, unknown>>,
-  variables: Variables,
-  top: CacheLayer | undefined,
-  stepsFromConnection: number | null,
-): boolean {
-  const branches = spec.abstractFields;
-  if (branches !== undefined) {
-    const typename = value['__typename'];
-    if (typeof typename === 'string') {
-      const branch = branches[typename] ?? branches['%other'];
-      if (branch !== undefined) {
-        return checkInlineObjectComplete(
-          context,
-          branch,
-          value,
-          variables,
-          top,
-          stepsFromConnection,
-        );
-      }
+  typename: unknown,
+): SubscriptionSelection | undefined {
+  if (CAP_ABSTRACT && spec.abstractFields !== undefined && typeof typename === 'string') {
+    const branch = spec.abstractFields[typename] ?? spec.abstractFields['%other'];
+    if (branch !== undefined) {
+      return branch;
     }
   }
-  if (spec.selection !== undefined) {
-    return checkInlineObjectComplete(
-      context,
-      spec.selection,
-      value,
-      variables,
-      top,
-      stepsFromConnection,
-    );
-  }
-  return true;
-}
-
-function checkInlineObjectComplete(
-  context: ReadContext,
-  selection: SubscriptionSelection,
-  value: Readonly<Record<string, unknown>>,
-  variables: Variables,
-  top: CacheLayer | undefined,
-  stepsFromConnection: number | null,
-): boolean {
-  const fields = selection.fields;
-  if (fields !== undefined) {
-    for (const name in fields) {
-      if (!Object.hasOwn(fields, name)) {
-        continue;
-      }
-      const spec = fields[name]!;
-      if (name === '__typename' && spec.visible !== true) {
-        continue;
-      }
-      if (!isIncluded(spec, variables)) {
-        continue;
-      }
-      if (
-        !checkInlineFieldComplete(context, name, spec, value, variables, top, stepsFromConnection)
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
+  return spec.selection;
 }
 
 function checkInlineFieldComplete(
@@ -742,23 +668,25 @@ function checkInlineFieldComplete(
   stepsFromConnection: number | null,
 ): boolean {
   if (!(name in value)) {
-    return stepsFromConnection === 1 && evaluateKey(spec.keyRaw, variables) === 'cursor';
+    return (
+      (CAP_LISTS || CAP_PAGINATE) &&
+      stepsFromConnection === 1 &&
+      evaluateKey(spec.keyRaw, variables) === 'cursor'
+    );
   }
   if (spec.selection === undefined && spec.abstractFields === undefined) {
     return true;
   }
   const entry = value[name];
-  if (entry === null) {
-    return true;
-  }
-  const nextStep = nextSteps(stepsFromConnection, spec);
-  if (typeof entry === 'string') {
-    return checkLinkedComplete(context, spec, entry, variables, top, nextStep);
-  }
-  if (Array.isArray(entry)) {
-    return checkArrayComplete(context, spec, entry, variables, top, nextStep);
-  }
-  return !isRecord(entry) || checkInlineComplete(context, spec, entry, variables, top, nextStep);
+  return checkValueComplete(
+    context,
+    spec,
+    entry,
+    typeof entry === 'string',
+    variables,
+    top,
+    CAP_LISTS || CAP_PAGINATE ? nextSteps(stepsFromConnection, spec) : null,
+  );
 }
 
 /** Derives child variables for a fragment spread or alias, clearing unbound fragment arguments. */
@@ -843,7 +771,7 @@ function readRecord(
     }
     pushSelectionRefs(state, selection, recordId);
     state.partial = true;
-    if (selectionHasUnannotatedVisibleField(selection)) {
+    if (CAP_LOADING && selectionHasUnannotatedVisibleField(selection)) {
       state.unannotatedMissing = true;
     }
     return { value: null, cascaded: false };
@@ -905,16 +833,18 @@ function readRecord(
       } else {
         const spec = fields![key]!;
         if (
+          CAP_DEFER &&
+          state.defer !== null &&
           spec.defer !== undefined &&
           spec.defer.kind === 'fragment' &&
-          isDeferActive(spec.defer, state.variables)
+          state.defer.isDeferActive(spec.defer, state.variables)
         ) {
           state.fetchPartial = true;
           continue;
         }
         state.partial = true;
         state.missingField ??= key;
-        if (spec.loading === undefined) {
+        if (CAP_LOADING && spec.loading === undefined) {
           state.unannotatedMissing = true;
         }
         if (!state.mask) out[key] = null;
@@ -946,16 +876,21 @@ function readRecord(
       state.track(recordId, fieldKey);
       markStale(state, recordId, fieldKey);
 
-      const embeddedCursor = fieldKey === 'cursor' && stepsHere === 1;
-      state.stepsFromConnection = nextSteps(stepsHere, spec);
-      if (state.deferredRequestId !== undefined) {
+      const embeddedCursor =
+        (CAP_LISTS || CAP_PAGINATE) && fieldKey === 'cursor' && stepsHere === 1;
+      if (CAP_LISTS || CAP_PAGINATE) {
+        state.stepsFromConnection = nextSteps(stepsHere, spec);
+      }
+      if (CAP_DEFER && state.deferredRequestId !== undefined) {
         state.path.push(name);
       }
       const result = readField(state, spec, recordId, fieldKey, previousValue(previous, name));
-      if (state.deferredRequestId !== undefined) {
+      if (CAP_DEFER && state.deferredRequestId !== undefined) {
         state.path.pop();
       }
-      state.stepsFromConnection = stepsHere;
+      if (CAP_LISTS || CAP_PAGINATE) {
+        state.stepsFromConnection = stepsHere;
+      }
       if (result.missing && embeddedCursor) {
         if (!state.mask) {
           out[name] = null;
@@ -964,29 +899,36 @@ function readRecord(
       }
       if (result.missing) {
         if (
+          CAP_DEFER &&
+          state.defer !== null &&
           spec.defer !== undefined &&
           spec.defer.kind === 'fragment' &&
-          isDeferActive(spec.defer, state.variables)
+          state.defer.isDeferActive(spec.defer, state.variables)
         ) {
           state.fetchPartial = true;
           continue;
         }
         state.partial = true;
         state.missingField ??= name;
-        if (spec.loading === undefined) {
+        if (CAP_LOADING && spec.loading === undefined) {
           state.unannotatedMissing = true;
         }
-        if (spec.required === true && !state.partialDocument) {
-          warnRequiredMissing(recordId, name);
+        if (
+          CAP_REQUIRED &&
+          state.required !== null &&
+          spec.required === true &&
+          !state.partialDocument
+        ) {
+          state.required.warnMissing(recordId, name);
           cascade = true;
         } else if (!state.mask) {
           out[name] = null;
         }
         continue;
       }
-      if (result.cascaded === true) {
-        if (spec.abstractHasRequired === true) {
-          out[name] = poison();
+      if (CAP_REQUIRED && result.cascaded === true) {
+        if (spec.abstractHasRequired === true && state.required !== null) {
+          out[name] = state.required.poison();
           found += 1;
           continue;
         }
@@ -1001,8 +943,13 @@ function readRecord(
         found += 1;
         continue;
       }
-      if (result.value === null && spec.required === true) {
-        warnRequiredMissing(recordId, name);
+      if (
+        CAP_REQUIRED &&
+        state.required !== null &&
+        result.value === null &&
+        spec.required === true
+      ) {
+        state.required.warnMissing(recordId, name);
         cascade = true;
         requiredNullPath ??= [name];
         continue;
@@ -1012,7 +959,7 @@ function readRecord(
     }
   }
 
-  if (stamp !== undefined) {
+  if (CAP_LISTS && stamp !== undefined) {
     out['__id'] = stamp;
   }
 
@@ -1022,18 +969,19 @@ function readRecord(
     Object.keys(selection.fragments).length > 0
   ) {
     const occurrence =
-      state.deferredRequestId === undefined
+      !CAP_DEFER || state.deferredRequestId === undefined
         ? undefined
         : freeze({ requestId: state.deferredRequestId, path: freeze([...state.path]) });
     out[fragmentKey] = reuseMarker(
       previousValue(previous, fragmentKey),
-      buildMarker(selection, recordId, state.variables, false, occurrence),
+      markerOf(selection.fragments, recordId, state.variables, state.defer, occurrence),
+      state.defer,
     );
     found += 1;
   }
-  if (state.mask && selection.fragmentAliases !== undefined) {
+  if (CAP_FRAGMENT_ALIASES && state.mask && selection.fragmentAliases !== undefined) {
     const occurrence =
-      state.deferredRequestId === undefined
+      !CAP_DEFER || state.deferredRequestId === undefined
         ? undefined
         : freeze({ requestId: state.deferredRequestId, path: freeze([...state.path]) });
     for (const [alias, spec] of Object.entries(selection.fragmentAliases)) {
@@ -1041,15 +989,15 @@ function readRecord(
         spec,
         recordId,
         state.variables,
-        false,
         previousValue(previous, alias),
+        state.defer,
         occurrence,
       );
       found += 1;
     }
   }
 
-  if (state.includeFragments) {
+  if (CAP_REFETCH && state.includeFragments) {
     walkSpreadFragments(state, selection, recordId);
   } else if (plan !== undefined && !state.fetchPartial && !state.partial) {
     const plainKeys = plan.plainMaskedKeys;
@@ -1094,7 +1042,7 @@ function readRecord(
     }
   }
 
-  if (cascade) {
+  if (CAP_REQUIRED && cascade) {
     return {
       value: null,
       cascaded: true,
@@ -1166,16 +1114,8 @@ export function nextSteps(steps: number | null, spec: FieldSpec): number | null 
   return next;
 }
 
-/** The value an abstract `@required` parent reads as instead of being nulled. */
-function poison(): Record<string, unknown> {
-  return freeze({ __typename: REQUIRED_MISSING_TYPENAME });
-}
-
 /**
  * The `(record, field)` pairs a selection reads from one record, for a record that is not there yet.
- *
- * Masking and `@include`/`@skip` are honoured exactly as the value walk honours them, so the index a
- * missing record leaves behind is the index a present one would have produced (C1).
  */
 function pushSelectionRefs(
   state: ReadState,
@@ -1189,12 +1129,33 @@ function pushSelectionRefs(
     if (!isIncluded(spec, state.variables)) {
       continue;
     }
-    if (spec.list !== undefined) {
-      state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
+    if (CAP_LISTS && spec.list !== undefined && state.lists !== null) {
+      state.track(state.lists.listRecordId(spec.list.name), state.lists.listIdsField);
       continue;
     }
     state.track(recordId, evaluateKey(spec.keyRaw, state.variables));
   }
+}
+
+function listsReadHelpers(state: ReadState): ListsReadHelpers {
+  return {
+    context: state.context,
+    top: state.top,
+    baseLayer: state.baseLayer,
+    partialDocument: state.partialDocument,
+    deferredRequestId: state.deferredRequestId,
+    path: state.path,
+    track: state.track,
+    markOptimisticTouched: () => {
+      state.optimisticTouched = true;
+    },
+    readRecord: (spec, recordId, previous) =>
+      readRecord(state, selectionFor(state, spec, recordId), recordId, previous),
+    readElementArray: (spec, value, ownerRecordId, previous) =>
+      readElementArray(state, spec, value, ownerRecordId, previous),
+    poison: () => state.required?.poison() ?? freeze({}),
+    reuseArray,
+  };
 }
 
 /** One field: a list, an inline embedded value, a link, or a scalar. */
@@ -1205,8 +1166,10 @@ function readField(
   fieldKey: string,
   previous: unknown,
 ): FieldValue {
-  if (spec.list !== undefined && !spec.list.connection) {
-    return readListField(state, spec, recordId, previous);
+  if (CAP_LISTS && spec.list !== undefined && !spec.list.connection) {
+    return state.lists === null
+      ? MISSING
+      : state.lists.readListField(listsReadHelpers(state), spec, recordId, previous);
   }
 
   const resolved = state.context.storage.resolve(recordId, fieldKey, state.top);
@@ -1244,14 +1207,15 @@ function readField(
   if (link === null) {
     return { missing: false, value: null };
   }
-  return readLinked(state, spec, link, previous, listIDOf(spec, recordId));
+  return readLinked(
+    state,
+    spec,
+    link,
+    previous,
+    CAP_LISTS ? state.lists?.listIDOf(spec, recordId) : undefined,
+  );
 }
 
-/**
- * One link: the record it names, with the spec's abstract branch merged in. The caller owns the
- * `(record, field)` pair, because a link inside an inlined composite has no slot in any record's
- * field table (write.ts keeps it in the inlined JSON instead).
- */
 function readLinked(
   state: ReadState,
   spec: FieldSpec,
@@ -1260,9 +1224,9 @@ function readLinked(
   stamp?: string,
 ): FieldValue {
   const read = readRecord(state, selectionFor(state, spec, link), link, previous, stamp);
-  if (read.cascaded) {
-    return spec.abstractHasRequired === true
-      ? { missing: false, value: poison() }
+  if (CAP_REQUIRED && read.cascaded) {
+    return spec.abstractHasRequired === true && state.required !== null
+      ? { missing: false, value: state.required.poison() }
       : cascadedField(read.requiredNullPath);
   }
   if (read.value === null && state.partialDocument) {
@@ -1271,13 +1235,6 @@ function readLinked(
   return { missing: false, value: read.value === null ? null : freeze(read.value) };
 }
 
-/**
- * One stored array of a composite field, read element by element (§6.4).
- *
- * A string element is a record id (a link array), `null` preserves a server-returned null slot, an
- * object is an embedded value read inline, and anything else is handed out as it was stored. Every
- * element keeps its slot, so a mixed array reads as the connection's edges rather than as record ids.
- */
 function readElementArray(
   state: ReadState,
   spec: FieldSpec,
@@ -1294,19 +1251,19 @@ function readElementArray(
       elements.push(null);
       continue;
     }
-    if (state.deferredRequestId !== undefined) {
+    if (CAP_DEFER && state.deferredRequestId !== undefined) {
       state.path.push(index);
     }
     const read =
       typeof entry === 'string'
         ? readRecord(state, selectionFor(state, spec, entry), entry, previousValue(previous, index))
         : readInline(state, spec, entry, ownerRecordId, previousValue(previous, index));
-    if (state.deferredRequestId !== undefined) {
+    if (CAP_DEFER && state.deferredRequestId !== undefined) {
       state.path.pop();
     }
-    if (read.cascaded === true) {
-      if (spec.abstractHasRequired === true) {
-        elements.push(poison());
+    if (CAP_REQUIRED && read.cascaded === true) {
+      if (spec.abstractHasRequired === true && state.required !== null) {
+        elements.push(state.required.poison());
         continue;
       }
       cascaded = true;
@@ -1319,114 +1276,14 @@ function readElementArray(
       read.value === null ? (state.partialDocument ? undefined : null) : freeze(read.value),
     );
   }
-  if (cascaded) {
+  if (CAP_REQUIRED && cascaded) {
     return cascadedField(requiredNullPath);
   }
   return { missing: false, value: reuseArray(previous, elements) };
 }
 
-/**
- * The opaque list id a field marked `@includeListID` stamps on the value it returns, or `undefined`
- * when the field does not ask for one (§6.7). The parent is the record that *holds* the field.
- */
-function listIDOf(spec: FieldSpec, parentId: RecordId): string | undefined {
-  const list = spec.list;
-  return list !== undefined && list.includeListID === true
-    ? opaqueListID(parentId, list.name)
-    : undefined;
-}
-
-/** An array that may carry the runtime-stamped `__id` a `@list` field with `@includeListID` has. */
-function isIDArray(value: unknown): value is readonly unknown[] & { readonly ['__id']?: string } {
-  return Array.isArray(value);
-}
-
-/**
- * Attaches the opaque list id to the array a plain `@list` field reads (§6.7).
- *
- * `reuseArray` hands back a **frozen** array, so a copy is built when the id is not on it yet; an
- * array that already carries the same id (the previous read's value, reused by identity) is returned
- * untouched, which is what keeps structural sharing working across reads.
- */
-function stampListID(value: unknown, id: string | undefined): unknown {
-  if (id === undefined || !isIDArray(value) || value['__id'] === id) {
-    return value;
-  }
-  return freeze(Object.assign([...value], { ['__id']: id }));
-}
-
-/**
- * `true` when a resolved link value is a record id or `null`.
- *
- * An array link value never reaches this test: {@link readField} reads a stored array element by
- * element first, so a mixed or all-id array is hydrated rather than compared to a shape.
- */
 function isLinkValue(value: unknown): value is string | null {
   return typeof value === 'string' || value === null;
-}
-
-/** A `@list` field reads its membership array, not the payload's stale link array (§6.7). */
-function readListField(
-  state: ReadState,
-  spec: FieldSpec,
-  recordId: RecordId,
-  previous: unknown,
-): FieldValue {
-  const list = spec.list;
-  if (list === undefined) {
-    return MISSING;
-  }
-  state.track(listRecordId(list.name), LIST_IDS_FIELD);
-  if (
-    state.baseLayer === undefined &&
-    !state.optimisticTouched &&
-    state.context.storage.hasOptimisticOverlay(listRecordId(list.name), state.top)
-  ) {
-    state.optimisticTouched = true;
-  }
-  const ids = readKnownListIds(state.context, list.name, state.top);
-  if (ids === null) {
-    return MISSING;
-  }
-  const elements: unknown[] = [];
-  let cascaded = false;
-  let requiredNullPath: readonly (string | number)[] | undefined;
-  for (let index = 0; index < ids.length; index += 1) {
-    const id = ids[index] ?? '';
-    if (state.deferredRequestId !== undefined) {
-      state.path.push(index);
-    }
-    const read = readRecord(
-      state,
-      selectionFor(state, spec, id),
-      id,
-      previousValue(previous, index),
-    );
-    if (state.deferredRequestId !== undefined) {
-      state.path.pop();
-    }
-    if (read.cascaded) {
-      if (spec.abstractHasRequired === true) {
-        elements.push(poison());
-        continue;
-      }
-      cascaded = true;
-      if (read.requiredNullPath !== undefined) {
-        requiredNullPath ??= [index, ...read.requiredNullPath];
-      }
-      continue;
-    }
-    elements.push(
-      read.value === null ? (state.partialDocument ? undefined : null) : freeze(read.value),
-    );
-  }
-  if (cascaded) {
-    return cascadedField(requiredNullPath);
-  }
-  return {
-    missing: false,
-    value: stampListID(reuseArray(previous, elements), listIDOf(spec, recordId)),
-  };
 }
 
 /** Reads an inlined embedded value, descending with the same selection and variable state. */
@@ -1437,10 +1294,10 @@ function readInline(
   ownerRecordId: RecordId,
   previous: unknown,
 ): FieldValue {
-  if (Array.isArray(value) && spec.selection !== undefined && value.every(isCompositeEntry)) {
-    return readElementArray(state, spec, value, ownerRecordId, previous);
-  }
   if (Array.isArray(value)) {
+    if (spec.selection !== undefined && value.every(isCompositeEntry)) {
+      return readElementArray(state, spec, value, ownerRecordId, previous);
+    }
     const elements: unknown[] = [];
     let cascaded = false;
     let requiredNullPath: readonly (string | number)[] | undefined;
@@ -1451,12 +1308,12 @@ function readInline(
         continue;
       }
       const read = readInline(state, spec, entry, ownerRecordId, previousValue(previous, index));
-      if (read.cascaded !== true) {
+      if (!CAP_REQUIRED || read.cascaded !== true) {
         elements.push(read.value);
         continue;
       }
-      if (spec.abstractHasRequired === true) {
-        elements.push(poison());
+      if (spec.abstractHasRequired === true && state.required !== null) {
+        elements.push(state.required.poison());
         continue;
       }
       cascaded = true;
@@ -1464,27 +1321,26 @@ function readInline(
         requiredNullPath ??= [index, ...read.requiredNullPath];
       }
     }
-    if (cascaded) {
+    if (CAP_REQUIRED && cascaded) {
       return cascadedField(requiredNullPath);
     }
     return { missing: false, value: reuseArray(previous, elements) };
-  }
-  if (value === null || typeof value !== 'object') {
-    return { missing: false, value };
   }
   if (!isRecord(value)) {
     return { missing: false, value };
   }
   const baseSelection = spec.selection ?? {};
-  const branches = spec.abstractFields;
+  const branches = CAP_ABSTRACT ? spec.abstractFields : undefined;
   const inlineBranch =
-    branches !== undefined && typeof value['__typename'] === 'string'
+    CAP_ABSTRACT && branches !== undefined && typeof value['__typename'] === 'string'
       ? (branches[value['__typename']] ?? branches['%other'])
       : undefined;
   const effectiveSelection =
-    inlineBranch === undefined ? baseSelection : mergeSelections(baseSelection, inlineBranch);
+    CAP_ABSTRACT && inlineBranch !== undefined
+      ? mergeSelections(baseSelection, inlineBranch)
+      : baseSelection;
   const read = readInlineObject(state, effectiveSelection, value, ownerRecordId, previous);
-  if (read.cascaded) {
+  if (CAP_REQUIRED && read.cascaded) {
     return cascadedField(read.requiredNullPath);
   }
   return { missing: false, value: read.value === null ? null : freeze(read.value) };
@@ -1528,30 +1384,41 @@ function readInlineObject(
       continue;
     }
     if (!(name in value)) {
-      if (spec.list !== undefined) {
-        state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
+      if (CAP_LISTS && spec.list !== undefined && state.lists !== null) {
+        state.track(state.lists.listRecordId(spec.list.name), state.lists.listIdsField);
       }
-      if (evaluateKey(spec.keyRaw, state.variables) === 'cursor' && stepsHere === 1) {
+      if (
+        (CAP_LISTS || CAP_PAGINATE) &&
+        evaluateKey(spec.keyRaw, state.variables) === 'cursor' &&
+        stepsHere === 1
+      ) {
         if (!state.mask) {
           out[name] = null;
         }
         continue;
       }
       if (
+        CAP_DEFER &&
+        state.defer !== null &&
         spec.defer !== undefined &&
         spec.defer.kind === 'fragment' &&
-        isDeferActive(spec.defer, state.variables)
+        state.defer.isDeferActive(spec.defer, state.variables)
       ) {
         state.fetchPartial = true;
         continue;
       }
       state.partial = true;
       state.missingField ??= name;
-      if (spec.loading === undefined) {
+      if (CAP_LOADING && spec.loading === undefined) {
         state.unannotatedMissing = true;
       }
-      if (spec.required === true && !state.partialDocument) {
-        warnRequiredMissing(inlineOwner(selection, value), name);
+      if (
+        CAP_REQUIRED &&
+        state.required !== null &&
+        spec.required === true &&
+        !state.partialDocument
+      ) {
+        state.required.warnMissing(inlineOwner(selection, value), name);
         cascade = true;
       } else if (!state.mask) {
         out[name] = null;
@@ -1559,22 +1426,26 @@ function readInlineObject(
       continue;
     }
     const raw = value[name];
-    state.stepsFromConnection = nextSteps(stepsHere, spec);
+    if (CAP_LISTS || CAP_PAGINATE) {
+      state.stepsFromConnection = nextSteps(stepsHere, spec);
+    }
     const field = readInlineField(state, spec, raw, ownerRecordId, previousValue(previous, name));
-    state.stepsFromConnection = stepsHere;
+    if (CAP_LISTS || CAP_PAGINATE) {
+      state.stepsFromConnection = stepsHere;
+    }
     if (field.missing) {
       state.partial = true;
-      if (spec.required === true) {
-        warnRequiredMissing(inlineOwner(selection, value), name);
+      if (CAP_REQUIRED && state.required !== null && spec.required === true) {
+        state.required.warnMissing(inlineOwner(selection, value), name);
         cascade = true;
       } else if (!state.mask) {
         out[name] = null;
       }
       continue;
     }
-    if (field.cascaded === true) {
-      if (spec.abstractHasRequired === true) {
-        out[name] = poison();
+    if (CAP_REQUIRED && field.cascaded === true) {
+      if (spec.abstractHasRequired === true && state.required !== null) {
+        out[name] = state.required.poison();
         found += 1;
       } else if (spec.nullable !== true) {
         cascade = true;
@@ -1587,8 +1458,8 @@ function readInlineObject(
       }
       continue;
     }
-    if (field.value === null && spec.required === true) {
-      warnRequiredMissing(inlineOwner(selection, value), name);
+    if (CAP_REQUIRED && state.required !== null && field.value === null && spec.required === true) {
+      state.required.warnMissing(inlineOwner(selection, value), name);
       cascade = true;
       requiredNullPath ??= [name];
       continue;
@@ -1596,7 +1467,7 @@ function readInlineObject(
     found += 1;
     out[name] = field.value;
   }
-  if (cascade) {
+  if (CAP_REQUIRED && cascade) {
     return {
       value: null,
       cascaded: true,
@@ -1617,115 +1488,30 @@ function readInlineField(
   ownerRecordId: RecordId,
   previous: unknown,
 ): FieldValue {
-  if (spec.list !== undefined && !spec.list.connection) {
-    if (value === null) {
-      state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
-      return { missing: false, value: null };
-    }
-    if (Array.isArray(value) && value.some((entry) => entry === null || isRecord(entry))) {
-      state.track(listRecordId(spec.list.name), LIST_IDS_FIELD);
-      const ids = readKnownListIds(state.context, spec.list.name, state.top);
-      if (ids === null) {
-        return MISSING;
-      }
-      const loadedLists =
-        state.context.listsIfLoaded === undefined
-          ? state.context.lists
-          : state.context.listsIfLoaded;
-      const combined =
-        ids.length === 0 && !value.some((entry) => typeof entry === 'string')
-          ? value
-          : reconcileMixedList(loadedLists, spec.list.name, value, ids, state.top);
-      const inline = readElementArray(state, spec, combined, ownerRecordId, previous);
-      return {
-        ...inline,
-        value: stampListID(inline.value, listIDOf(spec, ownerRecordId)),
-      };
-    }
-    return readListField(state, spec, ownerRecordId, previous);
+  if (CAP_LISTS && spec.list !== undefined && !spec.list.connection) {
+    return state.lists === null
+      ? MISSING
+      : state.lists.readInlineListField(
+          listsReadHelpers(state),
+          spec,
+          value,
+          ownerRecordId,
+          previous,
+        );
   }
   if (spec.selection !== undefined && typeof value === 'string') {
-    return readLinked(state, spec, value, previous, listIDOf(spec, ownerRecordId));
+    return readLinked(
+      state,
+      spec,
+      value,
+      previous,
+      CAP_LISTS ? state.lists?.listIDOf(spec, ownerRecordId) : undefined,
+    );
   }
   if (spec.selection === undefined) {
     return { missing: false, value: unmarshalField(state, spec, value, previous) };
   }
   return readInline(state, spec, value, ownerRecordId, previous);
-}
-
-const EMPTY_INSERT_POSITIONS: {
-  readonly first: ReadonlySet<RecordId>;
-  readonly last: ReadonlySet<RecordId>;
-} = {
-  first: new Set<RecordId>(),
-  last: new Set<RecordId>(),
-};
-
-/** Reconciles an inline array containing keyed ids and inline/null entries against live list order. */
-function reconcileMixedList(
-  lists: ReadContext['lists'] | null,
-  name: string,
-  stored: readonly unknown[],
-  ids: readonly RecordId[],
-  top: CacheLayer | undefined,
-): readonly unknown[] {
-  const liveSet = new Set(ids);
-  const positions = lists === null ? EMPTY_INSERT_POSITIONS : lists.insertPositions(name, top);
-  const anchored = new Set(
-    stored.filter(
-      (entry): entry is RecordId =>
-        typeof entry === 'string' &&
-        liveSet.has(entry) &&
-        !positions.first.has(entry) &&
-        !positions.last.has(entry),
-    ),
-  );
-  if (anchored.size === 0) {
-    const leading: RecordId[] = [];
-    const trailing: RecordId[] = [];
-    for (const id of ids) {
-      if (positions.last.has(id) && !positions.first.has(id)) {
-        trailing.push(id);
-      } else {
-        leading.push(id);
-      }
-    }
-    return [...leading, ...stored.filter((entry) => typeof entry !== 'string'), ...trailing];
-  }
-  const firstAnchored = ids.findIndex((id) => anchored.has(id));
-  let lastAnchored = ids.length - 1;
-  while (lastAnchored >= 0 && !anchored.has(ids[lastAnchored]!)) {
-    lastAnchored -= 1;
-  }
-  const leading = ids.slice(0, firstAnchored);
-  const middle = ids.slice(firstAnchored, lastAnchored + 1);
-  const trailing = ids.slice(lastAnchored + 1);
-  const out: unknown[] = [...leading];
-  let middleIndex = 0;
-  let remainingSlots = stored.filter(
-    (entry): entry is RecordId => typeof entry === 'string' && anchored.has(entry),
-  ).length;
-  for (const entry of stored) {
-    if (typeof entry !== 'string') {
-      out.push(entry);
-      continue;
-    }
-    if (!anchored.has(entry)) {
-      continue;
-    }
-    remainingSlots -= 1;
-    if (remainingSlots === 0) {
-      while (middleIndex < middle.length) {
-        out.push(middle[middleIndex]!);
-        middleIndex += 1;
-      }
-    } else if (middleIndex < middle.length) {
-      out.push(middle[middleIndex]!);
-      middleIndex += 1;
-    }
-  }
-  out.push(...trailing);
-  return out;
 }
 
 /** `true` when an element of an inlined array is a composite value or a keyed element's record id. */
@@ -1746,182 +1532,31 @@ function inlineOwner(
   return first === undefined ? 'an inlined object' : `an inlined ${first.type}`;
 }
 
-/** A loading frame: placeholders instead of stored values, marked with the runtime symbol (D3). */
-function buildFrame(
-  state: ReadState,
-  selection: SubscriptionSelection,
-  recordId: RecordId | null,
-  addressable: boolean,
-): Record<string, unknown> | null {
-  const out: Record<string, unknown> = {};
-  let found = 0;
-  for (const [name, spec] of Object.entries(selection.fields ?? {})) {
-    if (state.mask && spec.visible !== true) {
-      continue;
-    }
-    if (!isIncluded(spec, state.variables)) {
-      continue;
-    }
-    const fieldKey = recordId === null ? spec.keyRaw : evaluateKey(spec.keyRaw, state.variables);
-    const target = frameTarget(state, spec, recordId, fieldKey, addressable);
-
-    if (spec.loading === undefined) {
-      if (recordId === null) {
-        continue;
-      }
-      state.track(recordId, fieldKey);
-      const stored = readField(state, spec, recordId, fieldKey, undefined);
-      if (stored.missing) {
-        state.partial = true;
-        continue;
-      }
-      out[name] = stored.value;
-      found += 1;
-      continue;
-    }
-    out[name] = placeholder(state, spec, target.id, target.addressable);
-    found += 1;
-  }
-
-  if (
-    state.mask &&
-    selection.fragments !== undefined &&
-    Object.keys(selection.fragments).length > 0
-  ) {
-    const marker = buildMarker(selection, recordId, state.variables, true);
-    if (addressable && Object.keys(marker).length > 0) {
-      out[fragmentKey] = marker;
-    }
-    found += 1;
-  }
-  if (state.mask) {
-    for (const [alias, spec] of Object.entries(selection.fragmentAliases ?? {})) {
-      out[alias] =
-        addressable && recordId !== null
-          ? aliasReference(spec, recordId, state.variables, true, undefined)
-          : undefined;
-      found += 1;
-    }
-  }
-  if (found === 0) {
-    return null;
-  }
-  markLoadingFrame(out);
-  return freeze(out);
-}
-
-/** Where a nested frame stands: the link target when the field is a record, else the parent. */
-function frameTarget(
-  state: ReadState,
-  spec: FieldSpec,
-  recordId: RecordId | null,
-  fieldKey: string,
-  enclosingAddressable: boolean,
-): { readonly id: RecordId | null; readonly addressable: boolean } {
-  if (recordId === null || spec.selection === undefined) {
-    return { id: recordId, addressable: false };
-  }
-  const link = state.context.storage.getLink(recordId, fieldKey, state.top);
-  if (typeof link === 'string') {
-    return { id: link, addressable: true };
-  }
-  if (state.context.storage.has(recordId, fieldKey, state.top)) {
-    return { id: recordId, addressable: false };
-  }
-  if (forcedRecord(spec)) {
-    return { id: recordId, addressable: true };
-  }
-  const declared = state.context.config.keys?.[spec.type];
-  const addressable =
-    declared === undefined
-      ? enclosingAddressable && keyFieldsForType(state.context.config, spec.type).length > 0
-      : declared.length > 0;
-  return { id: recordId, addressable };
-}
-
-/** `true` when the writer gives this field itself a record whatever its type is (§6.3 third form). */
-function forcedRecord(spec: FieldSpec): boolean {
-  const isList = spec.modifiers.startsWith('[');
-  return !isList && (spec.pagination !== undefined || spec.list !== undefined);
-}
-
-/** One placeholder: `PendingValue`, or `depth` nested arrays of `count` of them (§7.2). */
-function placeholder(
-  state: ReadState,
-  spec: FieldSpec,
-  recordId: RecordId | null,
-  addressable: boolean,
-): unknown {
-  const meta = spec.loading?.list;
-  const continues = spec.loading?.kind === 'continue' && spec.selection !== undefined;
-  const build = (): unknown => {
-    if (!continues) {
-      return PendingValue;
-    }
-    return buildFrame(state, spec.selection ?? {}, recordId, addressable);
-  };
-
-  if (meta === undefined) {
-    return build();
-  }
-  let nested: unknown = build;
-  for (let level = 0; level < meta.depth; level += 1) {
-    const inner = nested;
-    nested = Array.from({ length: meta.count }, () =>
-      typeof inner === 'function' ? inner() : inner,
-    );
-  }
-  return typeof nested === 'function' ? nested() : nested;
-}
-
 /** One ` $fragments` entry: a reference, or `undefined` for a spread its condition excludes. */
 type MarkerEntry = FragmentReference | undefined;
 
-/**
- * ` $fragments`: one `{ parent, variables }` reference per spread, **flat**, keyed by
- * fragment name. This is the shape the generated types declare (`{ Name: FragmentRef }`,
- * §3.2/§9.2) and the path `useFragment` reads: `reference[' $fragments'][Name]` (§8.4).
- * A loading frame signals itself with `' $loadingFrame': true` on the composite, not
- * with a wrapper object here.
- *
- * A spread whose `@include`/`@skip` excludes it under `variables` keeps its key with the value
- * `undefined` (§7.6): the reference is gone even when the fragment's data is cached, and the key
- * tells `useFragment` that the parent did spread the fragment, so it reads nothing and warns about
- * nothing.
- */
-function buildMarker(
-  selection: SubscriptionSelection,
-  recordId: RecordId | null,
-  variables: Variables,
-  loading: boolean,
-  occurrence?: FragmentReference['deferredOccurrence'],
-): Record<string, MarkerEntry> {
-  return markerOf(selection.fragments ?? {}, recordId, variables, loading, occurrence);
-}
-
-/** The marker entries of a `fragments` map (a selection's own, or an alias's). */
 function markerOf(
   fragments: Readonly<Record<string, FragmentSpec>>,
   recordId: RecordId | null,
   variables: Variables,
-  loading: boolean,
+  defer: DeferReadCapability | null,
   occurrence?: FragmentReference['deferredOccurrence'],
 ): Record<string, MarkerEntry> {
   const refs: Record<string, MarkerEntry> = {};
+  if (recordId === null) {
+    return refs;
+  }
   for (const [name, spec] of Object.entries(fragments)) {
-    if (loading && spec.loading !== true) {
-      continue;
-    }
-    if (recordId === null) {
-      continue;
-    }
     if (isIncluded(spec, variables)) {
       const ref: FragmentReference = {
         parent: recordId,
         variables: evaluateArguments(spec.arguments, variables, spec.defaults),
-        ...(occurrence === undefined ? {} : { deferredOccurrence: occurrence }),
+        ...(CAP_DEFER && occurrence !== undefined ? { deferredOccurrence: occurrence } : {}),
       };
-      refs[name] = spec.defer?.client === true ? markClientDeferredReference(ref) : ref;
+      refs[name] =
+        CAP_DEFER && spec.defer?.client === true && defer !== null
+          ? defer.markClientDeferred(ref)
+          : ref;
     } else {
       refs[name] = undefined;
     }
@@ -1929,107 +1564,69 @@ function markerOf(
   return refs;
 }
 
-/**
- * The value of an aliased spread (§7.15): an object shaped like the fragment's `$key`, whose
- * marker holds the fragment's reference with the alias's own bound arguments plus the entries
- * the fragment's own spreads contribute. `undefined` when the spread's condition excludes it, or
- * on a loading frame when the spread is not `@loading`. The previous value is reused while its
- * references are unchanged, so a parent keeps its identity across unrelated writes.
- */
 function aliasReference(
   spec: FragmentAliasSpec,
   recordId: RecordId,
   variables: Variables,
-  loading: boolean,
   previous: unknown,
+  defer: DeferReadCapability | null,
   occurrence?: FragmentReference['deferredOccurrence'],
 ): unknown {
-  if ((loading && spec.loading !== true) || !isIncluded(spec, variables)) {
+  if (!isIncluded(spec, variables)) {
     return undefined;
   }
   const marker: Record<string, MarkerEntry> = {
-    ...markerOf(spec.fragments ?? {}, recordId, variables, false, occurrence),
+    ...markerOf(spec.fragments ?? {}, recordId, variables, defer, occurrence),
     [spec.fragment]: {
       parent: recordId,
       variables: evaluateArguments(spec.arguments, variables, spec.defaults),
       ...(occurrence === undefined ? {} : { deferredOccurrence: occurrence }),
     },
   };
-  if (loading) {
-    return freeze(markLoadingFrame({ [fragmentKey]: freeze(marker) }));
-  }
   const before = isRecord(previous) ? previous[fragmentKey] : undefined;
-  const reused = reuseMarker(before, marker);
-  if (reused === before && isRecord(previous)) {
-    return previous;
-  }
-  return freeze({ [fragmentKey]: reused });
+  const reused = reuseMarker(before, marker, defer);
+  return reused === before && isRecord(previous) ? previous : freeze({ [fragmentKey]: reused });
 }
 
-/** `true` when a value is a flat marker previously built by this module. */
 function isMarker(value: unknown): value is Record<string, MarkerEntry> {
-  return isRecord(value) && Object.values(value).every((entry) => isFragmentRefLike(entry));
+  return (
+    isRecord(value) &&
+    Object.values(value).every(
+      (entry) =>
+        entry === undefined ||
+        (isRecord(entry) && typeof entry['parent'] === 'string' && isRecord(entry['variables'])),
+    )
+  );
 }
 
-/** Structural check for one entry of a flat marker: a `{ parent, variables }` or `undefined`. */
-function isFragmentRefLike(value: unknown): boolean {
-  if (value === undefined) {
-    return true;
-  }
-  return isRecord(value) && typeof value['parent'] === 'string' && isRecord(value['variables']);
-}
-
-/** Reuses the previous marker when its references are unchanged, so parents keep identity. */
 function reuseMarker(
   previous: unknown,
   next: Record<string, MarkerEntry>,
+  defer: DeferReadCapability | null,
 ): Record<string, MarkerEntry> {
-  if (!isMarker(previous)) {
-    return freeze(next);
-  }
-  const beforeNames = Object.keys(previous);
+  if (!isMarker(previous)) return freeze(next);
   const nextNames = Object.keys(next);
-  if (beforeNames.length !== nextNames.length) {
-    return freeze(next);
-  }
+  if (Object.keys(previous).length !== nextNames.length) return freeze(next);
   for (const name of nextNames) {
-    if (!Object.hasOwn(previous, name)) {
-      return freeze(next);
-    }
+    if (!Object.hasOwn(previous, name)) return freeze(next);
     const left = previous[name];
     const right = next[name];
     if (left === undefined || right === undefined) {
-      if (left !== right) {
-        return freeze(next);
-      }
+      if (left !== right) return freeze(next);
       continue;
     }
     if (
       left.parent !== right.parent ||
-      isClientDeferredReference(left) !== isClientDeferredReference(right) ||
-      !sameOccurrence(left.deferredOccurrence, right.deferredOccurrence) ||
+      (CAP_DEFER &&
+        defer !== null &&
+        (defer.isClientDeferred(left) !== defer.isClientDeferred(right) ||
+          !defer.sameOccurrence(left.deferredOccurrence, right.deferredOccurrence))) ||
       !sameVariables(left.variables, right.variables)
     ) {
       return freeze(next);
     }
   }
   return previous;
-}
-
-function sameOccurrence(
-  left: FragmentReference['deferredOccurrence'],
-  right: FragmentReference['deferredOccurrence'],
-): boolean {
-  if (left === undefined && right === undefined) {
-    return true;
-  }
-  if (left === undefined || right === undefined || left.requestId !== right.requestId) {
-    return false;
-  }
-  if (left.path.length !== right.path.length) {
-    return false;
-  }
-  return left.path.every((segment, index) => segment === right.path[index]);
 }
 
 /** Shallow `Object.is` over a variables record. */
@@ -2071,6 +1668,9 @@ function selectionFor(
   recordId: RecordId,
 ): SubscriptionSelection {
   const base = spec.selection ?? {};
+  if (!CAP_ABSTRACT) {
+    return base;
+  }
   const branches = spec.abstractFields;
   if (branches === undefined) {
     return base;
@@ -2090,7 +1690,7 @@ function resolveRootAbstract(
   recordId: RecordId,
   top: CacheLayer | undefined,
 ): SubscriptionSelection {
-  if (selection.abstractFields === undefined) {
+  if (!CAP_ABSTRACT || selection.abstractFields === undefined) {
     return selection;
   }
   const typename = storage.get(recordId, '__typename', top);
@@ -2123,37 +1723,22 @@ function mergeSelections(
 
 /** Reuses the previous object when every value in it is `Object.is`-equal (§6.5 rule 1). */
 function reuse(previous: unknown, out: Record<string, unknown>): Record<string, unknown> {
-  if (!isRecord(previous)) {
-    return freeze(out);
-  }
-  const beforeKeys = Object.keys(previous);
+  if (!isRecord(previous)) return freeze(out);
   const afterKeys = Object.keys(out);
-  if (beforeKeys.length !== afterKeys.length) {
-    return freeze(out);
-  }
+  if (Object.keys(previous).length !== afterKeys.length) return freeze(out);
   for (const key of afterKeys) {
-    if (!Object.is(previous[key], out[key])) {
-      return freeze(out);
-    }
+    if (!Object.is(previous[key], out[key])) return freeze(out);
   }
   return previous;
 }
 
 /** Reuses the previous array when it has the same shape and every element is identical (§6.5). */
 function reuseArray(previous: unknown, elements: readonly unknown[]): unknown {
-  if (Array.isArray(previous) && previous.length === elements.length) {
-    let identical = true;
-    for (let index = 0; index < elements.length; index += 1) {
-      if (!Object.is(previous[index], elements[index])) {
-        identical = false;
-        break;
-      }
-    }
-    if (identical) {
-      return previous;
-    }
-  }
-  return freeze([...elements]);
+  return Array.isArray(previous) &&
+    previous.length === elements.length &&
+    elements.every((el, i) => Object.is(previous[i], el))
+    ? previous
+    : freeze([...elements]);
 }
 
 function previousValue(previous: unknown, key: string | number): unknown {
@@ -2193,6 +1778,9 @@ function createState(
   },
   track: ReadState['track'],
 ): ReadState {
+  const caps = context.capabilities;
+  const defer = CAP_DEFER ? (caps?.defer ?? null) : null;
+  const scalarsCap = CAP_SCALARS ? (caps?.scalars ?? null) : null;
   const checkFetch =
     options.checkFetch === true &&
     options.mask !== false &&
@@ -2200,19 +1788,30 @@ function createState(
     hasHiddenOrFragments(options.selection);
   return {
     context,
+    loading: CAP_LOADING ? (caps?.loading ?? null) : null,
+    defer,
+    required: CAP_REQUIRED ? (caps?.required ?? null) : null,
+    lists: CAP_LISTS ? (caps?.lists ?? null) : null,
+    scalarsCap,
     mask: options.mask ?? true,
     includeFragments: options.includeFragments === true,
     checkFetch,
     partialDocument: options.partialDocument === true,
-    deferredRequestId: options.deferredRequestId,
-    path: options.deferredBasePath === undefined ? [] : [...options.deferredBasePath],
+    deferredRequestId: !CAP_DEFER || defer === null ? undefined : options.deferredRequestId,
+    path:
+      !CAP_DEFER || defer === null || options.deferredBasePath === undefined
+        ? []
+        : [...options.deferredBasePath],
     variables: options.variables ?? {},
     top: options.layer,
     baseLayer:
       options.layer === undefined && context.storage.layers.length === 1
         ? context.storage.baseLayer()
         : undefined,
-    scalars: mergeScalars(options.scalars, context.config.scalars),
+    scalars:
+      !CAP_SCALARS || scalarsCap === null
+        ? undefined
+        : scalarsCap.merge(options.scalars, context.config.scalars),
     track,
     lastSpreadsCovered: true,
     stepsFromConnection: null,
@@ -2224,224 +1823,66 @@ function createState(
   };
 }
 
-/** Unmarshals a scalar leaf or scalar list against `state.scalars`, or falls back to `copyLeaf`. */
 function unmarshalField(
   state: ReadState,
   spec: FieldSpec,
   value: unknown,
   previous: unknown,
 ): unknown {
-  if (state.scalars !== undefined && state.scalars[spec.type]?.unmarshal !== undefined) {
-    return unmarshalScalarValue(value, spec.type, spec.modifiers, state.scalars, previous);
+  if (
+    CAP_SCALARS &&
+    state.scalarsCap !== null &&
+    state.scalars !== undefined &&
+    state.scalars[spec.type]?.unmarshal !== undefined
+  ) {
+    return state.scalarsCap.unmarshal(value, spec.type, spec.modifiers, state.scalars, previous);
   }
-  return copyLeaf(value, previous);
+  return CAP_SCALARS && state.scalarsCap !== null
+    ? state.scalarsCap.copyLeaf(value, previous)
+    : copyPlainLeaf(value, previous);
 }
 
-/** Defines an own enumerable writable data property without invoking inherited setters such as `__proto__`. */
-function defineOwnLeafProperty(target: object, key: PropertyKey, value: unknown): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-}
-
-/** Own enumerable string and symbol keys of an object leaf. */
-function ownEnumerableKeys(value: object): readonly PropertyKey[] {
-  const names = Object.keys(value);
-  const symbols = Object.getOwnPropertySymbols(value).filter((sym) =>
-    Object.prototype.propertyIsEnumerable.call(value, sym),
-  );
-  return symbols.length === 0 ? names : [...names, ...symbols];
-}
-
-/** Byte-for-byte equality for binary scalar leaves (`ArrayBuffer` and typed-array views). */
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.byteLength !== right.byteLength) {
-    return false;
-  }
-  for (let index = 0; index < left.byteLength; index += 1) {
-    if (left[index] !== right[index]) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** Structural equality for opaque custom scalar leaves, preserving identity when unchanged. */
-function sameLeafValue(
-  left: unknown,
-  right: unknown,
-  seen = new WeakMap<object, object>(),
-): boolean {
-  if (Object.is(left, right)) {
-    return true;
-  }
+function samePlainLeaf(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
   if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) {
     return false;
   }
-  if (seen.get(left) === right) {
-    return true;
-  }
   if (Array.isArray(left) || Array.isArray(right)) {
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
-      return false;
-    }
-    seen.set(left, right);
-    for (let index = 0; index < left.length; index += 1) {
-      if (!sameLeafValue(left[index], right[index], seen)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  if (Reflect.getPrototypeOf(left) !== Reflect.getPrototypeOf(right)) {
-    return false;
-  }
-  if (left instanceof Date && right instanceof Date) {
-    return Object.is(left.getTime(), right.getTime());
-  }
-  if (left instanceof RegExp && right instanceof RegExp) {
     return (
-      left.source === right.source &&
-      left.flags === right.flags &&
-      left.lastIndex === right.lastIndex
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((item, i) => samePlainLeaf(item, right[i]))
     );
   }
-  if (left instanceof ArrayBuffer && right instanceof ArrayBuffer) {
-    return sameBytes(new Uint8Array(left), new Uint8Array(right));
-  }
-  if (ArrayBuffer.isView(left) && ArrayBuffer.isView(right)) {
-    if (left.constructor !== right.constructor || left.byteLength !== right.byteLength) {
-      return false;
-    }
-    return sameBytes(
-      new Uint8Array(left.buffer, left.byteOffset, left.byteLength),
-      new Uint8Array(right.buffer, right.byteOffset, right.byteLength),
-    );
-  }
-  if (left instanceof Map && right instanceof Map) {
-    if (left.size !== right.size) {
-      return false;
-    }
-    seen.set(left, right);
-    const rightIterator = right.entries();
-    for (const [leftKey, leftValue] of left.entries()) {
-      const next = rightIterator.next();
-      if (
-        next.done === true ||
-        !sameLeafValue(leftKey, next.value[0], seen) ||
-        !sameLeafValue(leftValue, next.value[1], seen)
-      ) {
-        return false;
-      }
-    }
-    return true;
-  }
-  if (left instanceof Set && right instanceof Set) {
-    if (left.size !== right.size) {
-      return false;
-    }
-    seen.set(left, right);
-    const rightIterator = right.values();
-    for (const leftValue of left.values()) {
-      const next = rightIterator.next();
-      if (next.done === true || !sameLeafValue(leftValue, next.value, seen)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  const keys = ownEnumerableKeys(left);
-  if (keys.length !== ownEnumerableKeys(right).length) {
-    return false;
-  }
-  seen.set(left, right);
-  return keys.every(
-    (key) =>
-      Object.prototype.hasOwnProperty.call(right, key) &&
-      sameLeafValue(Reflect.get(left, key), Reflect.get(right, key), seen),
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (k) => Object.hasOwn(right, k) && samePlainLeaf(Reflect.get(left, k), Reflect.get(right, k)),
+    )
   );
 }
 
-/**
- * Produces an unfrozen defensive copy of an opaque custom scalar leaf so callers can pass it to
- * merge/clone utilities without throwing on non-extensible objects or mutating cache internals.
- */
-function cloneLeafValue(value: unknown, seen = new WeakMap<object, unknown>()): unknown {
-  if (typeof value !== 'object' || value === null) {
-    return value;
-  }
-  const existing = seen.get(value);
-  if (existing !== undefined) {
-    return existing;
-  }
-  if (Array.isArray(value)) {
-    const out: unknown[] = [];
-    seen.set(value, out);
-    for (let index = 0; index < value.length; index += 1) {
-      out[index] = cloneLeafValue(value[index], seen);
-    }
-    return out;
-  }
-  if (value instanceof Date) {
-    return new Date(value.getTime());
-  }
-  if (value instanceof RegExp) {
-    const copy = new RegExp(value.source, value.flags);
-    copy.lastIndex = value.lastIndex;
-    return copy;
-  }
-  if (value instanceof Map) {
-    const out = new Map<unknown, unknown>();
-    seen.set(value, out);
-    for (const [k, v] of value.entries()) {
-      out.set(cloneLeafValue(k, seen), cloneLeafValue(v, seen));
-    }
-    return out;
-  }
-  if (value instanceof Set) {
-    const out = new Set<unknown>();
-    seen.set(value, out);
-    for (const entry of value.values()) {
-      out.add(cloneLeafValue(entry, seen));
-    }
-    return out;
-  }
-  if (value instanceof ArrayBuffer) {
-    return value.slice(0);
-  }
-  if (ArrayBuffer.isView(value)) {
-    const sliced = value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength);
-    if (typeof value.constructor === 'function') {
-      return Reflect.construct(value.constructor, [sliced]);
-    }
-    return new Uint8Array(sliced);
-  }
-  const proto = Reflect.getPrototypeOf(value);
-  const out: object = proto === Object.prototype ? {} : Object.create(proto);
-  seen.set(value, out);
-  for (const key of ownEnumerableKeys(value)) {
-    defineOwnLeafProperty(out, key, cloneLeafValue(Reflect.get(value, key), seen));
+function clonePlainLeaf(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) return value.map(clonePlainLeaf);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    Object.defineProperty(out, k, {
+      value: clonePlainLeaf(v),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }
 
-/**
- * A stored leaf value, defensively cloned without freezing when it is an object or an array.
- *
- * Scalars pass through. Opaque custom scalar composites (such as `JSON` scalars) are returned
- * unfrozen so callers can pass them to standard merge/clone utilities without throwing on
- * non-extensible objects, while preserving prototypes of non-plain objects and never exposing
- * cache-internal references. Unchanged leaves reuse the `previous` snapshot for structural sharing.
- */
-function copyLeaf(value: unknown, previous: unknown): unknown {
-  if (typeof value !== 'object' || value === null) {
-    return value;
-  }
-  if (previous !== undefined && previous !== value && sameLeafValue(previous, value)) {
-    return previous;
-  }
-  return cloneLeafValue(value);
+function copyPlainLeaf(value: unknown, previous: unknown): unknown {
+  return typeof value !== 'object' || value === null
+    ? value
+    : previous !== undefined && previous !== value && samePlainLeaf(previous, value)
+      ? previous
+      : clonePlainLeaf(value);
 }
