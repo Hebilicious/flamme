@@ -26,6 +26,9 @@ export const INIT_TSCONFIG_FILE = 'tsconfig.json';
 /** The generated tsconfig every app tsconfig should extend. */
 export const INIT_TSCONFIG_EXTENDS = './.flamme/tsconfig.json';
 
+/** The Volar language plugin configured for TypeScript < 7.1 Vue projects. */
+export const INIT_VOLAR_PLUGIN = '@flamme-graphql/vue/volar';
+
 /** The `.gitignore` entry `init` adds. */
 export const INIT_GITIGNORE_ENTRY = '.flamme/';
 
@@ -163,18 +166,406 @@ async function planConfig(root: string): Promise<InitChange | undefined> {
   return { path: INIT_CONFIG_FILE, kind: 'create', before: '', after: INIT_CONFIG_TEMPLATE };
 }
 
-/** Plans the tsconfig edit: created, or extended in place. */
+/** Classifies a TypeScript exact version or semver range as `< 7.1`, `>= 7.1`, or unknown. */
+function classifyTypeScriptRange(range: string): 'lt71' | 'gte71' | undefined {
+  const trimmed = range.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  const upperOnly = /^<(=)?\s*(\d+)(?:\.(\d+))?/u.exec(trimmed);
+  if (upperOnly !== null) {
+    const inclusive = upperOnly[1] === '=';
+    const major = Number(upperOnly[2]);
+    const minor = upperOnly[3] === undefined ? 0 : Number(upperOnly[3]);
+    if (major < 7 || (major === 7 && (inclusive ? minor === 0 : minor <= 1))) {
+      return 'lt71';
+    }
+    return undefined;
+  }
+  const lower = /(?:^|[\s~^>=])(\d+)(?:\.(\d+))?/u.exec(trimmed);
+  if (lower === null) {
+    return undefined;
+  }
+  const major = Number(lower[1]);
+  const minor = lower[2] === undefined ? 0 : Number(lower[2]);
+  return major > 7 || (major === 7 && minor >= 1) ? 'gte71' : 'lt71';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function dependencyMap(pkg: Record<string, unknown>): Record<string, string> {
+  const merged: Record<string, string> = {};
+  for (const field of ['peerDependencies', 'devDependencies', 'dependencies']) {
+    const section = pkg[field];
+    if (!isRecord(section)) {
+      continue;
+    }
+    for (const [name, version] of Object.entries(section)) {
+      if (typeof version === 'string') {
+        merged[name] = version;
+      }
+    }
+  }
+  return merged;
+}
+
+/**
+ * Returns `true` when `pkg`, optional `existingTsconfig`, and optional installed
+ * `typescript` version describe a Vue project using `vue-tsc` / TypeScript < 7.1
+ * (so `flamme init` should wire `@flamme-graphql/vue/volar`).
+ */
+export function isVolarVueProject(
+  pkg: Record<string, unknown> | undefined,
+  existingTsconfig?: string,
+  installedTsVersion?: string,
+): boolean {
+  if (existingTsconfig !== undefined && existingTsconfig.includes('@vue/content-mapper')) {
+    return false;
+  }
+  const deps = pkg === undefined ? {} : dependencyMap(pkg);
+  const tsClass =
+    (installedTsVersion === undefined ? undefined : classifyTypeScriptRange(installedTsVersion)) ??
+    (deps['typescript'] === undefined ? undefined : classifyTypeScriptRange(deps['typescript']));
+  if (tsClass === 'gte71') {
+    return false;
+  }
+  if (deps['@vue/content-mapper'] !== undefined && deps['vue-tsc'] === undefined) {
+    return false;
+  }
+  const isVueProject =
+    deps['vue'] !== undefined ||
+    deps['nuxt'] !== undefined ||
+    deps['vue-tsc'] !== undefined ||
+    deps['@vitejs/plugin-vue'] !== undefined ||
+    deps['@vue/tsconfig'] !== undefined ||
+    (existingTsconfig !== undefined &&
+      (existingTsconfig.includes('vueCompilerOptions') ||
+        existingTsconfig.includes('@vue/tsconfig')));
+  if (!isVueProject) {
+    return false;
+  }
+  return (
+    tsClass === 'lt71' ||
+    deps['vue-tsc'] !== undefined ||
+    (existingTsconfig !== undefined && existingTsconfig.includes('vueCompilerOptions'))
+  );
+}
+
+/** Skips JSON/JSONC whitespace and comments starting at `pos`. */
+function skipJsonSpace(text: string, pos: number): number {
+  let i = pos;
+  const len = text.length;
+  while (i < len) {
+    const ch = text.charCodeAt(i);
+    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) {
+      i += 1;
+      continue;
+    }
+    if (ch === 47 && i + 1 < len) {
+      const next = text.charCodeAt(i + 1);
+      if (next === 47) {
+        i += 2;
+        while (i < len && text.charCodeAt(i) !== 10 && text.charCodeAt(i) !== 13) {
+          i += 1;
+        }
+        continue;
+      }
+      if (next === 42) {
+        i += 2;
+        while (i + 1 < len && !(text.charCodeAt(i) === 42 && text.charCodeAt(i + 1) === 47)) {
+          i += 1;
+        }
+        i = Math.min(len, i + 2);
+        continue;
+      }
+    }
+    break;
+  }
+  return i;
+}
+
+/** Advances past a JSON string literal starting at `pos` (opening `"`). */
+function skipJsonString(text: string, pos: number): number {
+  let i = pos + 1;
+  const len = text.length;
+  while (i < len) {
+    const ch = text.charCodeAt(i);
+    if (ch === 92) {
+      i += 2;
+      continue;
+    }
+    if (ch === 34) {
+      return i + 1;
+    }
+    i += 1;
+  }
+  return len;
+}
+
+/** Advances past a balanced `{...}` or `[...]` value starting at `pos`. */
+function skipJsonBalanced(text: string, pos: number, open: number, close: number): number {
+  let i = pos;
+  const len = text.length;
+  let depth = 0;
+  while (i < len) {
+    i = skipJsonSpace(text, i);
+    if (i >= len) {
+      return len;
+    }
+    const ch = text.charCodeAt(i);
+    if (ch === 34) {
+      i = skipJsonString(text, i);
+      continue;
+    }
+    i += 1;
+    if (ch === open) {
+      depth += 1;
+    } else if (ch === close) {
+      depth -= 1;
+      if (depth <= 0) {
+        return i;
+      }
+    }
+  }
+  return len;
+}
+
+/** Advances past one JSON/JSONC value (object, array, string, or primitive) within `limit`. */
+function skipJsonValue(text: string, pos: number, limit: number): number {
+  const ch = text.charCodeAt(pos);
+  if (ch === 123) {
+    return skipJsonBalanced(text, pos, 123, 125);
+  }
+  if (ch === 91) {
+    return skipJsonBalanced(text, pos, 91, 93);
+  }
+  if (ch === 34) {
+    return skipJsonString(text, pos);
+  }
+  let end = pos;
+  while (
+    end < limit &&
+    text.charCodeAt(end) !== 44 &&
+    text.charCodeAt(end) !== 125 &&
+    text.charCodeAt(end) !== 93 &&
+    text.charCodeAt(end) !== 47
+  ) {
+    end += 1;
+  }
+  while (end > pos && /[ \t\r\n]/u.test(text[end - 1] ?? '')) {
+    end -= 1;
+  }
+  return end;
+}
+
+/** Inserts `snippet` after `lastEnd` before `closePos`, adding a comma only when absent. */
+function insertAfterLast(
+  text: string,
+  lastEnd: number,
+  closePos: number,
+  snippet: string,
+  inline: boolean,
+): string {
+  const afterLast = skipJsonSpace(text, lastEnd);
+  const hasTrailingComma = afterLast < closePos && text.charCodeAt(afterLast) === 44;
+  const insertPos = hasTrailingComma ? afterLast + 1 : lastEnd;
+  const prefix = inline ? (hasTrailingComma ? ' ' : ', ') : hasTrailingComma ? '' : ',';
+  return `${text.slice(0, insertPos)}${prefix}${snippet}${text.slice(insertPos)}`;
+}
+
+/** Finds a direct property's value range inside an object, or the end of the last property value. */
+function findDirectPropertyValue(
+  text: string,
+  objectStart: number,
+  objectEnd: number,
+  propertyName: string,
+): {
+  readonly found?: { readonly start: number; readonly end: number; readonly keyIndex: number };
+  readonly lastValueEnd?: number;
+} {
+  let i = objectStart + 1;
+  let lastValueEnd: number | undefined;
+  while (i < objectEnd) {
+    i = skipJsonSpace(text, i);
+    if (i >= objectEnd || text.charCodeAt(i) === 125) {
+      return lastValueEnd === undefined ? {} : { lastValueEnd };
+    }
+    if (text.charCodeAt(i) !== 34) {
+      i += 1;
+      continue;
+    }
+    const keyStart = i;
+    const keyEnd = skipJsonString(text, i);
+    const key = text.slice(keyStart + 1, keyEnd - 1);
+    i = skipJsonSpace(text, keyEnd);
+    if (i >= objectEnd || text.charCodeAt(i) !== 58) {
+      continue;
+    }
+    const valStart = skipJsonSpace(text, i + 1);
+    if (valStart >= objectEnd) {
+      return lastValueEnd === undefined ? {} : { lastValueEnd };
+    }
+    const valEnd = skipJsonValue(text, valStart, objectEnd);
+    if (valEnd <= valStart) {
+      return lastValueEnd === undefined ? {} : { lastValueEnd };
+    }
+    if (key === propertyName) {
+      return { found: { start: valStart, end: valEnd, keyIndex: keyStart } };
+    }
+    lastValueEnd = valEnd;
+    i = valEnd;
+  }
+  return lastValueEnd === undefined ? {} : { lastValueEnd };
+}
+
+/** Appends `entry` to a JSON/JSONC array using token boundaries so comments and commas in strings stay valid. */
+function appendJsonArrayEntry(
+  text: string,
+  arrayStart: number,
+  arrayEnd: number,
+  entry: string,
+  arrayIndent: string,
+  indentUnit: string,
+): string {
+  const closeBracket = arrayEnd - 1;
+  if (closeBracket <= arrayStart || text.charCodeAt(closeBracket) !== 93) {
+    return text;
+  }
+  let i = arrayStart + 1;
+  let lastElemEnd: number | undefined;
+  while (i < closeBracket) {
+    i = skipJsonSpace(text, i);
+    if (i >= closeBracket) {
+      break;
+    }
+    if (text.charCodeAt(i) === 44) {
+      i += 1;
+      continue;
+    }
+    const elemEnd = skipJsonValue(text, i, closeBracket);
+    if (elemEnd <= i) {
+      return text;
+    }
+    if (text.charCodeAt(i) === 34 && text.slice(i + 1, elemEnd - 1) === entry) {
+      return text;
+    }
+    lastElemEnd = elemEnd;
+    i = elemEnd;
+  }
+
+  const literal = `"${entry}"`;
+  const multiline = text.slice(arrayStart, arrayEnd).includes('\n');
+  if (lastElemEnd !== undefined) {
+    const snippet = multiline ? `\n${arrayIndent}${indentUnit}${literal}` : literal;
+    return insertAfterLast(text, lastElemEnd, closeBracket, snippet, !multiline);
+  }
+  const interior = text.slice(arrayStart + 1, closeBracket);
+  const hasComment = interior.trim().length > 0;
+  if (!multiline) {
+    const lead = hasComment ? `${interior.trimEnd()} ` : '';
+    return `${text.slice(0, arrayStart + 1)}${lead}${literal}${text.slice(closeBracket)}`;
+  }
+  const lead = hasComment ? (interior.endsWith('\n') ? interior : `${interior.trimEnd()}\n`) : '\n';
+  return `${text.slice(0, arrayStart + 1)}${lead}${arrayIndent}${indentUnit}${literal}\n${arrayIndent}${text.slice(closeBracket)}`;
+}
+
+/**
+ * Adds `plugin` to `vueCompilerOptions.plugins` in a tsconfig, creating the
+ * `vueCompilerOptions` block or its `plugins` array when missing, and leaving
+ * `compilerOptions.plugins` untouched.
+ */
+export function addVolarPluginEntry(text: string, plugin = INIT_VOLAR_PLUGIN): string {
+  const rootStart = skipJsonSpace(text, 0);
+  if (rootStart >= text.length || text.charCodeAt(rootStart) !== 123) {
+    throw new ConfigError(
+      'FLM2001',
+      'tsconfig.json must contain a JSON object to add "vueCompilerOptions".',
+    );
+  }
+  const rootEnd = skipJsonBalanced(text, rootStart, 123, 125);
+  const indent = detectedIndent(text);
+  const vueOptionsResult = findDirectPropertyValue(text, rootStart, rootEnd, 'vueCompilerOptions');
+  const vueOptions = vueOptionsResult.found;
+
+  if (vueOptions === undefined) {
+    const closeBrace = rootEnd - 1;
+    const block = `"vueCompilerOptions": {\n${indent}${indent}"plugins": ["${plugin}"]\n${indent}}`;
+    if (vueOptionsResult.lastValueEnd === undefined) {
+      return `${text.slice(0, rootStart + 1)}\n${indent}${block}\n${text.slice(closeBrace)}`;
+    }
+    return insertAfterLast(
+      text,
+      vueOptionsResult.lastValueEnd,
+      closeBrace,
+      `\n${indent}${block}`,
+      false,
+    );
+  }
+
+  if (text.charCodeAt(vueOptions.start) !== 123) {
+    return text;
+  }
+
+  const plugins = findDirectPropertyValue(text, vueOptions.start, vueOptions.end, 'plugins').found;
+  if (plugins !== undefined) {
+    if (text.charCodeAt(plugins.start) !== 91) {
+      return text;
+    }
+    const arrayIndent = lineIndent(text, plugins.keyIndex);
+    return appendJsonArrayEntry(text, plugins.start, plugins.end, plugin, arrayIndent, indent);
+  }
+
+  const blockIndent = lineIndent(text, vueOptions.keyIndex);
+  const propIndent = `${blockIndent}${indent}`;
+  const rest = text.slice(vueOptions.start + 1);
+  if (rest.trimStart().startsWith('}')) {
+    return `${text.slice(0, vueOptions.start + 1)}\n${propIndent}"plugins": ["${plugin}"]\n${blockIndent}${rest.trimStart()}`;
+  }
+  return `${text.slice(0, vueOptions.start + 1)}\n${propIndent}"plugins": ["${plugin}"],${rest}`;
+}
+
+/** Reads and parses a JSON object from `path`, returning `undefined` when absent or invalid. */
+async function readJsonObject(path: string): Promise<Record<string, unknown> | undefined> {
+  const raw = await readOptional(path);
+  if (raw === undefined) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Plans the tsconfig edit: created, or extended in place (plus Volar plugin for TS < 7.1 Vue). */
 async function planTsconfig(root: string): Promise<InitChange | undefined> {
-  const existing = await readOptional(join(root, INIT_TSCONFIG_FILE));
+  const [existing, pkg, installedTsPkg] = await Promise.all([
+    readOptional(join(root, INIT_TSCONFIG_FILE)),
+    readJsonObject(join(root, 'package.json')),
+    readJsonObject(join(root, 'node_modules/typescript/package.json')),
+  ]);
+  const installedTsVersion =
+    installedTsPkg !== undefined && typeof installedTsPkg['version'] === 'string'
+      ? installedTsPkg['version']
+      : undefined;
+  const useVolar = isVolarVueProject(pkg, existing, installedTsVersion);
   if (existing === undefined) {
     return {
       path: INIT_TSCONFIG_FILE,
       kind: 'create',
       before: '',
-      after: INIT_TSCONFIG_TEMPLATE,
+      after: useVolar
+        ? addVolarPluginEntry(INIT_TSCONFIG_TEMPLATE, INIT_VOLAR_PLUGIN)
+        : INIT_TSCONFIG_TEMPLATE,
     };
   }
-  const after = addExtendsEntry(existing, INIT_TSCONFIG_EXTENDS);
+  let after = addExtendsEntry(existing, INIT_TSCONFIG_EXTENDS);
+  if (useVolar) {
+    after = addVolarPluginEntry(after, INIT_VOLAR_PLUGIN);
+  }
   if (after === existing) {
     return undefined;
   }
