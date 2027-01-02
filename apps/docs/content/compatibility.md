@@ -45,7 +45,7 @@ pnpm add @flamme-graphql/nuxt nuxt@5x nitro vue@rc vue-router
 pnpm add -D @flamme-graphql/cli @flamme-graphql/content-mapper @vue/content-mapper typescript@7.1.2
 ```
 
-`@flamme-graphql/nuxt` targets Nuxt 5 (`^5.0.0-alpha.0`) and Nitro 3. Nuxt 4 is not supported because the module builds directly on Nitro 3 / H3 v2 streaming SSR middleware (wrapping Web `Response` streams for `@defer` patch chunks), Vue Router 5 (`^5.7.0`) data loaders (`DataLoaderPlugin`), and Vite 7+. Upgrading an existing Nuxt 4 app to Nuxt 5 is trivial with LLMs, and upgrading to Nuxt 5 is the recommended path rather than maintaining a separate Nitro 2 and Vue Router 4 compatibility layer. See [Nuxt](/nuxt).
+`@flamme-graphql/nuxt` targets Nuxt 5 (`^5.0.0-alpha.0`) and Nitro 3. Nuxt 4 is not supported because the module builds directly on Nitro 3 / H3 v2 streaming SSR middleware (wrapping Web `Response` streams for `@defer` patch chunks), Vue Router 5 (`^5.7.0`) data loaders (`DataLoaderPlugin`), and Vite 7 or 8. Upgrading an existing Nuxt 4 app to Nuxt 5 is trivial with LLMs, and upgrading to Nuxt 5 is the recommended path rather than maintaining a separate Nitro 2 and Vue Router 4 compatibility layer. See [Nuxt](/nuxt).
 
 ## Support matrix
 
