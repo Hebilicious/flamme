@@ -24,8 +24,8 @@ export interface QueryRefreshConfig {
 }
 
 export interface QueryRefreshController {
-  update(config: QueryRefreshConfig): void;
-  dispose(): void;
+  readonly update: (config: QueryRefreshConfig) => void;
+  readonly dispose: () => void;
 }
 
 type PollState =

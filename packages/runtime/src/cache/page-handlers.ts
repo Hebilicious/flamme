@@ -12,6 +12,7 @@ import type { Cache } from '../cache.js';
 import type { OffsetHandlers } from './pages.js';
 
 declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
@@ -27,8 +28,8 @@ let loadedPagesMod: PagesModule | null = null;
 
 /** Ensures the pagination helpers module is loaded before capturing or reading pages. */
 export async function ensureCachePages(_cache?: Cache): Promise<PagesModule> {
-  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
-    throw new Error('Pagination capability is disabled on this build.');
+  if (!CAP_PAGINATE) {
+    paginationDisabled();
   }
   if (loadedPagesMod === null) {
     loadedPagesMod = await import('./pages.js');
@@ -38,7 +39,7 @@ export async function ensureCachePages(_cache?: Cache): Promise<PagesModule> {
 
 /** Returns the pagination helpers module synchronously when already loaded or outside browser prod. */
 export function getPagesSync(): PagesModule | null {
-  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
+  if (!CAP_PAGINATE) {
     return null;
   }
   if (loadedPagesMod !== null) {
@@ -52,7 +53,7 @@ export function getPagesSync(): PagesModule | null {
 }
 
 function paginationDisabled(): never {
-  throw new Error('Pagination capability is disabled on this build.');
+  throw new Error('Pagination capability is disabled.');
 }
 
 /**
@@ -68,7 +69,7 @@ export function cursorHandlers(
   nextCursor(variables: Variables): string | null;
   previousCursor(variables: Variables): string | null;
 } {
-  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
+  if (!CAP_PAGINATE) {
     return {
       loadNextPage: paginationDisabled,
       loadPreviousPage: paginationDisabled,
@@ -110,12 +111,10 @@ export function cursorHandlers(
  * The imperative offset page helper the Vue layer builds its handle on.
  */
 export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers {
-  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
+  if (!CAP_PAGINATE) {
     return {
       offset: () => 0,
-      loadNextPage: () => {
-        throw new Error('Pagination capability is disabled on this build.');
-      },
+      loadNextPage: paginationDisabled,
     };
   }
   let delegate: OffsetHandlers | null = null;

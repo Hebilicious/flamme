@@ -86,6 +86,7 @@ declare const FLAMME_CAP_SUBSCRIPTIONS: boolean | undefined;
 declare const FLAMME_CAP_WINDOW_REFETCH: boolean | undefined;
 declare const FLAMME_CAP_APQ: boolean | undefined;
 declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
+declare const FLAMME_CAP_MULTI_CLIENT: boolean | undefined;
 
 const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
 const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
@@ -98,6 +99,8 @@ const CAP_WINDOW_REFETCH: boolean =
   typeof FLAMME_CAP_WINDOW_REFETCH === 'undefined' || FLAMME_CAP_WINDOW_REFETCH;
 const CAP_APQ: boolean = typeof FLAMME_CAP_APQ === 'undefined' || FLAMME_CAP_APQ;
 const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
+const CAP_MULTI_CLIENT: boolean =
+  typeof FLAMME_CAP_MULTI_CLIENT === 'undefined' || FLAMME_CAP_MULTI_CLIENT;
 
 const IDLE_FRAGMENT_DEFERRED: FragmentDeferredSnapshot = /* @__PURE__ */ Object.freeze({
   deferred: NO_DEFERRED,
@@ -594,35 +597,17 @@ export class CoreClient {
   ) => () => void;
 
   /** Reads per-occurrence deferred state (`deferred`, `hasNext`, `errors`) for a fragment. */
-  fragmentDeferredState(
+  declare fragmentDeferredState: (
     artifact: Artifact<'fragment'>,
     reference: FragmentReference | null | undefined,
-  ): FragmentDeferredSnapshot {
-    if (!CAP_DEFER) {
-      return IDLE_FRAGMENT_DEFERRED;
-    }
-    assertAlive(this, 'fragmentDeferredState');
-    const cap = internalsOf(this, 'fragmentDeferredState').capabilities.clientDefer;
-    return cap === null
-      ? IDLE_FRAGMENT_DEFERRED
-      : cap.fragmentDeferredState(this, artifact, reference);
-  }
+  ) => FragmentDeferredSnapshot;
 
   /** Subscribes to per-occurrence deferred state changes for one fragment reference. */
-  subscribeFragmentDeferred(
+  declare subscribeFragmentDeferred: (
     artifact: Artifact<'fragment'>,
     reference: FragmentReference,
     listener: (snapshot: FragmentDeferredSnapshot) => void,
-  ): () => void {
-    if (!CAP_DEFER) {
-      return () => {};
-    }
-    assertAlive(this, 'subscribeFragmentDeferred');
-    const cap = internalsOf(this, 'subscribeFragmentDeferred').capabilities.clientDefer;
-    return cap === null
-      ? () => {}
-      : cap.subscribeFragmentDeferred(this, artifact, reference, listener);
-  }
+  ) => () => void;
 
   /** Fetches active client-mode `@defer` spreads owned by a fragment artifact on `reference.parent`. */
   declare fetchFragmentDeferred: (
@@ -921,6 +906,29 @@ if (CAP_SUBSCRIPTIONS) {
 
 if (CAP_DEFER) {
   Object.assign(CoreClient.prototype, {
+    fragmentDeferredState(
+      this: CoreClient,
+      artifact: Artifact<'fragment'>,
+      reference: FragmentReference | null | undefined,
+    ): FragmentDeferredSnapshot {
+      assertAlive(this, 'fragmentDeferredState');
+      const cap = internalsOf(this, 'fragmentDeferredState').capabilities.clientDefer;
+      return cap === null
+        ? IDLE_FRAGMENT_DEFERRED
+        : cap.fragmentDeferredState(this, artifact, reference);
+    },
+    subscribeFragmentDeferred(
+      this: CoreClient,
+      artifact: Artifact<'fragment'>,
+      reference: FragmentReference,
+      listener: (snapshot: FragmentDeferredSnapshot) => void,
+    ): () => void {
+      assertAlive(this, 'subscribeFragmentDeferred');
+      const cap = internalsOf(this, 'subscribeFragmentDeferred').capabilities.clientDefer;
+      return cap === null
+        ? () => {}
+        : cap.subscribeFragmentDeferred(this, artifact, reference, listener);
+    },
     async fetchFragmentDeferred(
       this: CoreClient,
       artifact: Artifact<'fragment'>,
@@ -1162,6 +1170,17 @@ export function createClientResolver<N extends string>(
   defaultName?: string,
   single?: CoreClient,
 ): ClientResolver {
+  if (!CAP_MULTI_CLIENT) {
+    return Object.assign(
+      (): CoreClient => {
+        if (single === undefined) {
+          throw new Error('No flamme client is available.');
+        }
+        return single;
+      },
+      { clients, names: [] as readonly string[], default: single },
+    );
+  }
   const names = Object.keys(clients);
   const byName: Readonly<Record<string, CoreClient | undefined>> = clients;
   const fallbackName = defaultName ?? names[0];
@@ -1360,8 +1379,8 @@ export function pluginsFor(client: CoreClient, kind: ArtifactKind): readonly Cli
     kindPlug = mutationPlugin();
   } else if (CAP_FRAGMENTS && kind === 'fragment') {
     kindPlug = fragmentPlugin();
-  } else if (kind === 'subscription') {
-    const subCap = CAP_SUBSCRIPTIONS ? clientCapabilitiesOf(client).subscriptions : null;
+  } else if (CAP_SUBSCRIPTIONS && kind === 'subscription') {
+    const subCap = clientCapabilitiesOf(client).subscriptions;
     if (subCap === null) {
       throw missingCapabilityError('subscriptions', 'pluginsFor(subscription)');
     }

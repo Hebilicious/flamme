@@ -50,15 +50,6 @@ const DEV: boolean =
   (typeof process !== 'undefined' &&
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
-
-declare const FLAMME_CAP_MULTI_CLIENT: boolean | undefined;
-declare const FLAMME_CAP_LOCAL: boolean | undefined;
-declare const FLAMME_CAP_SNAPSHOT: boolean | undefined;
-
-const CAP_MULTI_CLIENT: boolean =
-  typeof FLAMME_CAP_MULTI_CLIENT === 'undefined' || FLAMME_CAP_MULTI_CLIENT;
-const CAP_LOCAL: boolean = typeof FLAMME_CAP_LOCAL === 'undefined' || FLAMME_CAP_LOCAL;
-const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
 import { setupFlammeDevtools, type DevtoolsHandle } from './devtools.js';
 import { LOCAL_KEY, localFirstKey } from './keys.js';
 import type { LocalFirst } from './local-types.js';
@@ -334,7 +325,7 @@ interface ClientEntry extends FlammeClientOptions {
 
 /** The per-client options of one container, in declaration order. */
 function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly ClientEntry[] {
-  if (!CAP_MULTI_CLIENT || options.clients === undefined) {
+  if (options.clients === undefined) {
     return [{ ...options, name: undefined }];
   }
   const entries: ClientEntry[] = [];
@@ -343,8 +334,7 @@ function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly 
     const entry: { -readonly [K in keyof ClientEntry]: ClientEntry[K] } = { ...client, name };
     if (entry.plugins === undefined && options.plugins !== undefined)
       entry.plugins = options.plugins;
-    if (CAP_LOCAL && entry.local === undefined && options.local !== undefined)
-      entry.local = options.local;
+    if (entry.local === undefined && options.local !== undefined) entry.local = options.local;
     if (entry.persistedQueries === undefined && options.persistedQueries !== undefined) {
       entry.persistedQueries = options.persistedQueries;
     }
@@ -360,7 +350,7 @@ function buildClient(
   options: ClientEntry,
 ): BuiltClient {
   const local =
-    !CAP_LOCAL || options.local === undefined || options.local === false
+    options.local === undefined || options.local === false
       ? null
       : typeof options.local === 'function'
         ? options.local(options.name)
@@ -375,18 +365,17 @@ function buildClient(
   }
   let created = options.client;
   if (created === undefined && fetch !== undefined) {
-    const plugins =
-      !CAP_LOCAL || local === null ? options.plugins : [...(options.plugins ?? []), local.plugin];
+    const plugins = local === null ? options.plugins : [...(options.plugins ?? []), local.plugin];
     created = scope.run(() => build(clientConfigOf(options, fetch, plugins, options.name)));
   }
   if (created === undefined) {
     throw new Error('createFlamme() could not create a client');
   }
   const raw = markRaw(toRaw(created));
-  if (CAP_SNAPSHOT && options.hydrate !== undefined) {
+  if (options.hydrate !== undefined) {
     raw.hydrate(options.hydrate);
   }
-  if (CAP_LOCAL && local !== null) {
+  if (local !== null) {
     if (DEV && options.client !== undefined) {
       warnOnce(
         'local-with-existing-client',
@@ -401,7 +390,7 @@ function buildClient(
     name: options.name,
     client: raw,
     local,
-    ready: !CAP_LOCAL || local === null ? Promise.resolve() : local.restore(),
+    ready: local === null ? Promise.resolve() : local.restore(),
   };
 }
 
@@ -431,20 +420,18 @@ export function createFlammeWithOwnership<N extends string = string>(
   }
   const clients: Record<string, Client> = {};
   const locals: Record<string, LocalFirst> = {};
-  if (CAP_MULTI_CLIENT) {
-    for (const entry of built) {
-      if (entry.name === undefined) {
-        continue;
-      }
-      clients[entry.name] = entry.client;
-      if (CAP_LOCAL && entry.local !== null) {
-        locals[entry.name] = entry.local;
-      }
+  for (const entry of built) {
+    if (entry.name === undefined) {
+      continue;
+    }
+    clients[entry.name] = entry.client;
+    if (entry.local !== null) {
+      locals[entry.name] = entry.local;
     }
   }
-  const named = CAP_MULTI_CLIENT && (built.length > 1 || primary.name !== undefined);
-  const defaultName = CAP_MULTI_CLIENT ? (options.defaultClient ?? primary.name) : undefined;
-  if (CAP_MULTI_CLIENT && defaultName !== undefined && clients[defaultName] === undefined) {
+  const named = built.length > 1 || primary.name !== undefined;
+  const defaultName = options.defaultClient ?? primary.name;
+  if (defaultName !== undefined && clients[defaultName] === undefined) {
     throw new Error(
       `createFlamme({ defaultClient: "${defaultName}" }) names a client the app does not declare ` +
         `(it has ${Object.keys(clients)
@@ -452,17 +439,9 @@ export function createFlammeWithOwnership<N extends string = string>(
           .join(', ')}).`,
     );
   }
-  const resolver: ClientResolver = CAP_MULTI_CLIENT
-    ? createClientResolver(clients, defaultName, primary.client)
-    : Object.assign(() => primary.client, {
-        clients,
-        names: [] as readonly string[],
-        default: primary.client,
-      });
+  const resolver = createClientResolver(clients, defaultName, primary.client);
   const defaultClient = named ? (resolver.default ?? primary.client) : primary.client;
-  const ready = CAP_LOCAL
-    ? Promise.all(built.map((entry) => entry.ready)).then(() => undefined)
-    : Promise.resolve();
+  const ready = Promise.all(built.map((entry) => entry.ready)).then(() => undefined);
 
   let disposed = false;
   let devtoolsHandle: DevtoolsHandle | null = null;
@@ -471,7 +450,7 @@ export function createFlammeWithOwnership<N extends string = string>(
     clients,
     resolver,
     scope,
-    local: CAP_LOCAL ? primary.local : null,
+    local: primary.local,
     locals,
     ready,
     dispose: (): void => {
@@ -483,10 +462,8 @@ export function createFlammeWithOwnership<N extends string = string>(
         devtoolsHandle?.dispose();
         devtoolsHandle = null;
       }
-      if (CAP_LOCAL) {
-        for (const entry of built) {
-          entry.local?.dispose();
-        }
+      for (const entry of built) {
+        entry.local?.dispose();
       }
       if (disposeClients) {
         for (const entry of built) {
@@ -503,19 +480,17 @@ export function createFlammeWithOwnership<N extends string = string>(
         installClient(app, defaultClient, () => {
           flamme.dispose();
         });
-        if (CAP_MULTI_CLIENT && named) {
+        if (named) {
           app.provide(FLAMME_CLIENTS_KEY, resolver);
         }
-        if (CAP_LOCAL) {
-          for (const entry of built) {
-            if (entry.local === null) {
-              continue;
-            }
-            if (!CAP_MULTI_CLIENT || entry.name === undefined) {
-              app.provide(LOCAL_KEY, entry.local);
-            } else {
-              app.provide(localFirstKey(entry.name), entry.local);
-            }
+        for (const entry of built) {
+          if (entry.local === null) {
+            continue;
+          }
+          if (entry.name === undefined) {
+            app.provide(LOCAL_KEY, entry.local);
+          } else {
+            app.provide(localFirstKey(entry.name), entry.local);
           }
         }
         if (DEV && options.devtools !== false && typeof window !== 'undefined') {
@@ -544,7 +519,7 @@ export function useFlamme(name?: string): Client {
   if (!hasInjectionContext()) {
     throw new Error('useFlamme() must be called inside setup() or a plugin install');
   }
-  if (CAP_MULTI_CLIENT && name !== undefined) {
+  if (name !== undefined) {
     const resolver = inject(FLAMME_CLIENTS_KEY, null);
     if (resolver === null) {
       throw new Error(
@@ -579,11 +554,9 @@ export function useClientFor(
   if (!hasInjectionContext()) {
     throw new Error('useClientFor() must be called inside setup() or a plugin install');
   }
-  if (CAP_MULTI_CLIENT) {
-    const resolver = inject(FLAMME_CLIENTS_KEY, null);
-    if (resolver !== null) {
-      return resolver(artifact?.client);
-    }
+  const resolver = inject(FLAMME_CLIENTS_KEY, null);
+  if (resolver !== null) {
+    return resolver(artifact?.client);
   }
   return useFlamme();
 }
