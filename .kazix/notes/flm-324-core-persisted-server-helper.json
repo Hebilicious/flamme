@@ -1,0 +1,8 @@
+{
+  "summary": "Add @flamme-graphql/core/persisted subpath for loading, validating, and serving .flamme/persisted.json manifests on GraphQL Yoga, Envelop, and APQ servers.",
+  "kind": "feature",
+  "changes": {
+    "core": "minor",
+    "tooling": "patch"
+  }
+}

@@ -16,7 +16,7 @@ await build({
     sourcemap: true,
     minify: false,
     lib: {
-      entry: { index: 'src/index.ts', sfc: 'src/sfc.ts' },
+      entry: { index: 'src/index.ts', sfc: 'src/sfc.ts', persisted: 'src/persisted.ts' },
       formats: ['es'],
     },
     rolldownOptions: {

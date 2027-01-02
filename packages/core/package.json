@@ -38,6 +38,10 @@
     "./sfc": {
       "types": "./dist/sfc.d.ts",
       "import": "./dist/sfc.js"
+    },
+    "./persisted": {
+      "types": "./dist/persisted.d.ts",
+      "import": "./dist/persisted.js"
     }
   },
   "files": [

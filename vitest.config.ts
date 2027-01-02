@@ -99,6 +99,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@flamme-graphql/content-mapper': fromRoot('./packages/content-mapper/src/index.ts'),
+      '@flamme-graphql/core/persisted': fromRoot('./packages/core/src/persisted.ts'),
       '@flamme-graphql/core': fromRoot('./packages/core/src/index.ts'),
       '@flamme-graphql/runtime/testing': fromRoot('./packages/runtime/src/testing.ts'),
       '@flamme-graphql/runtime': fromRoot('./packages/runtime/src/index.ts'),
