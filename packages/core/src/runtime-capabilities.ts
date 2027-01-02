@@ -655,21 +655,77 @@ function walkAstChildren(node: Record<string, unknown>, fn: (child: unknown) => 
   }
 }
 
+const FUNCTION_NODE_TYPES = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+]);
+
 interface LexicalScope {
   readonly parent: LexicalScope | undefined;
   readonly bindings: Map<string, unknown[]>;
 }
 
-function recordDeclarationBindings(statement: unknown, bindings: Map<string, unknown[]>): void {
-  if (!isAstObject(statement)) {
+function addScopeBinding(bindings: Map<string, unknown[]>, name: string, init: unknown): void {
+  const list = bindings.get(name);
+  if (list === undefined) {
+    bindings.set(name, init === undefined ? [] : [init]);
+  } else if (init !== undefined) {
+    list.push(init);
+  }
+}
+
+function recordPatternNames(pattern: unknown, bindings: Map<string, unknown[]>): void {
+  if (!isAstObject(pattern)) {
     return;
   }
-  const type = astType(statement);
-  const decl =
-    type === 'ExportNamedDeclaration' ? Reflect.get(statement, 'declaration') : statement;
-  if (!isAstObject(decl) || astType(decl) !== 'VariableDeclaration') {
+  const type = astType(pattern);
+  if (type === 'Identifier') {
+    const name = Reflect.get(pattern, 'name');
+    if (typeof name === 'string') {
+      addScopeBinding(bindings, name, undefined);
+    }
     return;
   }
+  if (type === 'AssignmentPattern') {
+    recordPatternNames(Reflect.get(pattern, 'left'), bindings);
+    return;
+  }
+  if (type === 'RestElement') {
+    recordPatternNames(Reflect.get(pattern, 'argument'), bindings);
+    return;
+  }
+  if (type === 'ArrayPattern') {
+    const elements = Reflect.get(pattern, 'elements');
+    if (Array.isArray(elements)) {
+      for (const el of elements) {
+        recordPatternNames(el, bindings);
+      }
+    }
+    return;
+  }
+  if (type === 'ObjectPattern') {
+    const props = Reflect.get(pattern, 'properties');
+    if (Array.isArray(props)) {
+      for (const prop of props) {
+        if (!isAstObject(prop)) {
+          continue;
+        }
+        const propType = astType(prop);
+        if (propType === 'RestElement') {
+          recordPatternNames(Reflect.get(prop, 'argument'), bindings);
+        } else if (propType === 'Property') {
+          recordPatternNames(Reflect.get(prop, 'value'), bindings);
+        }
+      }
+    }
+  }
+}
+
+function recordVariableDeclaration(
+  decl: Record<string, unknown>,
+  bindings: Map<string, unknown[]>,
+): void {
   const declarations = Reflect.get(decl, 'declarations');
   if (!Array.isArray(declarations)) {
     return;
@@ -679,33 +735,58 @@ function recordDeclarationBindings(statement: unknown, bindings: Map<string, unk
       continue;
     }
     const id = Reflect.get(item, 'id');
-    if (astType(id) !== 'Identifier' || !isAstObject(id)) {
-      continue;
-    }
-    const name = Reflect.get(id, 'name');
-    if (typeof name !== 'string') {
-      continue;
-    }
     const init = Reflect.get(item, 'init');
-    if (init === undefined || init === null) {
-      continue;
-    }
-    const list = bindings.get(name);
-    if (list === undefined) {
-      bindings.set(name, [init]);
+    if (astType(id) === 'Identifier' && isAstObject(id)) {
+      const name = Reflect.get(id, 'name');
+      if (typeof name === 'string') {
+        addScopeBinding(bindings, name, init === null ? undefined : init);
+      }
     } else {
-      list.push(init);
+      recordPatternNames(id, bindings);
     }
   }
+}
+
+function recordHoistedVars(node: unknown, bindings: Map<string, unknown[]>): void {
+  if (!isAstObject(node)) {
+    return;
+  }
+  const type = astType(node);
+  if (type === undefined || FUNCTION_NODE_TYPES.has(type)) {
+    return;
+  }
+  if (type === 'VariableDeclaration' && Reflect.get(node, 'kind') === 'var') {
+    recordVariableDeclaration(node, bindings);
+    return;
+  }
+  walkAstChildren(node, (child) => recordHoistedVars(child, bindings));
 }
 
 function createScopeForStatements(
   statements: readonly unknown[],
   parent: LexicalScope | undefined,
+  hoistVars: boolean,
+  params?: readonly unknown[],
 ): LexicalScope {
   const bindings = new Map<string, unknown[]>();
+  if (params !== undefined) {
+    for (const param of params) {
+      recordPatternNames(param, bindings);
+    }
+  }
   for (const stmt of statements) {
-    recordDeclarationBindings(stmt, bindings);
+    if (!isAstObject(stmt)) {
+      continue;
+    }
+    const type = astType(stmt);
+    const decl = type === 'ExportNamedDeclaration' ? Reflect.get(stmt, 'declaration') : stmt;
+    if (isAstObject(decl) && astType(decl) === 'VariableDeclaration') {
+      if (hoistVars || Reflect.get(decl, 'kind') !== 'var') {
+        recordVariableDeclaration(decl, bindings);
+      }
+    } else if (hoistVars) {
+      recordHoistedVars(stmt, bindings);
+    }
   }
   return { parent, bindings };
 }
@@ -756,10 +837,39 @@ function detectContextualFlammeOptions(
     if (type === undefined) {
       return;
     }
-    if (type === 'Program' || type === 'BlockStatement') {
+    if (type === 'Program') {
       const body = Reflect.get(node, 'body');
       const statements = Array.isArray(body) ? body : [];
-      const nextScope = createScopeForStatements(statements, scope);
+      const nextScope = createScopeForStatements(statements, scope, true);
+      for (const stmt of statements) {
+        visit(stmt, inFlammeCall, nextScope);
+      }
+      return;
+    }
+    if (FUNCTION_NODE_TYPES.has(type)) {
+      const rawParams = Reflect.get(node, 'params');
+      const params = Array.isArray(rawParams) ? rawParams : [];
+      const body = Reflect.get(node, 'body');
+      const isBlockBody = isAstObject(body) && astType(body) === 'BlockStatement';
+      const rawBody = isBlockBody ? Reflect.get(body, 'body') : undefined;
+      const bodyStmts = Array.isArray(rawBody) ? rawBody : [];
+      const fnScope = createScopeForStatements(bodyStmts, scope, true, params);
+      for (const param of params) {
+        visit(param, false, fnScope);
+      }
+      if (isBlockBody) {
+        for (const stmt of bodyStmts) {
+          visit(stmt, false, fnScope);
+        }
+      } else {
+        visit(body, false, fnScope);
+      }
+      return;
+    }
+    if (type === 'BlockStatement') {
+      const body = Reflect.get(node, 'body');
+      const statements = Array.isArray(body) ? body : [];
+      const nextScope = createScopeForStatements(statements, scope, false);
       for (const stmt of statements) {
         visit(stmt, inFlammeCall, nextScope);
       }
@@ -1005,17 +1115,28 @@ function resolveSourceScanPlan(config: ResolvedConfig): SourceScanPlan {
     }
   }
 
-  const expandedPatterns = config.include
+  const rawPatterns = config.include
     .filter((pattern) => !pattern.startsWith('!'))
     .flatMap((pattern) => expandBraces(pattern))
     .map((pattern) => toPosix(pattern).replace(/^\.\//u, ''))
-    .filter((pattern) => pattern.length > 0)
-    .flatMap((pattern) => expandWildcardDirectoryPatterns(resolvedRoot, pattern));
+    .filter((pattern) => pattern.length > 0);
 
-  const nonSynthetic = expandedPatterns.filter(
+  const nonSyntheticRaw = rawPatterns.filter(
     (pattern) => !isDeadSyntheticRoutingPattern(pattern, resolvedRoot, routingDirs),
   );
-  const activePatterns = nonSynthetic.length > 0 ? nonSynthetic : expandedPatterns;
+  const activeRaw = nonSyntheticRaw.length > 0 ? nonSyntheticRaw : rawPatterns;
+
+  const hadExplicitWorkspacePattern = activeRaw.some((pattern) => {
+    if (pattern === '..' || pattern.startsWith('../')) {
+      return false;
+    }
+    const first = pattern.split('/')[0];
+    return first !== undefined && WORKSPACE_CONTAINER_DIRS.has(first);
+  });
+
+  const activePatterns = activeRaw.flatMap((pattern) =>
+    expandWildcardDirectoryPatterns(resolvedRoot, pattern),
+  );
 
   const externalRoots = new Set<string>();
   const scopedInProjectRoots = new Set<string>();
@@ -1051,7 +1172,7 @@ function resolveSourceScanPlan(config: ResolvedConfig): SourceScanPlan {
   }
 
   if (hasSrcOnlyInProject) {
-    if (scopedInProjectRoots.size > 0) {
+    if (scopedInProjectRoots.size > 0 || hadExplicitWorkspacePattern) {
       scopedInProjectRoots.add('src');
     } else {
       hasBroadInProject = true;
@@ -1059,7 +1180,11 @@ function resolveSourceScanPlan(config: ResolvedConfig): SourceScanPlan {
   }
 
   const include: string[] = [];
-  if (hasBroadInProject || !hasAnyInProject || scopedInProjectRoots.size === 0) {
+  if (
+    hasBroadInProject ||
+    (!hasAnyInProject && !hadExplicitWorkspacePattern) ||
+    (scopedInProjectRoots.size === 0 && !hadExplicitWorkspacePattern)
+  ) {
     include.push(...SOURCE_SCAN_INCLUDE);
   } else {
     include.push(SOURCE_SCAN_ROOT_FILES);

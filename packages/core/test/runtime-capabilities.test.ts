@@ -464,13 +464,17 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         ].join('\n'),
         'src/setup-with-unrelated.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
+          'const outerOpts = { local: { id: "outer" }, clients: { a: 1 } };',
           'export function setupClient() {',
           '  const opts = { fetch: async () => ({ data: {} }) };',
           '  return createFlamme(opts);',
           '}',
+          'export function shadowedSetup(outerOpts: { fetch: () => Promise<{ data: object }> }) {',
+          '  return createFlamme(outerOpts);',
+          '}',
           'export function unrelatedHelper() {',
           '  const opts = { local: { id: "1" }, clients: { a: 1 } };',
-          '  return opts;',
+          '  return [opts, outerOpts];',
           '}',
         ].join('\n'),
       },
@@ -497,8 +501,12 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         'src/flamme-local.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
           'declare const myStore: unknown;',
-          'const opts = { local: myStore };',
-          'export const app = createFlamme(opts);',
+          'export function makeApp(enabled: boolean) {',
+          '  if (enabled) {',
+          '    var opts = { local: myStore };',
+          '  }',
+          '  return createFlamme(opts);',
+          '}',
         ].join('\n'),
         'src/flamme-clients.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
@@ -678,6 +686,16 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         expect(scanned.virtualRuntimeFile).toBe('packages/frontend-shared/src/client.ts');
         expect(scanned.polling).toBe(true);
         expect(scanned.snapshot).toBe(false);
+
+        const missingOnly = resolveConfig(
+          {
+            schemaPath: './schema.graphql',
+            include: ['packages/missing-*/src/**/*.gql'],
+          },
+          dir,
+        );
+        const scannedMissing = await scanProjectRuntimeCapabilities(missingOnly);
+        expect(scannedMissing.snapshot).toBe(false);
       },
     );
 
