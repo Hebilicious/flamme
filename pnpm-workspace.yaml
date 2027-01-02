@@ -35,7 +35,7 @@ packageExtensions:
       typescript-ts5: 'npm:typescript@5.9.3'
       vue-35: 'npm:vue@3.5.49'
 overrides:
-  'dts-bundle-generator>typescript': '6.0.3'
+  'dts-bundle-generator>typescript': '7.1.2'
 patchedDependencies:
   'oxlint-tsgolint@7.1.2000': 'patches/oxlint-tsgolint@7.1.2000.patch'
 allowBuilds:
