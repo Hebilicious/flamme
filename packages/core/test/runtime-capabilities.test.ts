@@ -513,7 +513,7 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         ].join('\n'),
         'src/flamme-clients.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
-          'export const multi = createFlamme({ clients: { shop: { fetch: async () => ({ data: {} }) } } });',
+          'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) } } });',
         ].join('\n'),
       },
       async (dir) => {
@@ -526,6 +526,47 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         expect(scanned.snapshot).toBe(true);
         expect(scanned.optimisticLayers).toBe(true);
         expect(scanned.multiClient).toBe(true);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-client-named-local-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/client-named-local.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) } } });',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.multiClient).toBe(true);
+        expect(scanned.local).toBe(false);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-frozen-clients-local-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/frozen-clients.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'declare const store: unknown;',
+          'export const multi = createFlamme({ clients: Object.freeze({ shop: { local: store } }) });',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.multiClient).toBe(true);
+        expect(scanned.local).toBe(true);
       },
     );
 
