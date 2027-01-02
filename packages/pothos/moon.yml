@@ -9,6 +9,13 @@ tasks:
     deps:
       - 'core:native'
       - 'core:build'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/vitest.config.ts'
+      - '/packages/core/src/**/*'
+      - '/packages/vite/src/**/*'
     options:
       mergeArgs: 'replace'
     args:

@@ -81,6 +81,7 @@ describe('@flamme-graphql/pothos/vite', () => {
 
     const waiter = createSyncWaiter();
     const errors: unknown[] = [];
+    let loaderCalls = 0;
     let mode: 'v1' | 'fail' | 'v2' = 'v1';
     const failingStarted = createDeferred();
     const releaseFailingLoad = createDeferred();
@@ -93,6 +94,7 @@ describe('@flamme-graphql/pothos/vite', () => {
       plugins: [
         flammePothosSchema({
           schema: async () => {
+            loaderCalls += 1;
             if (mode === 'fail') {
               failingStarted.resolve();
               await releaseFailingLoad.promise;
@@ -112,12 +114,16 @@ describe('@flamme-graphql/pothos/vite', () => {
       const initial = await waiter.nextSync();
       expect(initial.written).toBe(true);
       expect(initial.changed).toBe(true);
+      expect(loaderCalls).toBe(1);
       expect(await readFile(join(devDir, 'schema.graphql'), 'utf8')).toContain('ping: String');
 
-      const unchangedPromise = waiter.nextSync();
       server.watcher.emit('change', join(devDir, 'src/unrelated.ts'));
+      expect(loaderCalls).toBe(1);
+
+      const unchangedPromise = waiter.nextSync();
       server.watcher.emit('change', join(devDir, 'server/graphql/schema.ts'));
       const unchanged = await unchangedPromise;
+      expect(loaderCalls).toBe(2);
       expect(unchanged.written).toBe(false);
       expect(unchanged.changed).toBe(false);
 
@@ -147,8 +153,10 @@ describe('@flamme-graphql/pothos/vite', () => {
 
     const waiter = createSyncWaiter();
     let callCount = 0;
+    let onSyncCount = 0;
     const secondStarted = createDeferred();
     const releaseSecond = createDeferred();
+    const secondReturned = createDeferred();
 
     const server = await createServer({
       root: closeDir,
@@ -164,23 +172,34 @@ describe('@flamme-graphql/pothos/vite', () => {
             }
             secondStarted.resolve();
             await releaseSecond.promise;
-            return buildVersionedSchema(2);
+            const built = buildVersionedSchema(2);
+            secondReturned.resolve();
+            return built;
           },
           output: './schema.graphql',
           watch: ['./server/graphql'],
-          onSync: (result) => waiter.onSync(result),
+          onSync: (result) => {
+            onSyncCount += 1;
+            waiter.onSync(result);
+          },
         }),
       ],
     });
 
     await waiter.nextSync();
+    expect(onSyncCount).toBe(1);
     server.watcher.emit('change', join(closeDir, 'server/graphql/schema.ts'));
     await secondStarted.promise;
 
     await server.close();
     releaseSecond.resolve();
-    await Promise.resolve();
+    await secondReturned.promise;
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
 
+    expect(callCount).toBe(2);
+    expect(onSyncCount).toBe(1);
     const sdlOnDisk = await readFile(join(closeDir, 'schema.graphql'), 'utf8');
     expect(sdlOnDisk).toContain('ping: String');
     expect(sdlOnDisk).not.toContain('extra: Int');

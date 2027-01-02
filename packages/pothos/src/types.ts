@@ -54,6 +54,8 @@ export interface PrintFlammeSchemaOptions {
 export interface WriteFlammeSchemaOptions extends PrintFlammeSchemaOptions {
   /** When `true`, compares without writing so CI can detect schema drift. Defaults to `false`. */
   readonly check?: boolean;
+  /** Optional abort signal cancelling async writes before the final atomic rename. */
+  readonly signal?: AbortSignal;
 }
 
 /** Outcome of {@link writeFlammeSchema} or {@link writeFlammeSchemaSync}. */

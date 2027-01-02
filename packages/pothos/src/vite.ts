@@ -81,6 +81,7 @@ export function flammePothosSchema(options: FlammePothosViteOptions): Plugin {
   let matchesWatch: ((file: string) => boolean) | null = null;
   let detachWatcher: (() => void) | null = null;
   let state: SyncState = { kind: 'idle' };
+  let abortController = new AbortController();
 
   const resolveOutputPath = (): string => {
     const target = options.output ?? './schema.graphql';
@@ -111,8 +112,11 @@ export function flammePothosSchema(options: FlammePothosViteOptions): Plugin {
         ? {}
         : { includeKeyDirective: options.includeKeyDirective }),
     };
-    const result = await writeFlammeSchema(loaded, resolveOutputPath(), printOpts);
-    if (isDisposed()) {
+    const result = await writeFlammeSchema(loaded, resolveOutputPath(), {
+      ...printOpts,
+      signal: abortController.signal,
+    });
+    if (isDisposed() || (!result.written && result.changed && abortController.signal.aborted)) {
       return null;
     }
     options.onSync?.(result);
@@ -170,6 +174,7 @@ export function flammePothosSchema(options: FlammePothosViteOptions): Plugin {
       return;
     }
     state = { kind: 'disposed' };
+    abortController.abort();
     detachWatcher?.();
     detachWatcher = null;
   };
@@ -189,6 +194,7 @@ export function flammePothosSchema(options: FlammePothosViteOptions): Plugin {
     },
     async configureServer(server) {
       devServer = server;
+      abortController = new AbortController();
       await sync(false);
       const onClose = (): void => {
         dispose();
@@ -214,6 +220,11 @@ export function flammePothosSchema(options: FlammePothosViteOptions): Plugin {
         detachWatcher = () => {
           server.httpServer?.off('close', onClose);
         };
+      }
+    },
+    closeBundle() {
+      if (devServer !== null) {
+        dispose();
       }
     },
     closeWatcher() {
