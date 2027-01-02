@@ -7,6 +7,10 @@
  * config entry, and imports only the corresponding capability hooks.
  */
 
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -14,9 +18,35 @@ import {
   inspectRuntimeCapabilities,
   mergeProjectRuntimeCapabilities,
   parseRuntimeCapabilities,
+  resolveConfig,
+  scanProjectRuntimeCapabilities,
 } from '../src/index.js';
 import { EMPTY_PROJECT_RUNTIME_CAPABILITIES } from '../src/runtime-capabilities.js';
 import { compileFixture } from './harness.js';
+
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+const TMP_ROOT = join(REPO_ROOT, '.tmp');
+
+async function withTempProject<T>(
+  prefix: string,
+  files: Readonly<Record<string, string>>,
+  run: (dir: string) => Promise<T>,
+): Promise<T> {
+  await mkdir(TMP_ROOT, { recursive: true });
+  const dir = await mkdtemp(join(TMP_ROOT, prefix));
+  try {
+    await Promise.all(
+      Object.entries(files).map(async ([relPath, content]) => {
+        const absPath = join(dir, relPath);
+        await mkdir(dirname(absPath), { recursive: true });
+        await writeFile(absPath, content, 'utf8');
+      }),
+    );
+    return await run(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 
 const BASE_SCHEMA = `
 scalar Upload
@@ -340,6 +370,392 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
     expect(hasRuntimeModuleImport('src/escaped.ts', "import '\\u0024flamme';", specs)).toBe(true);
     expect(hasRuntimeModuleImport('src/unrelated.ts', 'export const answer = 42;\n', specs)).toBe(
       false,
+    );
+    expect(
+      hasRuntimeModuleImport('src/User.d.gql.ts', "import 'virtual:flamme/runtime';", specs),
+    ).toBe(false);
+    expect(
+      hasRuntimeModuleImport('src/User.d.graphql.ts', "import '$flamme/runtime';", specs),
+    ).toBe(false);
+  });
+
+  it('FLM-321: excludes declaration sidecars (*.d.*.ts) and test files before scanning capabilities and virtual:flamme/runtime', async () => {
+    await withTempProject(
+      'flamme-flm321-decl-test-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/main.ts': 'export const ok = true;\n',
+        'src/UserQuery.d.gql.ts': [
+          "import 'virtual:flamme/runtime';",
+          'export type UserQuery$optimistic = { readonly id: string };',
+          'export declare function serialize(): string;',
+        ].join('\n'),
+        'src/GetUser.d.graphql.ts': 'export type GetUser$optimistic = { readonly name: string };\n',
+        'src/ambient.d.mts': 'export declare const pollInterval: number;\n',
+        'src/ambient.d.cts': 'export declare const persistedQueries: boolean;\n',
+        'src/__test__/cache.ts': [
+          "import { cacheKeys } from 'virtual:flamme/runtime';",
+          'export const dump = (cache: { serialize(): string }) => [cacheKeys, cache.serialize()];',
+        ].join('\n'),
+        'src/__tests__/optimistic.ts':
+          'export const opts = { optimistic: { id: "1" }, pollInterval: 1000 };\n',
+        'src/client.test.ts':
+          "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const snap = () => [cacheKeys, serialize()];\n",
+        'src/client.spec.ts':
+          'export const r = { refetchOnFocus: true, persistedQueries: true };\n',
+        'src/App.spec.vue':
+          '<script setup lang="ts">\nimport { cacheKeys } from \'virtual:flamme/runtime\';\nconst x = { pollInterval: 1000, keys: cacheKeys };\n</script>\n<template><div /></template>\n',
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.{gql,vue,ts}'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.usesVirtualRuntime).toBe(false);
+        expect(scanned.virtualRuntimeFile).toBeUndefined();
+        expect(scanned.snapshot).toBe(false);
+        expect(scanned.optimisticLayers).toBe(false);
+        expect(scanned.polling).toBe(false);
+        expect(scanned.windowRefetch).toBe(false);
+        expect(scanned.apq).toBe(false);
+        expect(scanned.local).toBe(false);
+        expect(scanned.multiClient).toBe(false);
+      },
+    );
+  });
+
+  it('FLM-321: strips JS/TS comments and Vue template text and requires Flamme context for bare local:/clients:', async () => {
+    await withTempProject(
+      'flamme-flm321-comments-context-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/helpers.ts': [
+          '// Suite-level hooks never serialize cache snapshots or pollInterval',
+          '/**',
+          ' * Handles optimistic updates, hydrateJSON, and persistedQueries in docs.',
+          ' */',
+          'export interface CollectionPair {',
+          '  local: string;',
+          '  clients: Record<string, unknown>;',
+          '}',
+          'export function mergeCollections(local: CollectionPair, clients: Record<string, string>) {',
+          '  const url = "https://example.com/api";',
+          '  return { local: true, clients: {}, pair: local, list: clients, url };',
+          '}',
+        ].join('\n'),
+        'src/App.vue': [
+          '<script setup lang="ts">',
+          "import { useQuery } from '@flamme-graphql/vue';",
+          '// Never serialize or use optimistic layers here',
+          '/* refetchOnFocus is not enabled */',
+          'type HoppCollection = { id: string };',
+          'function diff(local: HoppCollection) {',
+          '  return { local: true, clients: {}, item: local };',
+          '}',
+          'const pair = { local: { id: "1" }, remote: { id: "2" } };',
+          'const analytics = { clients: ["browser"] };',
+          'void [useQuery, diff, pair, analytics];',
+          '</script>',
+          '<template>',
+          '  <!-- serialize optimistic pollInterval local: true -->',
+          '  <p>optimistic updates and serialize helper with local: enabled and clients: list</p>',
+          '</template>',
+        ].join('\n'),
+        'src/setup-with-unrelated.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'const outerOpts = { local: { id: "outer" }, clients: { a: 1 } };',
+          'export function setupClient() {',
+          '  return createFlamme({ fetch: async () => ({ data: { local: { id: "row" } } }) });',
+          '}',
+          'export function shadowedSetup(outerOpts: { fetch: () => Promise<{ data: object }> }) {',
+          '  return createFlamme(outerOpts);',
+          '}',
+          'export const unrelated = { local: { id: "1" }, clients: { a: 1 }, outerOpts };',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.{gql,vue,ts}'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.snapshot).toBe(false);
+        expect(scanned.optimisticLayers).toBe(false);
+        expect(scanned.polling).toBe(false);
+        expect(scanned.windowRefetch).toBe(false);
+        expect(scanned.apq).toBe(false);
+        expect(scanned.local).toBe(false);
+        expect(scanned.multiClient).toBe(false);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-flamme-context-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/flamme-local.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'declare const myStore: unknown;',
+          'const opts = { fetch: async () => ({ data: {} }), local: myStore };',
+          'export const app = createFlamme(opts);',
+        ].join('\n'),
+        'src/flamme-clients.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'const opts = { clients: { shop: { fetch: async () => ({ data: {} }) } } };',
+          'export const multi = createFlamme(opts);',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.local).toBe(true);
+        expect(scanned.snapshot).toBe(true);
+        expect(scanned.optimisticLayers).toBe(true);
+        expect(scanned.multiClient).toBe(true);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-client-named-local-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/client-named-local.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) }, client: { fetch: async () => ({ data: {} }) } } });',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.multiClient).toBe(true);
+        expect(scanned.local).toBe(false);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-shorthand-clients-named-local-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/shorthand-clients.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'const clients = { local: { fetch: async () => ({ data: {} }) }, client: { fetch: async () => ({ data: {} }) } };',
+          'const opts = { clients };',
+          'export function setup(clients: unknown) {',
+          '  void clients;',
+          '  return createFlamme(opts);',
+          '}',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.multiClient).toBe(true);
+        expect(scanned.local).toBe(false);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-explicit-symbols-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/local-store.ts':
+          "import { createLocalFirst } from './wrapper';\nexport const s = createLocalFirst();\n",
+        'src/named-client.ts': "export const c = useFlamme('admin');\n",
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.local).toBe(true);
+        expect(scanned.snapshot).toBe(true);
+        expect(scanned.optimisticLayers).toBe(true);
+        expect(scanned.multiClient).toBe(true);
+      },
+    );
+  });
+
+  it('FLM-321: scans sibling ../ workspace roots referenced in config.include for virtual:flamme/runtime and capabilities', async () => {
+    await withTempProject(
+      'flamme-flm321-sibling-',
+      {
+        'packages/selfhost-web/package.json': JSON.stringify({ name: 'selfhost-web' }),
+        'packages/selfhost-web/schema.graphql': BASE_SCHEMA,
+        'packages/selfhost-web/src/main.ts': 'export const boot = () => true;\n',
+        'packages/common/package.json': JSON.stringify({ name: 'common' }),
+        'packages/common/src/helpers/backend/gql/User.graphql':
+          'query User($id: ID!) { user(id: $id) { id name } }\n',
+        'packages/common/src/helpers/backend/gql/GQLClient.ts': [
+          "import { cacheKeys } from 'virtual:flamme/runtime';",
+          'export const opts = { keys: cacheKeys, pollInterval: 5000 };',
+        ].join('\n'),
+        'packages/common/src/helpers/backend/gql/User.d.graphql.ts':
+          'export type User$optimistic = { id: string };\n',
+        'packages/backend/package.json': JSON.stringify({ name: 'backend' }),
+        'packages/backend/src/server.ts':
+          'export const dump = (c: { serialize(): string }) => c.serialize();\n',
+      },
+      async (dir) => {
+        const appDir = join(dir, 'packages/selfhost-web');
+        const config = resolveConfig(
+          {
+            schemaPath: './schema.graphql',
+            include: ['../common/src/helpers/backend/gql/**/*.graphql'],
+          },
+          appDir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.usesVirtualRuntime).toBe(true);
+        expect(scanned.virtualRuntimeFile).toBe('../common/src/helpers/backend/gql/GQLClient.ts');
+        expect(scanned.polling).toBe(true);
+        expect(scanned.optimisticLayers).toBe(false);
+        expect(scanned.snapshot).toBe(false);
+      },
+    );
+  });
+
+  it('FLM-321: scopes multi-package root configs to included packages while keeping single-package src/ and root files covered', async () => {
+    await withTempProject(
+      'flamme-flm321-monorepo-root-',
+      {
+        'package.json': JSON.stringify({ name: 'monorepo' }),
+        'schema.graphql': BASE_SCHEMA,
+        'packages/frontend-shared/package.json': JSON.stringify({ name: 'frontend-shared' }),
+        'packages/frontend-shared/src/gql/client.ts':
+          "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const keys = cacheKeys;\n",
+        'packages/app/package.json': JSON.stringify({ name: 'app' }),
+        'packages/app/src/User.gql': 'query User($id: ID!) { user(id: $id) { id name } }\n',
+        'packages/app/src/App.vue':
+          '<script setup lang="ts">\nexport const opts = { pollInterval: 3000 };\n</script>\n<template><div /></template>\n',
+        'packages/server/package.json': JSON.stringify({ name: 'server' }),
+        'packages/server/src/index.ts':
+          'export const s = (cache: { serialize(): string }) => ({ snap: cache.serialize(), optimistic: true });\n',
+        'packages/proxy/package.json': JSON.stringify({ name: 'proxy' }),
+        'packages/proxy/src/proxy.ts':
+          'export const p = { refetchOnFocus: true, persistedQueries: true };\n',
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          {
+            schemaPath: './schema.graphql',
+            include: [
+              'packages/frontend-shared/src/**/*.{vue,ts,gql}',
+              'packages/app/src/**/*.{vue,ts,gql}',
+            ],
+          },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.usesVirtualRuntime).toBe(true);
+        expect(scanned.virtualRuntimeFile).toBe('packages/frontend-shared/src/gql/client.ts');
+        expect(scanned.polling).toBe(true);
+        expect(scanned.snapshot).toBe(false);
+        expect(scanned.optimisticLayers).toBe(false);
+        expect(scanned.windowRefetch).toBe(false);
+        expect(scanned.apq).toBe(false);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-single-pkg-nested-gql-',
+      {
+        'package.json': JSON.stringify({ name: 'single-app' }),
+        'schema.graphql': BASE_SCHEMA,
+        'src/graphql/User.gql': 'query User($id: ID!) { user(id: $id) { id name } }\n',
+        'src/client.ts':
+          "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+        'plugins/polling.ts': 'export const cfg = { pollInterval: 4000 };\n',
+        'main.ts': 'export const refetch = { refetchOnFocus: true };\n',
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          {
+            schemaPath: './schema.graphql',
+            include: ['src/graphql/**/*.gql'],
+          },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.usesVirtualRuntime).toBe(true);
+        expect(scanned.virtualRuntimeFile).toBe('src/client.ts');
+        expect(scanned.polling).toBe(true);
+        expect(scanned.windowRefetch).toBe(true);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-wildcard-workspace-',
+      {
+        'package.json': JSON.stringify({ name: 'monorepo' }),
+        'schema.graphql': BASE_SCHEMA,
+        'packages/frontend-shared/package.json': JSON.stringify({ name: 'frontend-shared' }),
+        'packages/frontend-shared/src/client.ts':
+          "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+        'src/extra.ts': 'export const cfg = { pollInterval: 2000 };\n',
+        'packages/server/package.json': JSON.stringify({ name: 'server' }),
+        'packages/server/src/index.ts':
+          'export const s = (c: { serialize(): string }) => c.serialize();\n',
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          {
+            schemaPath: './schema.graphql',
+            include: [
+              'packages/frontend-*/src/**/*.{gql,ts}',
+              'packages/missing-*/src/**/*.gql',
+              'src/**/*.gql',
+            ],
+          },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.usesVirtualRuntime).toBe(true);
+        expect(scanned.virtualRuntimeFile).toBe('packages/frontend-shared/src/client.ts');
+        expect(scanned.polling).toBe(true);
+        expect(scanned.snapshot).toBe(false);
+
+        const missingOnly = resolveConfig(
+          {
+            schemaPath: './schema.graphql',
+            include: ['packages/missing-*/src/**/*.gql'],
+          },
+          dir,
+        );
+        const scannedMissing = await scanProjectRuntimeCapabilities(missingOnly);
+        expect(scannedMissing.snapshot).toBe(false);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-sibling-wildcard-',
+      {
+        'app/schema.graphql': BASE_SCHEMA,
+        'app/src/main.ts': 'export const ok = true;\n',
+        'shared-common/src/gql/User.graphql':
+          'query User($id: ID!) { user(id: $id) { id name } }\n',
+        'shared-common/src/client.ts':
+          "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['../shared-*/src/gql/**/*.graphql'] },
+          join(dir, 'app'),
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.usesVirtualRuntime).toBe(true);
+        expect(scanned.virtualRuntimeFile).toBe('../shared-common/src/client.ts');
+      },
     );
   });
 });

@@ -881,4 +881,100 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
       expect(stats.eagerModules.get('packages/vue/src/refresh.ts') ?? 0).toBeGreaterThan(0);
     });
   }, 60_000);
+
+  it('FLM-321: enables accurate FLAMME_CAP_* defines across sibling ../ packages and ignores declarations, tests, comments, and unrelated monorepo packages', async () => {
+    const emptyManifest = new Map([
+      [
+        'runtime/index.ts',
+        [
+          'export const runtimeCapabilities = {',
+          '  abstract: false, defer: false, directives: false, embeddedMerge: false,',
+          '  fragmentAliases: false, fragments: false, lists: false, loading: false,',
+          '  multiClient: false, optimistic: false, paginate: false, refetch: false,',
+          '  required: false, scalars: false, subscriptions: false, uploads: false,',
+          '} as const;',
+        ].join('\n'),
+      ],
+    ]);
+
+    await withProdDir('flamme-flm321-vite-sibling-', async (dir) => {
+      const appDir = join(dir, 'packages/web');
+      const commonDir = join(dir, 'packages/common');
+      mkdirSync(join(appDir, 'src/__tests__'), { recursive: true });
+      mkdirSync(join(commonDir, 'src/gql'), { recursive: true });
+      writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'web' }), 'utf8');
+      writeFileSync(join(commonDir, 'package.json'), JSON.stringify({ name: 'common' }), 'utf8');
+      writeFileSync(join(appDir, 'schema.graphql'), BASE_SCHEMA, 'utf8');
+      writeFileSync(
+        join(commonDir, 'src/gql/GQLClient.ts'),
+        "import { cacheKeys } from 'virtual:flamme/runtime';\n// never serialize or optimistic\nexport function sync(local: { id: string }) { return { local: true, clients: {}, keys: cacheKeys, item: local }; }\n",
+        'utf8',
+      );
+      writeFileSync(
+        join(commonDir, 'src/gql/User.d.graphql.ts'),
+        'export type User$optimistic = { id: string };\n',
+        'utf8',
+      );
+      writeFileSync(
+        join(appDir, 'src/__tests__/snapshot.test.ts'),
+        'export const dump = (c: { serialize(): string }) => c.serialize();\n',
+        'utf8',
+      );
+
+      const config = resolveConfig(
+        { schemaPath: './schema.graphql', include: ['../common/src/gql/**/*.graphql'] },
+        appDir,
+      );
+      const defines = await resolveBuildCapabilityDefines({
+        config,
+        emittedFiles: emptyManifest,
+        option: undefined,
+        existingDefine: undefined,
+      });
+      expect(defines['FLAMME_CAP_SNAPSHOT']).toBe('false');
+      expect(defines['FLAMME_CAP_OPTIMISTIC_LAYERS']).toBe('false');
+      expect(defines['FLAMME_CAP_LOCAL']).toBe('false');
+      expect(defines['FLAMME_CAP_MULTI_CLIENT']).toBe('false');
+    });
+
+    await withProdDir('flamme-flm321-vite-monorepo-scope-', async (dir) => {
+      mkdirSync(join(dir, 'packages/app/src'), { recursive: true });
+      mkdirSync(join(dir, 'packages/server/src'), { recursive: true });
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'mono' }), 'utf8');
+      writeFileSync(
+        join(dir, 'packages/app/package.json'),
+        JSON.stringify({ name: 'app' }),
+        'utf8',
+      );
+      writeFileSync(
+        join(dir, 'packages/server/package.json'),
+        JSON.stringify({ name: 'server' }),
+        'utf8',
+      );
+      writeFileSync(join(dir, 'schema.graphql'), BASE_SCHEMA, 'utf8');
+      writeFileSync(
+        join(dir, 'packages/app/src/main.ts'),
+        "import { cacheKeys } from 'virtual:flamme/runtime';\nexport const k = cacheKeys;\n",
+        'utf8',
+      );
+      writeFileSync(
+        join(dir, 'packages/server/src/index.ts'),
+        'export const snap = (c: { serialize(): string }) => c.serialize();\n',
+        'utf8',
+      );
+
+      const config = resolveConfig(
+        { schemaPath: './schema.graphql', include: ['packages/app/src/**/*.{gql,ts}'] },
+        dir,
+      );
+      const defines = await resolveBuildCapabilityDefines({
+        config,
+        emittedFiles: emptyManifest,
+        option: undefined,
+        existingDefine: undefined,
+      });
+      expect(defines['FLAMME_CAP_SNAPSHOT']).toBe('false');
+      expect(defines['FLAMME_CAP_OPTIMISTIC_LAYERS']).toBe('false');
+    });
+  });
 });
