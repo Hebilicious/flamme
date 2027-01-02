@@ -13,9 +13,9 @@ Set up Flamme with Vue, Vite, and TypeScript content mappers and run your first 
 
 ## 1. Install the packages
 
-Flamme supports Vue 3.5+ (`^3.5.0 || ^3.6.0-rc.0`, with Vue 3.6 required for Vapor mode), Vue Router 5 (`^5.7.0`, optional when filesystem routing is unused), Node 24+, and two TypeScript setups:
+Flamme supports Vue 3.5+ (with Vue 3.6 required for Vapor mode), Node 24+, and two TypeScript setups (see [Compatibility](/compatibility) for the full version matrix, Nuxt 5, and optional packages):
 
-- **TypeScript 7.1 (`^7.1.2`):** zero-codegen typing via `@vue/content-mapper` and `@flamme-graphql/content-mapper`.
+- **TypeScript 7.1 (`>=7.1.0`):** zero-codegen typing via `@vue/content-mapper` and `@flamme-graphql/content-mapper`.
 - **TypeScript 5.x / 6.x (`vue-tsc` v2 & v3):** `<fragment lang="graphql">` typing via `@flamme-graphql/vue/volar` plus `flamme generate`.
 
 ```bash

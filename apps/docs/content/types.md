@@ -56,7 +56,7 @@ If your project uses `vue-tsc` (v2 or v3) on TypeScript 5.x or 6.x, `@flamme-gra
 }
 ```
 
-Run `flamme init` on a TS < 7.1 Vue project to configure both fields automatically, run `flamme generate` to emit `$flamme/artifacts/<Name>`, and run `vue-tsc --noEmit` to enforce fragment masking and `$key` prop checks.
+Run `flamme init` on a TS < 7.1 Vue project to configure both fields automatically, run `flamme generate` to emit `$flamme/artifacts/<Name>`, and run `vue-tsc --noEmit` to enforce fragment masking and `$key` prop checks. See [Compatibility](/compatibility) for supported Vue and TypeScript combinations.
 
 ## Quick import cheat sheet
 

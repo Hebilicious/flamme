@@ -48,6 +48,7 @@ Read each topic offline via `flamme mcp` (`skill://flamme/references/<topic>.md`
 ### Start here
 
 - [Getting started](https://flamme.hebilicious.workers.dev/getting-started.md): Set up Flamme with Vue, Vite, and TypeScript content mappers and run your first compiled query in a few minutes, with no codegen step before `vite dev`.
+- [Compatibility](https://flamme.hebilicious.workers.dev/compatibility.md): Supported versions of Vue, TypeScript, Vite, Vue Router, Nuxt, GraphQL, Effect, and Node, plus which packages and typecheck commands to pair.
 - [Architecture](https://flamme.hebilicious.workers.dev/architecture.md): Flamme splits GraphQL work cleanly across build time and runtime: a native Rust compiler validates and compiles your documents into typed artifacts and selection trees, while a compact zero-parser TypeScript runtime (see Client benchmarks for measured bundle sizes) manages a normalized cache, reactive Vue subscriptions, and route loaders.
 
 ### Core concepts

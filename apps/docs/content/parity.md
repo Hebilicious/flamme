@@ -1,7 +1,7 @@
 ---
 title: "Comparison with other clients"
 group: "Start here"
-order: 4
+order: 5
 slug: "parity"
 ---
 
