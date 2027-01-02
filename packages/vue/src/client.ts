@@ -55,7 +55,7 @@ import { LOCAL_KEY, localFirstKey } from './keys.js';
 import type { LocalFirst } from './local-types.js';
 
 /** Injection key for the per-app (per-request on the server) client. */
-export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
+export const FLAMME_KEY: InjectionKey<Client> = /* @__PURE__ */ Symbol.for('flamme');
 
 /**
  * Injection key for the client resolver of a multi-client app (`spec/spec.md` §4.10).
@@ -64,10 +64,11 @@ export const FLAMME_KEY: InjectionKey<Client> = Symbol.for('flamme');
  * a bare client keeps working; the resolver is what a composable reads when the document names a
  * client, and it is absent in exactly that single-client case.
  */
-export const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver> = Symbol.for('flamme.clients');
+export const FLAMME_CLIENTS_KEY: InjectionKey<ClientResolver> =
+  /* @__PURE__ */ Symbol.for('flamme.clients');
 
 /** Tracks how many apps each client is installed into to detect cross-request SSR sharing. */
-const installations = new WeakMap<Client, number>();
+const installations = /* @__PURE__ */ new WeakMap<Client, number>();
 
 /**
  * Builds one `LocalFirst` store per client in `createFlamme({ local })`.
@@ -278,53 +279,28 @@ function installClient(app: App, client: Client, onUnmount?: () => void): void {
 
 /** Collects the `ClientConfig` fields an options object actually carries (exactOptionalPropertyTypes). */
 function clientConfigOf(
-  options: FlammeClientOptions,
+  options: ClientEntry,
   fetch: TransportFn,
   plugins: readonly ClientPlugin[] | undefined,
   name: string | undefined,
 ): ClientConfig {
+  const { client: _client, hydrate: _hydrate, local: _local, name: _name, ...rest } = options;
   return {
+    ...rest,
     fetch,
-    ...(name === undefined ? {} : { name }),
-    ...(options.subscribe === undefined ? {} : { subscribe: options.subscribe }),
-    ...(options.cache === undefined ? {} : { cache: options.cache }),
-    ...(plugins === undefined ? {} : { plugins }),
-    ...(options.cachePolicy === undefined ? {} : { cachePolicy: options.cachePolicy }),
-    ...(options.keys === undefined ? {} : { keys: options.keys }),
-    ...(options.defaultKeys === undefined ? {} : { defaultKeys: options.defaultKeys }),
-    ...(options.mergeTypes === undefined ? {} : { mergeTypes: options.mergeTypes }),
-    ...(options.scalars === undefined ? {} : { scalars: options.scalars }),
-    ...(options.staleTime === undefined ? {} : { staleTime: options.staleTime }),
-    ...(options.gc === undefined ? {} : { gc: options.gc }),
-    ...(options.refetchOnFocus === undefined ? {} : { refetchOnFocus: options.refetchOnFocus }),
-    ...(options.refetchOnReconnect === undefined
-      ? {}
-      : { refetchOnReconnect: options.refetchOnReconnect }),
-    ...(options.fetchMissing === undefined ? {} : { fetchMissing: options.fetchMissing }),
-    ...(options.schemaHash === undefined ? {} : { schemaHash: options.schemaHash }),
-    ...(options.scope === undefined ? {} : { scope: options.scope }),
-    ...(options.persistedQueries === undefined
-      ? {}
-      : { persistedQueries: options.persistedQueries }),
+    ...(name !== undefined && { name }),
+    ...(plugins !== undefined && { plugins }),
   };
-}
-
-/** Resolves the `LocalFirst` store for one client from `createFlamme`'s `local` option, or `null`. */
-function localStoreOf(local: FlammeOptions['local'], name?: string): LocalFirst | null {
-  if (local === undefined || local === false) {
-    return null;
-  }
-  return typeof local === 'function' ? local(name) : local;
 }
 
 /** Reports a client that a second app installed on the server, once per client. */
 function reportServerReuse(client: Client): void {
-  if (typeof window !== 'undefined') {
+  if (!DEV || typeof window !== 'undefined') {
     return;
   }
   const count = (installations.get(client) ?? 0) + 1;
   installations.set(client, count);
-  if (DEV && count > 1) {
+  if (count > 1) {
     warnOnce(
       'shared-server-client',
       'The same flamme client was installed into a second app on the server. Create one client per ' +
@@ -345,8 +321,6 @@ interface BuiltClient {
 /** One client's options inside the container, with the app-level shared defaults applied. */
 interface ClientEntry extends FlammeClientOptions {
   readonly name: string | undefined;
-  /** The app-level plugin list, when the client declares none. */
-  readonly sharedPlugins?: readonly ClientPlugin[];
 }
 
 /** The per-client options of one container, in declaration order. */
@@ -357,15 +331,10 @@ function clientOptionsOf<N extends string>(options: FlammeOptions<N>): readonly 
   const entries: ClientEntry[] = [];
   const declared: Readonly<Record<string, FlammeClientOptions>> = { ...options.clients };
   for (const [name, client] of Object.entries(declared)) {
-    const entry: {
-      -readonly [K in keyof ClientEntry]: ClientEntry[K];
-    } = { ...client, name };
-    if (entry.plugins === undefined && options.plugins !== undefined) {
+    const entry: { -readonly [K in keyof ClientEntry]: ClientEntry[K] } = { ...client, name };
+    if (entry.plugins === undefined && options.plugins !== undefined)
       entry.plugins = options.plugins;
-    }
-    if (entry.local === undefined && options.local !== undefined) {
-      entry.local = options.local;
-    }
+    if (entry.local === undefined && options.local !== undefined) entry.local = options.local;
     if (entry.persistedQueries === undefined && options.persistedQueries !== undefined) {
       entry.persistedQueries = options.persistedQueries;
     }
@@ -380,7 +349,12 @@ function buildClient(
   build: (config: ClientConfig) => Client,
   options: ClientEntry,
 ): BuiltClient {
-  const local = localStoreOf(options.local, options.name);
+  const local =
+    options.local === undefined || options.local === false
+      ? null
+      : typeof options.local === 'function'
+        ? options.local(options.name)
+        : options.local;
   const fetch = options.fetch;
   if (options.client === undefined && fetch === undefined) {
     throw new Error(
@@ -395,7 +369,7 @@ function buildClient(
     created = scope.run(() => build(clientConfigOf(options, fetch, plugins, options.name)));
   }
   if (created === undefined) {
-    throw new Error('createFlamme() could not create a client: the detached scope was stopped');
+    throw new Error('createFlamme() could not create a client');
   }
   const raw = markRaw(toRaw(created));
   if (options.hydrate !== undefined) {
