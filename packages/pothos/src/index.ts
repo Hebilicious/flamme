@@ -3,7 +3,7 @@
  * Flamme.
  */
 
-export { pluginName as default, pluginName as FlammePlugin, PothosFlammePlugin } from './plugin.js';
+export { pluginName as default, PothosFlammePlugin } from './plugin.js';
 export {
   extractFlammeConfig,
   printFlammeSchema,
