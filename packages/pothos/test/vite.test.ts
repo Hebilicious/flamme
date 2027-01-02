@@ -3,10 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import SchemaBuilder from '@pothos/core';
-import { createServer } from 'vite';
+import type { GraphQLSchema } from 'graphql';
+import { build, createServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import FlammePlugin from '../src/index.js';
+import { flamme } from '@flamme-graphql/vite';
+
+import FlammePlugin, { type WriteFlammeSchemaResult } from '../src/index.js';
 import { flammePothosSchema } from '../src/vite.js';
 
 let workDir = '';
@@ -19,7 +22,7 @@ afterAll(async () => {
   await rm(workDir, { recursive: true, force: true });
 });
 
-function buildVersionedSchema(version: number) {
+function buildVersionedSchema(version: number): GraphQLSchema {
   const builder = new SchemaBuilder({ plugins: [FlammePlugin] });
   builder.queryType({
     fields: (t) => ({
@@ -30,51 +33,197 @@ function buildVersionedSchema(version: number) {
   return builder.toSchema();
 }
 
-describe('@flamme-graphql/pothos/vite', () => {
-  it('syncs schema on Vite dev server start and re-syncs only when watched files change the SDL', async () => {
-    await mkdir(join(workDir, 'server/graphql'), { recursive: true });
-    await writeFile(join(workDir, 'server/graphql/schema.ts'), 'export const v = 1;\n', 'utf8');
+const noop = (): void => undefined;
 
-    let version = 1;
-    const events: { readonly written: boolean; readonly changed: boolean }[] = [];
+function createDeferred(): { readonly promise: Promise<void>; resolve(): void } {
+  let resolveFn: () => void = noop;
+  const promise = new Promise<void>((resolve) => {
+    resolveFn = resolve;
+  });
+  return {
+    promise,
+    resolve(): void {
+      resolveFn();
+    },
+  };
+}
+
+function createSyncWaiter() {
+  const queue: WriteFlammeSchemaResult[] = [];
+  let resolver: ((result: WriteFlammeSchemaResult) => void) | null = null;
+  return {
+    onSync(result: WriteFlammeSchemaResult): void {
+      if (resolver !== null) {
+        const next = resolver;
+        resolver = null;
+        next(result);
+      } else {
+        queue.push(result);
+      }
+    },
+    nextSync(): Promise<WriteFlammeSchemaResult> {
+      const queued = queue.shift();
+      if (queued !== undefined) {
+        return Promise.resolve(queued);
+      }
+      return new Promise<WriteFlammeSchemaResult>((resolve) => {
+        resolver = resolve;
+      });
+    },
+  };
+}
+
+describe('@flamme-graphql/pothos/vite', () => {
+  it('syncs schema on Vite dev start, skips unchanged rewrites, and recovers pending edits after a failed load', async () => {
+    const devDir = join(workDir, 'dev-app');
+    await mkdir(join(devDir, 'server/graphql'), { recursive: true });
+    await writeFile(join(devDir, 'server/graphql/schema.ts'), 'export const v = 1;\n', 'utf8');
+
+    const waiter = createSyncWaiter();
+    const errors: unknown[] = [];
+    let mode: 'v1' | 'fail' | 'v2' = 'v1';
+    const failingStarted = createDeferred();
+    const releaseFailingLoad = createDeferred();
+
     const server = await createServer({
-      root: workDir,
+      root: devDir,
       configFile: false,
       logLevel: 'silent',
       server: { middlewareMode: true },
       plugins: [
         flammePothosSchema({
-          schema: () => buildVersionedSchema(version),
+          schema: async () => {
+            if (mode === 'fail') {
+              failingStarted.resolve();
+              await releaseFailingLoad.promise;
+              throw new Error('syntax error in schema.ts');
+            }
+            return buildVersionedSchema(mode === 'v2' ? 2 : 1);
+          },
           output: './schema.graphql',
           watch: ['./server/graphql'],
-          onSync: (result) => {
-            events.push({ written: result.written, changed: result.changed });
-          },
+          onSync: (result) => waiter.onSync(result),
+          onError: (error) => errors.push(error),
         }),
       ],
     });
 
     try {
-      expect(events).toEqual([{ written: true, changed: true }]);
-      expect(await readFile(join(workDir, 'schema.graphql'), 'utf8')).toContain('ping: String');
+      const initial = await waiter.nextSync();
+      expect(initial.written).toBe(true);
+      expect(initial.changed).toBe(true);
+      expect(await readFile(join(devDir, 'schema.graphql'), 'utf8')).toContain('ping: String');
 
-      server.watcher.emit('change', join(workDir, 'src/unrelated.ts'));
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
-      expect(events).toHaveLength(1);
+      const unchangedPromise = waiter.nextSync();
+      server.watcher.emit('change', join(devDir, 'src/unrelated.ts'));
+      server.watcher.emit('change', join(devDir, 'server/graphql/schema.ts'));
+      const unchanged = await unchangedPromise;
+      expect(unchanged.written).toBe(false);
+      expect(unchanged.changed).toBe(false);
 
-      server.watcher.emit('change', join(workDir, 'server/graphql/schema.ts'));
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
-      expect(events).toHaveLength(2);
-      expect(events[1]).toEqual({ written: false, changed: false });
+      mode = 'fail';
+      server.watcher.emit('change', join(devDir, 'server/graphql/schema.ts'));
+      await failingStarted.promise;
 
-      version = 2;
-      server.watcher.emit('change', join(workDir, 'server/graphql/schema.ts'));
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
-      expect(events).toHaveLength(3);
-      expect(events[2]).toEqual({ written: true, changed: true });
-      expect(await readFile(join(workDir, 'schema.graphql'), 'utf8')).toContain('extra: Int');
+      mode = 'v2';
+      const recoveredPromise = waiter.nextSync();
+      server.watcher.emit('change', join(devDir, 'server/graphql/schema.ts'));
+      releaseFailingLoad.resolve();
+
+      const recovered = await recoveredPromise;
+      expect(errors).toHaveLength(1);
+      expect(recovered.written).toBe(true);
+      expect(recovered.changed).toBe(true);
+      expect(await readFile(join(devDir, 'schema.graphql'), 'utf8')).toContain('extra: Int');
     } finally {
       await server.close();
     }
+  });
+
+  it('prevents an in-flight loader from writing after server close', async () => {
+    const closeDir = join(workDir, 'close-app');
+    await mkdir(join(closeDir, 'server/graphql'), { recursive: true });
+    await writeFile(join(closeDir, 'server/graphql/schema.ts'), 'export const v = 1;\n', 'utf8');
+
+    const waiter = createSyncWaiter();
+    let callCount = 0;
+    const secondStarted = createDeferred();
+    const releaseSecond = createDeferred();
+
+    const server = await createServer({
+      root: closeDir,
+      configFile: false,
+      logLevel: 'silent',
+      server: { middlewareMode: true },
+      plugins: [
+        flammePothosSchema({
+          schema: async () => {
+            callCount += 1;
+            if (callCount === 1) {
+              return buildVersionedSchema(1);
+            }
+            secondStarted.resolve();
+            await releaseSecond.promise;
+            return buildVersionedSchema(2);
+          },
+          output: './schema.graphql',
+          watch: ['./server/graphql'],
+          onSync: (result) => waiter.onSync(result),
+        }),
+      ],
+    });
+
+    await waiter.nextSync();
+    server.watcher.emit('change', join(closeDir, 'server/graphql/schema.ts'));
+    await secondStarted.promise;
+
+    await server.close();
+    releaseSecond.resolve();
+    await Promise.resolve();
+
+    const sdlOnDisk = await readFile(join(closeDir, 'schema.graphql'), 'utf8');
+    expect(sdlOnDisk).toContain('ping: String');
+    expect(sdlOnDisk).not.toContain('extra: Int');
+  });
+
+  it('writes schema.graphql in Vite config hook before @flamme-graphql/vite compiles during vite build', async () => {
+    const buildDir = join(workDir, 'build-app');
+    await mkdir(join(buildDir, 'src'), { recursive: true });
+    await writeFile(join(buildDir, 'schema.graphql'), 'type Query { ping: String }\n', 'utf8');
+    await writeFile(join(buildDir, 'src/Ping.gql'), 'query Ping { ping extra }\n', 'utf8');
+    await writeFile(
+      join(buildDir, 'src/entry.ts'),
+      "import Ping from './Ping.gql';\nexport const name = Ping.name;\n",
+      'utf8',
+    );
+
+    const schema = buildVersionedSchema(2);
+    await build({
+      root: buildDir,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        flammePothosSchema({
+          schema,
+          output: './schema.graphql',
+        }),
+        flamme({
+          config: {
+            schemaPath: './schema.graphql',
+            include: ['src/**/*.gql'],
+          },
+        }),
+      ],
+      build: {
+        write: false,
+        lib: {
+          entry: join(buildDir, 'src/entry.ts'),
+          formats: ['es'],
+        },
+      },
+    });
+
+    const sdl = await readFile(join(buildDir, 'schema.graphql'), 'utf8');
+    expect(sdl).toContain('extra: Int');
   });
 });

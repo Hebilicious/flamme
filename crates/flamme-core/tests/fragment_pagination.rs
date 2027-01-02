@@ -486,11 +486,13 @@ type Query {
 	article(slug: String!): Article
 }
 type User implements Node {
+	id: Int!
 	globalId: ID!
 	name: String!
 	friends(first: Int, after: ID, last: Int, before: ID): UserConnection!
 }
 type Article implements Sluggable {
+	id: Int!
 	slug: String!
 	title: String!
 }
