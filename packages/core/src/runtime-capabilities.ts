@@ -566,14 +566,20 @@ interface ScopeBindings {
   readonly objects: Map<string, Record<string, unknown> | undefined>;
 }
 
+interface BoundObject {
+  readonly node: Record<string, unknown>;
+  readonly scope: ScopeBindings;
+}
+
 function lookupBoundObject(
   scope: ScopeBindings | undefined,
   name: string,
-): Record<string, unknown> | undefined {
+): BoundObject | undefined {
   let current = scope;
   while (current !== undefined) {
     if (current.objects.has(name)) {
-      return current.objects.get(name);
+      const node = current.objects.get(name);
+      return node === undefined ? undefined : { node, scope: current };
     }
     current = current.parent;
   }
@@ -741,10 +747,12 @@ function detectContextualFlammeOptions(
           foundClients = true;
         }
         const rawClients = unwrapExpression(value);
-        const clientsObj =
+        const boundClients =
           isAstObject(rawClients) && astType(rawClients) === 'Identifier'
             ? lookupBoundObject(scope, String(Reflect.get(rawClients, 'name')))
-            : rawClients;
+            : undefined;
+        const clientsObj = boundClients !== undefined ? boundClients.node : rawClients;
+        const clientsScope = boundClients !== undefined ? boundClients.scope : scope;
         if (isAstObject(clientsObj) && astType(clientsObj) === 'ObjectExpression') {
           clientsMapObjects.add(clientsObj);
           if (needLocal && !foundLocal) {
@@ -760,7 +768,7 @@ function detectContextualFlammeOptions(
                 }
                 const clientConfig = unwrapExpression(Reflect.get(clientEntry, 'value'));
                 if (isAstObject(clientConfig) && astType(clientConfig) === 'ObjectExpression') {
-                  inspectFlammeOptionsObject(clientConfig, true, scope);
+                  inspectFlammeOptionsObject(clientConfig, true, clientsScope);
                 }
               }
             }
@@ -814,7 +822,7 @@ function detectContextualFlammeOptions(
             if (typeof name === 'string' && name !== 'FlammePlugin') {
               const bound = lookupBoundObject(scope, name);
               if (bound !== undefined) {
-                inspectFlammeOptionsObject(bound, true, scope);
+                inspectFlammeOptionsObject(bound.node, true, bound.scope);
               }
             }
           }

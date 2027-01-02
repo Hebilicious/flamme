@@ -526,8 +526,31 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         'src/client-named-local.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
           'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) }, client: { fetch: async () => ({ data: {} }) } } });',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.multiClient).toBe(true);
+        expect(scanned.local).toBe(false);
+      },
+    );
+
+    await withTempProject(
+      'flamme-flm321-shorthand-clients-named-local-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/shorthand-clients.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
           'const clients = { local: { fetch: async () => ({ data: {} }) }, client: { fetch: async () => ({ data: {} }) } };',
-          'export const shorthand = createFlamme({ clients });',
+          'const opts = { clients };',
+          'export function setup(clients: unknown) {',
+          '  void clients;',
+          '  return createFlamme(opts);',
+          '}',
         ].join('\n'),
       },
       async (dir) => {
