@@ -9,7 +9,7 @@ catalog:
   '@graphql-codegen/cli': '8.0.0'
   '@graphql-codegen/client-preset': '7.0.1'
   '@graphql-typed-document-node/core': '3.2.0'
-  '@nkzw/fate': '2.3.1'
+  '@nkzw/fate': '3.10.0'
   '@types/node': '22.20.7'
   '@types/relay-runtime': '20.1.1'
   '@urql/core': '6.0.4'
