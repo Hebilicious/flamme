@@ -537,6 +537,8 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
           "import { createFlamme } from '@flamme-graphql/vue';",
           'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) } } });',
           'export const frozen = createFlamme({ clients: Object.freeze({ local: { fetch: async () => ({ data: {} }) } }) });',
+          'export const assigned = createFlamme({ clients: Object.assign({}, { local: { fetch: async () => ({ data: {} }) } }) });',
+          'export const iifeMap = createFlamme({ clients: (() => ({ local: { fetch: async () => ({ data: {} }) } }))() });',
         ].join('\n'),
       },
       async (dir) => {

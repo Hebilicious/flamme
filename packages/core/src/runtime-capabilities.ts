@@ -661,7 +661,7 @@ const FUNCTION_NODE_TYPES = new Set([
   'ArrowFunctionExpression',
 ]);
 
-const OBJECT_IDENTITY_WRAPPERS = new Set(['freeze', 'seal', 'preventExtensions']);
+const OBJECT_IDENTITY_WRAPPERS = new Set(['freeze', 'seal', 'preventExtensions', 'assign']);
 
 function isObjectIdentityWrapperCall(callNode: Record<string, unknown>): boolean {
   const callee = unwrapExpression(Reflect.get(callNode, 'callee'));
