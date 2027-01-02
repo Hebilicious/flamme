@@ -337,13 +337,7 @@ export class CacheSubscriptions {
 
   /** The records the live keys read, which the cache pins before garbage collection (§6.11). */
   pinnedRecords(): ReadonlySet<RecordId> {
-    const records = new Set<RecordId>();
-    for (const entry of this.#entries.values()) {
-      for (const [recordId] of entry.refs) {
-        records.add(recordId);
-      }
-    }
-    return records;
+    return new Set(this.#recordSubs.keys());
   }
 
   /** The field index a fresh key starts from: a walk of its selection, following known links. */

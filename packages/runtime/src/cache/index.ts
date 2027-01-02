@@ -90,6 +90,7 @@ export class CoreCache {
   readonly #mergeTypes: ReadonlySet<string>;
   readonly #capabilities: ResolvedCacheCapabilities;
   readonly #host: CacheCapabilityHost;
+  readonly #context: WriteContext;
   #scope: string | undefined;
 
   constructor(config: CacheConfig = {}, clock: () => number = systemClock) {
@@ -110,7 +111,6 @@ export class CoreCache {
       markDirty: (keys) => this.#markDirty(keys),
     };
     cacheHosts.set(this, this.#host);
-    cacheReadContexts.set(this, () => this.#readContext());
     this.stale = new StaleManager({
       clock,
       typeIndex: () => this.storage.typeIndex,
@@ -118,7 +118,6 @@ export class CoreCache {
         this.#markRecordsDirty(records);
       },
     });
-    this.subscriptions = subscriptionsFor(this.#readContext());
     this.gc = new GarbageCollector({
       maxRecords: config.gc?.maxRecords ?? 10_000,
       records: () => this.storage.knownRecords(),
@@ -128,6 +127,34 @@ export class CoreCache {
         config.gc?.onEvict?.(records);
       },
     });
+    const getLists = (): ListManager => this.lists;
+    const getListsIfLoaded = (): ListManager | null =>
+      this.#capabilities.lists?.getManagerIfLoaded(this.#host) ?? null;
+    const getFragmentsVersion = (): number => this.#fragmentsVersion;
+    const getStaleTime = (): number | 'infinite' => this.config.staleTime ?? 'infinite';
+    this.#context = {
+      config: this.config,
+      storage: this.storage,
+      get lists(): ListManager {
+        return getLists();
+      },
+      get listsIfLoaded(): ListManager | null {
+        return getListsIfLoaded();
+      },
+      stale: this.stale,
+      fragments: this.#fragments,
+      get fragmentsVersion(): number {
+        return getFragmentsVersion();
+      },
+      get staleTime(): number | 'infinite' {
+        return getStaleTime();
+      },
+      capabilities: this.#capabilities,
+      gc: this.gc,
+      mergeTypes: this.#mergeTypes,
+    };
+    cacheReadContexts.set(this, this.#context);
+    this.subscriptions = subscriptionsFor(this.#context);
   }
 
   /** Compatibility scope stamped into serialized snapshots and checked by `hydrate`. */
@@ -160,7 +187,7 @@ export class CoreCache {
   /** Reads a selection, masked by default, with structural sharing when `previous` is supplied. */
   read<TData>(options: ReadOptions): ReadResult<TData> {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- generated $result types are asserted, never checked, at the read boundary
-    return readSelection(this.#readContext(), options) as ReadResult<TData>;
+    return readSelection(this.#context, options) as ReadResult<TData>;
   }
 
   /**
@@ -196,7 +223,7 @@ export class CoreCache {
 
   /** Writes a payload into a layer, then marks the exact keys whose fields changed dirty. */
   write(options: WriteOptions): WriteResult {
-    const outcome = writeSelection(this.#writeContext(), options);
+    const outcome = writeSelection(this.#context, options);
     if (
       CAP_SNAPSHOT &&
       (options.layer === undefined || options.layer === this.storage.baseLayer())
@@ -545,34 +572,6 @@ export class CoreCache {
     this.reset();
   }
 
-  #readContext(): ReadContext {
-    const getLists = (): ListManager => this.lists;
-    const getListsIfLoaded = (): ListManager | null =>
-      this.#capabilities.lists?.getManagerIfLoaded(this.#host) ?? null;
-    return {
-      config: this.config,
-      storage: this.storage,
-      get lists(): ListManager {
-        return getLists();
-      },
-      get listsIfLoaded(): ListManager | null {
-        return getListsIfLoaded();
-      },
-      stale: this.stale,
-      fragments: this.#fragments,
-      fragmentsVersion: this.#fragmentsVersion,
-      staleTime: this.config.staleTime ?? 'infinite',
-      capabilities: this.#capabilities,
-    };
-  }
-
-  #writeContext(): WriteContext {
-    return Object.assign(this.#readContext(), {
-      gc: this.gc,
-      mergeTypes: this.#mergeTypes,
-    });
-  }
-
   #markDirty(keys: Iterable<string>): string[] {
     const list = [...keys];
     this.subscriptions.markDirty(list);
@@ -618,7 +617,7 @@ export class CoreCache {
 }
 
 const cacheHosts = new WeakMap<CoreCache, CacheCapabilityHost>();
-const cacheReadContexts = new WeakMap<CoreCache, () => ReadContext>();
+const cacheReadContexts = new WeakMap<CoreCache, ReadContext>();
 
 function hostOf(cache: CoreCache): CacheCapabilityHost {
   return cacheHosts.get(cache)!;
@@ -653,7 +652,7 @@ if (CAP_REFETCH) {
       readonly variables?: Variables;
     },
   ): readonly (readonly [RecordId, string])[] {
-    return collectFieldRefs(cacheReadContexts.get(this)!(), {
+    return collectFieldRefs(cacheReadContexts.get(this)!, {
       selection: options.selection,
       parent: options.parent ?? '_ROOT_',
       variables: options.variables ?? {},

@@ -39,29 +39,10 @@ import { evaluateValue } from './directives.js';
 import { NO_DEFERRED } from './result.js';
 import type { PageKey, SerializedList, SerializedPage } from './serialize.js';
 
-declare const FLAMME_CAP_LISTS: boolean | undefined;
-declare const FLAMME_CAP_PAGINATE: boolean | undefined;
-declare const FLAMME_CAP_OPTIMISTIC: boolean | undefined;
-declare const FLAMME_CAP_DEFER: boolean | undefined;
-declare const FLAMME_CAP_REFETCH: boolean | undefined;
-declare const FLAMME_CAP_WINDOW_REFETCH: boolean | undefined;
-
-const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
-const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
-const CAP_OPTIMISTIC: boolean =
-  typeof FLAMME_CAP_OPTIMISTIC === 'undefined' || FLAMME_CAP_OPTIMISTIC;
-const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
-const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
-const CAP_WINDOW_REFETCH: boolean =
-  typeof FLAMME_CAP_WINDOW_REFETCH === 'undefined' || FLAMME_CAP_WINDOW_REFETCH;
-
 let loaded: typeof LazyBundle | null = null;
 let pendingLoad: Promise<typeof LazyBundle> | null = null;
 
-async function loadBundle(enabled: boolean, name: string): Promise<typeof LazyBundle> {
-  if (!enabled) {
-    throw new Error(`${name} capability is disabled on this build.`);
-  }
+async function loadBundle(): Promise<typeof LazyBundle> {
   if (loaded !== null) {
     return loaded;
   }
@@ -199,7 +180,7 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
     if (artifact !== undefined && !artifactHasLists(artifact)) {
       return;
     }
-    await (await loadBundle(CAP_LISTS, 'Lists')).listsCapability?.ensureLoaded(cache, artifact);
+    await (await loadBundle()).listsCapability?.ensureLoaded(cache, artifact);
   },
   artifactHasLists,
   applyOperations: (cache, artifact, data, variables, layer) => {
@@ -310,7 +291,7 @@ export const lazyListsCapability: ListsCapability = /* @__PURE__ */ Object.freez
     const q = pendingLists.get(host.cache) ?? [];
     q.push({ mode, entries });
     pendingLists.set(host.cache, q);
-    void loadBundle(CAP_LISTS, 'Lists')
+    void loadBundle()
       .then((bundle) => {
         listsCap(host);
         return bundle.listsCapability?.ensureLoaded(host.cache);
@@ -343,7 +324,7 @@ function pagesCap(host: CacheCapabilityHost): PagesCapability | null {
 /** Lazy `@paginate` cache page capability facade for browser production builds. */
 export const lazyPagesCapability: PagesCapability = /* @__PURE__ */ Object.freeze<PagesCapability>({
   ensureLoaded: async (cache) => {
-    await (await loadBundle(CAP_PAGINATE, 'Pagination')).pagesCapability?.ensureLoaded(cache);
+    await (await loadBundle()).pagesCapability?.ensureLoaded(cache);
   },
   pageKey: (h, ...r) => pagesCap(h)?.pageKey(h, ...r) ?? null,
   page: (h, k) => pagesCap(h)?.page(h, k) ?? null,
@@ -378,7 +359,7 @@ export const lazyPagesCapability: PagesCapability = /* @__PURE__ */ Object.freez
     const q = pendingPages.get(host.cache) ?? [];
     q.push({ mode, entries });
     pendingPages.set(host.cache, q);
-    void loadBundle(CAP_PAGINATE, 'Pagination')
+    void loadBundle()
       .then(() => {
         pagesCap(host);
         return undefined;
@@ -410,10 +391,7 @@ export const lazyOptimisticCapability: OptimisticCapability =
       if (existing !== null) {
         return existing.prepareAndStamp(artifact, optimistic, apply, waitBeforeApply);
       }
-      return Promise.all([
-        waitBeforeApply ?? Promise.resolve(),
-        loadBundle(CAP_OPTIMISTIC, 'Optimistic'),
-      ]).then(([, bundle]) =>
+      return Promise.all([waitBeforeApply ?? Promise.resolve(), loadBundle()]).then(([, bundle]) =>
         bundle.optimisticCapability?.prepareAndStamp(artifact, optimistic, apply),
       );
     },
@@ -422,18 +400,18 @@ export const lazyOptimisticCapability: OptimisticCapability =
     },
   });
 
-const pendingDefer = new WeakMap<Client, Array<(cap: ClientDeferCapability) => void>>();
-const pendingDeferClients = new Set<Client>();
+const pendingDefer = new Map<Client, Array<(cap: ClientDeferCapability) => void>>();
 
 function enqueueDefer(client: Client, op: (cap: ClientDeferCapability) => void): void {
-  const ops = pendingDefer.get(client) ?? [];
-  ops.push(op);
-  pendingDefer.set(client, ops);
-  pendingDeferClients.add(client);
+  const ops = pendingDefer.get(client);
+  if (ops !== undefined) {
+    ops.push(op);
+  } else {
+    pendingDefer.set(client, [op]);
+  }
 }
 
 function flushDeferFor(client: Client, cap: ClientDeferCapability): void {
-  pendingDeferClients.delete(client);
   const ops = pendingDefer.get(client);
   if (ops === undefined) {
     return;
@@ -448,12 +426,10 @@ function flushDeferFor(client: Client, cap: ClientDeferCapability): void {
 }
 
 function drainAllPendingDefer(cap: ClientDeferCapability | null): void {
-  if (cap === null || pendingDeferClients.size === 0) {
+  if (cap === null || pendingDefer.size === 0) {
     return;
   }
-  const clients = [...pendingDeferClients];
-  pendingDeferClients.clear();
-  for (const client of clients) {
+  for (const client of Array.from(pendingDefer.keys())) {
     flushDeferFor(client, cap);
   }
 }
@@ -468,7 +444,7 @@ function deferCap(client: Client): ClientDeferCapability | null {
 }
 
 async function loadDefer(client: Client): Promise<ClientDeferCapability> {
-  const cap = (await loadBundle(CAP_DEFER, 'Deferred')).clientDeferCapability;
+  const cap = (await loadBundle()).clientDeferCapability;
   if (cap === null) {
     throw new Error('Deferred capability is disabled on this build.');
   }
@@ -504,7 +480,6 @@ function deferSub(client: Client, attach: (cap: ClientDeferCapability) => () => 
       }
       if (ops.length === 0) {
         pendingDefer.delete(client);
-        pendingDeferClients.delete(client);
       }
     }
   };
@@ -618,12 +593,10 @@ export const lazyClientDeferCapability: ClientDeferCapability =
     },
     clear: (c) => {
       pendingDefer.delete(c);
-      pendingDeferClients.delete(c);
       loaded?.clientDeferCapability?.clear(c);
     },
     dispose: (c) => {
       pendingDefer.delete(c);
-      pendingDeferClients.delete(c);
       loaded?.clientDeferCapability?.dispose(c);
     },
   });
@@ -644,13 +617,13 @@ export const lazyClientPagesCapability: ClientPagesCapability =
           };
     },
     fetchPage: async (c, ...r) => {
-      const b = await loadBundle(CAP_PAGINATE, 'Pagination');
+      const b = await loadBundle();
       if (!isClientDisposed(c)) {
         await b.clientPagesCapability?.fetchPage(c, ...r);
       }
     },
     fetchFragmentPage: async (c, ...r) => {
-      const b = await loadBundle(CAP_PAGINATE, 'Pagination');
+      const b = await loadBundle();
       if (!isClientDisposed(c)) {
         await b.clientPagesCapability?.fetchFragmentPage(c, ...r);
       }
@@ -661,11 +634,11 @@ export const lazyClientPagesCapability: ClientPagesCapability =
 export const lazyClientRefetchCapability: ClientRefetchCapability =
   /* @__PURE__ */ Object.freeze<ClientRefetchCapability>({
     fetchMissingFields: async (c, ...r) => {
-      const cap = (await loadBundle(CAP_REFETCH, 'Refetch')).clientRefetchCapability;
+      const cap = (await loadBundle()).clientRefetchCapability;
       return isClientDisposed(c) || cap === null ? [] : cap.fetchMissingFields(c, ...r);
     },
     refetchFragment: async (c, ...r) => {
-      const cap = (await loadBundle(CAP_REFETCH, 'Refetch')).clientRefetchCapability;
+      const cap = (await loadBundle()).clientRefetchCapability;
       if (cap === null) {
         throw new Error('Refetch capability is disabled on this build.');
       }
@@ -720,7 +693,7 @@ export const lazyWindowRefetchCapability: WindowRefetchCapability =
             return;
           }
           loading = true;
-          void loadBundle(CAP_WINDOW_REFETCH, 'Window refetch')
+          void loadBundle()
             .then((b) => {
               loading = false;
               if (!disposed && b.windowRefetchCapability !== null) {
