@@ -22,7 +22,7 @@
     "houdini"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.15.1"
   },
   "publishConfig": {
     "access": "public"
@@ -67,7 +67,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "22.20.2",
+    "@types/node": "26.6.12",
     "@vue/compiler-sfc": "3.6.0-rc.20",
     "graphql": "17.0.2"
   }

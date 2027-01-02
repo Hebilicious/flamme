@@ -18,7 +18,7 @@
     "@flamme-graphql/cli": "workspace:*",
     "@flamme-graphql/content-mapper": "workspace:*",
     "@flamme-graphql/vite": "workspace:*",
-    "@types/node": "22.20.2",
+    "@types/node": "26.6.12",
     "@vitejs/plugin-vue": "6.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",

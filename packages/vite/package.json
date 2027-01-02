@@ -22,7 +22,7 @@
     "codegen"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=26.15.1"
   },
   "publishConfig": {
     "access": "public"
@@ -67,7 +67,7 @@
   "devDependencies": {
     "@flamme-graphql/router": "workspace:*",
     "@jridgewell/trace-mapping": "0.3.31",
-    "@types/node": "22.20.2",
+    "@types/node": "26.6.12",
     "@vitejs/plugin-vue": "6.1.2",
     "vite": "8.3.4"
   }

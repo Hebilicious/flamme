@@ -22,7 +22,7 @@
     "@flamme-graphql/vite": "workspace:*",
     "@hebilicious/cssforge": "0.13.0",
     "@hebilicious/cssforge-unplugin": "0.1.6",
-    "@types/node": "22.20.2",
+    "@types/node": "26.6.12",
     "@vitejs/plugin-vue": "6.1.2",
     "@vue/content-mapper": "4.0.0-alpha.15",
     "cf": "1.2.0",
