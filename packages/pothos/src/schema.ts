@@ -284,15 +284,23 @@ export async function writeFlammeSchema(
   } catch {
     previous = null;
   }
+  const isAborted = (): boolean => options.signal?.aborted === true;
   const changed = previous === null || sha256Hex(previous) !== hash;
-  if (!changed || options.check === true) {
+  if (!changed || options.check === true || isAborted()) {
     return { path: absPath, written: false, changed, hash, sdl };
   }
   const parent = dirname(absPath);
   await mkdir(parent, { recursive: true });
+  if (isAborted()) {
+    return { path: absPath, written: false, changed, hash, sdl };
+  }
   const tempPath = `${absPath}.flamme-${String(process.pid)}-${randomBytes(6).toString('hex')}.tmp`;
   try {
     await writeFile(tempPath, sdl, 'utf8');
+    if (isAborted()) {
+      await unlink(tempPath);
+      return { path: absPath, written: false, changed, hash, sdl };
+    }
     await rename(tempPath, absPath);
   } catch (error) {
     try {
