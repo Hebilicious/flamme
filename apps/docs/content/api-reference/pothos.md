@@ -2,7 +2,7 @@
 slug: "pothos"
 package: "@flamme-graphql/pothos"
 subpaths: "@flamme-graphql/pothos/vite"
-exports: 18
+exports: 17
 summary: "Pothos GraphQL plugin (`FlammePlugin`) for declaring cache keys, embedded `merge`, `resolveQuery`, and scalar TS types alongside schema builders, plus deterministic `@key`-preserving SDL printing and hash-gated writes."
 ---
 
@@ -77,16 +77,6 @@ function writeFlammeSchemaSync(
 interface ExtractedFlammeConfig {
   readonly types: Readonly<Record<string, FlammeTypeOptions>>;
   readonly scalars: Readonly<Record<string, FlammeScalarOptions>>;
-}
-```
-
-### `FlammePluginOptions (@flamme-graphql/pothos)`
-
-`interface` · `src/types.ts`
-
-```ts
-interface FlammePluginOptions {
-  readonly defaultKeys?: readonly string[];
 }
 ```
 
