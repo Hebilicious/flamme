@@ -327,8 +327,8 @@ async function fromSchemaObject(
 
 /**
  * Prints an executable `GraphQLSchema` to SDL while preserving `@key` directives carried on
- * `type.extensions.flamme.keys` (from `@flamme-graphql/pothos`), `type.extensions.directives`,
- * or `type.astNode.directives`, which `graphql`'s `printSchema` otherwise drops.
+ * `type.extensions.flamme.keys` (from `@flamme-graphql/pothos`), which `graphql`'s `printSchema`
+ * otherwise drops.
  */
 function printSchemaPreservingKeys(
   schema: GraphQLSchema,
@@ -367,89 +367,17 @@ function printSchemaPreservingKeys(
 }
 
 function extractKeysFromGraphQLType(type: unknown): readonly string[] | undefined {
-  if (!isRecord(type)) {
+  if (!isRecord(type) || !isRecord(type['extensions'])) {
     return undefined;
   }
-  const extensions = type['extensions'];
-  if (isRecord(extensions)) {
-    const flamme = extensions['flamme'];
-    if (isRecord(flamme) && Array.isArray(flamme['keys'])) {
-      const keys = flamme['keys'].filter(
-        (entry): entry is string => typeof entry === 'string' && entry !== '__typename',
-      );
-      if (keys.length > 0) {
-        return keys;
-      }
-    }
-    const directives = extensions['directives'];
-    if (isRecord(directives)) {
-      const keyDirective = directives['key'];
-      const parsed = parseDirectiveFieldsArg(keyDirective);
-      if (parsed !== undefined) {
-        return parsed;
-      }
-    }
-  }
-  const astNode = type['astNode'];
-  if (isRecord(astNode) && Array.isArray(astNode['directives'])) {
-    for (const directive of astNode['directives']) {
-      if (
-        !isRecord(directive) ||
-        !isRecord(directive['name']) ||
-        directive['name']['value'] !== 'key'
-      ) {
-        continue;
-      }
-      if (!Array.isArray(directive['arguments'])) {
-        continue;
-      }
-      for (const arg of directive['arguments']) {
-        if (!isRecord(arg) || !isRecord(arg['name']) || arg['name']['value'] !== 'fields') {
-          continue;
-        }
-        const value = arg['value'];
-        if (isRecord(value) && value['kind'] === 'ListValue' && Array.isArray(value['values'])) {
-          const keys = value['values']
-            .filter(
-              (entry): entry is Record<string, unknown> =>
-                isRecord(entry) && typeof entry['value'] === 'string',
-            )
-            .map((entry) => String(entry['value']));
-          if (keys.length > 0) {
-            return keys;
-          }
-        }
-        if (
-          isRecord(value) &&
-          value['kind'] === 'StringValue' &&
-          typeof value['value'] === 'string'
-        ) {
-          const keys = value['value'].split(/[\s,]+/u).filter((entry) => entry.length > 0);
-          if (keys.length > 0) {
-            return keys;
-          }
-        }
-      }
-    }
-  }
-  return undefined;
-}
-
-function parseDirectiveFieldsArg(value: unknown): readonly string[] | undefined {
-  const entry = Array.isArray(value) ? value[0] : value;
-  if (!isRecord(entry)) {
+  const flamme = type['extensions']['flamme'];
+  if (!isRecord(flamme) || !Array.isArray(flamme['keys'])) {
     return undefined;
   }
-  const fields = entry['fields'];
-  if (Array.isArray(fields)) {
-    const keys = fields.filter((item): item is string => typeof item === 'string');
-    return keys.length > 0 ? keys : undefined;
-  }
-  if (typeof fields === 'string') {
-    const keys = fields.split(/[\s,]+/u).filter((item) => item.length > 0);
-    return keys.length > 0 ? keys : undefined;
-  }
-  return undefined;
+  const keys = flamme['keys'].filter(
+    (entry): entry is string => typeof entry === 'string' && entry !== '__typename',
+  );
+  return keys.length > 0 ? keys : undefined;
 }
 
 async function fromIntrospection(

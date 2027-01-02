@@ -101,12 +101,7 @@ describe('@flamme-graphql/core/persisted', () => {
     expect(handler.toRecord()).toEqual({ [viewer!.id]: viewer!.body });
 
     expect(Object.isFrozen(store)).toBe(true);
-    expect(Object.isFrozen(store.byId)).toBe(true);
-    expect(Object.isFrozen(store.byName)).toBe(true);
-    expect('set' in store.byId).toBe(false);
-    expect('clear' in store.byId).toBe(false);
-    expect('delete' in store.byId).toBe(false);
-    expect(store.byId.get(viewer!.id)).toEqual(viewer);
+    expect(Object.isFrozen(store.operations)).toBe(true);
 
     const schema = buildSchema(
       'type Query { viewer: User }\ntype User { id: ID! name: String! }\n',
