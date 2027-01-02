@@ -820,35 +820,12 @@ function detectContextualFlammeOptions(
   let foundClients = false;
   const visitedFlammeInits = new Set<unknown>();
 
-  const visitFunction = (
-    fnNode: Record<string, unknown>,
-    bodyInFlammeCall: boolean,
+  const visit = (
+    node: unknown,
+    inFlammeCall: boolean,
     scope: LexicalScope | undefined,
+    inClientsMap: boolean = false,
   ): void => {
-    const rawParams = Reflect.get(fnNode, 'params');
-    const params = Array.isArray(rawParams) ? rawParams : [];
-    const paramScope: LexicalScope = { parent: scope, bindings: new Map() };
-    for (const param of params) {
-      recordPatternNames(param, paramScope.bindings);
-    }
-    for (const param of params) {
-      visit(param, false, paramScope);
-    }
-    const body = Reflect.get(fnNode, 'body');
-    const isBlockBody = isAstObject(body) && astType(body) === 'BlockStatement';
-    const rawBody = isBlockBody ? Reflect.get(body, 'body') : undefined;
-    const bodyStmts = Array.isArray(rawBody) ? rawBody : [];
-    const bodyScope = createScopeForStatements(bodyStmts, paramScope, true);
-    if (isBlockBody) {
-      for (const stmt of bodyStmts) {
-        visit(stmt, bodyInFlammeCall, bodyScope);
-      }
-    } else {
-      visit(body, bodyInFlammeCall, bodyScope);
-    }
-  };
-
-  const visit = (node: unknown, inFlammeCall: boolean, scope: LexicalScope | undefined): void => {
     if ((foundLocal || !needLocal) && (foundClients || !needMultiClient)) {
       return;
     }
@@ -869,7 +846,27 @@ function detectContextualFlammeOptions(
       return;
     }
     if (FUNCTION_NODE_TYPES.has(type)) {
-      visitFunction(node, false, scope);
+      const rawParams = Reflect.get(node, 'params');
+      const params = Array.isArray(rawParams) ? rawParams : [];
+      const paramScope: LexicalScope = { parent: scope, bindings: new Map() };
+      for (const param of params) {
+        recordPatternNames(param, paramScope.bindings);
+      }
+      for (const param of params) {
+        visit(param, false, paramScope);
+      }
+      const body = Reflect.get(node, 'body');
+      const isBlockBody = isAstObject(body) && astType(body) === 'BlockStatement';
+      const rawBody = isBlockBody ? Reflect.get(body, 'body') : undefined;
+      const bodyStmts = Array.isArray(rawBody) ? rawBody : [];
+      const bodyScope = createScopeForStatements(bodyStmts, paramScope, true);
+      if (isBlockBody) {
+        for (const stmt of bodyStmts) {
+          visit(stmt, inFlammeCall, bodyScope);
+        }
+      } else {
+        visit(body, inFlammeCall, bodyScope);
+      }
       return;
     }
     if (type === 'BlockStatement') {
@@ -884,19 +881,7 @@ function detectContextualFlammeOptions(
     if (type === 'CallExpression') {
       const isSetup = isFlammeSetupCall(node);
       const callIsFlamme = inFlammeCall || isSetup;
-      const callee = Reflect.get(node, 'callee');
-      const unwrappedCallee = unwrapExpression(callee);
-      const calleeType = astType(unwrappedCallee);
-      if (
-        inFlammeCall &&
-        isAstObject(unwrappedCallee) &&
-        calleeType !== undefined &&
-        FUNCTION_NODE_TYPES.has(calleeType)
-      ) {
-        visitFunction(unwrappedCallee, true, scope);
-      } else {
-        visit(callee, inFlammeCall, scope);
-      }
+      visit(Reflect.get(node, 'callee'), inFlammeCall, scope);
       const args = Reflect.get(node, 'arguments');
       if (Array.isArray(args)) {
         for (const arg of args) {
@@ -926,31 +911,38 @@ function detectContextualFlammeOptions(
       const props = Reflect.get(node, 'properties');
       if (Array.isArray(props)) {
         let hasSiblingKey = false;
-        for (const entry of props) {
-          if (
-            isAstObject(entry) &&
-            astType(entry) === 'Property' &&
-            Reflect.get(entry, 'kind') === 'init'
-          ) {
-            const name = staticPropertyName(entry);
-            if (name !== undefined && FLAMME_OPTION_SIBLING_KEYS.has(name)) {
-              hasSiblingKey = true;
-              break;
+        if (!inClientsMap) {
+          for (const entry of props) {
+            if (
+              isAstObject(entry) &&
+              astType(entry) === 'Property' &&
+              Reflect.get(entry, 'kind') === 'init'
+            ) {
+              const name = staticPropertyName(entry);
+              if (name !== undefined && FLAMME_OPTION_SIBLING_KEYS.has(name)) {
+                hasSiblingKey = true;
+                break;
+              }
             }
           }
         }
-        const allowObject = inFlammeCall || hasSiblingKey;
-        if (allowObject) {
-          for (const entry of props) {
-            if (
-              !isAstObject(entry) ||
-              astType(entry) !== 'Property' ||
-              Reflect.get(entry, 'kind') !== 'init'
-            ) {
-              continue;
-            }
-            const name = staticPropertyName(entry);
-            const value = Reflect.get(entry, 'value');
+        const allowObject = !inClientsMap && (inFlammeCall || hasSiblingKey);
+        for (const entry of props) {
+          if (!isAstObject(entry)) {
+            continue;
+          }
+          const entryType = astType(entry);
+          if (entryType === 'SpreadElement') {
+            visit(Reflect.get(entry, 'argument'), inFlammeCall, scope, inClientsMap);
+            continue;
+          }
+          if (entryType !== 'Property' || Reflect.get(entry, 'kind') !== 'init') {
+            visit(entry, false, scope);
+            continue;
+          }
+          const name = staticPropertyName(entry);
+          const value = Reflect.get(entry, 'value');
+          if (allowObject) {
             if (needLocal && !foundLocal && name === 'local' && isNonTrivialLocalValue(value)) {
               foundLocal = true;
             }
@@ -963,10 +955,18 @@ function detectContextualFlammeOptions(
               foundClients = true;
             }
           }
+          if (inClientsMap) {
+            visit(value, true, scope);
+          } else if (allowObject && name === 'clients') {
+            visit(value, true, scope, true);
+          } else {
+            visit(value, false, scope);
+          }
         }
       }
+      return;
     }
-    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope));
+    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope, inClientsMap));
   };
 
   visit(parsed.program, false, undefined);

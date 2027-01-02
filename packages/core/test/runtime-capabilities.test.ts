@@ -580,6 +580,26 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
     );
 
     await withTempProject(
+      'flamme-flm321-mapped-factory-',
+      {
+        'schema.graphql': BASE_SCHEMA,
+        'src/mapped-local.ts': [
+          "import { createFlamme } from '@flamme-graphql/vue';",
+          'declare const store: unknown;',
+          'export const app = createFlamme([store].map((local) => ({ local }))[0]!);',
+        ].join('\n'),
+      },
+      async (dir) => {
+        const config = resolveConfig(
+          { schemaPath: './schema.graphql', include: ['src/**/*.ts'] },
+          dir,
+        );
+        const scanned = await scanProjectRuntimeCapabilities(config);
+        expect(scanned.local).toBe(true);
+      },
+    );
+
+    await withTempProject(
       'flamme-flm321-explicit-symbols-',
       {
         'schema.graphql': BASE_SCHEMA,
