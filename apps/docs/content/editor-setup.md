@@ -8,7 +8,7 @@ slug: "editor-setup"
 
 # Editor setup and LSP
 
-Flamme provides two editor layers backed by the same native Rust compiler:
+Flamme provides two editor layers backed by the same native Rust compiler (see [Compatibility](/compatibility#choose-your-stack) to pick between TypeScript 7.1 content mappers and Volar):
 
 | Layer                      | Package                                                  | Capabilities                                                                                                               |
 | -------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
