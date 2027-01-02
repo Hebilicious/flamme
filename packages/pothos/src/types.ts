@@ -36,12 +36,6 @@ export interface FlammeScalarOptions {
   readonly default?: boolean;
 }
 
-/** Builder-level options for `FlammePlugin`. */
-export interface FlammePluginOptions {
-  /** Default cache key fields assumed when a type omits explicit `flamme.keys`. */
-  readonly defaultKeys?: readonly string[];
-}
-
 /** Normalized Flamme metadata recorded on `schema.extensions.flamme`. */
 export interface FlammeSchemaMetadata {
   readonly types: Readonly<Record<string, FlammeTypeOptions>>;
