@@ -1,0 +1,31 @@
+$schema: 'https://titon.dev/schemas/project.json'
+
+layer: 'library'
+language: 'typescript'
+tags: ['typescript', 'library']
+
+tasks:
+  test:
+    deps:
+      - 'core:native'
+      - 'core:build'
+    inputs:
+      - '@group(sources)'
+      - '@group(tests)'
+      - '@group(configs)'
+      - '/vitest.config.ts'
+      - '/packages/core/src/**/*'
+      - '/packages/vite/src/**/*'
+    options:
+      mergeArgs: 'replace'
+    args:
+      [
+        'run',
+        '--root',
+        '../..',
+        '--coverage',
+        '--project',
+        'pothos',
+        '--coverage.include=packages/pothos/src/**/*.ts',
+        '--coverage.reportsDirectory=coverage/pothos',
+      ]

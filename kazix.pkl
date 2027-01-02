@@ -73,6 +73,7 @@ packages {
   ["effect"] = (module.npmPackage("packages/effect")) {
     dependsOn { "runtime" }
   }
+  ["pothos"] = module.npmPackage("packages/pothos")
   ["tooling"] = module.toolingPackage(new Listing {
     ".agents/**"
     ".claude/**"

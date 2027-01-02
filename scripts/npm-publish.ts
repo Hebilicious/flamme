@@ -41,6 +41,7 @@ const PUBLISH_TARGETS: readonly PublishTarget[] = [
   { dir: 'packages/content-mapper' },
   { dir: 'packages/nuxt' },
   { dir: 'packages/effect' },
+  { dir: 'packages/pothos' },
 ];
 
 function readPackageVersion(target: PublishTarget): PackageVersion {

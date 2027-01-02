@@ -30,6 +30,7 @@ const RULES: readonly (readonly [RegExp, readonly Gate[]])[] = [
   [/^Cargo\.(toml|lock)$/u, GATES],
   [/^rust-toolchain\.toml$/u, GATES],
   [/^packages\/effect\//u, ['packages', 'docs']],
+  [/^packages\/pothos\//u, ['packages', 'docs']],
   [/^packages\/nuxt\//u, ['packages', 'docs', 'apps']],
   [/^packages\//u, ['packages', 'docs', 'apps', 'benchmarks']],
   [/^scripts\/check-npm-install\.ts$/u, ['packages']],

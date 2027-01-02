@@ -840,6 +840,30 @@ importers:
         specifier: 5.7.6
         version: 5.7.6(@vue/compiler-sfc@3.5.44)(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.64.8)(vite@8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1))(vue@3.6.0-rc.20(typescript@7.1.2))
 
+  packages/pothos:
+    devDependencies:
+      '@flamme-graphql/core':
+        specifier: workspace:*
+        version: link:../core
+      '@pothos/core':
+        specifier: 4.18.2
+        version: 4.18.2(graphql@16.15.0)
+      '@pothos/plugin-errors':
+        specifier: 4.9.4
+        version: 4.9.4(@pothos/core@4.18.2(graphql@16.15.0))(graphql@16.15.0)
+      '@pothos/plugin-relay':
+        specifier: 4.9.1
+        version: 4.9.1(@pothos/core@4.18.2(graphql@16.15.0))(graphql@16.15.0)
+      '@types/node':
+        specifier: 22.20.2
+        version: 22.20.2
+      graphql:
+        specifier: 16.15.0
+        version: 16.15.0
+      vite:
+        specifier: 8.3.4
+        version: 8.3.4(@types/node@22.20.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
+
   packages/router:
     dependencies:
       '@flamme-graphql/core':
@@ -3373,6 +3397,23 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@pothos/core@4.18.2':
+    resolution: {integrity: sha512-eju80E+NDbCBlN6jW9rcaKWqSerqT0ahg+GRaMlEU5Mxe/7qRQB/fUUt8kFLD/XEMPpOZxxKNr5p5asyn/iaYw==}
+    peerDependencies:
+      graphql: ^16.10.0 || ^17.0.0
+
+  '@pothos/plugin-errors@4.9.4':
+    resolution: {integrity: sha512-uhOclALxu1Jd292bH1z/9pKoVFWLKb4jMEX3cwj1nXTZ3oqQE7WuGZBtydHrpnLN7BFZ/s3NylUlcKoAMnd9oQ==}
+    peerDependencies:
+      '@pothos/core': '*'
+      graphql: ^16.10.0 || ^17.0.0
+
+  '@pothos/plugin-relay@4.9.1':
+    resolution: {integrity: sha512-GjoZ3RKE8piuCU5DunigQC4DKBZzJjXnEdBSTlzFFaPj4kDaVicSpTY2GYhA1SSn++4GbGg+/7m1mHFJ5vN+lw==}
+    peerDependencies:
+      '@pothos/core': '*'
+      graphql: ^16.10.0 || ^17.0.0
 
   '@redis/bloom@6.4.0':
     resolution: {integrity: sha512-haBv1OKeJoKxoAxwKEHPDKdoZaLIuWAKNr4VFRF2C3Rjjn7Ese5fijEW6295rMBIyddZfuIOcvH1aZ/yKzy8vQ==}
@@ -10384,6 +10425,20 @@ snapshots:
       supports-color: 10.2.2
 
   '@poppinss/exception@1.2.3': {}
+
+  '@pothos/core@4.18.2(graphql@16.15.0)':
+    dependencies:
+      graphql: 16.15.0
+
+  '@pothos/plugin-errors@4.9.4(@pothos/core@4.18.2(graphql@16.15.0))(graphql@16.15.0)':
+    dependencies:
+      '@pothos/core': 4.18.2(graphql@16.15.0)
+      graphql: 16.15.0
+
+  '@pothos/plugin-relay@4.9.1(@pothos/core@4.18.2(graphql@16.15.0))(graphql@16.15.0)':
+    dependencies:
+      '@pothos/core': 4.18.2(graphql@16.15.0)
+      graphql: 16.15.0
 
   '@redis/bloom@6.4.0(@redis/client@6.4.0)':
     dependencies:
