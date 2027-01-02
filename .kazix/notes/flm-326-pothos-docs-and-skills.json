@@ -1,0 +1,8 @@
+{
+  "summary": "Document Pothos integration guide, @flamme-graphql/pothos API reference, @flamme-graphql/core/persisted server setup, compatibility matrix, and regenerated downstream agent skills.",
+  "kind": "internal",
+  "changes": {
+    "tooling": "patch",
+    "core": "patch"
+  }
+}
