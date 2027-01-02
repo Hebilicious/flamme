@@ -96,7 +96,7 @@ tasks:
     options:
       cache: false
   build-packages:
-    description: 'Build all 10 publishable @flamme-graphql/* JavaScript/TypeScript packages.'
+    description: 'Build all 11 publishable @flamme-graphql/* JavaScript/TypeScript packages.'
     command: 'noop'
     deps:
       - 'runtime:build'
@@ -109,6 +109,7 @@ tasks:
       - 'content-mapper:build'
       - 'nuxt:build'
       - 'effect:build'
+      - 'pothos:build'
   npm-install-staged:
     description: 'Build all publishable packages and verify packed tarballs against already-staged native platform modules.'
     command: 'node'

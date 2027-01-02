@@ -35,6 +35,8 @@
       "@flamme-graphql/vue/testing": ["./packages/vue/src/testing.ts"],
       "@flamme-graphql/effect/vue": ["./packages/effect/src/vue/index.ts"],
       "@flamme-graphql/effect": ["./packages/effect/src/index.ts"],
+      "@flamme-graphql/pothos/vite": ["./packages/pothos/src/vite.ts"],
+      "@flamme-graphql/pothos": ["./packages/pothos/src/index.ts"],
       "@flamme-graphql/vite": ["./packages/vite/src/index.ts"],
       "@flamme-graphql/cli": ["./packages/cli/src/index.ts"],
       "@flamme-graphql/router": ["./packages/router/src/index.ts"],

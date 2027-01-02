@@ -32,6 +32,7 @@ const PUBLISHED_PACKAGES = [
   { name: '@flamme-graphql/content-mapper', dir: 'packages/content-mapper' },
   { name: '@flamme-graphql/nuxt', dir: 'packages/nuxt' },
   { name: '@flamme-graphql/effect', dir: 'packages/effect' },
+  { name: '@flamme-graphql/pothos', dir: 'packages/pothos' },
 ] as const;
 
 /** Specifiers whose transitive upstream Nuxt types (`@nuxt/schema`, `unplugin`, `h3`) require `skipLibCheck: true`. */
@@ -317,6 +318,7 @@ try {
     graphql: installedVersion('packages/local', 'graphql'),
     effect: installedVersion('packages/effect', 'effect'),
     '@effect/atom-vue': installedVersion('packages/effect', '@effect/atom-vue'),
+    '@pothos/core': installedVersion('packages/pothos', '@pothos/core'),
     '@envelop/core': installedVersion('packages/local', '@envelop/core'),
     nuxt: installedVersion('packages/nuxt', 'nuxt'),
   };
@@ -547,6 +549,9 @@ try {
     "import { cliVersion, flamme as flammeCli } from '@flamme-graphql/cli';",
     "import { flammeLayer, query } from '@flamme-graphql/effect';",
     "import { createFlammeAtoms } from '@flamme-graphql/effect/vue';",
+    "import SchemaBuilder from '@pothos/core';",
+    "import FlammePlugin, { extractFlammeConfig, printFlammeSchema } from '@flamme-graphql/pothos';",
+    "import { flammePothosSchema } from '@flamme-graphql/pothos/vite';",
     "import { verifyTarballObservers } from './observer-check.ts';",
     '',
     'const observedEvents = await verifyTarballObservers();',
@@ -572,6 +577,17 @@ try {
     '});',
     "if (!introspected.sdl.includes('type Query') || !introspected.sdl.includes('ping: String!')) {",
     "  throw new Error('Introspection JSON smoke assertion failed');",
+    '}',
+    'const pothosBuilder = new SchemaBuilder({ plugins: [FlammePlugin] });',
+    'const pothosArticle = pothosBuilder.objectRef<{ readonly slug: string }>("Article");',
+    'pothosBuilder.objectType(pothosArticle, { flamme: { keys: ["slug"] }, fields: (t) => ({ slug: t.exposeString("slug") }) });',
+    'pothosBuilder.queryType({ fields: (t) => ({ article: t.field({ type: pothosArticle, resolve: () => ({ slug: "hello" }) }) }) });',
+    'const pothosSchema = pothosBuilder.toSchema();',
+    'const pothosSdl = printFlammeSchema(pothosSchema);',
+    'const pothosConfig = extractFlammeConfig(pothosSchema);',
+    'const pothosVitePlugin = flammePothosSchema({ schema: pothosSchema });',
+    'if (!pothosSdl.includes(\'@key(fields: ["slug"])\') || pothosConfig.types.Article?.keys?.[0] !== "slug" || pothosVitePlugin.name !== "vite:flamme-pothos-schema") {',
+    "  throw new Error('Pothos smoke assertion failed');",
     '}',
     'const plugins = flamme();',
     'const version = cliVersion();',

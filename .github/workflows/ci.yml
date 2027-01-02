@@ -88,6 +88,7 @@ jobs:
           cli:lint cli:typecheck cli:test cli:build
           nuxt:lint nuxt:typecheck nuxt:test nuxt:build
           effect:lint effect:typecheck effect:test effect:build
+          pothos:lint pothos:typecheck pothos:test pothos:build
           root:npm-install
           --concurrency 1
 

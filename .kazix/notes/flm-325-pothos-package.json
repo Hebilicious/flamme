@@ -1,0 +1,8 @@
+{
+  "summary": "Add @flamme-graphql/pothos with FlammePlugin (flamme type/scalar metadata and build-time validation), deterministic @key-preserving printFlammeSchema and hash-gated atomic writeFlammeSchema, extractFlammeConfig, and @flamme-graphql/pothos/vite dev sync plugin.",
+  "kind": "feature",
+  "changes": {
+    "pothos": "minor",
+    "tooling": "patch"
+  }
+}

@@ -182,6 +182,7 @@ provide the `npm trust` subcommand. Configure and verify Trusted Publishers on
   - `@flamme-graphql/cli`
   - `@flamme-graphql/nuxt`
   - `@flamme-graphql/effect`
+  - `@flamme-graphql/pothos`
 - If running an npm 11+ CLI that supports `npm trust`, the CLI equivalents are
   `npm-totp exec -- npm trust list <package>` and
   `npm-totp exec -- npm trust github <package> --repo Hebilicious/flamme --file release.yml --allow-publish --yes`.

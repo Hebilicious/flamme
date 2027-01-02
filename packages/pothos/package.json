@@ -1,0 +1,64 @@
+{
+  "name": "@flamme-graphql/pothos",
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Pothos GraphQL plugin and deterministic schema sync utilities for Flamme.",
+  "license": "MIT",
+  "homepage": "https://github.com/Hebilicious/flamme#readme",
+  "bugs": {
+    "url": "https://github.com/Hebilicious/flamme/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Hebilicious/flamme.git",
+    "directory": "packages/pothos"
+  },
+  "keywords": [
+    "flamme",
+    "graphql",
+    "pothos",
+    "vue",
+    "vite",
+    "schema"
+  ],
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "@pothos/core": "^4.0.0",
+    "graphql": "^16.0.0 || ^17.0.0",
+    "vite": "^7.0.0 || ^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@flamme-graphql/core": "workspace:*",
+    "@pothos/core": "4.18.2",
+    "@pothos/plugin-errors": "4.9.4",
+    "@pothos/plugin-relay": "4.9.1",
+    "@types/node": "22.20.2",
+    "graphql": "16.15.0",
+    "vite": "8.3.4"
+  }
+}

@@ -22,6 +22,7 @@ const COVERAGE_EXCLUDE = ['**/main.ts'];
  * gives the suite the one copy a deployed server has.
  */
 const nodeGraphql = createRequire(fromRoot('./packages/local/package.json')).resolve('graphql');
+const pothosGraphql = createRequire(fromRoot('./packages/pothos/package.json')).resolve('graphql');
 
 /**
  * Declares one vitest project per workspace package. `coverage` is a root-only
@@ -48,7 +49,9 @@ const project = (
   extends: true,
   ...(name === 'local'
     ? { resolve: { alias: [{ find: /^graphql$/, replacement: nodeGraphql }] } }
-    : {}),
+    : name === 'pothos'
+      ? { resolve: { alias: [{ find: /^graphql$/, replacement: pothosGraphql }] } }
+      : {}),
   test: {
     name,
     environment,
@@ -108,6 +111,8 @@ export default defineConfig({
       '@flamme-graphql/vue': fromRoot('./packages/vue/src/index.ts'),
       '@flamme-graphql/effect/vue': fromRoot('./packages/effect/src/vue/index.ts'),
       '@flamme-graphql/effect': fromRoot('./packages/effect/src/index.ts'),
+      '@flamme-graphql/pothos/vite': fromRoot('./packages/pothos/src/vite.ts'),
+      '@flamme-graphql/pothos': fromRoot('./packages/pothos/src/index.ts'),
       '@flamme-graphql/vite': fromRoot('./packages/vite/src/index.ts'),
       '@flamme-graphql/cli': fromRoot('./packages/cli/src/index.ts'),
       '@flamme-graphql/router/auto': fromRoot('./packages/router/src/auto.ts'),
@@ -129,6 +134,7 @@ export default defineConfig({
       project('vue', 'packages/vue', 'jsdom'),
       vueVaporProject,
       project('effect', 'packages/effect', 'node'),
+      project('pothos', 'packages/pothos', 'node'),
       project('vite', 'packages/vite', 'node'),
       project('router', 'packages/router', 'node'),
       project('local', 'packages/local', 'jsdom'),
