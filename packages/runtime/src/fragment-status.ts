@@ -16,12 +16,24 @@ import type {
   Variables,
 } from './artifact.js';
 import type { Cache } from './cache.js';
+import { cacheCapabilitiesOf } from './capabilities.js';
 import type { GraphQLResponseError } from './client.js';
 import { isDeferActive, isIncluded, whenSatisfied } from './directives.js';
 import { evaluateKey, isRecord } from './cache/keys.js';
 import { evaluateArguments, spreadVariables } from './cache/read.js';
 import { ROOT_RECORD } from './reader.js';
 import { stableStringify } from './requests.js';
+
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENT_ALIASES: boolean | undefined;
+declare const FLAMME_CAP_ABSTRACT: boolean | undefined;
+
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_FRAGMENT_ALIASES: boolean =
+  typeof FLAMME_CAP_FRAGMENT_ALIASES === 'undefined' || FLAMME_CAP_FRAGMENT_ALIASES;
+const CAP_ABSTRACT: boolean = typeof FLAMME_CAP_ABSTRACT === 'undefined' || FLAMME_CAP_ABSTRACT;
 
 /** Reactive status exposed to `useFragment` for one `(parent, fragment, variables)` target. */
 export interface FragmentStatus {
@@ -159,14 +171,16 @@ export class FragmentStatusTracker {
         hasData: outcome.hasData,
         errors: fallbackAttributed.length === 0 ? null : Object.freeze([...fallbackAttributed]),
       });
-      for (const path of entry.paths) {
-        const attributed = attributeFragmentErrors(errors, path, outcome.hasData, undefined);
-        this.#settledByPath.set(`${key}\0${pathKeyOf(path)}`, {
-          requestId,
-          path,
-          hasData: outcome.hasData,
-          errors: attributed.length === 0 ? null : Object.freeze([...attributed]),
-        });
+      if (CAP_DEFER) {
+        for (const path of entry.paths) {
+          const attributed = attributeFragmentErrors(errors, path, outcome.hasData, undefined);
+          this.#settledByPath.set(`${key}\0${pathKeyOf(path)}`, {
+            requestId,
+            path,
+            hasData: outcome.hasData,
+            errors: attributed.length === 0 ? null : Object.freeze([...attributed]),
+          });
+        }
       }
     }
 
@@ -184,7 +198,7 @@ export class FragmentStatusTracker {
     return this.#statusForKey(
       fragmentTargetKey(reference.parent, fragmentName, reference.variables),
       fragmentName,
-      reference.deferredOccurrence?.path,
+      CAP_DEFER ? reference.deferredOccurrence?.path : undefined,
       cache,
     );
   }
@@ -197,7 +211,7 @@ export class FragmentStatusTracker {
     cache?: Cache,
   ): () => void {
     const key = fragmentTargetKey(reference.parent, fragmentName, reference.variables);
-    const occurrencePath = reference.deferredOccurrence?.path;
+    const occurrencePath = CAP_DEFER ? reference.deferredOccurrence?.path : undefined;
     const notify = (): void => {
       listener(this.#statusForKey(key, fragmentName, occurrencePath, cache));
     };
@@ -247,7 +261,7 @@ export class FragmentStatusTracker {
       }
     }
     const settled =
-      occurrencePath !== undefined
+      CAP_DEFER && occurrencePath !== undefined
         ? (this.#settledByPath.get(`${key}\0${pathKeyOf(occurrencePath)}`) ??
           this.#settled.get(key))
         : this.#settled.get(key);
@@ -316,7 +330,7 @@ function walkCovered(
       if (!isIncluded(spread, variables)) {
         continue;
       }
-      if (spread.defer?.client === true && isDeferActive(spread.defer, variables)) {
+      if (CAP_DEFER && spread.defer?.client === true && isDeferActive(spread.defer, variables)) {
         continue;
       }
       const boundVars = evaluateArguments(spread.arguments, variables, spread.defaults);
@@ -341,7 +355,7 @@ function walkCovered(
     }
   }
 
-  const aliases = selection.fragmentAliases;
+  const aliases = CAP_FRAGMENT_ALIASES ? selection.fragmentAliases : undefined;
   if (aliases !== undefined) {
     for (const alias in aliases) {
       if (!Object.hasOwn(aliases, alias)) {
@@ -373,11 +387,25 @@ function walkCovered(
       continue;
     }
     const fieldPath = [...path, name];
-    if (spec.list !== undefined && !spec.list.connection) {
-      const ids = cache.lists.knownIds(spec.list.name);
+    if (CAP_LISTS && spec.list !== undefined && !spec.list.connection) {
+      const listsCap = cacheCapabilitiesOf(cache).lists;
+      const ids =
+        listsCap === null
+          ? null
+          : listsCap.readKnownListIds(
+              {
+                storage: cache.storage,
+                listsIfLoaded: listsCap.getManagerIfLoaded({
+                  cache,
+                  markRecordsDirty: () => {},
+                  markDirty: () => [],
+                }),
+              },
+              spec.list.name,
+            );
       if (ids !== null) {
         for (let index = 0; index < ids.length; index += 1) {
-          walkLinked(cache, spec, ids[index]!, variables, [...fieldPath, index], visited, out);
+          walkValue(cache, spec, ids[index]!, true, variables, [...fieldPath, index], visited, out);
         }
       }
       continue;
@@ -387,84 +415,75 @@ function walkCovered(
     if (!resolved.found || resolved.value === null) {
       continue;
     }
-    if (Array.isArray(resolved.value)) {
-      for (let index = 0; index < resolved.value.length; index += 1) {
-        const entry = resolved.value[index];
-        if (typeof entry === 'string') {
-          walkLinked(cache, spec, entry, variables, [...fieldPath, index], visited, out);
-        } else if (isRecord(entry)) {
-          walkInlineLinks(cache, spec, entry, variables, [...fieldPath, index], visited, out);
-        }
-      }
-      continue;
-    }
-    if (resolved.link && typeof resolved.value === 'string') {
-      walkLinked(cache, spec, resolved.value, variables, fieldPath, visited, out);
-    } else if (!resolved.link && isRecord(resolved.value)) {
-      walkInlineLinks(cache, spec, resolved.value, variables, fieldPath, visited, out);
-    }
+    walkValue(cache, spec, resolved.value, resolved.link, variables, fieldPath, visited, out);
   }
 }
 
-function walkLinked(
+function walkValue(
   cache: Cache,
   spec: FieldSpec,
-  recordId: RecordId,
+  value: unknown,
+  isLink: boolean,
   variables: Variables,
   path: readonly (string | number)[],
   visited: Set<string>,
   out: CoveredTargetsMap,
 ): void {
-  if (spec.abstractFields !== undefined) {
-    const typename = cache.storage.get(recordId, '__typename');
-    if (typeof typename === 'string') {
-      const branch = spec.abstractFields[typename] ?? spec.abstractFields['%other'];
-      if (branch !== undefined) {
-        walkCovered(cache, branch, recordId, variables, path, visited, out);
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const item = value[index];
+      if (typeof item === 'string' || isRecord(item)) {
+        walkValue(
+          cache,
+          spec,
+          item,
+          typeof item === 'string',
+          variables,
+          [...path, index],
+          visited,
+          out,
+        );
       }
     }
-  }
-  if (spec.selection !== undefined) {
-    walkCovered(cache, spec.selection, recordId, variables, path, visited, out);
-  }
-}
-
-function walkInlineLinks(
-  cache: Cache,
-  spec: FieldSpec,
-  value: Readonly<Record<string, unknown>>,
-  variables: Variables,
-  path: readonly (string | number)[],
-  visited: Set<string>,
-  out: CoveredTargetsMap,
-): void {
-  const selection = spec.selection;
-  if (selection?.fields === undefined) {
     return;
   }
-  for (const [name, childSpec] of Object.entries(selection.fields)) {
-    if (!Object.hasOwn(value, name) || !isIncluded(childSpec, variables)) {
-      continue;
+  if (isLink && typeof value === 'string') {
+    if (CAP_ABSTRACT && spec.abstractFields !== undefined) {
+      const typename = cache.storage.get(value, '__typename');
+      if (typeof typename === 'string') {
+        const branch = spec.abstractFields[typename] ?? spec.abstractFields['%other'];
+        if (branch !== undefined) {
+          walkCovered(cache, branch, value, variables, path, visited, out);
+        }
+      }
     }
-    if (childSpec.selection === undefined && childSpec.abstractFields === undefined) {
+    if (spec.selection !== undefined) {
+      walkCovered(cache, spec.selection, value, variables, path, visited, out);
+    }
+    return;
+  }
+  if (!isRecord(value) || spec.selection?.fields === undefined) {
+    return;
+  }
+  for (const [name, childSpec] of Object.entries(spec.selection.fields)) {
+    if (
+      !Object.hasOwn(value, name) ||
+      !isIncluded(childSpec, variables) ||
+      (childSpec.selection === undefined && childSpec.abstractFields === undefined)
+    ) {
       continue;
     }
     const entry = value[name];
-    const childPath = [...path, name];
-    if (typeof entry === 'string') {
-      walkLinked(cache, childSpec, entry, variables, childPath, visited, out);
-    } else if (Array.isArray(entry)) {
-      for (let index = 0; index < entry.length; index += 1) {
-        const item = entry[index];
-        if (typeof item === 'string') {
-          walkLinked(cache, childSpec, item, variables, [...childPath, index], visited, out);
-        } else if (isRecord(item)) {
-          walkInlineLinks(cache, childSpec, item, variables, [...childPath, index], visited, out);
-        }
-      }
-    } else if (isRecord(entry)) {
-      walkInlineLinks(cache, childSpec, entry, variables, childPath, visited, out);
-    }
+    walkValue(
+      cache,
+      childSpec,
+      entry,
+      typeof entry === 'string',
+      variables,
+      [...path, name],
+      visited,
+      out,
+    );
   }
 }
 
@@ -534,7 +553,7 @@ function findFieldInSelection(
   if (direct !== undefined) {
     return direct;
   }
-  if (selection.abstractFields !== undefined) {
+  if (CAP_ABSTRACT && selection.abstractFields !== undefined) {
     for (const branch of Object.values(selection.abstractFields)) {
       const found = branch.fields?.[name];
       if (found !== undefined) {

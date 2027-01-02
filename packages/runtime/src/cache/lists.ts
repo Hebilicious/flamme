@@ -40,7 +40,7 @@ import {
   listNameOf,
   listRecordId,
 } from './list-keys.js';
-import type { InMemoryStorage } from './storage.js';
+import type { CoreStorage } from './core-storage.js';
 
 const LIST_BOUNDS_FIELD = 'bounds';
 
@@ -134,7 +134,7 @@ interface EdgeTarget {
 
 /** Named ordered id lists with six layer-scoped operations. */
 export class ListManager {
-  readonly #storage: InMemoryStorage;
+  readonly #storage: CoreStorage;
   readonly #onChange: ((refs: readonly FieldRef[]) => void) | undefined;
   readonly #onRecordsChanged: ((recordIds: readonly RecordId[]) => void) | undefined;
   readonly #onRegister: ((name: string) => void) | undefined;
@@ -156,7 +156,7 @@ export class ListManager {
    */
   readonly #filters = new Map<string, Readonly<Record<string, unknown>>>();
 
-  constructor(storage: InMemoryStorage, options: ListManagerOptions = {}) {
+  constructor(storage: CoreStorage, options: ListManagerOptions = {}) {
     this.#storage = storage;
     this.#onChange = options.onChange;
     this.#onRecordsChanged = options.onRecordsChanged;
@@ -1372,7 +1372,7 @@ function connectionEdges(site: ConnectionSite): {
 }
 
 /** `options.layer` or the top of the stack (§6.7: every operation takes an optional layer). */
-function layerOf(storage: InMemoryStorage, options?: { layer?: CacheLayer }): CacheLayer {
+function layerOf(storage: CoreStorage, options?: { layer?: CacheLayer }): CacheLayer {
   return options?.layer ?? storage.topLayer();
 }
 

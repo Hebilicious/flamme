@@ -12,6 +12,19 @@ import { isDeferActive, isIncluded, whenSatisfied } from './directives.js';
 import { evaluateKey, isRecord } from './cache/keys.js';
 import { nextSteps, spreadVariables } from './cache/read.js';
 
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_FRAGMENT_ALIASES: boolean | undefined;
+declare const FLAMME_CAP_ABSTRACT: boolean | undefined;
+
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+const CAP_FRAGMENT_ALIASES: boolean =
+  typeof FLAMME_CAP_FRAGMENT_ALIASES === 'undefined' || FLAMME_CAP_FRAGMENT_ALIASES;
+const CAP_ABSTRACT: boolean = typeof FLAMME_CAP_ABSTRACT === 'undefined' || FLAMME_CAP_ABSTRACT;
+
 /** Builds the synthetic error emitted when the server omits a requested field from `data`. */
 export function omittedFieldError(path: readonly (string | number)[]): GraphQLResponseError {
   const rendered = path.join('.');
@@ -48,328 +61,165 @@ export function detectPayloadOmissions(
   const seen = new Set<string>();
   const errors = existingErrors ?? [];
   const requireAbstractTypename = options?.requireAbstractTypename === true;
-  walkObject(
-    selection,
-    data,
-    variables,
-    [],
-    null,
-    errors,
-    fragments,
-    requireAbstractTypename,
-    seen,
-    omitted,
-  );
-  return omitted;
-}
 
-function recordOmission(
-  fieldPath: readonly (string | number)[],
-  existingErrors: readonly GraphQLResponseError[],
-  seen: Set<string>,
-  omitted: GraphQLResponseError[],
-): void {
-  if (coveredByError(existingErrors, fieldPath)) {
-    return;
-  }
-  const key = JSON.stringify(fieldPath);
-  if (!seen.has(key)) {
-    seen.add(key);
-    omitted.push(omittedFieldError(fieldPath));
-  }
-}
+  const recordOmission = (fieldPath: readonly (string | number)[]): void => {
+    if (coveredByError(errors, fieldPath)) {
+      return;
+    }
+    const key = JSON.stringify(fieldPath);
+    if (!seen.has(key)) {
+      seen.add(key);
+      omitted.push(omittedFieldError(fieldPath));
+    }
+  };
 
-function walkObject(
-  selection: SubscriptionSelection,
-  record: Readonly<Record<string, unknown>>,
-  variables: Variables,
-  path: readonly (string | number)[],
-  stepsFromConnection: number | null,
-  existingErrors: readonly GraphQLResponseError[],
-  fragments: ReadonlyMap<string, SubscriptionSelection> | undefined,
-  requireAbstractTypename: boolean,
-  seen: Set<string>,
-  omitted: GraphQLResponseError[],
-): void {
-  const fields = selection.fields;
-  if (fields !== undefined) {
-    for (const name in fields) {
-      if (!Object.hasOwn(fields, name)) {
-        continue;
+  const walkValue = (
+    spec: FieldSpec,
+    value: unknown,
+    vars: Variables,
+    path: readonly (string | number)[],
+    steps: number | null,
+  ): void => {
+    if (value === null || value === undefined) {
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (let index = 0; index < value.length; index += 1) {
+        walkValue(spec, value[index], vars, [...path, index], steps);
       }
-      const spec = fields[name]!;
-      if (name === '__typename' && spec.visible !== true) {
-        continue;
+      return;
+    }
+    if (!isRecord(value)) {
+      return;
+    }
+    const branches = CAP_ABSTRACT ? spec.abstractFields : undefined;
+    if (branches !== undefined) {
+      const typename = value['__typename'];
+      if (typeof typename === 'string') {
+        const branch = branches[typename] ?? branches['%other'];
+        if (branch !== undefined) {
+          if (spec.selection !== undefined) {
+            walkObject(spec.selection, value, vars, path, steps);
+          }
+          walkObject(branch, value, vars, path, steps);
+          return;
+        }
+      } else if (requireAbstractTypename) {
+        recordOmission([...path, '__typename']);
       }
-      if (!isIncluded(spec, variables)) {
-        continue;
-      }
-      if (
-        spec.defer !== undefined &&
-        spec.defer.kind === 'fragment' &&
-        isDeferActive(spec.defer, variables)
-      ) {
-        continue;
-      }
-      if (!Object.hasOwn(record, name)) {
+    }
+    if (spec.selection !== undefined) {
+      walkObject(spec.selection, value, vars, path, steps);
+    }
+  };
+
+  const walkObject = (
+    sel: SubscriptionSelection,
+    record: Readonly<Record<string, unknown>>,
+    vars: Variables,
+    path: readonly (string | number)[],
+    steps: number | null,
+  ): void => {
+    const fields = sel.fields;
+    if (fields !== undefined) {
+      for (const name in fields) {
+        if (!Object.hasOwn(fields, name)) {
+          continue;
+        }
+        const spec = fields[name]!;
+        if ((name === '__typename' && spec.visible !== true) || !isIncluded(spec, vars)) {
+          continue;
+        }
         if (
-          spec.visible !== true &&
-          stepsFromConnection === 1 &&
-          evaluateKey(spec.keyRaw, variables) === 'cursor'
+          CAP_DEFER &&
+          spec.defer !== undefined &&
+          spec.defer.kind === 'fragment' &&
+          isDeferActive(spec.defer, vars)
         ) {
           continue;
         }
-        recordOmission([...path, name], existingErrors, seen, omitted);
-        continue;
-      }
-      if (spec.selection === undefined && spec.abstractFields === undefined) {
-        continue;
-      }
-      const value = record[name];
-      if (value === null || value === undefined) {
-        continue;
-      }
-      const nextStep = nextSteps(stepsFromConnection, spec);
-      const fieldPath = [...path, name];
-      if (Array.isArray(value)) {
-        walkArray(
-          spec,
-          value,
-          variables,
-          fieldPath,
-          nextStep,
-          existingErrors,
-          fragments,
-          requireAbstractTypename,
-          seen,
-          omitted,
-        );
-        continue;
-      }
-      if (isRecord(value)) {
-        walkComposite(
-          spec,
-          value,
-          variables,
-          fieldPath,
-          nextStep,
-          existingErrors,
-          fragments,
-          requireAbstractTypename,
-          seen,
-          omitted,
-        );
-      }
-    }
-  }
-
-  const abstractBranches = selection.abstractFields;
-  if (abstractBranches !== undefined) {
-    const typename = record['__typename'];
-    if (typeof typename === 'string') {
-      const branch = abstractBranches[typename] ?? abstractBranches['%other'];
-      if (branch !== undefined) {
-        walkObject(
-          branch,
-          record,
-          variables,
-          path,
-          stepsFromConnection,
-          existingErrors,
-          fragments,
-          requireAbstractTypename,
-          seen,
-          omitted,
-        );
-      }
-    } else if (requireAbstractTypename) {
-      recordOmission([...path, '__typename'], existingErrors, seen, omitted);
-    }
-  }
-
-  if (fragments === undefined) {
-    return;
-  }
-
-  const spreads = selection.fragments;
-  if (spreads !== undefined) {
-    for (const name in spreads) {
-      if (!Object.hasOwn(spreads, name)) {
-        continue;
-      }
-      const spread = spreads[name]!;
-      if (spread.when !== undefined && !whenSatisfied(spread.when, variables)) {
-        continue;
-      }
-      if (!isIncluded(spread, variables)) {
-        continue;
-      }
-      if (spread.defer !== undefined && isDeferActive(spread.defer, variables)) {
-        continue;
-      }
-      const fragment = fragments.get(name);
-      if (fragment === undefined) {
-        continue;
-      }
-      walkObject(
-        fragment,
-        record,
-        spreadVariables(variables, spread),
-        path,
-        stepsFromConnection,
-        existingErrors,
-        fragments,
-        requireAbstractTypename,
-        seen,
-        omitted,
-      );
-    }
-  }
-
-  const aliases = selection.fragmentAliases;
-  if (aliases !== undefined) {
-    for (const alias in aliases) {
-      if (!Object.hasOwn(aliases, alias)) {
-        continue;
-      }
-      const spec = aliases[alias]!;
-      if (!isIncluded(spec, variables)) {
-        continue;
-      }
-      const fragment = fragments.get(spec.fragment);
-      if (fragment === undefined) {
-        continue;
-      }
-      walkObject(
-        fragment,
-        record,
-        spreadVariables(variables, spec),
-        path,
-        stepsFromConnection,
-        existingErrors,
-        fragments,
-        requireAbstractTypename,
-        seen,
-        omitted,
-      );
-    }
-  }
-}
-
-function walkArray(
-  spec: FieldSpec,
-  items: readonly unknown[],
-  variables: Variables,
-  path: readonly (string | number)[],
-  stepsFromConnection: number | null,
-  existingErrors: readonly GraphQLResponseError[],
-  fragments: ReadonlyMap<string, SubscriptionSelection> | undefined,
-  requireAbstractTypename: boolean,
-  seen: Set<string>,
-  omitted: GraphQLResponseError[],
-): void {
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
-    if (item === null || item === undefined) {
-      continue;
-    }
-    const itemPath = [...path, index];
-    if (Array.isArray(item)) {
-      walkArray(
-        spec,
-        item,
-        variables,
-        itemPath,
-        stepsFromConnection,
-        existingErrors,
-        fragments,
-        requireAbstractTypename,
-        seen,
-        omitted,
-      );
-      continue;
-    }
-    if (isRecord(item)) {
-      walkComposite(
-        spec,
-        item,
-        variables,
-        itemPath,
-        stepsFromConnection,
-        existingErrors,
-        fragments,
-        requireAbstractTypename,
-        seen,
-        omitted,
-      );
-    }
-  }
-}
-
-function walkComposite(
-  spec: FieldSpec,
-  record: Readonly<Record<string, unknown>>,
-  variables: Variables,
-  path: readonly (string | number)[],
-  stepsFromConnection: number | null,
-  existingErrors: readonly GraphQLResponseError[],
-  fragments: ReadonlyMap<string, SubscriptionSelection> | undefined,
-  requireAbstractTypename: boolean,
-  seen: Set<string>,
-  omitted: GraphQLResponseError[],
-): void {
-  const branches = spec.abstractFields;
-  if (branches !== undefined) {
-    const typename = record['__typename'];
-    if (typeof typename === 'string') {
-      const branch = branches[typename] ?? branches['%other'];
-      if (branch !== undefined) {
-        if (spec.selection !== undefined) {
-          walkObject(
-            spec.selection,
-            record,
-            variables,
-            path,
-            stepsFromConnection,
-            existingErrors,
-            fragments,
-            requireAbstractTypename,
-            seen,
-            omitted,
+        if (!Object.hasOwn(record, name)) {
+          if (
+            (CAP_LISTS || CAP_PAGINATE) &&
+            spec.visible !== true &&
+            steps === 1 &&
+            evaluateKey(spec.keyRaw, vars) === 'cursor'
+          ) {
+            continue;
+          }
+          recordOmission([...path, name]);
+          continue;
+        }
+        if (spec.selection !== undefined || spec.abstractFields !== undefined) {
+          walkValue(
+            spec,
+            record[name],
+            vars,
+            [...path, name],
+            CAP_LISTS || CAP_PAGINATE ? nextSteps(steps, spec) : null,
           );
         }
-        walkObject(
-          branch,
-          record,
-          variables,
-          path,
-          stepsFromConnection,
-          existingErrors,
-          fragments,
-          requireAbstractTypename,
-          seen,
-          omitted,
-        );
-        return;
       }
-    } else if (requireAbstractTypename) {
-      recordOmission([...path, '__typename'], existingErrors, seen, omitted);
     }
-  }
-  if (spec.selection !== undefined) {
-    walkObject(
-      spec.selection,
-      record,
-      variables,
-      path,
-      stepsFromConnection,
-      existingErrors,
-      fragments,
-      requireAbstractTypename,
-      seen,
-      omitted,
-    );
-  }
+
+    const abstractBranches = CAP_ABSTRACT ? sel.abstractFields : undefined;
+    if (abstractBranches !== undefined) {
+      const typename = record['__typename'];
+      if (typeof typename === 'string') {
+        const branch = abstractBranches[typename] ?? abstractBranches['%other'];
+        if (branch !== undefined) {
+          walkObject(branch, record, vars, path, steps);
+        }
+      } else if (requireAbstractTypename) {
+        recordOmission([...path, '__typename']);
+      }
+    }
+
+    if (fragments === undefined) {
+      return;
+    }
+
+    const spreads = sel.fragments;
+    if (spreads !== undefined) {
+      for (const name in spreads) {
+        if (!Object.hasOwn(spreads, name)) {
+          continue;
+        }
+        const spread = spreads[name]!;
+        if (
+          (spread.when !== undefined && !whenSatisfied(spread.when, vars)) ||
+          !isIncluded(spread, vars) ||
+          (CAP_DEFER && spread.defer !== undefined && isDeferActive(spread.defer, vars))
+        ) {
+          continue;
+        }
+        const fragment = fragments.get(name);
+        if (fragment !== undefined) {
+          walkObject(fragment, record, spreadVariables(vars, spread), path, steps);
+        }
+      }
+    }
+
+    const aliases = CAP_FRAGMENT_ALIASES ? sel.fragmentAliases : undefined;
+    if (aliases !== undefined) {
+      for (const alias in aliases) {
+        if (!Object.hasOwn(aliases, alias)) {
+          continue;
+        }
+        const spec = aliases[alias]!;
+        if (!isIncluded(spec, vars)) {
+          continue;
+        }
+        const fragment = fragments.get(spec.fragment);
+        if (fragment !== undefined) {
+          walkObject(fragment, record, spreadVariables(vars, spec), path, steps);
+        }
+      }
+    }
+  };
+
+  walkObject(selection, data, variables, [], null);
+  return omitted;
 }
 
 function coveredByError(

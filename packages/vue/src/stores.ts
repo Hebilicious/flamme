@@ -71,9 +71,9 @@ function asTyped<TData>(entry: StoredEntry): StoreEntry<TData> {
 }
 
 /** Client instance → its registry. Never holds records, only stores the client owns anyway. */
-const registries = new WeakMap<Client, Map<string, StoredEntry>>();
+const registries = /* @__PURE__ */ new WeakMap<Client, Map<string, StoredEntry>>();
 
-const storeMeta = new WeakMap<
+const storeMeta = /* @__PURE__ */ new WeakMap<
   StoredEntry,
   { readonly artifactName: string; readonly artifactKind: ArtifactKind }
 >();

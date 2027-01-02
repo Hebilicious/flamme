@@ -15,17 +15,38 @@ import type {
   Variables,
 } from '../artifact.js';
 import type { CacheLayer, WriteOptions } from '../cache.js';
-import { DEV, devWarn } from '../dev.js';
-import { evaluateValue, isIncluded, whenSatisfied } from '../directives.js';
-import { marshalScalarValue, mergeScalars, type ScalarCodecs } from '../scalars.js';
+import type {
+  EmbeddedMergeCapability,
+  ListsCapability,
+  ListsWriteHelpers,
+  ScalarsCapability,
+} from '../capabilities.js';
+import { isIncluded, whenSatisfied } from '../directives.js';
+import type { ScalarCodecs } from '../scalars.js';
 import type { FieldRef, WriteContext, WriteOutcome } from './internal.js';
 import { evaluateArguments } from './read.js';
-import { asRecord, computeID, evaluateKey, isRecord, recordIdFor, responseKeyFor } from './keys.js';
-import type { ResolvedField } from './storage.js';
+import { asRecord, computeID, evaluateKey, isRecord, recordIdFor } from './keys.js';
+import type { ResolvedField } from './core-storage.js';
+
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+declare const FLAMME_CAP_SCALARS: boolean | undefined;
+declare const FLAMME_CAP_EMBEDDED_MERGE: boolean | undefined;
+declare const FLAMME_CAP_ABSTRACT: boolean | undefined;
+
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
+const CAP_SCALARS: boolean = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME_CAP_SCALARS;
+const CAP_EMBEDDED_MERGE: boolean =
+  typeof FLAMME_CAP_EMBEDDED_MERGE === 'undefined' || FLAMME_CAP_EMBEDDED_MERGE;
+const CAP_ABSTRACT: boolean = typeof FLAMME_CAP_ABSTRACT === 'undefined' || FLAMME_CAP_ABSTRACT;
 
 /** Per-write mutable state: the layer to write into, the merge directions and the touched sets. */
 interface WriteState {
   readonly context: WriteContext;
+  readonly lists: ListsCapability | null;
+  readonly scalarsCap: ScalarsCapability | null;
+  readonly embeddedMerge: EmbeddedMergeCapability | null;
   readonly variables: Variables;
   readonly layer: CacheLayer;
   readonly optimistic: boolean;
@@ -33,21 +54,26 @@ interface WriteState {
   readonly applyUpdates: readonly ('append' | 'prepend')[];
   readonly records: Set<RecordId>;
   readonly fields: Set<string>;
-  readonly changes: Map<string, FieldRef>;
+  readonly changes: FieldRef[];
 }
 
 /** Walks a payload and a selection together, writing every field they agree on. */
 export function writeSelection(context: WriteContext, options: WriteOptions): WriteOutcome {
+  const scalarsCap = CAP_SCALARS ? (context.capabilities?.scalars ?? null) : null;
   const state: WriteState = {
     context,
+    lists: CAP_LISTS ? (context.capabilities?.lists ?? null) : null,
+    scalarsCap,
+    embeddedMerge: CAP_EMBEDDED_MERGE ? (context.capabilities?.embeddedMerge ?? null) : null,
     variables: options.variables ?? {},
     layer: options.layer ?? context.storage.baseLayer(),
     optimistic: options.optimistic === true,
-    scalars: mergeScalars(options.scalars, context.config.scalars),
+    scalars:
+      scalarsCap === null ? undefined : scalarsCap.merge(options.scalars, context.config.scalars),
     applyUpdates: options.applyUpdates ?? [],
     records: new Set(),
     fields: new Set(),
-    changes: new Map(),
+    changes: [],
   };
 
   writeRecord(state, options.selection, options.parent ?? '_ROOT_', options.data);
@@ -55,7 +81,7 @@ export function writeSelection(context: WriteContext, options: WriteOptions): Wr
   return {
     records: [...state.records],
     fields: [...state.fields],
-    changes: [...state.changes.values()],
+    changes: state.changes,
   };
 }
 
@@ -110,7 +136,7 @@ function writeRecord(
     writeRecord(spreadState(state, spread), fragment, recordId, record);
   }
 
-  if (selection.abstractFields !== undefined) {
+  if (CAP_ABSTRACT && selection.abstractFields !== undefined) {
     const typename = record['__typename'];
     if (typeof typename === 'string') {
       const branch = selection.abstractFields[typename] ?? selection.abstractFields['%other'];
@@ -143,6 +169,15 @@ function spreadState(state: WriteState, spread: FragmentSpec): WriteState {
   };
 }
 
+function listsWriteHelpers(state: WriteState): ListsWriteHelpers {
+  return {
+    context: state.context,
+    variables: state.variables,
+    layer: state.layer,
+    applyUpdates: state.applyUpdates,
+  };
+}
+
 /** Writes one field: scalar, inlined embedded value, link, link array, or connection record. */
 function writeField(
   state: WriteState,
@@ -154,7 +189,13 @@ function writeField(
   const before = state.context.storage.resolve(recordId, fieldKey);
 
   if (spec.selection === undefined) {
-    const scalar = mergeScalar(state, spec, before, raw);
+    const scalar =
+      CAP_LISTS &&
+      state.lists !== null &&
+      spec.updates !== undefined &&
+      state.applyUpdates.length > 0
+        ? state.lists.mergeScalar(listsWriteHelpers(state), spec, before, raw)
+        : raw;
     const value = marshalOptimistic(state, spec, scalar);
     const storage = state.context.storage;
     if (
@@ -177,15 +218,20 @@ function writeField(
   if (value === null) {
     state.context.storage.setLink(recordId, fieldKey, null, state.layer);
     mark(state, recordId, fieldKey, before);
-    if (state.layer === state.context.storage.baseLayer()) {
+    if (CAP_LISTS && state.lists !== null && state.layer === state.context.storage.baseLayer()) {
       if (spec.list !== undefined) {
-        state.context.lists.forgetSite(spec.list.name, recordId, fieldKey);
+        state.lists.forgetSite(listsWriteHelpers(state), spec.list.name, recordId, fieldKey);
       } else if (
         before.found &&
         !before.link &&
         (isRecord(before.value) || Array.isArray(before.value))
       ) {
-        forgetEmbeddedLists(state, spec.selection, recordId, fieldKey);
+        state.lists.forgetEmbeddedLists(
+          listsWriteHelpers(state),
+          spec.selection,
+          recordId,
+          fieldKey,
+        );
       }
     }
     return;
@@ -218,37 +264,15 @@ function writeField(
   state.context.storage.setLink(recordId, fieldKey, target, state.layer);
   mark(state, recordId, fieldKey, before);
   writeRecord(state, selectionForWrite(spec, type), target, single);
-  recordConnectionList(state, spec, recordId, fieldKey, target, single);
-}
-
-function recordConnectionList(
-  state: WriteState,
-  spec: FieldSpec,
-  parentId: RecordId,
-  fieldKey: string,
-  connectionId: RecordId,
-  single: Readonly<Record<string, unknown>>,
-): void {
-  if (spec.list?.connection !== true) {
-    return;
-  }
-  const site = {
-    name: spec.list.name,
-    parentId,
-    fieldKey,
-    connectionId,
-    field: spec,
-    variables: state.variables,
-  };
-  const pageIds = connectionNodeIds(state, spec, single, connectionId);
-  const edgesName = responseKeyFor(spec.selection, 'edges');
-  const edgesSpec = edgesName === undefined ? undefined : spec.selection?.fields?.[edgesName];
-  const direction = edgesSpec === undefined ? null : mergeDirection(state, edgesSpec);
-  state.context.lists.rememberConnection(site);
-  seedMembership(state, spec, pageIds, direction, parentId);
-  if (spec.pagination !== undefined) {
-    const bounds = connectionPageBounds(state, spec, connectionId);
-    state.context.lists.reconcilePage(spec.list.name, pageIds, bounds, state.layer, site);
+  if (CAP_LISTS && state.lists !== null && spec.list?.connection === true) {
+    state.lists.recordConnectionList(
+      listsWriteHelpers(state),
+      spec,
+      recordId,
+      fieldKey,
+      target,
+      single,
+    );
   }
 }
 
@@ -261,91 +285,96 @@ function writeArrayField(
   value: readonly unknown[],
   before: ResolvedField,
 ): void {
-  const elements: (
-    | { readonly kind: 'null' }
-    | {
-        readonly kind: 'record';
-        readonly single: Readonly<Record<string, unknown>>;
-        readonly elementType: string;
-        readonly id: RecordId | null;
-      }
-  )[] = [];
+  const entries: (null | {
+    readonly single: Readonly<Record<string, unknown>>;
+    readonly type: string;
+    readonly id: RecordId | null;
+  })[] = [];
+  let hasKeyed = false;
+  let allNull = value.length > 0;
   for (const element of value) {
     if (element === null) {
-      elements.push({ kind: 'null' });
+      entries.push(null);
       continue;
     }
+    allNull = false;
     const single = asRecord(element);
-    if (single === null) {
-      continue;
-    }
-    const elementType = concreteType(spec, single);
-    elements.push({
-      kind: 'record',
-      single,
-      elementType,
-      id: recordIdFor(state.context.config, elementType, single),
-    });
+    if (single === null) continue;
+    const type = concreteType(spec, single);
+    const id = recordIdFor(state.context.config, type, single);
+    if (id !== null) hasKeyed = true;
+    entries.push({ single, type, id });
   }
-  const storedLinks = before.found && before.link && Array.isArray(before.value);
-  const hasKeyedElement = elements.some((entry) => entry.kind === 'record' && entry.id !== null);
-  const allNullsWithConfiguredKey =
-    elements.length > 0 &&
-    elements.every((entry) => entry.kind === 'null') &&
-    state.context.config.keys?.[spec.type] !== undefined;
-  const links = storedLinks || hasKeyedElement || allNullsWithConfiguredKey;
-  const embedded =
-    !links && (value.length > 0 || state.context.config.keys?.[spec.type] === undefined);
+  const hasConfiguredKey = state.context.config.keys?.[spec.type] !== undefined;
+  const links =
+    (before.found && before.link && Array.isArray(before.value)) ||
+    hasKeyed ||
+    (allNull && hasConfiguredKey);
 
-  if (embedded) {
+  if (!links && (value.length > 0 || !hasConfiguredKey)) {
     const inlined = value.map((element, index) => {
       const single = asRecord(element);
-      if (single === null) {
-        return element;
-      }
-      return inlineComposite(
-        state,
-        selectionForWrite(spec, concreteType(spec, single)),
-        single,
-        recordId,
-        `${fieldKey}[${index}]`,
-      );
+      return single === null
+        ? element
+        : inlineComposite(
+            state,
+            selectionForWrite(spec, concreteType(spec, single)),
+            single,
+            recordId,
+            `${fieldKey}[${index}]`,
+          );
     });
     const merged = mergeInlineArray(state, spec, before, inlined, recordId, fieldKey);
     state.context.storage.set(recordId, fieldKey, merged, state.layer);
     mark(state, recordId, fieldKey, before);
-    if (spec.list !== undefined) {
-      seedMembership(state, spec, [], null, recordId);
+    if (CAP_LISTS && state.lists !== null && spec.list !== undefined) {
+      state.lists.seedMembership(listsWriteHelpers(state), spec, [], null, recordId);
     }
     return;
   }
 
   const targets: (RecordId | null)[] = [];
-  for (const entry of elements) {
-    if (entry.kind === 'null') {
+  for (const entry of entries) {
+    if (entry === null) {
       targets.push(null);
       continue;
     }
     const target =
-      entry.id ??
-      `${entry.elementType}:${computeID(state.context.config, entry.elementType, entry.single)}`;
+      entry.id ?? `${entry.type}:${computeID(state.context.config, entry.type, entry.single)}`;
     targets.push(target);
-    writeRecord(state, selectionForWrite(spec, entry.elementType), target, entry.single);
+    writeRecord(state, selectionForWrite(spec, entry.type), target, entry.single);
   }
 
-  const merged = mergeLinkArray(state, spec, before, targets);
+  let merged: (RecordId | null)[];
+  if (
+    CAP_LISTS &&
+    state.lists !== null &&
+    spec.updates !== undefined &&
+    state.applyUpdates.length > 0
+  ) {
+    merged = state.lists.mergeLinkArray(listsWriteHelpers(state), spec, before, targets);
+  } else if (CAP_PAGINATE && spec.updates !== undefined && state.applyUpdates.length > 0) {
+    const dir = pageMergeDirection(spec, state.applyUpdates);
+    const prev = before.found && before.link && Array.isArray(before.value) ? before.value : null;
+    merged =
+      dir === null || prev === null
+        ? targets
+        : dir === 'append'
+          ? [...prev, ...targets]
+          : [...targets, ...prev];
+  } else {
+    merged = targets;
+  }
   state.context.storage.setLink(recordId, fieldKey, merged, state.layer);
   mark(state, recordId, fieldKey, before);
 
-  if (spec.list !== undefined) {
+  if (CAP_LISTS && state.lists !== null && spec.list !== undefined) {
+    const helpers = listsWriteHelpers(state);
     const mergedIds = merged.filter((id): id is RecordId => id !== null);
     const targetIds = targets.filter((id): id is RecordId => id !== null);
-    const direction = mergeDirection(state, spec);
-    seedMembership(state, spec, mergedIds, direction, recordId);
-    if (spec.pagination?.method === 'offset') {
-      const bounds = offsetPageBounds(state, spec, spec.list.name, targetIds.length, direction);
-      state.context.lists.reconcilePage(spec.list.name, targetIds, bounds, state.layer);
-    }
+    const direction = state.lists.mergeDirection(helpers, spec);
+    state.lists.seedMembership(helpers, spec, mergedIds, direction, recordId);
+    state.lists.reconcileOffsetPage(helpers, spec, targetIds, direction);
   }
 }
 
@@ -404,11 +433,21 @@ function inlineFieldValue(
     return marshalOptimistic(state, spec, value);
   }
   if (value === null) {
-    if (state.layer === state.context.storage.baseLayer()) {
+    if (CAP_LISTS && state.lists !== null && state.layer === state.context.storage.baseLayer()) {
       if (spec.list !== undefined) {
-        state.context.lists.forgetSite(spec.list.name, ownerRecordId, fullFieldKey);
+        state.lists.forgetSite(
+          listsWriteHelpers(state),
+          spec.list.name,
+          ownerRecordId,
+          fullFieldKey,
+        );
       } else {
-        forgetEmbeddedLists(state, spec.selection, ownerRecordId, fullFieldKey);
+        state.lists.forgetEmbeddedLists(
+          listsWriteHelpers(state),
+          spec.selection,
+          ownerRecordId,
+          fullFieldKey,
+        );
       }
     }
     return null;
@@ -420,9 +459,16 @@ function inlineFieldValue(
     const written = value.map((element, index) =>
       inlineElementValue(state, spec, element, ownerRecordId, `${fullFieldKey}[${index}]`),
     );
-    if (spec.list !== undefined && !spec.list.connection) {
+    if (CAP_LISTS && state.lists !== null && spec.list !== undefined && !spec.list.connection) {
+      const helpers = listsWriteHelpers(state);
       const ids = written.filter((entry): entry is RecordId => typeof entry === 'string');
-      seedMembership(state, spec, ids, mergeDirection(state, spec), ownerRecordId);
+      state.lists.seedMembership(
+        helpers,
+        spec,
+        ids,
+        state.lists.mergeDirection(helpers, spec),
+        ownerRecordId,
+      );
     }
     return written;
   }
@@ -443,7 +489,16 @@ function inlineFieldValue(
   }
   const target = id ?? `${type}:${ownerRecordId}:${fullFieldKey}`;
   writeRecord(state, selectionForWrite(spec, type), target, single);
-  recordConnectionList(state, spec, ownerRecordId, fullFieldKey, target, single);
+  if (CAP_LISTS && state.lists !== null && spec.list?.connection === true) {
+    state.lists.recordConnectionList(
+      listsWriteHelpers(state),
+      spec,
+      ownerRecordId,
+      fullFieldKey,
+      target,
+      single,
+    );
+  }
   return target;
 }
 
@@ -482,224 +537,15 @@ function inlineElementValue(
   return id;
 }
 
-/** Forgets `@list` sites nested inside an embedded wrapper that just became `null`. */
-function forgetEmbeddedLists(
-  state: WriteState,
-  selection: SubscriptionSelection,
-  ownerRecordId: RecordId,
-  rootPath: string,
-): void {
-  for (const spec of Object.values(selection.fields ?? {})) {
-    if (!isIncluded(spec, state.variables)) {
-      continue;
-    }
-    if (spec.list !== undefined) {
-      if (state.context.lists.parents(spec.list.name)?.includes(ownerRecordId)) {
-        state.context.lists.forgetSite(spec.list.name, ownerRecordId, rootPath, true);
-      }
-      continue;
-    }
-    if (
-      spec.selection !== undefined &&
-      (state.context.config.keys?.[spec.type]?.length ?? 0) === 0
-    ) {
-      forgetEmbeddedLists(state, spec.selection, ownerRecordId, rootPath);
-    }
-    for (const branch of Object.values(spec.abstractFields ?? {})) {
-      forgetEmbeddedLists(state, branch, ownerRecordId, rootPath);
-    }
-  }
-  for (const [name, spread] of Object.entries(selection.fragments ?? {})) {
-    if (spread.when !== undefined && !whenSatisfied(spread.when, state.variables)) {
-      continue;
-    }
-    if (!isIncluded(spread, state.variables)) {
-      continue;
-    }
-    const fragment = state.context.fragments.get(name);
-    if (fragment !== undefined) {
-      forgetEmbeddedLists(spreadState(state, spread), fragment, ownerRecordId, rootPath);
-    }
-  }
-}
-
-/**
- * Seeds `@list` membership from a written payload (§6.7).
- *
- * A non-paginated write (`direction === null`) for a single-parent list (or `SinglePage`) carries
- * the server's authoritative membership for that layer, so it replaces the stored ids and drops any
- * member the server no longer lists. Multi-parent lists (`@allLists` connections shared across
- * distinct parent records) and paginated writes (`direction === 'append'` or `'prepend'`) merge
- * into the base layer's stored membership without duplicating ids.
- *
- * The declaring field's arguments are resolved against this write's variables and remembered with
- * the registration: a mutation operation's `@when`/`@when_not` compares the mutation's own
- * variables against exactly these values (§6.7).
- */
-function seedMembership(
-  state: WriteState,
-  spec: FieldSpec,
-  ids: readonly RecordId[],
-  direction: 'append' | 'prepend' | null = null,
-  parentId?: RecordId,
-): void {
-  const list = spec.list;
-  if (list === undefined) {
-    return;
-  }
-  state.context.lists.register(list.name, list, resolveFilters(spec, state.variables));
-  if (parentId !== undefined) {
-    state.context.lists.rememberParent(list.name, parentId);
-  }
-  const parents = state.context.lists.parents(list.name);
-  const singleParent =
-    parentId === undefined ||
-    parents === undefined ||
-    (parents.length === 1 && parents[0] === parentId);
-  if (direction === null && (singleParent || spec.pagination?.mode === 'SinglePage')) {
-    state.context.lists.seed(list.name, [...ids], state.layer);
-    return;
-  }
-  const base = state.context.storage.baseLayer();
-  const stored = state.layer === base ? state.context.lists.ids(list.name, base) : [];
-  if (direction === 'append') {
-    const next = [...stored];
-    for (const id of ids) {
-      if (!next.includes(id)) {
-        next.push(id);
-      }
-    }
-    state.context.lists.seed(list.name, next, state.layer);
-    return;
-  }
-  const next = [...ids];
-  for (const id of stored) {
-    if (!next.includes(id)) {
-      next.push(id);
-    }
-  }
-  state.context.lists.seed(list.name, next, state.layer);
-}
-
-function connectionPageBounds(
-  state: WriteState,
-  spec: FieldSpec,
-  connectionId: RecordId,
-): { readonly hasNextPage: boolean; readonly hasPreviousPage: boolean } {
-  const pageInfoKey = responseKeyFor(spec.selection, 'pageInfo') ?? 'pageInfo';
-  const pageInfoSpec = spec.selection?.fields?.[pageInfoKey];
-  const resolvedKey =
-    pageInfoSpec === undefined ? pageInfoKey : evaluateKey(pageInfoSpec.keyRaw, state.variables);
-  const resolved = state.context.storage.resolve(connectionId, resolvedKey, state.layer);
-  if (!resolved.found) {
-    return { hasNextPage: false, hasPreviousPage: false };
-  }
-  if (resolved.link && typeof resolved.value === 'string') {
-    return {
-      hasNextPage: state.context.storage.get(resolved.value, 'hasNextPage', state.layer) === true,
-      hasPreviousPage:
-        state.context.storage.get(resolved.value, 'hasPreviousPage', state.layer) === true,
-    };
-  }
-  const info = asRecord(resolved.value);
-  return {
-    hasNextPage: info?.['hasNextPage'] === true,
-    hasPreviousPage: info?.['hasPreviousPage'] === true,
-  };
-}
-
-function offsetPageBounds(
-  state: WriteState,
-  spec: FieldSpec,
-  listName: string,
-  returnedCount: number,
-  direction: 'append' | 'prepend' | null,
-): { readonly hasNextPage: boolean; readonly hasPreviousPage: boolean } {
-  const limitVar = state.variables['limit'];
-  const pageSize =
-    typeof limitVar === 'number' && limitVar > 0 ? limitVar : (spec.pagination?.pageSize ?? 0);
-  const offsetVar = state.variables['offset'];
-  const offset = typeof offsetVar === 'number' && offsetVar > 0 ? offsetVar : 0;
-  const pageHasNext = pageSize > 0 && returnedCount >= pageSize;
-  const pageHasPrev = offset > 0;
-  if (direction === null || spec.pagination?.mode === 'SinglePage') {
-    return { hasNextPage: pageHasNext, hasPreviousPage: pageHasPrev };
-  }
-  const prior = state.context.lists.bounds(listName, state.layer);
-  if (direction === 'append') {
-    return {
-      hasNextPage: pageHasNext,
-      hasPreviousPage: prior?.hasPreviousPage ?? false,
-    };
-  }
-  return {
-    hasNextPage: prior?.hasNextPage ?? pageHasNext,
-    hasPreviousPage: pageHasPrev,
-  };
-}
-
-/**
- * The declaring field's `filters` with every artifact value resolved against the write's variables,
- * or `undefined` when the field declares none (which leaves the manager's stored filters alone).
- */
-function resolveFilters(
-  spec: FieldSpec,
-  variables: Variables,
-): Readonly<Record<string, unknown>> | undefined {
-  if (spec.filters === undefined) {
-    return undefined;
-  }
-  const out: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(spec.filters)) {
-    out[name] = evaluateValue(value, variables);
-  }
-  return out;
-}
-
-/** The membership ids of a connection list: one per `edges[].node` (§7.4). */
-function connectionNodeIds(
-  state: WriteState,
-  spec: FieldSpec,
-  connection: Readonly<Record<string, unknown>>,
-  connectionId: RecordId,
-): RecordId[] {
-  const edgesName = responseKeyFor(spec.selection, 'edges');
-  if (edgesName === undefined) {
-    return [];
-  }
-  const edges = connection[edgesName];
-  if (!Array.isArray(edges)) {
-    return [];
-  }
-  const edgesField = spec.selection?.fields?.[edgesName];
-  const nodeName = responseKeyFor(edgesField?.selection, 'node');
-  if (nodeName === undefined) {
-    return [];
-  }
-  const nodeSpec = edgesField?.selection?.fields?.[nodeName];
-  const ids: RecordId[] = [];
-  for (const edge of edges) {
-    const node = asRecord(asRecord(edge)?.[nodeName]);
-    if (node === null) {
-      continue;
-    }
-    const type =
-      nodeSpec !== undefined &&
-      nodeSpec.abstractFields !== undefined &&
-      typeof node['__typename'] === 'string'
-        ? node['__typename']
-        : (nodeSpec?.type ?? spec.list?.type ?? spec.type);
-    ids.push(recordIdFor(state.context.config, type, node) ?? connectionId);
-  }
-  return ids;
-}
-
 /**
  * The selection to write into a target record: for an abstract field, the base selection merged with
  * the branch that matched the payload's concrete type (§3.2).
  */
 export function selectionForWrite(spec: FieldSpec, type: string): SubscriptionSelection {
   const base = spec.selection ?? {};
+  if (!CAP_ABSTRACT) {
+    return base;
+  }
   const branch = spec.abstractFields?.[type];
   if (branch === undefined) {
     return base;
@@ -713,7 +559,7 @@ export function selectionForWrite(spec: FieldSpec, type: string): SubscriptionSe
 
 /** The concrete type of a payload: the `__typename` for an abstract selection, else the field type. */
 export function concreteType(spec: FieldSpec, value: Readonly<Record<string, unknown>>): string {
-  if (spec.abstractFields !== undefined) {
+  if (CAP_ABSTRACT && spec.abstractFields !== undefined) {
     const typename = value['__typename'];
     if (typeof typename === 'string') {
       return typename;
@@ -724,32 +570,8 @@ export function concreteType(spec: FieldSpec, value: Readonly<Record<string, unk
 
 /** `true` when the field must be addressable as a record whatever its element type is. */
 function needsRecord(spec: FieldSpec): boolean {
-  return spec.pagination !== undefined || spec.list !== undefined;
+  return (CAP_PAGINATE && spec.pagination !== undefined) || (CAP_LISTS && spec.list !== undefined);
 }
-
-/** The merge direction this write applies to a field, or `null` when there is none (§6.8). */
-function mergeDirection(state: WriteState, spec: FieldSpec): 'append' | 'prepend' | null {
-  if (spec.updates === undefined || state.applyUpdates.length === 0) {
-    return null;
-  }
-  return spec.updates.find((entry) => state.applyUpdates.includes(entry)) ?? null;
-}
-
-/** A scalar with `append` moves forward; one with `prepend` keeps the older value (pageInfo). */
-function mergeScalar(
-  state: WriteState,
-  spec: FieldSpec,
-  before: ResolvedField,
-  value: unknown,
-): unknown {
-  const direction = mergeDirection(state, spec);
-  if (direction === null || !before.found) {
-    return value;
-  }
-  return direction === 'append' ? value : (before.value ?? value);
-}
-
-const KEY_LIKE_FIELDS = ['id', 'slug', 'key', 'uuid', 'uid', 'code', 'name'] as const;
 
 function mergeInlineSingle(
   state: WriteState,
@@ -760,22 +582,22 @@ function mergeInlineSingle(
   recordId: RecordId,
   fieldKey: string,
 ): Readonly<Record<string, unknown>> {
-  if (!before.found || before.link || !isRecord(before.value)) {
+  if (!CAP_EMBEDDED_MERGE || state.embeddedMerge === null) {
     return incoming;
   }
-  const previous = before.value;
-  if (!sameTypename(previous, incoming)) {
-    return incoming;
-  }
-  const selected = selectedFieldNames(state, selection);
-  const mergeAllowed = state.context.mergeTypes.has(type);
-  if (!mergeAllowed && hasSelectionMismatch(previous, incoming, selected)) {
-    warnEmbeddedSelectionMismatch(type, recordId, fieldKey);
-  }
-  if (!mergeAllowed && !overlappingScalarsAgree(previous, incoming)) {
-    return incoming;
-  }
-  return mergeInlineRecords(state, selection, previous, incoming, selected);
+  return state.embeddedMerge.mergeSingle(
+    {
+      variables: state.variables,
+      fragments: state.context.fragments,
+      mergeTypes: state.context.mergeTypes,
+    },
+    selection,
+    before,
+    incoming,
+    type,
+    recordId,
+    fieldKey,
+  );
 }
 
 /** Merges an inlined array with the array already stored in the same place. */
@@ -791,345 +613,58 @@ function mergeInlineArray(
     return value;
   }
   const previous = before.value;
-  const direction = mergeDirection(state, spec);
+  const direction =
+    CAP_LISTS && state.lists !== null && spec.updates !== undefined && state.applyUpdates.length > 0
+      ? state.lists.mergeDirection(listsWriteHelpers(state), spec)
+      : CAP_PAGINATE
+        ? pageMergeDirection(spec, state.applyUpdates)
+        : null;
   if (direction !== null) {
     return direction === 'append' ? [...previous, ...value] : [...value, ...previous];
   }
-  const selection = spec.selection ?? {};
-  const outcome = mergeInlineArrayElements(state, selection, previous, value);
-  if (outcome.selectionMismatch && !state.context.mergeTypes.has(spec.type)) {
-    warnEmbeddedSelectionMismatch(spec.type, recordId, fieldKey);
+  if (!CAP_EMBEDDED_MERGE || state.embeddedMerge === null) {
+    return value;
   }
-  return outcome.merged;
+  return state.embeddedMerge.mergeArray(
+    {
+      variables: state.variables,
+      fragments: state.context.fragments,
+      mergeTypes: state.context.mergeTypes,
+    },
+    spec,
+    previous,
+    value,
+    recordId,
+    fieldKey,
+  );
 }
 
-function mergeInlineArrayElements(
-  state: WriteState,
-  selection: SubscriptionSelection,
-  previous: readonly unknown[],
-  incoming: readonly unknown[],
-): { readonly merged: readonly unknown[]; readonly selectionMismatch: boolean } {
-  if (previous.length === 0 || incoming.length === 0) {
-    return { merged: incoming, selectionMismatch: false };
+function pageMergeDirection(
+  spec: FieldSpec,
+  applyUpdates: readonly ('append' | 'prepend')[],
+): 'append' | 'prepend' | null {
+  if (spec.updates === undefined || applyUpdates.length === 0) {
+    return null;
   }
-
-  const selected = selectedFieldNames(state, selection);
-  const keyField = findUniqueKeyLikeField(previous, incoming);
-  if (keyField !== null) {
-    const byKey = new Map<string | number, Readonly<Record<string, unknown>>>();
-    for (const item of previous) {
-      if (isRecord(item)) {
-        const key = item[keyField];
-        if (typeof key === 'string' || typeof key === 'number') {
-          byKey.set(key, item);
-        }
-      }
-    }
-    let selectionMismatch = false;
-    const merged = incoming.map((item) => {
-      if (!isRecord(item)) {
-        return item;
-      }
-      const key = item[keyField];
-      const match = typeof key === 'string' || typeof key === 'number' ? byKey.get(key) : undefined;
-      if (match === undefined || !sameTypename(match, item)) {
-        return item;
-      }
-      if (hasSelectionMismatch(match, item, selected)) {
-        selectionMismatch = true;
-      }
-      return mergeInlineRecords(state, selection, match, item, selected);
-    });
-    return { merged, selectionMismatch };
-  }
-
-  if (previous.length === incoming.length) {
-    let selectionMismatch = false;
-    let canMergePositionally = true;
-    const fingerprints = new Set<string>();
-    let recordCount = 0;
-
-    for (let index = 0; index < incoming.length; index += 1) {
-      const prior = previous[index];
-      const item = incoming[index];
-      if (prior === null && item === null) {
-        continue;
-      }
-      if (!isRecord(prior) || !isRecord(item) || !sameTypename(prior, item)) {
-        canMergePositionally = false;
-        continue;
-      }
-      recordCount += 1;
-      if (hasSelectionMismatch(prior, item, selected)) {
-        selectionMismatch = true;
-      }
-      const fingerprint = agreeingScalarFingerprint(prior, item);
-      if (fingerprint === null) {
-        canMergePositionally = false;
-        continue;
-      }
-      if (fingerprints.has(fingerprint)) {
-        canMergePositionally = false;
-      }
-      fingerprints.add(fingerprint);
-    }
-
-    if (!canMergePositionally || recordCount === 0) {
-      return { merged: incoming, selectionMismatch };
-    }
-
-    const merged = incoming.map((item, index) => {
-      const prior = previous[index];
-      if (!isRecord(prior) || !isRecord(item)) {
-        return item;
-      }
-      return mergeInlineRecords(state, selection, prior, item, selected);
-    });
-    return { merged, selectionMismatch };
-  }
-
-  const samplePrevious = previous.find((entry) => isRecord(entry));
-  const sampleIncoming = incoming.find((entry) => isRecord(entry));
-  const selectionMismatch =
-    samplePrevious !== undefined &&
-    sampleIncoming !== undefined &&
-    sameTypename(samplePrevious, sampleIncoming) &&
-    hasSelectionMismatch(samplePrevious, sampleIncoming, selected);
-
-  return { merged: incoming, selectionMismatch };
-}
-
-function mergeInlineRecords(
-  state: WriteState,
-  selection: SubscriptionSelection,
-  previous: Readonly<Record<string, unknown>>,
-  incoming: Readonly<Record<string, unknown>>,
-  selected: ReadonlySet<string>,
-): Readonly<Record<string, unknown>> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(previous)) {
-    if (!selected.has(key)) {
-      out[key] = value;
-    }
-  }
-  const fields = selection.fields ?? {};
-  for (const [key, value] of Object.entries(incoming)) {
-    const prior = previous[key];
-    const nestedField = fields[key];
-    const nestedSelection = nestedField?.selection;
-    const nestedMergeAllowed =
-      nestedField !== undefined && state.context.mergeTypes.has(nestedField.type);
-    if (
-      nestedSelection !== undefined &&
-      isRecord(prior) &&
-      isRecord(value) &&
-      sameTypename(prior, value) &&
-      (nestedMergeAllowed || overlappingScalarsAgree(prior, value))
-    ) {
-      out[key] = mergeInlineRecords(
-        state,
-        nestedSelection,
-        prior,
-        value,
-        selectedFieldNames(state, nestedSelection),
-      );
-    } else if (nestedSelection !== undefined && Array.isArray(prior) && Array.isArray(value)) {
-      out[key] = mergeInlineArrayElements(state, nestedSelection, prior, value).merged;
-    } else {
-      out[key] = value;
-    }
-  }
-  return out;
-}
-
-function selectedFieldNames(
-  state: WriteState,
-  selection: SubscriptionSelection,
-): ReadonlySet<string> {
-  const names = new Set<string>();
-  const visit = (current: SubscriptionSelection, currentState: WriteState): void => {
-    for (const [name, spec] of Object.entries(current.fields ?? {})) {
-      if (isIncluded(spec, currentState.variables)) {
-        names.add(name);
-      }
-    }
-    for (const [name, spread] of Object.entries(current.fragments ?? {})) {
-      if (spread.when !== undefined && !whenSatisfied(spread.when, currentState.variables)) {
-        continue;
-      }
-      if (!isIncluded(spread, currentState.variables)) {
-        continue;
-      }
-      const fragment = currentState.context.fragments.get(name);
-      if (fragment !== undefined) {
-        visit(fragment, spreadState(currentState, spread));
-      }
-    }
-  };
-  visit(selection, state);
-  return names;
-}
-
-function findUniqueKeyLikeField(
-  previous: readonly unknown[],
-  incoming: readonly unknown[],
-): string | null {
-  for (const field of KEY_LIKE_FIELDS) {
-    if (hasUniquePrimitiveKey(previous, field) && hasUniquePrimitiveKey(incoming, field)) {
-      return field;
+  for (const dir of applyUpdates) {
+    if (spec.updates.includes(dir)) {
+      return dir;
     }
   }
   return null;
 }
 
-function hasUniquePrimitiveKey(items: readonly unknown[], field: string): boolean {
-  const seen = new Set<string | number>();
-  let recordCount = 0;
-  for (const item of items) {
-    if (!isRecord(item)) {
-      continue;
-    }
-    recordCount += 1;
-    const value = item[field];
-    if (typeof value !== 'string' && typeof value !== 'number') {
-      return false;
-    }
-    if (seen.has(value)) {
-      return false;
-    }
-    seen.add(value);
-  }
-  return recordCount > 0;
-}
-
-function sameTypename(
-  previous: Readonly<Record<string, unknown>>,
-  incoming: Readonly<Record<string, unknown>>,
-): boolean {
-  const left = previous['__typename'];
-  const right = incoming['__typename'];
-  return typeof left !== 'string' || typeof right !== 'string' || left === right;
-}
-
-function overlappingScalarsAgree(
-  previous: Readonly<Record<string, unknown>>,
-  incoming: Readonly<Record<string, unknown>>,
-): boolean {
-  for (const [key, value] of Object.entries(incoming)) {
-    if (key === '__typename' || !Object.hasOwn(previous, key)) {
-      continue;
-    }
-    const prior = previous[key];
-    const incomingIsScalar = value === null || typeof value !== 'object';
-    const priorIsScalar = prior === null || typeof prior !== 'object';
-    if (incomingIsScalar && priorIsScalar && !Object.is(prior, value)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function agreeingScalarFingerprint(
-  previous: Readonly<Record<string, unknown>>,
-  incoming: Readonly<Record<string, unknown>>,
-): string | null {
-  const entries: [string, string][] = [];
-  for (const [key, value] of Object.entries(incoming)) {
-    if (key === '__typename' || !Object.hasOwn(previous, key)) {
-      continue;
-    }
-    const prior = previous[key];
-    const incomingIsScalar = value === null || typeof value !== 'object';
-    const priorIsScalar = prior === null || typeof prior !== 'object';
-    if (!incomingIsScalar || !priorIsScalar) {
-      continue;
-    }
-    if (!Object.is(prior, value)) {
-      return null;
-    }
-    entries.push([key, encodeScalarIdentity(value)]);
-  }
-  if (entries.length === 0) {
-    return null;
-  }
-  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-  return JSON.stringify(entries);
-}
-
-function encodeScalarIdentity(value: unknown): string {
-  if (value === null) {
-    return 'null';
-  }
-  if (value === undefined) {
-    return 'undefined';
-  }
-  if (typeof value === 'number') {
-    if (Number.isNaN(value)) {
-      return 'number:NaN';
-    }
-    return Object.is(value, -0) ? 'number:-0' : `number:${value}`;
-  }
-  if (typeof value === 'string') {
-    return `string:${value}`;
-  }
-  if (typeof value === 'boolean') {
-    return `boolean:${value}`;
-  }
-  if (typeof value === 'bigint') {
-    return `bigint:${value}`;
-  }
-  return `other:${JSON.stringify(value)}`;
-}
-
-function hasSelectionMismatch(
-  previous: Readonly<Record<string, unknown>>,
-  incoming: Readonly<Record<string, unknown>>,
-  selected: ReadonlySet<string>,
-): boolean {
-  for (const key of Object.keys(previous)) {
-    if (key !== '__typename' && !selected.has(key)) {
-      return true;
-    }
-  }
-  for (const key of Object.keys(incoming)) {
-    if (key !== '__typename' && !Object.hasOwn(previous, key)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function warnEmbeddedSelectionMismatch(type: string, recordId: RecordId, fieldKey: string): void {
-  if (!DEV) return;
-  devWarn(
-    `Two selections wrote different fields into the embedded "${type}" value at ${recordId}.${fieldKey}.`,
-    `Configure keys for "${type}" in flamme.config.ts (or @key on the schema type) so each instance is normalized as a record.`,
-  );
-}
-
-/** Merges a link array with the ids already stored, honouring the field's direction metadata. */
-function mergeLinkArray(
-  state: WriteState,
-  spec: FieldSpec,
-  before: ResolvedField,
-  targets: readonly (RecordId | null)[],
-): (RecordId | null)[] {
-  const direction = mergeDirection(state, spec);
-  if (direction === null || !before.found || !before.link || !Array.isArray(before.value)) {
-    return [...targets];
-  }
-  const previous = before.value.filter(
-    (entry): entry is RecordId | null => typeof entry === 'string' || entry === null,
-  );
-  return direction === 'append' ? [...previous, ...targets] : [...targets, ...previous];
-}
-
 /** Marshals optimistic scalar leaves back to wire format so storage stays JSON-safe. */
 function marshalOptimistic(state: WriteState, spec: FieldSpec, value: unknown): unknown {
-  if (!state.optimistic || state.scalars === undefined) {
+  if (
+    !CAP_SCALARS ||
+    !state.optimistic ||
+    state.scalarsCap === null ||
+    state.scalars === undefined
+  ) {
     return value;
   }
-  return marshalScalarValue(value, spec.type, spec.modifiers, state.scalars);
+  return state.scalarsCap.marshal(value, spec.type, spec.modifiers, state.scalars);
 }
 
 /**
@@ -1152,7 +687,7 @@ function mark(
     before.link !== after.link ||
     !sameValue(before.value, after.value)
   ) {
-    state.changes.set(`${recordId}\u0000${fieldKey}`, [recordId, fieldKey]);
+    state.changes.push([recordId, fieldKey]);
   }
   state.context.stale.markFresh(recordId, fieldKey, state.layer.id);
 }

@@ -1,38 +1,38 @@
 /**
  * `cachePlugin` (§5.2): the policy decision and the cache read.
  *
- * `beforeNetwork` resolves what the cache can answer, commits it (plus the loading frame of §7.1 and
- * the `CacheMiss` marker of §5.5) and records whether this request needs the network at all;
- * `afterNetwork` writes the payload, captures the document's page and commits the network result.
- * A page request (`cacheParams.disableSubscriptions`) never commits cache data: it exists to load a
- * page into the cache, and the waiting document store hears about it through its subscription.
+ * Delegates optional `@defer`/`@stream`, `@loading`, `@required`, `@list`, and `@paginate` hooks
+ * through `cacheCapabilitiesOf` / `clientCapabilitiesOf` so modular SPAs ship 0 bytes of unused
+ * capability modules.
  */
 import type { Artifact, CachePolicy, DataSource } from '../artifact.js';
-import { ensureCacheLists } from '../cache/index.js';
-import { ensureCachePages } from '../cache/page-handlers.js';
-import { artifactHasLists } from '../cache/list-keys.js';
-import { isLoadingFrame } from '../loading.js';
+import { cacheCapabilitiesOf, clientCapabilitiesOf, isLoadingFrameFor } from '../capabilities.js';
+import type { GraphQLResponseError } from '../client.js';
+import { clientFragmentStatus } from '../client.js';
 import { NetworkError } from '../errors.js';
-import { activeClientDeferredSpecs, initialDeferredState } from '../deferred-lite.js';
 import type { ClientPlugin, RequestContext } from '../pipeline.js';
 import { isStaleRequest, requestStateOf } from '../pipeline.js';
-import { readDocument, reportPartial, resolveExposedData, writeDocument } from '../reader.js';
-import { requiredNullError } from '../required.js';
-import { clientDeferredTrackerIfActive, clientFragmentStatus } from '../client.js';
-import type { GraphQLResponseError } from '../client.js';
-import type * as IncrementalRunner from '../incremental-runner.js';
-import type { IncrementalTargetIndex } from '../incremental.js';
-import { syncIncrementalRunner } from '../sync-fallbacks.js';
-
-type ViteImportMeta = ImportMeta & {
-  readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
-};
-
-const BROWSER_PROD =
-  (import.meta as ViteImportMeta).env?.PROD === true &&
-  (import.meta as ViteImportMeta).env?.SSR === false;
-import type { DocumentRead } from '../reader.js';
+import {
+  readDocument,
+  reportPartial,
+  resolveExposedData,
+  writeDocument,
+  type DocumentRead,
+} from '../reader.js';
 import { stableStringify } from '../requests.js';
+import { NO_DEFERRED } from '../result.js';
+
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_LOADING: boolean | undefined;
+declare const FLAMME_CAP_REQUIRED: boolean | undefined;
+declare const FLAMME_CAP_LISTS: boolean | undefined;
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
+
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
+const CAP_REQUIRED: boolean = typeof FLAMME_CAP_REQUIRED === 'undefined' || FLAMME_CAP_REQUIRED;
+const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
+const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
 
 /**
  * The one exception to "a GraphQL error payload is data, not an exception" (§12.1): a `CacheOnly`
@@ -45,18 +45,17 @@ export function isCacheMiss(error: GraphQLResponseError): boolean {
   return error === CACHE_MISS;
 }
 
-/**
- * The incremental state a request that will *not* fetch leaves behind (§7.13): nothing is coming, so
- * no target stays pending. The fields either are in the cache (`partial`/the fragment read says so)
- * or they are not, and a boundary that waited would wait forever.
- */
-function settledIncremental(artifact: Artifact): {
-  readonly hasNext: false;
-  readonly deferred: ReturnType<typeof initialDeferredState>;
-} {
+function settledIncremental(
+  client: RequestContext['client'],
+  artifact: Artifact,
+): { readonly hasNext: false; readonly deferred: typeof NO_DEFERRED } {
+  if (!CAP_DEFER) {
+    return { hasNext: false, deferred: NO_DEFERRED };
+  }
+  const deferCap = clientCapabilitiesOf(client).clientDefer;
   return {
     hasNext: false,
-    deferred: initialDeferredState(artifact, {}, false),
+    deferred: deferCap === null ? NO_DEFERRED : deferCap.initialState(artifact, {}, false),
   };
 }
 
@@ -77,9 +76,15 @@ export function requiresNetwork(policy: CachePolicy, read: DocumentRead<unknown>
   return true;
 }
 
-/** The `source` a cache read reports: `partial` when fields are missing, `cache` otherwise. */
 function cacheSource(partial: boolean): DataSource {
   return partial ? 'partial' : 'cache';
+}
+
+function frameCleared(
+  cache: RequestContext['client']['cache'],
+  data: unknown,
+): Partial<{ readonly data: null; readonly partial: boolean }> {
+  return CAP_LOADING && isLoadingFrameFor(cache, data) ? { data: null, partial: true } : {};
 }
 
 /** The cache plugin: masked reads, policy, partial/stale, loading frames and the payload write. */
@@ -89,18 +94,19 @@ export function cachePlugin(): ClientPlugin {
     beforeNetwork: (ctx: RequestContext) => {
       const state = requestStateOf(ctx);
       const client = ctx.client;
+      const cache = client.cache;
       const enabled = client.config.enabled;
       const partialOk = ctx.artifact.partial === true;
       const layer = state.layer ?? undefined;
 
-      if (state.pageRequest) {
+      if (CAP_PAGINATE && state.pageRequest) {
         const shouldFetch = enabled && ctx.policy !== 'CacheOnly';
         state.shouldFetch = shouldFetch;
         ctx.commit({
           fetching: shouldFetch,
           variables: state.storeVariables,
           errors: null,
-          ...(shouldFetch ? {} : settledIncremental(ctx.artifact)),
+          ...(shouldFetch ? {} : settledIncremental(client, ctx.artifact)),
         });
         return;
       }
@@ -111,7 +117,7 @@ export function cachePlugin(): ClientPlugin {
           fetching: state.shouldFetch,
           variables: ctx.variables,
           errors: null,
-          ...(state.shouldFetch ? {} : settledIncremental(ctx.artifact)),
+          ...(state.shouldFetch ? {} : settledIncremental(client, ctx.artifact)),
         });
         return;
       }
@@ -120,7 +126,7 @@ export function cachePlugin(): ClientPlugin {
         state.shouldFetch = enabled;
         if (enabled && ctx.artifact.kind === 'query' && state.fragmentRequestId === undefined) {
           state.fragmentRequestId = clientFragmentStatus(client).startRequest(
-            client.cache,
+            cache,
             ctx.artifact,
             ctx.variables,
           );
@@ -129,59 +135,76 @@ export function cachePlugin(): ClientPlugin {
           fetching: enabled,
           variables: ctx.variables,
           errors: null,
-          ...(enabled ? {} : settledIncremental(ctx.artifact)),
+          ...(enabled ? {} : settledIncremental(client, ctx.artifact)),
         });
         return;
       }
 
-      const tracker = clientDeferredTrackerIfActive(client);
-      const hydratedRequestId = tracker?.hydratedRequestId();
-      const read = readDocument<unknown>(client.cache, ctx.artifact, ctx.variables, {
+      const clientCaps = clientCapabilitiesOf(client);
+      const cacheCaps = cacheCapabilitiesOf(cache);
+      const tracker = CAP_DEFER ? (clientCaps.clientDefer?.trackerIfActive(client) ?? null) : null;
+      const hydratedRequestId = CAP_DEFER ? tracker?.hydratedRequestId() : undefined;
+      const read = readDocument<unknown>(cache, ctx.artifact, ctx.variables, {
         previous: ctx.result.data,
         ...(layer === undefined ? {} : { layer }),
         ...(hydratedRequestId === undefined ? {} : { deferredRequestId: hydratedRequestId }),
       });
       state.read = read;
-      const queryKey = `${ctx.artifact.hash}::${stableStringify(ctx.variables)}`;
+      const queryKey =
+        !CAP_DEFER || tracker === null
+          ? ''
+          : `${ctx.artifact.hash}::${stableStringify(ctx.variables)}`;
       const queryDeferred =
-        tracker?.statusForQuery(client.cache, ctx.artifact, ctx.variables, queryKey) ?? null;
+        !CAP_DEFER || tracker === null
+          ? null
+          : tracker.statusForQuery(cache, ctx.artifact, ctx.variables, queryKey);
       const coveredByHydratedStream =
+        CAP_DEFER &&
         read.hasData &&
         !read.stale &&
         tracker !== null &&
         queryDeferred?.hasHydratedPending === true &&
         tracker.isCoveredByPendingDeferred(
-          client.cache,
+          cache,
           ctx.artifact,
           ctx.variables,
           queryDeferred.pendingLabels,
           layer,
         );
       state.shouldFetch = enabled && !coveredByHydratedStream && requiresNetwork(ctx.policy, read);
-      const requiredNullPath = !read.partial ? read.requiredNullPath : undefined;
-      const settledRequiredNull = requiredNullPath !== undefined;
+      const requiredNullPath = CAP_REQUIRED && !read.partial ? read.requiredNullPath : undefined;
+      const settledRequiredNull = CAP_REQUIRED && requiredNullPath !== undefined;
       const missing = (!read.hasData && !settledRequiredNull) || read.partial;
-      const optimistic = client.cache.storage.layers.length > 1;
+      const optimistic = cache.storage.layers.length > 1;
       const exposed = resolveExposedData({
         read,
         partialAllowed: partialOk,
-        allowLoadingFrame: ctx.artifact.enableLoadingState !== undefined && state.shouldFetch,
+        allowLoadingFrame:
+          CAP_LOADING && ctx.artifact.enableLoadingState !== undefined && state.shouldFetch,
         retained: state.getRetainedData(),
         optimistic,
         artifactName: ctx.artifact.name,
+        ...(CAP_LOADING && cacheCaps.loading !== null
+          ? { isLoadingFrame: cacheCaps.loading.isLoadingFrame }
+          : {}),
       });
       state.setRetainedData(exposed.nextRetained);
 
-      if (requiredNullPath !== undefined && !state.shouldFetch) {
+      if (
+        CAP_REQUIRED &&
+        requiredNullPath !== undefined &&
+        !state.shouldFetch &&
+        cacheCaps.required !== null
+      ) {
         ctx.commit({
           data: null,
           partial: false,
           stale: read.stale,
           source: 'cache',
-          errors: [requiredNullError(requiredNullPath)],
+          errors: [cacheCaps.required.nullError(requiredNullPath)],
           fetching: false,
           variables: ctx.variables,
-          ...settledIncremental(ctx.artifact),
+          ...settledIncremental(client, ctx.artifact),
         });
         return;
       }
@@ -226,7 +249,7 @@ export function cachePlugin(): ClientPlugin {
       if (state.shouldFetch && ctx.artifact.kind === 'query') {
         if (state.fragmentRequestId === undefined) {
           state.fragmentRequestId = clientFragmentStatus(client).startRequest(
-            client.cache,
+            cache,
             ctx.artifact,
             ctx.variables,
           );
@@ -234,7 +257,7 @@ export function cachePlugin(): ClientPlugin {
       } else if (state.fragmentRequestId !== undefined) {
         const id = state.fragmentRequestId;
         state.fragmentRequestId = undefined;
-        clientFragmentStatus(client).finishRequest(id, client.cache, ctx.artifact, ctx.variables, {
+        clientFragmentStatus(client).finishRequest(id, cache, ctx.artifact, ctx.variables, {
           aborted: true,
           errors: null,
           hasData: false,
@@ -252,11 +275,13 @@ export function cachePlugin(): ClientPlugin {
           ? {}
           : queryDeferred !== null
             ? { hasNext: queryDeferred.hasNext, deferred: queryDeferred.deferred }
-            : settledIncremental(ctx.artifact)),
+            : settledIncremental(client, ctx.artifact)),
       });
     },
     afterNetwork: async (ctx: RequestContext): Promise<void> => {
       const state = requestStateOf(ctx);
+      const client = ctx.client;
+      const cache = client.cache;
       const finishFragment = (outcome: {
         readonly aborted: boolean;
         readonly errors: readonly GraphQLResponseError[] | null;
@@ -267,13 +292,7 @@ export function cachePlugin(): ClientPlugin {
         }
         const id = state.fragmentRequestId;
         state.fragmentRequestId = undefined;
-        clientFragmentStatus(ctx.client).finishRequest(
-          id,
-          ctx.client.cache,
-          ctx.artifact,
-          ctx.variables,
-          outcome,
-        );
+        clientFragmentStatus(client).finishRequest(id, cache, ctx.artifact, ctx.variables, outcome);
       };
       if (!state.fetched || state.aborted) {
         if (state.aborted) {
@@ -298,7 +317,7 @@ export function cachePlugin(): ClientPlugin {
           errors: [failure],
           fetching: false,
           hasNext: false,
-          ...frameCleared(ctx.result.data),
+          ...frameCleared(cache, ctx.result.data),
         });
         return;
       }
@@ -315,7 +334,7 @@ export function cachePlugin(): ClientPlugin {
           source: 'network',
           fetching: false,
           hasNext: false,
-          ...frameCleared(ctx.result.data),
+          ...frameCleared(cache, ctx.result.data),
         });
         return;
       }
@@ -324,123 +343,119 @@ export function cachePlugin(): ClientPlugin {
       const layer = state.layer ?? undefined;
       const omissions =
         ctx.artifact.kind === 'query' && !state.pageRequest
-          ? ctx.client.cache.detectPayloadOmissions(
+          ? cache.detectPayloadOmissions(
               ctx.artifact.selection,
               response.data,
               ctx.variables,
               errors,
             )
           : [];
-      if (artifactHasLists(ctx.artifact)) {
-        await ensureCacheLists(ctx.client.cache);
+      const cacheCaps = cacheCapabilitiesOf(cache);
+      const clientCaps = clientCapabilitiesOf(client);
+      if (CAP_LISTS && cacheCaps.lists !== null) {
+        await cacheCaps.lists.ensureLoaded(cache, ctx.artifact);
       }
-      if (ctx.artifact.refetch !== undefined && !state.pageRequest) {
-        await ensureCachePages(ctx.client.cache);
+      if (
+        CAP_PAGINATE &&
+        cacheCaps.pages !== null &&
+        ctx.artifact.refetch !== undefined &&
+        !state.pageRequest
+      ) {
+        await cacheCaps.pages.ensureLoaded(cache);
       }
       if (isStaleRequest(ctx) || ctx.signal.aborted) {
         return;
       }
-      writeDocument(ctx.client.cache, ctx.artifact, response.data, ctx.variables, {
+      writeDocument(cache, ctx.artifact, response.data, ctx.variables, {
         ...(layer === undefined ? {} : { layer }),
-        ...(state.pageUpdates.length === 0 ? {} : { applyUpdates: state.pageUpdates }),
+        ...(CAP_PAGINATE && state.pageUpdates.length > 0
+          ? { applyUpdates: state.pageUpdates }
+          : {}),
       });
 
-      const clientDeferred = activeClientDeferredSpecs(ctx.artifact);
-      const incremental = response.hasNext === true || clientDeferred.length > 0;
-      const queryVars = state.pageRequest ? state.storeVariables : ctx.variables;
-      const queryKey = `${ctx.artifact.hash}::${stableStringify(queryVars)}`;
-      let runner: typeof IncrementalRunner | undefined;
-      let incrementalTargets: IncrementalTargetIndex | undefined;
-      let deferredRequestId: number | undefined;
-      if (incremental) {
-        runner = !BROWSER_PROD ? syncIncrementalRunner() : await import('../incremental-runner.js');
-        if (isStaleRequest(ctx) || ctx.signal.aborted) {
-          return;
+      const deferCap = CAP_DEFER ? clientCaps.clientDefer : null;
+      const clientDeferred =
+        !CAP_DEFER || deferCap === null ? [] : deferCap.activeClientSpecs(ctx.artifact);
+      const incremental =
+        CAP_DEFER && deferCap !== null && (response.hasNext === true || clientDeferred.length > 0);
+      const commitNetworkRead = (
+        deferredRequestId: number | undefined,
+      ): readonly GraphQLResponseError[] | null => {
+        if (CAP_PAGINATE && !state.pageRequest && ctx.artifact.refetch !== undefined) {
+          cache.capturePage(ctx.artifact, ctx.variables);
         }
-        const prepared = await runner.prepareIncrementalTracking(ctx, response.data, queryKey);
-        if (prepared === null) {
-          return;
-        }
-        if (isStaleRequest(ctx) || ctx.signal.aborted) {
-          clientDeferredTrackerIfActive(ctx.client)?.cancel(prepared.deferredRequestId);
-          return;
-        }
-        incrementalTargets = prepared.targets;
-        deferredRequestId = prepared.deferredRequestId;
-      }
-
-      if (!state.pageRequest && ctx.artifact.refetch !== undefined) {
-        ctx.client.cache.capturePage(ctx.artifact, ctx.variables);
-      }
-
-      const read = readDocument<unknown>(
-        ctx.client.cache,
-        ctx.artifact,
-        state.pageRequest ? state.storeVariables : ctx.variables,
-        {
-          previous: state.pageRequest ? ctx.result.data : undefined,
-          ...(layer === undefined ? {} : { layer }),
-          ...(deferredRequestId === undefined ? {} : { deferredRequestId }),
-        },
-      );
-      state.read = read;
-      const mergedErrors = omissions.length === 0 ? errors : [...(errors ?? []), ...omissions];
-      const effectiveErrors =
-        (mergedErrors === null || mergedErrors.length === 0) && read.requiredNullPath !== undefined
-          ? [requiredNullError(read.requiredNullPath)]
-          : mergedErrors;
-      const exposed = resolveExposedData({
-        read,
-        partialAllowed: partialOk,
-        retained: state.getRetainedData(),
-        optimistic: ctx.client.cache.storage.layers.length > 1,
-        artifactName: ctx.artifact.name,
-      });
-      state.setRetainedData(exposed.nextRetained);
-      state.deferred = initialDeferredState(ctx.artifact, ctx.variables, incremental);
-      const pendingMutationLayer = ctx.artifact.kind === 'mutation' && state.layer !== null;
-      ctx.commit({
-        data: exposed.data,
-        partial: reportPartial(read.partial, partialOk),
-        stale: read.stale,
-        source: 'network',
-        errors: effectiveErrors,
-        extensions: response.extensions ?? null,
-        fetching: incremental || pendingMutationLayer,
-        hasNext: incremental,
-        deferred: state.deferred,
-        variables: state.pageRequest ? state.storeVariables : ctx.variables,
-      });
-
-      if (response.hasNext === true && response.patches !== undefined && runner !== undefined) {
-        const patchErrors = await runner.consumePatches(
-          ctx,
-          response.patches,
-          incrementalTargets,
-          deferredRequestId,
+        const read = readDocument<unknown>(
+          cache,
+          ctx.artifact,
+          state.pageRequest ? state.storeVariables : ctx.variables,
+          {
+            previous: state.pageRequest ? ctx.result.data : undefined,
+            ...(layer === undefined ? {} : { layer }),
+            ...(deferredRequestId === undefined ? {} : { deferredRequestId }),
+          },
         );
-        const settledErrors =
-          patchErrors.length === 0 ? effectiveErrors : [...(effectiveErrors ?? []), ...patchErrors];
-        finishFragment({
-          aborted: ctx.signal.aborted || isStaleRequest(ctx),
-          errors: settledErrors,
-          hasData: true,
+        state.read = read;
+        const mergedErrors = omissions.length === 0 ? errors : [...(errors ?? []), ...omissions];
+        const effectiveErrors =
+          CAP_REQUIRED &&
+          (mergedErrors === null || mergedErrors.length === 0) &&
+          read.requiredNullPath !== undefined &&
+          cacheCaps.required !== null
+            ? [cacheCaps.required.nullError(read.requiredNullPath)]
+            : mergedErrors;
+        const exposed = resolveExposedData({
+          read,
+          partialAllowed: partialOk,
+          retained: state.getRetainedData(),
+          optimistic: cache.storage.layers.length > 1,
+          artifactName: ctx.artifact.name,
+          ...(CAP_LOADING && cacheCaps.loading !== null
+            ? { isLoadingFrame: cacheCaps.loading.isLoadingFrame }
+            : {}),
         });
-      } else if (clientDeferred.length > 0 && runner !== undefined) {
-        await runner.consumeClientDeferred(
+        state.setRetainedData(exposed.nextRetained);
+        state.deferred =
+          !CAP_DEFER || deferCap === null
+            ? NO_DEFERRED
+            : deferCap.initialState(ctx.artifact, ctx.variables, incremental);
+        const pendingMutationLayer = ctx.artifact.kind === 'mutation' && state.layer !== null;
+        ctx.commit({
+          data: exposed.data,
+          partial: reportPartial(read.partial, partialOk),
+          stale: read.stale,
+          source: 'network',
+          errors: effectiveErrors,
+          extensions: response.extensions ?? null,
+          fetching: incremental || pendingMutationLayer,
+          hasNext: incremental,
+          deferred: state.deferred,
+          variables: state.pageRequest ? state.storeVariables : ctx.variables,
+        });
+        return effectiveErrors;
+      };
+
+      if (CAP_DEFER && incremental && deferCap !== null) {
+        const queryVars = state.pageRequest ? state.storeVariables : ctx.variables;
+        const queryKey = `${ctx.artifact.hash}::${stableStringify(queryVars)}`;
+        let effectiveErrors: readonly GraphQLResponseError[] | null = errors;
+        await deferCap.runIncremental({
           ctx,
+          response,
           clientDeferred,
-          incrementalTargets,
-          deferredRequestId,
-        );
-        finishFragment({
-          aborted: ctx.signal.aborted || isStaleRequest(ctx),
-          errors: ctx.result.errors,
-          hasData: true,
+          queryKey,
+          get effectiveErrors() {
+            return effectiveErrors;
+          },
+          commitInitial: (deferredRequestId) => {
+            effectiveErrors = commitNetworkRead(deferredRequestId);
+          },
+          finishFragment,
         });
-      } else {
-        finishFragment({ aborted: false, errors: effectiveErrors, hasData: true });
+        return;
       }
+
+      const effectiveErrors = commitNetworkRead(undefined);
+      finishFragment({ aborted: false, errors: effectiveErrors, hasData: true });
     },
     cleanup: (ctx: RequestContext): void => {
       const state = requestStateOf(ctx);
@@ -454,15 +469,14 @@ export function cachePlugin(): ClientPlugin {
         ctx.client.cache,
         ctx.artifact,
         ctx.variables,
-        { aborted: true, errors: null, hasData: false },
+        {
+          aborted: true,
+          errors: null,
+          hasData: false,
+        },
       );
     },
   };
-}
-
-/** The patch that replaces a loading frame with `null` once its request has failed. */
-function frameCleared(data: unknown): Partial<{ data: null; partial: boolean }> {
-  return isLoadingFrame(data) ? { data: null, partial: true } : {};
 }
 
 /** The artifact-level `@cache(partial:)` / `config.partial` a caller can read without a request. */

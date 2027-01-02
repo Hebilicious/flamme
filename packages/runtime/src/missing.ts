@@ -39,16 +39,14 @@ import {
 } from './cache/keys.js';
 import { evaluateArguments } from './cache/read.js';
 import {
-  ensureClientDeferredTracker,
-  ensureClientMissingBatcher,
-  getDeferredTrackerSync,
-  getMissingBatcherSync,
   isClientDisposed,
   type Client,
   type GraphQLResponseError,
   type ResolvedPersistedQueryConfig,
   type TransportRequest,
 } from './client.js';
+import { ensureClientDeferredTracker, getDeferredTrackerSync } from './client-defer.js';
+import { ensureClientMissingBatcher, getMissingBatcherSync } from './client-refetch.js';
 import { FlammeRuntimeError, NetworkError } from './errors.js';
 import type { DocumentStore } from './store.js';
 import { marshalInputs } from './variables.js';

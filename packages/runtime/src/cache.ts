@@ -15,6 +15,7 @@ import type {
   SubscriptionSelection,
   Variables,
 } from './artifact.js';
+import type { CacheCapabilities } from './capabilities.js';
 import type { ScalarCodecs } from './scalars.js';
 
 export interface CacheLayer {
@@ -42,7 +43,8 @@ export interface StorageSnapshot {
 export { InMemoryStorage } from './cache/storage.js';
 
 /** The facade over the storage: the only cache object the rest of the runtime touches. */
-export { Cache } from './cache/index.js';
+export { Cache } from './cache/full.js';
+export { createModularCache } from './cache/index.js';
 
 /** Builds a field key from the field name and its arguments, with argument names sorted. */
 export { computeKey } from './cache/keys.js';
@@ -82,6 +84,11 @@ export interface CacheConfig {
    * `schemaHash`, resolved `keys`, `defaultKeys`, and snapshot format version.
    */
   readonly scope?: string;
+  /**
+   * Optional runtime capability hooks. Omitting a hook on `new Cache()` defaults to full behavior;
+   * `createModularCache()` enables only the hooks passed here.
+   */
+  readonly capabilities?: CacheCapabilities;
 }
 
 export interface ReadOptions {
