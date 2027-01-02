@@ -2,7 +2,7 @@
 slug: "vite"
 package: "@flamme-graphql/vite"
 subpaths: "@flamme-graphql/vite/client"
-exports: 16
+exports: 18
 summary: "One `flamme()` call returning the SFC rewrite plugin and the codegen/HMR plugin, plus `flammeRoutesPlugin()` for CLI route generation."
 ---
 
@@ -29,8 +29,29 @@ interface FlammePluginOptions {
   readonly sfc?: "auto" | "vize" | "vue-compiler";
   readonly skipCodegen?: boolean;
   readonly virtual?: boolean;
+  readonly capabilities?: RuntimeCapabilitiesOption;
   readonly plugins?: readonly FlammeVitePlugin[];
 }
+```
+
+### `BuildRuntimeCapabilities`
+
+`interface` · `src/capabilities.ts`
+
+```ts
+interface BuildRuntimeCapabilities extends ProjectRuntimeCapabilities {
+  readonly snapshot: boolean;
+  readonly windowRefetch: boolean;
+  readonly apq: boolean;
+}
+```
+
+### `RuntimeCapabilitiesOption`
+
+`type` · `src/capabilities.ts`
+
+```ts
+type RuntimeCapabilitiesOption = false | Partial<BuildRuntimeCapabilities>;
 ```
 
 ### `ARTIFACT_UPDATE_EVENT`
@@ -148,7 +169,7 @@ Ambient TypeScript module declarations for `virtual:flamme/runtime`, `virtual:fl
 
 ```ts
 declare module "virtual:flamme/runtime" {
-  import type { ScalarCodecs } from "@flamme-graphql/runtime";
+  import type { RuntimeCapabilities, ScalarCodecs } from "@flamme-graphql/runtime";
   export * from "@flamme-graphql/runtime";
   export const COMPILER_VERSION: string;
   export const RUNTIME_VERSION: string;
@@ -157,6 +178,24 @@ declare module "virtual:flamme/runtime" {
   export const cacheMerge: readonly string[];
   export const defaultKeys: readonly string[];
   export const snapshotScope: string;
+  export interface ProjectRuntimeCapabilities {
+    readonly abstract: boolean;
+    readonly defer: boolean;
+    readonly directives: boolean;
+    readonly embeddedMerge: boolean;
+    readonly fragmentAliases: boolean;
+    readonly lists: boolean;
+    readonly loading: boolean;
+    readonly optimistic: boolean;
+    readonly paginate: boolean;
+    readonly refetch: boolean;
+    readonly required: boolean;
+    readonly scalars: boolean;
+    readonly subscriptions: boolean;
+    readonly uploads: boolean;
+  }
+  export const runtimeCapabilities: ProjectRuntimeCapabilities;
+  export const capabilities: RuntimeCapabilities;
   export const scalars: ScalarCodecs | undefined;
 }
 ```

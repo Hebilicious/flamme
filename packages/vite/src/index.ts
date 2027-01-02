@@ -8,6 +8,7 @@
  */
 
 export { flamme, type FlammePluginOptions } from './plugin.js';
+export type { BuildRuntimeCapabilities, RuntimeCapabilitiesOption } from './capabilities.js';
 export { ARTIFACT_UPDATE_EVENT, CODEGEN_PLUGIN_NAME, TRANSFORM_PLUGIN_NAME } from './names.js';
 export { VizeSeamError } from './errors.js';
 export { FLAMME_ALIAS } from './aliases.js';
