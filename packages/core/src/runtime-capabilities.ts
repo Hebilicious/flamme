@@ -820,12 +820,7 @@ function detectContextualFlammeOptions(
   let foundClients = false;
   const visitedFlammeInits = new Set<unknown>();
 
-  const visit = (
-    node: unknown,
-    inFlammeCall: boolean,
-    scope: LexicalScope | undefined,
-    inClientsMap: boolean = false,
-  ): void => {
+  const visit = (node: unknown, inFlammeCall: boolean, scope: LexicalScope | undefined): void => {
     if ((foundLocal || !needLocal) && (foundClients || !needMultiClient)) {
       return;
     }
@@ -911,29 +906,27 @@ function detectContextualFlammeOptions(
       const props = Reflect.get(node, 'properties');
       if (Array.isArray(props)) {
         let hasSiblingKey = false;
-        if (!inClientsMap) {
-          for (const entry of props) {
-            if (
-              isAstObject(entry) &&
-              astType(entry) === 'Property' &&
-              Reflect.get(entry, 'kind') === 'init'
-            ) {
-              const name = staticPropertyName(entry);
-              if (name !== undefined && FLAMME_OPTION_SIBLING_KEYS.has(name)) {
-                hasSiblingKey = true;
-                break;
-              }
+        for (const entry of props) {
+          if (
+            isAstObject(entry) &&
+            astType(entry) === 'Property' &&
+            Reflect.get(entry, 'kind') === 'init'
+          ) {
+            const name = staticPropertyName(entry);
+            if (name !== undefined && FLAMME_OPTION_SIBLING_KEYS.has(name)) {
+              hasSiblingKey = true;
+              break;
             }
           }
         }
-        const allowObject = !inClientsMap && (inFlammeCall || hasSiblingKey);
+        const allowObject = inFlammeCall || hasSiblingKey;
         for (const entry of props) {
           if (!isAstObject(entry)) {
             continue;
           }
           const entryType = astType(entry);
           if (entryType === 'SpreadElement') {
-            visit(Reflect.get(entry, 'argument'), inFlammeCall, scope, inClientsMap);
+            visit(Reflect.get(entry, 'argument'), inFlammeCall, scope);
             continue;
           }
           if (entryType !== 'Property' || Reflect.get(entry, 'kind') !== 'init') {
@@ -955,18 +948,14 @@ function detectContextualFlammeOptions(
               foundClients = true;
             }
           }
-          if (inClientsMap) {
-            visit(value, true, scope);
-          } else if (allowObject && name === 'clients') {
-            visit(value, true, scope, true);
-          } else {
-            visit(value, false, scope);
-          }
+          const valueType = astType(unwrapExpression(value));
+          const isCallbackValue = valueType !== undefined && FUNCTION_NODE_TYPES.has(valueType);
+          visit(value, isCallbackValue ? false : inFlammeCall, scope);
         }
       }
       return;
     }
-    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope, inClientsMap));
+    walkAstChildren(node, (child) => visit(child, inFlammeCall, scope));
   };
 
   visit(parsed.program, false, undefined);
