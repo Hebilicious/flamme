@@ -85,6 +85,8 @@ describe('@flamme-graphql/core/persisted', () => {
 
     const handler = createPersistedOperations(store);
     expect(handler.getPersistedOperation(viewer!.id)).toBe(viewer?.body);
+    const structuralCopy = createPersistedOperations({ ...store });
+    expect(structuralCopy.getPersistedOperation(viewer!.id)).toBe(viewer?.body);
     expect(handler.getPersistedOperation('0'.repeat(64))).toBeNull();
     expect(
       handler.extractPersistedOperationId({
