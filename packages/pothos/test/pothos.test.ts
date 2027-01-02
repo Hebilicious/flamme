@@ -13,7 +13,6 @@ import FlammePlugin, {
   extractFlammeConfig,
   printFlammeSchema,
   writeFlammeSchema,
-  writeFlammeSchemaSync,
 } from '../src/index.js';
 
 let workDir = '';
@@ -134,7 +133,7 @@ describe('@flamme-graphql/pothos', () => {
     expect(secondWrite.hash).toBe(firstWrite.hash);
     expect(afterStat.mtimeMs).toBe(beforeStat.mtimeMs);
 
-    const checkClean = writeFlammeSchemaSync(schema, schemaFile, { check: true });
+    const checkClean = await writeFlammeSchema(schema, schemaFile, { check: true });
     expect(checkClean.changed).toBe(false);
     expect(checkClean.written).toBe(false);
 
@@ -151,7 +150,7 @@ describe('@flamme-graphql/pothos', () => {
     expect(abortedWrite.changed).toBe(true);
     expect(await readFile(schemaFile, 'utf8')).toContain('# drift');
 
-    const restored = writeFlammeSchemaSync(schema, schemaFile);
+    const restored = await writeFlammeSchema(schema, schemaFile);
     expect(restored.written).toBe(true);
     expect(restored.changed).toBe(true);
 

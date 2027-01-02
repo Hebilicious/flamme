@@ -36,29 +36,15 @@ export interface FlammeScalarOptions {
   readonly default?: boolean;
 }
 
-/** Normalized Flamme metadata recorded on `schema.extensions.flamme`. */
-export interface FlammeSchemaMetadata {
-  readonly types: Readonly<Record<string, FlammeTypeOptions>>;
-  readonly scalars: Readonly<Record<string, FlammeScalarOptions>>;
-}
-
-/** Options for {@link printFlammeSchema}. */
-export interface PrintFlammeSchemaOptions {
-  /** Lexicographically sort the schema before printing for deterministic diffs. Defaults to `true`. */
-  readonly sort?: boolean;
-  /** Prepend `directive @key(fields: [String!]!) on OBJECT | INTERFACE` when `@key` is emitted. Defaults to `true`. */
-  readonly includeKeyDirective?: boolean;
-}
-
-/** Options for {@link writeFlammeSchema} and {@link writeFlammeSchemaSync}. */
-export interface WriteFlammeSchemaOptions extends PrintFlammeSchemaOptions {
+/** Options for {@link writeFlammeSchema}. */
+export interface WriteFlammeSchemaOptions {
   /** When `true`, compares without writing so CI can detect schema drift. Defaults to `false`. */
   readonly check?: boolean;
   /** Optional abort signal cancelling async writes before the final atomic rename. */
   readonly signal?: AbortSignal;
 }
 
-/** Outcome of {@link writeFlammeSchema} or {@link writeFlammeSchemaSync}. */
+/** Outcome of {@link writeFlammeSchema}. */
 export interface WriteFlammeSchemaResult {
   /** Resolved absolute path to the schema file. */
   readonly path: string;

@@ -15,16 +15,10 @@ import {
   isInterfaceType,
   isLeafType,
   isObjectType,
-  isScalarType,
   type GraphQLSchema,
 } from 'graphql';
 
-import type {
-  FlammeResolveQueryConfig,
-  FlammeScalarOptions,
-  FlammeSchemaMetadata,
-  FlammeTypeOptions,
-} from './types.js';
+import type { FlammeResolveQueryConfig, FlammeScalarOptions, FlammeTypeOptions } from './types.js';
 
 declare global {
   export namespace PothosSchemaTypes {
@@ -62,8 +56,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Parses and validates a `resolveQuery` metadata value from Pothos options or schema extensions. */
-export function parseResolveQuery(value: unknown): string | FlammeResolveQueryConfig | undefined {
+function parseResolveQuery(value: unknown): string | FlammeResolveQueryConfig | undefined {
   if (typeof value === 'string' && value.trim().length > 0) {
     return value;
   }
@@ -74,75 +67,53 @@ export function parseResolveQuery(value: unknown): string | FlammeResolveQueryCo
   ) {
     return undefined;
   }
-  const arg = typeof value['arg'] === 'string' ? value['arg'] : undefined;
-  const key = typeof value['key'] === 'string' ? value['key'] : undefined;
-  const batchField = typeof value['batchField'] === 'string' ? value['batchField'] : undefined;
-  const batchArg = typeof value['batchArg'] === 'string' ? value['batchArg'] : undefined;
   return {
     field: value['field'],
-    ...(arg !== undefined ? { arg } : {}),
-    ...(key !== undefined ? { key } : {}),
-    ...(batchField !== undefined ? { batchField } : {}),
-    ...(batchArg !== undefined ? { batchArg } : {}),
+    ...(typeof value['arg'] === 'string' ? { arg: value['arg'] } : {}),
+    ...(typeof value['key'] === 'string' ? { key: value['key'] } : {}),
+    ...(typeof value['batchField'] === 'string' ? { batchField: value['batchField'] } : {}),
+    ...(typeof value['batchArg'] === 'string' ? { batchArg: value['batchArg'] } : {}),
   };
 }
 
-/** Parses a `FlammeTypeOptions` payload from Pothos options or schema extensions. */
-export function parseTypeOptionsRecord(value: unknown): FlammeTypeOptions | undefined {
+/** Parses `FlammeTypeOptions` from Pothos options or `type.extensions.flamme`. */
+export function parseTypeOptionsRecord(
+  value: unknown,
+  validateTypeName?: string,
+): FlammeTypeOptions | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const keys = Array.isArray(value['keys'])
-    ? value['keys'].filter((entry): entry is string => typeof entry === 'string')
-    : undefined;
-  const merge = typeof value['merge'] === 'boolean' ? value['merge'] : undefined;
-  const resolveQuery = parseResolveQuery(value['resolveQuery']);
-  if (keys === undefined && merge === undefined && resolveQuery === undefined) {
-    return undefined;
-  }
-  return {
-    ...(keys !== undefined && keys.length > 0 ? { keys } : {}),
-    ...(merge !== undefined ? { merge } : {}),
-    ...(resolveQuery !== undefined ? { resolveQuery } : {}),
-  };
-}
-
-/** Parses a `FlammeScalarOptions` payload from Pothos options or schema extensions. */
-export function parseScalarOptionsRecord(value: unknown): FlammeScalarOptions | undefined {
-  if (!isRecord(value) || typeof value['type'] !== 'string') {
-    return undefined;
-  }
-  return {
-    type: value['type'],
-    ...(typeof value['module'] === 'string' ? { module: value['module'] } : {}),
-    ...(typeof value['default'] === 'boolean' ? { default: value['default'] } : {}),
-  };
-}
-
-function normalizeTypeOptions(typeName: string, raw: unknown): FlammeTypeOptions | undefined {
-  if (!isRecord(raw)) {
-    return undefined;
-  }
-  const rawKeys = raw['keys'];
+  const rawKeys = value['keys'];
   let keys: string[] | undefined;
   if (Array.isArray(rawKeys)) {
     keys = [];
     for (const key of rawKeys) {
       if (typeof key !== 'string' || key.trim().length === 0) {
-        throw new PothosSchemaError(
-          `Flamme keys on type "${typeName}" must be non-empty field names.`,
-        );
+        if (validateTypeName !== undefined) {
+          throw new PothosSchemaError(
+            `Flamme keys on type "${validateTypeName}" must be non-empty field names.`,
+          );
+        }
+        continue;
       }
       keys.push(key);
     }
   }
-  const merge = typeof raw['merge'] === 'boolean' ? raw['merge'] : undefined;
-  if (merge === true && keys !== undefined && keys.length > 0) {
+  const merge = typeof value['merge'] === 'boolean' ? value['merge'] : undefined;
+  if (validateTypeName !== undefined && merge === true && keys !== undefined && keys.length > 0) {
     throw new PothosSchemaError(
-      `Type "${typeName}" cannot set both flamme.keys and flamme.merge: true.`,
+      `Type "${validateTypeName}" cannot set both flamme.keys and flamme.merge: true.`,
     );
   }
-  const resolveQuery = parseResolveQuery(raw['resolveQuery']);
+  const resolveQuery = parseResolveQuery(value['resolveQuery']);
+  if (
+    (keys === undefined || keys.length === 0) &&
+    merge === undefined &&
+    resolveQuery === undefined
+  ) {
+    return undefined;
+  }
   return {
     ...(keys !== undefined && keys.length > 0 ? { keys } : {}),
     ...(merge !== undefined ? { merge } : {}),
@@ -150,131 +121,110 @@ function normalizeTypeOptions(typeName: string, raw: unknown): FlammeTypeOptions
   };
 }
 
-function normalizeScalarOptions(scalarName: string, raw: unknown): FlammeScalarOptions | undefined {
-  if (!isRecord(raw)) {
+/** Parses `FlammeScalarOptions` from Pothos options or `type.extensions.flamme`. */
+export function parseScalarOptionsRecord(
+  value: unknown,
+  validateScalarName?: string,
+): FlammeScalarOptions | undefined {
+  if (!isRecord(value)) {
     return undefined;
   }
-  const type = raw['type'];
+  const type = value['type'];
   if (typeof type !== 'string' || type.trim().length === 0) {
-    throw new PothosSchemaError(
-      `Flamme scalar "${scalarName}" must declare a non-empty TypeScript "type".`,
-    );
+    if (validateScalarName !== undefined) {
+      throw new PothosSchemaError(
+        `Flamme scalar "${validateScalarName}" must declare a non-empty TypeScript "type".`,
+      );
+    }
+    return undefined;
   }
   return {
     type,
-    ...(typeof raw['module'] === 'string' ? { module: raw['module'] } : {}),
-    ...(typeof raw['default'] === 'boolean' ? { default: raw['default'] } : {}),
+    ...(typeof value['module'] === 'string' ? { module: value['module'] } : {}),
+    ...(typeof value['default'] === 'boolean' ? { default: value['default'] } : {}),
   };
 }
 
 /** Pothos plugin collecting and validating Flamme metadata during `builder.toSchema()`. */
 export class PothosFlammePlugin<Types extends SchemaTypes> extends BasePlugin<Types> {
   override onTypeConfig(typeConfig: PothosTypeConfig): PothosTypeConfig {
-    if (typeConfig.graphqlKind === 'Object' || typeConfig.graphqlKind === 'Interface') {
-      const rawFlamme = isRecord(typeConfig.pothosOptions)
-        ? typeConfig.pothosOptions['flamme']
-        : undefined;
-      if (rawFlamme !== undefined) {
-        const normalized = normalizeTypeOptions(typeConfig.name, rawFlamme);
-        if (normalized !== undefined) {
-          return {
-            ...typeConfig,
-            extensions: {
-              ...typeConfig.extensions,
-              flamme: normalized,
-            },
-          };
-        }
-      }
+    const rawFlamme = isRecord(typeConfig.pothosOptions)
+      ? typeConfig.pothosOptions['flamme']
+      : undefined;
+    if (rawFlamme === undefined) {
+      return typeConfig;
     }
-    if (typeConfig.graphqlKind === 'Scalar') {
-      const rawFlamme = isRecord(typeConfig.pothosOptions)
-        ? typeConfig.pothosOptions['flamme']
-        : undefined;
-      if (rawFlamme !== undefined) {
-        const normalized = normalizeScalarOptions(typeConfig.name, rawFlamme);
-        if (normalized !== undefined) {
-          return {
-            ...typeConfig,
-            extensions: {
-              ...typeConfig.extensions,
-              flamme: normalized,
-            },
-          };
-        }
-      }
+    const normalized =
+      typeConfig.graphqlKind === 'Object' || typeConfig.graphqlKind === 'Interface'
+        ? parseTypeOptionsRecord(rawFlamme, typeConfig.name)
+        : typeConfig.graphqlKind === 'Scalar'
+          ? parseScalarOptionsRecord(rawFlamme, typeConfig.name)
+          : undefined;
+    if (normalized === undefined) {
+      return typeConfig;
     }
-    return typeConfig;
+    return {
+      ...typeConfig,
+      extensions: {
+        ...typeConfig.extensions,
+        flamme: normalized,
+      },
+    };
   }
 
   override afterBuild(schema: GraphQLSchema): GraphQLSchema {
-    const types: Record<string, FlammeTypeOptions> = {};
-    const scalars: Record<string, FlammeScalarOptions> = {};
     const queryFields = schema.getQueryType()?.getFields();
 
     for (const [name, type] of Object.entries(schema.getTypeMap())) {
-      if (name.startsWith('__')) {
+      if (name.startsWith('__') || (!isObjectType(type) && !isInterfaceType(type))) {
         continue;
       }
-      if (isObjectType(type) || isInterfaceType(type)) {
-        const meta = isRecord(type.extensions)
-          ? parseTypeOptionsRecord(type.extensions['flamme'])
-          : undefined;
-        if (meta === undefined) {
-          continue;
-        }
-        const fields = type.getFields();
-        if (meta.keys !== undefined) {
-          for (const key of meta.keys) {
-            if (key === '__typename') {
-              continue;
-            }
-            const field = fields[key];
-            if (field === undefined) {
-              throw new PothosSchemaError(
-                `Flamme key "${key}" on type "${name}" does not exist on that GraphQL type.`,
-              );
-            }
-            const named = getNamedType(field.type);
-            if (!isLeafType(named)) {
-              throw new PothosSchemaError(
-                `Flamme key "${key}" on type "${name}" must be a scalar or enum field, got "${named.name}".`,
-              );
-            }
+      const meta = isRecord(type.extensions)
+        ? parseTypeOptionsRecord(type.extensions['flamme'])
+        : undefined;
+      if (meta === undefined) {
+        continue;
+      }
+      const fields = type.getFields();
+      if (meta.keys !== undefined) {
+        for (const key of meta.keys) {
+          if (key === '__typename') {
+            continue;
           }
-        }
-        if (meta.resolveQuery !== undefined && queryFields !== undefined) {
-          const queryFieldName =
-            typeof meta.resolveQuery === 'string' ? meta.resolveQuery : meta.resolveQuery.field;
-          if (queryFields[queryFieldName] === undefined) {
+          const field = fields[key];
+          if (field === undefined) {
             throw new PothosSchemaError(
-              `Flamme resolveQuery "${queryFieldName}" on type "${name}" does not exist on Query.`,
+              `Flamme key "${key}" on type "${name}" does not exist on that GraphQL type.`,
             );
           }
-          if (typeof meta.resolveQuery !== 'string' && meta.resolveQuery.batchField !== undefined) {
-            if (queryFields[meta.resolveQuery.batchField] === undefined) {
-              throw new PothosSchemaError(
-                `Flamme resolveQuery.batchField "${meta.resolveQuery.batchField}" on type "${name}" does not exist on Query.`,
-              );
-            }
+          const named = getNamedType(field.type);
+          if (!isLeafType(named)) {
+            throw new PothosSchemaError(
+              `Flamme key "${key}" on type "${name}" must be a scalar or enum field, got "${named.name}".`,
+            );
           }
         }
-        types[name] = meta;
-      } else if (isScalarType(type)) {
-        const meta = isRecord(type.extensions)
-          ? parseScalarOptionsRecord(type.extensions['flamme'])
-          : undefined;
-        if (meta !== undefined) {
-          scalars[name] = meta;
+      }
+      if (meta.resolveQuery !== undefined && queryFields !== undefined) {
+        const queryFieldName =
+          typeof meta.resolveQuery === 'string' ? meta.resolveQuery : meta.resolveQuery.field;
+        if (queryFields[queryFieldName] === undefined) {
+          throw new PothosSchemaError(
+            `Flamme resolveQuery "${queryFieldName}" on type "${name}" does not exist on Query.`,
+          );
+        }
+        if (
+          typeof meta.resolveQuery !== 'string' &&
+          meta.resolveQuery.batchField !== undefined &&
+          queryFields[meta.resolveQuery.batchField] === undefined
+        ) {
+          throw new PothosSchemaError(
+            `Flamme resolveQuery.batchField "${meta.resolveQuery.batchField}" on type "${name}" does not exist on Query.`,
+          );
         }
       }
     }
 
-    const metadata: FlammeSchemaMetadata = { types, scalars };
-    schema.extensions = {
-      ...schema.extensions,
-      flamme: metadata,
-    };
     return schema;
   }
 }
