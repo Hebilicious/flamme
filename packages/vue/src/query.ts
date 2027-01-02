@@ -52,6 +52,15 @@ const DEV: boolean =
   (typeof process !== 'undefined' &&
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
+
+declare const FLAMME_CAP_POLLING: boolean | undefined;
+declare const FLAMME_CAP_WINDOW_REFETCH: boolean | undefined;
+
+const CAP_REFRESH: boolean =
+  typeof FLAMME_CAP_POLLING === 'undefined' ||
+  FLAMME_CAP_POLLING ||
+  typeof FLAMME_CAP_WINDOW_REFETCH === 'undefined' ||
+  FLAMME_CAP_WINDOW_REFETCH;
 import {
   DEFERRED_RETRY_TARGETS,
   isVariables,
@@ -280,8 +289,6 @@ export function useQuery<A extends Artifact<'query'>>(
   const data = viewField('data');
   const errors = viewField('errors');
   const variablesRef = shallowRef<Variables | null>(resolvedVariables);
-  const loadingNext = shallowRef(false);
-  const loadingPrevious = shallowRef(false);
   let inFlight: Promise<unknown> | null = null;
   let hasFetched = false;
   let switchedFrom: TData | null = null;
@@ -349,16 +356,6 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   entry.autoFetchGuards.add(canAutoFetch);
-
-  function refreshConfig(): QueryRefreshConfig {
-    return {
-      enabled: enabled(),
-      pollInterval: toValue(options?.pollInterval) ?? null,
-      refetchOnFocus: toValue(options?.refetchOnFocus) ?? client.config.refetchOnFocus ?? false,
-      refetchOnReconnect:
-        toValue(options?.refetchOnReconnect) ?? client.config.refetchOnReconnect ?? false,
-    };
-  }
 
   function sendTracked(
     target: StoreEntry<TData>,
@@ -488,26 +485,7 @@ export function useQuery<A extends Artifact<'query'>>(
 
   startIfNeeded(DEV ? { reason: 'mount' } : undefined, seed);
 
-  const refresh = createQueryRefreshController(refreshConfig(), (reason) => {
-    if (!enabled() || entry.store.state.fetching) {
-      return undefined;
-    }
-    return sendInBackground(
-      entry,
-      'NetworkOnly',
-      DEV && reason !== undefined ? { reason } : undefined,
-    );
-  });
-
-  const stopRefresh = watch(
-    refreshConfig,
-    (next) => {
-      refresh.update(next);
-    },
-    { flush: 'pre' },
-  );
-
-  let unbindClientRefresh: (() => void) | null = null;
+  let disposeRefresh: (() => void) | undefined;
   const stopDataClear = client.cache.onDataCleared(() => {
     abortDeferredRetries();
     switchedFrom = null;
@@ -521,10 +499,7 @@ export function useQuery<A extends Artifact<'query'>>(
   function dispose(): void {
     abortDeferredRetries();
     stopDataClear?.();
-    unbindClientRefresh?.();
-    unbindClientRefresh = null;
-    refresh.dispose();
-    stopRefresh();
+    disposeRefresh?.();
     stopVariables();
     stopEnabled();
     entry.autoFetchGuards.delete(canAutoFetch);
@@ -532,11 +507,9 @@ export function useQuery<A extends Artifact<'query'>>(
     releaseStore(client, entry);
   }
 
-  if (getCurrentScope()) {
+  const inScope = Boolean(getCurrentScope());
+  if (inScope) {
     onScopeDispose(dispose);
-    unbindClientRefresh = bindRefreshToClient(client, () => {
-      refresh.dispose();
-    });
   } else {
     client.retain({ dispose });
     if (DEV) {
@@ -548,28 +521,57 @@ export function useQuery<A extends Artifact<'query'>>(
     }
   }
 
+  if (CAP_REFRESH) {
+    const refreshConfig = (): QueryRefreshConfig => ({
+      enabled: enabled(),
+      pollInterval: toValue(options?.pollInterval) ?? null,
+      refetchOnFocus: toValue(options?.refetchOnFocus) ?? client.config.refetchOnFocus ?? false,
+      refetchOnReconnect:
+        toValue(options?.refetchOnReconnect) ?? client.config.refetchOnReconnect ?? false,
+    });
+    const refresh = createQueryRefreshController(refreshConfig(), (reason) => {
+      if (!enabled() || entry.store.state.fetching) {
+        return undefined;
+      }
+      return sendInBackground(
+        entry,
+        'NetworkOnly',
+        DEV && reason !== undefined ? { reason } : undefined,
+      );
+    });
+    const stopRefresh = watch(refreshConfig, refresh.update, { flush: 'pre' });
+    const unbind = inScope ? bindRefreshToClient(client, refresh.dispose) : undefined;
+    disposeRefresh = () => {
+      unbind?.();
+      refresh.dispose();
+      stopRefresh();
+    };
+  }
+
+  const loadingNext = shallowRef(false);
+  const loadingPrevious = shallowRef(false);
   const method = artifact.refetch?.method ?? 'cursor';
   const pages =
     artifact.refetch !== undefined && method !== 'offset' ? cursorHandlers(document, client) : null;
   const offsets =
     artifact.refetch !== undefined && method === 'offset' ? offsetHandlers(document, client) : null;
+
   const connection = computed<ConnectionSnapshot | null>(() => {
     const currentVariables = data.value === null ? variablesRef.value : variablesRef.value;
-    if (artifact.refetch === undefined || currentVariables === null) {
-      return null;
-    }
-    return client.readConnection<TData>(document, currentVariables);
+    return artifact.refetch === undefined || currentVariables === null
+      ? null
+      : client.readConnection<TData>(document, currentVariables);
   });
+
   const pageInfo = computed<PageInfo | null>(() => {
     const info = connection.value?.pageInfo;
-    if (info === undefined) {
-      return null;
-    }
-    return {
-      ...info,
-      hasNextPage: info.hasNextPage && info.endCursor !== null,
-      hasPreviousPage: info.hasPreviousPage && info.startCursor !== null,
-    };
+    return info === undefined
+      ? null
+      : {
+          ...info,
+          hasNextPage: info.hasNextPage && info.endCursor !== null,
+          hasPreviousPage: info.hasPreviousPage && info.startCursor !== null,
+        };
   });
 
   async function runPage(

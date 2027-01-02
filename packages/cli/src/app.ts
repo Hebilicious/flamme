@@ -117,6 +117,15 @@ export const operationsDiff = capability({
   },
 });
 
+/** `project.inspect` (`flamme inspect`). */
+export const projectInspect = capability({
+  ...catalog.projectInspect,
+  run: async (input, { context }) => {
+    const { executeInspect } = await import('./commands/inspect.js');
+    return await executeInspect(context.cwd, input);
+  },
+});
+
 /** `project.init` (`flamme init`). */
 export const projectInit = capability({
   ...catalog.projectInit,
@@ -181,6 +190,7 @@ export const flamme: App<FlammeCliContext> = defineApp<FlammeCliContext>({
     projectFix,
     projectGenerate,
     projectInit,
+    projectInspect,
     projectTypecheck,
     schemaImpact,
     schemaUsage,

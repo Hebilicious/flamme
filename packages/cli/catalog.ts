@@ -36,6 +36,7 @@ export function buildFlammeCatalog(): Catalog {
           usage: { capability: 'schema.usage', arguments: ['type'] },
           impact: { capability: 'schema.impact', arguments: ['nextSchema'] },
           diff: { capability: 'operations.diff' },
+          inspect: { capability: 'project.inspect' },
           init: { capability: 'project.init' },
           lsp: { capability: 'lsp.serve' },
           mcp: { capability: 'mcp.serve' },
@@ -1222,6 +1223,76 @@ export function buildFlammeCatalog(): Catalog {
       ConfigError: configError,
       SchemaError: schemaError,
       GitError: gitError,
+      CompileFailed: compileFailed,
+    },
+  });
+
+  const capabilityAttribution = catalog.type('CapabilityAttribution', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['source', 'file', 'reason'],
+    properties: {
+      source: { enum: ['compiler', 'config', 'source', 'dependency'] },
+      file: { type: 'string' },
+      document: { type: 'string' },
+      reason: { type: 'string' },
+    },
+  });
+
+  const capabilityInspectionEntry = catalog.type('CapabilityInspectionEntry', {
+    type: 'object',
+    additionalProperties: false,
+    required: ['capability', 'define', 'enabled'],
+    properties: {
+      capability: { type: 'string' },
+      define: { type: 'string' },
+      enabled: { type: 'boolean' },
+      cause: capabilityAttribution,
+    },
+  });
+
+  catalog.capability('project.inspect', {
+    description:
+      'Inspect enabled and pruned compiler-detected runtime capabilities with first-cause file and directive attribution.',
+    audience: ['cli', 'mcp'],
+    readOnly: true,
+    idempotent: true,
+    input: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        config: configProp,
+        client: clientProp,
+        capabilities: {
+          type: 'boolean',
+          description:
+            'Report enabled and pruned FLAMME_CAP_* runtime capabilities with first-cause attribution.',
+        },
+      },
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'usesVirtualRuntime',
+        'enabledCount',
+        'prunedCount',
+        'capabilities',
+        'diagnostics',
+      ],
+      properties: {
+        usesVirtualRuntime: { type: 'boolean' },
+        virtualRuntimeFile: { type: 'string' },
+        enabledCount: { type: 'integer', minimum: 0 },
+        prunedCount: { type: 'integer', minimum: 0 },
+        capabilities: { type: 'array', items: capabilityInspectionEntry },
+        diagnostics: { type: 'array', items: diagnostic },
+        client: { type: 'string' },
+      },
+    },
+    failures: {
+      ConfigError: configError,
+      SchemaError: schemaError,
       CompileFailed: compileFailed,
     },
   });

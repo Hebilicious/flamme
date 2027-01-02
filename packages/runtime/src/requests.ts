@@ -75,6 +75,9 @@ export interface RequestJoins<TData> {
   publish(patch: Partial<QueryResult<TData>>): void;
 }
 
+const NOOP_FIRST_PAYLOAD = (): (() => void) => () => {};
+const NOOP_PUBLISH_FIRST_PAYLOAD = (): void => {};
+
 /** The per-client in-flight table. */
 export class RequestRegistry {
   readonly #entries = new Map<string, InFlightRequest<unknown>>();
@@ -116,29 +119,33 @@ export class RequestRegistry {
           }
         },
       },
-      onFirstPayload: (listener) => {
-        if (!CAP_DEFER || firstPayloadListeners === null) {
-          return () => {};
-        }
-        if (entry.firstPayload !== null) {
-          listener(entry.firstPayload);
-          return () => {};
-        }
-        firstPayloadListeners.add(listener);
-        return () => {
-          firstPayloadListeners.delete(listener);
-        };
-      },
-      publishFirstPayload: (result) => {
-        if (!CAP_DEFER || firstPayloadListeners === null || entry.firstPayload !== null) {
-          return;
-        }
-        entry.firstPayload = result;
-        for (const listener of Array.from(firstPayloadListeners)) {
-          listener(result);
-        }
-        firstPayloadListeners.clear();
-      },
+      onFirstPayload: CAP_DEFER
+        ? (listener) => {
+            if (firstPayloadListeners === null) {
+              return () => {};
+            }
+            if (entry.firstPayload !== null) {
+              listener(entry.firstPayload);
+              return () => {};
+            }
+            firstPayloadListeners.add(listener);
+            return () => {
+              firstPayloadListeners.delete(listener);
+            };
+          }
+        : NOOP_FIRST_PAYLOAD,
+      publishFirstPayload: CAP_DEFER
+        ? (result) => {
+            if (firstPayloadListeners === null || entry.firstPayload !== null) {
+              return;
+            }
+            entry.firstPayload = result;
+            for (const listener of Array.from(firstPayloadListeners)) {
+              listener(result);
+            }
+            firstPayloadListeners.clear();
+          }
+        : NOOP_PUBLISH_FIRST_PAYLOAD,
     };
     this.#entries.set(key, entry);
     return entry;

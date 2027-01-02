@@ -32,11 +32,13 @@ import {
   projectFix,
   projectGenerate,
   projectInit,
+  projectInspect,
   projectTypecheck,
   schemaImpact,
   schemaUsage,
 } from './app.js';
 import {
+  formatCapabilitiesInspection,
   formatDiff,
   formatExplanation,
   formatFixture,
@@ -180,6 +182,9 @@ export const flammeCliOutput: CliOutput = {
     }),
     cliFormat(operationsDiff, {
       value: (report) => formatDiff(report).join('\n'),
+    }),
+    cliFormat(projectInspect, {
+      value: (report) => formatCapabilitiesInspection(report).join('\n'),
     }),
     cliFormat(projectInit, {
       value: (report) => {

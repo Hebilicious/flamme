@@ -26,6 +26,7 @@ Every command outputs structured JSON by default (pass `--human` for terminal te
 - `flamme usage [<type>]` — inspect authored schema usage and Query root overlaps
 - `flamme impact <nextSchema>` — compare the workspace schema against a proposed schema and manifests
 - `flamme diff` — diff operations and static list cardinality against a git merge-base
+- `flamme inspect --capabilities` — list enabled and pruned runtime capabilities with first-cause attribution
 - `flamme init` — scaffold `flamme.config.ts`, `tsconfig.json` (including `@flamme-graphql/vue/volar` for TS < 7.1 Vue), and `.gitignore`
 - `flamme lsp` — run the Rust-backed GraphQL Language Server over stdio
 - `flamme mcp` — serve Flamme tools and bundled offline skill resources over MCP stdio

@@ -34,18 +34,6 @@ interface FlammePluginOptions {
 }
 ```
 
-### `BuildRuntimeCapabilities`
-
-`interface` · `src/capabilities.ts`
-
-```ts
-interface BuildRuntimeCapabilities extends ProjectRuntimeCapabilities {
-  readonly snapshot: boolean;
-  readonly windowRefetch: boolean;
-  readonly apq: boolean;
-}
-```
-
 ### `RuntimeCapabilitiesOption`
 
 `type` · `src/capabilities.ts`
@@ -159,6 +147,8 @@ interface FlammeRoutesPluginOptions {
 }
 ```
 
+Re-exported from [`@flamme-graphql/core`](/api-reference/core): [`BuildRuntimeCapabilities`](/api-reference/core#buildruntimecapabilities).
+
 ## `@flamme-graphql/vite/client`
 
 Ambient TypeScript module declarations for `virtual:flamme/runtime`, `virtual:flamme/routes`, and `virtual:flamme/manifest`.
@@ -184,8 +174,10 @@ declare module "virtual:flamme/runtime" {
     readonly directives: boolean;
     readonly embeddedMerge: boolean;
     readonly fragmentAliases: boolean;
+    readonly fragments: boolean;
     readonly lists: boolean;
     readonly loading: boolean;
+    readonly multiClient: boolean;
     readonly optimistic: boolean;
     readonly paginate: boolean;
     readonly refetch: boolean;

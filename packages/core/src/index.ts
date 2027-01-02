@@ -94,11 +94,22 @@ export { LAYOUT_MODULE_FILE, PAGE_MODULE_FILE, resolvePageModule } from './page-
 export { type IrDocument } from './ir.js';
 export { COMPILER_VERSION as version, emitTsconfig } from './generated.js';
 export {
+  RUNTIME_CAPABILITY_DEFINES,
   hasRuntimeModuleImport,
   mergeProjectRuntimeCapabilities,
   parseRuntimeCapabilities,
+  resolveEffectiveBuildCapabilities,
+  scanProjectRuntimeCapabilities,
+  type BuildRuntimeCapabilities,
+  type CapabilityAttribution,
   type ProjectRuntimeCapabilities,
+  type ScannedSourceCapabilities,
 } from './runtime-capabilities.js';
+export {
+  inspectRuntimeCapabilities,
+  type CapabilitiesInspectionReport,
+  type CapabilityInspectionEntry,
+} from './inspect-capabilities.js';
 export {
   declarationSidecarPath,
   emitDeclarations,

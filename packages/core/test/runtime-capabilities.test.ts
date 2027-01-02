@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   hasRuntimeModuleImport,
+  inspectRuntimeCapabilities,
   mergeProjectRuntimeCapabilities,
   parseRuntimeCapabilities,
 } from '../src/index.js';
@@ -88,8 +89,18 @@ function compileDocs(
   });
 }
 
-describe('FLM-316: compiler-detected runtime capability manifest', () => {
-  it('emits all-false capabilities for a plain query+mutation+fragment project', async () => {
+describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and attribution', () => {
+  it('emits all-false capabilities for a plain 0-fragment query+mutation project', async () => {
+    const runtimeIndex = await compileDocs({
+      'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { id name } }',
+      'src/RenameUser.gql':
+        'mutation RenameUser($id: ID!, $name: String!) { renameUser(id: $id, name: $name) { id name } }',
+    });
+
+    expect(parseRuntimeCapabilities(runtimeIndex)).toEqual(EMPTY_PROJECT_RUNTIME_CAPABILITIES);
+  });
+
+  it('enables only fragments for a plain query+mutation+fragment project', async () => {
     const runtimeIndex = await compileDocs({
       'src/UserCard.gql': 'fragment UserCard on User { id name }',
       'src/UserQuery.gql': 'query UserQuery($id: ID!) { user(id: $id) { ...UserCard } }',
@@ -97,7 +108,10 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
         'mutation RenameUser($id: ID!, $name: String!) { renameUser(id: $id, name: $name) { id name } }',
     });
 
-    expect(parseRuntimeCapabilities(runtimeIndex)).toEqual(EMPTY_PROJECT_RUNTIME_CAPABILITIES);
+    expect(parseRuntimeCapabilities(runtimeIndex)).toEqual({
+      ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
+      fragments: true,
+    });
   });
 
   it('enables only loading when a document uses @loading', async () => {
@@ -122,6 +136,7 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
     expect(parseRuntimeCapabilities(runtimeIndex)).toEqual({
       ...EMPTY_PROJECT_RUNTIME_CAPABILITIES,
       defer: true,
+      fragments: true,
     });
   });
 
@@ -182,10 +197,65 @@ describe('FLM-316: compiler-detected runtime capability manifest', () => {
       directives: true,
       embeddedMerge: true,
       fragmentAliases: true,
+      fragments: true,
       lists: true,
       subscriptions: true,
       uploads: true,
     });
+  });
+
+  it('attributes enabled and pruned capabilities with first-cause files and directives via inspectRuntimeCapabilities', async () => {
+    const compiled = await compileFixture({
+      'schema.graphql': BASE_SCHEMA,
+      'src/PostsQuery.gql':
+        'query PostsQuery { posts(first: 10) @paginate { edges { node { id title } } } }',
+      'src/App.vue': [
+        '<script setup lang="ts">',
+        "import { cacheKeys } from 'virtual:flamme/runtime';",
+        'const opts = { pollInterval: 5000, keys: cacheKeys };',
+        'void opts;',
+        '</script>',
+        '<template><div /></template>',
+      ].join('\n'),
+    });
+    try {
+      const report = await inspectRuntimeCapabilities(compiled.config);
+      expect(report.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(report.usesVirtualRuntime).toBe(true);
+      expect(report.virtualRuntimeFile).toBe('src/App.vue');
+
+      const byCap = new Map(report.capabilities.map((entry) => [entry.capability, entry]));
+      expect(byCap.get('paginate')).toMatchObject({
+        enabled: true,
+        define: 'FLAMME_CAP_PAGINATE',
+        cause: {
+          source: 'compiler',
+          file: 'src/PostsQuery.gql',
+          document: 'PostsQuery',
+        },
+      });
+      expect(byCap.get('polling')).toMatchObject({
+        enabled: true,
+        define: 'FLAMME_CAP_POLLING',
+        cause: {
+          source: 'source',
+          file: 'src/App.vue',
+        },
+      });
+      expect(byCap.get('fragments')).toEqual({
+        capability: 'fragments',
+        define: 'FLAMME_CAP_FRAGMENTS',
+        enabled: false,
+      });
+      expect(byCap.get('local')).toEqual({
+        capability: 'local',
+        define: 'FLAMME_CAP_LOCAL',
+        enabled: false,
+      });
+      expect(report.enabledCount + report.prunedCount).toBe(report.capabilities.length);
+    } finally {
+      await compiled.dispose();
+    }
   });
 
   it('merges per-client manifests with logical OR', () => {

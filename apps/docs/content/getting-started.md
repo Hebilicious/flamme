@@ -287,6 +287,7 @@ flamme refs     <fragment> [--config <path>] [--client <name>] [--human]
 flamme usage    [Type] [--unused] [--overlaps] [--config <path>] [--client <name>] [--human]
 flamme impact   <next-schema> [--manifest <path>] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
 flamme diff     [--base <ref>] [--markdown] [--fail-on <level>] [--config <path>] [--client <name>] [--human]
+flamme inspect  --capabilities [--config <path>] [--client <name>] [--human]
 flamme init     [--dry-run] [--human]
 flamme lsp      [--config <path>] [--client <name>] [--stdio]
 flamme mcp
@@ -302,6 +303,7 @@ flamme mcp
 | `usage`                   | Index authored schema coordinate usage and optional same-client Query root overlaps                |
 | `impact`                  | Compare the workspace schema against a proposed schema across source and deployed `persisted.json` |
 | `diff`                    | Diff operations and static list cardinality against a git merge-base or base `persisted.json`      |
+| `inspect`                 | List enabled and pruned `FLAMME_CAP_*` runtime capabilities with first-cause attribution           |
 | `init`                    | Scaffold `flamme.config.ts` and update `.gitignore`                                                |
 | `lsp`                     | Run the Rust-backed GraphQL Language Server over stdio                                             |
 | `mcp`                     | Serve Flamme capabilities to coding agents over MCP stdio                                          |

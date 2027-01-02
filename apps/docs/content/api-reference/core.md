@@ -2,7 +2,7 @@
 slug: "core"
 package: "@flamme-graphql/core"
 subpaths: "@flamme-graphql/core/sfc"
-exports: 187
+exports: 196
 summary: "The framework-agnostic GraphQL compiler: config, schema, extraction, validation, IR, inspection, and the generated tree. Node only."
 ---
 
@@ -940,6 +940,17 @@ const version = "0.0.0";
 function emitTsconfig(): string;
 ```
 
+### `RUNTIME_CAPABILITY_DEFINES`
+
+`const` · `src/runtime-capabilities.ts`
+
+```ts
+const RUNTIME_CAPABILITY_DEFINES: ReadonlyArray<readonly [
+    keyof BuildRuntimeCapabilities,
+    string
+]>;
+```
+
 ### `hasRuntimeModuleImport`
 
 `function` · `src/runtime-capabilities.ts`
@@ -970,6 +981,55 @@ function mergeProjectRuntimeCapabilities(
 function parseRuntimeCapabilities(source: string): ProjectRuntimeCapabilities | undefined;
 ```
 
+### `resolveEffectiveBuildCapabilities`
+
+`function` · `src/runtime-capabilities.ts`
+
+```ts
+function resolveEffectiveBuildCapabilities(
+  compilerCaps: ProjectRuntimeCapabilities,
+  sourceCaps: ScannedSourceCapabilities,
+): BuildRuntimeCapabilities;
+```
+
+### `scanProjectRuntimeCapabilities`
+
+`function` · `src/runtime-capabilities.ts`
+
+```ts
+async function scanProjectRuntimeCapabilities(
+  config: ResolvedConfig,
+): Promise<ScannedSourceCapabilities>;
+```
+
+### `BuildRuntimeCapabilities`
+
+`interface` · `src/runtime-capabilities.ts`
+
+```ts
+interface BuildRuntimeCapabilities extends ProjectRuntimeCapabilities {
+  readonly snapshot: boolean;
+  readonly windowRefetch: boolean;
+  readonly polling: boolean;
+  readonly apq: boolean;
+  readonly local: boolean;
+  readonly optimisticLayers: boolean;
+}
+```
+
+### `CapabilityAttribution`
+
+`interface` · `src/runtime-capabilities.ts`
+
+```ts
+interface CapabilityAttribution {
+  readonly source: "compiler" | "config" | "source" | "dependency";
+  readonly file: string;
+  readonly document?: string;
+  readonly reason: string;
+}
+```
+
 ### `ProjectRuntimeCapabilities`
 
 `interface` · `src/runtime-capabilities.ts`
@@ -981,8 +1041,10 @@ interface ProjectRuntimeCapabilities {
   readonly directives: boolean;
   readonly embeddedMerge: boolean;
   readonly fragmentAliases: boolean;
+  readonly fragments: boolean;
   readonly lists: boolean;
   readonly loading: boolean;
+  readonly multiClient: boolean;
   readonly optimistic: boolean;
   readonly paginate: boolean;
   readonly refetch: boolean;
@@ -990,6 +1052,64 @@ interface ProjectRuntimeCapabilities {
   readonly scalars: boolean;
   readonly subscriptions: boolean;
   readonly uploads: boolean;
+}
+```
+
+### `ScannedSourceCapabilities`
+
+`interface` · `src/runtime-capabilities.ts`
+
+```ts
+interface ScannedSourceCapabilities {
+  readonly usesVirtualRuntime: boolean;
+  readonly virtualRuntimeFile?: string;
+  readonly snapshot: boolean;
+  readonly windowRefetch: boolean;
+  readonly polling: boolean;
+  readonly apq: boolean;
+  readonly local: boolean;
+  readonly fragments: boolean;
+  readonly multiClient: boolean;
+  readonly optimisticLayers: boolean;
+  readonly causes: Readonly<Partial<Record<keyof BuildRuntimeCapabilities, CapabilityAttribution>>>;
+}
+```
+
+### `inspectRuntimeCapabilities`
+
+`function` · `src/inspect-capabilities.ts`
+
+```ts
+async function inspectRuntimeCapabilities(
+  config: ResolvedConfig,
+): Promise<CapabilitiesInspectionReport>;
+```
+
+### `CapabilitiesInspectionReport`
+
+`interface` · `src/inspect-capabilities.ts`
+
+```ts
+interface CapabilitiesInspectionReport {
+  readonly usesVirtualRuntime: boolean;
+  readonly virtualRuntimeFile?: string;
+  readonly enabledCount: number;
+  readonly prunedCount: number;
+  readonly capabilities: readonly CapabilityInspectionEntry[];
+  readonly diagnostics: readonly Diagnostic[];
+}
+```
+
+### `CapabilityInspectionEntry`
+
+`interface` · `src/inspect-capabilities.ts`
+
+```ts
+interface CapabilityInspectionEntry {
+  readonly capability: keyof BuildRuntimeCapabilities;
+  readonly define: string;
+  readonly enabled: boolean;
+  readonly cause?: CapabilityAttribution;
 }
 ```
 
