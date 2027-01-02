@@ -20,7 +20,7 @@ pnpm add @flamme-graphql/nuxt nuxt@5x nitro vue@rc vue-router
 pnpm add -D @flamme-graphql/content-mapper @vue/content-mapper typescript
 ```
 
-Ensure only one copy of `vue-router` (`^5.7.0`) is installed in your lockfile (`pnpm why vue-router`), because duplicate copies create separate `DataLoaderPlugin` registries.
+Ensure only one copy of `vue-router` (`^5.7.0`) is installed in your lockfile (`pnpm why vue-router`), because duplicate copies create separate `DataLoaderPlugin` registries. See [Compatibility](/compatibility#support-matrix) for the full Nuxt 5 and peer dependency matrix.
 
 ### 2. Configure Nuxt and Flamme
 

@@ -8,12 +8,13 @@ slug: "editor-setup"
 
 # Editor setup and LSP
 
-Flamme provides two editor layers backed by the same native Rust compiler:
+Flamme provides two editor layers backed by the same native Rust compiler (see [Compatibility](/compatibility#choose-your-stack) to pick between TypeScript 7.1 content mappers and Volar):
 
-| Layer                  | Package                                                  | Capabilities                                                                                                               |
-| ---------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| **TypeScript mappers** | `@flamme-graphql/content-mapper` + `@vue/content-mapper` | In-memory types for `.gql` imports and Vue `<fragment lang="graphql">` blocks                                              |
-| **GraphQL LSP**        | `@flamme-graphql/cli` (`flamme lsp --stdio`)             | Schema-aware completion, hover docs, go-to-definition, find references, quick-fix code actions, and live `FLM` diagnostics |
+| Layer                      | Package                                                  | Capabilities                                                                                                               |
+| -------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **TypeScript 7.1 mappers** | `@flamme-graphql/content-mapper` + `@vue/content-mapper` | Zero-codegen in-memory types for `.gql` imports and Vue `<fragment lang="graphql">` blocks                                 |
+| **Volar plugin (TS 5/6)**  | `@flamme-graphql/vue/volar`                              | `<fragment lang="graphql">` typing, hover, and go-to-definition in `vue-tsc` (v2 & v3) and Vue Official on TS 5.x / 6.x    |
+| **GraphQL LSP**            | `@flamme-graphql/cli` (`flamme lsp --stdio`)             | Schema-aware completion, hover docs, go-to-definition, find references, quick-fix code actions, and live `FLM` diagnostics |
 
 ## 1. TypeScript content mappers
 
@@ -53,6 +54,28 @@ In VS Code or Cursor, install **TypeScript Native Preview** (`TypeScriptTeam.nat
 ```bash
 pnpm exec flamme typecheck
 ```
+
+### Vue 3.5 and TypeScript 5.x / 6.x (`vue-tsc` / Volar)
+
+Projects using Vue 3.5 and TypeScript 5.x or 6.x with **Vue - Official** (Volar) and `vue-tsc` (v2 or v3) do not need TypeScript 7.1 or `@vue/content-mapper`. Run `flamme init` (or add the config manually) so `tsconfig.json` extends `./.flamme/tsconfig.json` and loads `@flamme-graphql/vue/volar`:
+
+```json:tsconfig.json
+{
+  "extends": ["./.flamme/tsconfig.json"],
+  "vueCompilerOptions": {
+    "plugins": ["@flamme-graphql/vue/volar"]
+  }
+}
+```
+
+Generate artifacts on disk with `flamme generate`, then typecheck with `vue-tsc`:
+
+```bash
+pnpm exec flamme generate
+pnpm exec vue-tsc --noEmit
+```
+
+`@flamme-graphql/vue/volar` reads `<fragment>`, `<fragment lang="graphql">`, and `<fragment lang="gql">` blocks (single or multi-fragment SFCs, ignoring unrelated blocks such as `<fragment lang="json">`) and injects mapped `const <Name>`, `type <Name>$key`, and `type <Name>$data` declarations pointing to `$flamme/artifacts/<Name>` for hover and go-to-definition.
 
 ## 2. GraphQL Language Server (`flamme lsp`)
 
