@@ -4,19 +4,12 @@
  */
 
 export { pluginName as default, PothosFlammePlugin } from './plugin.js';
-export {
-  extractFlammeConfig,
-  printFlammeSchema,
-  writeFlammeSchema,
-  writeFlammeSchemaSync,
-} from './schema.js';
+export { extractFlammeConfig, printFlammeSchema, writeFlammeSchema } from './schema.js';
 export type {
   ExtractedFlammeConfig,
   FlammeResolveQueryConfig,
   FlammeScalarOptions,
-  FlammeSchemaMetadata,
   FlammeTypeOptions,
-  PrintFlammeSchemaOptions,
   WriteFlammeSchemaOptions,
   WriteFlammeSchemaResult,
 } from './types.js';

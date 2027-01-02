@@ -10,7 +10,7 @@ import type { GraphQLSchema } from 'graphql';
 import type { Plugin, ViteDevServer } from 'vite';
 
 import { writeFlammeSchema } from './schema.js';
-import type { PrintFlammeSchemaOptions, WriteFlammeSchemaResult } from './types.js';
+import type { WriteFlammeSchemaResult } from './types.js';
 
 /** Schema provider accepted by {@link flammePothosSchema}. */
 export type PothosSchemaLoader =
@@ -20,7 +20,7 @@ export type PothosSchemaLoader =
     }) => GraphQLSchema | Promise<GraphQLSchema>);
 
 /** Options for {@link flammePothosSchema}. */
-export interface FlammePothosViteOptions extends PrintFlammeSchemaOptions {
+export interface FlammePothosViteOptions {
   /** Executable Pothos `GraphQLSchema` or loader invoked on build/dev sync. */
   readonly schema: PothosSchemaLoader;
   /** Output SDL path, relative to Vite's `root` (default `'./schema.graphql'`). */
@@ -106,17 +106,10 @@ export function flammePothosSchema(options: FlammePothosViteOptions): Plugin {
     if (isDisposed()) {
       return null;
     }
-    const printOpts: PrintFlammeSchemaOptions = {
-      ...(options.sort === undefined ? {} : { sort: options.sort }),
-      ...(options.includeKeyDirective === undefined
-        ? {}
-        : { includeKeyDirective: options.includeKeyDirective }),
-    };
     const result = await writeFlammeSchema(loaded, resolveOutputPath(), {
-      ...printOpts,
       signal: abortController.signal,
     });
-    if (isDisposed() || (!result.written && result.changed && abortController.signal.aborted)) {
+    if (isDisposed()) {
       return null;
     }
     options.onSync?.(result);

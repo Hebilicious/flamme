@@ -13,11 +13,6 @@ export const PERSISTED_MANIFEST_FORMAT = 'flamme-persisted-query-manifest' as co
 /** Manifest schema version emitted by `flamme generate --persisted`. */
 export const PERSISTED_MANIFEST_VERSION = 1 as const;
 
-const ACCEPTED_MANIFEST_FORMATS: ReadonlySet<string> = new Set([
-  PERSISTED_MANIFEST_FORMAT,
-  'apollo-persisted-query-manifest',
-]);
-
 /** GraphQL operation kind recorded in a persisted manifest entry. */
 export type PersistedOperationType = 'query' | 'mutation' | 'subscription';
 
@@ -50,13 +45,8 @@ export interface PersistedManifestOptions {
 
 /** Indexed, immutable lookup store over one or more persisted query manifests. */
 export interface PersistedOperationStore {
-  readonly format: string;
-  readonly version: number;
-  readonly compiler: string;
   readonly size: number;
   readonly operations: readonly PersistedOperationEntry[];
-  readonly byId: ReadonlyMap<string, PersistedOperationEntry>;
-  readonly byName: ReadonlyMap<string, PersistedOperationEntry>;
   /** Returns the GraphQL document body for `id`, or `null` when unknown. */
   get(id: string): string | null;
   /** Returns `true` when `id` is registered in this store. */
@@ -100,6 +90,8 @@ export class PersistedManifestError extends Error {
   override readonly name = 'PersistedManifestError';
 }
 
+const stores = new WeakSet<object>();
+
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -109,54 +101,10 @@ function isOperationType(value: unknown): value is PersistedOperationType {
 }
 
 function isStore(value: unknown): value is PersistedOperationStore {
-  return (
-    isRecord(value) &&
-    isRecord(value['byId']) &&
-    typeof value['get'] === 'function' &&
-    typeof value['has'] === 'function' &&
-    typeof value['getEntry'] === 'function' &&
-    typeof value['toRecord'] === 'function'
-  );
+  return isRecord(value) && stores.has(value);
 }
 
-function createReadonlyMapView<K, V>(backing: ReadonlyMap<K, V>): ReadonlyMap<K, V> {
-  const view: ReadonlyMap<K, V> = {
-    get size(): number {
-      return backing.size;
-    },
-    get(key: K): V | undefined {
-      return backing.get(key);
-    },
-    has(key: K): boolean {
-      return backing.has(key);
-    },
-    keys(): MapIterator<K> {
-      return backing.keys();
-    },
-    values(): MapIterator<V> {
-      return backing.values();
-    },
-    entries(): MapIterator<[K, V]> {
-      return backing.entries();
-    },
-    forEach(callback: (value: V, key: K, map: ReadonlyMap<K, V>) => void, thisArg?: unknown): void {
-      backing.forEach((value, key) => {
-        callback.call(thisArg, value, key, view);
-      });
-    },
-    [Symbol.iterator](): MapIterator<[K, V]> {
-      return backing[Symbol.iterator]();
-    },
-  };
-  return Object.freeze(view);
-}
-
-function buildStore(
-  format: string,
-  version: number,
-  compiler: string,
-  entries: readonly PersistedOperationEntry[],
-): PersistedOperationStore {
+function buildStore(entries: readonly PersistedOperationEntry[]): PersistedOperationStore {
   const byId = new Map<string, PersistedOperationEntry>();
   const byName = new Map<string, PersistedOperationEntry>();
   const operations: PersistedOperationEntry[] = [];
@@ -183,16 +131,9 @@ function buildStore(
   }
 
   const frozenOps = Object.freeze(operations);
-  const readonlyById = createReadonlyMapView(byId);
-  const readonlyByName = createReadonlyMapView(byName);
-  return Object.freeze({
-    format,
-    version,
-    compiler,
+  const store: PersistedOperationStore = Object.freeze({
     size: byId.size,
     operations: frozenOps,
-    byId: readonlyById,
-    byName: readonlyByName,
     get(id: string): string | null {
       return byId.get(id)?.body ?? null;
     },
@@ -213,6 +154,8 @@ function buildStore(
       return record;
     },
   });
+  stores.add(store);
+  return store;
 }
 
 /**
@@ -236,23 +179,20 @@ export function parsePersistedManifest(
   if (!isRecord(parsed)) {
     throw new PersistedManifestError('Persisted manifest must be a JSON object.');
   }
-  const format = parsed['format'];
-  if (typeof format !== 'string' || !ACCEPTED_MANIFEST_FORMATS.has(format)) {
+  if (parsed['format'] !== PERSISTED_MANIFEST_FORMAT) {
     throw new PersistedManifestError(
-      `Unsupported persisted manifest format: ${String(format)}. Expected "${PERSISTED_MANIFEST_FORMAT}".`,
+      `Unsupported persisted manifest format: ${String(parsed['format'])}. Expected "${PERSISTED_MANIFEST_FORMAT}".`,
     );
   }
-  const version = parsed['version'];
-  if (version !== PERSISTED_MANIFEST_VERSION) {
+  if (parsed['version'] !== PERSISTED_MANIFEST_VERSION) {
     throw new PersistedManifestError(
-      `Unsupported persisted manifest version: ${String(version)}. Expected ${String(PERSISTED_MANIFEST_VERSION)}.`,
+      `Unsupported persisted manifest version: ${String(parsed['version'])}. Expected ${String(PERSISTED_MANIFEST_VERSION)}.`,
     );
   }
   const rawOperations = parsed['operations'];
   if (!Array.isArray(rawOperations)) {
     throw new PersistedManifestError('Persisted manifest must contain an "operations" array.');
   }
-  const compiler = typeof parsed['compiler'] === 'string' ? parsed['compiler'] : 'unknown';
   const entries: PersistedOperationEntry[] = [];
 
   for (let index = 0; index < rawOperations.length; index += 1) {
@@ -293,7 +233,7 @@ export function parsePersistedManifest(
     entries.push({ id, name, type, body });
   }
 
-  return buildStore(format, version, compiler, entries);
+  return buildStore(entries);
 }
 
 /** Reads and validates a `.flamme/persisted.json` file from disk synchronously. */
@@ -319,24 +259,9 @@ export function loadPersistedManifests(
   filePaths: readonly string[],
   options?: PersistedManifestOptions,
 ): PersistedOperationStore {
-  if (filePaths.length === 0) {
-    return buildStore(PERSISTED_MANIFEST_FORMAT, PERSISTED_MANIFEST_VERSION, 'unknown', []);
-  }
-  const merged: PersistedOperationEntry[] = [];
-  let format: string = PERSISTED_MANIFEST_FORMAT;
-  let version: number = PERSISTED_MANIFEST_VERSION;
-  let compiler = 'unknown';
-
-  for (const filePath of filePaths) {
-    const store = loadPersistedManifest(filePath, options);
-    format = store.format;
-    version = store.version;
-    compiler = store.compiler;
-    for (const entry of store.operations) {
-      merged.push(entry);
-    }
-  }
-  return buildStore(format, version, compiler, merged);
+  return buildStore(
+    filePaths.flatMap((filePath) => loadPersistedManifest(filePath, options).operations),
+  );
 }
 
 /**

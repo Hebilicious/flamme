@@ -10,7 +10,7 @@ pnpm add @flamme-graphql/pothos @pothos/core graphql
 
 ## Entry points
 
-- `@flamme-graphql/pothos`: `FlammePlugin` (`flamme` type options for cache keys, embedded `merge`, `resolveQuery`, and scalar TS types), `printFlammeSchema`, `writeFlammeSchema`, `writeFlammeSchemaSync`, and `extractFlammeConfig`.
+- `@flamme-graphql/pothos`: `FlammePlugin` (`flamme` type options for cache keys, embedded `merge`, `resolveQuery`, and scalar TS types), `printFlammeSchema`, `writeFlammeSchema`, and `extractFlammeConfig`.
 - `@flamme-graphql/pothos/vite`: `flammePothosSchema` Vite dev/build plugin that syncs a Pothos schema to `schema.graphql` atomically only when the SDL changes.
 
 ## Documentation
