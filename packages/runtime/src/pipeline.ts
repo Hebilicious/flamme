@@ -15,11 +15,17 @@ import type {
 } from './artifact.js';
 import type { Cache, CacheLayer } from './cache.js';
 import type { RequestCause } from './causality.js';
-import { DEV } from './dev.js';
-import { NO_DEFERRED } from './deferred-lite.js';
 import type { Client, TransportFn, TransportResponse } from './client.js';
 import type { OptimisticKeySite } from './optimistic.js';
-import type { QueryResult } from './result.js';
+import { NO_DEFERRED, type QueryResult } from './result.js';
+
+declare const process: { readonly env?: { readonly NODE_ENV?: string } };
+type EnvMeta = ImportMeta & { readonly env?: { readonly DEV?: boolean } };
+const DEV: boolean =
+  (import.meta as EnvMeta).env?.DEV ??
+  (typeof process !== 'undefined' &&
+    process.env !== undefined &&
+    process.env.NODE_ENV !== 'production');
 
 export type PipelineStage = 'start' | 'beforeNetwork' | 'network' | 'afterNetwork' | 'end';
 

@@ -20,7 +20,7 @@ import type {
   Variables,
 } from '@flamme-graphql/runtime';
 import { formatRequestCause, observeRequestTrace } from './causality.js';
-import { Client as RuntimeClient, createClient } from './client.js';
+import { Client as RuntimeClient, createClient } from './client-full.js';
 import { canonicalJSON, fnv1a32, isRecord, keyFieldsForType } from './cache/keys.js';
 import { HttpError, MissingRecordError } from './errors.js';
 import { createFragmentRef } from './mask.js';
