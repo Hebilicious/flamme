@@ -620,6 +620,57 @@ function collectBlockBindings(
   return { parent, objects };
 }
 
+const FUNCTION_NODE_TYPES = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+]);
+
+function recordParamMasks(
+  params: readonly unknown[],
+  objects: Map<string, Record<string, unknown> | undefined>,
+): void {
+  const maskPattern = (pattern: unknown): void => {
+    if (!isAstObject(pattern)) {
+      return;
+    }
+    const type = astType(pattern);
+    if (type === 'Identifier') {
+      const name = Reflect.get(pattern, 'name');
+      if (typeof name === 'string') {
+        objects.set(name, undefined);
+      }
+    } else if (type === 'AssignmentPattern') {
+      maskPattern(Reflect.get(pattern, 'left'));
+    } else if (type === 'RestElement') {
+      maskPattern(Reflect.get(pattern, 'argument'));
+    } else if (type === 'ArrayPattern') {
+      const elements = Reflect.get(pattern, 'elements');
+      if (Array.isArray(elements)) {
+        for (const el of elements) {
+          maskPattern(el);
+        }
+      }
+    } else if (type === 'ObjectPattern') {
+      const props = Reflect.get(pattern, 'properties');
+      if (Array.isArray(props)) {
+        for (const prop of props) {
+          if (isAstObject(prop)) {
+            maskPattern(
+              astType(prop) === 'RestElement'
+                ? Reflect.get(prop, 'argument')
+                : Reflect.get(prop, 'value'),
+            );
+          }
+        }
+      }
+    }
+  };
+  for (const param of params) {
+    maskPattern(param);
+  }
+}
+
 function detectContextualFlammeOptions(
   code: string,
   getParsed: () => ParseResult,
@@ -639,11 +690,15 @@ function detectContextualFlammeOptions(
   let foundLocal = false;
   let foundClients = false;
   const clientsMapObjects = new Set<unknown>();
-  const deferredObjects: Record<string, unknown>[] = [];
+  const deferredObjects: {
+    readonly node: Record<string, unknown>;
+    readonly scope: ScopeBindings | undefined;
+  }[] = [];
 
   const inspectFlammeOptionsObject = (
     objNode: Record<string, unknown>,
     isDirectSetupArg: boolean,
+    scope: ScopeBindings | undefined,
   ): void => {
     const props = Reflect.get(objNode, 'properties');
     if (!Array.isArray(props)) {
@@ -685,7 +740,11 @@ function detectContextualFlammeOptions(
         if (needMultiClient) {
           foundClients = true;
         }
-        const clientsObj = unwrapExpression(value);
+        const rawClients = unwrapExpression(value);
+        const clientsObj =
+          isAstObject(rawClients) && astType(rawClients) === 'Identifier'
+            ? lookupBoundObject(scope, String(Reflect.get(rawClients, 'name')))
+            : rawClients;
         if (isAstObject(clientsObj) && astType(clientsObj) === 'ObjectExpression') {
           clientsMapObjects.add(clientsObj);
           if (needLocal && !foundLocal) {
@@ -701,7 +760,7 @@ function detectContextualFlammeOptions(
                 }
                 const clientConfig = unwrapExpression(Reflect.get(clientEntry, 'value'));
                 if (isAstObject(clientConfig) && astType(clientConfig) === 'ObjectExpression') {
-                  inspectFlammeOptionsObject(clientConfig, true);
+                  inspectFlammeOptionsObject(clientConfig, true, scope);
                 }
               }
             }
@@ -731,37 +790,49 @@ function detectContextualFlammeOptions(
       }
       return;
     }
+    if (FUNCTION_NODE_TYPES.has(type)) {
+      const rawParams = Reflect.get(node, 'params');
+      const params = Array.isArray(rawParams) ? rawParams : [];
+      const paramObjects = new Map<string, Record<string, unknown> | undefined>();
+      recordParamMasks(params, paramObjects);
+      const paramScope: ScopeBindings = { parent: scope, objects: paramObjects };
+      for (const param of params) {
+        visit(param, paramScope);
+      }
+      visit(Reflect.get(node, 'body'), paramScope);
+      return;
+    }
     if (type === 'CallExpression' && isFlammeSetupCall(node)) {
       const args = Reflect.get(node, 'arguments');
       if (Array.isArray(args)) {
         for (const arg of args) {
           const unwrapped = unwrapExpression(arg);
           if (isAstObject(unwrapped) && astType(unwrapped) === 'ObjectExpression') {
-            inspectFlammeOptionsObject(unwrapped, true);
+            inspectFlammeOptionsObject(unwrapped, true, scope);
           } else if (isAstObject(unwrapped) && astType(unwrapped) === 'Identifier') {
             const name = Reflect.get(unwrapped, 'name');
             if (typeof name === 'string' && name !== 'FlammePlugin') {
               const bound = lookupBoundObject(scope, name);
               if (bound !== undefined) {
-                inspectFlammeOptionsObject(bound, true);
+                inspectFlammeOptionsObject(bound, true, scope);
               }
             }
           }
         }
       }
     } else if (type === 'ObjectExpression') {
-      deferredObjects.push(node);
+      deferredObjects.push({ node, scope });
     }
     walkAstChildren(node, (child) => visit(child, scope));
   };
 
   visit(parsed.program, undefined);
-  for (const obj of deferredObjects) {
+  for (const entry of deferredObjects) {
     if ((foundLocal || !needLocal) && (foundClients || !needMultiClient)) {
       break;
     }
-    if (!clientsMapObjects.has(obj)) {
-      inspectFlammeOptionsObject(obj, false);
+    if (!clientsMapObjects.has(entry.node)) {
+      inspectFlammeOptionsObject(entry.node, false, entry.scope);
     }
   }
   return { local: foundLocal, multiClient: foundClients };

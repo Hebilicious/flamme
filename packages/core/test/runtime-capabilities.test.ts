@@ -464,10 +464,14 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         ].join('\n'),
         'src/setup-with-unrelated.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
+          'const outerOpts = { local: { id: "outer" }, clients: { a: 1 } };',
           'export function setupClient() {',
           '  return createFlamme({ fetch: async () => ({ data: { local: { id: "row" } } }) });',
           '}',
-          'export const unrelated = { local: { id: "1" }, clients: { a: 1 } };',
+          'export function shadowedSetup(outerOpts: { fetch: () => Promise<{ data: object }> }) {',
+          '  return createFlamme(outerOpts);',
+          '}',
+          'export const unrelated = { local: { id: "1" }, clients: { a: 1 }, outerOpts };',
         ].join('\n'),
       },
       async (dir) => {
@@ -522,6 +526,8 @@ describe('FLM-316 / FLM-319: compiler-detected runtime capability manifest and a
         'src/client-named-local.ts': [
           "import { createFlamme } from '@flamme-graphql/vue';",
           'export const multi = createFlamme({ clients: { local: { fetch: async () => ({ data: {} }) }, client: { fetch: async () => ({ data: {} }) } } });',
+          'const clients = { local: { fetch: async () => ({ data: {} }) }, client: { fetch: async () => ({ data: {} }) } };',
+          'export const shorthand = createFlamme({ clients });',
         ].join('\n'),
       },
       async (dir) => {
