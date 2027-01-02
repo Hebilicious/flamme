@@ -25,8 +25,10 @@ import {
 import type { UserConfig } from 'vite';
 
 import { injectAliases } from './aliases.js';
+import { resolveBuildCapabilityDefines } from './capabilities.js';
 import { formatCompileError, planRoutesFor, runCodegen, type CodegenRun } from './codegen.js';
 import type {
+  ConfigEnvLike,
   DevServerLike,
   ErrorContextLike,
   HotUpdateLike,
@@ -208,12 +210,14 @@ function readinessHelpersOf(moduleText: string | undefined): readonly string[] {
   return names;
 }
 
-/** The `config` hook: aliases, watcher ignores and the generated tsconfig. */
+/** The `config` hook: aliases, watcher ignores, generated tsconfig, and build capability defines. */
 export async function runConfig(
   state: PluginState,
   userConfig: UserConfigLike,
+  env?: ConfigEnvLike,
 ): Promise<UserConfig> {
   state.root = resolve(userConfig.root ?? process.cwd());
+  state.buildPreparation = { status: 'idle' };
   try {
     state.config = await loadProjectConfig(state.root, state.options);
     state.configError = undefined;
@@ -226,9 +230,59 @@ export async function runConfig(
   if (!isVirtualMode(state) && state.configError === undefined) {
     await writeTsconfig(runtimeDir);
   }
+  let define: Record<string, string> | undefined;
+  const isBrowserBuild =
+    env?.command === 'build' &&
+    env.isSsrBuild !== true &&
+    userConfig.build?.ssr !== true &&
+    typeof userConfig.build?.ssr !== 'string';
+  if (isBrowserBuild && state.config !== undefined && state.configError === undefined) {
+    const warnings: string[] = [];
+    state.warn = (message) => {
+      warnings.push(message);
+    };
+    const envOwnedDefines: Record<string, ReadonlySet<string>> = {};
+    if (userConfig.environments !== undefined) {
+      for (const [envName, envConfig] of Object.entries(userConfig.environments)) {
+        if (envConfig?.define !== undefined) {
+          envOwnedDefines[envName] = new Set(Object.keys(envConfig.define));
+        }
+      }
+    }
+    try {
+      await prepare(state);
+      state.buildPreparation = {
+        status: 'ready',
+        root: state.root,
+        warnings,
+        injectedDefines: {},
+        envOwnedDefines,
+      };
+    } catch (error) {
+      state.buildPreparation = { status: 'failed', root: state.root, warnings, error };
+    } finally {
+      state.warn = undefined;
+    }
+    if (state.buildPreparation.status === 'ready') {
+      const resolvedDefines = await resolveBuildCapabilityDefines({
+        config: state.config,
+        emittedFiles: state.emittedFiles,
+        option: state.options.capabilities,
+        existingDefine: userConfig.define,
+      });
+      if (Object.keys(resolvedDefines).length > 0) {
+        define = resolvedDefines;
+        state.buildPreparation = {
+          ...state.buildPreparation,
+          injectedDefines: resolvedDefines,
+        };
+      }
+    }
+  }
   return {
     resolve: { alias: injectAliases(userConfig, runtimeDir) },
     server: { watch: { ignored: ignoredGlobs(userConfig) } },
+    ...(define === undefined ? {} : { define }),
   };
 }
 
@@ -236,6 +290,7 @@ export async function runConfig(
 async function resolveConfigForRoot(state: PluginState, root: string): Promise<void> {
   state.root = resolve(root);
   state.lazyPreparation = { status: 'idle' };
+  state.buildPreparation = { status: 'idle' };
   try {
     state.config = await loadProjectConfig(state.root, state.options);
     state.configError = undefined;
@@ -260,10 +315,33 @@ export async function runConfigResolved(
   state.hasVizePlugin = config.plugins.some(
     (plugin) => plugin.name === 'vize' || plugin.name.startsWith('vize:'),
   );
+  const resolvedRoot = resolve(config.root);
+  if (state.buildPreparation.status === 'ready' && state.buildPreparation.root !== resolvedRoot) {
+    const staleEntries = Object.entries(state.buildPreparation.injectedDefines);
+    if (config.define !== undefined) {
+      for (const [key, injectedValue] of staleEntries) {
+        if (config.define[key] === injectedValue) {
+          Reflect.deleteProperty(config.define, key);
+        }
+      }
+    }
+    if (config.environments !== undefined) {
+      for (const [envName, envConfig] of Object.entries(config.environments)) {
+        if (envConfig?.define !== undefined) {
+          const owned = state.buildPreparation.envOwnedDefines[envName];
+          for (const [key, injectedValue] of staleEntries) {
+            if (!owned?.has(key) && envConfig.define[key] === injectedValue) {
+              Reflect.deleteProperty(envConfig.define, key);
+            }
+          }
+        }
+      }
+    }
+  }
   if (
     state.config === undefined ||
     state.configError !== undefined ||
-    resolve(config.root) !== state.root
+    resolvedRoot !== state.root
   ) {
     await resolveConfigForRoot(state, config.root);
   }
@@ -279,7 +357,9 @@ export async function runConfigResolved(
   state.vizeVersion = choice.vizeVersion;
   state.analyzerReason = choice.reason;
   config.logger.info(`flamme: SFC analyzer: ${choice.analyzer.name} (${choice.reason})`);
-  await ensureRoutes(state);
+  if (state.buildPreparation.status !== 'ready' || state.buildPreparation.root !== state.root) {
+    await ensureRoutes(state);
+  }
 }
 
 /**
@@ -641,6 +721,21 @@ export async function runBuildStart(state: PluginState, context: ErrorContextLik
     return;
   }
   state.warn = (message) => context.warn(message);
+  const prepared = state.buildPreparation;
+  if (prepared.status !== 'idle' && prepared.root === state.root) {
+    state.buildPreparation = { status: 'idle' };
+    for (const warning of prepared.warnings) {
+      context.warn(warning);
+    }
+    if (prepared.status === 'failed') {
+      if (prepared.error instanceof CompileError) {
+        context.error(formatCompileError(prepared.error));
+      }
+      throw prepared.error;
+    }
+    return;
+  }
+  state.buildPreparation = { status: 'idle' };
   try {
     await prepare(state);
   } catch (error) {

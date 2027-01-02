@@ -8,8 +8,10 @@
 import type { Artifact, Variables } from '../artifact.js';
 import type { Client } from '../client.js';
 import { syncPagesModule } from '../sync-fallbacks.js';
-import type { Cache } from './index.js';
+import type { Cache } from '../cache.js';
 import type { OffsetHandlers } from './pages.js';
+
+declare const FLAMME_CAP_PAGINATE: boolean | undefined;
 
 type ViteImportMeta = ImportMeta & {
   readonly env?: { readonly PROD?: boolean; readonly SSR?: boolean };
@@ -25,6 +27,9 @@ let loadedPagesMod: PagesModule | null = null;
 
 /** Ensures the pagination helpers module is loaded before capturing or reading pages. */
 export async function ensureCachePages(_cache?: Cache): Promise<PagesModule> {
+  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
+    throw new Error('Pagination capability is disabled on this build.');
+  }
   if (loadedPagesMod === null) {
     loadedPagesMod = await import('./pages.js');
   }
@@ -33,6 +38,9 @@ export async function ensureCachePages(_cache?: Cache): Promise<PagesModule> {
 
 /** Returns the pagination helpers module synchronously when already loaded or outside browser prod. */
 export function getPagesSync(): PagesModule | null {
+  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
+    return null;
+  }
   if (loadedPagesMod !== null) {
     return loadedPagesMod;
   }
@@ -41,6 +49,10 @@ export function getPagesSync(): PagesModule | null {
     return loadedPagesMod;
   }
   return null;
+}
+
+function paginationDisabled(): never {
+  throw new Error('Pagination capability is disabled on this build.');
 }
 
 /**
@@ -56,6 +68,14 @@ export function cursorHandlers(
   nextCursor(variables: Variables): string | null;
   previousCursor(variables: Variables): string | null;
 } {
+  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
+    return {
+      loadNextPage: paginationDisabled,
+      loadPreviousPage: paginationDisabled,
+      nextCursor: () => null,
+      previousCursor: () => null,
+    };
+  }
   return {
     loadNextPage: (variables) => {
       const sync = getPagesSync();
@@ -88,13 +108,16 @@ export function cursorHandlers(
 
 /**
  * The imperative offset page helper the Vue layer builds its handle on.
- *
- * Houdini's `offsetHandlers` (`runtime/pagination.ts:416-545`) has no `loadPreviousPage` and no
- * `pageInfo`: an offset list has no cursors, so there is nothing to page backwards to. `getOffset`
- * is the current window length (all pages merged in Infinite mode, the current page in
- * `SinglePage`), falling back to the artifact's `pageSize`.
  */
 export function offsetHandlers(artifact: Artifact, client: Client): OffsetHandlers {
+  if (typeof FLAMME_CAP_PAGINATE !== 'undefined' && !FLAMME_CAP_PAGINATE) {
+    return {
+      offset: () => 0,
+      loadNextPage: () => {
+        throw new Error('Pagination capability is disabled on this build.');
+      },
+    };
+  }
   let delegate: OffsetHandlers | null = null;
   return {
     offset: (variables) => {

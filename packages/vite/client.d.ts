@@ -1,5 +1,5 @@
 declare module 'virtual:flamme/runtime' {
-  import type { ScalarCodecs } from '@flamme-graphql/runtime';
+  import type { RuntimeCapabilities, ScalarCodecs } from '@flamme-graphql/runtime';
   export * from '@flamme-graphql/runtime';
   export const COMPILER_VERSION: string;
   export const RUNTIME_VERSION: string;
@@ -8,6 +8,24 @@ declare module 'virtual:flamme/runtime' {
   export const cacheMerge: readonly string[];
   export const defaultKeys: readonly string[];
   export const snapshotScope: string;
+  export interface ProjectRuntimeCapabilities {
+    readonly abstract: boolean;
+    readonly defer: boolean;
+    readonly directives: boolean;
+    readonly embeddedMerge: boolean;
+    readonly fragmentAliases: boolean;
+    readonly lists: boolean;
+    readonly loading: boolean;
+    readonly optimistic: boolean;
+    readonly paginate: boolean;
+    readonly refetch: boolean;
+    readonly required: boolean;
+    readonly scalars: boolean;
+    readonly subscriptions: boolean;
+    readonly uploads: boolean;
+  }
+  export const runtimeCapabilities: ProjectRuntimeCapabilities;
+  export const capabilities: RuntimeCapabilities;
   export const scalars: ScalarCodecs | undefined;
 }
 

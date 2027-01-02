@@ -30,6 +30,14 @@ import type {
 import { GraphQLHttpError, HttpError } from '../errors.js';
 import { INCREMENTAL_ACCEPT, isMultipart } from './accept.js';
 
+declare const FLAMME_CAP_DEFER: boolean | undefined;
+declare const FLAMME_CAP_UPLOADS: boolean | undefined;
+declare const FLAMME_CAP_APQ: boolean | undefined;
+
+const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
+const CAP_UPLOADS: boolean = typeof FLAMME_CAP_UPLOADS === 'undefined' || FLAMME_CAP_UPLOADS;
+const CAP_APQ: boolean = typeof FLAMME_CAP_APQ === 'undefined' || FLAMME_CAP_APQ;
+
 /** The `fetch` shape this transport needs; injected so tests never touch the network. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -78,7 +86,7 @@ export function createFetchTransport(options: FetchTransportOptions): TransportF
     const impl = options.fetch ?? defaultFetch();
     const first = await send(impl, options, request, signal);
     await options.onResponse?.(first, request);
-    if (retryAllowed(request)) {
+    if (CAP_APQ && retryAllowed(request)) {
       const text = await safeText(first);
       if (isPersistedQueryMissText(text)) {
         const retryRequest: TransportRequest = {
@@ -91,7 +99,7 @@ export function createFetchTransport(options: FetchTransportOptions): TransportF
       }
       return classify(first, limit, text);
     }
-    if (isMultipart(first)) {
+    if (CAP_DEFER && isMultipart(first)) {
       const { readTransportResponse } = await import('./incremental.js');
       return readTransportResponse(first, (response, text) => classify(response, limit, text));
     }
@@ -113,18 +121,21 @@ async function send(
   signal: AbortSignal,
   document = request.persistedQuery?.sendDocument === true,
 ): Promise<Response> {
-  const spec = request.persistedQuery;
+  const spec = CAP_APQ ? request.persistedQuery : undefined;
   const { extensions: bodyExtensions, ...extra } = options.body ?? {};
   const extensions = {
     ...(isObject(bodyExtensions) ? bodyExtensions : {}),
     ...request.extensions,
-    ...(spec === undefined ? {} : { persistedQuery: { version: 1, sha256Hash: spec.hash } }),
+    ...(CAP_APQ && spec !== undefined
+      ? { persistedQuery: { version: 1, sha256Hash: spec.hash } }
+      : {}),
   };
   const persisted = Object.keys(extensions).length === 0 ? {} : { extensions };
-  const includeDocument = spec === undefined || document;
+  const includeDocument = !CAP_APQ || spec === undefined || document;
 
-  const extracted = extractFiles(request.variables);
-  const variables = extracted.files.size > 0 ? extracted.variables : request.variables;
+  const extracted = CAP_UPLOADS ? extractFiles(request.variables) : null;
+  const variables =
+    extracted !== null && extracted.files.size > 0 ? extracted.variables : request.variables;
   const payload = includeDocument
     ? {
         query: request.query,
@@ -141,9 +152,10 @@ async function send(
       };
 
   const hasServerIncremental =
+    CAP_DEFER &&
     request.artifact.deferred !== undefined &&
     request.artifact.deferred.some((entry) => entry.client !== true);
-  const acceptHeader = hasServerIncremental ? { accept: INCREMENTAL_ACCEPT } : {};
+  const acceptHeader = CAP_DEFER && hasServerIncremental ? { accept: INCREMENTAL_ACCEPT } : {};
   const transportHeaders =
     typeof options.headers === 'function'
       ? await options.headers(request, signal)
@@ -151,7 +163,7 @@ async function send(
   const customHeaders = mergeHeaders(transportHeaders, request.headers);
   const url = typeof options.url === 'function' ? options.url(request) : options.url;
 
-  if (extracted.files.size > 0) {
+  if (CAP_UPLOADS && extracted !== null && extracted.files.size > 0) {
     return sendMultipart(
       impl,
       url,
@@ -197,9 +209,9 @@ function shouldUseGet(
     return false;
   }
   if (preferGet === true) {
-    return !includeDocument || request.persistedQuery === undefined;
+    return !CAP_APQ || !includeDocument || request.persistedQuery === undefined;
   }
-  if (preferGet === 'apq') {
+  if (CAP_APQ && preferGet === 'apq') {
     return request.persistedQuery !== undefined && !includeDocument;
   }
   return false;

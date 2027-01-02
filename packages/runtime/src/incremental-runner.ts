@@ -7,13 +7,12 @@
  */
 import type { Artifact } from './artifact.js';
 import type { GraphQLResponseError } from './client.js';
+import { ensureClientDeferredTracker, getDeferredTrackerSync } from './client-defer.js';
 import {
-  ensureClientDeferredTracker,
   ensureClientMissingBatcher,
-  getDeferredTrackerSync,
   getMissingBatcherSync,
   loadMissingModule,
-} from './client.js';
+} from './client-refetch.js';
 import { DEV, devWarn } from './dev.js';
 import { FlammeRuntimeError, NetworkError } from './errors.js';
 import {
@@ -35,6 +34,9 @@ import { isAbortError } from './plugins/fetch.js';
 import { readDocument, reportPartial, resolveExposedData, ROOT_RECORD } from './reader.js';
 import { requiredNullError } from './required.js';
 import { stableStringify } from './requests.js';
+
+declare const FLAMME_CAP_REFETCH: boolean | undefined;
+const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
 
 /**
  * Sets up deferred tracking announcements for an incremental response and consumes either server
@@ -68,7 +70,9 @@ export async function prepareIncrementalTracking(
   }
   const announced = announcedDeferredOccurrences(ctx.artifact, ctx.variables, targets);
   tracker.announce(deferredRequestId, announced);
-  void loadMissingModule();
+  if (CAP_REFETCH) {
+    void loadMissingModule();
+  }
   return { targets, deferredRequestId };
 }
 

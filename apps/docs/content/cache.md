@@ -31,6 +31,17 @@ const sprite = client.readFragment(SpriteInfo, reference);
 
 Omit `snapshotText` on the server and pass `client.serializeJSON()` (or `JSON.stringify(client.serialize())`) to the browser. Call `subscribeFragment(artifact, reference, listener)` for targeted updates. Use the full `@flamme-graphql/runtime` entry when you need garbage collection, live stores, request deduplication, plugins, GraphQL subscriptions, `@list`, `@paginate`, `@loading`, `@optimisticKey`, or `@defer`/`@stream`.
 
+## Compiler-driven modular capabilities
+
+The full `@flamme-graphql/runtime` entry puts optional subsystems behind modular capability hooks: SSR snapshots and streaming (`snapshotCapability`), `@loading` frames (`loadingCapability`), `@defer`/`@stream` (`deferReadCapability`, `clientDeferCapability`), `@required` bubbling (`requiredReadCapability`), `@list`, `@paginate`, `@optimisticKey`, custom scalar codecs, embedded value merging, fragment refetch, subscriptions, and focus/reconnect refresh.
+
+At build time, the compiler inspects every GraphQL document and `flamme.config.ts` and emits two exports in `virtual:flamme/runtime`:
+
+- `runtimeCapabilities`: a boolean manifest of the features detected in the compiled project.
+- `capabilities`: a pre-wired `RuntimeCapabilities` object with only the hooks those features need, ready to pass to `createModularClient` or `createModularCache`.
+
+During browser production builds, `@flamme-graphql/vite` reads `runtimeCapabilities` automatically and scans app sources for SSR snapshot, focus/reconnect refresh, and persisted query usage. Rollup and Rolldown then drop unused `Client` and `Cache` subsystems with no manual setup. Direct `new Client()`, `new Cache()`, and `createFlamme()` calls outside a pruned Vite browser build keep every capability enabled by default. To force a capability on or disable automatic pruning in Vite, pass `flamme({ capabilities: { snapshot: true } })` or `flamme({ capabilities: false })`.
+
 ## Records and key fields
 
 Every GraphQL object is either a **keyed record** (stored once by ID) or an **embedded value** (stored inline on its parent).

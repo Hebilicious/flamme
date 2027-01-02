@@ -94,6 +94,12 @@ export { LAYOUT_MODULE_FILE, PAGE_MODULE_FILE, resolvePageModule } from './page-
 export { type IrDocument } from './ir.js';
 export { COMPILER_VERSION as version, emitTsconfig } from './generated.js';
 export {
+  hasRuntimeModuleImport,
+  mergeProjectRuntimeCapabilities,
+  parseRuntimeCapabilities,
+  type ProjectRuntimeCapabilities,
+} from './runtime-capabilities.js';
+export {
   declarationSidecarPath,
   emitDeclarations,
   emitProjectDeclaration,

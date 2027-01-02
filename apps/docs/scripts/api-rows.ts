@@ -524,18 +524,36 @@ function renderFunctionSignature(
   return `${asyncPrefix}function${star} ${name}${typeParams}(${params})${ret};`;
 }
 
-function renderClassSignature(
+function resolveInternalBaseClass(
+  filePath: string,
+  baseName: string,
+): { readonly node: ts.ClassDeclaration; readonly sf: ts.SourceFile } | null {
+  if (!baseName.startsWith('Core')) {
+    return null;
+  }
+  const { importsList } = moduleStructure(filePath);
+  const imp = importsList.find((entry) => entry.local === baseName && entry.from.startsWith('.'));
+  if (imp === undefined) {
+    return null;
+  }
+  const targetFile = resolveSpecifier(filePath, imp.from);
+  if (!existsSync(targetFile)) {
+    return null;
+  }
+  const { sf } = readSourceFile(targetFile);
+  for (const stmt of sf.statements) {
+    if (ts.isClassDeclaration(stmt) && stmt.name?.text === imp.imported) {
+      return { node: stmt, sf };
+    }
+  }
+  return null;
+}
+
+function collectClassMemberLines(
   node: ts.ClassDeclaration,
   sf: ts.SourceFile,
-  exportedName?: string,
-): string {
-  const abstractPrefix = hasModifier(node, ts.SyntaxKind.AbstractKeyword) ? 'abstract ' : '';
-  const name = exportedName ?? (node.name ? node.name.getText(sf) : '');
-  const typeParams = formatTypeParams(node.typeParameters, sf);
-  const heritage = node.heritageClauses
-    ? ` ${node.heritageClauses.map((clause) => printNode(clause, sf)).join(' ')}`
-    : '';
-
+  options?: { readonly skipConstructor?: boolean; readonly skipHasInstance?: boolean },
+): string[] {
   const overloadedMethodNames = new Set<string>();
   for (const member of node.members) {
     if (
@@ -560,6 +578,7 @@ function renderClassSignature(
       hasModifier(member, ts.SyntaxKind.ProtectedKeyword)
     ) {
       if (
+        !options?.skipConstructor &&
         ts.isConstructorDeclaration(member) &&
         hasModifier(member, ts.SyntaxKind.PrivateKeyword)
       ) {
@@ -572,7 +591,9 @@ function renderClassSignature(
     }
 
     if (ts.isConstructorDeclaration(member)) {
-      if (hasConstructorOverloads && member.body !== undefined) continue;
+      if (options?.skipConstructor || (hasConstructorOverloads && member.body !== undefined)) {
+        continue;
+      }
       const params = formatParams(member.parameters, sf);
       memberLines.push(`  constructor(${params});`);
       continue;
@@ -584,6 +605,17 @@ function renderClassSignature(
       const readonlyPrefix = isReadonly ? 'readonly ' : '';
       const propName = member.name.getText(sf);
       const q = member.questionToken ? '?' : '';
+      if (
+        hasModifier(member, ts.SyntaxKind.DeclareKeyword) &&
+        member.type &&
+        ts.isFunctionTypeNode(member.type)
+      ) {
+        const tp = formatTypeParams(member.type.typeParameters, sf);
+        const params = formatParams(member.type.parameters, sf);
+        const ret = formatReturnType(member.type.type, sf);
+        memberLines.push(`  ${staticPrefix}${propName}${q}${tp}(${params})${ret};`);
+        continue;
+      }
       let typeText = member.type ? printNode(member.type, sf) : '';
       if (!typeText && member.initializer) {
         typeText = inferInitializerType(member.initializer, isReadonly, sf);
@@ -612,6 +644,9 @@ function renderClassSignature(
 
     if (ts.isMethodDeclaration(member)) {
       const methodName = member.name.getText(sf);
+      if (options?.skipHasInstance && methodName === '[Symbol.hasInstance]') {
+        continue;
+      }
       if (overloadedMethodNames.has(methodName) && member.body !== undefined) continue;
       const staticPrefix = hasModifier(member, ts.SyntaxKind.StaticKeyword) ? 'static ' : '';
       const asyncPrefix = hasModifier(member, ts.SyntaxKind.AsyncKeyword) ? 'async ' : '';
@@ -625,6 +660,50 @@ function renderClassSignature(
       );
     }
   }
+  return memberLines;
+}
+
+function renderClassSignature(
+  node: ts.ClassDeclaration,
+  sf: ts.SourceFile,
+  exportedName?: string,
+  filePath?: string,
+): string {
+  const abstractPrefix = hasModifier(node, ts.SyntaxKind.AbstractKeyword) ? 'abstract ' : '';
+  const name = exportedName ?? (node.name ? node.name.getText(sf) : '');
+  const typeParams = formatTypeParams(node.typeParameters, sf);
+
+  let internalBase: { readonly node: ts.ClassDeclaration; readonly sf: ts.SourceFile } | null =
+    null;
+  const keptHeritage: string[] = [];
+  for (const clause of node.heritageClauses ?? []) {
+    if (
+      filePath !== undefined &&
+      clause.token === ts.SyntaxKind.ExtendsKeyword &&
+      clause.types.length === 1 &&
+      ts.isIdentifier(clause.types[0]!.expression)
+    ) {
+      const resolved = resolveInternalBaseClass(filePath, clause.types[0]!.expression.text);
+      if (resolved !== null) {
+        internalBase = resolved;
+        continue;
+      }
+    }
+    keptHeritage.push(printNode(clause, sf));
+  }
+  const heritage = keptHeritage.length > 0 ? ` ${keptHeritage.join(' ')}` : '';
+
+  const hasOwnConstructor = node.members.some((member) => ts.isConstructorDeclaration(member));
+  const ownLines = collectClassMemberLines(node, sf, {
+    skipHasInstance: internalBase !== null,
+  });
+  const baseLines =
+    internalBase === null
+      ? []
+      : collectClassMemberLines(internalBase.node, internalBase.sf, {
+          skipConstructor: hasOwnConstructor,
+        });
+  const memberLines = internalBase === null ? ownLines : [...ownLines, ...baseLines];
 
   if (memberLines.length === 0) {
     return `${abstractPrefix}class ${name}${typeParams}${heritage} {}`;
@@ -747,7 +826,7 @@ function declaration(
           return { kind: 'function', text: renderFunctionSignature(stmt, sf, 'default') };
         }
         if (ts.isClassDeclaration(stmt)) {
-          return { kind: 'class', text: renderClassSignature(stmt, sf, 'default') };
+          return { kind: 'class', text: renderClassSignature(stmt, sf, 'default', filePath) };
         }
       }
       continue;
@@ -762,7 +841,7 @@ function declaration(
       continue;
     }
     if (ts.isClassDeclaration(stmt) && stmt.name?.text === localName) {
-      return { kind: 'class', text: renderClassSignature(stmt, sf, exportedName) };
+      return { kind: 'class', text: renderClassSignature(stmt, sf, exportedName, filePath) };
     }
     if (ts.isInterfaceDeclaration(stmt) && stmt.name.text === localName) {
       return { kind: 'interface', text: stripExportFromDeclaration(stmt, sf, exportedName) };

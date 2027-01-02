@@ -13,7 +13,7 @@ import {
   type TransportRequest,
   type TransportResponse,
 } from '../src/index.js';
-import { ensureClientMissingBatcher } from '../src/client.js';
+import { ensureClientMissingBatcher } from '../src/client-refetch.js';
 import { markLoadingFrame } from '../src/loading.js';
 import {
   activeClientDeferredSpecs,
