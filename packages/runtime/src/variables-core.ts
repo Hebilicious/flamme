@@ -7,6 +7,9 @@ import type { ScalarsCapability } from './capabilities.js';
 import type { TransportRequest } from './client.js';
 import type { ScalarCodecs } from './scalars.js';
 
+declare const FLAMME_CAP_SCALARS: boolean | undefined;
+const CAP_SCALARS: boolean = typeof FLAMME_CAP_SCALARS === 'undefined' || FLAMME_CAP_SCALARS;
+
 /** Copies each provided source variable into its compiler-synthesized derived variable (§7.15). */
 export function deriveVariables(
   input: InputObject | undefined,
@@ -30,20 +33,22 @@ export function marshalInputsWith<TData>(
 ): Variables {
   const input = artifact.input;
   const activeScalars =
-    scalarsCap === null ? undefined : scalarsCap.merge(artifact.scalars, scalars);
-  const providedKeys = activeScalars === undefined ? undefined : new Set<string>();
+    !CAP_SCALARS || scalarsCap === null ? undefined : scalarsCap.merge(artifact.scalars, scalars);
+  const providedKeys = !CAP_SCALARS || activeScalars === undefined ? undefined : new Set<string>();
   const merged: Record<string, unknown> = { ...input?.defaults };
   for (const name in variables) {
     if (!Object.hasOwn(variables, name)) continue;
     const value = variables[name];
     if (value !== undefined) {
       merged[name] = value;
-      providedKeys?.add(name);
+      if (CAP_SCALARS) {
+        providedKeys?.add(name);
+      }
     }
   }
   if (input?.derived !== undefined) {
     deriveVariables(input, merged);
-    if (providedKeys !== undefined) {
+    if (CAP_SCALARS && providedKeys !== undefined) {
       for (const [name, source] of Object.entries(input.derived)) {
         if (providedKeys.has(source)) providedKeys.add(name);
       }
@@ -61,6 +66,7 @@ export function marshalInputsWith<TData>(
       continue;
     }
     if (
+      CAP_SCALARS &&
       scalarsCap !== null &&
       activeScalars !== undefined &&
       input !== undefined &&

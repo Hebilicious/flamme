@@ -56,6 +56,7 @@ declare const FLAMME_CAP_OPTIMISTIC: boolean | undefined;
 declare const FLAMME_CAP_OPTIMISTIC_LAYERS: boolean | undefined;
 declare const FLAMME_CAP_REFETCH: boolean | undefined;
 declare const FLAMME_CAP_FRAGMENTS: boolean | undefined;
+declare const FLAMME_CAP_EMBEDDED_MERGE: boolean | undefined;
 
 const CAP_SNAPSHOT: boolean = typeof FLAMME_CAP_SNAPSHOT === 'undefined' || FLAMME_CAP_SNAPSHOT;
 const CAP_LISTS: boolean = typeof FLAMME_CAP_LISTS === 'undefined' || FLAMME_CAP_LISTS;
@@ -66,6 +67,11 @@ const CAP_OPTIMISTIC_LAYERS: boolean =
   typeof FLAMME_CAP_OPTIMISTIC_LAYERS === 'undefined' || FLAMME_CAP_OPTIMISTIC_LAYERS;
 const CAP_REFETCH: boolean = typeof FLAMME_CAP_REFETCH === 'undefined' || FLAMME_CAP_REFETCH;
 const CAP_FRAGMENTS: boolean = typeof FLAMME_CAP_FRAGMENTS === 'undefined' || FLAMME_CAP_FRAGMENTS;
+const CAP_EMBEDDED_MERGE: boolean =
+  typeof FLAMME_CAP_EMBEDDED_MERGE === 'undefined' || FLAMME_CAP_EMBEDDED_MERGE;
+const ANY_HOST_CAP: boolean = CAP_SNAPSHOT || CAP_LISTS || CAP_PAGINATE || CAP_OPTIMISTIC;
+const EMPTY_FRAGMENTS: ReadonlyMap<string, SubscriptionSelection> = new Map();
+const EMPTY_MERGE_TYPES: ReadonlySet<string> = new Set();
 
 function systemClock(): number {
   return Date.now();
@@ -90,17 +96,18 @@ export class CoreCache {
 
   #dataEpoch = 0;
   readonly #clearListeners = new Set<() => void>();
-  readonly #fragments = new Map<string, SubscriptionSelection>();
+  readonly #fragments: Map<string, SubscriptionSelection> | null;
   #fragmentsVersion = 0;
   readonly #mergeTypes: ReadonlySet<string>;
   readonly #capabilities: ResolvedCacheCapabilities;
-  readonly #host: CacheCapabilityHost;
+  readonly #host: CacheCapabilityHost | null;
   readonly #context: WriteContext;
   #scope: string | undefined;
 
   constructor(config: CacheConfig = {}, clock: () => number = systemClock) {
     this.config = config;
-    this.#mergeTypes = new Set(config.mergeTypes);
+    this.#mergeTypes = CAP_EMBEDDED_MERGE ? new Set(config.mergeTypes) : EMPTY_MERGE_TYPES;
+    this.#fragments = CAP_FRAGMENTS ? new Map<string, SubscriptionSelection>() : null;
     this.#capabilities = resolveModularCacheCapabilities(config.capabilities);
     const mergeListLinks = CAP_LISTS ? this.#capabilities.lists?.mergeListLinks : undefined;
     this.storage =
@@ -108,14 +115,18 @@ export class CoreCache {
       new CoreStorage(mergeListLinks);
     this.#scope = config.scope;
     setCacheCapabilities(this, this.#capabilities);
-    this.#host = {
-      cache: this,
-      markRecordsDirty: (records) => {
-        this.#markRecordsDirty(records);
-      },
-      markDirty: (keys) => this.#markDirty(keys),
-    };
-    cacheHosts.set(this, this.#host);
+    this.#host = ANY_HOST_CAP
+      ? {
+          cache: this,
+          markRecordsDirty: (records) => {
+            this.#markRecordsDirty(records);
+          },
+          markDirty: (keys) => this.#markDirty(keys),
+        }
+      : null;
+    if (ANY_HOST_CAP && this.#host !== null) {
+      cacheHosts.set(this, this.#host);
+    }
     this.stale = new StaleManager({
       clock,
       typeIndex: () => this.storage.typeIndex,
@@ -134,7 +145,9 @@ export class CoreCache {
     });
     const getLists = (): ListManager => this.lists;
     const getListsIfLoaded = (): ListManager | null =>
-      this.#capabilities.lists?.getManagerIfLoaded(this.#host) ?? null;
+      CAP_LISTS && this.#host !== null
+        ? (this.#capabilities.lists?.getManagerIfLoaded(this.#host) ?? null)
+        : null;
     const getFragmentsVersion = (): number => this.#fragmentsVersion;
     const getStaleTime = (): number | 'infinite' => this.config.staleTime ?? 'infinite';
     this.#context = {
@@ -147,7 +160,7 @@ export class CoreCache {
         return getListsIfLoaded();
       },
       stale: this.stale,
-      fragments: this.#fragments,
+      fragments: this.#fragments ?? EMPTY_FRAGMENTS,
       get fragmentsVersion(): number {
         return getFragmentsVersion();
       },
@@ -158,7 +171,9 @@ export class CoreCache {
       gc: this.gc,
       mergeTypes: this.#mergeTypes,
     };
-    cacheReadContexts.set(this, this.#context);
+    if (CAP_REFETCH) {
+      cacheReadContexts.set(this, this.#context);
+    }
     this.subscriptions = subscriptionsFor(this.#context);
   }
 
@@ -211,7 +226,7 @@ export class CoreCache {
       data,
       variables,
       existingErrors,
-      this.#fragments,
+      this.#fragments ?? undefined,
       options,
     );
   }
@@ -231,6 +246,7 @@ export class CoreCache {
     const outcome = writeSelection(this.#context, options);
     if (
       CAP_SNAPSHOT &&
+      this.#host !== null &&
       (options.layer === undefined || options.layer === this.storage.baseLayer())
     ) {
       this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
@@ -321,7 +337,7 @@ export class CoreCache {
       this.stale.markFresh(recordId, field, layer.id);
       changes.push([recordId, field]);
     }
-    if (CAP_SNAPSHOT && layer === this.storage.baseLayer()) {
+    if (CAP_SNAPSHOT && this.#host !== null && layer === this.storage.baseLayer()) {
       this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
     }
     this.#markDirty(this.subscriptions.keysForChanges(changes));
@@ -360,7 +376,7 @@ export class CoreCache {
     if (changes.length === 0) {
       return false;
     }
-    if (CAP_SNAPSHOT && layer === this.storage.baseLayer()) {
+    if (CAP_SNAPSHOT && this.#host !== null && layer === this.storage.baseLayer()) {
       this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
     }
     this.#markDirty(this.subscriptions.keysForChanges(changes));
@@ -376,10 +392,10 @@ export class CoreCache {
   delete(recordId: RecordId, options: { layer?: CacheLayer } = {}): void {
     const layer = options.layer ?? this.storage.baseLayer();
     this.storage.deleteRecord(recordId, layer);
-    if (CAP_LISTS) {
+    if (CAP_LISTS && this.#host !== null) {
       this.#capabilities.lists?.removeRecord(this.#host, recordId, layer);
     }
-    if (CAP_SNAPSHOT && layer === this.storage.baseLayer()) {
+    if (CAP_SNAPSHOT && this.#host !== null && layer === this.storage.baseLayer()) {
       this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
     }
     this.stale.markRecordStale(recordId);
@@ -398,7 +414,7 @@ export class CoreCache {
     }
     if (options.resolve === true) {
       this.storage.resolveLayer(layer);
-      if (CAP_SNAPSHOT) {
+      if (CAP_SNAPSHOT && this.#host !== null) {
         this.#capabilities.snapshot?.syncSsrStreamOwnership(this.#host);
       }
       this.#markRecordsDirty(recordsOf(layer));
@@ -471,7 +487,7 @@ export class CoreCache {
 
   /** Registers a fragment selection so a spread's fields are written by `write` (§6.4). */
   registerFragment(name: string, selection: SubscriptionSelection): void {
-    if (!CAP_FRAGMENTS) {
+    if (!CAP_FRAGMENTS || this.#fragments === null) {
       return;
     }
     if (this.#fragments.get(name) !== selection) {
@@ -482,7 +498,7 @@ export class CoreCache {
 
   /** Returns a registered fragment's selection, or `undefined` if not yet registered. */
   fragmentSelection(name: string): SubscriptionSelection | undefined {
-    return CAP_FRAGMENTS ? this.#fragments.get(name) : undefined;
+    return CAP_FRAGMENTS ? this.#fragments?.get(name) : undefined;
   }
 
   /** `<artifact name>.<path>|<root key raw>` for an artifact's paginated field, or `null` (§6.10). */
@@ -525,34 +541,36 @@ export class CoreCache {
   /** Drops every record, listener, list, page and fragment registration. */
   reset(): void {
     this.storage.reset();
-    if (CAP_LISTS) {
+    if (CAP_LISTS && this.#host !== null) {
       this.#capabilities.lists?.clear(this.#host);
     }
     this.subscriptions.clear();
     this.stale.clear();
     this.gc.clear();
-    if (CAP_PAGINATE) {
+    if (CAP_PAGINATE && this.#host !== null) {
       this.#capabilities.pages?.clear(this.#host);
     }
-    if (CAP_SNAPSHOT) {
+    if (CAP_SNAPSHOT && this.#host !== null) {
       this.#capabilities.snapshot?.clear(this.#host);
     }
-    this.#fragments.clear();
+    if (CAP_FRAGMENTS) {
+      this.#fragments?.clear();
+    }
   }
 
   /** Forgets every record, list, page and freshness mark while keeping live listeners subscribed. */
   clearData(): void {
     this.#dataEpoch += 1;
     this.storage.reset();
-    if (CAP_LISTS) {
+    if (CAP_LISTS && this.#host !== null) {
       this.#capabilities.lists?.clear(this.#host);
     }
     this.stale.clear();
     this.gc.clear();
-    if (CAP_PAGINATE) {
+    if (CAP_PAGINATE && this.#host !== null) {
       this.#capabilities.pages?.clear(this.#host);
     }
-    if (CAP_SNAPSHOT) {
+    if (CAP_SNAPSHOT && this.#host !== null) {
       this.#capabilities.snapshot?.clear(this.#host);
     }
     this.subscriptions.markAllDirty();
@@ -599,10 +617,10 @@ export class CoreCache {
     for (const recordId of this.subscriptions.pinnedRecords()) {
       pins.add(recordId);
     }
-    if (CAP_LISTS) {
+    if (CAP_LISTS && this.#host !== null) {
       this.#capabilities.lists?.pinnedRecords(this.#host, pins);
     }
-    if (CAP_PAGINATE) {
+    if (CAP_PAGINATE && this.#host !== null) {
       this.#capabilities.pages?.pinnedRecords(this.#host, pins);
     }
     return pins;
@@ -614,7 +632,7 @@ export class CoreCache {
         this.storage.deleteRecord(recordId, layer);
       }
       this.storage.forget(recordId);
-      if (CAP_LISTS) {
+      if (CAP_LISTS && this.#host !== null) {
         this.#capabilities.lists?.removeRecord(this.#host, recordId, this.storage.baseLayer());
         this.#capabilities.lists?.forgetParent(this.#host, recordId);
       }

@@ -53,15 +53,9 @@ const DEV: boolean =
     process.env !== undefined &&
     process.env.NODE_ENV !== 'production');
 
-declare const FLAMME_CAP_PAGINATE: boolean | undefined;
-declare const FLAMME_CAP_DEFER: boolean | undefined;
-declare const FLAMME_CAP_LOADING: boolean | undefined;
 declare const FLAMME_CAP_POLLING: boolean | undefined;
 declare const FLAMME_CAP_WINDOW_REFETCH: boolean | undefined;
 
-const CAP_PAGINATE: boolean = typeof FLAMME_CAP_PAGINATE === 'undefined' || FLAMME_CAP_PAGINATE;
-const CAP_DEFER: boolean = typeof FLAMME_CAP_DEFER === 'undefined' || FLAMME_CAP_DEFER;
-const CAP_LOADING: boolean = typeof FLAMME_CAP_LOADING === 'undefined' || FLAMME_CAP_LOADING;
 const CAP_REFRESH: boolean =
   typeof FLAMME_CAP_POLLING === 'undefined' ||
   FLAMME_CAP_POLLING ||
@@ -229,7 +223,7 @@ function expectsInitialFetch(
   }
   return (
     (seed.stale || (!seed.hasNext && seed.errors === null)) &&
-    (seed.data === null || (CAP_LOADING && isPending(seed.data)) || seed.stale)
+    (seed.data === null || isPending(seed.data) || seed.stale)
   );
 }
 
@@ -240,8 +234,6 @@ function readVariables<A extends Artifact<'query'>>(
   const value: unknown = toValue(variables);
   return isVariables(value) ? value : null;
 }
-
-const noopPage = (): Promise<void> => Promise.resolve();
 
 /** The `DocumentStore` behind a query handle, shared per `(artifact, variables)` (§8.3). */
 export function useQuery<A extends Artifact<'query'>>(
@@ -302,7 +294,7 @@ export function useQuery<A extends Artifact<'query'>>(
   let switchedFrom: TData | null = null;
   let awaitingSwitchFetch = false;
   const retryTarget: DeferredRetryTarget | undefined =
-    CAP_DEFER && artifact.deferred !== undefined && artifact.deferred.length > 0
+    artifact.deferred !== undefined && artifact.deferred.length > 0
       ? {
           kind: 'query',
           client,
@@ -314,9 +306,7 @@ export function useQuery<A extends Artifact<'query'>>(
       : undefined;
 
   function abortDeferredRetries(): void {
-    if (CAP_DEFER) {
-      retryTarget?.onReset?.();
-    }
+    retryTarget?.onReset?.();
   }
 
   function apply(next: QueryResult<TData>): void {
@@ -325,7 +315,7 @@ export function useQuery<A extends Artifact<'query'>>(
       switchedFrom !== null &&
       (next.fetching || awaitingSwitchFetch) &&
       next.errors === null &&
-      (next.data === null || (CAP_LOADING && isPending(next.data)));
+      (next.data === null || isPending(next.data));
     let nextData = view.value.data;
     if (!keepOldData) {
       switchedFrom = null;
@@ -366,16 +356,6 @@ export function useQuery<A extends Artifact<'query'>>(
   }
 
   entry.autoFetchGuards.add(canAutoFetch);
-
-  function refreshConfig(): QueryRefreshConfig {
-    return {
-      enabled: enabled(),
-      pollInterval: toValue(options?.pollInterval) ?? null,
-      refetchOnFocus: toValue(options?.refetchOnFocus) ?? client.config.refetchOnFocus ?? false,
-      refetchOnReconnect:
-        toValue(options?.refetchOnReconnect) ?? client.config.refetchOnReconnect ?? false,
-    };
-  }
 
   function sendTracked(
     target: StoreEntry<TData>,
@@ -448,7 +428,7 @@ export function useQuery<A extends Artifact<'query'>>(
     awaitingSwitchFetch =
       keepPreviousData &&
       switchedFrom !== null &&
-      (nextSeed.data === null || (CAP_LOADING && isPending(nextSeed.data)));
+      (nextSeed.data === null || isPending(nextSeed.data));
     entry = acquireStore(client, document, vars, nextSeed.data, storeOptions);
     activeEntry.value = entry;
     entry.autoFetchGuards.add(canAutoFetch);
@@ -505,30 +485,7 @@ export function useQuery<A extends Artifact<'query'>>(
 
   startIfNeeded(DEV ? { reason: 'mount' } : undefined, seed);
 
-  const refresh = CAP_REFRESH
-    ? createQueryRefreshController(refreshConfig(), (reason) => {
-        if (!enabled() || entry.store.state.fetching) {
-          return undefined;
-        }
-        return sendInBackground(
-          entry,
-          'NetworkOnly',
-          DEV && reason !== undefined ? { reason } : undefined,
-        );
-      })
-    : null;
-
-  const stopRefresh = CAP_REFRESH
-    ? watch(
-        refreshConfig,
-        (next) => {
-          refresh?.update(next);
-        },
-        { flush: 'pre' },
-      )
-    : null;
-
-  let unbindClientRefresh: (() => void) | null = null;
+  let disposeRefresh: (() => void) | undefined;
   const stopDataClear = client.cache.onDataCleared(() => {
     abortDeferredRetries();
     switchedFrom = null;
@@ -542,12 +499,7 @@ export function useQuery<A extends Artifact<'query'>>(
   function dispose(): void {
     abortDeferredRetries();
     stopDataClear?.();
-    if (CAP_REFRESH) {
-      unbindClientRefresh?.();
-      unbindClientRefresh = null;
-      refresh?.dispose();
-      stopRefresh?.();
-    }
+    disposeRefresh?.();
     stopVariables();
     stopEnabled();
     entry.autoFetchGuards.delete(canAutoFetch);
@@ -555,13 +507,9 @@ export function useQuery<A extends Artifact<'query'>>(
     releaseStore(client, entry);
   }
 
-  if (getCurrentScope()) {
+  const inScope = Boolean(getCurrentScope());
+  if (inScope) {
     onScopeDispose(dispose);
-    if (CAP_REFRESH) {
-      unbindClientRefresh = bindRefreshToClient(client, () => {
-        refresh?.dispose();
-      });
-    }
   } else {
     client.retain({ dispose });
     if (DEV) {
@@ -573,98 +521,87 @@ export function useQuery<A extends Artifact<'query'>>(
     }
   }
 
-  let cursorSurface: Pick<
-    QueryHandle<TData>,
-    | 'connection'
-    | 'pageInfo'
-    | 'hasNextPage'
-    | 'hasPreviousPage'
-    | 'loadingPreviousPage'
-    | 'loadPreviousPage'
-  >;
-  let loadingNextPage: ComputedRef<boolean>;
-  let loadNextPage: () => Promise<void>;
-
-  if (CAP_PAGINATE) {
-    const loadingNext = shallowRef(false);
-    const loadingPrevious = shallowRef(false);
-    const method = artifact.refetch?.method ?? 'cursor';
-    const pages =
-      artifact.refetch !== undefined && method !== 'offset'
-        ? cursorHandlers(document, client)
-        : null;
-    const offsets =
-      artifact.refetch !== undefined && method === 'offset'
-        ? offsetHandlers(document, client)
-        : null;
-    const connection = computed<ConnectionSnapshot | null>(() => {
-      const currentVariables = data.value === null ? variablesRef.value : variablesRef.value;
-      if (artifact.refetch === undefined || currentVariables === null) {
-        return null;
-      }
-      return client.readConnection<TData>(document, currentVariables);
+  if (CAP_REFRESH) {
+    const refreshConfig = (): QueryRefreshConfig => ({
+      enabled: enabled(),
+      pollInterval: toValue(options?.pollInterval) ?? null,
+      refetchOnFocus: toValue(options?.refetchOnFocus) ?? client.config.refetchOnFocus ?? false,
+      refetchOnReconnect:
+        toValue(options?.refetchOnReconnect) ?? client.config.refetchOnReconnect ?? false,
     });
-    const pageInfo = computed<PageInfo | null>(() => {
-      const info = connection.value?.pageInfo;
-      if (info === undefined) {
-        return null;
+    const refresh = createQueryRefreshController(refreshConfig(), (reason) => {
+      if (!enabled() || entry.store.state.fetching) {
+        return undefined;
       }
-      return {
-        ...info,
-        hasNextPage: info.hasNextPage && info.endCursor !== null,
-        hasPreviousPage: info.hasPreviousPage && info.startCursor !== null,
-      };
+      return sendInBackground(
+        entry,
+        'NetworkOnly',
+        DEV && reason !== undefined ? { reason } : undefined,
+      );
     });
-
-    const runPage = async (
-      loading: ShallowRef<boolean>,
-      run: (vars: Variables) => Promise<unknown>,
-    ): Promise<void> => {
-      loading.value = true;
-      try {
-        if (variablesRef.value !== null) {
-          await run(marshalInputs(document, variablesRef.value));
-        }
-      } finally {
-        loading.value = false;
-      }
+    const stopRefresh = watch(refreshConfig, refresh.update, { flush: 'pre' });
+    const unbind = inScope ? bindRefreshToClient(client, refresh.dispose) : undefined;
+    disposeRefresh = () => {
+      unbind?.();
+      refresh.dispose();
+      stopRefresh();
     };
-
-    cursorSurface =
-      method === 'offset'
-        ? {}
-        : {
-            connection,
-            pageInfo,
-            hasNextPage: computed(() => pageInfo.value?.hasNextPage ?? false),
-            hasPreviousPage: computed(() => pageInfo.value?.hasPreviousPage ?? false),
-            loadingPreviousPage: computed(() => loadingPrevious.value),
-            loadPreviousPage: (): Promise<void> =>
-              pages === null
-                ? Promise.resolve()
-                : runPage(loadingPrevious, (vars) => pages.loadPreviousPage(vars)),
-          };
-    loadingNextPage = computed(() => loadingNext.value);
-    loadNextPage = async (): Promise<void> => {
-      const handler = method === 'offset' ? offsets : pages;
-      if (handler !== null) {
-        await runPage(loadingNext, (vars) => handler.loadNextPage(vars));
-      }
-    };
-  } else {
-    const noPage = computed(() => false);
-    const noInfo = computed(() => null);
-    cursorSurface = {
-      connection: noInfo,
-      pageInfo: noInfo,
-      hasNextPage: noPage,
-      hasPreviousPage: noPage,
-      loadingPreviousPage: noPage,
-      loadPreviousPage: noopPage,
-    };
-    loadingNextPage = noPage;
-    loadNextPage = noopPage;
   }
+
+  const loadingNext = shallowRef(false);
+  const loadingPrevious = shallowRef(false);
+  const method = artifact.refetch?.method ?? 'cursor';
+  const pages =
+    artifact.refetch !== undefined && method !== 'offset' ? cursorHandlers(document, client) : null;
+  const offsets =
+    artifact.refetch !== undefined && method === 'offset' ? offsetHandlers(document, client) : null;
+
+  const connection = computed<ConnectionSnapshot | null>(() => {
+    const currentVariables = data.value === null ? variablesRef.value : variablesRef.value;
+    return artifact.refetch === undefined || currentVariables === null
+      ? null
+      : client.readConnection<TData>(document, currentVariables);
+  });
+
+  const pageInfo = computed<PageInfo | null>(() => {
+    const info = connection.value?.pageInfo;
+    return info === undefined
+      ? null
+      : {
+          ...info,
+          hasNextPage: info.hasNextPage && info.endCursor !== null,
+          hasPreviousPage: info.hasPreviousPage && info.startCursor !== null,
+        };
+  });
+
+  async function runPage(
+    loading: ShallowRef<boolean>,
+    run: (vars: Variables) => Promise<unknown>,
+  ): Promise<void> {
+    loading.value = true;
+    try {
+      if (variablesRef.value !== null) {
+        await run(marshalInputs(document, variablesRef.value));
+      }
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  const cursorSurface =
+    method === 'offset'
+      ? {}
+      : {
+          connection,
+          pageInfo,
+          hasNextPage: computed(() => pageInfo.value?.hasNextPage ?? false),
+          hasPreviousPage: computed(() => pageInfo.value?.hasPreviousPage ?? false),
+          loadingPreviousPage: computed(() => loadingPrevious.value),
+          loadPreviousPage: (): Promise<void> =>
+            pages === null
+              ? Promise.resolve()
+              : runPage(loadingPrevious, (vars) => pages.loadPreviousPage(vars)),
+        };
 
   const handle: QueryHandle<TData> = {
     data,
@@ -677,8 +614,13 @@ export function useQuery<A extends Artifact<'query'>>(
     source: computed(() => view.value.result.source),
     variables: variablesRef,
     ...cursorSurface,
-    loadingNextPage,
-    loadNextPage,
+    loadingNextPage: computed(() => loadingNext.value),
+    async loadNextPage(): Promise<void> {
+      const handler = method === 'offset' ? offsets : pages;
+      if (handler !== null) {
+        await runPage(loadingNext, (vars) => handler.loadNextPage(vars));
+      }
+    },
     async refetch(): Promise<void> {
       abortDeferredRetries();
       hasFetched = true;
@@ -692,7 +634,7 @@ export function useQuery<A extends Artifact<'query'>>(
       await inFlight;
     },
   };
-  if (CAP_DEFER && retryTarget !== undefined) {
+  if (retryTarget !== undefined) {
     DEFERRED_RETRY_TARGETS.set(handle, retryTarget);
   }
   return handle;

@@ -107,15 +107,19 @@ export class StaleManager {
       fields = new Map();
       this.#fieldTimes.set(recordId, fields);
     }
-    const times = fields.get(field);
-    const last = times?.at(-1);
-    if (last?.layer === layer) {
-      last.time = time;
-      last.maximum = Math.max(last.maximum, time);
-    } else if (times === undefined) {
-      fields.set(field, [{ layer, time, maximum: time }]);
+    if (!CAP_OPTIMISTIC_LAYERS) {
+      fields.set(field, [{ layer: 0, time, maximum: time }]);
     } else {
-      times.push({ layer, time, maximum: time });
+      const times = fields.get(field);
+      const last = times?.at(-1);
+      if (last?.layer === layer) {
+        last.time = time;
+        last.maximum = Math.max(last.maximum, time);
+      } else if (times === undefined) {
+        fields.set(field, [{ layer, time, maximum: time }]);
+      } else {
+        times.push({ layer, time, maximum: time });
+      }
     }
     if (
       CAP_SNAPSHOT &&
