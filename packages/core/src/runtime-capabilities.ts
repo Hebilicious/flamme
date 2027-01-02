@@ -6,14 +6,14 @@
  * for runtime-only capabilities so `@flamme-graphql/vite` and `flamme inspect --capabilities`
  * share one authoritative detection and attribution model.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, type Dirent } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import { parseSync, visitorKeys, type ParseResult } from 'oxc-parser';
 
 import type { ResolvedConfig } from './config.js';
-import { expandBraces, walkFiles } from './glob.js';
+import { expandBraces, globToRegExp, walkFiles } from './glob.js';
 import { toPosix } from './offsets.js';
 import { analyzeVueSfc } from './sfc.js';
 
@@ -384,8 +384,6 @@ const OPTIMISTIC_LAYERS_USAGE_RE =
   /\b(?:optimistic|createLayer|clearLayer|resolveLayer|removeLayer)\b/u;
 const FLAMME_CLIENT_CONTEXT_RE =
   /\b(?:createFlamme|FlammePlugin|createClient|createModularClient)\b|@flamme-graphql\/|virtual:flamme\/|\$flamme\b/u;
-const FLAMME_CLIENT_SETUP_RE =
-  /\b(?:createFlamme|FlammePlugin|createClient|createModularClient)\b/u;
 const CONTEXTUAL_OPTION_NAME_RE = /\b(?:local|clients)\b/u;
 const FLAMME_CLIENT_SETUP_CALLEES = new Set([
   'createFlamme',
@@ -395,7 +393,7 @@ const FLAMME_CLIENT_SETUP_CALLEES = new Set([
 const FLAMME_OPTION_SIBLING_KEYS = new Set([
   'fetch',
   'client',
-  'clients',
+  'defaultClient',
   'keys',
   'mergeTypes',
   'defaultKeys',
@@ -599,13 +597,12 @@ function isNonTrivialClientsValue(node: unknown): boolean {
   }
   const unwrapped = unwrapExpression(node);
   const type = astType(unwrapped);
+  if (type === 'ArrayExpression') {
+    return false;
+  }
   if (type === 'ObjectExpression' && isAstObject(unwrapped)) {
     const props = Reflect.get(unwrapped, 'properties');
     return Array.isArray(props) && props.length > 0;
-  }
-  if (type === 'ArrayExpression' && isAstObject(unwrapped)) {
-    const elements = Reflect.get(unwrapped, 'elements');
-    return Array.isArray(elements) && elements.length > 0;
   }
   return true;
 }
@@ -637,6 +634,53 @@ function isFlammeSetupCall(callNode: Record<string, unknown>): boolean {
   return false;
 }
 
+function walkAstChildren(node: Record<string, unknown>, fn: (child: unknown) => void): void {
+  const type = astType(node);
+  if (type === undefined) {
+    return;
+  }
+  const childKeys = visitorKeys[type];
+  if (childKeys === undefined) {
+    return;
+  }
+  for (const key of childKeys) {
+    const child = Reflect.get(node, key);
+    if (Array.isArray(child)) {
+      for (const item of child) {
+        fn(item);
+      }
+    } else if (isAstObject(child)) {
+      fn(child);
+    }
+  }
+}
+
+function collectFlammeOptionIdentifiers(program: unknown): ReadonlySet<string> {
+  const names = new Set<string>();
+  const scan = (node: unknown): void => {
+    if (!isAstObject(node)) {
+      return;
+    }
+    if (astType(node) === 'CallExpression' && isFlammeSetupCall(node)) {
+      const args = Reflect.get(node, 'arguments');
+      if (Array.isArray(args)) {
+        for (const arg of args) {
+          const unwrapped = unwrapExpression(arg);
+          if (astType(unwrapped) === 'Identifier' && isAstObject(unwrapped)) {
+            const name = Reflect.get(unwrapped, 'name');
+            if (typeof name === 'string' && name !== 'FlammePlugin') {
+              names.add(name);
+            }
+          }
+        }
+      }
+    }
+    walkAstChildren(node, scan);
+  };
+  scan(program);
+  return names;
+}
+
 function detectContextualFlammeOptions(
   code: string,
   getParsed: () => ParseResult,
@@ -653,7 +697,7 @@ function detectContextualFlammeOptions(
   if (parsed.errors.length > 0) {
     return { local: false, multiClient: false };
   }
-  const hasSetupContext = FLAMME_CLIENT_SETUP_RE.test(code);
+  const flammeOptionIds = collectFlammeOptionIdentifiers(parsed.program);
   let foundLocal = false;
   let foundClients = false;
 
@@ -679,6 +723,14 @@ function detectContextualFlammeOptions(
       }
       return;
     }
+    if (type === 'VariableDeclarator') {
+      const id = Reflect.get(node, 'id');
+      const varName =
+        astType(id) === 'Identifier' && isAstObject(id) ? Reflect.get(id, 'name') : undefined;
+      const isFlammeBinding = typeof varName === 'string' && flammeOptionIds.has(varName);
+      visit(Reflect.get(node, 'init'), inFlammeCall || isFlammeBinding);
+      return;
+    }
     if (type === 'ObjectExpression') {
       const props = Reflect.get(node, 'properties');
       if (Array.isArray(props)) {
@@ -696,7 +748,7 @@ function detectContextualFlammeOptions(
             }
           }
         }
-        const allowObject = inFlammeCall || hasSetupContext || hasSiblingKey;
+        const allowObject = inFlammeCall || hasSiblingKey;
         if (allowObject) {
           for (const entry of props) {
             if (
@@ -707,23 +759,15 @@ function detectContextualFlammeOptions(
               continue;
             }
             const name = staticPropertyName(entry);
-            const shorthand = Reflect.get(entry, 'shorthand') === true;
             const value = Reflect.get(entry, 'value');
-            if (
-              needLocal &&
-              !foundLocal &&
-              name === 'local' &&
-              isNonTrivialLocalValue(value) &&
-              (!shorthand || inFlammeCall || hasSiblingKey)
-            ) {
+            if (needLocal && !foundLocal && name === 'local' && isNonTrivialLocalValue(value)) {
               foundLocal = true;
             }
             if (
               needMultiClient &&
               !foundClients &&
               name === 'clients' &&
-              isNonTrivialClientsValue(value) &&
-              (!shorthand || inFlammeCall || hasSiblingKey)
+              isNonTrivialClientsValue(value)
             ) {
               foundClients = true;
             }
@@ -731,20 +775,7 @@ function detectContextualFlammeOptions(
         }
       }
     }
-    const childKeys = visitorKeys[type];
-    if (childKeys === undefined) {
-      return;
-    }
-    for (const key of childKeys) {
-      const child = Reflect.get(node, key);
-      if (Array.isArray(child)) {
-        for (const item of child) {
-          visit(item, inFlammeCall);
-        }
-      } else if (isAstObject(child)) {
-        visit(child, inFlammeCall);
-      }
-    }
+    walkAstChildren(node, (child) => visit(child, inFlammeCall));
   };
 
   visit(parsed.program, false);
@@ -754,6 +785,45 @@ function detectContextualFlammeOptions(
 function isAncestorOrSame(candidate: string, target: string): boolean {
   const rel = toPosix(relative(candidate, target));
   return rel === '' || (!rel.startsWith('../') && rel !== '..' && !isAbsolute(rel));
+}
+
+function expandWildcardDirectoryPatterns(
+  resolvedRoot: string,
+  normalizedPattern: string,
+): readonly string[] {
+  const rawSegments = normalizedPattern.split('/').filter((seg) => seg.length > 0 && seg !== '.');
+  const firstWildcardIdx = rawSegments.findIndex((seg) => seg.includes('*') || seg.includes('?'));
+  if (firstWildcardIdx === -1) {
+    return [normalizedPattern];
+  }
+  const wildcardSeg = rawSegments[firstWildcardIdx]!;
+  if (wildcardSeg.includes('**') || firstWildcardIdx >= rawSegments.length - 1) {
+    return [normalizedPattern];
+  }
+  const parentSegs = rawSegments.slice(0, firstWildcardIdx);
+  const parentDir = resolve(resolvedRoot, ...parentSegs);
+  let entries: readonly Dirent[];
+  try {
+    entries = readdirSync(parentDir, { withFileTypes: true });
+  } catch {
+    return [normalizedPattern];
+  }
+  const segRe = globToRegExp(wildcardSeg);
+  const tail = rawSegments.slice(firstWildcardIdx + 1);
+  const expanded: string[] = [];
+  for (const entry of entries) {
+    if (
+      !entry.isDirectory() ||
+      entry.name === 'node_modules' ||
+      entry.name.startsWith('.') ||
+      !segRe.test(entry.name)
+    ) {
+      continue;
+    }
+    const candidate = [...parentSegs, entry.name, ...tail].join('/');
+    expanded.push(candidate);
+  }
+  return expanded.length > 0 ? expanded.toSorted() : [normalizedPattern];
 }
 
 function extractStaticDirSegments(normalizedPattern: string): readonly string[] {
@@ -832,9 +902,6 @@ function deriveInProjectScanRoot(
   if (srcIdx > 0) {
     return staticSegs.slice(0, srcIdx).join('/');
   }
-  if (srcIdx === 0) {
-    return 'src';
-  }
   if (staticSegs.length >= 2 && WORKSPACE_CONTAINER_DIRS.has(staticSegs[0]!)) {
     return staticSegs.slice(0, 2).join('/');
   }
@@ -879,7 +946,8 @@ function resolveSourceScanPlan(config: ResolvedConfig): SourceScanPlan {
     .filter((pattern) => !pattern.startsWith('!'))
     .flatMap((pattern) => expandBraces(pattern))
     .map((pattern) => toPosix(pattern).replace(/^\.\//u, ''))
-    .filter((pattern) => pattern.length > 0);
+    .filter((pattern) => pattern.length > 0)
+    .flatMap((pattern) => expandWildcardDirectoryPatterns(resolvedRoot, pattern));
 
   const nonSynthetic = expandedPatterns.filter(
     (pattern) => !isDeadSyntheticRoutingPattern(pattern, resolvedRoot, routingDirs),

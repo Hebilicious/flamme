@@ -935,7 +935,6 @@ describe('FLM-316: Vite 8 compiler-driven capability pruning and runtime behavio
       expect(defines['FLAMME_CAP_OPTIMISTIC_LAYERS']).toBe('false');
       expect(defines['FLAMME_CAP_LOCAL']).toBe('false');
       expect(defines['FLAMME_CAP_MULTI_CLIENT']).toBe('false');
-      expect(Object.keys(defines).length).toBeGreaterThan(0);
     });
 
     await withProdDir('flamme-flm321-vite-monorepo-scope-', async (dir) => {
